@@ -538,7 +538,8 @@ export const NotAnOptionSchema = lazySchema(() => z.object({
       'The stored value of the one option the value names: by its label at the caller\'s locale, or by its label or '
       + 'stored value with letter case, character width, spaces, `_` and `-` aside. Absent when it names no option, or more than one. '
       + 'On a reference field, the id of the one record, of those the caller can read, that has the value as its exact name. Absent when none has it, '
-      + 'or more than one, and when the caller may not read the name',
+      + 'or more than one, when the caller may not read the name or the name is computed, and when the object\'s `enable` block does not serve '
+      + '`list`: its records are then not looked for by name',
     ),
   })).min(1).describe(
     'The values that are none of the field\'s options or, on a reference field, the id of no record the caller can read, in the order the filter first names them',
@@ -553,7 +554,7 @@ export const NotAnOptionSchema = lazySchema(() => z.object({
   truncated: z.literal(true).optional().describe('Present, and `true`, when the field has more options than `options` lists'),
   reference: z.string().optional().describe(
     'On a reference field, the object its records are of: where to find the record by its name. Absent on a choice field, '
-    + 'and when the caller may not read that object at all',
+    + 'and when the caller may not read that object at all or this door does not serve it',
   ),
 }));
 

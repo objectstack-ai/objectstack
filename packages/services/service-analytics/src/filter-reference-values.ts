@@ -40,7 +40,7 @@ export const REFERENCE_VALUES_MAX = 500;
 
 /** What a read of one target object, as the caller, says of the values asked about. */
 export interface ReferenceValueReading {
-  /** The caller may not read the object at all, so none of its records. */
+  /** The caller may not read the object at all, or this door does not serve it: so none of its records. */
   refused?: true;
   /** The values that are the id of a record the caller can read. */
   ids: ReadonlySet<string>;
@@ -170,8 +170,9 @@ export interface ReferenceValueReaderHost {
  * so a name that many records share costs one row, not one row a record.
  *
  * The name is an offer, never the judgement: a caller who may not read the name
- * field is refused that read by the engine and gets no offer, and so does an
- * object titled by a `formula`, which no read can filter by.
+ * field is refused that read by the engine and gets no offer. Nor does anyone
+ * on an object titled by a `formula`, which no read can filter by, or on
+ * one whose `enable` block serves no `list` (`byName: false`).
  */
 export function createReferenceValueReader(host: ReferenceValueReaderHost): ReferenceValueReader {
   return async (target, values, scope, context, byName = true) => {

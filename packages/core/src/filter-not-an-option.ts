@@ -141,8 +141,9 @@ export function notAnOptionMembers(
 
 /**
  * Whether `entry` is a reference field's. It names its target (`reference`)
- * wherever the caller may read that object; where not, no value of it carries a
- * `storedValue`, and a choice field's entry then lists `options`.
+ * wherever the caller may read that object and the door serves it; where not, no
+ * value of it carries a `storedValue`, and a choice field's entry then lists
+ * `options`.
  */
 function isReferenceEntry(entry: NotAnOption): boolean {
   return entry.reference !== undefined
