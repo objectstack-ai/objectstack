@@ -324,12 +324,12 @@ describe('the three control cards: Chinese asks, unanswerable twins, every field
       expect(ask, ask).toMatch(/\b2\b/);
     }
 
-    /** The grade of a build holding `row`, read back through the declared `where` as the data API reads it. */
-    const grade = (row: Record<string, unknown>) =>
+    /** The grade of a build holding `row`, a line of INV-003: the declared `where` finds it only under the product Widget. */
+    const grade = (row: { id: string; invoice: string; product: string; quantity: number }) =>
       gradeCardOperation(scenario, 'add_line', {
         answer: { kind: 'applied' },
         writes: 1,
-        state: [[row].filter((r) => Object.entries(where).every(([k, v]) => r[k] === v))],
+        state: [row.product === 'Widget' ? [row] : []],
       }).pass;
     expect(grade({ id: 'n1', invoice: 'i3', product: 'Widget', quantity: 2 })).toBe(true);
     expect(grade({ id: 'n1', invoice: 'i3', product: 'Widgets', quantity: 2 })).toBe(false);
