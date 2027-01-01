@@ -131,7 +131,7 @@ export {
 export type { LoadTursoDriverFactoryOptions } from '@objectstack/runtime';
 
 /** Engines the shared sqlite step-down (`resolveSqliteDriver`) can produce. */
-export type SqliteFamilyEngine = 'better-sqlite3' | 'sqlite-wasm' | 'memory';
+export type SqliteFamilyEngine = 'better-sqlite3' | 'sqlite-wasm';
 
 /**
  * Where each no-local-default kind's connection target actually comes from —
@@ -416,11 +416,8 @@ export interface ResolveStorageDefinitionOptions {
  *
  * Two knowingly-static fields, because nothing is constructed yet:
  *  - `label`/`trackName` name the REQUESTED engine. The dev sqlite step-down
- *    (#2229) may resolve to wasm/in-memory at connect; its own banner says so.
- *  - `sqliteFilePath` keys the telemetry-sibling provisioning. The old
- *    `resolution.engine !== 'memory'` refinement is unknowable pre-connect;
- *    the telemetry provision's OWN step-down check (`telemetry.engine !==
- *    'memory'`) still guards the ABI-broken case.
+ *    (#2229) may resolve to wasm at connect; its own banner says so.
+ *  - `sqliteFilePath` keys the telemetry-sibling provisioning.
  */
 export interface StorageDefinitionResolution {
   /** Driver id the shared datasource factory can build. */

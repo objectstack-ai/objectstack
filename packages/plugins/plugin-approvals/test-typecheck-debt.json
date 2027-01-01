@@ -36,9 +36,6 @@
       "TS2339: Property 'submitted_at' does not exist on type '…'.": 2,
       "TS2345: Argument of type '…' is not assignable to parameter of type '…'.": 15
     },
-    "src/approver-cross-org.integration.test.ts": {
-      "TS2339: Property 'pending_approvers' does not exist on type '…'.": 5
-    },
     "src/record-lock-schedule-run.integration.test.ts": {
       "TS2352: Conversion of type 'RunDataContext | undefined' to type '…' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.": 1
     },

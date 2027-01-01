@@ -227,6 +227,12 @@ export interface FlowConfigColumn {
    * is a value the contract refuses.
    */
   deprecated?: string[];
+  /**
+   * The contract retired this key and refuses any value in it. The cell is
+   * drawn only on a row whose stored item still has a value there, so an edit
+   * beside it keeps the value, the save names it, and the author can clear it.
+   */
+  retired?: true;
   /** For `kind: 'reference'` — the picker data source (may be polymorphic). */
   ref?: FlowReferenceSpec;
   /**
@@ -1147,6 +1153,15 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
           label: 'Group',
           kind: 'text',
           placeholder: 'legal / finance — for per-group sign-off',
+        },
+        {
+          // ADR-0105 D9, retired: drawn only on a stored approver that has it.
+          key: 'organization',
+          label: 'Organization',
+          kind: 'text',
+          retired: true,
+          help: 'No longer available: an approver is always looked up in the organization the request belongs to. '
+            + 'Clear it, and check that the type and the value name somebody of that organization.',
         },
       ],
     }),

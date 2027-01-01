@@ -40,7 +40,7 @@ export interface ApprovalActorsDeps {
   readonly engine: ApprovalEngine;
   readonly logger?: ApprovalServiceOptions['logger'];
   /**
-   * The ADR-0105 D9 posture in force, asked on every call: the host's provider
+   * The tenancy posture in force, asked on every call: the host's provider
    * is late-bound and replaceable (`attachTenancyPosture`), so the module never
    * keeps the provider it saw at construction.
    */

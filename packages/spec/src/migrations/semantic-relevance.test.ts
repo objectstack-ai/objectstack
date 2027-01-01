@@ -82,6 +82,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:app-context-selector-id-session-variable-reserved': ['apps'],
   '19:app-skill-text-over-cap-refused': ['skills'],
   '19:application-code-roll-up-update-not-stored': ['hooks', 'flows', 'actions', 'objects', 'jobs'],
+  '19:approval-approver-organization-retired': ['flows'],
   '19:approval-restore-prior-values-default-on': ['flows'],
   '19:before-insert-hook-stamped-column-ordering-by-priority': ['hooks'],
   '19:body-delete-options-invalid-refused': ['hooks', 'actions', 'objects'],
