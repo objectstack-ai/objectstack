@@ -67,7 +67,9 @@ describe('who created a row that carries a sample\'s key', () => {
         ['the recorded id, two entries whose times do not tell, one by a person', { [LANDED]: [landed('r1')], [AUDIT]: [created('r1', SEEDED, { ...BY_USER, created_at: T1 }), created('r1', SEEDED, { created_at: T1 })] }, 'not a sample'],
         ['the recorded row, no younger than its key, no entry', { [LANDED]: [landed('r1')], [AUDIT]: [] }, 'sample'],
         ['the recorded row, no younger than its key, no audit log', { [LANDED]: [landed('r1')] }, 'sample'],
-        ['another row than the recorded one', { [LANDED]: [landed('gone')], [AUDIT]: [created('r1', SEEDED)] }, 'not a sample'],
+        ['another row than the recorded one, created by a person', { [LANDED]: [landed('gone')], [AUDIT]: [created('r1', SEEDED, BY_USER)] }, 'not a sample'],
+        ['another row than the recorded one, no entry', { [LANDED]: [landed('gone')], [AUDIT]: [] }, 'not a sample'],
+        ['another row than the recorded one, created by nobody: a load that kept no record', { [LANDED]: [landed('gone')], [AUDIT]: [created('r1', SEEDED)] }, 'unclear'],
         ['no id recorded, created by nobody with the sample\'s values', { [LANDED]: [landed()], [AUDIT]: [created('r1', SEEDED)] }, 'sample'],
         ['nothing recorded at all, created by nobody with the sample\'s values', { [LANDED]: [], [AUDIT]: [created('r1', SEEDED)] }, 'sample'],
         ['created by nobody with other values', { [LANDED]: [landed()], [AUDIT]: [created('r1', { name: 'Acme', size: 1 })] }, 'unclear'],
@@ -111,6 +113,13 @@ describe('who created a row that carries a sample\'s key', () => {
     it.each([['younger than its key', T3], ['with no time of creation', undefined]])('the recorded id on a row %s, no entry: unclear', async (_what, created_at) => {
         expect(await originOf(engineOver({ acc: [{ ...ACME, created_at }], [LANDED]: [landed('r1')], [AUDIT]: [] }))).toBe('unclear');
         expect(await originOf(engineOver({ acc: [{ ...ACME, created_at }], [LANDED]: [landed('r1')] }))).toBe('unclear');
+    });
+
+    it('an object the datasets name by its short name is found in the audit log under its registered one', async () => {
+        const engine = engineOver({ acc: [{ ...ACME }], [LANDED]: [], [AUDIT]: [{ ...created('r1', SEEDED), object_name: 'crm__acc' }] });
+        const { getObject } = engine.registry;
+        engine.registry.getObject = (name: string) => (name === 'acc' ? { name: 'crm__acc', fields: {} } : getObject(name));
+        expect(await originOf(engine)).toBe('sample');
     });
 
     it('the recorded id, and the audit log cannot be read: unclear', async () => {

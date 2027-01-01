@@ -6208,7 +6208,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         this.logger.error(
           `[SeedLoader] Recording the new ids of ${objectName} seed rows FAILED in organization ` +
             `${ledger.organizationId}: the rows WERE seeded again, but ${SEED_LANDED_KEY_OBJECT} still names the rows ` +
-            `they replace, so a sample-data purge takes them for records people entered and leaves them in place. ` +
+            `they replace, so a sample-data purge cannot tell them from records people entered and leaves them in place. ` +
             `Nothing retries this write: fix the cause below, delete those rows and load the sample data again. ` +
             `Cause: ${seedFailureCause(err)}`,
           err instanceof Error ? err : undefined,
@@ -6259,6 +6259,10 @@ export class SeedLoaderService implements ISeedLoaderService {
    * [#47862] Write the id of the row a load created again onto its key's
    * {@link SEED_LANDED_KEY_OBJECT} row. A key this same load recorded has no
    * row id here and is left: no dataset creates one key's row twice.
+   *
+   * One update per row: each sets another value, and the engine's `updateEach`
+   * runs the entries of a platform object one by one as well. Only a deliberate load of rows that were deleted pays it. A first
+   * load records its keys in batches, and a load that finds its rows writes none.
    */
   private async writeLandedRecordId(rowId: string | undefined, recordId: string | undefined): Promise<void> {
     if (rowId === undefined || recordId === undefined) return;

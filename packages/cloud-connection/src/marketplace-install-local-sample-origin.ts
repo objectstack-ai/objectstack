@@ -12,7 +12,10 @@
  *
  *   1. The record of landed seed rows (`sys_seed_landed_key`) has the id of the
  *      row a load CREATED for a key. The key's recorded id is another row's: not
- *      a sample, because the seed's own row is that one.
+ *      a sample, because the seed's own row is that one. Where the audit log's
+ *      entry of this row's creation names nobody it is `unclear`: a load that
+ *      keeps no record (a seed publish), or whose write of it failed, leaves
+ *      such a row.
  *   2. The audit log's newest entry of this row's creation. It names an actor:
  *      not a sample, since a load writes as nobody. That holds also for a row
  *      with the recorded id, because the create door and the import keep an id
@@ -134,29 +137,37 @@ export async function readSampleOrigins(input: {
     }
 
     const undecided: SampleCandidate[] = [];
+    /** The rows whose key has another row's id recorded. */
+    const replaced: SampleCandidate[] = [];
     for (const candidate of candidates) {
         const named = ({ keyFields, keyValues }: SampleCandidate['seeds'][number]) =>
             keysWithId.has(seedLandedKey(Object.fromEntries(keyFields.map((field, i) => [field, keyValues[i]])), keyFields));
-        if (!recordedAt.has(candidate.id) && candidate.seeds.some(named)) origins.set(candidate.id, 'not-sample');
+        if (!recordedAt.has(candidate.id) && candidate.seeds.some(named)) replaced.push(candidate);
         else undecided.push(candidate);
     }
 
+    for (const { id } of replaced) origins.set(id, 'not-sample');
+
     /** `asked`'s rows of `of`, in batches; `undefined` when this runtime does not have `of`. */
-    const rowsAbout = async (of: string, field: string, asked: readonly SampleCandidate[], where: Record<string, unknown> = {}) => {
+    const rowsAbout = async (of: string, field: string, asked: readonly SampleCandidate[], where: Record<string, unknown> = {}, fields?: string[]) => {
         const found: Array<Record<string, any>> = [];
         for (let start = 0; start < asked.length; start += ID_BATCH) {
             const ids = asked.slice(start, start + ID_BATCH).map(({ id }) => id);
-            const rows = await rowsOf(engine, of, { where: { ...where, [field]: { $in: ids } } });
+            const rows = await rowsOf(engine, of, { where: { ...where, [field]: { $in: ids } }, ...(fields ? { fields } : {}) });
             if (rows === undefined) return undefined;
             found.push(...rows);
         }
         return found;
     };
 
+    const definition = engine.registry?.getObject?.(object);
     const creations = new Map<string, Creation>();
     let unread: string | undefined;
     try {
-        const entries = await rowsAbout(AUDIT_LOG_OBJECT, 'record_id', undecided, { object_name: object, action: 'create' });
+        // The log names an object as the registry does, a dataset may use its short name.
+        const logged = { object_name: definition?.name ?? object, action: 'create' };
+        const entries = await rowsAbout(AUDIT_LOG_OBJECT, 'record_id', [...undecided, ...replaced], logged,
+            ['record_id', 'user_id', 'actor', 'new_value', 'created_at']);
         if (entries === undefined) unread = 'this runtime keeps no audit log';
         for (const entry of entries ?? []) {
             const id = String(entry.record_id);
@@ -180,7 +191,9 @@ export async function readSampleOrigins(input: {
         unread = `when its rows were created could not be read: ${err?.message ?? err}`;
     }
 
-    const definition = engine.registry?.getObject?.(object);
+    for (const { id } of replaced) {
+        if (creations.get(id)?.byActor === false) origins.set(id, 'unclear');
+    }
     for (const { id, seeds } of undecided) {
         const creation = creations.get(id);
         if (!creation) continue;

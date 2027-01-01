@@ -287,7 +287,8 @@ somebody deletes them by hand. Two things tell:
   when it carries the id of a deleted sample.
 - **The id of each record a load creates**, in `sys_seed_landed_key`. A record
   with that id is a sample if nobody else is named as its creator. When the audit
-  log no longer has the entry, the record must also be no younger than its key.
+  log no longer has the entry, the record must also be no younger than its key:
+  a sample that was purged and loaded again is then unclear.
 
 Without that id, a record created with the values the installed version's seed
 declares is a sample. That is so for sample data loaded before this version, and
@@ -298,10 +299,12 @@ unclear:
   there is no audit log;
 - the seed gives the record no value to compare besides its `externalId`: none at
   all, only defaults, or only computed ones;
-- the values are others, as when an upgrade changed the sample since.
+- the values are others, as when an upgrade changed the sample since;
+- the key has another record's id, and the audit log names nobody as the creator:
+  a seed publish, which records nothing, brought the sample back.
 
 To settle them, delete the unclear sample records by hand and load the sample
-data again: the records loaded then are known.
+data again: the records loaded then are known, as long as the audit log has them.
 
 Two things do not keep a sample record:
 
