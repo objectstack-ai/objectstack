@@ -461,8 +461,9 @@ describe('two packages hold a permission set of one name (#45788)', () => {
     };
     expect(await runGives()).toEqual([BUYING, BUYING]);
     expect((await save('flow', approval())).warned).toEqual(['buy_finance']);
-    // Once a second package holds it, the run refuses the name, and the save does not guess.
-    await save('permission', set('buy_finance_set', READ));
+    // A save of a second holder is refused now. Where one is there all the same, the run
+    // refuses the name, and the save of the flow does not guess.
+    engine.registry.registerItem('permission', set('buy_finance_set', READ) as any, 'name' as any, OURS);
     expect(await runGives()).toEqual([BUYING, undefined]);
     expect((await save('flow', approval({ label: 'Second' }))).warned).toEqual([]);
     // Each holder by its package, and the app's own set for the app's own position.
