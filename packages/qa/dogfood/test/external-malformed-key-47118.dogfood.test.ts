@@ -84,7 +84,7 @@ describe('[#47118] an id no record of an external table can have', () => {
     await remote.connect();
     const sql = (statement: string) => remote.getKnex().raw(statement);
     await sql(`CREATE TABLE mk_doc (id bigint PRIMARY KEY, title varchar(40), closed integer, tags varchar(40), owner_id varchar(64))`);
-    await sql(`INSERT INTO mk_doc (id, title, CLOSED_ID) VALUES (${OPEN_ID}, 'open', 0), (${CLOSED_ID}, 'closed', 1)`);
+    await sql(`INSERT INTO mk_doc (id, title, closed) VALUES (${OPEN_ID}, 'open', 0), (${CLOSED_ID}, 'closed', 1)`);
     const driverPlugin: Plugin = {
       name: 'com.dogfood.driver-erp-47118',
       version: '1.0.0',
