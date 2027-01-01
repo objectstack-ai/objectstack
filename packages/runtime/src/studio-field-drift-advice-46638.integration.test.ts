@@ -19,6 +19,8 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Plugin } from '@objectstack/core';
+// Pays the first load of what the stack imports dynamically at module load, not inside a case (`check:test-source-alias`).
+import '@objectstack/metadata';
 import { PackageServicePlugin } from '@objectstack/service-package';
 import { HttpDispatcher } from './http-dispatcher.js';
 import { Runtime } from './runtime.js';
