@@ -784,9 +784,6 @@ describe('the publish gate judges a schema-bound form at its own layer (#7815)',
     // one is what the `'runtime'` reading produced on the same input — so a
     // later edit to the layer plumbing that promoted or demoted anything goes
     // red here rather than at a tenant's publish door.
-    //
-    // `type == 'text'` also carries a type fault since #46879 (ruling
-    // 8281038699): a verdict on the source alone, the same on every layer.
     const cases: Array<[string, string[]]> = [
       ["data.type == 'text'", []],
       ["record.type == 'text'", []],
@@ -795,7 +792,7 @@ describe('the publish gate judges a schema-bound form at its own layer (#7815)',
       ['data.name == active && active', ['visibility-bare-identifier']],
       ['active == data.type', ['predicate-rhs-path-shaped', 'visibility-bare-identifier']],
       ["data.tpye == 'text'", ['predicate-path-unresolved']],
-      ["type == 'text'", ['predicate-path-unrooted', 'visibility-predicate-type-fault']],
+      ["type == 'text'", ['predicate-path-unrooted']],
       ['data.type == data.label', ['predicate-rhs-path-shaped']],
       ["country === 'USA'", ['visibility-predicate-syntax']],
     ];

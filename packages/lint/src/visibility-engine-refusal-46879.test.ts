@@ -154,10 +154,21 @@ describe('#46879 — so is a `visibleWhen` on a page component, a form section o
     },
   );
 
-  it('a metadata-editing form is told to read `data`, the root it binds', () => {
-    const schema = { provider: 'schema', schemaId: 'field' };
-    const [found] = door('form', form({ fields: [{ field: 'name', visibleWhen: 'data.?max > 1' }] }, schema));
-    expect([found?.rule, found?.hint]).toEqual([TYPE, expect.stringContaining('has(data.total)')]);
+  // The console reads a metadata-editing form with a small reader of its own
+  // (`metadata-admin/predicate.ts`), not with the engine, and that reader answers a
+  // list of mixed types. So this rule does not judge that form.
+  it.each(["data.type in ['text', 1]", 'data.n in [1, 1.5]', 'data.?max > 1', '1 + "x" > 2'])(
+    '%s on a metadata-editing form is accepted at both doors, as before',
+    (source) => {
+      const onSchema = (visibleWhen: unknown) =>
+        form({ visibleWhen, fields: [{ field: 'name', visibleWhen }] }, { provider: 'schema', schemaId: 'field' });
+      expect(door('form', onSchema(source))).toEqual([]);
+      expect(build('form', onSchema(source))).toEqual([]);
+    },
+  );
+
+  it('a list of mixed types is refused on a form bound to an object, where the engine reads it', () => {
+    expect(door('form', form({ fields: [{ field: 'name', visibleWhen: "record.type in ['text', 1]" }] })).map((f) => f.rule)).toEqual([TYPE]);
   });
 });
 

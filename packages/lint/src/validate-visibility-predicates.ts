@@ -369,7 +369,13 @@
  * so `type(record.x) == string` and `record.a + 'x' == 'ax'` stay accepted, and
  * `type == 'grid'`, `1 + 'a'`, `upper(1, 2)` and `record.?a > 1` are refused.
  * The one family `compile` refuses and the engine still answers (a bare type
- * name `==` / `!=` a time, a constant) is accepted. `visibility-engine-refusal.ts`
+ * name `==` / `!=` a time, a constant) is accepted.
+ *
+ * ⚠️ A metadata-editing form (`{ provider: 'schema', schemaId }`) is not judged
+ * here. The ruling's ground is that the engine can never evaluate the source, and
+ * the console does not read that form with the engine: its own small reader
+ * (`metadata-admin/predicate.ts`) answers `data.type in ['text', 1]`, which the
+ * engine refuses. So that layer keeps the verdicts it had before. `visibility-engine-refusal.ts`
  * decides, and its note says how.
  *
  * ## Bare identifiers — the gap between two gates that both wave it through
@@ -1709,8 +1715,9 @@ function checkElement(
 
   // (3d) #46879 — the engine refuses the source for its types on every
   // evaluation. GATES, by ruling 8281038699 (module note §Type faults). Only the
-  // `type` kind: (3) and (3b) own the other two, with their own remedies.
-  const engineSays = source && !refusal ? engineRefusal(source) : null;
+  // `type` kind: (3) and (3b) own the other two, with their own remedies. Not on
+  // a metadata-editing form, which the console does not read with the engine.
+  const engineSays = source && !refusal && layer !== 'metadata' ? engineRefusal(source) : null;
   if (engineSays?.kind === 'type') {
     const root = CANONICAL_ROOT_BY_LAYER[layer];
     findings.push(typeFaultFinding(

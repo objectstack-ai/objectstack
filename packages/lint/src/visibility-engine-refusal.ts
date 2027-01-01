@@ -7,7 +7,8 @@
  * surface. This module answers the next question: will the engine refuse the
  * predicate on every evaluation, whatever is bound? That module asks it of a page
  * component's, a form section's and a form field's `visibleWhen` (ruling
- * 8281038699, its §Type faults) and of an app navigation entry's `visible`.
+ * 8281038699, its §Type faults) and of an app navigation entry's `visible`. A
+ * metadata-editing form is not asked about: the engine does not read it.
  *
  * ## What counts as refused
  *

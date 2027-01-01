@@ -60,7 +60,8 @@ export const VISIBILITY_PREDICATE_SYNTAX_EXPLANATION: RuleExplanation = {
       'one: the console\'s navigation gate falls CLOSED, so an entry whose predicate does not parse is ' +
       'hidden from every viewer, its author included. A size overrun there is ' +
       '`visibility-predicate-over-budget`, and a condition that parses but can never evaluate is ' +
-      '`visibility-predicate-type-fault` or `visibility-predicate-unknown-function`. A navigation entry binds `current_user`, `user`, ' +
+      '`visibility-predicate-type-fault`, `visibility-predicate-unknown-function` or ' +
+      '`visibility-predicate-has-argument`. A navigation entry binds `current_user`, `user`, ' +
       '`features` and the rest of the shell\'s roots rather than `record`, so the reference checks a page ' +
       'predicate gets do not apply to it.',
     'Spellings from other languages do not parse: write `==` (not `===`), `!=` (not `!==` or `<>`), ' +
@@ -118,13 +119,12 @@ export const VISIBILITY_PREDICATE_TYPE_FAULT_EXPLANATION: RuleExplanation = {
       'outcomes of a `? :` of different types, a bare field name that is also a type name ' +
       '(`type == \'grid\'`), or an optional read used as a value (`record.?total > 1`). No record and no ' +
       'viewer make it evaluate.',
-    'It is judged on a page component\'s, a form section\'s and a form field\'s `visibleWhen`, and on an app ' +
-      'navigation entry\'s `visible`. The console hides a page component or a navigation entry whose ' +
+    'It is judged on a page component\'s, a form section\'s and a form field\'s `visibleWhen` on a form ' +
+      'bound to an object, and on an app navigation entry\'s `visible`. The console hides a page component or a navigation entry whose ' +
       'condition cannot be evaluated from everyone, and shows a form section or field to everyone.',
     'The finding quotes the engine\'s own words. Compare values of one type. For a field that may be missing, ' +
       'write a plain read behind a guard: `has(record.total) && record.total != null && record.total > 1` ' +
-      '(`data` in place of `record` on a metadata-editing form, and for what a navigation entry\'s ' +
-      '`dataSource` reads).',
+      '(`data` in place of `record` for what a navigation entry\'s `dataSource` reads).',
     'Only what is certain from the text is reported. A fault that depends on a value, such as a field that ' +
       'is null on one record, is not.',
   ],

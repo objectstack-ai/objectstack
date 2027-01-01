@@ -8,7 +8,7 @@ export const entry: SemanticMigration = {
   id: 'display-condition-never-evaluates-refused',
   surface:
     'A display condition that parses but that the engine refuses on every evaluation: `visibleWhen` on a page component, a '
-    + 'form section or a form field, and `visible` on an app navigation entry (`navigation[]`, `areas[].navigation[]` and '
+    + 'form section or a form field of a form bound to an object, and `visible` on an app navigation entry (`navigation[]`, `areas[].navigation[]` and '
     + 'every `children`). On all four, value types that never fit together (`1 + "x" > 2`, `type == \'grid\'`, '
     + '`record.?total > 1`) are now refused as `visibility-predicate-type-fault`. On a navigation entry, a function the '
     + 'engine does not register and `has()` over anything but a field selection are refused too, as '
@@ -18,7 +18,7 @@ export const entry: SemanticMigration = {
     'Write a condition that evaluates. Compare values of one type. Write a field with its root: `record.type == \'grid\'` '
     + 'in place of `type == \'grid\'`. For a field that may be missing, write '
     + '`has(record.total) && record.total != null && record.total > 1` in place of `record.?total > 1` (`data` in place of '
-    + '`record` on a metadata-editing form and for a navigation entry\'s `dataSource`). On a navigation entry, call a '
+    + '`record` for a navigation entry\'s `dataSource`). On a navigation entry, call a '
     + 'registered function or test the viewer: `\'org_admin\' in current_user.positions`. To show the element to everyone, '
     + 'leave the condition out',
   reason:
