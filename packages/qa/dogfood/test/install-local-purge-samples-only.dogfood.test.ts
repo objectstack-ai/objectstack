@@ -16,7 +16,8 @@
 //   1. the card's three steps: the entered records stay, the count is 0, and
 //      the listing says no sample data;
 //   2. a sample somebody edited is still a sample; one deleted by hand and
-//      entered again is not; purge, load again, purge leaves nothing;
+//      entered again is not, also under the deleted one's id, typed or
+//      imported; purge, load again, purge leaves nothing;
 //   3. a record entered before an upgrade ships its name stays;
 //   4. a database from before the ids were kept: the audit log tells. A sample
 //      with values of its own goes, a person's record is not counted, and what
@@ -170,6 +171,33 @@ describe('dogfood: a purge deletes sample records only', () => {
     expect(await at.names('hdesk_type')).toEqual(['Refund']);
   }, LIMIT_MS);
 
+  it('a record entered or imported under the id of a deleted sample stays', async () => {
+    await empty();
+    await at.reload();
+    const samples = await at.rows('hdesk_type');
+    const [fault] = samples.filter(({ name }) => name === 'Fault');
+    await at.call('DELETE', `/data/hdesk_type/${fault.id}`);
+    await at.enter('hdesk_type', { id: fault.id, name: 'Fault', note: 'ours' });
+    // PRECONDITION: the create door keeps the id the caller sends.
+    expect((await at.rows('hdesk_type', { name: 'Fault' })).map(({ id }) => id)).toEqual([fault.id]);
+
+    expect(await at.said()).toEqual({ count: 2, kept: undefined, withSampleData: true });
+    expect(await at.purge()).toMatchObject({ deleted: 2, withSampleData: false });
+    expect(await at.names('hdesk_type')).toEqual(['Fault']);
+
+    await empty();
+    await at.reload();
+    const again = await at.rows('hdesk_type');
+    expect(await at.purge()).toMatchObject({ deleted: 3 });
+    await at.call('POST', '/data/hdesk_type/import', { format: 'csv', csv: ['id,name,note', ...again.map(({ id, name }) => `${id},${name},ours`)].join('\n') });
+    // PRECONDITION: so does the import.
+    expect((await at.rows('hdesk_type')).map(({ id }) => id).sort()).toEqual(again.map(({ id }) => id).sort());
+
+    expect(await at.said()).toEqual({ count: 0, kept: undefined, withSampleData: false });
+    expect(await at.purge()).toMatchObject({ deleted: 0 });
+    expect(await at.names('hdesk_type')).toEqual(TYPES);
+  }, LIMIT_MS);
+
   it('a record that was there before a newer version ships a sample of its name stays', async () => {
     await empty();
     await at.reload();
@@ -179,6 +207,21 @@ describe('dogfood: a purge deletes sample records only', () => {
     expect((await at.said()).count).toBe(3);
     expect(await at.purge()).toMatchObject({ deleted: 3, withSampleData: false });
     expect(await at.names('hdesk_type')).toEqual(['Billing']);
+  }, LIMIT_MS);
+
+  it('a sample whose audit entry is gone is told by its age: one no younger than its key goes, a younger one is unclear', async () => {
+    await empty();
+    await at.reload();
+    await at.install(desk('1.1.1', [...TYPES, 'Praise'], []));
+    for (const { id } of await at.rows('sys_audit_log', { object_name: 'hdesk_type', action: 'create' })) {
+      await at.ql.delete('sys_audit_log', { where: { id }, context: SYS });
+    }
+    // The key of Praise was recorded with this row; the others' with rows that are long deleted.
+    const kept = { count: 3, holdingRecords: 0, needed: 0, unclear: 3 };
+    expect(await at.said()).toEqual({ count: 1, kept, withSampleData: true });
+    expect(await at.purge()).toMatchObject({ deleted: 1, kept });
+    // Billing came with the version before, whose samples the reload was of.
+    expect(await at.names('hdesk_type')).toEqual(['Billing', ...TYPES]);
   }, LIMIT_MS);
 
   describe('a database from before the ids were kept', () => {

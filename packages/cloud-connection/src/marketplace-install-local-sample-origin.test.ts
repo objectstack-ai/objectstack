@@ -45,10 +45,13 @@ function engineOver(tables: Record<string, Row[]>, refuse: string[] = []) {
 }
 
 const landed = (record_id?: string, organization_id = 'o1'): Row =>
-    ({ id: `k-${record_id}`, object_name: 'acc', seed_key: '[["name","Acme"]]', record_id: record_id ?? null, organization_id });
+    ({ id: `k-${record_id}`, object_name: 'acc', seed_key: '[["name","Acme"]]', record_id: record_id ?? null, organization_id, created_at: T2 });
 const created = (record_id: string, values: Row, by: Row = {}): Row =>
     ({ id: `e-${record_id}`, object_name: 'acc', action: 'create', record_id, user_id: null, actor: null, ...by, new_value: JSON.stringify(values) });
-const ACME = { id: 'r1', name: 'Acme', size: 5, organization_id: 'o1' };
+/** The key was recorded at T2; a load records a key after it created the row. */
+const [T1, T2, T3] = ['2027-01-01T10:00:00.000Z', '2027-01-01T10:00:01.000Z', '2027-02-01T10:00:00.000Z'];
+const BY_USER = { user_id: 'u1' };
+const ACME = { id: 'r1', name: 'Acme', size: 5, organization_id: 'o1', created_at: T1 };
 const SEEDED = { name: 'Acme', size: 5 };
 
 async function originOf(engine: any, organizationId?: string) {
@@ -58,7 +61,12 @@ async function originOf(engine: any, organizationId?: string) {
 
 describe('who created a row that carries a sample\'s key', () => {
     it.each<[string, Record<string, Row[]>, string]>([
-        ['the recorded row', { [LANDED]: [landed('r1')], [AUDIT]: [] }, 'sample'],
+        ['the recorded row, created by nobody', { [LANDED]: [landed('r1')], [AUDIT]: [created('r1', { name: 'Acme', size: 1 })] }, 'sample'],
+        ['the recorded id on a row a person created after the sample was deleted', { [LANDED]: [landed('r1')], [AUDIT]: [created('r1', SEEDED, { created_at: T1 }), created('r1', SEEDED, { ...BY_USER, created_at: T3 })] }, 'not a sample'],
+        ['the recorded id, a person\'s row under it deleted and loaded again', { [LANDED]: [landed('r1')], [AUDIT]: [created('r1', SEEDED, { created_at: T3 }), created('r1', SEEDED, { ...BY_USER, created_at: T1 })] }, 'sample'],
+        ['the recorded id, two entries whose times do not tell, one by a person', { [LANDED]: [landed('r1')], [AUDIT]: [created('r1', SEEDED, { ...BY_USER, created_at: T1 }), created('r1', SEEDED, { created_at: T1 })] }, 'not a sample'],
+        ['the recorded row, no younger than its key, no entry', { [LANDED]: [landed('r1')], [AUDIT]: [] }, 'sample'],
+        ['the recorded row, no younger than its key, no audit log', { [LANDED]: [landed('r1')] }, 'sample'],
         ['another row than the recorded one', { [LANDED]: [landed('gone')], [AUDIT]: [created('r1', SEEDED)] }, 'not a sample'],
         ['no id recorded, created by nobody with the sample\'s values', { [LANDED]: [landed()], [AUDIT]: [created('r1', SEEDED)] }, 'sample'],
         ['nothing recorded at all, created by nobody with the sample\'s values', { [LANDED]: [], [AUDIT]: [created('r1', SEEDED)] }, 'sample'],
@@ -98,5 +106,14 @@ describe('who created a row that carries a sample\'s key', () => {
 
         expect(tables.acc).toHaveLength(1);
         expect(warn.mock.calls.flat().join('\n')).toContain(`${offline} is offline`);
+    });
+
+    it.each([['younger than its key', T3], ['with no time of creation', undefined]])('the recorded id on a row %s, no entry: unclear', async (_what, created_at) => {
+        expect(await originOf(engineOver({ acc: [{ ...ACME, created_at }], [LANDED]: [landed('r1')], [AUDIT]: [] }))).toBe('unclear');
+        expect(await originOf(engineOver({ acc: [{ ...ACME, created_at }], [LANDED]: [landed('r1')] }))).toBe('unclear');
+    });
+
+    it('the recorded id, and the audit log cannot be read: unclear', async () => {
+        expect(await originOf(engineOver({ acc: [{ ...ACME }], [LANDED]: [landed('r1')] }, [AUDIT]))).toBe('unclear');
     });
 });

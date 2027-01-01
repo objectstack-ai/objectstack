@@ -281,13 +281,21 @@ records are gone, purge again to delete the rest.
 
 `kept` also carries `unclear` when there are records that have a sample's name
 and nothing shows who created them. They stay, and count as sample data until
-somebody deletes them by hand. Sample data loaded by this version or a later one
-is never unclear: the load records the id of each record it creates in
-`sys_seed_landed_key`. For sample data loaded before, the audit log decides. A
-record a person or an automation created is theirs. A record created with
-the values the installed version's seed declares is a sample. The rest is unclear:
+somebody deletes them by hand. Two things tell:
 
-- the audit log has no entry of the record's creation, or there is no audit log;
+- **The audit log.** A record a person or an automation created is theirs, also
+  when it carries the id of a deleted sample.
+- **The id of each record a load creates**, in `sys_seed_landed_key`. A record
+  with that id is a sample if nobody else is named as its creator. When the audit
+  log no longer has the entry, the record must also be no younger than its key.
+
+Without that id, a record created with the values the installed version's seed
+declares is a sample. That is so for sample data loaded before this version, and
+in a database with no organization, where no load records anything. The rest is
+unclear:
+
+- the audit log could not be read, has no entry of the record's creation, or
+  there is no audit log;
 - the seed gives the record no value to compare besides its `externalId`: none at
   all, only defaults, or only computed ones;
 - the values are others, as when an upgrade changed the sample since.

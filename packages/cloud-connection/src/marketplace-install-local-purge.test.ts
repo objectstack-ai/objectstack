@@ -36,6 +36,7 @@ import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, 
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { LocalManifestSource } from './local-manifest-source.js';
 import { installerAuthService, installerEmail, INSTALLER_USER_ID, withInstallerGrants } from './install-local-principal.fixtures.js';
+import { seedLoadHistory } from './seed-load-history.fixtures.js';
 // The purge route loads the REAL `SeedLoaderService` through a dynamic import;
 // paid here, during collection, so no clocked window measures that load.
 import '@objectstack/runtime';
@@ -46,20 +47,20 @@ type Row = Record<string, unknown> & { id: string };
  * An in-memory engine over `tables`. `refuse` names an `object#id` the engine
  * throws on, the way a hook or a `restrict` reference refuses a delete.
  *
- * The record of landed seed rows names every row `tables` opens with as the
- * seed's, save the `u…` ids, which are people's. Its reads are not in `reads`.
+ * The record of landed seed rows and the audit log show every row as a load's,
+ * save the `u…` ids, which are people's. Their reads are not in `reads`.
  */
 function makeEngine(tables: Record<string, Row[]>, refuse: Record<string, string> = {}) {
     const reads: Array<{ object: string; query: any }> = [];
     const deletes: Array<{ object: string; id: string; context: unknown }> = [];
-    const landed = Object.entries(tables).flatMap(([object, rows]) => rows.filter((row) => !row.id.startsWith('u')).map((row) => ({
-        id: `landed-${row.id}`, object_name: object, seed_key: `[["id","${row.id}"]]`, record_id: row.id, organization_id: row.organization_id,
-    })));
+    const people = new Set(Object.values(tables).flat().filter((row) => row.id.startsWith('u')));
     const engine = {
         async find(object: string, query?: any): Promise<any[]> {
-            if (object !== 'sys_seed_landed_key') reads.push({ object, query });
+            const history = seedLoadHistory(object, query, tables, (row) => !people.has(row as Row));
+            if (history) return history;
+            reads.push({ object, query });
             const where: Record<string, unknown> = query?.where ?? {};
-            const rows = ((object === 'sys_seed_landed_key' ? landed : tables[object]) ?? []).filter((row) => Object.entries(where).every(([k, v]) => {
+            const rows = (tables[object] ?? []).filter((row) => Object.entries(where).every(([k, v]) => {
                 // Scalar equality only; anything else is refused, never guessed.
                 if (k.startsWith('$') || (v !== null && typeof v === 'object')) {
                     throw new Error(`only scalar equality is implemented here (got '${k}')`);

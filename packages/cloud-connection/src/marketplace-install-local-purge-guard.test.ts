@@ -46,16 +46,21 @@ const LANDED_KEY: TestObject = {
     fields: { object_name: NAME, seed_key: NAME, record_id: NAME },
 };
 
+const AUDIT_LOG: TestObject = {
+    name: 'sys_audit_log', managedBy: 'engine-owned', pkg: 'com.sys',
+    fields: { object_name: NAME, action: NAME, record_id: NAME, user_id: NAME },
+};
+
 /**
  * A real engine over an in-memory SQLite, with `objects` registered, each by its
- * own package, and the record of landed seed rows, which {@link insert} fills.
+ * own package, and the two that tell a load's rows, which {@link insert} fills.
  */
 async function boot(objects: TestObject[]): Promise<ObjectQL> {
     const ql = new ObjectQL();
     engines.push(ql);
     ql.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
     await ql.init();
-    for (const { pkg = 'com.sample', ...object } of [...objects, LANDED_KEY]) ql.registry.registerObject(object as never, pkg);
+    for (const { pkg = 'com.sample', ...object } of [...objects, LANDED_KEY, AUDIT_LOG]) ql.registry.registerObject(object as never, pkg);
     await ql.syncSchemas();
     return ql;
 }
@@ -68,7 +73,9 @@ async function boot(objects: TestObject[]): Promise<ObjectQL> {
 async function insert(ql: ObjectQL, object: string, row: Record<string, unknown>): Promise<string> {
     const scoped: Record<string, unknown> = ql.getSchema(object)?.fields?.organization_id ? { organization_id: 'org_a', ...row } : row;
     const id = String((await ql.insert(object, scoped, { context: SYSTEM })).id);
-    await ql.insert('sys_seed_landed_key', { object_name: object, seed_key: `[["id","${id}"]]`, record_id: id, organization_id: String(scoped.organization_id ?? 'org_a') }, { context: SYSTEM });
+    const organization_id = String(scoped.organization_id ?? 'org_a');
+    await ql.insert('sys_seed_landed_key', { object_name: object, seed_key: `[["id","${id}"]]`, record_id: id, organization_id }, { context: SYSTEM });
+    await ql.insert('sys_audit_log', { object_name: object, action: 'create', record_id: id, organization_id }, { context: SYSTEM });
     return id;
 }
 
