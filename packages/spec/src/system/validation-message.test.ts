@@ -430,6 +430,17 @@ describe('import_reference_scope_unqueryable — names the value and the scope i
   });
 });
 
+/** `import_unit_ambiguous` is about a unit of measure, never a business unit, where a language has a word for each. */
+describe('import_unit_ambiguous — a unit of measure', () => {
+  it.each([
+    ['ru', 'Вес: «т» соответствует нескольким единицам измерения (TNE, STN): укажите код нужной'],
+    ['ko', 'Вес: “т”에 해당하는 단위가 여러 개입니다(TNE, STN). 원하는 단위의 코드를 입력하세요'],
+  ])('%s', (locale, sentence) => {
+    const params = { value: 'т', codes: 'TNE, STN' };
+    expect(renderValidationMessage({ messageKey: 'import_unit_ambiguous', label: 'Вес', params }, { locale })).toBe(sentence);
+  });
+});
+
 /**
  * `reference_not_found`: one sentence for a record that exists nowhere and for
  * one the caller cannot read. It must be true of both, so it speaks of what the
@@ -442,7 +453,7 @@ describe('reference_not_found — true of a missing record and of one the caller
     ['zh-CN', 'File:在你有权限读取的sys_file记录中,没有 id 为“f1”的记录'],
     ['ja-JP', 'File:閲覧権限のあるsys_fileレコードの中に、id が「f1」のものはありません'],
     ['es-ES', 'File: ningún registro de sys_file que usted tenga permiso para leer tiene el id «f1»'],
-    ['zh-Hant', 'File：在您有權讀取的sys_file記錄中，沒有 ID 為“f1”的記錄'],
+    ['zh-Hant', 'File：在您有權讀取的sys_file記錄中，沒有 ID 為「f1」的記錄'],
     ['ar', 'File: لا يوجد بين سجلات sys_file التي لديك إذن بقراءتها سجل معرّفه «f1»'],
     ['fr', 'File : aucun enregistrement de sys_file que vous êtes autorisé à lire n’a l’identifiant « f1 »'],
     ['pt-BR', 'File: nenhum registro de sys_file que você tem permissão para ler tem o id “f1”'],
