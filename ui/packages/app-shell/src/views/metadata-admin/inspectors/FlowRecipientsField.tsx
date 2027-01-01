@@ -33,7 +33,8 @@
  * binding (`sys_user.id`, `sys_team.id`).
  *
  * The Record field row suggests only the fields that can name a person
- * (`namesAPerson`, objectstack#47367). Its box still takes any typed name, and
+ * (`namesAPerson`, objectstack#47367), and the phone fields where the node's
+ * channels include `sms`. Its box still takes any typed name, and
  * a stored field of another kind reads and writes back unchanged.
  *
  * The Email field row (objectstack#25900) mails a person who is not a user: the
@@ -362,20 +363,21 @@ export function FlowRecipientsField({
   const [rows, setRows] = React.useState<Row[]>(() => toRows(readRecipients(value)));
   const lastCommitted = React.useRef(external);
 
-  // The node's channels decide what an email-typed field may be used as.
+  // The node's channels decide what an email-typed or a phone field may be used as.
   const nodeConfig = context?.node?.config;
   const channels =
     nodeConfig && typeof nodeConfig === 'object' && !Array.isArray(nodeConfig)
       ? (nodeConfig as Record<string, unknown>).channels
       : undefined;
   const sendsEmail = readChannels(channels).includes('email');
+  const sendsSms = readChannels(channels).includes('sms');
   const emailOnly = isEmailOnlyChannels(channels);
 
   // The trigger object's field types, for the notes below.
   const triggerObject = context ? resolveObjectName('object-field', '$trigger', context) : undefined;
   const { fields: triggerFields, definitions } = useObjectFields(triggerObject);
   const fieldType = (name: string) => triggerFields.find((f) => f.name === name)?.type;
-  const exceptFields = triggerFields.filter((f) => !namesAPerson(f.type, definitions?.[f.name])).map((f) => f.name);
+  const exceptFields = triggerFields.filter((f) => !namesAPerson(f.type, definitions?.[f.name], sendsSms)).map((f) => f.name);
 
   // An EXTERNAL change (another node selected, an undo) resyncs the rows; our
   // own commits do not, so a half-edited row keeps its focus.

@@ -28,6 +28,7 @@ import {
   toPredicateRecord,
   type FieldRulePredicate,
 } from '@object-ui/core';
+import { withStoredFiles } from '@object-ui/fields';
 import { draftHoldsChanges } from '@object-ui/react';
 import { deriveFieldGroupDetailEntries } from './synth/buildDefaultPageSchema';
 
@@ -198,7 +199,8 @@ export function draftToWrite(
       if (!draftHoldsChanges({ [name]: kept[name] }, saved ?? {})) delete kept[name];
     }
   }
-  return kept;
+  // A file is held as it was read and written as its id (objectstack#47935).
+  return withStoredFiles(kept, def.fields);
 }
 
 /**

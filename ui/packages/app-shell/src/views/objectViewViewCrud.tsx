@@ -180,6 +180,7 @@ export function listOpensOnView({
         savedViews: saved,
         viewOverrides: {},
         fallbackTab: () => ({ id: ALL_RECORDS_VIEW_ID, type: 'grid' }),
+        onlyAddedListsOf: objectDef?._onlyAddedLists ? objectDef.name : undefined,
     }).map((tab) => views.find((view) => view.id === tab.id) ?? tab);
     const rowOf = new Map(saved.map((sv) => [viewRowId(sv), sv]));
     const orderOf = (id: string): number | undefined => {

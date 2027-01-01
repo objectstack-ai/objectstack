@@ -526,7 +526,7 @@ export class MessagingServicePlugin implements Plugin {
             // Company Settings through `renamedFrom`, and the epic's table puts
             // them here, so the two are split around platform-objects' entries:
             // Notification Templates first (100), then Email Channel and SMS
-            // Channel (200), Notification Preferences (300), Delivery Log (400).
+            // Channel (200), Notification Preferences (300).
             // Both groups are ungated, so who sees them does not change.
             navigationContributions: [
                 {

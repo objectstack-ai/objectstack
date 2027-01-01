@@ -9,9 +9,12 @@
  * engine, which the driver compiles into the statement that groups
  * (`@objectstack/objectql`, `aggregate-order-cut.ts`). The engine judges the
  * names against the row (`INVALID_SORT` / 400) and refuses what no statement
- * serves (`INVALID_QUERY` / 400: a `having`, an aggregate computed in the
- * application, a driver that does not compile it). Nothing is sorted here
- * (Prime Directive 5, ruling record 6888468549).
+ * serves (`INVALID_QUERY` / 400: a `having` the statement does not apply, an
+ * aggregate computed in the application, a driver that does not compile it).
+ * Nothing is sorted here (Prime Directive 5, ruling record 6888468549).
+ *
+ * [#47176] A `having` the statement applies drops its groups first: the order,
+ * the cut and the count are of the groups it keeps.
  *
  * [#47173] `offset` skips groups of that order before `limit` counts, in the
  * same statement. A page that names no `orderBy` is ordered by the group keys,
@@ -78,7 +81,7 @@ export function groupedOrderSources(
 
 /**
  * Read the groups in the order asked for, at most `limit` of them (absent is
- * every group), with the count of every group before the cut. `limit: 0`
+ * every group), with the count of the groups before the cut (those a `having` keeps). `limit: 0`
  * answers no group and that count: the count rides on a row of the cut, so one
  * group is read for it and not served. A read the engine answered without the count
  * was not ordered, and its rows are not an answer. `offset` groups are skipped

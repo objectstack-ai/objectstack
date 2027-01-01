@@ -1163,12 +1163,30 @@ export interface MenuLabelSplit {
 }
 
 /**
+ * Whether a translated name of `entry` is its stored label too, until the
+ * source language gives it one (objectstack#47838): it has no stored label, and
+ * nothing it opens has a name to show in its place. A link would show its
+ * address, a group its id, the AI inquiry page its component's name. This
+ * narrows ruling (4) of objectstack#36363, that the stored label holds text in
+ * the source language only, for these three; a stored label, once there, is
+ * never written from another language. `shown` is the served entry, `null` for
+ * one added in this session; one shown but not in the stored menu is another
+ * package's, and is not written.
+ */
+function needsStoredName(entry: MenuEntry, shown: MenuEntry | null, stored: MenuEntry | undefined): boolean {
+  if (entry.type !== 'url' && !isGroup(entry) && !isAiChatEntry(entry)) return false;
+  return stored ? !stored.label : !shown;
+}
+
+/**
  * Split the label edits that turned `served` into `edited` (objectstack#36504):
  * those {@link labelGoesToTranslation} sends to `language`'s translation come
  * out as `labels`, and the entry is put back with its served label, so the
  * stored label is never written from them; an entry added with a label typed
  * outside the source language is stored without one, its base label left
- * for the source language to set (review N5 of objectstack#36437). A cleared
+ * for the source language to set (review N5 of objectstack#36437), save one
+ * that would then show its address or its id ({@link needsStoredName}): that
+ * one stores the typed name as well (objectstack#47838). A cleared
  * name drops the entry's translation (`null`). `storedById` is the stored
  * entry behind each served one (`storedEntriesById`).
  *
@@ -1180,6 +1198,10 @@ export interface MenuLabelSplit {
  * text. The entry is the Studio nav editors' own choice (`renamedLabel` /
  * `clearedLabel`), never a second copy of it. A plain-string label is
  * replaced as before.
+ *
+ * `both` names the entries whose stored label and translation are one text
+ * (objectstack#47973): a name typed for one stays in the menu and comes out
+ * as a label too.
  */
 export function splitLabelEdits(
   served: Menu,
@@ -1187,6 +1209,7 @@ export function splitLabelEdits(
   storedById: ReadonlyMap<string, MenuEntry>,
   language: MenuLabelLanguage,
   shownIn: string,
+  both: (id: string) => boolean = () => false,
 ): MenuLabelSplit {
   const s = locate(served, idOf);
   const labels = new Map<string, string | null>();
@@ -1203,13 +1226,16 @@ export function splitLabelEdits(
       const was = id ? s.get(id)?.entry ?? null : null;
       const typed = (entry as Record<string, unknown>).label;
       const relabelled = was ? JSON.stringify(typed) !== JSON.stringify(was.label) : typed !== undefined;
-      if (id && relabelled && labelGoesToTranslation(language, was, storedById.get(id))) {
+      if (id && was && relabelled && both(id)) {
+        labels.set(id, typeof typed === 'string' && typed ? typed : null);
+      } else if (id && relabelled && labelGoesToTranslation(language, was, storedById.get(id))) {
         const text = typeof typed === 'string' && typed ? typed : null;
         // An entry added without a name has no translation to drop.
         if (text !== null || was) labels.set(id, text);
         const { label: _typed, ...rest } = next as Record<string, unknown>;
+        if (text !== null && needsStoredName(entry, was, storedById.get(id))) next = { ...rest, label: text };
         // In its place, so an entry only relabelled reads as unchanged and the menu is not written.
-        next = was && was.label !== undefined ? { ...next, label: was.label } : rest;
+        else next = was && was.label !== undefined ? { ...next, label: was.label } : rest;
       } else if (relabelled && was && isLocaleMap(was.label)) {
         // The stored label, shown as served: the served map is the stored one.
         const { label: _typed, ...rest } = next as Record<string, unknown>;

@@ -87,10 +87,24 @@ export function expressionDefaultFields(objectSchema: CreateDefaultsSchema | nul
 
 /**
  * The value of each expression default `payload` leaves out, by field. A field
- * whose value the form cannot know, or whose default does not evaluate, is
- * absent.
+ * whose value the form cannot know, or whose default comes to nothing, is
+ * absent; {@link settleCreateDefaults} tells the two apart.
  */
 export function resolveCreateDefaults(
+  objectSchema: CreateDefaultsSchema | null | undefined,
+  payload: Readonly<Record<string, unknown>>,
+  facts: CreateDefaultsFacts,
+): Record<string, unknown> {
+  const answers = settleCreateDefaults(objectSchema, payload, facts);
+  return Object.fromEntries(Object.entries(answers).filter(([, value]) => value !== null));
+}
+
+/**
+ * {@link resolveCreateDefaults}, with `null` for a default the insert leaves
+ * unset too: it evaluates to nothing, or not at all, over this record
+ * (objectstack#47726). Only a field the server may still fill is absent.
+ */
+export function settleCreateDefaults(
   objectSchema: CreateDefaultsSchema | null | undefined,
   payload: Readonly<Record<string, unknown>>,
   facts: CreateDefaultsFacts,
@@ -137,10 +151,12 @@ export function resolveCreateDefaults(
         timeZone: facts.timeZone,
         now,
       });
-      if (answer.status === 'unknown') unknown.add(name);
-      if (answer.status !== 'value') continue;
-      record[name] = answer.value;
-      if (answer.value !== null) answers[name] = answer.value;
+      if (answer.status === 'unknown') {
+        unknown.add(name);
+        continue;
+      }
+      answers[name] = answer.status === 'value' ? answer.value : null;
+      if (answer.status === 'value') record[name] = answer.value;
     }
   }
   return answers;

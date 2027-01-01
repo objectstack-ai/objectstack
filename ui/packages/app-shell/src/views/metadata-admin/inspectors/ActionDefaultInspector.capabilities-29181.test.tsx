@@ -113,20 +113,17 @@ async function pick(label: string, option: string) {
 }
 
 function typeSource(source: string) {
-  fireEvent.change(screen.getByPlaceholderText(/\(input, ctx\) => result/), { target: { value: source } });
+  fireEvent.change(screen.getByLabelText('Script body'), { target: { value: source } });
 }
 
 const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
 const bodyOf = (draft: Draft) => sent(draft).body as Draft;
 
 describe('ActionDefaultInspector — script body capabilities (objectstack#29181)', () => {
-  it('the card path: Run a script → Sandboxed JS shows the control; ticking api.write grants it and the action parses', async () => {
+  it('the card path: Run a script shows the control; ticking api.write grants it and the action parses', async () => {
     const seen = mountHost(NEW_ACTION);
     await pick('What it does', RUN_A_SCRIPT);
-    // The seeded language is the expression one: no grant list yet.
-    expect(screen.queryByTestId(CONTROL)).toBeNull();
-
-    await pick('Script language', SANDBOXED_JS);
+    // The seeded language is JavaScript (objectstack#46635), so the grant list is there.
     typeSource(WRITE_SOURCE);
 
     const control = screen.getByTestId(CONTROL);

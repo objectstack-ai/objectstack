@@ -104,7 +104,17 @@ function stackFramesOf(stack: string): StackFrame[] {
   return frames;
 }
 
-function sourceMapOf(bundle: EvaluatedConfigBundle): { map: SourceMap; sources: Set<string> } | undefined {
+type BundleSourceMap = { map: SourceMap; sources: Set<string> } | undefined;
+const SOURCE_MAPS = new WeakMap<EvaluatedConfigBundle, { value: BundleSourceMap }>();
+
+/** The bundle's inline map, decoded once: `os migrate meta` locates several calls in one bundle. */
+function sourceMapOf(bundle: EvaluatedConfigBundle): BundleSourceMap {
+  let known = SOURCE_MAPS.get(bundle);
+  if (!known) SOURCE_MAPS.set(bundle, (known = { value: decodeSourceMap(bundle) }));
+  return known.value;
+}
+
+function decodeSourceMap(bundle: EvaluatedConfigBundle): BundleSourceMap {
   const match = INLINE_SOURCE_MAP_RE.exec(bundle.text);
   if (!match) return undefined;
   try {

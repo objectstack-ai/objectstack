@@ -5081,6 +5081,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Seed-Schlüssel",
         help: "Kennzeichnet eine Zeile der Startdaten: die Felder, über die sie abgeglichen wurde, mit ihren Werten, als JSON, zum Beispiel `[[\"name\",\"Acme\"]]`."
       },
+      record_id: {
+        label: "Datensatz-ID",
+        help: "Der Datensatz, den die Seed-Daten angelegt haben. Leer, wenn schon ein Datensatz mit demselben Schlüssel vorhanden war oder wenn er geladen wurde, bevor diese Angabe gespeichert wurde."
+      },
       organization_id: {
         label: "Organisation",
         help: "Die Organisation, in der die Seed-Zeile angekommen ist. Wird die Organisation gelöscht, werden auch ihre Zeilen gelöscht."
