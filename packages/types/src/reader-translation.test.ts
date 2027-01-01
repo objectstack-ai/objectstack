@@ -84,6 +84,25 @@ describe('[#47514] the platform\'s text in a language the project did not declar
   });
 });
 
+describe('a project that declares a regional spelling the platform table does not list', () => {
+  it.each([
+    [['en-GB'], 'en'],
+    [['en-GB'], 'en-US'],
+    [['en', 'de-DE'], 'de'],
+    [['en', 'fr-FR'], 'fr'],
+    [['en', 'ko-KR'], 'ko'],
+  ])('declares %j, read in %s: its own wording comes before the platform\'s, which answers where it has none', (declared, requested) => {
+    const regional = declared[declared.length - 1];
+    const base = service(declared, {
+      en: { messages: { greeting: 'platform', other: 'platform' } },
+      [requested]: { messages: { greeting: 'platform', other: `platform ${requested}` } },
+      [regional]: { messages: { greeting: 'project' } },
+    });
+    expect(readerText(base, 'messages.greeting', requested)).toBe('project');
+    expect(readerText(base, 'messages.other', requested)).toBe(requested === 'en-US' ? 'platform' : `platform ${requested}`);
+  });
+});
+
 describe('readerLocale', () => {
   it('answers the declared language a tag names, and keeps a tag that names another', () => {
     expect(readerLocale(service(['en', 'zh-Hans']), 'en-US')).toBe('en');

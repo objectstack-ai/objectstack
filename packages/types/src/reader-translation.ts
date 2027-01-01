@@ -153,7 +153,9 @@ function holdsText(translations: unknown, key: string): boolean {
  * matches everywhere else.
  *
  * `ownerPackageId` is the package whose text `key` is, where the caller knows
- * it: one that declares `i18n` is read in its declared languages.
+ * it: for one that declares `i18n` the platform language is never put before
+ * the declared language that matches. With no match the tag stays as asked, so a
+ * text it ships in a language it left out is still found by `t()`.
  */
 export function readerTextLocale(
   i18n: ReaderI18n | null | undefined,
@@ -168,6 +170,10 @@ export function readerTextLocale(
   const tag = resolveLocaleAmong(requested, PLATFORM_LOCALE_TAGS);
   if (tag === undefined || typeof i18n?.getTranslations !== 'function') return declared;
   try {
+    // A regional spelling the platform table does not list (`en-GB` read by
+    // `en`) is the reader's own language: the project's words come first.
+    if (matched !== undefined && resolveLocaleAmong(matched, PLATFORM_LOCALE_TAGS) === tag
+      && holdsText(i18n.getTranslations(matched), key)) return matched;
     return holdsText(i18n.getTranslations(tag), key) ? tag : declared;
   } catch {
     return declared;
