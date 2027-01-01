@@ -1574,7 +1574,7 @@ function validateOne(
     if (!systemWrite && s.includes('\u0000')) {
       return fail(
         'invalid_format',
-        { type: t, detail: 'it holds the NUL character (U+0000), which the database cannot store; remove it' },
+        { type: t, detail: 'it holds the NUL character (U+0000), which a text value cannot carry; remove it' },
         'invalid_value_shape',
       );
     }

@@ -34,7 +34,8 @@ import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
  * security, as on a direct read of that object.
  *
  * An entry's `object` that is ANOTHER object is refused with `400
- * INVALID_QUERY` at `expand.<rel>.object`. The field's own name is accepted,
+ * INVALID_QUERY` at `expand.<rel>.object`. The two are compared as the registry
+ * resolves them, so the right object is accepted under either of its names. The field's own name is accepted,
  * because this door's list form writes it there, and so is a name the door
  * serves no object under: `user` for `sys_user` is what the documentation shows,
  * and an answer for a withheld object would tell that it exists.
@@ -52,7 +53,7 @@ export function assertExpandProjectionsExist(
         if (!target || isStoredMetadataBodyObject(target)) continue;
         const path = `${prefix}.${rel}`;
         const named = entry.object;
-        if (typeof named === 'string' && named !== target && named !== rel
+        if (typeof named === 'string' && named !== rel && servedName(engine, named) !== servedName(engine, target)
             && engine.registry?.getObject?.(named) && servesExpansionTarget.call({ engine }, named)) {
             refuseOtherExpandObject(source, rel, target, named, `${path}.object`);
         }
@@ -61,6 +62,11 @@ export function assertExpandProjectionsExist(
         }
         if (isPlainRecord(entry.expand)) assertExpandProjectionsExist(engine, target, entry.expand, `${path}.expand`);
     }
+}
+
+/** The name the registry serves an object under: a stored `crm__account` answers to `account` as well. */
+function servedName(engine: ObjectStackProtocolImplementation['engine'], name: string): string {
+    return engine.registry?.getObject?.(name)?.name ?? name;
 }
 
 function refuseOtherExpandObject(source: string, rel: string, target: string, named: string, param: string): never {

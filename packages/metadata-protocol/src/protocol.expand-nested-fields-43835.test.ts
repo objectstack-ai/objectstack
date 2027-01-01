@@ -34,10 +34,17 @@ const text = (name: string, extra: Record<string, unknown> = {}) => ({ name, lab
 const object = (name: string, fields: Record<string, unknown>, enable?: Record<string, unknown>): ServiceObject =>
     ({ name, label: name, ...(enable ? { enable } : {}), fields: { name: text('name'), ...fields } } as unknown as ServiceObject);
 
+// The registry serves an object stored as `crm__nf_case` under its short name too.
+const CASE = object('crm__nf_case', {});
+
 const SCHEMAS: Record<string, unknown> = {
+    nf_case: CASE,
+    crm__nf_case: CASE,
     nf_deal: object('nf_deal', {
         account: lookup('account', 'nf_account'),
         owner: { name: 'owner', label: 'Owner', type: 'user' },
+        issue: lookup('issue', 'nf_case'),
+        issue_full: lookup('issue_full', 'crm__nf_case'),
         hidden: lookup('hidden', 'nf_hidden'),
         beta: lookup('beta', 'nf_beta'),
         stored: lookup('stored', 'sys_metadata'),
@@ -185,6 +192,8 @@ describe('an expand entry that names another object than its field refers to', (
 
     it.each([
         ['the right one', { account: { object: 'nf_account' } }],
+        ['the right one by its full name', { issue: { object: 'crm__nf_case' } }],
+        ['the right one by its short name', { issue_full: { object: 'nf_case' } }],
         ['none', { account: { fields: ['name'] } }],
         ['the field itself, as the list form writes it', { account: { object: 'account' } }],
         ['a name that is no object, such as `user` in the documentation', { owner: { object: 'user', fields: ['name'] } }],
