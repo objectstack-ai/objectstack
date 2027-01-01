@@ -285,6 +285,30 @@ describe('objectstack#47919 — a decision taken in this tab reads the waiting c
     expect(approvalsReads()).toBe(3);
   });
 
+  it('decided on a page that shows no count (the phone): the count is read when it is shown again', async () => {
+    const first = renderHook(() => useSharedPendingApprovalsCount());
+    await settle();
+    first.unmount();
+
+    waiting = 0;
+    await announce('sys_approval_request');
+    expect(approvalsReads()).toBe(1);
+
+    const second = renderHook(() => useSharedPendingApprovalsCount());
+    await settle();
+    expect(second.result.current).toBe(0);
+    expect(approvalsReads()).toBe(2);
+  });
+
+  it('CONTROL: shown again with nothing decided in between, a fresh answer is not read again', async () => {
+    const first = renderHook(() => useSharedPendingApprovalsCount());
+    await settle();
+    first.unmount();
+    renderHook(() => useSharedPendingApprovalsCount());
+    await settle();
+    expect(approvalsReads()).toBe(1);
+  });
+
   it('CONTROL: another object, the inbox feed, and a feed nobody shows read nothing', async () => {
     const { unmount } = mountBothFeeds();
     await settle();

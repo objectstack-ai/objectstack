@@ -344,7 +344,7 @@ class SharedFeed<T> {
     /**
      * The object whose changes in this tab make the answer stale
      * (objectstack#47919): a write announced on the data bus
-     * (`notifyDataChanged`) reads the feed once, now.
+     * (`notifyDataChanged`) reads the feed once: now, or when it is next shown.
      */
     private readonly staledBy?: string,
   ) {
@@ -408,7 +408,9 @@ class SharedFeed<T> {
         this.stopPolling();
         this.unbindVisibility();
         this.unbindPush();
-        this.unbindChanges();
+        // The data bus stays bound: a decision is often taken on a page that
+        // shows no count (the phone's request page), and the count must not
+        // come back with its old answer (objectstack#47919).
       }
     };
   }
@@ -421,15 +423,24 @@ class SharedFeed<T> {
    */
   pushedChange(): void {
     if (!this.pushable || this.consumers === 0) return;
+    this.changed();
+  }
+
+  /**
+   * The answer in hand is out of date. A feed somebody shows reads now; one
+   * nobody shows reads when it is next shown, whatever its freshness window says.
+   */
+  private changed(): void {
     if (this.inFlight) this.changedInFlight = true;
-    else void this.refresh(true);
+    else if (this.consumers > 0) void this.refresh(true);
+    else this.fetchedAt = 0;
   }
 
   private bindChanges(): void {
     const object = this.staledBy;
     if (!object || this.unsubscribeChanges) return;
     this.unsubscribeChanges = subscribeDataChanges((change) => {
-      if (dataChangeMatches(change, object)) this.pushedChange();
+      if (dataChangeMatches(change, object)) this.changed();
     });
   }
 
@@ -523,9 +534,9 @@ class SharedFeed<T> {
       else this.fail();
     } finally {
       this.inFlight = false;
-      const changed = this.changedInFlight;
+      const stale = this.changedInFlight;
       this.changedInFlight = false;
-      if (this.consumers > 0 && changed) void this.refresh(true);
+      if (stale) this.changed();
       else if (superseded() && this.consumers > 0) void this.refresh();
       // Re-arm from one place. `schedule` is a no-op while a timer is pending,
       // so the poll tick's own re-arm below is unaffected; what this adds is
@@ -947,8 +958,9 @@ const NO_APPROVALS: PendingApprovalPage = { requests: [], total: 0 };
  * the count from the list's length to the page's `total`, still one read).
  *
  * A decision taken anywhere in this tab announces `sys_approval_request` on the
- * data bus, and the feed reads once on it (objectstack#47919): the badge does
- * not keep a decided request until the next poll.
+ * data bus, and the feed reads once on it, or when it is next shown
+ * (objectstack#47919): the badge does not keep a decided request until the
+ * next poll.
  */
 const approvalsFeed = new SharedFeed<PendingApprovalPage>(NO_APPROVALS, APPROVALS_POLL_MS, true, 'sys_approval_request');
 

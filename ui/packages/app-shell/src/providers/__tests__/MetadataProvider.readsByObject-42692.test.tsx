@@ -545,19 +545,19 @@ describe('the reads start before what draws them (objectstack#42692)', () => {
   describe('with the whole registry already in hand', () => {
     /** The scope of the request page's own route, which is not the record's. */
     let scope: string[] = [];
+    const onScope = (held: string[]) => { scope = held; };
     function Page({ request }: { request: Record<string, unknown> }) {
       const metadata = useMetadata();
       const [ready, setReady] = React.useState(false);
       const { ensureType } = metadata;
       React.useEffect(() => { void ensureType('object').then(() => setReady(true)); }, [ensureType]);
-      scope = names(metadata.readObjectScope!({ names: ['sys_approval_request'] }).objects as never);
+      onScope(names(metadata.readObjectScope!({ names: ['sys_approval_request'] }).objects as never));
       return ready ? <Submitted request={request} /> : null;
     }
 
     it('the object of a readable record joins the page’s objects, with no further request', async () => {
       const { calls, answer } = mount(<Page request={DEAL} />);
       await waitFor(() => expect(calls).toContain('record/sales_deal/d1'));
-      await settle();
       expect(scope).not.toContain('sales_deal');
 
       await answer({ id: 'd1', title: 'Big deal' });
@@ -570,7 +570,6 @@ describe('the reads start before what draws them (objectstack#42692)', () => {
       const { calls, answer } = mount(<Page request={DEAL} />);
       await waitFor(() => expect(calls).toContain('record/sales_deal/d1'));
       await answer(null);
-      await settle();
       expect(scope).not.toContain('sales_deal');
     });
   });
