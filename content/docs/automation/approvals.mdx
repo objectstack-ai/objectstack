@@ -1592,9 +1592,9 @@ in both cases. A later step reads `vars.hand_over.reassigned`. The reasons are:
 
 Everything else the *Reassign* action refuses fails the step: a `to` that does
 not exist, one who is already waiting on the request, the submitter where the
-action refuses them, or somebody
-the approval step [excludes](#people-who-may-not-approve). Add a `fault` edge if
-the flow should go on.
+action refuses them, or somebody the approval step
+[excludes](#people-who-may-not-approve). Add a `fault` edge if the flow should go
+on.
 
 **Who may move what.** The step acts as the run does. With `runAs: 'system'` it
 moves any place. With `runAs: 'user'` it may do what that person may do with the
