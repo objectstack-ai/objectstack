@@ -339,7 +339,7 @@ export const RELATIONSHIP_INLINE_EDIT_NEEDS_BULK = 'relationship/inline-edit-nee
  * copy of its table.
  *
  * Silent where that save never happens: a grid the declarations keep read-only
- * for everybody, always, on a parent nobody creates with New
+ * for everybody, always, where New saves nothing of it either
  * (`placed-grid-never-saves.ts`, objectstack#48061). A locked parent that still
  * offers New is reported, and the message names New.
  *
@@ -381,7 +381,7 @@ export function lintInlineEditBulk(objects: any[], options: DataModelLintOptions
           target === parent ? 'parent' : 'child',
         );
         if (save === 'never') continue;
-        const onlyOnCreate = save === 'only-on-create';
+        const onlyOnCreate = save !== 'may-save';
         reported.add(target);
         issues.push({
           severity: 'warning',
@@ -394,7 +394,9 @@ export function lintInlineEditBulk(objects: any[], options: DataModelLintOptions
             `enable.apiMethods without 'bulk', so that save is refused 405 OBJECT_API_METHOD_NOT_ALLOWED` +
             (onlyOnCreate
               ? `. ${parent}'s uiReadonlyWhen locks these rows when a record is edited, but never on New, ` +
-                `which still saves ${parent} together with the ${child.name} rows entered there`
+                (save === 'only-on-create'
+                  ? `which still saves ${parent} together with the ${child.name} rows entered there`
+                  : `which still saves ${parent} through that batch`)
               : ''),
           path: `objects[${j}].enable.apiMethods`,
           fix:

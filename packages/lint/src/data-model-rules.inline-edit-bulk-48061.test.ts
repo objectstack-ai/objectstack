@@ -17,6 +17,7 @@ import { lintInlineEditBulk, RELATIONSHIP_INLINE_EDIT_NEEDS_BULK } from './data-
 import { runAuthoringRules } from './authoring-rules.js';
 
 const NO_BULK = { apiMethods: ['get', 'list', 'create', 'update', 'delete'] };
+const READ_ONLY_API = { apiMethods: ['get', 'list'] };
 const LOCKED = { uiReadonlyWhen: P`true` };
 const NO_NEW = { userActions: { create: false } };
 
@@ -62,6 +63,18 @@ describe('a placed list that never saves needs no bulk (#48061)', () => {
     }
   });
 
+  it('is silent when uiReadonly: true holds a field whose own uiReadonlyWhen would open it', () => {
+    expect(at([report({ ...LOCKED, ...NO_NEW }), expense({ uiReadonly: true, uiReadonlyWhen: 'false' })])).toEqual([]);
+  });
+
+  it('reads New as closed when the parent API grants no create', () => {
+    expect(at([report({ ...LOCKED, enable: READ_ONLY_API }), expense()])).toEqual([]);
+  });
+
+  it('is silent about a child whose API grants no create: New offers no line', () => {
+    expect(at([report(LOCKED), expense({}, { enable: READ_ONLY_API })])).toEqual([]);
+  });
+
   it('is silent through the registry, which os lint, os validate and os build run', () => {
     const run = (parent: object) => {
       const stack = { objects: [parent, expense()] };
@@ -96,6 +109,26 @@ describe('every other list still warns (#48061)', () => {
     expect(issue?.fix).toContain('userActions: { create: false } on report');
   });
 
+  it('the child API grants create: says that New saves the lines, for parent and child', () => {
+    const issues = lintInlineEditBulk([report({ ...LOCKED, enable: NO_BULK }), expense()]);
+    expect(issues.map((i) => i.path).sort()).toEqual([ON_PARENT, ON_CHILD]);
+    for (const issue of issues) {
+      expect(issue.message).toMatch(
+        /but never on New, which still saves report together with the expense rows entered there$/,
+      );
+    }
+  });
+
+  it('the child API grants no create: warns on the parent only, and claims no lines on New', () => {
+    const issues = lintInlineEditBulk([
+      report({ ...LOCKED, enable: NO_BULK }),
+      expense({}, { enable: READ_ONLY_API }),
+    ]);
+    expect(issues.map((i) => i.path)).toEqual([ON_PARENT]);
+    expect(issues[0]?.message).toMatch(/but never on New, which still saves report through that batch$/);
+    expect(issues[0]?.fix).toContain('userActions: { create: false } on report');
+  });
+
   it('does not offer to close New where that would not end the save', () => {
     const [issue] = lintInlineEditBulk([report(LOCKED), expense({ uiReadonlyWhen: 'false' })]);
     expect(issue?.fix).toBe("add 'bulk' to expense.enable.apiMethods");
@@ -115,5 +148,11 @@ describe('every other list still warns (#48061)', () => {
     const objects = [report({ ...LOCKED, ...NO_NEW }), expense()];
     const objectExtensions = [{ extend: 'expense', fields: { note: { type: 'text', uiReadonlyWhen: 'false' } } }];
     expect(at(objects, { objectExtensions })).toEqual([ON_CHILD]);
+  });
+
+  it('counts a field an extension adds to the parent', () => {
+    const objects = [report({ ...LOCKED, ...NO_NEW, enable: NO_BULK }), expense()];
+    const objectExtensions = [{ extend: 'report', fields: { note: { type: 'text', uiReadonlyWhen: 'false' } } }];
+    expect(at(objects, { objectExtensions })).toEqual([ON_PARENT]);
   });
 });
