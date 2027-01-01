@@ -26,7 +26,9 @@ import {
   installedPackagesOf,
   printInstalledPackages,
   refuseWithoutAppObjects,
+  REWRITE_SKIPPED_SCHEMA_SYNC_NOTE,
   rewritingBoot,
+  skippedSchemaSyncField,
   verifiedRunIncomplete,
   withoutCleanAnswer,
 } from '../../utils/installed-packages-reading.js';
@@ -219,6 +221,9 @@ export default class MigrateStoredExpressions extends Command {
       return;
     }
 
+    // Before any work: a declared column or table the database lacks can end the walk, so the note is printed first.
+    if (!flags.json && stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
+
     try {
       const engine: StoredExpressionBackfillEngine = stack.kernel.getService('objectql');
       if (typeof engine?.computeStoredExpressionsOver !== 'function') {
@@ -268,6 +273,7 @@ export default class MigrateStoredExpressions extends Command {
         await emitJson({
           database: reportedDatabase(stack).database,
           installedPackages: installedPackagesOf(stack.composition),
+          ...skippedSchemaSyncField(stack),
           // Why the walk does not cover the whole deployment, or `null`.
           incomplete: incomplete?.error ?? null,
           apply,
@@ -314,7 +320,7 @@ export default class MigrateStoredExpressions extends Command {
       if (gap) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
-      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
+      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error), ...skippedSchemaSyncField(stack) }, 0, { compact: true }); this.exit(1); }
       // `INVALID_FIELD` is the run refusing an object or field before its walk ("Refused before
       // the walk read or wrote any row."). The boot ran first, so on a SQLite file the note follows.
       const journalNote = error?.code === 'INVALID_FIELD'

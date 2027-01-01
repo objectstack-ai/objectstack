@@ -14,6 +14,8 @@ plugin-dev's founding design — *"any core-service slot not occupied by a real 
 
 What remains of plugin-dev is the part that was always its real value: **assembly** — one plugin that wires ObjectQL, driver-memory, auth, security, the HTTP server, REST, the dispatcher, and app metadata for a zero-config dev boot. An unoccupied slot stays unoccupied in every mode; "the capability is present" means the same thing in dev as in production.
 
+> **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** `DevPlugin` no longer wires driver-memory, named here and in D7. The database it wires is an in-memory SQLite, connected through `DefaultDatasourcePlugin`.
+
 Disposition is tiered (fabricators go first, duplicates merge into core's fallback family, the working in-memory implementations point at the real packages that already exist) — not a flag-day.
 
 ## Context
