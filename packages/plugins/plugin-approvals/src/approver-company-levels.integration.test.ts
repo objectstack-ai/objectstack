@@ -7,8 +7,8 @@
  *
  * Four parts: which holders each record's company leads to; the doors at a slot
  * that names the position itself; the steps that were pending when the second
- * company started to count; and the entries that name another organization, which
- * the companies of this one change nothing for.
+ * company started to count; and the requests opened while an entry could still name
+ * another organization, which the companies of this one change nothing for.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -131,6 +131,28 @@ async function boot(units: Unit[], posts: Record<string, Array<[user: string, un
       submitterId: 'u_sub', record: { id, title: id }, organizationId: ORG,
     }, as('u_sub'));
   };
+  /**
+   * A request as it was opened while an entry could still name another organization
+   * (ADR-0105 D9), which the group's own directory then answered. The resolver refuses
+   * such an entry now, so the older look-up is played for the one opening only: what
+   * the doors and the second look-up do with the request afterwards is the real code.
+   */
+  const openBefore: typeof open = async (...args) => {
+    const { resolver, holders } = svc as any;
+    const played = [vi.spyOn(resolver, 'refuseRetiredOrganization').mockImplementation(() => {})];
+    for (const method of ['resolveApproverSpec', 'resolveExpressionApprovers']) {
+      const real = resolver[method].bind(resolver);
+      // (entry, record, organization, now, substitutions, …, subject)
+      played.push(vi.spyOn(resolver, method).mockImplementation(((spec: any, ...rest: any[]) => {
+        if (spec.organization && spec.organization !== 'plant') { rest[1] = 'org_g'; rest[7] = undefined; }
+        return real(spec, ...rest);
+      }) as never));
+    }
+    const members = holders.currentMembersAmong.bind(holders);
+    played.push(vi.spyOn(holders, 'currentMembersAmong').mockImplementation(((users: string[], org: string, group: string) => (
+      org === 'org_g' ? users : members(users, org, group))) as never));
+    try { return await open(...args); } finally { for (const spy of played) spy.mockRestore(); }
+  };
   const stored = async (id: string): Promise<any> => {
     const [row]: any[] = await engine.find('sys_approval_request', { where: { id }, ...SYS });
     return { ...row, slate: String(row.pending_approvers ?? '').split(',').filter(Boolean).sort(), cfg: JSON.parse(row.node_config_json) };
@@ -144,7 +166,7 @@ async function boot(units: Unit[], posts: Record<string, Array<[user: string, un
   const actions = (id: string, action: string): Promise<any[]> =>
     engine.find('sys_approval_action', { where: { request_id: id, action }, ...SYS });
   const seen = async (ctx: any) => (await svc.listRequests({ status: 'pending' }, ctx)).map((r) => r.id).sort();
-  return { engine, svc, insert, unit, post, leave, deal, open, stored, without, actions, seen, errors, warns, emits, tenancy, lookUp: positionStepSourceOf(svc) };
+  return { engine, svc, insert, unit, post, leave, deal, open, openBefore, stored, without, actions, seen, errors, warns, emits, tenancy, lookUp: positionStepSourceOf(svc) };
 }
 type Rig = Awaited<ReturnType<typeof boot>>;
 
@@ -236,7 +258,7 @@ describe('whom a position leads to, by the company of the record', () => {
       const plain = await (rig.svc as any).holders.expandPositionUsers('mgr', ORG);
       const before = find.mock.calls.map(([name]) => name);
       find.mockClear();
-      const asked = await (rig.svc as any).holders.expandPositionUsers('mgr', ORG, ORG, { object: 'crm_deal', recordId: 'd1' });
+      const asked = await (rig.svc as any).holders.expandPositionUsers('mgr', ORG, { object: 'crm_deal', recordId: 'd1' });
       expect(asked).toEqual(plain);
       expect(asked.sort()).toEqual(['m_a', 'm_far']);
       expect(find.mock.calls.map(([name]) => name)).toEqual(['sys_business_unit', ...before]);
@@ -523,7 +545,7 @@ describe('the steps pending when the second company starts to count', () => {
     const fallback = (value: string, extra: Record<string, unknown> = {}) => ({
       onEmptyApprovers: 'fallback', fallbackApprovers: [{ type: 'expression', value, resolveAs: 'position', ...extra }],
     });
-    const other = await rig.open('d1', 'coB', POSITION('fin'), fallback("['dir']", { organization: '$root' }));
+    const other = await rig.openBefore('d1', 'coB', POSITION('fin'), fallback("['dir']", { organization: '$root' }));
     // It opened on the fallback, which answered `fin`; asked again now it would answer `mgr`.
     const answered = await rig.open('d2', 'coB', POSITION('nobody'), fallback("current.owner == 'u_named' ? ['mgr'] : ['fin']"));
     for (const { id } of [other, answered]) expect((await rig.stored(id)).slate).toEqual(['f_a']);
@@ -995,7 +1017,7 @@ describe('a second look-up of a step that keeps people named by the record from 
   });
 });
 
-describe('an entry that names another organization', () => {
+describe('a request opened while an entry could name another organization', () => {
   const approve = { decision: 'approve' } as any;
   const NAMED = { type: 'user', value: 'u_named' };
   const GROUPS = (organization = '$root', value = 'mgr') => ({ type: 'position', value, organization });
@@ -1021,7 +1043,7 @@ describe('an entry that names another organization', () => {
     const ids: string[] = [];
     let one: Awaited<ReturnType<typeof counted>> | undefined;
     for (const [key, approvers, extra] of cases) {
-      const request = await rig.open(key, 'coB', approvers, extra);
+      const request = await rig.openBefore(key, 'coB', approvers, extra);
       ids.push(request.id);
       expect((await rig.stored(request.id)).slate, key).toEqual(['position:mgr', key === 'beside its own' ? 'm_b' : 'u_named'].sort());
       one ??= (await counted(), await counted());
@@ -1043,7 +1065,7 @@ describe('an entry that names another organization', () => {
 
     // The organization named by its own slug is no other one: the record's company decides.
     rig.tenancy.posture = 'group';
-    const own = await rig.open('own', 'coB', [NAMED, GROUPS('plant', 'only_a')]);
+    const own = await rig.openBefore('own', 'coB', [NAMED, GROUPS('plant', 'only_a')]);
     expect((await rig.stored(own.id)).slate).toEqual(['position:only_a', 'u_named']);
     expect(await rig.svc.getRequest(own.id, as('m_a', ['only_a']))).toBeNull();
   });
@@ -1051,7 +1073,7 @@ describe('an entry that names another organization', () => {
   it('a slot handed to the position by hand goes by the record\'s company, on such a step too', async () => {
     const rig = await boot(GROUP, { mgr: [['m_a', 'deptA'], ['m_b', 'coB']] });
     await rig.insert('sys_user_position', { user_id: 'u_named', position: 'mgr', organization_id: 'org_g' });
-    const request = await rig.open('d1', 'coB', [GROUPS()]);
+    const request = await rig.openBefore('d1', 'coB', [GROUPS()]);
     expect((await rig.stored(request.id)).slate).toEqual(['u_named']);
     await rig.svc.reassign(request.id, { to: 'position:mgr' } as any, as('u_named'));
     expect(await rig.seen(inA)).toEqual([]);
@@ -1063,15 +1085,15 @@ describe('an entry that names another organization', () => {
   it('⭐ the second company takes off nobody it asked, and leaves the slot it left', async () => {
     const rig = await boot(ONE, { mgr: [['m_a', 'deptA'], ['m_b', 'coB']], only_a: [['a_only', 'deptA']] });
     const post: any = await rig.insert('sys_user_position', { user_id: 'u_named', position: 'mgr', organization_id: 'org_g' });
-    const only = await rig.open('d1', 'coB', [GROUPS()]);
+    const only = await rig.openBefore('d1', 'coB', [GROUPS()]);
     // Both entries name the position: the group a slot counts for says which asked, where one is stored.
-    const both = await rig.open('d2', 'coB', [...POSITION('mgr'), GROUPS()], { behavior: 'unanimous' });
-    const untold = await rig.open('d5', 'coB', [...POSITION('mgr'), GROUPS()]);
-    const slot = await rig.open('d3', 'coB', [...POSITION('only_a'), GROUPS('$root', 'dir')]);
+    const both = await rig.openBefore('d2', 'coB', [...POSITION('mgr'), GROUPS()], { behavior: 'unanimous' });
+    const untold = await rig.openBefore('d5', 'coB', [...POSITION('mgr'), GROUPS()]);
+    const slot = await rig.openBefore('d3', 'coB', [...POSITION('only_a'), GROUPS('$root', 'dir')]);
     await rig.post('dir', 'm_a', 'deptA');
     // A person asked for both positions stays, by the one of the group.
     await rig.insert('sys_user_position', { user_id: 'a_only', position: 'cfo', organization_id: 'org_g' });
-    const two = await rig.open('d4', 'coB', [...POSITION('only_a'), GROUPS('$root', 'cfo')]);
+    const two = await rig.openBefore('d4', 'coB', [...POSITION('only_a'), GROUPS('$root', 'cfo')]);
     // They stay with the request they were asked on, their post in the group lost since.
     await rig.engine.delete('sys_user_position', { where: { id: post.id }, ...SYS } as any);
     rig.tenancy.posture = 'isolated';

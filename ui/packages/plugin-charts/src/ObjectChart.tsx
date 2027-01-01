@@ -9,7 +9,7 @@ import { drillDatasetMark, type DatasetDrillAnswer } from './splitChartDrill';
 import type { BucketGranularity } from '@objectstack/spec/browser-safe';
 import { asDrilled } from './drilledFilter';
 import { dateGroupCondition, objectChartGroup } from './dateGroupDrill';
-import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, balanceDrillPeriod, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, shiftRepeatedPeriod, comparedBucketPairing, compareToTrendLabelKey, COMPARE_PERIOD_LABELS, chartTypeIgnoresCompareTo, formatMonthBucketLabel, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DatasetBalanceRanges, type DimensionFieldMeta, type CompareToConfig, type CompareToFields, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
+import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, balanceDrillPeriod, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, withEmptyMacroPeriodsAsWritten, resolveContextTokens, shiftFilterByCompareTo, shiftRepeatedPeriod, comparedBucketPairing, compareToTrendLabelKey, COMPARE_PERIOD_LABELS, chartTypeIgnoresCompareTo, formatMonthBucketLabel, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DatasetBalanceRanges, type DimensionFieldMeta, type CompareToConfig, type CompareToFields, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
 import { chartLoadFailureKind, chartLoadFailureMessage, type ChartLoadFailureKind } from './chartLoadFailure';
@@ -916,7 +916,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
           // server resolves dimension labels + measure formats, so the legacy
           // client-side aggregate / groupBy-label resolution below is skipped.
           if (schema.dataset && typeof ds.queryDataset === 'function') {
-              const runtimeFilter = resolveFilterPlaceholders(schema.filter, filterScope);
+              const runtimeFilter = withEmptyMacroPeriodsAsWritten(resolveFilterPlaceholders(schema.filter, filterScope), schema.filter);
               const res = await ds.queryDataset(schema.dataset, {
                   dimensions: Array.isArray(schema.dimensions) ? schema.dimensions : [],
                   measures: Array.isArray(schema.values) ? schema.values : [],

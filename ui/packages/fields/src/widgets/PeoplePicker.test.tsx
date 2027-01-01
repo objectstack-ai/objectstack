@@ -6,10 +6,13 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Dialog, DialogContent, DialogTitle } from '@object-ui/components';
-import { PeoplePicker } from './PeoplePicker';
+import { PeoplePicker, type PeoplePickerProps } from './PeoplePicker';
+import { UserField } from './UserField';
+import { soleFit } from './soleFit';
 import { pushRecentLookupId } from './recentLookups';
 
 const users = [
@@ -414,5 +417,248 @@ describe('PeoplePicker inline popover inside a dialog', () => {
     const dialog = await screen.findByTestId('host-dialog');
     expect(screen.queryByTestId('people-picker-inline')).toBeNull();
     expect(dialog.closest('[aria-hidden="true"]')).toBeNull();
+  });
+});
+
+/**
+ * Enter on a typed text, with no row active (objectstack#46837): it takes the
+ * one person the text settles on, by the lookup's rule (`soleFit`), whether it
+ * comes before the answer or after it. In every other case nobody is chosen.
+ */
+describe('PeoplePicker: Enter on a typed text', () => {
+  const ADA = 'ada@x.io';
+  const ada = { id: 'ada', name: 'Ada Wu', email: ADA };
+  const kada = { id: 'kada', name: 'Kada Wu', email: 'kada@x.io' };
+  const nada = { id: 'nada', name: 'Nada Wu', email: 'nada@x.io' };
+  /** `sys_user` declares its email as a code by an index, not on the field. */
+  const SYS_USER = {
+    name: 'sys_user',
+    fields: { name: { type: 'text' }, email: { type: 'email' } },
+    indexes: [{ fields: ['email'], unique: 'global' }],
+  };
+  type Answer = { data: unknown[]; total?: number };
+
+  /** A backend that holds each search until the test answers it, by its text. */
+  function heldBackend(people: Array<{ id: string }> = [nada], schema: () => Promise<unknown> = async () => SYS_USER) {
+    const held = new Map<string, { resolve: (a: Answer) => void; reject: (e: Error) => void }>();
+    const find = vi.fn((_object: string, params: any) => {
+      const ids = params?.$filter?.id?.$in as string[] | undefined;
+      if (ids) return Promise.resolve({ data: people.filter((p) => ids.includes(p.id)) });
+      if (!params?.$search) return Promise.resolve({ data: people });
+      return new Promise<Answer>((resolve, reject) => held.set(params.$search, { resolve, reject }));
+    });
+    const asked = (text: string) => waitFor(() => expect(held.has(text)).toBe(true), { timeout: 2000 });
+    return {
+      ds: { find, getObjectSchema: vi.fn(schema) } as any,
+      asked,
+      answer: async (text: string, data: unknown[], total?: number) => {
+        await asked(text);
+        await act(async () => held.get(text)!.resolve({ data, total }));
+      },
+      fail: async (text: string) => {
+        await asked(text);
+        await act(async () => held.get(text)!.reject(new Error('search failed')));
+      },
+    };
+  }
+
+  const onSelect = vi.fn();
+  const onOpenChange = vi.fn();
+  const cellKey = vi.fn();
+  beforeEach(() => [onSelect, onOpenChange, cellKey].forEach((f) => f.mockClear()));
+
+  let setProps: (props: Partial<PeoplePickerProps>) => void;
+  async function open(ds: any, props: Partial<PeoplePickerProps> = {}) {
+    function Host() {
+      const [value, setValue] = useState<unknown>(props.value);
+      const [later, setLater] = useState<Partial<PeoplePickerProps>>({});
+      setProps = setLater;
+      return (
+        <div onKeyDown={cellKey}>
+          <PeoplePicker
+            {...baseProps}
+            inline
+            embedded
+            dataSource={ds}
+            targetSchema={SYS_USER}
+            onOpenChange={onOpenChange}
+            {...props}
+            {...later}
+            value={value}
+            onSelect={(v) => { onSelect(v); setValue(v); }}
+          />
+        </div>
+      );
+    }
+    render(<Host />);
+    await waitFor(() => expect(rows()).toBeGreaterThan(0));
+  }
+
+  const box = () => screen.getByTestId('people-picker-search');
+  const rows = () => screen.queryAllByTestId('person-row').length;
+  const type = (text: string) => fireEvent.change(box(), { target: { value: text } });
+  const press = (key: string, init = {}) => fireEvent.keyDown(box(), { key, ...init });
+
+  /** Enter before the answer, or once its rows are drawn. */
+  const WHEN = ['before', 'after'] as const;
+  async function enter(b: ReturnType<typeof heldBackend>, when: (typeof WHEN)[number], text: string, data: unknown[], total?: number) {
+    type(text);
+    if (when === 'before') press('Enter');
+    await b.answer(text, data, total);
+    await waitFor(() => expect(rows()).toBe(data.length));
+    if (when === 'after') press('Enter');
+  }
+
+  describe.each(WHEN)('pressed %s the answer', (when) => {
+    it('chooses the only person found, and the list cell does not see the key', async () => {
+      const b = heldBackend();
+      await open(b.ds);
+      await enter(b, when, ADA, [ada]);
+      expect(onSelect.mock.calls).toEqual([['ada']]);
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(cellKey).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['email', ADA],
+      ['email in another case, with a space pasted along', ` ${ADA.toUpperCase()} `],
+      ['name', 'ada wu'],
+    ])('chooses the one person with the text as their whole %s', async (_what, text) => {
+      const b = heldBackend();
+      await open(b.ds);
+      type(text);
+      if (when === 'before') press('Enter');
+      await b.answer(text.trim(), [kada, ada]);
+      await waitFor(() => expect(rows()).toBe(2));
+      if (when === 'after') press('Enter');
+      expect(onSelect.mock.calls).toEqual([['ada']]);
+    });
+
+    it.each([
+      ['nobody is found', 'zed', [], undefined],
+      ['two people share the name', 'Ada Wu', [ada, { ...kada, name: 'Ada Wu' }], undefined],
+      ['several are found and none is the whole text', 'ada', [ada, kada], undefined],
+      ['there are more people than the answer holds, and a name reads the text', 'Ada Wu', [ada, kada], 60],
+    ])('chooses nobody when %s, and the list cell stays open', async (_why, text, data, total) => {
+      const b = heldBackend();
+      await open(b.ds);
+      await enter(b, when, text, data, total);
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(onOpenChange).not.toHaveBeenCalled();
+      expect(cellKey).not.toHaveBeenCalled();
+    });
+
+    it('with several people: adds the person, and a second Enter does not take them out', async () => {
+      const b = heldBackend([nada, kada]);
+      await open(b.ds, { multiple: true, value: ['nada', 'kada'] });
+      await enter(b, when, ADA, [ada]);
+      await waitFor(() => expect(onSelect.mock.calls).toEqual([[['nada', 'kada', 'ada']]]));
+      press('Enter');
+      expect(onSelect).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('with several people: waits until the held people are read, so none of them is lost', async () => {
+    const b = heldBackend([nada]);
+    const find = b.ds.find;
+    let readHeld!: () => void;
+    b.ds.find = (object: string, params: any) =>
+      params?.$filter?.id?.$in
+        ? new Promise((resolve) => { readHeld = () => resolve({ data: [kada] }); })
+        : find(object, params);
+    await open(b.ds, { multiple: true, value: ['kada'] });
+    await enter(b, 'after', ADA, [ada]);
+    expect(onSelect).not.toHaveBeenCalled();
+    await act(async () => readHeld());
+    expect(onSelect.mock.calls).toEqual([[['kada', 'ada']]]);
+  });
+
+  it('a row moved to with an arrow key wins', async () => {
+    const b = heldBackend();
+    await open(b.ds);
+    type(ADA);
+    await b.answer(ADA, [kada, ada]);
+    await waitFor(() => expect(rows()).toBe(2));
+    press('ArrowDown');
+    press('Enter');
+    expect(onSelect.mock.calls).toEqual([['kada']]);
+  });
+
+  it('with an empty box the key is left to the list cell', async () => {
+    const b = heldBackend();
+    await open(b.ds);
+    press('Enter');
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(cellKey).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, () => unknown]>([
+    ['the text was changed and changed back', () => { type('a'); type(ADA); }],
+    ['another key was pressed', () => press('ArrowDown')],
+    ['the box was left', () => fireEvent.blur(box())],
+    ['the field was disabled', () => act(async () => { setProps({ disabled: true }); })],
+  ])('an Enter that waits is dropped when %s', async (_what, next) => {
+    const b = heldBackend();
+    await open(b.ds);
+    type(ADA);
+    press('Enter');
+    await next();
+    await b.answer(ADA, [ada]);
+    await waitFor(() => expect(screen.getByText('Ada Wu')).toBeTruthy());
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('an Enter that ends a composition is not ours', async () => {
+    const b = heldBackend();
+    await open(b.ds);
+    type('阿达');
+    press('Enter', { isComposing: true, keyCode: 229 });
+    await b.answer('阿达', [ada]);
+    await waitFor(() => expect(screen.getByText('Ada Wu')).toBeTruthy());
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('a failed search drops it, also for the retry', async () => {
+    const b = heldBackend();
+    await open(b.ds);
+    type(ADA);
+    press('Enter');
+    await b.fail(ADA);
+    fireEvent.click(await screen.findByText('Retry'));
+    await b.answer(ADA, [ada]);
+    await waitFor(() => expect(screen.getByText('Ada Wu')).toBeTruthy());
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it.each([1280, 375])('the user field at %i px reads the email as a code, and waits for the definition that says so', async (width) => {
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: width });
+    let define!: (schema: unknown) => void;
+    const b = heldBackend([nada], () => new Promise((resolve) => { define = resolve; }));
+    render(<UserField value={null} onChange={onSelect} dataSource={b.ds} field={{ name: 'assignee', type: 'user', label: 'Assignee' } as never} {...({} as any)} />);
+    fireEvent.click(screen.getByTestId('lookup-trigger-assignee'));
+    await waitFor(() => expect(rows()).toBe(1));
+    await enter(b, 'before', ADA, [kada, ada]);
+    expect(onSelect).not.toHaveBeenCalled();
+    await act(async () => define(SYS_USER));
+    expect(onSelect.mock.calls).toEqual([['ada']]);
+  });
+});
+
+/** The rule both pickers ask, where an index declares the code (the lookup's own file pins the rest). */
+describe('soleFit: a code declared by an index', () => {
+  const people = [{ name: 'B10', code: 'B10' }, { name: 'Shelf', code: 'B1' }];
+  const fit = (index: unknown, text = 'B1', wholeAnswer = true) =>
+    soleFit(text, people, { name: (p) => p.name, row: (p) => p }, { fields: {}, indexes: [index] }, wholeAnswer)?.name;
+
+  it('is the one field of a unique index, and no part of a longer one', () => {
+    expect(fit({ fields: ['code'], unique: 'global' })).toBe('Shelf');
+    expect(fit({ fields: ['code', 'name'], unique: 'global' })).toBeUndefined();
+    expect(fit({ fields: ['code'], unique: false })).toBeUndefined();
+  });
+
+  it('settles an answer that holds only its first page when spelled exactly, unless it is unique in a company only', () => {
+    expect(fit({ fields: ['code'], unique: 'global' }, 'B1', false)).toBe('Shelf');
+    expect(fit({ fields: ['code'], unique: 'global' }, 'b1', false)).toBeUndefined();
+    expect(fit({ fields: ['code'], unique: 'company' }, 'B1', false)).toBeUndefined();
   });
 });

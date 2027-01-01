@@ -721,6 +721,13 @@ async function readState(dbFile: string): Promise<unknown> {
   }
 }
 
+/** The tables of a SQLite file, which is not created by asking. */
+async function tablesIn(file: string): Promise<string[]> {
+  if (!existsSync(file)) return [];
+  const { schema } = await readState(file) as { schema: Array<{ type: string; name: string }> };
+  return schema.filter((entry) => entry.type === 'table' && !entry.name.startsWith('sqlite_')).map((entry) => entry.name);
+}
+
 /**
  * The seeded row, projected onto the columns the served boot created. A write
  * mode is ALLOWED to schema-sync (it adds `phone`), so `SELECT *` would differ
@@ -974,7 +981,73 @@ describe('[#47322] without build output, no mode answers over a database that no
     const { payload, exitCode } = await runJson(run, unnamed(argv));
     expect(exitCode, JSON.stringify(payload).slice(0, 400)).toBeGreaterThan(0);
     if (payload.error === 'host_config_unloadable') expect(JSON.stringify(payload)).toContain(REASON);
-    if (!label.startsWith('migrate apply')) expect(readdirSync(project)).toEqual(['objectstack.config.ts']);
+    expect(readdirSync(project)).toEqual(['objectstack.config.ts']);
+  }, CASE_TIMEOUT_MS);
+
+  // [#47541] The other ways a config does not load, the other files a boot can
+  // create, and the control: a config that loads still gets its database.
+  it.each([
+    ['a plugin entry that cannot be loaded', "export default { plugins: ['@objectstack-fixture/fx47541-absent'] };", []],
+    ['metadata with no app id', "export default { objects: [{ name: 'fx47541_a', fields: { title: { type: 'text' } } }] };", []],
+    ['a named database file that is not there', `throw new Error('${REASON}');`, ['--database-url', 'file:./named.db']],
+  ])('migrate apply creates nothing over %s', async (_name, config, more) => {
+    writeFileSync(join(project, 'objectstack.config.ts'), `${config}\n`);
+    const { payload, exitCode } = await runJson(invoke(MigrateApply), ['--yes', '--json', ...more]);
+    expect(exitCode).toBe(1);
+    expect(payload).toMatchObject({
+      message: 'refused_unloadable_host_config', created: [], applied: [], composition: { hostConfigLoaded: false },
+    });
+    expect(readdirSync(project)).toEqual(['objectstack.config.ts']);
+  }, CASE_TIMEOUT_MS);
+
+  it('migrate apply --json without --yes creates nothing, and lists what it would create', async () => {
+    writeFileSync(join(project, 'objectstack.config.ts'),
+      "export default { name: 'fx47541', objects: [{ name: 'fx47541_a', fields: { title: { type: 'text' } } }] };\n");
+    const { payload, exitCode } = await runJson(invoke(MigrateApply), ['--json']);
+    expect(exitCode).toBe(1);
+    expect(payload).toMatchObject({
+      message: 'confirmation_required', applied: [], database: join(project, '.objectstack', 'data', 'objectstack.db'),
+    });
+    expect(payload.pending.map((p: { table: string }) => p.table)).toContain('fx47541_a');
+    expect(readdirSync(project)).toEqual(['objectstack.config.ts']);
+  }, CASE_TIMEOUT_MS);
+
+  it.each([
+    ['a config that loads', ''],
+    // Asked first, then read by the boot: what is applied never goes to the in-memory stand-in.
+    ['a config that loads only the second time', 'if ((globalThis.fx47541 = (globalThis.fx47541 ?? 0) + 1) === 1) throw new Error("not yet");\n'],
+  ])('migrate apply still creates the database of %s', async (_name, before) => {
+    writeFileSync(join(project, 'objectstack.config.ts'),
+      before + "export default { name: 'fx47541', objects: [{ name: 'fx47541_a', fields: { title: { type: 'text' } } }] };\n");
+    const { payload, exitCode } = await runJson(invoke(MigrateApply), ['--yes', '--json']);
+    expect(exitCode, JSON.stringify(payload).slice(0, 400)).toBe(0);
+    expect(existsSync(join(project, '.objectstack', 'data', 'objectstack.db'))).toBe(true);
+    expect(JSON.stringify(payload.created)).toContain('fx47541_a');
+  }, CASE_TIMEOUT_MS);
+  // [#47541] The local file is no database of a project whose config declares its own for every object.
+  const DECLARED = { name: 'home47541', driver: 'sqlite', config: { filename: './home.db' } };
+  const declareHome = (rules: object[] = []): void => writeFileSync(join(project, 'objectstack.config.ts'), `export default ${JSON.stringify({
+    manifest: { id: 'com.example.fx47541', name: 'fx47541', namespace: 'fx47541', version: '0.0.0', type: 'app' },
+    datasources: [DECLARED], datasourceMapping: [...rules, { default: true, datasource: DECLARED.name }],
+    objects: ['fx47541_a', 'fx47541_b'].map((name) => ({ name, sharingModel: 'private', fields: { title: { type: 'text' } } })),
+  })};\n`);
+  const localFile = (): string => join(project, '.objectstack', 'data', 'objectstack.db');
+
+  it.each(WRITE)('$label leaves no local file beside the declared database', async ({ run, argv, label }) => {
+    declareHome();
+    const { payload } = await runJson(run, unnamed(argv));
+    expect(payload?.error, JSON.stringify(payload).slice(0, 400)).not.toBe('boot_failed');
+    // `apply` creates every table the deployment has, and the package registry's is in the local file.
+    if (label === 'migrate apply --yes') expect(await tablesIn(localFile())).toEqual(['sys_packages']);
+    else expect(readdirSync(project).filter((name) => !name.startsWith('home.db'))).toEqual(['objectstack.config.ts']);
+  }, CASE_TIMEOUT_MS);
+
+  it('a writing command does create the local file where a rule keeps an object in it', async () => {
+    declareHome([{ objectPattern: 'fx47541_b', datasource: 'default', priority: 1 }]);
+    const { exitCode, payload } = await runJson(invoke(MigrateSummaryNulls), ['--apply', '--yes', '--json']);
+    expect(exitCode, JSON.stringify(payload).slice(0, 400)).toBe(0);
+    expect(await tablesIn(localFile())).toContain('fx47541_b');
+    expect(await tablesIn(join(project, 'home.db'))).toContain('fx47541_a');
   }, CASE_TIMEOUT_MS);
 });
 

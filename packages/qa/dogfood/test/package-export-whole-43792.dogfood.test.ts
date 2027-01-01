@@ -27,7 +27,10 @@
 //      the target serves the pair's text), the install says its seed was not
 //      loaded;
 //   4. an unmanaged install accepts the export as it came, and the copy's own
-//      export carries each seed set and translation once.
+//      export carries each seed set and translation once;
+//   5. (#46409) an export by an account that may not read every item whole
+//      names the items it holds in part, and a target refuses the action
+//      that arrives without its code.
 //
 // Boots fixture stacks of its own (the install-local plugin mounted), so it
 // stays out of `SHARED_SHOWCASE`.
@@ -43,6 +46,7 @@ import { declaredOverride, ensurePair, inPair, pairOf } from './customization-pa
 
 const BUILT = 'com.dogfood.whole';
 const SHIPPED = 'com.dogfood.shipped';
+const PARTIAL = 'com.dogfood.partial';
 const INSTALL = '/marketplace/install-local';
 const MINUTES_10 = 600_000;
 
@@ -66,6 +70,16 @@ const SHIPPED_MANIFEST = {
     config: { host: 'db.internal.example', database: 'warehouse_x', username: 'app_login' },
   }],
 };
+
+/** What a reader without `manage_metadata` is served without its text: an action's code, a skill's instructions. */
+const PARTIAL_MANIFEST = {
+  id: PARTIAL, namespace: 'partial', name: 'Partial', version: '1.0.0', type: 'app',
+  objects: [object('partial_item')],
+  actions: [{ name: 'partial_ping', label: 'Ping', type: 'script', body: { language: 'js', source: 'return { pong: 1 };', capabilities: [] } }],
+  skills: [{ name: 'partial_help', label: 'Help', description: 'Helps', instructions: 'PROMPT' }],
+};
+const READER = 'export-reader@example.com';
+const SYSTEM = { isSystem: true } as const;
 
 const storage: string[] = [];
 function boot(): Promise<VerifyStack> {
@@ -133,6 +147,17 @@ describe('dogfood: an exported app arrives whole on another server, or the expor
       source.exportShipped = await ok(stack, token, 'GET', `/packages/${SHIPPED}/export`);
       source.exportPair = await ok(stack, token, 'GET', `/packages/${pairOf(SHIPPED)}/export`);
       source.bundle = await ok(stack, token, 'GET', '/packages/export');
+
+      await ok(stack, token, 'POST', INSTALL, { manifest: PARTIAL_MANIFEST });
+      await ok(stack, token, 'PUT', `/meta/permission/whole_setup_reader?package=${BUILT}`, {
+        name: 'whole_setup_reader', label: 'Setup reader', objects: {}, systemPermissions: ['setup.access'],
+      });
+      const reader = await stack.signUp(READER);
+      const ql = await stack.kernel.getServiceAsync<any>('objectql');
+      const user = await ql.findOne('sys_user', { where: { email: READER }, context: SYSTEM });
+      await ql.insert('sys_user_permission_set', { user_id: user.id, permission_set: 'whole_setup_reader' }, { context: SYSTEM });
+      source.exportPartial = await ok(stack, reader, 'GET', `/packages/${PARTIAL}/export`);
+      source.exportPartialWhole = await ok(stack, token, 'GET', `/packages/${PARTIAL}/export`);
     } finally {
       await stack.stop();
     }
@@ -144,6 +169,7 @@ describe('dogfood: an exported app arrives whole on another server, or the expor
       const token = await stack.signIn();
       target.installBuilt = await ok(stack, token, 'POST', INSTALL, { manifest: source.exportBuilt });
       target.built = await holds(stack, token, 'whole_item', 'whole.welcome');
+      target.installPartial = await call(stack, token, 'POST', INSTALL, { manifest: source.exportPartial });
       await ok(stack, token, 'POST', INSTALL, { manifest: source.exportBuilt });
       target.builtAgain = await holds(stack, token, 'whole_item', 'whole.welcome');
       target.installShipped = await ok(stack, token, 'POST', INSTALL, { manifest: source.exportShipped });
@@ -239,5 +265,19 @@ describe('dogfood: an exported app arrives whole on another server, or the expor
     expect(byRecord(copy.export.data)).toEqual(byRecord(source.exportShipped.data));
     expect(copy.export.translations).toEqual(source.exportShipped.translations);
     expect(copy.export).not.toHaveProperty('leftOut');
+  });
+
+  it('[#46409] an export by an account that may not read every item whole names the items it holds in part', () => {
+    expect(source.exportPartial.leftOut).toEqual(expect.arrayContaining([
+      { type: 'action', count: 1, names: ['partial_ping'], reason: 'served_in_part' },
+      { type: 'skill', count: 1, names: ['partial_help'], reason: 'served_in_part' },
+    ]));
+    expect(source.exportPartial.leftOut).toHaveLength(2);
+    expect(JSON.stringify(source.exportPartial)).not.toMatch(/PROMPT|pong/);
+    expect(source.exportPartialWhole).not.toHaveProperty('leftOut');
+    expect(source.exportPartialWhole.actions[0].body.source).toBe('return { pong: 1 };');
+    // Installed as it is, the action that arrives without its code is refused by name.
+    expect(target.installPartial.status).toBe(422);
+    expect(target.installPartial.body.error.message).toContain('partial_ping');
   });
 });

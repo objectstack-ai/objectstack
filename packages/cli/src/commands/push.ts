@@ -12,10 +12,10 @@ import { itemKey, type StoredItem } from '../sync/documents.js';
 import { writePushedMaps } from '../sync/logic.js';
 import type { Document } from '../sync/package-source.js';
 import { PushStop, adoptDrafts, planPush, sendPush, type Refusal } from '../sync/push.js';
-import { SyncStop, confirmed, judgeLogicTypes, openSyncSession, readServed, recordSync, settleProjectServer, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
+import { SyncStop, confirmed, judgeLogicTypes, lastSync, openSyncSession, readServed, recordSync, settleProjectServer, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
 import { hasScript } from '../sync/scripts.js';
 import type { SyncServer } from '../sync/server.js';
-import { syncedManifest } from '../sync/state.js';
+import { noteUnfinishedPush, syncedManifest } from '../sync/state.js';
 
 export default class Push extends Command {
   static override description =
@@ -67,21 +67,24 @@ export default class Push extends Command {
 
   /** Resolves false when something the files say is not on the server. */
   private async push(session: SyncSession, flags: { yes: boolean; replace: boolean; allow: ReadonlySet<string> }): Promise<boolean> {
-    const { id, server, folder, stored: source, made, state, reader } = session;
+    const { id, server, folder, stored: source, made, reader, stateFile } = session;
     if (!folder || !source) throw new SyncStop(`There is no folder packages/${id} to push.`);
     judgeLogicTypes(session);
     for (const remark of made?.remarks ?? []) printWarning(remark);
     printStep(`Comparing packages/${id} with ${server.url}`);
     const held = await server.package(id);
     const served = held && await readServed(session, held);
+    const last = served && await lastSync(session, served);
+    const state = last?.state ?? null;
 
-    const plan = planPush({ id, source, state, served, replace: flags.replace, allowDataLoss: flags.allow });
-    if (plan.lines.length === 0) {
-      recordSync(session, { items: plan.settled, manifest: syncedManifest(source.manifest.value), files: folder });
+    const plan = planPush({ id, source, state, served, elsewhere: last?.elsewhere, replace: flags.replace, allowDataLoss: flags.allow });
+    const { adopted, stale, left } = await adoptDrafts(id, server, plan, served?.drafts ?? [], last?.unfinished);
+    if (plan.lines.length === 0 && stale.length === 0) {
+      recordSync(session, { items: plan.settled, manifest: syncedManifest(source.manifest.value), files: folder, entry: served?.entry });
+      noteUnfinishedPush(stateFile, null);
       printSuccess(`${server.url} already holds everything in packages/${id}`);
       return true;
     }
-    const { adopted, left } = await adoptDrafts(id, server, plan, served?.drafts ?? []);
     const objects = plan.remove.filter((item) => item.type === 'object' && !flags.allow.has(`object/${item.name}`));
     if (objects.length > 0) {
       throw new PushStop('These objects are not in the files any more. Deleting one takes it out of the app and leaves its table and records in the database:',
@@ -89,6 +92,7 @@ export default class Push extends Command {
     }
 
     console.log(`  On ${server.url} this will:`);
+    for (const { type, name } of stale) console.log(`    take back the draft of ${type} '${name}' that an earlier push left`);
     for (const line of plan.lines) console.log(`    ${line}`);
     for (const what of left) printInfo(`Not published by this push: ${what} has a draft that nobody published yet. It stays as it is.`);
     await this.sayWhatWillNotRun(server, plan.save.filter(hasScript));
@@ -101,9 +105,12 @@ export default class Push extends Command {
       return true;
     }
 
+    // Before it sends: a push whose end nobody sees has its maps too.
+    if (made) writePushedMaps(session.projectRoot, id, made);
     const outcome = await sendPush(plan, {
-      id, server, reader, source, folder, state, served, adopted, allowDataLoss: flags.allow,
+      id, server, reader, source, folder, state, served, adopted, stale, allowDataLoss: flags.allow,
       record: (next) => recordSync(session, next),
+      note: (push) => noteUnfinishedPush(stateFile, push),
     });
     if (outcome.unknown) {
       printError(`It is not known whether these changes are live. ${outcome.unknown.message}`);
@@ -116,12 +123,11 @@ export default class Push extends Command {
       printError(`The push was not published, and no item of the package changed${kept}:`);
       this.refusals(id, outcome.refused.reasons);
       if (outcome.refused.undiscarded.length > 0) {
-        printWarning('These drafts could not be taken back. Discard them in Studio:');
+        printWarning('These drafts could not be taken back yet. The next push does it:');
         for (const line of outcome.refused.undiscarded) console.log(`    ${line}`);
       }
       return false;
     }
-    if (made) writePushedMaps(session.projectRoot, id, made);
     if (outcome.alsoPublished.length > 0) {
       printWarning(`${server.url} is older than this command and published these drafts too, though nobody asked for it:`);
       for (const what of outcome.alsoPublished) console.log(`    ${what}`);

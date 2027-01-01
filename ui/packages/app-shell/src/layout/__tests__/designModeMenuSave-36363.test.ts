@@ -406,6 +406,23 @@ describe('a name typed outside the source language is that language\'s translati
     expect((en.navigation as any[]).map((n) => n.label)).toEqual(['Leads', 'Accounts']);
   });
 
+  it('a rename of an entry whose label is not its last key writes the translation alone, in a group too (objectstack#46259)', async () => {
+    const stored = [
+      { id: 'leads', type: 'object', label: 'Leads', objectName: 'crm_lead', icon: 'user' },
+      { id: 'more', type: 'group', label: 'More', icon: 'folder', children: [{ id: 'accounts', label: 'Accounts', type: 'object', objectName: 'crm_account' }] },
+    ] as unknown as Menu;
+    const served = [
+      { ...(stored[0] as object), label: '线索' },
+      { ...(stored[1] as object), label: '更多', children: [{ ...(stored[1] as any).children[0], label: '客户' }] },
+    ] as unknown as Menu;
+    for (const [id, label] of [['leads', '潜在客户'], ['accounts', '公司']] as const) {
+      const { d, calls } = translationDoors({ stored });
+      await saveAppMenu({ appName: 'crm', packageId: 'com.acme.crm', served, navigation: patchEntry(served, id, { label }), labels: { language: 'zh-CN' } }, TEXTS, d);
+      expect(writes(calls).map(([call, type]) => [call, type])).toEqual([['save', 'translation'], ['publish', 'translation']]);
+      expect(savedOf(calls, 'translation')?.apps.crm.navigation).toEqual({ [id]: { label } });
+    }
+  });
+
   it('a rename beside a move under zh-CN: the translation first, then the menu with its stored labels', async () => {
     const { d, calls } = translationDoors({});
     const navigation = moveBy(patchEntry(SERVED_ZH, 'leads', { label: '潜在客户' }), 'accounts', -1);

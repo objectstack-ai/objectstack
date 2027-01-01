@@ -163,7 +163,7 @@
  *
  * So a door that carries no runtime module — install-local — says so with
  * {@link AppArtifactHandlerBindingOptions.withholdHooksWithoutBody}: every hook
- * {@link collectHooksWithoutBody} names is withheld from `bindHooks`, warned and
+ * with no `body` is withheld from `bindHooks`, warned and
  * NOT bound. Its install route refuses a package that declares one, so this
  * fires only on the rehydrate of an entry an older build installed. A boot
  * (`AppPlugin`, `os start --artifact`, a `defineStack` config) carries its
@@ -208,6 +208,7 @@ import {
     hookBodyRunnerFactory,
     actionBodyRunnerFactory,
     jobBodyRunnerFactory,
+    judgeHookBody,
     judgeJobBody,
     withInProcessHookTitle,
 } from './sandbox/body-runner.js';
@@ -1741,15 +1742,22 @@ function describeMissingJobOrganization(jobName: string): string {
 // ─── Hooks with no `body` (#21585) ─────────────────────────────────────
 
 /**
- * A hook with no `body`: its code is only a `handler` (deprecated) — a
- * function name — or nothing at all. See the module header for why a door that
- * carries no runtime module neither installs nor binds one.
+ * A hook a JSON door cannot run: it has no `body`, so its code is only a
+ * `handler` (deprecated) — a function name — or nothing at all; or it has a
+ * `body` that does not BIND ({@link judgeHookBody}), which no door can run. See
+ * the module header for why a door that carries no runtime module neither
+ * installs nor binds the first.
  */
 export interface HookWithoutBody {
     /** The hook's `name`. */
     name: string;
     /** The function name the hook's `handler` declares, when it declares one. */
     handler?: string;
+    /**
+     * Set when the hook HAS a `body` and it does not bind: the bind's own
+     * refusal ({@link judgeHookBody}). Absent for a hook with no `body` at all.
+     */
+    bodyRefusal?: string;
 }
 
 /**
@@ -1764,11 +1772,15 @@ function hookCarriesBody(hook: any): boolean {
     return Boolean(hook?.body) && typeof hook.body === 'object';
 }
 
-function hooksWithoutBodyOf(hooks: readonly any[]): HookWithoutBody[] {
-    return hooks.filter((h) => !hookCarriesBody(h)).map((h) => ({
+function namedHook(h: any): HookWithoutBody {
+    return {
         name: typeof h?.name === 'string' ? h.name : String(h?.name ?? h),
         ...(typeof h?.handler === 'string' ? { handler: h.handler } : {}),
-    }));
+    };
+}
+
+function hooksWithoutBodyOf(hooks: readonly any[]): HookWithoutBody[] {
+    return hooks.filter((h) => !hookCarriesBody(h)).map(namedHook);
 }
 
 /** `'name' (handler 'fn')`, comma-joined — the same rendering the door's refusal uses. */
@@ -1777,17 +1789,31 @@ function describeHooks(hooks: readonly HookWithoutBody[]): string {
 }
 
 /**
- * The hooks of an artifact that carry no `body` (#21585) — every one of them:
- * a hook has no on/off switch (`HookSchema` refuses `enabled` / `active`). The
- * install-local install route refuses a package that declares one, and
- * {@link bindAppArtifactHandlers} withholds them under
- * `withholdHooksWithoutBody`; both read this judgement, over the hooks the
- * binder reads ({@link collectBundleHooks}), so the door and the binder cannot
- * disagree. A hook carrying both a `body` and a `handler` binds its `body` and
- * is not named.
+ * The hooks of an artifact that no JSON door can run, in declared order: those
+ * that carry no `body` (#21585), and those whose `body` does not BIND, each of
+ * these with its `bodyRefusal`. Every hook is judged: a hook has no on/off
+ * switch (`HookSchema` refuses `enabled` / `active`). The install-local install
+ * route refuses a package that declares one.
+ *
+ * Both halves are the binder's own judgement, over the hooks the binder reads
+ * ({@link collectBundleHooks}), so the door and the binder cannot disagree.
+ * {@link bindAppArtifactHandlers} withholds the first half under
+ * `withholdHooksWithoutBody`, and the body runner binds nothing for the second
+ * ({@link judgeHookBody}), so an entry installed before the door asked still
+ * loads, and its other hooks bind. A hook carrying both a `body` and a
+ * `handler` is judged by its `body`, the one the binder reads.
  */
 export function collectHooksWithoutBody(bundle: unknown): HookWithoutBody[] {
-    return hooksWithoutBodyOf(collectBundleHooks(bundle));
+    const out: HookWithoutBody[] = [];
+    for (const hook of collectBundleHooks(bundle) as any[]) {
+        if (!hookCarriesBody(hook)) {
+            out.push(namedHook(hook));
+            continue;
+        }
+        const judged = judgeHookBody(hook);
+        if (!judged.binds) out.push({ ...namedHook(hook), bodyRefusal: judged.refusal });
+    }
+    return out;
 }
 
 export interface AppArtifactJobSchedulingOptions {

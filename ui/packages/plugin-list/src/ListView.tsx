@@ -1148,6 +1148,12 @@ const NOT_IN_SPELLINGS = new Set(['nin', 'not_in', 'notIn', 'notin', 'not in']);
  * Normalize a single filter condition: convert `in`/not-in operators
  * into backend-compatible `or`/`and` of equality conditions.
  * E.g., ['status', 'in', ['a','b']] → ['or', ['status','=','a'], ['status','=','b']]
+ *
+ * An empty list is a condition like any other and stays as written: the server
+ * answers `in []` with no record and `not_in []` with every one
+ * (objectstack#46981). ⛔ Never dropped here: that listed every record. A choice
+ * a person emptied is left out where it is made (`UserFilters`, and
+ * `isFilterValueComplete` for the Filter panel), before it is a condition.
  */
 export function normalizeFilterCondition(condition: any[]): any[] {
   if (!Array.isArray(condition) || condition.length < 3) return condition;
@@ -1162,7 +1168,7 @@ export function normalizeFilterCondition(condition: any[]): any[] {
   }
 
   if (op === 'in' && Array.isArray(value)) {
-    if (value.length === 0) return [];
+    if (value.length === 0) return condition;
     if (value.length === 1) return [field, '=', value[0]];
     return ['or', ...value.map((v: any) => [field, '=', v])];
   }
@@ -1171,7 +1177,7 @@ export function normalizeFilterCondition(condition: any[]): any[] {
   // caller may still pass, since this function is part of plugin-list's public
   // surface. Accepting all of them keeps the expansion working either way.
   if (NOT_IN_SPELLINGS.has(op) && Array.isArray(value)) {
-    if (value.length === 0) return [];
+    if (value.length === 0) return condition;
     if (value.length === 1) return [field, '!=', value[0]];
     return ['and', ...value.map((v: any) => [field, '!=', v])];
   }

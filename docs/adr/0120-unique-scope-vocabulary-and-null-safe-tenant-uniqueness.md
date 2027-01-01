@@ -201,8 +201,10 @@ Two properties of this table are the ADR's acceptance criteria:
 >   `driver-sqlite-wasm` and `driver-turso`, which extend it); `driver-memory`, the
 >   development and test driver, not a production store, declares no primary key, so a
 >   duplicate `id` lands there (its docblock in
->   `packages/drivers/driver-memory/src/memory-driver.ts`). On a per-row door the row's own
+>   `memory-driver.ts`). On a per-row door the row's own
 >   error carries the same code. The answer names no organization and no owner.
+>   > **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** What this record says of `driver-memory` and of MongoDB
+>   > is history from 19.2 on, which ships without either driver (maintainer's decision of 2027-01-01).
 > - **The answer is identical whether the row holding the id is visible to the caller, hidden
 >   from the caller inside the caller's own organization (row-level security, the org-wide
 >   default), or held by another organization.** The holder never shapes the refusal.

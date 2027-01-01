@@ -26,6 +26,9 @@ export {
     type ArmHttpRequestCounterResult,
 } from './http-transport-metrics.js';
 
+// The request id: the one rule the HTTP transport and the dispatcher share
+export { extractRequestId, generateRequestId, resolveRequestId } from './request-id.js';
+
 // Metric exporters
 export {
     NoopMetricsRegistry,

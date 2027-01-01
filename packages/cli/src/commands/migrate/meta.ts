@@ -39,6 +39,7 @@ import {
   isReportedError,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { settleMissingSchema, previewedBoot } from '../../utils/previewed-boot.js';
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
@@ -2179,7 +2180,7 @@ export default class MigrateMeta extends Command {
         const probe = await bootSchemaStack({
           ...target,
           extraPlugins: await buildDataMigrationPlugins({ automation: true }),
-          deferSchemaDdl: true, readOnlyProbe: true, deferredDdlUnsupported: 'skip-schema-sync',
+          ...previewedBoot(false),
         });
         const refused = refusalOverNoStoredMetadata(unbuilt, probe);
         await probe.shutdown();
@@ -2200,10 +2201,11 @@ export default class MigrateMeta extends Command {
       // holds the DDL back and suppresses the seed; `readOnlyProbe` keeps a
       // missing sqlite file from being created. `--apply` keeps the plain boot:
       // it is the writing mode, and its behaviour is unchanged.
+      // A remote libSQL database has a boot of its own: see `previewedBoot`.
       stack = await bootSchemaStack({
         ...target,
         extraPlugins: await buildDataMigrationPlugins({ automation: true }),
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
+        ...previewedBoot(apply),
       });
       if (unbuilt !== null && !apply) {
         const refused = refusalOverNoStoredMetadata(unbuilt, stack);
@@ -2212,6 +2214,7 @@ export default class MigrateMeta extends Command {
           return await refuse(refused);
         }
       }
+      await settleMissingSchema(stack, { write: apply, json: flags.json === true });
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); return; }

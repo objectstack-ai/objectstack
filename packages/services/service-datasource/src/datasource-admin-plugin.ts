@@ -31,6 +31,7 @@ import type { IDataEngine, IObjectQLEngine } from '@objectstack/spec/contracts';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, type IConnectorCredentialSource } from '@objectstack/types';
 import { borrowConnectorCredential, borrowedConnectorOf } from './datasource-connector-credential.js';
 import { resolveDatasourceEnvCredentialsSwitch } from './datasource-env-credential.js';
+import { datasourceFileSaveGate, type DatasourceSaveGateContext } from './datasource-file-save-gate.js';
 import { saveDatasourceRecord, withServedFormAt, type MetadataSaveDoorLike } from './datasource-record-save.js';
 
 /**
@@ -799,8 +800,23 @@ export class DatasourceAdminServicePlugin implements Plugin {
     // over it (#21922, see restoreRuntimeDatasources).
     await this.restoreRuntimeDatasources(ctx);
     await this.rehydratePools(ctx);
+    this.judgeMetadataDoorWrites(ctx);
     this.projectMetadataDoorWrites(ctx);
     if (this.service) await ctx.trigger('datasource-admin:ready', this.service);
+  }
+
+  /**
+   * The file a datasource names, asked of a save through the `/meta` door as
+   * this door asks it of its own (`datasource-file-save-gate.ts`). Boot reads
+   * no gate: a row already stored is restored and listed whatever it names.
+   */
+  private judgeMetadataDoorWrites(ctx: PluginContext): void {
+    safeGetService<{
+      registerAuthoringGate?(type: string, gate: (evt: DatasourceSaveGateContext) => Promise<void>): void;
+    }>(ctx, 'protocol')?.registerAuthoringGate?.(DS_META_TYPE, datasourceFileSaveGate({
+      fileRefusal: (ds) => this.connection?.fileRefusal(ds),
+      storedDatasource: (name) => loadDatasourceRow(safeGetService<DataEngineLike>(ctx, 'data'), name),
+    }));
   }
 
   /**

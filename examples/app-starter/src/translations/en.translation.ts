@@ -4,9 +4,6 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 /**
  * Starter translations — English (`en`), the source language.
- *
- * The tasks and notes entries of the menu carry no label of their own, so
- * they show the platform's translations of `sys_task` and `sys_note`.
  */
 export const en: TranslationData = {
   objects: {
@@ -52,8 +49,8 @@ export const en: TranslationData = {
   },
   apps: {
     biz_app: {
-      label: 'Starter',
-      description: 'Companies, contacts and help articles, with tasks and notes',
+      label: 'Sample: Companies & Knowledge',
+      description: 'A sample to explore and change: companies, contacts and help articles',
     },
   },
 };

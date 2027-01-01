@@ -23,6 +23,7 @@
  * Real `better-sqlite3`, real wasm SQLite, real files in a scratch directory.
  */
 
+import '@objectstack/driver-sqlite-wasm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -118,7 +119,7 @@ describe('resolveSqliteDriver under empty-in-memory: a path under a regular file
     expect(listing()).toEqual(before);
   });
 
-  it('development, wasm rung (the addon cannot load): the same refusal, never wasm or memory', async () => {
+  it('development, wasm rung (the addon cannot load): the same refusal, never wasm', async () => {
     await failNativeAddonLoad();
     const before = listing();
     const warn = vi.fn();
