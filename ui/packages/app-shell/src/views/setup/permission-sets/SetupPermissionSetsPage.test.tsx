@@ -1033,6 +1033,54 @@ describe('[objectstack#46994] a new set made from this one asks before it drops 
     ],
   ];
 
+  const ORG_SET = 'south_export';
+  /** A server whose re-read answers with new rows, as a real one does: that is what drops the draft. */
+  const serveRenamed = (label: string) => {
+    writes.readSetForWrite.mockResolvedValue({ body: { name: ORG_SET, label: '华南导出', objects: {} }, pin: { ifMatch: 'v1' }, pendingDraft: false });
+    refresh.mockImplementationOnce(async () => {
+      data = served({ sets: SETS.map((s) => (s.name === ORG_SET ? { ...s, label } : { ...s })) });
+    });
+  };
+
+  it('[objectstack#47734] 编辑, on an own set: staying opens nothing, writes nothing and keeps the edit', () => {
+    confirm.mockReturnValue(false);
+    mount(`/${ORG_SET}/objects`);
+    edit();
+    fireEvent.click(screen.getByTestId('permission-set-edit'));
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(ZH['save.leave']);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(writes.writeSetLive).not.toHaveBeenCalled();
+    expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
+  });
+
+  it('[objectstack#47734] 编辑: agreed, cancelling the form keeps the edit; saving a name ends it, asked once', async () => {
+    confirm.mockReturnValue(true);
+    mount(`/${ORG_SET}/objects`);
+    edit();
+    fireEvent.click(screen.getByTestId('permission-set-edit'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByText(ZH['new.cancel']));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
+
+    confirm.mockClear();
+    serveRenamed('华南导出二');
+    fireEvent.click(screen.getByTestId('permission-set-edit'));
+    const form = screen.getByRole('dialog');
+    fireEvent.change(within(form).getByDisplayValue('华南导出'), { target: { value: '华南导出二' } });
+    fireEvent.submit(form.querySelector('form')!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes.writeSetLive).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('CONTROL — [objectstack#47734] 编辑: with nothing edited, the form opens and nothing is asked', () => {
+    mount(`/${ORG_SET}/objects`);
+    fireEvent.click(screen.getByTestId('permission-set-edit'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
   it.each(doors)('%s: staying makes nothing and keeps the edit', async (_door, set, change, open) => {
     confirm.mockReturnValue(false);
     mount(`/${set}/objects`);
