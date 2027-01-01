@@ -1,7 +1,7 @@
 ---
-'@objectstack/spec': minor
-'@objectstack/metadata-protocol': minor
-'@objectstack/runtime': minor
+'@objectstack/spec': patch
+'@objectstack/metadata-protocol': patch
+'@objectstack/runtime': patch
 ---
 
 Duplicating a package names each unique rule that is not in force in the copy
