@@ -450,14 +450,29 @@ operation has (or should get) a dedicated endpoint that runs the real pipeline.
 > #44451), and the judge of point 7 is also asked when the item is saved,
 > published or restored.
 
-> **D2 Amendment (2027-01-01, #47608)** — carrying ruling record
+> **Second D2 Amendment (2027-01-01, #47608)** — carrying ruling record
 > [`8276896495`](https://github.com/objectstack-ai/objectstack/issues/47608#issuecomment-8276896495)
-> on #47608, the maintainer's answer, verbatim: 「可以,只开这一处」. When a person
-> deletes a business unit, the guard lets through the engine's own clear of
+> on #47608. The question put: 「确认:删除部门时,系统可以清掉已失效邀请里的部门吗?(#47608)」;
+> the maintainer's answer, verbatim: 「可以,只开这一处」. When a person deletes a
+> business unit, the guard lets through the engine's own clear of
 > `sys_invitation.business_unit_id`, so an invitation that is no longer open does
 > not keep the unit. Nothing else opens: `sys_user.primary_business_unit_id` stays
 > refused, and so does every write of an invitation by a person or an app. A
 > pending invitation that has not expired still refuses the delete of its unit.
+>
+> For this one clear, four sentences of this record no longer hold: in the TL;DR
+> and in D2, that the update whitelist "is the only opening"; in D2, that an
+> update to a managed table with no registered whitelist is rejected; and in
+> point 1 of the first D2 Amendment, that on every other managed object "the
+> whitelist stays the only opening".
+>
+> Built in PR #47630
+> (`packages/plugins/plugin-auth/src/identity-write-guard.ts#ENGINE_CLEARED_LOOKUPS`).
+> Two of the refusals named above are plugin-security's, not the guard's: an
+> app's write as the system
+> (`packages/plugins/plugin-security/src/flow-system-identity-write-refusal.ts`)
+> and the delete of a unit that a pending invitation names
+> (`packages/plugins/plugin-security/src/business-unit-pending-invitation-delete-refusal.ts`).
 
 ### D3 — One whitelist module, import re-uses it
 
