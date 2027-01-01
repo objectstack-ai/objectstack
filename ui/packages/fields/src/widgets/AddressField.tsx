@@ -205,6 +205,12 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
             onPick={pickCountry}
             onTyped={typeCountry}
             onClear={clearCountry}
+            // Enter on the closed button opens the list, whatever else was changed:
+            // a panel this address is edited in would end the edit on it. Ctrl or
+            // Cmd with Enter is the host's.
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) e.stopPropagation();
+            }}
           />
         ) : (
           <Input

@@ -115,8 +115,13 @@ export function CountryPicker({
     setSearch('');
   };
 
+  // `modal`: the popover is its own scroll-lock layer. Portalled out of a modal
+  // form's DOM, a non-modal popover's list sits outside that dialog's scroll
+  // lock, which cancels every wheel and touch move on it; as the topmost lock
+  // its list scrolls. The same treatment as the lookup popover (objectstack#36825).
   return (
     <Popover
+      modal
       open={open}
       onOpenChange={(next) => {
         setOpen(next);

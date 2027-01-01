@@ -65,8 +65,6 @@ function AddressPanel({
       onKeyDown={(e) => {
         // The Enter that ends an input method's composition is not a commit.
         if (e.key !== 'Enter' || isImeKey(e)) return;
-        // On the country's button Enter opens its list.
-        if ((e.target as HTMLElement).closest('button[role="combobox"]')) return;
         e.preventDefault();
         if (!lacksParts) {
           commit();

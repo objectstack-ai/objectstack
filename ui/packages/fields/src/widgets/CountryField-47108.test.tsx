@@ -115,6 +115,30 @@ describe('the country of an address', () => {
   });
 });
 
+describe('the list and the surface it opens over', () => {
+  // A dialog's scroll lock cancels every wheel and touch move outside it, and
+  // the list is drawn outside. jsdom does no layout, so this holds the half of
+  // `modal` a test can see; the scrolling was measured in a browser.
+  it('is a layer of its own: the page behind it is hidden while it is open', () => {
+    const { container } = inLanguage('en', <AddressField value={null} onChange={vi.fn()} field={address} />);
+    fireEvent.click(screen.getByLabelText('Country'));
+    expect(container).toHaveAttribute('aria-hidden', 'true');
+    expect(list().closest('[aria-hidden="true"]')).toBeNull();
+  });
+
+  it('a plain Enter on the country stays with it; Ctrl or Cmd with Enter reaches the host', () => {
+    const onKeyDown = vi.fn();
+    inLanguage('en', <div onKeyDown={onKeyDown}><AddressField value={null} onChange={vi.fn()} field={address} /></div>);
+    const country = screen.getByLabelText('Country');
+    // Not prevented either, so the browser still clicks the button.
+    expect(fireEvent.keyDown(country, { key: 'Enter' })).toBe(true);
+    expect(onKeyDown).not.toHaveBeenCalled();
+    fireEvent.keyDown(country, { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(country, { key: 'Enter', metaKey: true });
+    expect(onKeyDown).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('which stored key is shown', () => {
   it.each([
     [{ country: 'Norway', countryCode: 'NO' }, '挪威'],
