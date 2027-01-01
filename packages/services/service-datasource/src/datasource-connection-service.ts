@@ -213,6 +213,13 @@ export interface DatasourceConnectionServiceConfig {
    * the line never goes missing from a start.
    */
   refusalLogger?: { warn: (message: string) => void };
+  /**
+   * The objects a package keeps on `record` by naming it as its
+   * `defaultDatasource`, asked once its driver is registered. They are bound to
+   * it as much as an object that names it, and no caller's list holds them: the
+   * engine routes them here only from that moment on.
+   */
+  packageDefaultObjects?: (record: ConnectableDatasource) => readonly string[];
   logger?: Logger;
 }
 
@@ -418,6 +425,8 @@ export class DatasourceConnectionService {
   private readonly envCredentialOwners = new Map<string, string>();
   /** The connects a start does not wait for (`background-connects.ts`). */
   private readonly background = new BackgroundConnects();
+  /** The rebuilds under way ({@link reconnect}), by name. Each settles when one pool or the other serves. */
+  private readonly swaps = new Map<string, Promise<void>>();
 
   constructor(cfg: DatasourceConnectionServiceConfig) {
     this.cfg = cfg;
@@ -649,6 +658,7 @@ export class DatasourceConnectionService {
       declared?: string;
     } = {},
   ): Promise<ConnectResult> {
+    while (this.swaps.has(record.name)) await this.swaps.get(record.name);
     // This connect is the one that counts now: a pending one of the same name
     // ends, unless its driver already serves and this one will only find it. The
     // name stays pending, so nothing is routed past it before this verdict.
@@ -688,7 +698,7 @@ export class DatasourceConnectionService {
     });
   }
 
-  /** Settles when the background connect of `name` has its verdict; `undefined` when none is pending. */
+  /** Settles when the connect of `name` that is under way has its verdict; `undefined` when none is pending. */
   pendingConnect(name: string): Promise<void> | undefined {
     return this.background.get(name)?.settled;
   }
@@ -1146,7 +1156,11 @@ export class DatasourceConnectionService {
       //
       // [#47189] `syncObjects: false`: the caller syncs them, under the
       // schema-migration lock this connect does not take.
-      const toSync = opts.syncObjects === false ? [] : [...(opts.objects ?? []), ...(opts.mappedObjects ?? [])];
+      const toSync = opts.syncObjects === false ? [] : new Set([
+        ...(opts.objects ?? []),
+        ...(opts.mappedObjects ?? []),
+        ...(opts.asDefault ? [] : this.cfg.packageDefaultObjects?.(record) ?? []),
+      ]);
       for (const objectName of toSync) {
         if (slot?.released) break;
         try {
@@ -1320,10 +1334,15 @@ export class DatasourceConnectionService {
    *    registry before the unavailable mark, so the restored driver keeps
    *    serving while the verdict tells the operator the truth.
    *
-   * The eviction window is real but narrow: between the evict and the new
-   * registration, queries against this datasource fail with "not registered".
-   * That is the cost of an in-place rebuild; the caller only takes it when a
-   * connectivity-bearing field actually changed (a label edit never enters).
+   * From the eviction until the new pool serves or the old one is back, the name
+   * is pending like a connect beside the start: a request is refused with `503`,
+   * saying that the connect is under way, and nothing is routed past it, a
+   * package's `defaultDatasource` included. The caller only takes this path when
+   * a connectivity-bearing field actually changed (a label edit never enters).
+   *
+   * A delete or the server's stop ends the rebuild: neither pool serves after
+   * that, and both are closed. Another connect or rebuild of the name waits for
+   * this one, which holds the only pool there is to keep.
    *
    * `previous` is the record the LIVE pool was built from. It exists because
    * `unregisterDriver` removes the datasource def together with the driver
@@ -1364,6 +1383,8 @@ export class DatasourceConnectionService {
           'Pass the stored record as it was before this update.',
       );
     }
+    // Read again after each wait, in the same step that goes on: two edits never rebuild at once.
+    while (this.swaps.has(name)) await this.swaps.get(name);
     const engine = this.cfg.engine();
     const oldDriver = engine?.getDriverByName?.(name);
     if (!oldDriver || !engine || typeof engine.unregisterDriver !== 'function') {
@@ -1392,37 +1413,52 @@ export class DatasourceConnectionService {
     const stillServingSuffix =
       " — the previous configuration's pool was kept and is still the one serving; the new configuration is NOT in force";
 
-    this.background.release(name);
-    engine.unregisterDriver(name);
-    let result: ConnectResult;
-    try {
-      result = await this.connect(record, { objects: opts.objects, context: opts.context });
-    } catch (err) {
-      // `connect` re-throws authoring verdicts (an unhonourable `pool` block,
-      // #5714) after recording a failed state. Same settlement as a returned
-      // failure: the old pool comes back, the loud verdict stands.
-      restoreOldPool();
-      this.amendRetainedReason(name, stillServingSuffix);
-      throw err;
-    }
-
-    if (availabilityOf(result.status) === 'available') {
-      if (oldOwnership !== 'host' && typeof oldDriver.disconnect === 'function') {
-        try {
-          await oldDriver.disconnect();
-        } catch (err) {
-          this.logger?.warn?.(`datasource '${name}': closing the replaced pool failed: ${errMsg(err)}`);
-        }
+    const closeOldPool = async (): Promise<void> => {
+      if (oldOwnership === 'host' || typeof oldDriver.disconnect !== 'function') return;
+      try {
+        await oldDriver.disconnect();
+      } catch (err) {
+        this.logger?.warn?.(`datasource '${name}': closing the replaced pool failed: ${errMsg(err)}`);
       }
-      return result;
-    }
+    };
 
-    restoreOldPool();
-    this.amendRetainedReason(name, stillServingSuffix);
-    this.logger?.warn?.(
-      `datasource '${name}': rebuild after reconfigure failed (${result.reason ?? result.status})` +
-        stillServingSuffix,
-    );
+    // ⛔ No `await` between the reservation and the eviction, or between a failed
+    // verdict and the restore: a request in between would be routed past the name.
+    const swap = this.background.takeOver(name, async (slot) => {
+      engine.markDatasourceUnavailable?.({ name, kind: 'failed', publicDetail: PENDING_CONNECT_REASON });
+      engine.unregisterDriver?.(name);
+      let kept = false;
+      const keepOldPool = (): void => {
+        if (slot.released) return;
+        restoreOldPool();
+        this.amendRetainedReason(name, stillServingSuffix);
+        kept = true;
+      };
+      try {
+        const result = await this.runConnect(record, { objects: opts.objects, context: opts.context }, slot);
+        if (availabilityOf(result.status) !== 'available') keepOldPool();
+        return { result, kept };
+      } catch (err) {
+        // `runConnect` re-throws authoring verdicts (an unhonourable `pool`
+        // block, #5714) after recording a failed state. Same settlement as a
+        // returned failure: the old pool comes back, the loud verdict stands.
+        keepOldPool();
+        throw err;
+      } finally {
+        if (!kept) await closeOldPool();
+      }
+    });
+    const settled = swap.then(() => undefined, () => undefined);
+    this.swaps.set(name, settled);
+    void settled.then(() => { if (this.swaps.get(name) === settled) this.swaps.delete(name); });
+
+    const { result, kept } = await swap;
+    if (kept) {
+      this.logger?.warn?.(
+        `datasource '${name}': rebuild after reconfigure failed (${result.reason ?? result.status})` +
+          stillServingSuffix,
+      );
+    }
     return result;
   }
 

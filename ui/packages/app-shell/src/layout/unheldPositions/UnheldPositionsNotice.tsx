@@ -167,6 +167,8 @@ export function UnheldPositionsNotice({ packageId, appLabel }: UnheldPositionsNo
         role="status"
         data-testid="unheld-positions-notice"
         data-package={packageId}
+        // The print stylesheet takes it off paper, where it lay on the rows of every sheet.
+        data-print-hide=""
         className={cn(
           'flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 text-sm',
           over === null

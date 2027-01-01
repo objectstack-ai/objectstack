@@ -50,7 +50,8 @@ Below plugin space it is worse. A migration-class tool runs behind `McpDataBridg
 Granting every consumer `transaction()` would not let the four queued tools delete their journals:
 
 - A **million-row backfill** (ADR-0117 D8's shape) cannot hold one write transaction for its duration — on SQLite that is the single writer lock for the whole run.
-- `driver-memory.beginTransaction` deep-clones the entire database (`packages/drivers/driver-memory/src/memory-driver.ts#beginTransaction`), so it is O(database) per begin.
+- `driver-memory.beginTransaction` deep-clones the entire database (`beginTransaction` in `memory-driver.ts`), so it is O(database) per begin.
+  > **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** `driver-memory` and `driver-mongodb`, named here and among the implementers above, are history from 19.2 on, which ships without either driver (maintainer's decision of 2027-01-01).
 - `ObjectQL.transaction()` binds only the **default** driver (`packages/objectql/src/engine.ts#transaction`). Objects routed elsewhere by `setDatasourceMapping` are written outside the transaction, silently.
 - A **process crash** — as opposed to a thrown error — defeats in-process compensation entirely. The issue says this plainly and it is the decisive point: no amount of transaction plumbing produces recoverability across a `SIGKILL` mid-run.
 

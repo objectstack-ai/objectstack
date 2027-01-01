@@ -96,7 +96,7 @@ async function drive(routes: Map<string, RouteHandler>, route: (typeof ROUTES)[n
   };
   const [method, path] = route.key.split(/:(.+)/);
   await handler(
-    { params: route.params, query: {}, body: route.body, headers: {}, method, path } as unknown as IHttpRequest,
+    { params: route.params, query: {}, body: route.body, headers: {}, method, path, requestId: 'req-of-this-call' } as unknown as IHttpRequest,
     res as IHttpResponse,
   );
   return captured;
@@ -132,6 +132,8 @@ describe('[#23174] settings — a catch-all 5xx withholds the caught text', () =
     expect(lines).toHaveLength(1);
     expect(String(lines[0][0])).toContain(FAULT);
     expect(String((lines[0][1] as Record<string, unknown>).stack)).toContain(FAULT);
+    // The id the audit rows and the answer's header carry.
+    expect((lines[0][1] as Record<string, unknown>).requestId).toBe('req-of-this-call');
   });
 });
 

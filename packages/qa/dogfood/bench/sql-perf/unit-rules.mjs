@@ -11,9 +11,9 @@
  * reads no meaning into a row, so it needs no edit when a later head stores a
  * different kind of recipient.
  *
- * On PostgreSQL and SQLite the product stores one row for the unit (ADR-0170), and
- * on MySQL one for each person. `--unit-rows` measures the row for the unit on
- * MySQL: no pass of the product writes it there, so the leg changes the pattern.
+ * On PostgreSQL, MySQL 8.0.1 or later and SQLite the product stores one row for the
+ * unit (ADR-0170); another server that speaks MySQL's protocol gets one for each
+ * person. With `--unit-rows`, on MySQL, the leg writes the row for the unit itself.
  *
  * `bench.mjs` owns the server, the HTTP client and the bulk loader and passes
  * them in as `h`. See README.md, "The unit-rule leg".
@@ -254,7 +254,7 @@ function markdown(r) {
     `units ${r.shape.units} on 4 levels · people ${r.shape.people} · each rule names one unit of the lowest level`,
     `grant table: ${r.grants.rows} rows, ${size} (three rules: ${r.grantsThreeRules.rows} rows); stored for: ${r.grants.recipientTypes.join(', ')}`,
     r.unitRows
-      ? `one row for each rule and record, naming the unit, written by the leg in place of the ${r.sample.grants} rows the product stored for the people on ${r.sample.records} records`
+      ? `one row for each rule and record, naming the unit, written by the leg in place of the ${r.sample.grants} rows the product stored on ${r.sample.records} records`
       : `sample: ${r.sample.records} records, ${r.sample.grants} grants, equal row for row to what the product stored`, '',
     '| rules | units the member is in | records it sees | scenario | p50 ms | p95 ms | server p50 ms | db ms p50 | SQL statements |',
     '|--:|--:|--:|:--|--:|--:|--:|--:|--:|',
@@ -405,9 +405,9 @@ export async function runUnitRules(h) {
   return report({ grantsThreeRules, grants, kinds, database, results });
 
   /**
-   * `--unit-rows`: the same reads over one row for each rule and record. Every
-   * start of the product on MySQL compares a rule's rows with the people it reaches and
-   * would replace these, so the measured server declares no rule, starts on an
+   * `--unit-rows`: the same reads over one row for each rule and record. A
+   * start of the product brings a rule's rows in step with what it stores itself and
+   * could replace these, so the measured server declares no rule, starts on an
    * empty grant table, and is given the rows once it is up. A read asks for a
    * grant's rule nowhere.
    */

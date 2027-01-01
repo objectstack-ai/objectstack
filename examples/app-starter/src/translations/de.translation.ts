@@ -5,15 +5,13 @@ import type { TranslationData } from '@objectstack/spec/system';
 /**
  * Starter translations — German (`de`).
  *
- * AI-written from the English source. The tasks and notes entries of
- * the menu carry no label of their own, so they show the platform's
- * translations of `sys_task` and `sys_note`.
+ * AI-written from the English source.
  */
 export const de: TranslationData = {
   packages: {
     'com.example.starter': {
-      name: 'Starter',
-      description: 'Unternehmen, Kontakte und Hilfeartikel, mit den Aufgaben und Notizen der Plattform im Menü.',
+      name: 'Beispiel: Unternehmen & Wissen',
+      description: 'Ein Beispiel zum Ausprobieren und Anpassen: Unternehmen, Kontakte und Hilfeartikel.',
     },
   },
   objects: {
@@ -116,8 +114,8 @@ export const de: TranslationData = {
   },
   apps: {
     biz_app: {
-      label: 'Starter',
-      description: 'Unternehmen, Kontakte und Hilfeartikel, mit den Aufgaben und Notizen der Plattform im Menü.',
+      label: 'Beispiel: Unternehmen & Wissen',
+      description: 'Ein Beispiel zum Ausprobieren und Anpassen: Unternehmen, Kontakte und Hilfeartikel.',
     },
   },
   datasets: {
@@ -177,9 +175,9 @@ export const de: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: 'Starter-Mitglieder', description: 'Liest, erstellt und bearbeitet Unternehmen, Kontakte und Hilfeartikel.' },
+    biz_member: { label: 'Beispiel: Unternehmen & Wissen (Mitglieder)', description: 'Liest, erstellt und bearbeitet Unternehmen, Kontakte und Hilfeartikel.' },
     biz_staff: {
-      label: 'Starter-Mitarbeitende',
+      label: 'Beispiel: Unternehmen & Wissen (Mitarbeitende)',
       description: 'Liest und exportiert Unternehmen, Kontakte und Hilfeartikel.',
     },
   },

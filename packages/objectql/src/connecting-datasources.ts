@@ -4,9 +4,10 @@
  * Which datasources are still connecting, as the routing asks it.
  *
  * A start does not wait for an outside datasource (`DatasourceConnectionService`
- * in `@objectstack/service-datasource`). A package's `defaultDatasource` is a
- * route only while its driver is registered, and the default database serves
- * the package otherwise. Without this question a package that registers while
+ * in `@objectstack/service-datasource`), and an edit of a connected one in Setup
+ * takes its driver out before the new one opens. A package's `defaultDatasource`
+ * is a route while its driver is registered, and the default database serves the
+ * package when nothing answers for the name. Without this question a package that registers while
  * that connect is under way has its rows written into the default database,
  * where nobody reads them once the datasource has connected.
  *

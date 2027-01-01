@@ -81,6 +81,9 @@ const kernel = { name: 'test-kernel' } as any;
 
 /** Headers a transport adds on its own, independent of the route. */
 const TRANSPORT_HEADERS = new Set(['date', 'connection', 'keep-alive', 'content-length', 'transfer-encoding']);
+/** The door echoes the caller's request id, so a comparison of two answers sends one. */
+const REQUEST_ID = { 'x-request-id': 'conformance' };
+
 async function snapshot(res: Response) {
   return {
     status: res.status,
@@ -99,8 +102,8 @@ describe('[#24245] the catch-all dispatches a HEAD as GET', () => {
   it('HEAD /mcp/skill: dispatch() receives GET beside the client\'s HEAD request, and the answer is the GET\'s with no body', async () => {
     const app = createHonoApp({ kernel, prefix: PREFIX, cors: false });
 
-    const head = await snapshot(await app.request(`http://hosted.test${PREFIX}/mcp/skill`, { method: 'HEAD' }));
-    const get = await snapshot(await app.request(`http://hosted.test${PREFIX}/mcp/skill`));
+    const head = await snapshot(await app.request(`http://hosted.test${PREFIX}/mcp/skill`, { method: 'HEAD', headers: REQUEST_ID }));
+    const get = await snapshot(await app.request(`http://hosted.test${PREFIX}/mcp/skill`, { headers: REQUEST_ID }));
 
     expect(seen).toEqual([
       { method: 'GET', path: '/mcp/skill', requestMethod: 'HEAD' },
@@ -117,10 +120,10 @@ describe('[#24245] the catch-all dispatches a HEAD as GET', () => {
   it('HEAD on a path whose GET is refused: the GET\'s 405 and its Allow, no body', async () => {
     const app = createHonoApp({ kernel, prefix: PREFIX, cors: false });
 
-    const getRes = await app.request(`http://hosted.test${PREFIX}/keys`);
+    const getRes = await app.request(`http://hosted.test${PREFIX}/keys`, { headers: REQUEST_ID });
     const getBody = (await getRes.clone().json()) as { error: { code: string; httpStatus: number } };
     const get = await snapshot(getRes);
-    const head = await snapshot(await app.request(`http://hosted.test${PREFIX}/keys`, { method: 'HEAD' }));
+    const head = await snapshot(await app.request(`http://hosted.test${PREFIX}/keys`, { method: 'HEAD', headers: REQUEST_ID }));
 
     expect(get.status).toBe(405);
     expect(getBody.error.code).toBe('METHOD_NOT_ALLOWED');
@@ -161,8 +164,8 @@ describe('[#24245] the auth arm answers HEAD /auth/config as its GET', () => {
     } as any;
     const app = createHonoApp({ kernel: authKernel, prefix: PREFIX, cors: false });
 
-    const get = await snapshot(await app.request(`http://hosted.test${PREFIX}/auth/config`));
-    const head = await snapshot(await app.request(`http://hosted.test${PREFIX}/auth/config`, { method: 'HEAD' }));
+    const get = await snapshot(await app.request(`http://hosted.test${PREFIX}/auth/config`, { headers: REQUEST_ID }));
+    const head = await snapshot(await app.request(`http://hosted.test${PREFIX}/auth/config`, { method: 'HEAD', headers: REQUEST_ID }));
 
     expect(get.status).toBe(200);
     expect(JSON.parse(get.body)).toEqual({ success: true, data: { features: { sso: false } } });

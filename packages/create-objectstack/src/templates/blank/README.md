@@ -36,19 +36,21 @@ languages you chose, and `app.test.ts`, a test that boots the project (see
 Tasks, notes and approvals are there without it: they are in the **Workbench**,
 the platform's own app, which every environment has.
 
-Add your first object, then an app that lists it:
+Add your first object, an app that lists it, then its list view:
 
 ```bash
 npx objectstack generate object invoice
 npx objectstack generate app billing --object invoice
+npx objectstack generate view invoice
 ```
 
 Keep that order: the app's menu opens the object, so the object has to exist
-first. Each command writes a file and its export line in the directory's
-`index.ts`, so the object and the app are part of the project with no other
-edit. The names carry this project's namespace: `<namespace>_invoice` and
-`<namespace>_billing_app`. The `objectstack-data` skill covers objects and
-fields; describing the app you want to your coding agent is the intended path.
+first. The view is the list people see, with the columns and sorting you choose.
+Each command writes a file and its export line in the directory's `index.ts`,
+so all three are part of the project with no other edit. The names carry this
+project's namespace: `<namespace>_invoice` and `<namespace>_billing_app`. The
+`objectstack-data` skill covers objects and fields; describing the app you want
+to your coding agent is the intended path.
 
 ## The Console
 
@@ -130,7 +132,7 @@ Keep `en`: it is the source language, the one the others fall back to.
 
 ## Layout
 
-- `objectstack.config.ts` — environment manifest (objects, API, plugins), and
+- `objectstack.config.ts` — project manifest (objects, API, plugins), and
   the wiring for every directory below
 - `src/translations/` — one file per language, described in
   [Languages](#languages)

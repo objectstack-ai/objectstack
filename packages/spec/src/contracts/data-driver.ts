@@ -582,6 +582,21 @@ export interface IDataDriver {
    */
   databaseMakesKey?(object: string, options?: DriverOptions): Promise<boolean>;
 
+  /**
+   * New keys for `count` rows of `object`, each of the form `create()` gives a
+   * row sent without an `id`, so that the key column holds it: an external
+   * table may key on a text too short for a UUID, or on a UUID column that
+   * takes nothing else. Nothing is reserved or written.
+   *
+   * A bulk writer that names its rows before the write takes the names from
+   * here. `undefined` says that the driver has no form to ask for: the database
+   * makes the key ({@link databaseMakesKey}), or the platform made the table
+   * and its key column holds any id a caller makes up.
+   *
+   * Optional: callers read "absent" as `undefined`.
+   */
+  makeKeys?(object: string, count: number, options?: DriverOptions): Promise<string[] | undefined>;
+
   // ===========================================================================
   // Temporal Storage Convention (ADR-0053 D-A1/D-A2, #3912)
   // ===========================================================================

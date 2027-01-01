@@ -3759,13 +3759,20 @@ export class ActionRunner {
    * (which would also evaluate operators, member access, etc. — overkill
    * and unsafe for URL-position values).
    *
-   * Every substituted value is `encodeURIComponent`'d, since the only
+   * Every other substituted value is `encodeURIComponent`'d, since the only
    * legitimate use case so far (better-auth `/sign-in/social?provider=…`)
    * places interpolated values in URL query positions. Callers MUST
    * therefore put tokens after a `?` or `&` — using `${param.x}` inside a
    * path segment will produce percent-encoded slashes, which is the
    * correct behaviour for opaque IDs but would break a literal path
    * fragment.
+   *
+   * `${ctx.apiBase}` and `${ctx.origin}` at the head of the target are the one
+   * exception (objectstack#46231): there they are the address itself, and an
+   * encoded `https://` is no longer an address. They must be the whole origin,
+   * so a path, a query, a fragment or the end of the target follows. Anywhere
+   * else (a return address in the query) they are encoded like every other
+   * value.
    *
    * `ctx.origin`, `ctx.user.*`, `ctx.org.*`, `ctx.recordId` are surfaced
    * implicitly from the runner's ActionContext + window; a dispatch that
@@ -3832,9 +3839,16 @@ export class ActionRunner {
     // (`composeSuccessMessage`, until objectstack#27948's step 2 retires it):
     // `result` only, because that is the one scope the contract declares for the
     // copy, and no encoding, because a toast is text.
-    const scopes: Record<string, unknown> = { param: params, ctx: this.buildInterpolationContext(action) };
+    const ctx = this.buildInterpolationContext(action);
+    const scopes: Record<string, unknown> = { param: params, ctx };
     if (resultScope !== undefined) scopes.result = resultScope;
-    return substituteScopeTokens(target, scopes, encodeURIComponent);
+    // The one value that is not encoded: the server's or the console's own
+    // origin at the head of the target. The character after the hole must end
+    // the address, so no value that follows can lengthen its host or port.
+    const head = /^\$\{ctx\.(apiBase|origin)\}(?=[/?#]|$)/.exec(target);
+    const address = head ? String(ctx[head[1]] ?? '').replace(/\/+$/, '') : '';
+    const rest = head ? target.slice(head[0].length) : target;
+    return address + substituteScopeTokens(rest, scopes, encodeURIComponent);
   }
 
   /**

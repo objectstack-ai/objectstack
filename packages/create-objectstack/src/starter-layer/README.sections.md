@@ -6,9 +6,8 @@
   section placed before it here. This comment is not copied.
 -->
 
-An ObjectStack environment that starts with companies, the people at them,
-help articles, and the platform's tasks and notes in one menu — the platform's
-Starter app, as source you own.
+An ObjectStack project that starts with companies, the people at them
+and help articles — the platform's Starter app, a sample as source you own.
 
 ## What this project starts with
 
@@ -31,8 +30,9 @@ as source you own:
   each boot.
 - `src/datasets/` and `src/dashboards/overview.dashboard.ts` — company and
   contact counts, and the Overview dashboard that charts them.
-- `src/apps/starter.app.ts` — the menu: Companies, Contacts, Articles, Tasks,
-  Notes and the Overview.
+- `src/apps/starter.app.ts` — the menu: Companies, Contacts, Articles and the
+  Overview. Its label, **Sample: Companies & Knowledge**, is yours to change,
+  there and under `apps` in each file of `src/translations/`.
 - `src/knowledge/articles.knowledge-source.ts` — a knowledge source over the
   published help articles, each `##` section one passage: see
   [Search the help articles](#search-the-help-articles).
@@ -46,9 +46,10 @@ as source you own:
   there; `objectstack generate object` prints the entry.
 
 **Tasks and Notes are the platform's own objects** (`sys_task`, `sys_note`),
-which every environment carries. This project declares no copy of them: the
-menu points at them, so they stay when your app changes or goes, and a task or
-a note never changes who may see the record it is about.
+which every environment carries and the workbench lists. This project declares
+no copy of them and does not repeat them in its menu, so they stay when your
+app changes or goes, and a task or a note never changes who may see the record
+it is about.
 
 Change any of it freely: rename a field, add one, or replace the objects with
 your own. To remove companies and contacts entirely (help articles go the same
@@ -99,8 +100,8 @@ and the other fields are not. To send another field, list it in the source's
 
 `pnpm dev` also serves the admin Console at `http://localhost:3000/_console/`,
 and prints the link on boot. Open it and you will see this project's app,
-**Starter**, beside the platform's own apps (Setup, Account), with Companies,
-Contacts, Articles, Tasks, Notes and the Overview in its menu.
+**Sample: Companies & Knowledge**, beside the platform's own apps (Setup,
+Account), with Companies, Contacts, Articles and the Overview in its menu.
 
 **An object appears in Console navigation only when an app lists it.**
 `src/apps/starter.app.ts` lists companies, contacts and articles, and the
@@ -115,7 +116,7 @@ coding agent is the intended path.
 
 ## Layout
 
-- `objectstack.config.ts` — environment manifest (objects, API, plugins), and
+- `objectstack.config.ts` — project manifest (objects, API, plugins), and
   the wiring for every directory below
 - `src/objects/` — object definitions (one file per object): companies,
   contacts and articles, described [above](#what-this-project-starts-with)
@@ -159,8 +160,8 @@ record. See `AGENTS.md` for the full convention.
 in-process with `bootStack` from `@objectstack/verify` (in-memory database, no
 server) and asserts business facts through its handle: a company without a
 name is refused, a contact belongs to a company, the sample articles are
-loaded, and the menu lists Companies, Contacts, Articles, Tasks, Notes and the
-Overview. Write your own the same way: `stack.hooks.run` makes a real write
+loaded, and the menu lists Companies, Contacts, Articles and the Overview.
+Write your own the same way: `stack.hooks.run` makes a real write
 through validation, permissions and hooks, and the same handle runs flows and
 actions, seeds fixtures and reads rows as a given user.
 

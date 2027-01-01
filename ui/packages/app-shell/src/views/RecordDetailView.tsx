@@ -2647,6 +2647,14 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   const closedLockReason = String(t('detail.lockedClosedTooltip', {
     defaultValue: 'This record can\'t be changed or deleted in its current status.',
   }));
+  // objectstack#47607 — why the lock refuses a new owner or company: both are
+  // updates of this record, so the server answers them as it answers an edit.
+  // Closed is said first, as Edit says it; `undefined` when neither lock holds.
+  const ownerLockReason = recordClosed
+    ? closedLockReason
+    : approvalLocked
+      ? String(t('detail.lockedTooltip', { defaultValue: 'This record has a pending approval request; editing is locked' }))
+      : undefined;
   // objectstack#35599 — the record page's EDIT STATE (`recordEditState.tsx`):
   // on a page that draws master-detail body tables, Edit turns the overview
   // into a form — the fields become inputs, the body tables editable lines —
@@ -2916,7 +2924,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // Whether THIS user may claim it is the server's answer alone: the explain
   // engine's `queue_claim` verdict for a transfer, read by
   // `useQueueClaimOffered`, which offers nothing until it says `admits`. The
-  // claim itself is `{ owner_id: <self> }` through the normal update; a lost
+  // claim itself is `{ owner_id: <self> }` through the normal update, at the
+  // version this page shows, so a lead's claim takes no owned record; a lost
   // race comes back `409 CONCURRENT_UPDATE` and is said as "someone else
   // claimed it", never pre-judged here.
   const sittingInQueue = recordSitsInQueue(pageRecord);
@@ -3173,7 +3182,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     claimingRef.current = true;
     setClaiming(true);
     try {
-      const result = await claimQueuedRecord(dataSource, objectName, pureRecordId, self);
+      const result = await claimQueuedRecord(dataSource, objectName, pureRecordId, self, pageRecord);
       if (result.outcome === 'claimed') {
         toast.success(t('detail.claimed', { defaultValue: 'You own this record now.' }));
       } else if (result.outcome === 'taken') {
@@ -3196,7 +3205,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
       claimingRef.current = false;
       setClaiming(false);
     }
-  }, [dataSource, objectDef?.name, pureRecordId, perms.userId, t]);
+  }, [dataSource, objectDef?.name, pureRecordId, perms.userId, pageRecord, t]);
 
   // ── Per-record `userActions` predicates — the header's FOURTH gate ────────
   //
@@ -4842,7 +4851,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         type: 'script',
         locations: ['record_page'],
         order: 95,
-        disabled: claiming,
+        disabled: claiming || ownerLockReason !== undefined,
+        ...(ownerLockReason ? { disabledReason: ownerLockReason } : {}),
         onClick: handleClaim,
       } as any);
     }
@@ -5085,7 +5095,9 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         variant: 'outline',
         order: 112,
         component: 'action:menu',
-        ...(changeOwnerOffer.disabled ? { disabled: true, disabledReason: predicateDisabledReason } : {}),
+        ...(ownerLockReason || changeOwnerOffer.disabled
+          ? { disabled: true, disabledReason: ownerLockReason ?? predicateDisabledReason }
+          : {}),
         onClick: onceRecordIsHere(() => setChangeOwnerOpen(true)),
       } as any);
     }
@@ -5100,6 +5112,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         variant: 'outline',
         order: 113,
         component: 'action:menu',
+        ...(ownerLockReason ? { disabled: true, disabledReason: ownerLockReason } : {}),
         onClick: onceRecordIsHere(() => setMoveCompanyOpen(true)),
       } as any);
     }

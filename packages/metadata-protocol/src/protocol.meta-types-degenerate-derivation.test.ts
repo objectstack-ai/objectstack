@@ -283,13 +283,14 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
         // [#39182] 55 → 56: `notices` (the notices the action's confirm or
         // param dialog draws, each while its condition holds) joined the
         // accepted set, and the sample names it.
+        // [#47065] 61 → 62: `handlerReads`, the hidden fields a handler was checked for.
         // [#45611] 60 → 61: `memoryMb`, the memory limit of a `handler` function.
         // [#13718] 57 → 60: `handler`, `capabilities` and `timeoutMs`, the function
         // form of the script, authored in source only.
         // [#40960] 56 → 57: `outcomeSeverity` (the toast tone per handler
         // outcome, beside `outcomeMessages`) joined the accepted set, and the
         // sample names it.
-        expect(Object.keys(properties).length + retiredTopLevelCount('action')).toBe(61);
+        expect(Object.keys(properties).length + retiredTopLevelCount('action')).toBe(62);
         // A sample an author would actually address, and the one #17500's
         // repeater titles need a node to sit on.
         for (const key of ['name', 'label', 'objectName', 'type', 'params', 'locations', 'outcomeMessages', 'requiresMembershipReach', 'disabledReason', 'pressed', 'submitText', 'cancelText', 'overrides', 'preflight', 'refusals', 'texts', 'notices', 'outcomeSeverity']) {

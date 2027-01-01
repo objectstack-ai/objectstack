@@ -17,6 +17,7 @@ import {
   errorCodeFields,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { settleMissingSchema, previewedBoot } from '../../utils/previewed-boot.js';
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -150,12 +151,14 @@ export default class MigrateCommentParentPair extends Command {
       // artifact's inline seed loader (whose upserts rewrite every seeded row
       // of the app's tables), and `readOnlyProbe` keeps a missing sqlite file
       // from being created. `--apply` keeps the plain boot, unchanged.
+      // A remote libSQL database has a boot of its own: see `previewedBoot`.
       stack = await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
         extraPlugins: await buildDataMigrationPlugins({ audit: true }),
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
+        ...previewedBoot(apply),
       });
+      await settleMissingSchema(stack, { write: apply, json: flags.json === true });
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
@@ -183,8 +186,8 @@ export default class MigrateCommentParentPair extends Command {
       // refusal of a table that is not there (a database no process has opened)
       // reads as no rows (`absentTableReads`). ⛔ Any other refused read — a
       // `sys_comment` the upgraded schema sync has not yet given its pair
-      // columns, included — is still counted in `failures` and still exits
-      // non-zero. `--apply` booted plain; its writes go to the engine itself.
+      // columns, on a local database, included — is still counted in `failures`
+      // and still exits non-zero. `--apply` booted plain; its writes go to the engine itself.
       const reads = absentTableReads(stack, (object) => engine.getObject(object));
       const readView: Pick<IObjectQLEngine, 'find' | 'update'> = {
         find: (object, query, options) => reads.rows(object, () => engine.find(object, query, options)),

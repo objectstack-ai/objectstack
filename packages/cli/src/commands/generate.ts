@@ -2995,17 +2995,26 @@ async function runTypesGeneration(configPath: string | undefined, flags: { outpu
     printHeader('Generate Types');
 
     try {
-      const { loadConfig } = await import('../utils/config.js');
-      printInfo('Loading configuration...');
-      const { config, absolutePath } = await loadConfig(configPath);
-
-      console.log(`  ${chalk.dim('Config:')} ${chalk.white(absolutePath)}`);
+      const { findConfigPath, loadConfig } = await import('../utils/config.js');
+      // [ADR-0171] A syncable package is outside the config, and the functions in its `logic/` read its objects.
+      // A project may hold such packages and no config: their objects are all there is then.
+      const { objectsOfSyncablePackages, syncablePackages } = await import('../sync/session.js');
+      const alone = configPath === undefined && findConfigPath() === null ? syncablePackages(process.cwd()).sort() : [];
+      let config: unknown = {};
+      let projectRoot = process.cwd();
+      if (alone.length > 0) {
+        console.log(`  ${chalk.dim('Packages:')} ${chalk.white(alone.join(', '))}`);
+      } else {
+        printInfo('Loading configuration...');
+        const loaded = await loadConfig(configPath);
+        config = loaded.config;
+        projectRoot = path.dirname(loaded.absolutePath);
+        console.log(`  ${chalk.dim('Config:')} ${chalk.white(loaded.absolutePath)}`);
+      }
       console.log(`  ${chalk.dim('Output:')} ${chalk.white(flags.output)}`);
       console.log('');
 
-      // [ADR-0171] A syncable package is outside the config, and the functions in its `logic/` read its objects.
-      const { objectsOfSyncablePackages } = await import('../sync/session.js');
-      const content = generateTypesFromConfig(config as Record<string, unknown>, await objectsOfSyncablePackages(path.dirname(absolutePath)));
+      const content = generateTypesFromConfig(config as Record<string, unknown>, await objectsOfSyncablePackages(projectRoot));
 
       if (flags.dryRun) {
         printInfo('Dry run — no files written');
