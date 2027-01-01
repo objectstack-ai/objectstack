@@ -245,6 +245,21 @@ describe('a package answer', () => {
         expect(await createPackageAnswer(sources(holding('setup.access')))(exported)).not.toHaveProperty('leftOut');
     });
 
+    it('compares what was served with what was asked only for an export', async () => {
+        const stringify = vi.spyOn(JSON, 'stringify');
+        try {
+            const compared = async (form?: 'export') => {
+                stringify.mockClear();
+                await createPackageAnswer(sources(holding('setup.access')))(manifest(), form);
+                return stringify.mock.calls.length;
+            };
+            expect(await compared()).toBe(0);
+            expect(await compared('export')).toBeGreaterThan(0);
+        } finally {
+            stringify.mockRestore();
+        }
+    });
+
     it('reads each list once for a whole list of packages, and changes no input', async () => {
         const reads: string[] = [];
         const one = createPackageAnswer(sources(holding('setup.access'), reads));

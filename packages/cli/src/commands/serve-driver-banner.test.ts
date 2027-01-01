@@ -10,6 +10,20 @@
 // right driver, no address, at exactly the moment (an unreachable database)
 // when the address is what you need.
 
+// What `serve.ts` imports inside its functions, loaded here so no case pays for it
+// (`check:test-source-alias`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/spec/migrations';
 import { describe, it, expect } from 'vitest';
 import { describeRegisteredDriver } from './serve.js';
 
@@ -97,6 +111,18 @@ describe('describeRegisteredDriver', () => {
       label: 'TursoDriver',
       url: 'libsql://app-org.turso.io',
     });
+  });
+
+  it('names the Turso driver for a remote libSQL database, whose inherited SQL config says better-sqlite3', () => {
+    const kernel = fakeKernel({
+      // What `new TursoDriver({ url: 'libsql://…' })` holds: it extends SqlDriver.
+      'driver.com.objectstack.driver.turso': {
+        constructor: { name: '_TursoDriver' },
+        name: 'com.objectstack.driver.turso',
+        config: { client: 'better-sqlite3', useNullAsDefault: true, url: 'libsql://app-org.turso.io' },
+      },
+    });
+    expect(describeRegisteredDriver(kernel)).toEqual({ label: 'TursoDriver(libsql)', url: 'libsql://app-org.turso.io' });
   });
 
   it('still says (unknown) when the config genuinely carries no address', () => {
