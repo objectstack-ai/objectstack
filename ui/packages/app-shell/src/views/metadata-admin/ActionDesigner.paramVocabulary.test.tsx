@@ -31,19 +31,19 @@
  * matches what the resolver says. The first half is the pin; the second keeps
  * it honest as the widget map moves.
  *
- * ## The population is EIGHT, not forty-nine
+ * ## The population is the spec's own enum
  *
- * `PARAM_TYPE_OPTS` is the population, imported rather than restated: the
- * defect is that two panes of ONE designer disagree, not that the preview is
- * incomplete against the spec's whole 49-member `FieldType`. The coverage
- * guards below fail if a ninth spelling is offered without a case here, and if a
- * case names a spelling the inspector does not offer.
+ * The inspector offers every member of the spec's `FIELD_TYPES` but the four no
+ * person can fill in (objectstack#46171), and the pin below reads that enum by
+ * reference: a type the spec adds is offered at once, and turns the coverage
+ * guard red until its drawing is declared here.
  */
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { FIELD_TYPES } from '@objectstack/spec/data';
 import type { ActionParam, ResolvableParamFieldType } from '@object-ui/types';
 
 // ActionDefaultInspector calls useObjectOptions()/useObjectFields() at mount
@@ -78,8 +78,11 @@ afterEach(() => {
   __setCelFormulaLoader(undefined);
 });
 
-/** The eight spellings the inspector offers — the population, by reference. */
+/** The spellings the inspector offers — the population, by reference. */
 const OFFERED: readonly string[] = PARAM_TYPE_OPTS.map((o) => o.value);
+
+/** Accepted by the spec, and drawn by the dialog with nothing to fill in. */
+const NOT_OFFERED: readonly string[] = ['formula', 'summary', 'autonumber', 'vector'];
 
 /**
  * A control the preview's dialog mock can draw, as a stable spelling.
@@ -88,7 +91,8 @@ const OFFERED: readonly string[] = PARAM_TYPE_OPTS.map((o) => o.value);
  * a dialog; `select` is the shared `Select`'s trigger, the combobox that pops
  * none, which `SelectField` draws too (objectui#11865); `date-picker` is the
  * text box inside a `data-slot="date-picker"` wrapper, the shape the platform
- * date picker draws for `date` and `datetime` (objectui#12642).
+ * date picker draws for `date` and `datetime` (objectui#12642). `mock:*` is the
+ * `data-param-mock` of a drawing made of more than one element.
  */
 type MockControl =
   | 'input:text'
@@ -97,10 +101,13 @@ type MockControl =
   | 'input:checkbox'
   | 'textarea'
   | 'select'
-  | 'record-picker';
+  | 'record-picker'
+  | 'input:email'
+  | 'input:tel'
+  | `mock:${string}`;
 
 /**
- * The faithful mock for each runtime widget key the eight can resolve to.
+ * The faithful mock for each runtime widget key an offered type can resolve to.
  * Hand-written on purpose (see the header): this is a human reading of what
  * `@object-ui/fields` renders, which is the thing the preview is supposed to
  * show. The drift guard below re-checks it against the resolver.
@@ -114,10 +121,38 @@ const MOCK_FOR_RUNTIME_WIDGET: Readonly<Record<string, MockControl>> = {
   date: 'date-picker',
   datetime: 'date-picker',
   lookup: 'record-picker',
+  master_detail: 'record-picker',
+  user: 'record-picker',
+  email: 'input:email',
+  phone: 'input:tel',
+  url: 'input:text',
+  qrcode: 'input:text',
+  tags: 'input:text',
+  currency: 'input:number',
+  html: 'textarea',
+  code: 'textarea',
+  object: 'textarea',
+  password: 'mock:password',
+  time: 'mock:time-picker',
+  percent: 'mock:percent',
+  slider: 'mock:slider',
+  rating: 'mock:rating',
+  color: 'mock:color',
+  markdown: 'mock:rich-text',
+  richtext: 'mock:rich-text',
+  file: 'mock:upload',
+  image: 'mock:upload',
+  avatar: 'mock:upload',
+  signature: 'mock:signature',
+  location: 'mock:location',
+  address: 'mock:address',
+  multiselect: 'mock:multiselect',
+  radio: 'mock:radio',
+  checkboxes: 'mock:checkboxes',
 };
 
 interface Case {
-  /** One of the eight `PARAM_TYPE_OPTS` spellings. */
+  /** One of the `PARAM_TYPE_OPTS` spellings. */
   readonly spelling: ResolvableParamFieldType;
   /** Extra authored keys that change what the runtime does with the spelling. */
   readonly extra?: Partial<ActionParam>;
@@ -161,6 +196,44 @@ const CASES: readonly Case[] = [
     expected: 'input:text',
     why: 'a targetless lookup DEGRADES to a record-id text box (paramDegradesWithoutTarget)',
   },
+  { spelling: 'master_detail', extra: { reference: 'account' }, expected: 'record-picker', why: 'LookupField' },
+  { spelling: 'tree', extra: { reference: 'account' }, expected: 'record-picker', why: 'LookupField' },
+  { spelling: 'tree', expected: 'input:text', why: 'a targetless tree degrades as a lookup does' },
+  { spelling: 'user', expected: 'record-picker', why: 'UserField, which needs no declared target' },
+  { spelling: 'email', expected: 'input:email', why: 'EmailField' },
+  { spelling: 'phone', expected: 'input:tel', why: 'PhoneField' },
+  { spelling: 'url', expected: 'input:text', why: 'UrlField, a text box' },
+  { spelling: 'qrcode', expected: 'input:text', why: 'QRCodeField, a text box until a value is typed' },
+  { spelling: 'tags', expected: 'input:text', why: 'TagsField, a box to type a tag in' },
+  { spelling: 'currency', expected: 'input:number', why: 'CurrencyField' },
+  { spelling: 'percent', expected: 'mock:percent', why: 'PercentField, a number box over a slider' },
+  { spelling: 'slider', expected: 'mock:slider', why: 'SliderField' },
+  { spelling: 'progress', expected: 'mock:slider', why: 'SliderField' },
+  { spelling: 'rating', expected: 'mock:rating', why: 'RatingField' },
+  { spelling: 'color', expected: 'mock:color', why: 'ColorField, a swatch beside a text box' },
+  { spelling: 'password', expected: 'mock:password', why: 'PasswordField, a masked box with a reveal button' },
+  { spelling: 'secret', expected: 'mock:password', why: 'PasswordField' },
+  { spelling: 'time', expected: 'mock:time-picker', why: 'TimePickerField, the platform time picker' },
+  { spelling: 'toggle', expected: 'input:checkbox', why: 'BooleanField, drawn as a checkbox in the dialog' },
+  { spelling: 'markdown', expected: 'mock:rich-text', why: 'RichTextField, the formatted editor' },
+  { spelling: 'richtext', expected: 'mock:rich-text', why: 'RichTextField, the formatted editor' },
+  { spelling: 'html', expected: 'textarea', why: 'RichTextField, which edits html as its source' },
+  { spelling: 'code', expected: 'textarea', why: 'CodeField' },
+  { spelling: 'json', expected: 'textarea', why: 'ObjectField, a JSON box' },
+  { spelling: 'composite', expected: 'textarea', why: 'ObjectField, a JSON box' },
+  { spelling: 'repeater', expected: 'textarea', why: 'ObjectField, a JSON box' },
+  { spelling: 'record', expected: 'textarea', why: 'ObjectField, a JSON box' },
+  { spelling: 'file', expected: 'mock:upload', why: 'FileField' },
+  { spelling: 'video', expected: 'mock:upload', why: 'FileField' },
+  { spelling: 'audio', expected: 'mock:upload', why: 'FileField' },
+  { spelling: 'image', expected: 'mock:upload', why: 'ImageField' },
+  { spelling: 'avatar', expected: 'mock:upload', why: 'AvatarField' },
+  { spelling: 'signature', expected: 'mock:signature', why: 'SignatureField, a box to draw in' },
+  { spelling: 'location', expected: 'mock:location', why: 'LocationField, two boxes' },
+  { spelling: 'address', expected: 'mock:address', why: 'AddressField, five boxes' },
+  { spelling: 'multiselect', extra: { options: [{ label: 'Duplicate', value: 'dup' }] }, expected: 'mock:multiselect', why: 'MultiSelectField, a row of chips' },
+  { spelling: 'radio', extra: { options: [{ label: 'Duplicate', value: 'dup' }] }, expected: 'mock:radio', why: 'RadioField' },
+  { spelling: 'checkboxes', extra: { options: [{ label: 'Duplicate', value: 'dup' }] }, expected: 'mock:checkboxes', why: 'CheckboxesField' },
 ];
 
 function paramFor(c: Case): ActionParam {
@@ -205,6 +278,11 @@ function renderPreviewWith(param: ActionParam): HTMLElement {
  * query is picking up something outside the mock.
  */
 function drawnControl(container: HTMLElement): MockControl {
+  const compound = container.querySelectorAll('[data-param-mock]');
+  if (compound.length > 0) {
+    expect(compound, 'exactly one control per param mock').toHaveLength(1);
+    return `mock:${compound[0]!.getAttribute('data-param-mock')}`;
+  }
   const controls = Array.from(
     container.querySelectorAll('input, textarea, select, button[role="combobox"]'),
   );
@@ -243,9 +321,14 @@ describe('Action designer — the preview draws what the runtime dialog will dra
 
   // ── Guards on the instrument itself ──────────────────────────────────────
 
+  it('the inspector offers every type of the spec but the four nobody can fill in', () => {
+    expect([...OFFERED].sort()).toEqual(FIELD_TYPES.filter((t) => !NOT_OFFERED.includes(t)).sort());
+    expect(NOT_OFFERED.filter((t) => !(FIELD_TYPES as readonly string[]).includes(t))).toEqual([]);
+  });
+
   it('covers every spelling the inspector offers, and no other', () => {
     const covered = [...new Set(CASES.map((c) => c.spelling as string))].sort();
-    expect(covered, 'PARAM_TYPE_OPTS is the population — a ninth entry needs a case here').toEqual(
+    expect(covered, 'PARAM_TYPE_OPTS is the population — a new entry needs a case here').toEqual(
       [...OFFERED].sort(),
     );
   });
@@ -257,7 +340,7 @@ describe('Action designer — the preview draws what the runtime dialog will dra
     expect(drifted, 'the widget map moved under this table — re-read the runtime before editing').toEqual([]);
   });
 
-  it('every runtime widget the eight resolve to has a declared mock', () => {
+  it('every runtime widget the offered types resolve to has a declared mock', () => {
     const unmapped = CASES.map((c) => runtimeWidgetFor(paramFor(c))).filter(
       (w) => MOCK_FOR_RUNTIME_WIDGET[w] === undefined,
     );
@@ -265,7 +348,7 @@ describe('Action designer — the preview draws what the runtime dialog will dra
   });
 
   it('an untyped (field-backed) param keeps inferring from its options', () => {
-    // Not one of the eight: a `{ field: … }` param carries no `type` in the
+    // Not an offered type: a `{ field: … }` param carries no `type` in the
     // draft and the designer does not resolve object metadata here, so options
     // are the only evidence the preview has. Pinned so the type-driven
     // switch above cannot quietly take this case with it.
@@ -377,5 +460,44 @@ describe('Action designer — the panel that offers `select` can author its opti
   it('shows no options editor for a spelling the runtime does not read options for', () => {
     renderInspector([{ name: 'note', label: 'Note', type: 'text' }]);
     expect(screen.queryByRole('group', { name: 'Options' })).toBeNull();
+  });
+
+  it.each(['multiselect', 'radio', 'checkboxes'] as const)('offers the options editor for `%s`, whose control reads them too', (type) => {
+    renderInspector([{ name: 'reason', label: 'Reason', type }]);
+    expect(screen.getByRole('group', { name: 'Options' })).toBeInTheDocument();
+  });
+});
+
+describe('Action designer — the Type list names every type an input may hold (objectstack#46171)', () => {
+  // The action's own Type comes first in the panel; the input's is the last.
+  const typeControl = () => screen.getAllByRole('combobox', { name: 'Type' }).at(-1)!;
+
+  it('names a stored `user` input, where it read "user (not found)"', () => {
+    renderInspector([{ name: 'owner', label: 'Owner', type: 'user' }]);
+    expect(typeControl()).toHaveTextContent(/^User$/);
+  });
+
+  it('gives each offered type a name of its own', () => {
+    renderInspector([{ name: 'owner', label: 'Owner', type: 'user' }]);
+    fireEvent.keyDown(typeControl(), { key: 'Enter' });
+    const names = screen.getAllByRole('option').map((o) => o.textContent);
+    expect(names).toHaveLength(OFFERED.length);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it.each(NOT_OFFERED)('names a stored `%s` by its type while the input holds it', (type) => {
+    renderInspector([{ name: 'p', label: 'P', type: type as ActionParam['type'] }]);
+    expect(typeControl()).not.toHaveTextContent('not found');
+    expect(typeControl()).not.toBeEmptyDOMElement();
+  });
+
+  it('still flags a type the spec does not have', () => {
+    renderInspector([{ name: 'p', label: 'P', type: 'long_text' as ActionParam['type'] }]);
+    expect(typeControl()).toHaveTextContent('long_text (not found)');
+  });
+
+  it('asks a tree input for its object, as a lookup input is asked', () => {
+    renderInspector([{ name: 'parent', label: 'Parent', type: 'tree' }]);
+    expect(screen.getByText('Related object', { exact: false })).toBeInTheDocument();
   });
 });
