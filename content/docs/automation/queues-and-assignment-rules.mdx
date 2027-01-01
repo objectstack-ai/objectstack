@@ -119,7 +119,7 @@ A record **sits in** queue Q when its `owner_id` is empty and its `queue` column
 
 - **The members of Q** read and edit what sits in Q, through the reserved membership set `current_user.queues` (the queues the caller belongs to in the active organization). This widens **rows, never verbs**: a member still needs the object's read and edit grants, and **delete is never conferred** by queue membership.
 - **Everyone who could see it anyway** — scope depth, `viewAllRecords` / `modifyAllRecords`, an applicable sharing rule or record share — still does.
-- **Nobody through ownership.** A parked record is "owned by nobody": it is in no one's "my records" view, and an `owner_of:` notification audience reaches no one.
+- **Nobody through ownership.** A parked record is "owned by nobody": it is in no one's "my records" view, and an `owner_of:` notification audience reaches no one (`queue_of:` [reaches the queue's members](#tell-the-people-who-staff-the-queue)).
 
 The moment someone claims it, the queue path stops applying: the other members lose access unless another basis grants it. Ask the explain endpoint (`POST /api/v1/security/explain`) why a user sees a record and it reports the queue basis as its own reason (`queue_membership`) — see [Explaining a decision](/docs/permissions/explain).
 
@@ -161,14 +161,16 @@ Two related writes go through the same gate:
 - **Release** — the current owner sets `owner_id` back to `null` and leaves `queue` unchanged; the record sits in its home queue again. A record with no home queue has nowhere to return to, so releasing it is an ordinary disown that needs the transfer grant.
 - **Move** — writing a different `queue` (to re-route a parked record, or to park an owned one with `owner_id: null` in the same write) is a transfer: it needs `allowTransfer` or `modifyAllRecords`, and a queue that does not resolve in the record's organization is refused with `QUEUE_NOT_FOUND`.
 
-## A queue elsewhere: approvers and sharing recipients
+## A queue elsewhere: approvers, sharing and notification recipients
 
-The same queue name works in two more places, each resolving to the queue's members:
+The same queue name works in three more places, each resolving to the queue's members:
 
 - **An approval node's approver** — `{ type: 'queue', value: 'support_intake' }` puts the queue's members on the slate at node entry; see [Approval chains](/docs/automation/approvals).
 - **A sharing rule's recipient** — `sharedWith: { type: 'queue', value: 'support_intake' }` shares the rule's matching records with the queue's members, re-materialised as membership moves; see [Sharing rules](/docs/permissions/sharing-rules#recipient-types).
 
-In the Console both pickers list the declared queues and the organization's own `sys_queue` records together. Note what a sharing rule does **not** do: naming a queue as a recipient shares *the rule's records* with *the queue's people*. It does not make records sit in the queue; only the `queue` column does that.
+- **A `notify` step's recipient** — `queue:support_intake` sends the message to the queue's members; see [Tell the people who staff the queue](#tell-the-people-who-staff-the-queue).
+
+In the Console all three pickers list the declared queues and the organization's own `sys_queue` records together. Note what a sharing rule does **not** do: naming a queue as a recipient shares *the rule's records* with *the queue's people*. It does not make records sit in the queue; only the `queue` column does that.
 
 ## Tell the person who received it
 
@@ -221,14 +223,64 @@ Add it to the stack's `flows`, and declare `requires: ['automation', 'triggers']
 
 Both halves of the condition matter:
 
-- **`!isBlank(record.owner_id)`: a parked record tells nobody.** An entry with no `strategy` leaves the owner empty, and so does a queue nobody staffs, so there is no one for this flow to tell. To alert the people who staff the queue, address them directly, as the next section describes.
+- **`!isBlank(record.owner_id)`: a parked record tells nobody.** An entry with no `strategy` leaves the owner empty, and so does a queue nobody staffs, so there is no one for this flow to tell. To alert the people who staff the queue, name the queue as the recipient, as the next section describes.
 - **`record.owner_id != record.created_by`: nobody is told about their own record.** A rule routes only records that arrive with no owner: a public form, an import the system runs, a flow that runs as the system. A signed-in person who creates a record through the data door or the Console owns it, so the rule leaves it alone; the same holds for a person's own REST or CSV import, whose rows are stamped to them. So does an outside system that calls with an API key: the key acts as its user, and that user owns what it creates unless the call parks the record in a queue or names an owner. Without this half, the flow would tell them about the record they just filed.
 
 The flow is yours to change: add `email` to `channels`, put two `notify` steps behind a decision to word an urgent case differently, or narrow the start condition to the records worth telling someone about.
 
-## A queue is not a messaging audience
+## Tell the people who staff the queue
 
-A queue routes **records** to people. It is not an address for **messages**: a flow's `notify` audience selectors (`user:`, `team:`, `owner_of:` and the rest) include no `queue:`, so "tell the queue that something new arrived" cannot be written as a queue. Address the people who staff it instead — the team, or the users holding the position the queue's members name — and remember that `owner_of:` on a parked record reaches nobody, because nobody owns it yet.
+A record parked in a queue has no owner, so nobody is told of it until a flow says so. Name the queue as the recipient of a `notify` step, and each of its members gets one message:
+
+{/* os:check */}
+```typescript
+import { defineFlow } from '@objectstack/spec';
+
+export const tellIntakeQueue = defineFlow({
+  name: 'crm_case_tell_queue',
+  label: 'Tell the queue of a new case',
+  type: 'autolaunched',
+  status: 'active',
+  nodes: [
+    {
+      id: 'start',
+      type: 'start',
+      label: 'On create',
+      config: {
+        objectName: 'crm_case',
+        triggerType: 'record-after-create',
+        // Parked: nobody owns it yet.
+        condition: 'isBlank(record.owner_id)',
+      },
+    },
+    {
+      id: 'tell_queue',
+      type: 'notify',
+      label: 'Tell the queue',
+      config: {
+        topic: 'crm_case.parked',
+        recipients: 'queue:support_intake',
+        channels: ['inbox'],
+        title: 'New case to claim: {{ record.subject }}',
+      },
+    },
+    { id: 'end', type: 'end', label: 'End' },
+  ],
+  edges: [
+    { id: 'e1', source: 'start', target: 'tell_queue' },
+    { id: 'e2', source: 'tell_queue', target: 'end' },
+  ],
+});
+```
+
+There are two spellings:
+
+- **`queue:NAME`** is the members of the queue of that name, one the app declares or one the organization made in Setup. In Studio, pick **Work queue** as the recipient type and choose it from the list.
+- **`queue_of:OBJECT:ID`** is the members of the queue that record sits in, for an object whose rule routes into more than one: `{ dialect: 'cel', source: "'queue_of:crm_case:' + record.id" }`. A record sits in a queue only while nobody owns it, so once it is claimed this names nobody. To tell the home queue of a record that has an owner, name that queue: `"'queue:' + record.queue"`.
+
+Who is in the queue is answered by the service an approval step asks, so the two agree: a person whom several member rows reach gets one message, and holders of a position that is switched off are still told. Only members of the organization the notification belongs to receive it. A queue nobody staffs reaches nobody: the step succeeds and the server log names the queue. So does a name no queue has, which is not checked when the flow is saved, and a member list that cannot be read is logged as a failed read, not as an empty queue.
+
+A message gives no access. What a member may open still follows [who sees a parked record](#what-a-parked-record-is-and-who-sees-it). Each new record is one message to every member, so for a busy queue narrow the start condition, or send a scheduled reminder instead.
 
 ## Checklist
 
