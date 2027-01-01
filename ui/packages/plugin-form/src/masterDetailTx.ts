@@ -221,10 +221,10 @@ export function buildMasterDetailEditBatch(
       const { id: _omit, _id: _omit2, recordId: _omit3, ...clean } = row as any;
       // The parent link is the save's own, set after the strip: a person who may
       // not write that field gets the server's answer, never a line without a parent.
-      // ⚠️ Its files are still sent as the line holds them: `isBuiltFrom` in
-      // MasterDetailForm.tsx pairs this operation with its row by value, and a
-      // row it cannot pair is created again by the next save (objectstack#47744).
-      ops.push({ object: d.childObject, action: 'create', data: { ...toWritable(clean, d, 'create'), [d.relationshipField]: parentId } });
+      // ⚠️ `isBuiltFrom` in MasterDetailForm.tsx pairs this operation with its
+      // row by value, in this same form (`withStoredFiles`). A row it cannot pair
+      // is created again by the next save (objectstack#47935).
+      ops.push({ object: d.childObject, action: 'create', data: { ...toStored(clean, d, 'create'), [d.relationshipField]: parentId } });
     }
     const originalById = new Map<string, Record<string, any>>();
     for (const r of d.original || []) {
