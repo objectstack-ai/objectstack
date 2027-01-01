@@ -107,9 +107,9 @@ in `handler`, with `capabilities` beside it. The build writes the `body` from it
 
 #### A handler that reads a hidden field — `handlerReads`
 
-A handler runs as the system: it reads every field of the record, also one that a
-permission set hides from the user who pressed the button. What it returns is your
-decision. The build warns where a handler names a hidden field
+`ctx.record` is the caller's own read: it lacks a field that a permission set hides
+from the user who pressed the button. `ctx.api` reads as the system, so a handler can
+read that field through it, and what the handler returns is your decision. The build warns where a handler names a hidden field
 (`security-action-handler-reads-hidden-field`). If the handler does not need the
 field, take the name out. If the action is not for those users, name a capability
 they do not hold in [`requiredPermissions`](#permissions-and-visibility). If the
@@ -125,11 +125,15 @@ export const HoldGoods = defineAction({
   body: {
     language: 'js',
     source: `
-      if (ctx.record.last_stocktake == null) throw new Error('Count the stock first.');
+      const site = await ctx.api.object('warehouse').findOne({
+        where: { id: ctx.recordId },
+        fields: ['last_stocktake'],
+      });
+      if (site.last_stocktake == null) throw new Error('Count the stock first.');
       await ctx.api.object('warehouse').update({ id: ctx.recordId, on_hold: true });
       return { ok: true };
     `,
-    capabilities: ['api.write'],
+    capabilities: ['api.read', 'api.write'],
   },
   handlerReads: {
     last_stocktake: 'Only checks that a count exists. The answer never carries the date.',

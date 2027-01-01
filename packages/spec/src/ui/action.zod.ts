@@ -1855,7 +1855,8 @@ const actionObject = () => strictObject({
   /**
    * The hidden fields the handler was checked for, each with the reason its
    * answer shows nothing of it (#47065). Shape and rationale live in
-   * `action-handler-reads.ts`; `@objectstack/lint` is the one reader.
+   * `action-handler-reads.ts`. Read at build time by `@objectstack/lint`; no
+   * runtime acts on it, and it is served with the handler's source alone.
    */
   handlerReads: ActionHandlerReadsSchema.optional().describe(ACTION_HANDLER_READS_DESCRIBE),
 

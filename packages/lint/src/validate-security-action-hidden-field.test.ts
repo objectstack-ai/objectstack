@@ -202,6 +202,22 @@ describe('[#47065] `handlerReads`: a handler checked for a hidden field', () => 
     expect(unmatched(run({ permissions: [member({ fields: {} })] }))).toHaveLength(1);
   });
 
+  it('with `packages`, still reports a field that only a set judged in this run hides', () => {
+    const run = (action: AnyRec) => {
+      const body = { objects: [invoice([action])], permissions: [member()] };
+      return { ...body, manifest: body, packages: [{ manifest: structuredClone(body) }, { manifest: { permissions: [] } }] };
+    };
+    expect(unmatched(run(checked(BILL, undefined, { requiredPermissions: ['settle_invoices'] })))).toHaveLength(1);
+    expect(unmatched(run(checked(BILL, undefined, { visible: 'record.bill > 0' })))).toHaveLength(1);
+    expect(unmatched(run(checked(BILL)))).toEqual([]);
+  });
+
+  it('reports a mark on an action bound to no object', () => {
+    const stack = { objects: [VENDOR], actions: [checked(BILL)], permissions: [member()] };
+    expect(unmatched(stack).map((f) => [f.where, f.path])).toEqual([['action "settle"', 'actions[0].handlerReads.bill']]);
+    expect(unmatched(stack)[0]!.message).toContain('the action is bound to no object');
+  });
+
   it('says nothing of an action on an object the stack does not define', () => {
     const foreign = { ...checked(BILL), objectName: 'elsewhere' };
     expect(unmatched({ objects: [VENDOR], actions: [foreign], permissions: [member()] })).toEqual([]);

@@ -42,6 +42,17 @@ describe('ActionSchema.handlerReads', () => {
     expect(parsed.error!.issues[0]!.message).toContain('Write what the answer carries in its place, such as "The answer is a yes or no."');
   });
 
+  it.each(['last_stocktake', '_sync_source', 'x', 'line_2'])('takes the field name %s', (field) => {
+    expect(located({ [field]: 'The answer is a yes or no.' })).toEqual([]);
+  });
+
+  it.each(['warehouse.last_stocktake', 'LastStocktake', 'last-stocktake', '2nd_count', ''])('refuses the key "%s" and says to write the bare field name', (key) => {
+    const parsed = ActionSchema.safeParse(action({ [key]: 'The answer is a yes or no.' }));
+    expect(parsed.error!.issues.map((issue) => [issue.path, issue.message])).toEqual([
+      [['handlerReads', key], expect.stringContaining('is the bare name of a field of the action\'s object')],
+    ]);
+  });
+
   it('refuses a list of names, which carries no reason', () => {
     expect(located(['last_stocktake'])).toEqual(['handlerReads']);
   });

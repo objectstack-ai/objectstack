@@ -51,10 +51,12 @@ export const SECURITY_ACTION_HANDLER_READS_UNMATCHED_EXPLANATION: RuleExplanatio
       'reason its answer shows nothing of the field. An entry is there to settle one warning, ' +
       '`security-action-handler-reads-hidden-field`. This rule reports an entry with no such warning to ' +
       'settle: the handler does not name the field (or the name is misspelled), the action carries no ' +
-      'handler code, or no permission set that can run the action hides the field.',
+      'handler code, the action is bound to no object, or no permission set that can run the action hides ' +
+      'the field.',
     'Remove the entry. Left in place it would settle the warning on the day a set hides the field, when ' +
       'nobody has looked at the handler for it.',
-    'Not reported: a field that a permission set of another package in the same artifact hides; an entry ' +
+    'Not reported: a field that a permission set of another package in the same artifact hides, when the ' +
+      'packages are judged one by one; an entry ' +
       'for a name that a `handler` function does not hold before the build has bundled it, since the bundle can hold ' +
       'more names; and an action on an object this stack does not define.',
   ],

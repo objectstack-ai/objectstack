@@ -1,7 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { z } from 'zod';
-import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
+import { FieldNameKeySchema } from '../data/field-name-key';
+
+/** What a refused key is answered with, in place of zod's "Invalid key in record". */
+const FIELD_NAME_REFUSED =
+  'A `handlerReads` key is the bare name of a field of the action\'s object, in lowercase snake_case: write '
+  + '`last_stocktake`, not `warehouse.last_stocktake`.';
 
 /**
  * `ActionSchema.handlerReads` — the fields of the action's object that its
@@ -37,13 +42,14 @@ import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
  * repository lets a new concern grow into.
  */
 export const ActionHandlerReadsSchema = z.record(
-  SnakeCaseIdentifierSchema,
+  FieldNameKeySchema,
   z.string()
     .max(500)
     .regex(/\S/, {
       message: 'A `handlerReads` entry says why the handler\'s answer shows nothing of the field, and this reason is blank. '
         + 'Write what the answer carries in its place, such as "The answer is a yes or no.", or drop the entry.',
     }),
+  { error: (issue) => (issue.code === 'invalid_key' ? FIELD_NAME_REFUSED : undefined) },
 );
 export type ActionHandlerReads = z.infer<typeof ActionHandlerReadsSchema>;
 

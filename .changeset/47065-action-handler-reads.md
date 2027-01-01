@@ -23,4 +23,5 @@ handlerReads: {
 - An entry that settles no warning is reported by a new warning, `security-action-handler-reads-unmatched`, so a mark goes when its reason goes.
 - It changes nothing at run time: not who is offered the action, not who can read the field. It names a hidden field, so it is served with the handler's source, only to people who may author metadata.
 - It is the author's word for the whole handler, shared code included. A later change of the handler is not checked again.
+- A server or CLI older than this release does not know the key and refuses an app that carries it.
 - `os explain security-action-handler-reads-hidden-field` names it as the third way to settle the warning, after taking the name out of the handler and `requiredPermissions`.
