@@ -16,7 +16,7 @@ import { findConfigPath } from '../utils/config.js';
 import type { ProjectNamespace } from '../utils/project-namespace.js';
 import { stackOf } from './package-source.js';
 import { SyncStop, judgeLogicTypes, readLocalPackage, syncablePackages, type LocalPackage } from './session.js';
-import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, importOf } from './synced-types.js';
+import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, importOf, rowOf, type SyncedType } from './synced-types.js';
 import { withBarrelLine } from './write-source.js';
 
 export interface PackageToFill {
@@ -78,20 +78,32 @@ async function openPackage(projectRoot: string, id: string, type: string): Promi
 }
 
 /** The file of an item in its package: named for the item, not for what was typed. */
-export const packageFileName = ({ row }: PackageToFill, itemName: string): string => `${itemName}${row.ending}`;
+export const packageFileName = (type: SyncedType, itemName: string): string => `${itemName}${rowOf(type).ending}`;
+
+/** A file to write into a package. */
+export interface PackageFile {
+  type: SyncedType;
+  name: string;
+  exportName: string;
+  text: string;
+}
 
 /**
- * Write a file into the package, export it from its folder and hand the folder
+ * Write files into the package, export each from its folder and hand the folder
  * to `defineStack`. Resolves the files it made or changed. When the package
  * then fails the check of a push, everything is put back and the reason thrown.
  */
-export async function fillPackage({ local, row }: PackageToFill, file: { name: string; exportName: string; text: string }): Promise<Array<{ file: string; isNew: boolean }>> {
+export async function fillPackage(local: LocalPackage, added: readonly PackageFile[]): Promise<Array<{ file: string; isNew: boolean }>> {
   const before = local.folder!;
-  const path = `${row.folder}/${file.name}`;
-  if (before.has(path)) {
-    throw new SyncStop(`packages/${local.id}/${path} exists already`, row.type === 'view' ? ['It holds every list view of that object: add one to its `listViews`.'] : []);
+  let after = before;
+  for (const { type, name, exportName, text } of added) {
+    const { folder } = rowOf(type);
+    const path = `${folder}/${name}`;
+    if (before.has(path)) {
+      throw new SyncStop(`packages/${local.id}/${path} exists already`, type === 'view' ? ['It holds every list view of that object: add one to its `listViews`.'] : []);
+    }
+    after = withBarrelLine(local.reader, new Map(after).set(path, text), folder, exportName, name);
   }
-  const after = withBarrelLine(local.reader, new Map(before).set(path, file.text), row.folder, file.exportName, file.name);
   const changed = [...after].filter(([rel, text]) => before.get(rel) !== text);
   const at = (rel: string): string => join(local.packageDir, rel);
   for (const [rel, text] of changed) {
@@ -105,7 +117,7 @@ export async function fillPackage({ local, row }: PackageToFill, file: { name: s
       if (before.has(rel)) writeFileSync(at(rel), before.get(rel)!);
       else rmSync(at(rel), { force: true });
     }
-    if (readdirSync(at(row.folder)).length === 0) rmSync(at(row.folder), { recursive: true });
+    for (const folder of new Set(added.map(({ type }) => at(rowOf(type).folder)))) if (readdirSync(folder).length === 0) rmSync(folder, { recursive: true });
     throw error;
   }
   return changed.map(([rel]) => ({ file: `packages/${local.id}/${rel}`, isNew: !before.has(rel) }))
@@ -113,9 +125,10 @@ export async function fillPackage({ local, row }: PackageToFill, file: { name: s
 }
 
 /** A scaffold that hands its literal to a `define…` helper, as the typed constant that a package's file is. */
-export function inPackageForm({ row: { type, written } }: PackageToFill, text: string): string {
+export function inPackageForm(type: SyncedType, text: string): string {
+  const { written } = rowOf(type);
   const [line, name, helper] = ('as' in written && /^export const (\w+) = (define\w+)\(\{$/m.exec(text)) || [];
   if (!('as' in written) || line === undefined) return text;
-  return text.replace(`import { ${helper} } from '${written.from}';`, importOf(type))
+  return text.replace(new RegExp(`^import \\{ ${helper} \\} from '@objectstack/spec[a-z/]*';$`, 'm'), importOf(type))
     .replace(line, `export const ${name}: ${written.as} = {`).replace(/\}\);\n$/, '};\n');
 }

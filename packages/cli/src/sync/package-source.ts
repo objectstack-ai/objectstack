@@ -148,13 +148,16 @@ function asDocument(type: SyncedType, stem: string, read: ReadValue & { exportNa
   }
   const key = type === 'view' ? 'object' : 'name';
   const name = read.value[key];
-  if (typeof name !== 'string' || !ITEM_NAME.test(name)) return refuse(`It must name its ${type === 'view' ? 'object' : type}: \`${key}: '${stem}'\`.`);
+  if (typeof name !== 'string' || !isItemName(type, name)) return refuse(`It must name its ${type === 'view' ? 'object' : type}: \`${key}: '${stem}'\`.`);
   if (type !== 'view' && name !== stem) return refuse(`Its name is '${name}', so the file must be named \`${name}\` too.`, [key]);
   return { type, name, value: read.value, file, exportName: read.exportName, lineOf: read.lineOf };
 }
 
 /** The names a served item may have to become a file name. */
 export const ITEM_NAME = /^[a-z][a-z0-9_]*$/;
+/** A form is `OBJECT.KEY`, and so is its file (ADR-0159 D3). */
+const FORM_NAME = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
+export const isItemName = (type: SyncedType, name: string): boolean => (type === 'form' ? FORM_NAME : ITEM_NAME).test(name);
 export const LOCALE_NAME = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 
 function manifestFindings(id: string, manifest: ReadValue): Finding[] {

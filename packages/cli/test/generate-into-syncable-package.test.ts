@@ -133,6 +133,21 @@ describe('a syncable package takes', () => {
     expect((await generate('object', 'third', '--package', ID)).said).toContain("Every member holds set 'leave_staff' once an administrator accepts it in Setup");
   });
 
+  it('a form with the flow that tells somebody about a submission, or neither', async () => {
+    const { exit, said } = await generate('form', 'ask', '--object', 'request', '--notify', '--package', ID);
+    expect(exit).toBe(0);
+    expect(said).toContain("the flow 'leave_ask_notify' tells the organization's owners");
+    expect(read('forms/leave_request.ask.form.ts')).toContain('export const AskForm: UI.Form = {');
+    expect(read('flows/leave_ask_notify.flow.ts')).toContain('export const AskNotifyFlow: Automation.Flow = {');
+    expect(read('flows/index.ts')).toBe("export { AskNotifyFlow } from './leave_ask_notify.flow.js';\n");
+    await passes();
+    // The flow is there already, so the second form is not written either.
+    rmSync(join(project, 'packages', ID, 'forms'), { recursive: true });
+    writeFileSync(join(project, 'packages', ID, 'index.ts'), read('index.ts').replace(/^.*forms.*\n/gm, ''));
+    expect(await refused('form', 'ask', '--object', 'request', '--notify', '--package', ID)).toContain('flows/leave_ask_notify.flow.ts exists already');
+    expect(existsSync(join(project, 'packages', ID, 'forms'))).toBe(false);
+  });
+
   it('a file without a flag when the project is that one package', async () => {
     await generate('object', 'extra');
     expect(read('objects/leave_extra.object.ts')).toContain("name: 'leave_extra'");

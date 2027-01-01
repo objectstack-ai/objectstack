@@ -6,9 +6,12 @@
  * Whoever pushes them makes code run on the server, so the plan says which are
  * new or changed and what each may do.
  * It says the same of a `react` page's code, which runs in the browser of each
- * person who opens the page, and of a flow that runs as the system.
+ * person who opens the page, and of a flow that runs as the system. And it says
+ * when a form opens its address to people who are not signed in, as Studio
+ * does before it publishes one.
  */
 
+import { anonymousFormIntakeSlug } from '@objectstack/spec/ui';
 import { sameValue, type StoredItem } from './documents.js';
 import { scriptSteps } from './flow-steps.js';
 
@@ -47,6 +50,14 @@ export function scriptNote(item: Pick<StoredItem, 'type' | 'body'>, stored: Stor
   if (item.type === 'page') {
     const [code, was] = [item.body, stored?.body].map((page) => (page?.kind === 'react' ? page.source : undefined));
     return code === undefined || code === was ? '' : ` (its code ${was === undefined ? 'is new' : 'changes'}, runs in the browser of everyone who opens the page)`;
+  }
+  if (item.type === 'form') {
+    const [open, was] = [item.body, stored?.body].map((form) => anonymousFormIntakeSlug(form?.sharing));
+    const notes = open === was ? [] : [
+      ...(open === null ? [] : [`anyone who has the address /forms/${open} can submit it, without signing in`]),
+      ...(was === null ? [] : [`/forms/${was} takes no more submissions`]),
+    ];
+    return notes.length > 0 ? ` (${notes.join('; ')})` : '';
   }
   const before = stored ? scriptsOf(stored) : new Map<string, Script>();
   const notes = [...scriptsOf(item)].flatMap(([called, { body, asSystem, at }]) => {

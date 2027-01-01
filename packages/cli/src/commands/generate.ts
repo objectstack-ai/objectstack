@@ -2177,7 +2177,7 @@ async function runMetadataGeneration(
     // — see `metadataFileName`, which carries why it is derived rather than
     // tabulated.
     const fileName = fill
-      ? packageFileName(fill, generator.itemName(name, namespace, bindings))
+      ? packageFileName(fill.row.type, generator.itemName(name, namespace, bindings))
       : metadataFileName(type, toSnakeCase(name));
     if (fileName === null) {
       // Unreachable for every registered generator, and pinned that way by
@@ -2228,23 +2228,27 @@ async function runMetadataGeneration(
     // every emission site of every generator (14 across 7 when it landed)
     // instead of one patch per site.
     const scaffold = generator.generate(name, namespace, bindings);
-    const content = fill ? inPackageForm(fill, scaffold) : scaffold;
+    const content = fill ? inPackageForm(fill.row.type, scaffold) : scaffold;
     const { binding, line: exportLine } = barrelExportLine(type, name, moduleSpecifier);
     // `os g form NAME --notify` (ruling D on #40329): the flow that tells
     // someone about each new submission, planned here with the form so every
     // check below covers both files. See `scaffold-form-notify.ts`.
+    const notifyFlowName = itemNameFor(`${toSnakeCase(name)}_notify`, namespace);
     const notify: FormNotifyPlan | undefined = flags.notify && type === 'form'
       ? planFormNotifyFlow({
         cwd: process.cwd(),
-        dir: GENERATORS.flow.defaultDir,
-        fileName: metadataFileName('flow', `${toSnakeCase(name)}_notify`) ?? `${toSnakeCase(name)}_notify.flow.ts`,
-        flowName: itemNameFor(`${toSnakeCase(name)}_notify`, namespace),
+        dir: fill ? path.join('packages', fill.local.id, 'flows') : GENERATORS.flow.defaultDir,
+        fileName: fill
+          ? packageFileName('flow', notifyFlowName)
+          : metadataFileName('flow', `${toSnakeCase(name)}_notify`) ?? `${toSnakeCase(name)}_notify.flow.ts`,
+        flowName: notifyFlowName,
         binding: scaffoldBinding('flow', `${name}_notify`),
         formName: generator.itemName(name, namespace, bindings),
         object: requireBinding('form', bindings, 'object'),
         requires: FLOW_SCAFFOLD_REQUIRES,
       })
       : undefined;
+    if (fill && notify) notify.content = inPackageForm('flow', notify.content);
 
     // ⛔ REFUSE rather than rewrite (#16541).
     //
@@ -2344,9 +2348,13 @@ async function runMetadataGeneration(
     }
 
     if (fill) {
-      const written = await orRefuse(fillPackage(fill, { name: fileName, exportName: binding, text: content }));
+      const written = await orRefuse(fillPackage(fill.local, [
+        { type: fill.row.type, name: fileName, exportName: binding, text: content },
+        ...(notify ? [{ type: 'flow' as const, name: path.basename(notify.filePath), exportName: notify.binding, text: notify.content }] : []),
+      ]));
       for (const { file, isNew } of written) printSuccess(`${isNew ? 'Created' : 'Updated'} ${file}`);
       reportFilledPackage(fill, { type, itemName: generator.itemName(name, namespace, bindings), navEntry: generator.navEntry?.(name, namespace) });
+      if (type === 'form') reportFormNextStep(requireBinding('form', bindings, 'object').name, notify?.flowName);
       return;
     }
 
