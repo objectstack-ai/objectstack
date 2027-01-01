@@ -2955,13 +2955,15 @@ export async function resumeActionRun(
         // so the host can bind its approval to it (`dispatchActionResume`).
         const { screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData, values, answeredScreenNodeId, screenVisitId });
         const screenNodeId = screen ? screenNodeIdOf(screen) : noScreenOf(runId);
+        // And the one showing of it, whether the call named it or not, as where the person is asked in place.
+        const shownAs = screen?.visitId;
         const answer = await actionExec.handOffActionConfirmation(deps, context, envId, {
             actionName: typeof action?.name === 'string' && action.name ? action.name : String(flowName),
             ...(actionExec.isObjectLessActionKey(objectName) ? {} : { objectName }),
             ...(recordId !== undefined ? { recordId } : {}),
             params: {},
             door: 'mcp',
-            run: { runId, values: values ?? {}, ...(screenNodeId !== undefined ? { screenNodeId } : {}) },
+            run: { runId, values: values ?? {}, ...(screenNodeId !== undefined ? { screenNodeId } : {}), ...(shownAs !== undefined ? { screenVisitId: shownAs } : {}) },
         }, ec, { elicitsCapableClients: wiring.elicitsCapableClients === true });
         if ('refused' in answer) {
             throw resumeDoorError(deps, answer.refused.message, answer.refused.status, {
@@ -3034,8 +3036,9 @@ export async function resumeActionRun(
  * step 5 refuses a run no longer paused on it, `409 RESOURCE_CONFLICT`,
  * leaving it where it is: a second approval of the same hand-off, or one
  * that lands after the person advanced the wizard in the app, resumes
- * nothing. Without it, the run's current screen is resumed with the values
- * given. Deciding a pending item once is the host's.
+ * nothing. `screenVisitId` (`run.screenVisitId`) says the same of the one
+ * showing of that screen, where the next one has the same node id. Without
+ * either, the run's current screen is resumed with the values given. Deciding a pending item once is the host's.
  *
  * Placement is the host action door's ({@link PlaceRequestInEnvironment}).
  * What stays the host's before it calls, as for `dispatchAction`: resolving
@@ -3086,8 +3089,13 @@ export async function resumeActionRunRequest(
     if (screenNodeId !== undefined && (typeof screenNodeId !== 'string' || screenNodeId === '')) {
         return deps.error('dispatchActionResume\'s `screenNodeId` names the screen the hand-off was given on: a non-empty string', 400) as ActionDispatchAnswer;
     }
+    // The one showing of it goes in with the values, whose screen it names: the shared check reads it.
+    const input = {
+        ...(request.values !== undefined ? { values: request.values } : {}),
+        ...(request.screenVisitId !== undefined ? { screenVisitId: request.screenVisitId } : {}),
+    };
     try {
-        const answer = await resumeActionRun(deps, context, runId, request.values !== undefined ? { values: request.values } : {}, {
+        const answer = await resumeActionRun(deps, context, runId, input, {
             driver: (context as any).dataDriver,
             envId: context.environmentId,
             ec,
