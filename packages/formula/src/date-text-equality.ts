@@ -151,6 +151,23 @@ export function registerDateTextSubtraction(
 }
 
 /**
+ * True for a length of time, and for a list or a map that holds one at any depth. No
+ * field holds one: it is written out as `{}`, and a text or a number column refuses it.
+ * So {@link registerDateTextSubtraction} never makes one the whole value of a formula
+ * (`celEngine.evaluate`). `cel-js` does not export the class; it names itself.
+ */
+export function holdsLengthOfTime(value: unknown): boolean {
+  if (value === null || typeof value !== 'object' || value instanceof Date) return false;
+  if ((value as { [Symbol.toStringTag]?: unknown })[Symbol.toStringTag] === 'google.protobuf.Duration') return true;
+  if (Array.isArray(value) || value instanceof Set) return [...value].some(holdsLengthOfTime);
+  return [...(entriesOf(value)?.values() ?? [])].some(holdsLengthOfTime);
+}
+
+/** Told with the fault a row keeps because of {@link holdsLengthOfTime}. */
+export const WHOLE_VALUE_IS_LENGTH_OF_TIME =
+  'the whole value is a length of time, which no field holds: count the days with daysBetween(a, b)';
+
+/**
  * Give `operator` an `answer` for a date's text beside a date, at the `reaches`.
  *
  * It answers where cel-js looks for an overload with the two values in hand, and not

@@ -579,6 +579,40 @@ describe('a subtraction, and what is around it', () => {
     }
   });
 
+  const SPAN = `today() - ${COMPUTED}`;
+
+  it.each([
+    ['the length itself', SPAN], ['the other order', `${COMPUTED} - today()`], ['in an arm', `record.a > 1 ? ${SPAN} : duration("0h")`],
+    ['two of them added', `(${SPAN}) + (${SPAN})`], ['bound to a name', `cel.bind(x, ${SPAN}, x)`],
+    ['a list', `[1, ${SPAN}]`], ['a list a macro makes', 'record.rows.map(r, r.d - today())'], ['a map', `{"days": 3, "span": [${SPAN}]}`],
+  ])('no length of time comes out as the whole value of a formula: %s', (_name, source) => {
+    for (const ahead of ['', 'coalesce(record.nil, record.d) <= today() ? ', 'record.rows.exists(r, r.d == today()) ? ']) {
+      const whole = ahead ? `${ahead}dyn(${source}) : dyn(${source})` : source;
+      const result = celEngine.evaluate({ dialect: 'cel', source: whole }, { now, record: holding(TODAY) });
+      expect(result, whole).toMatchObject({ ok: false, error: { kind: 'runtime' } });
+      const [line] = result.ok ? [''] : result.error.message.split('\n');
+      expect(line, whole).toMatch(/^no such overload: .*google\.protobuf\.Timestamp.*daysBetween\(a, b\)/);
+    }
+  });
+
+  it('a formula that is a length of time without that reading answers as it did', () => {
+    const SPANS: ReadonlyArray<readonly [string, unknown]> = [
+      ['today() - record.d', TODAY], ['duration("1h")', TODAY], [SPAN, day], ['record.rows.map(r, r.d - today())', day],
+      [`${COMPUTED} <= today() ? duration("1h") : duration("2h")`, TODAY],
+    ];
+    for (const [source, value] of SPANS) {
+      expect(celEngine.evaluate({ dialect: 'cel', source }, { now, record: holding(value) }).ok, source).toBe(true);
+    }
+  });
+
+  it('a length of time inside the formula is no whole value', () => {
+    expect(evaluate(`${SPAN} == duration("0h") ? 1 : 2`)).toBe(1);
+    expect(evaluate(`{"hours": (${SPAN}).getHours()}`)).toEqual({ hours: 0 });
+    expect(evaluate(`[${SPAN}].size()`)).toBe(1);
+    expect(evaluate(`record.a > 5 ? dyn(${SPAN}) : dyn(7)`)).toBe(7);
+    expect(evaluate('record.rows.filter(r, r.d - today() == duration("0h"))')).toEqual([{ d: TODAY }]);
+  });
+
   it('what the save says does not move', () => {
     for (const source of ['"2026-06-20" - today()', 'today() - string(record.d)', `${COMPUTED} - "2026-06-20"`]) {
       expect(celEngine.compile(source).ok, source).toBe(false);

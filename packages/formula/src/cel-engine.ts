@@ -19,7 +19,8 @@ import type { Expression } from '@objectstack/spec';
 
 import { printCel } from './cel-printer';
 import {
-  DATE_TEXT_REACHES, registerDateTextEquality, registerDateTextOrdering, registerDateTextSubtraction,
+  DATE_TEXT_REACHES, holdsLengthOfTime, registerDateTextEquality, registerDateTextOrdering, registerDateTextSubtraction,
+  WHOLE_VALUE_IS_LENGTH_OF_TIME,
 } from './date-text-equality';
 import type { DateTextReading } from './date-text-equality';
 import { buildScope, registerBoundStdLib, registerNumericCoercions, registerStdLib } from './stdlib';
@@ -3754,6 +3755,7 @@ export const celEngine: DialectEngine = {
     // #27904 — the text cel-js read, so a fault's range is reported only when
     // that text is the author's source (see `celFaultRange`).
     let readSource: string | undefined;
+    let isLengthOfTime = false;
     try {
       // Scope FIRST: `can` is answered about the acting subject by IDENTITY, and
       // the subject is the canonical `EvalUser` object `buildScope` mints. The
@@ -3830,6 +3832,10 @@ export const celEngine: DialectEngine = {
           const dateText: DateTextReading = { reach, decided: false };
           try {
             raw = run(dateText);
+            // #47500 — no field holds a length of time. Where the text of a date was read for
+            // one, the row is asked as before too: a date field answers, a computed date faults.
+            isLengthOfTime = reach === 'subtraction' && dateText.decided && holdsLengthOfTime(raw);
+            if (isLengthOfTime) continue;
             break;
           } catch (err) {
             // #47111, #47316, #47410, #47500 — a date that is read now can lead to a branch that
@@ -3847,7 +3853,11 @@ export const celEngine: DialectEngine = {
         activeBinding = outer;
       }
     } catch (err) {
-      return classifyError(err, readSource === source);
+      const failed = classifyError(err, readSource === source);
+      if (!isLengthOfTime || failed.ok) return failed;
+      // On the first line: it is the one that a log and a refused save carry.
+      const message = failed.error.message.replace(/^.*/, (line) => `${line}; ${WHOLE_VALUE_IS_LENGTH_OF_TIME}`);
+      return { ok: false, error: { ...failed.error, message } };
     }
   },
 };

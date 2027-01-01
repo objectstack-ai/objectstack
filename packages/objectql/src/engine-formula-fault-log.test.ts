@@ -363,6 +363,34 @@ describe('a computed date beside today(), ordered and subtracted', () => {
     await expect(write(PAST)).rejects.toMatchObject({ code: 'VALIDATION_FAILED', message: expect.stringContaining('In the past.') });
   });
 
+  it('a field whose whole value is a length of time stays empty with a fault line, and its record is saved', async () => {
+    const { logger, warns } = makeRecordingLogger();
+    const engine = new ObjectQL({ logger });
+    engine.registerDriver(makeStubDriver().driver as never, true);
+    await engine.init();
+    const SPAN = { dialect: 'cel' as const, source: 'today() - coalesce(record.due, record.start)' };
+    const STORED = ['text', 'textarea', 'number', 'date', 'json'] as const;
+    engine.registry.registerObject({
+      name: 'fx_span',
+      label: 'Span Probe',
+      fields: {
+        id: { name: 'id', label: 'ID', type: 'text', primaryKey: true },
+        due: { name: 'due', label: 'Due', type: 'date' },
+        start: { name: 'start', label: 'Start', type: 'date' },
+        span: { name: 'span', label: 'Span', type: 'formula', expression: SPAN },
+        ...Object.fromEntries(STORED.map((type) => [`s_${type}`, { name: `s_${type}`, label: type, type, expression: SPAN }])),
+      },
+    } as never, 'test');
+    const empty = Object.fromEntries(['span', ...STORED.map((type) => `s_${type}`)].map((name) => [name, null]));
+    const row = await engine.insert('fx_span', { start: PAST }) as Rec;
+    expect(row).toMatchObject(empty);
+    await engine.update('fx_span', { id: row.id, start: FUTURE } as never);
+    expect(await engine.findOne('fx_span', { where: { id: row.id } } as never)).toMatchObject({ ...empty, start: FUTURE });
+    const lines = warns.filter((w) => w.meta?.object === 'fx_span');
+    for (const name of Object.keys(empty)) expect(JSON.stringify(lines), name).toContain(name);
+    expect(JSON.stringify(lines)).toContain('daysBetween(a, b)');
+  });
+
   it.each([OVERDUE, LONG_AGO])('a record without the date is still refused by such a rule, %s, as before', async (condition) => {
     const { engine } = await makeOrderRig(condition);
     await expect(engine.insert('fx_order', { visits: [] })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
