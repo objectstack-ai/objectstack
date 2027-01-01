@@ -297,14 +297,15 @@ describe('[#47406] while the connect is open', () => {
 
   it('a delete ends it: no driver and no verdict is left, however the connect ends', async () => {
     const { admin, ql, gate, connection } = await connecting([stored('wh'), stored('other')]);
-    await admin.removeDatasource('wh');
-    gate('wh').open();
-    await vi.waitFor(() => expect(gate('wh').disconnect).toHaveBeenCalled());
+    // `wh` holds an object, so only the other one can be deleted.
+    await admin.removeDatasource('other');
+    gate('other').open();
+    await vi.waitFor(() => expect(gate('other').disconnect).toHaveBeenCalled());
 
-    expect(ql.getDriverByName('wh')).toBeUndefined();
-    expect(connection.pendingConnect('wh')).toBeUndefined();
-    expect(connection.getConnectionState('wh')).toBeUndefined();
-    expect(connection.pendingConnect('other')).toBeDefined();
+    expect(ql.getDriverByName('other')).toBeUndefined();
+    expect(connection.pendingConnect('other')).toBeUndefined();
+    expect(connection.getConnectionState('other')).toBeUndefined();
+    expect(connection.pendingConnect('wh')).toBeDefined();
   });
 
   it.each(['open', 'refuse'] as const)('a stop does not wait for it, and a late %s disturbs nothing', async (end) => {
@@ -537,5 +538,121 @@ describe('[#47568] the default datasource of a package, through the real plugins
     await created;
     expect(gate('ledger').syncSchema.mock.calls.map(([table]) => table).sort()).toEqual(OBJECTS);
     await expect(boot.read('led_note')).resolves.toEqual([]);
+  });
+
+  // ── [#47676] Switched off or deleted in Setup ─────────────────────────────
+
+  const off = { code: 'ERR_DATASOURCE_UNAVAILABLE', datasource: 'ledger', message: expect.stringContaining('switched off') };
+  const refusedEverywhere = async ({ read, write, defaultInsert }: Pick<Awaited<ReturnType<typeof prepare>>, 'read' | 'write' | 'defaultInsert'>) => {
+    for (const name of OBJECTS) {
+      await expect(read(name)).rejects.toMatchObject(off);
+      await expect(write(name, { title: 'x' })).rejects.toMatchObject(off);
+    }
+    expect(defaultInsert).not.toHaveBeenCalled();
+    // The platform's own package keeps answering.
+    await expect(read('fx_user')).resolves.toEqual([]);
+  };
+
+  it('[#47676] switched off: the app is refused, never served by the default database; switched on again it is back', async () => {
+    const boot = await serving();
+    expect((await boot.admin.updateDatasource('ledger', { active: false })).status).toBe('unvalidated');
+    expect(boot.ql.getDriverByName('ledger')).toBeUndefined();
+    await refusedEverywhere(boot);
+    // An edit of a switched-off one leaves it switched off.
+    await boot.admin.updateDatasource('ledger', { label: 'Books' });
+    await refusedEverywhere(boot);
+
+    const on = boot.admin.updateDatasource('ledger', { active: true });
+    await boot.begun(2);
+    boot.gates[1].open();
+    await on;
+    for (const name of OBJECTS) await expect(boot.read(name)).resolves.toEqual([]);
+  });
+
+  it('[#47676] no request reaches the default database in the moment the pool is taken out', async () => {
+    const { admin, ql } = await serving();
+    const seen = new Set<unknown>();
+    const evict = ql.unregisterDriver.bind(ql);
+    let watched: Promise<void> | undefined;
+    vi.spyOn(ql, 'unregisterDriver').mockImplementation((name) => {
+      const gone = evict(name);
+      // Every turn of the microtask queue a waiting request could run in.
+      watched = (async () => { for (let i = 0; i < 50; i++) { seen.add(ql.resolveEffectiveDatasource('led_note')); await Promise.resolve(); } })();
+      return gone;
+    });
+    await admin.updateDatasource('ledger', { active: false });
+    await watched;
+    expect([...seen]).toEqual(['ledger']);
+  });
+
+  it('[#47676] stored switched off: still refused after a restart, for a package installed later too, and nothing connects', async () => {
+    const { factory, gates } = gatedFactory();
+    const boot = await prepare(factory, [stored('ledger', { active: false })], apps);
+    await boot.start();
+    expect(gates).toHaveLength(0);
+    await refusedEverywhere(boot);
+    boot.ql.registerApp({ id: 'com.example.late', name: 'Late', version: '1.0.0', type: 'app', defaultDatasource: 'ledger', objects: [object('late_note')] } as never);
+    await expect(boot.write('late_note', { title: 'x' })).rejects.toMatchObject(off);
+  });
+
+  it('[#47676] created switched off: refused from that moment', async () => {
+    const { factory } = gatedFactory();
+    const boot = await prepare(factory, [], apps);
+    await boot.start();
+    // No datasource has the name yet, so the default database serves the app.
+    await expect(boot.read('led_note')).resolves.toEqual([]);
+    const { name, driver, config } = stored('ledger');
+    await boot.admin.createDatasource({ name, label: 'Ledger', driver, config, active: false } as never, undefined, { package: TEST_PACKAGE });
+    await refusedEverywhere(boot);
+  });
+
+  it.each<[string, () => Promise<Awaited<ReturnType<typeof prepare>>>, string[]]>([
+    // The platform package is on it while it serves, and only then.
+    ['it serves', serving, ['fx_user', 'led_note', 'map_note']],
+    ['it is switched off', async () => {
+      const boot = await serving();
+      await boot.admin.updateDatasource('ledger', { active: false });
+      return boot;
+    }, OBJECTS],
+    ['its connect failed', async () => {
+      const { factory, begun, gates } = gatedFactory();
+      const boot = await prepare(factory, [stored('ledger')], apps);
+      const started = boot.start();
+      await begun(1);
+      gates[0].refuse(new Error('refused'));
+      await started;
+      return boot;
+    }, OBJECTS],
+  ])('[#47676] a delete while %s is refused, naming the objects it holds', async (_label, arrange, objects) => {
+    const { admin, ql } = await arrange();
+    await expect(admin.removeDatasource('ledger')).rejects.toMatchObject({
+      status: 400,
+      details: { reason: 'objects_bound', count: objects.length, objects },
+    });
+    expect(ql.resolveEffectiveDatasource('led_note')).toBe('ledger');
+    expect((await admin.listDatasources()).map((ds) => ds.name)).toContain('ledger');
+  });
+
+  it('[#47676] a datasource that holds no object is deleted, also one switched off, and its name is free again', async () => {
+    const { factory } = gatedFactory();
+    const boot = await prepare(factory, [stored('ledger', { active: false }), stored('spare', { active: false })], apps);
+    await boot.start();
+    await boot.admin.removeDatasource('spare');
+    boot.ql.registerApp({ id: 'com.example.late', name: 'Late', version: '1.0.0', type: 'app', defaultDatasource: 'spare', objects: [object('late_note')] } as never);
+    await expect(boot.read('late_note')).resolves.toEqual([]);
+  });
+
+  it('[#47676] the log datasource of the platform stays deletable: a log object is no object of an app', async () => {
+    const { factory, begun, gate } = gatedFactory();
+    const boot = await prepare(factory, [stored('telemetry')], (ql) => {
+      ql.registerApp({ ...PLATFORM, objects: [object('fx_log', { lifecycle: { class: 'telemetry' } })] } as never);
+    });
+    const started = boot.start();
+    await begun(1);
+    gate('telemetry').open();
+    await started;
+    expect(boot.ql.resolveEffectiveDatasource('fx_log')).toBe('telemetry');
+    await boot.admin.removeDatasource('telemetry');
+    expect(boot.ql.resolveEffectiveDatasource('fx_log')).toBeUndefined();
   });
 });

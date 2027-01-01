@@ -9,8 +9,13 @@
 //  - its connect fails, or the host's policy blocks it: the start goes on, every
 //    request on the app's object is refused, and the default database gets
 //    neither its table nor its seed;
+//  - it was made in Setup and is switched off (#47676): refused in the same way,
+//    after a restart, and a delete of it is refused too;
 //  - no datasource has the name: the default database serves it, as always.
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Runtime } from './runtime.js';
 import { DriverPlugin } from './driver-plugin.js';
@@ -19,7 +24,7 @@ import { AppPlugin } from './app-plugin.js';
 import '@objectstack/metadata';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectQLPlugin } from '@objectstack/objectql';
-import { DatasourceAdminServicePlugin, createDefaultDatasourceDriverFactory } from '@objectstack/service-datasource';
+import { type IDatasourceAdminService, DatasourceAdminServicePlugin, createDefaultDatasourceDriverFactory } from '@objectstack/service-datasource';
 
 const BOOT_TIMEOUT = 60_000;
 const SQLITE = { driver: 'sqlite', config: { filename: ':memory:' } };
@@ -37,8 +42,8 @@ afterEach(async () => {
   for (const kernel of kernels.splice(0)) await kernel.shutdown?.().catch(() => undefined);
 });
 
-async function boot(datasource: Record<string, unknown> | undefined, admin: Record<string, unknown> = {}) {
-  const main = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+async function boot(datasource: Record<string, unknown> | undefined, admin: Record<string, unknown> = {}, filename = ':memory:') {
+  const main = new SqlDriver({ client: 'better-sqlite3', connection: { filename }, useNullAsDefault: true });
   const kernel = new Runtime({ cluster: false }).getKernel();
   kernels.push(kernel as never);
   await kernel.use(new DriverPlugin(main));
@@ -55,7 +60,7 @@ async function boot(datasource: Record<string, unknown> | undefined, admin: Reco
   await kernel.use(new DatasourceAdminServicePlugin({ driverFactory: createDefaultDatasourceDriverFactory(), ...admin }));
   const warn = vi.spyOn((kernel as unknown as { logger: { warn(message: string): void } }).logger, 'warn');
   await kernel.bootstrap();
-  return { main, warn, ql: kernel.getService<EngineView>('objectql') };
+  return { main, warn, ql: kernel.getService<EngineView>('objectql'), admin: kernel.getService<IDatasourceAdminService>('datasource-admin') };
 }
 
 const query = async (driver: any, sql: string): Promise<any[]> => {
@@ -84,6 +89,32 @@ describe('[#47568] a start of an app whose package names its own default datasou
     await expect(ql.find('led_note', asSystem)).rejects.toMatchObject(refused);
     await expect(ql.insert('led_note', { title: 'new' }, asSystem)).rejects.toMatchObject(refused);
     expect(await hasTable(main)).toBe(false);
+  }, BOOT_TIMEOUT);
+
+  it('[#47676] stored in Setup and switched off: a restart refuses the object, and so does a delete of the datasource', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'os-47676-'));
+    try {
+      const file = join(dir, 'main.db');
+      const first = await boot(undefined, {}, file);
+      await first.ql.insert('sys_metadata', {
+        name: 'ledger', type: 'datasource', scope: 'platform', state: 'active', version: 1,
+        metadata: JSON.stringify({ name: 'ledger', label: 'Ledger', schemaMode: 'managed', ...SQLITE, active: false }),
+      }, asSystem);
+      await kernels.pop()?.shutdown?.();
+
+      const { main, ql, admin } = await boot(undefined, {}, file);
+      const refused = { code: 'ERR_DATASOURCE_UNAVAILABLE', datasource: 'ledger', message: expect.stringContaining('switched off') };
+      await expect(ql.find('led_note', asSystem)).rejects.toMatchObject(refused);
+      await expect(ql.insert('led_note', { title: 'new' }, asSystem)).rejects.toMatchObject(refused);
+      // What the first start wrote there, when no datasource had the name.
+      expect(await titles(main)).toEqual(['seed']);
+      await expect(admin.removeDatasource('ledger')).rejects.toMatchObject({
+        status: 400, details: { reason: 'objects_bound', count: 1, objects: ['led_note'] },
+      });
+    } finally {
+      await kernels.pop()?.shutdown?.();
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, BOOT_TIMEOUT);
 
   it('no datasource has the name: the default database serves the app, and the log names the mistake once', async () => {
