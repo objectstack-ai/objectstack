@@ -23,8 +23,6 @@ export const arGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",
   "objects.sys_identity_email.fields.message_id.label": "14cd089a4062f4b1",
   "objects.sys_job.fields.schedule_type.options.cron": "fd48d0e2cd59cab2",
-  "objects.sys_notification.fields.title.help": "f1f52ec2615c0f03",
-  "objects.sys_notification.fields.title.label": "70f7aadecce647a5",
   "objects.sys_oauth_application.fields.jwks.label": "b2cf79f9d66c0dbc",
   "objects.sys_oauth_application.fields.jwks_uri.label": "2a4339df734ab269",
   "objects.sys_platform_setting_audit.fields.source.options.api": "4baeeff968e192d1",

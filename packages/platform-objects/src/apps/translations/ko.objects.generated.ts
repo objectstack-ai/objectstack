@@ -3466,7 +3466,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       title: {
         label: "제목",
-        help: "알림을 보낼 때의 제목입니다. 제목 없이 보낸 알림은 토픽을 표시합니다."
+        help: "알림을 보낼 때의 제목입니다. 제목 없이 보낸 알림은 주제를 표시합니다."
       },
       payload: {
         label: "페이로드",

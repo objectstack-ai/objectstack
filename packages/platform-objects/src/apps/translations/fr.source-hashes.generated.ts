@@ -176,8 +176,6 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_migration_journal.fields.id.label": "00b0385c9c152888",
   "objects.sys_note.label": "f78f61778f71bf68",
   "objects.sys_note.pluralLabel": "6715c2fe50be5c67",
-  "objects.sys_notification.fields.title.help": "f1f52ec2615c0f03",
-  "objects.sys_notification.fields.title.label": "70f7aadecce647a5",
   "objects.sys_oauth_access_token.fields.confirmation.label": "64755493e6425b37",
   "objects.sys_oauth_access_token.fields.id.label": "00b0385c9c152888",
   "objects.sys_oauth_access_token.fields.session_id.label": "2650b5c24a1853d7",
