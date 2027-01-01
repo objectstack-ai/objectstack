@@ -286,7 +286,7 @@ export async function withUniqueRuleNotes<T extends Pick<DuplicatePackageRespons
                     type,
                     name,
                     ...(label ? { label } : {}),
-                    code: 'unique_rule_not_in_force',
+                    code: 'unique_rule_not_in_force', // adr0112-ok: D6c the kind of a note in a 200 answer, not an error.code
                     uniqueRule: { ...(field !== undefined ? { field } : {}), ...(fieldLabel ? { label: fieldLabel } : {}), message },
                 });
             }
