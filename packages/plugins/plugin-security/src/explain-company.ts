@@ -144,8 +144,9 @@ const coverageRequest = (context: any, held: HeldDepths) => ({ context, anchor: 
  * Whether the depth `company`, held at one of `posts`, reaches the record, as
  * the depth itself is added up (`CompanyDepth.reachOf`): `every` where the
  * organization has fewer than two companies, so that it reaches every record.
- * `unread` where the companies could not be read: the depth adds nothing then,
- * and this report does not say what reached the record instead.
+ * `unread` where no coverage could be told: the companies could not be read, or
+ * the request names no organization to read them in. The depth adds nothing
+ * then, and this report does not say what reached the record instead.
  */
 async function companyPostsReaching(host: ExplainStoryHost, { object, context, record }: RecordStory, held: HeldDepths): Promise<'every' | 'unread' | readonly PostDepth[]> {
   const request = coverageRequest(context, held);

@@ -707,12 +707,12 @@ export const ExplainDecisionSchema = lazySchema(() => z.object({
    *
    * Absent where something else decided (see the description), where the record
    * scope that reached the record could not be told because posts, units or
-   * memberships could not be read, and for a principal that is no person or
-   * acts for one.
+   * memberships could not be read, where the report cannot name one way, and for
+   * a principal that names no user or acts for one.
    */
   reason: ExplainReasonSchema.optional()
-    .describe("Why the record's ownership, default visibility, record scopes and shares, or the record it follows, let the person do it or refuse it. Set for a singular record request whose record the asker reads, in every organization, a person who explains themselves included; never for a batch. " +
-      'Absent where something else decided: a row-level security rule of the app (one that narrows the default visibility included), the wall between organizations, an object right, or a check that failed; where the posts, units or memberships behind a record scope could not be read; and for a principal that is no person or acts for one.'),
+    .describe("Why the record's ownership, default visibility, record scopes and shares, or the record it follows, let the person do it or refuse it. Set for a singular record request whose record the asker reads, in every organization, a person who explains themselves included; never for a batch. record.decidedBy names the layer the answer stopped at, which can be 'rls' beside a reason: the ownership floor of a write stands there. " +
+      'Absent where something else decided: a row-level security rule (one that narrows the default visibility included), the wall between organizations, an object right, or a check that failed; where the posts, units or memberships behind a record scope could not be read; where the report cannot name one way; and for a principal that names no user or acts for one.'),
   /**
    * [ADR-0117 D6/D7] The companies behind the record's answer. Read-only
    * output, present only when all of this holds: the request carried a

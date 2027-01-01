@@ -99,7 +99,7 @@ assign it to someone else, but it transfers no existing record. The
 ## Why a person can open one record
 
 An answer about one record (`recordId`) carries `reason`: the one way the
-record's rows open to the person, or why none does. It is there in every
+record opens to the person, or that none does. It is there in every
 organization, for another person and for **yourself**. Ola sees a deal because
 a sharing rule opens it:
 
@@ -128,8 +128,13 @@ a sharing rule opens it:
 | `read_missing` | refused: a way to write covers the record, but the person cannot read it, and a write takes both. Give the right to read. `permissionSets` and `scope` name what covers it for the write |
 | `none` | refused: nothing lets the person do it |
 
-Where several ways open a record, one is named: the owner first, then the
-default visibility, a share, View All, and a record scope last.
+Where several ways open a record, one is named. A record that follows another
+is `parent`, or `approval` where a pending approval opens it. Any other record
+names the owner first, then the default visibility, a share, View All, and a
+record scope last.
+
+`record.decidedBy` names the layer the answer stopped at. That can be `rls`
+beside a reason, because the ownership floor of a write stands there.
 
 A reason speaks of the record alone. An export and a transfer also take a right
 of their own, which the `object_crud` layer reports: the default visibility that
@@ -139,12 +144,15 @@ lets everyone see a record lets nobody export it.
 
 - the person asking may not read the record, or there is none with that id;
 - the question names no single record (`recordIds` included);
-- something else decided: a row-level security rule of the app, the wall between
-  organizations, an object right, or a check that failed. A default visibility
-  that a row-level security rule narrows is such a case: not everyone gets in;
+- something else decided: a row-level security rule, of the app or of the
+  platform's own objects, the wall between organizations, an object right, or a
+  check that failed. A default visibility that a row-level security rule narrows
+  is such a case: not everyone gets in;
 - the person's posts, units or memberships could not be read, and a record scope
   may be what reached the record;
-- the principal is not a person, or is an agent that acts for one.
+- the report cannot name one way: a detail record whose parent reference is
+  empty, for example, or a share it cannot tie to the person;
+- the principal names no user, or is an agent that acts for one.
 
 ## Which company a record belongs to, and why that matters
 
