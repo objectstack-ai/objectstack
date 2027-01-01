@@ -230,12 +230,15 @@ describe('DatasourceResourcePage — the objects that still use a datasource are
     const dialog = await openConfirm(word('delete', 'zh-CN'));
     const list = await within(dialog).findByTestId('datasource-delete-bound');
     expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['发票 (invoice)']);
+    // A package's objects are not deleted or moved one by one: the way is the sentence on the packages.
+    expect(dialog.textContent).toContain(word('deleteHeldBody', 'zh-CN', { name: 'parts_db' }));
+    expect(dialog.textContent).not.toContain(word('deleteBoundBody', 'zh-CN', { name: 'parts_db' }));
     const packages = within(dialog).getByTestId('datasource-delete-packages').textContent;
     expect(packages).toMatch(/\p{Script=Han}.*com\.example\.billing/u);
     fireEvent.click(within(dialog).getByTestId('datasource-delete-confirm'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(vi.mocked(toast.error).mock.calls[0][0]).toBe(
-      `${word('deleteBoundRefused', 'zh-CN', { name: 'parts_db', objects: '发票 (invoice)' })} ${packages}`,
+      `${word('deleteHeldRefused', 'zh-CN', { name: 'parts_db', objects: '发票 (invoice)' })} ${packages}`,
     );
   });
 

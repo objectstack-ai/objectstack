@@ -372,11 +372,6 @@ export interface DatasourceCreateLanding {
 /** What a probe answers: the test's result and, for a failure it recognised, which one (#47393). */
 export type ProbeResult = TestConnectionResult & { failure?: ConnectionFailure };
 
-/**
- * Injected dependencies. The plugin supplies real implementations backed by the
- * driver registry, `IMetadataService` (runtime store), and the secret store;
- * tests supply fakes.
- */
 /** What a host counts on a datasource: see {@link DatasourceAdminServiceConfig.countBoundObjectsDiagnosed}. */
 export interface BoundObjects {
   count: number;
@@ -389,6 +384,11 @@ export interface BoundObjects {
 /** A refusal that declares its own envelope. */
 type DeclaredRefusal = Error & { code: string; status: number };
 
+/**
+ * Injected dependencies. The plugin supplies real implementations backed by the
+ * driver registry, `IMetadataService` (runtime store), and the secret store;
+ * tests supply fakes.
+ */
 export interface DatasourceAdminServiceConfig {
   /** Probe a connection live (driver connect + cheap round-trip). */
   probe: (input: ProbeInput) => Promise<ProbeResult>;

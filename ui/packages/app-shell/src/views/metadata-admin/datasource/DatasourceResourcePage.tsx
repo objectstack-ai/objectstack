@@ -624,7 +624,10 @@ function DatasourcesPage(): React.ReactElement {
     };
   };
 
-  /** The sentence on the packages whose default datasource it is, if any. */
+  /**
+   * What to do about the packages whose default datasource it is, if any. An app
+   * is uninstalled; the platform's own packages let go once it is switched off.
+   */
   const packagesText = (packages: string[]) =>
     packages.length ? say('deleteBoundPackages', { packages: joinNames(packages, say('boundObjectSeparator')) }) : '';
 
@@ -651,7 +654,9 @@ function DatasourcesPage(): React.ReactElement {
       const { objects, packages: defaultOf } = refusalReason(err) === 'objects_bound' ? await readHolding(name) : NOTHING_HELD;
       if (objects.length) {
         const list = joinNames(objects.map(objectText), say('boundObjectSeparator'));
-        toast.error([say('deleteBoundRefused', { name, objects: list }), packagesText(defaultOf)].filter(Boolean).join(' '));
+        toast.error(defaultOf.length
+          ? `${say('deleteHeldRefused', { name, objects: list })} ${packagesText(defaultOf)}`
+          : say('deleteBoundRefused', { name, objects: list }));
       } else {
         refusalToast(say('deleteFailed', { name, error: (err as Error).message }), err);
       }
@@ -1289,7 +1294,7 @@ function DatasourcesPage(): React.ReactElement {
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirmDelete && (confirmBound.length
-                ? say('deleteBoundBody', { name: confirmDelete.name })
+                ? say(confirmPackages.length ? 'deleteHeldBody' : 'deleteBoundBody', { name: confirmDelete.name })
                 : say('deleteBody', { name: confirmDelete.name }))}
             </AlertDialogDescription>
           </AlertDialogHeader>

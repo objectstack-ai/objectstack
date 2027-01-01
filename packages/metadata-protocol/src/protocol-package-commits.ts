@@ -1540,7 +1540,9 @@ export class ProtocolPackageCommitsFacet {
      *   other item keeps its newest-first place. A restore whose body
      *   a judge refused is asked again once the revert has changed another
      *   row ({@link revertWalk}): a view that names a field again is judged
-     *   with the object that holds the field back in place.
+     *   with the object that holds the field back in place. So is a removal
+     *   refused because something still holds the item: what holds it can be of
+     *   the same commit.
      * - **The hold** ({@link editedViewsNotPutBack}, ADR-0067 D3): a `form`
      *   item is taken back only once every `view` row the commit edited stands
      *   again. While one is in `failed[]`, the form goes into `failed[]` too,

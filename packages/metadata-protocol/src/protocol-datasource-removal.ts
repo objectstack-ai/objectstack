@@ -12,9 +12,11 @@
  * kernel's service table, and its refusal is thrown as it is. A host that
  * mounts no such service connects no stored datasource, so nothing is judged.
  *
- * Asked by `protocol-held-name.ts`, at every removal that leaves the name
- * undefined: the delete door, the removal limb of a commit revert and the undo
- * of a save. Its header says which removals are not one.
+ * Asked by `protocol-held-name.ts` at the delete door, the removal limb of a
+ * commit revert and the undo of a save. Not asked where another stored row of
+ * the name remains, in a package author's own kernel, for a draft, and for the
+ * uninstall or move of the package that brought the datasource: there, objects
+ * of other packages on it still lose their database.
  */
 
 import type { ProtocolHost } from './protocol-host.js';

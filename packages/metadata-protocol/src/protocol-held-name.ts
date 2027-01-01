@@ -212,9 +212,13 @@ export async function heldNameDeleteRefusal(host: HeldNameRemovalHost, removal: 
     return held && deleteRefusal(removal, held);
 }
 
-/** The refusal of a removal that leaves no datasource of the name, while objects are on it. */
+/**
+ * The refusal of a removal that leaves no datasource of the name, while objects
+ * are on it. Whether code defines the name is the owner's to say, so
+ * `stillShipped`, this package's own test of it, is not asked.
+ */
 async function heldDatasourceRefusal(host: HeldNameRemovalHost, removal: HeldNameRemoval): Promise<RemovalRefusal | undefined> {
-    if (host.authoringChannel === 'package-author' || removal.stillShipped || await anotherRowStands(host, removal)) return undefined;
+    if (host.authoringChannel === 'package-author' || await anotherRowStands(host, removal)) return undefined;
     return datasourceRemovalRefusal(host, removal.name);
 }
 

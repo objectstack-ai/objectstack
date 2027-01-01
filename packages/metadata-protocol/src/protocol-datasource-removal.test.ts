@@ -35,7 +35,6 @@ describe('[#47784] the removal of a stored datasource is judged by its owner', (
   });
 
   it.each<[string, Parameters<typeof hostOf>[0], Partial<typeof removal>]>([
-    ['a datasource the code defines is served once the row is gone', {}, { stillShipped: true }],
     ['another stored row of the name still defines it', { rows: [{ package_id: 'com.acme.ops' }, { package_id: null }] }, {}],
     ['the kernel is a package author\'s own', { channel: 'package-author' }, {}],
     ['another type is removed', {}, { singularType: 'view' }],
@@ -43,6 +42,12 @@ describe('[#47784] the removal of a stored datasource is judged by its owner', (
     const { host, removalRefusal } = hostOf(over);
     expect(await heldNameDeleteRefusal(host, { ...removal, ...change })).toBeUndefined();
     expect(removalRefusal).not.toHaveBeenCalled();
+  });
+
+  it('whether code defines the name is the service\'s to say', async () => {
+    const { host, removalRefusal } = hostOf();
+    expect(await heldNameDeleteRefusal(host, { ...removal, stillShipped: true })).toBe(REFUSAL);
+    expect(removalRefusal).toHaveBeenCalledTimes(1);
   });
 
   it.each([['no service', undefined], ['a service without the judge', {}]])('a host with %s removes as before', async (_case, service) => {

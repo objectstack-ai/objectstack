@@ -545,7 +545,8 @@ in the main database.
 a `datasourceMapping` rule places there, and those of a package that names it as its
 `defaultDatasource`. The refusal lists them and names that package. To delete it, first uninstall
 the package, or change the rule or the objects that name it. `DELETE /api/v1/meta/datasource/:name`
-gives the same refusal.
+answers with the same status, code and sentence: the number of objects and the package, without the
+list of objects.
 
 The platform's own packages (sign-in, permissions, settings) are an exception in one case: when
 the datasource they name failed to connect, was refused by the host's connect policy, or is

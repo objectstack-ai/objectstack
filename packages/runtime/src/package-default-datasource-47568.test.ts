@@ -118,7 +118,12 @@ describe('[#47568] a start of an app whose package names its own default datasou
     }
   }, BOOT_TIMEOUT);
 
-  it.each([['it serves', true], ['it is switched off', false]])('[#47784] the metadata door refuses the same delete as Setup while %s, and deletes one that holds nothing', async (_label, active) => {
+  it.each([
+    ['it serves', true, false],
+    ['it is switched off', false, false],
+    // The package's record names it, and the stored row is what serves: only the host's own code makes a name a code name.
+    ['an installed package declares one of the name', true, true],
+  ])('[#47784] the metadata door refuses the same delete as Setup while %s, and deletes one that holds nothing', async (_label, active, declared) => {
     const dir = mkdtempSync(join(tmpdir(), 'os-47784-'));
     try {
       const file = join(dir, 'main.db');
@@ -133,6 +138,10 @@ describe('[#47568] a start of an app whose package names its own default datasou
       await kernels.pop()?.shutdown?.();
 
       const { main, ql, admin, protocol } = await boot(undefined, {}, file);
+      if (declared) {
+        const id = 'com.example.declares';
+        (ql.registry as any).installPackage({ id, name: id, version: '1.0.0', type: 'app', namespace: 'declares', datasources: [{ name: 'ledger', driver: 'sqlite', config: {} }] }, 'authored');
+      }
       const thrown = (p: Promise<unknown>): Promise<any> => p.then(() => null, (e: unknown) => e);
       const answer = ({ code, status, message, details }: any) => ({ code, status, message, details });
       const setup = await thrown(admin.removeDatasource('ledger'));
