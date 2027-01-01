@@ -57,7 +57,7 @@ import { formSlotGroup, formSlotRow, placeFormSlots, type FormSlotHandoff } from
 import { underLineHeader, type LineHeaderHandoff } from './lineHeader';
 import { FormSectionNav, useFormSectionNav } from './FormSectionNav';
 import { mergeCustomFields } from './customFieldsMerge';
-import { hasSectionGroupReference, resolveSectionGroupReferences, unresolvedGroupHandoff } from './sectionGroups';
+import { hasSectionGroupReference, keepUnresolvedGroup, resolveSectionGroupReferences, unresolvedGroupHandoff } from './sectionGroups';
 import {
   snapshotLoadedRecord,
   advanceLoadedRecord,
@@ -355,7 +355,7 @@ export function usePreparedFormSchema(
     return withGroups({
       ...base,
       fields: filterArr(base.fields as any[]),
-      sections: base.sections?.map((s: any) => ({
+      sections: base.sections?.map((s: any) => keepUnresolvedGroup(s, {
         ...s,
         fields: filterArr(s.fields),
       })),

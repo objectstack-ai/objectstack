@@ -149,7 +149,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       type: {
         label: "タイプ",
-        help: "アクティビティの種類。宣言されている選択肢は、閉じた列挙ではなく、開かれた語彙のうちプラットフォームに組み込まれているものです。メタデータの作成者は独自の値を追加でき（認められた経路: `activityMilestones[].type`、ADR-0052 §5b.2）、宣言されていない値も拒否されずそのまま保存されます。利用側は、この一覧がすべてだと見なさず、未知の値も表示する必要があります。語彙が開かれているのは意図した決定であり、強制を待つ不備ではありません。",
+        help: "アクティビティの種類。選択肢はプラットフォームに組み込まれている種類です。アプリは独自の種類を追加でき、そのまま保存されます。",
         options: {
           created: "作成",
           updated: "更新",
@@ -219,7 +219,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       milestone_key: {
         label: "マイルストーンキー",
-        help: "発火したアクティビティマイルストーンについて、発火時にオブジェクトの activityMilestones 宣言が監視していた全フィールドをソートしてカンマで連結したキー。その他の行では NULL。書き込み時にプラットフォームが付与し、決して返されません。読み取りルールが現在の宣言と比較します。"
+        help: "マイルストーンのアクティビティだけに入ります。マイルストーンが発生したときに監視していた項目を、並べ替えて一つにまとめたものです。ほかのアクティビティでは空です。だれがこのアクティビティを閲覧できるかを判断するためにプラットフォームが記入し、外部には返しません。"
       }
     },
     _views: {
@@ -238,7 +238,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_comment: {
     label: "コメント",
     pluralLabel: "コメント",
-    description: "thread_id を介してレコードに添付されたスレッドコメント",
+    description: "レコードへのコメント。スレッドごとにまとまっています。",
     fields: {
       id: {
         label: "コメント ID"
@@ -320,7 +320,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       comment_id: {
         label: "コメント",
-        help: "このリアクションが付いている sys_comment の ID。そのコメントを閲覧できる場合にのみ、リアクションも閲覧できます。"
+        help: "このリアクションが付いているコメント。そのコメントを閲覧できる人だけが、リアクションも閲覧できます。"
       },
       emoji: {
         label: "絵文字",

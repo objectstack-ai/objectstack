@@ -8,17 +8,23 @@
 // comment beside the field. The four `objects` bundles are walked whole, so a
 // leaf added later with the same shape is caught too, in the locale it lands in.
 //
-// #46164 — nor does a Chinese field help carry a column's or an object's machine
-// name (`value_enc`, `sys_secret`): it says what the field means, and names
-// another field by its label. The few names kept are values the reader types or
-// sees in that very field.
+// #46164, #46347 — nor does help carry a machine name, in any shipped locale: a
+// column's or an object's (`value_enc`, `sys_secret`), or a code key's
+// (`adminScope`). It says what the field means, and names another field by its
+// label. The few names kept are values the reader types or sees in that field.
 
 import { describe, expect, it } from 'vitest';
 
 import { SysEmail } from '../../audit/sys-email.object.js';
+import { arObjects } from './ar.objects.generated.js';
+import { deObjects } from './de.objects.generated.js';
 import { enObjects } from './en.objects.generated.js';
 import { esESObjects } from './es-ES.objects.generated.js';
+import { frObjects } from './fr.objects.generated.js';
 import { jaJPObjects } from './ja-JP.objects.generated.js';
+import { koObjects } from './ko.objects.generated.js';
+import { ptBRObjects } from './pt-BR.objects.generated.js';
+import { ruObjects } from './ru.objects.generated.js';
 import { zhCNObjects } from './zh-CN.objects.generated.js';
 import { zhHantObjects } from './zh-Hant.objects.generated.js';
 
@@ -60,8 +66,12 @@ describe('objects bundles: field help names no service interface', () => {
   });
 });
 
-/** Lower-case words joined by underscores, as the screen walk reads a machine name (ui `screen-language.ts`). */
-const MACHINE_NAME = /(?<![A-Za-z0-9])_?[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![A-Za-z0-9])/g;
+/**
+ * Lower-case words joined by underscores (as the screen walk reads a machine
+ * name, ui `screen-language.ts`), or a lower-case word that runs on into a
+ * capital (`adminScope`).
+ */
+const MACHINE_NAME = /(?<![A-Za-z0-9])(?:_?[a-z][a-z0-9]*(?:_[a-z0-9]+)+|[a-z][a-z0-9]*[A-Z]\w*)(?![A-Za-z0-9])/g;
 
 /** Field help that may name these values, because the reader types them or sees them in that field. */
 const KEPT_VALUES: Readonly<Record<string, readonly string[]>> = {
@@ -72,28 +82,42 @@ const KEPT_VALUES: Readonly<Record<string, readonly string[]>> = {
   'sys_work_calendar.code': ['cn_standard'],
 };
 
-describe('objects bundles: Chinese field help carries no machine name', () => {
+describe('objects bundles: help carries no machine name', () => {
   type FieldCopy = { help?: string };
-  type ObjectCopy = { fields?: Record<string, FieldCopy> };
-  const CHINESE = { 'zh-CN': zhCNObjects, 'zh-Hant': zhHantObjects } as Record<string, Record<string, ObjectCopy>>;
+  type ObjectCopy = { description?: string; fields?: Record<string, FieldCopy> };
+  const LOCALES = {
+    en: enObjects, 'zh-CN': zhCNObjects, 'zh-Hant': zhHantObjects, 'ja-JP': jaJPObjects, ko: koObjects, de: deObjects,
+    fr: frObjects, 'es-ES': esESObjects, 'pt-BR': ptBRObjects, ru: ruObjects, ar: arObjects,
+  } as Record<string, Record<string, ObjectCopy>>;
 
   const namesIn = (bundle: Record<string, ObjectCopy>): Record<string, string[]> => {
     const found: Record<string, string[]> = {};
+    const read = (at: string, text: string | undefined): void => {
+      const names = [...new Set(text?.match(MACHINE_NAME) ?? [])];
+      if (names.length > 0) found[at] = names;
+    };
     for (const [object, copy] of Object.entries(bundle)) {
-      for (const [field, { help }] of Object.entries(copy.fields ?? {})) {
-        const names = [...new Set(help?.match(MACHINE_NAME) ?? [])];
-        if (names.length > 0) found[`${object}.${field}`] = names;
-      }
+      read(object, copy.description);
+      for (const [field, { help }] of Object.entries(copy.fields ?? {})) read(`${object}.${field}`, help);
     }
     return found;
   };
 
-  it('the reader finds a machine name in a sentence', () => {
-    expect(namesIn({ sys_x: { fields: { a: { help: '值加密存放在 value_enc 中' }, b: { help: '值加密存放在「加密值」中' } } } }))
-      .toEqual({ 'sys_x.a': ['value_enc'] });
+  it('the reader finds a machine name of either spelling in a sentence', () => {
+    expect(namesIn({
+      sys_x: {
+        description: 'Written by three producers (see managedBy).',
+        fields: {
+          a: { help: '值加密存放在 value_enc 中' },
+          b: { help: '值加密存放在「加密值」中' },
+          c: { help: "Must be allowlisted by the issuer's adminScope." },
+          d: { help: 'The OIDC settings, as JSON: client ID and scopes.' },
+        },
+      },
+    })).toEqual({ sys_x: ['managedBy'], 'sys_x.a': ['value_enc'], 'sys_x.c': ['adminScope'] });
   });
 
-  it.each(Object.keys(CHINESE))('%s: the only machine names in field help are the kept values', (locale) => {
-    expect(namesIn(CHINESE[locale]!)).toEqual(KEPT_VALUES);
+  it.each(Object.keys(LOCALES))('%s: the only machine names in object and field help are the kept values', (locale) => {
+    expect(namesIn(LOCALES[locale]!)).toEqual(KEPT_VALUES);
   });
 });

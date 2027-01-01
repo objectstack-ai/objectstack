@@ -1604,7 +1604,7 @@ const fr = {
     related: "Associés",
     relatedRecords: "{{count}} enregistrements",
     relatedRecordOne: "{{count}} enregistrement",
-    noRelatedRecords: "Aucun enregistrement associé trouvé",
+    noRelatedRecords: "Aucun enregistrement visible",
     loading: "Chargement…",
     copyToClipboard: "Copier dans le presse-papiers",
     copied: "Copié !",
@@ -4605,7 +4605,7 @@ const fr = {
     yourApps: "Vos applications",
     showMoreApps: "Plus",
     showLess: "Afficher moins",
-    continueEmpty: "Les éléments que vous ouvrez apparaîtront ici.",
+    continueEmpty: "Les enregistrements que vous ouvrez apparaîtront ici.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -6514,7 +6514,7 @@ const fr = {
     alreadySubmitted: 'Votre envoi précédent a abouti. Le flux est passé à cette étape.',
     noLongerWaiting: 'Cette étape a peut-être déjà été traitée. Fermez cette boîte de dialogue et vérifiez l’enregistrement avant de réessayer.',
     answerNotUsed: 'Le flux s’est poursuivi, mais ce que vous avez saisi ici n’a pas été utilisé.',
-    recordsNotCreated: 'Enregistrements non créés : {{refused}} sur {{total}}',
+    recordsNotCreated: 'Enregistrements non créés ({{object}}) : {{refused}} sur {{total}}',
     firstRefusedRecord: 'Le premier : {{reason}}',
     savedRecordHidden: 'Votre enregistrement a été sauvegardé, mais vous n’y avez pas accès : le flux ne peut pas continuer. Contactez votre administrateur.',
     invalidScreenInput: 'Certaines valeurs de cette étape n’ont pas été acceptées. Vérifiez-les et réessayez.',

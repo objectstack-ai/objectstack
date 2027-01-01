@@ -15,7 +15,8 @@ tokens in it), `must_not_contain` (no token is anywhere in it) and
   whole arrangement (`relatedLists`, `{ list, hidden: true }`), a placed
   grid's declared total (the placing group's `amountField`) and starting lines (`initialRows`),
   a grid column the header shows or hides (a `formColumns` entry's `visibleWhen` over `parent`),
-  a word for an empty number (`nullLabel`), and a related list whose rows open another
+  a word for an empty number (`nullLabel`), a taxed total beside a roll-up no
+  hook can change, and a related list whose rows open another
   record (`recordLink`).
 - `hooks-security-seeds-datasources.json` — search mirrors via hooks,
   permission-set scopes, sharing with the business unit a record names
