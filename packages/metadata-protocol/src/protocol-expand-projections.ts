@@ -9,13 +9,17 @@
  * sub-read (its internal-caller tolerance, which stays), and a dotted one makes
  * the sub-read throw, which the expansion answers with the bare id.
  *
+ * An entry's `object` is judged here too: one that names another object than
+ * the field refers to was ignored, and the read answered the right object as if
+ * that had been asked for.
+ *
  * A module of its own beside `protocol-query-validation.ts`, called by
  * `findData` directly: `protocol.ts` is in facade form and does not grow.
  */
 
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { isPlainRecord, suggestFieldName } from './protocol.js';
-import { refuseNonNameProjectionEntry, resolveQueryFields } from './protocol-query-validation.js';
+import { refuseNonNameProjectionEntry, resolveQueryFields, servesExpansionTarget } from './protocol-query-validation.js';
 import { REFERENCE_VALUE_TYPES, referenceTargetOf } from '@objectstack/spec/data';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 
@@ -28,6 +32,12 @@ import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
  * judged and the refusal says nothing about it. A declared field the caller may
  * not read passes here and is left out of the related record by field-level
  * security, as on a direct read of that object.
+ *
+ * An entry's `object` that is ANOTHER object is refused with `400
+ * INVALID_QUERY` at `expand.<rel>.object`. The field's own name is accepted,
+ * because this door's list form writes it there, and so is a name the door
+ * serves no object under: `user` for `sys_user` is what the documentation shows,
+ * and an answer for a withheld object would tell that it exists.
  */
 export function assertExpandProjectionsExist(
     engine: ObjectStackProtocolImplementation['engine'],
@@ -41,11 +51,28 @@ export function assertExpandProjectionsExist(
         // A stored-metadata target is never expanded (`expandRelatedRecords`), so it is withheld too.
         if (!target || isStoredMetadataBodyObject(target)) continue;
         const path = `${prefix}.${rel}`;
+        const named = entry.object;
+        if (typeof named === 'string' && named !== target && named !== rel
+            && engine.registry?.getObject?.(named) && servesExpansionTarget.call({ engine }, named)) {
+            refuseOtherExpandObject(source, rel, target, named, `${path}.object`);
+        }
         if (Array.isArray(entry.fields)) {
             refuseUnservedExpandProjection(target, entry.fields, `${path}.fields`, resolveQueryFields.call({ engine }, target));
         }
         if (isPlainRecord(entry.expand)) assertExpandProjectionsExist(engine, target, entry.expand, `${path}.expand`);
     }
+}
+
+function refuseOtherExpandObject(source: string, rel: string, target: string, named: string, param: string): never {
+    const err: any = new Error(
+        `'${param}' names '${named}', but '${rel}' on object '${source}' refers to '${target}', and the query was not run. `
+        + `Write '${target}' there, or expand a field that refers to '${named}'.`,
+    );
+    err.code = 'INVALID_QUERY';
+    err.status = 400;
+    err.object = source;
+    err.param = param;
+    throw err;
 }
 
 /** One nested projection's verdict: the shape, then an unknown name, then a dotted one, as `assertProjectionFieldsExist` orders them. */

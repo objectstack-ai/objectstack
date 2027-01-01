@@ -172,3 +172,29 @@ describe('[#43835] what the nested projection still serves', () => {
         expect(await handed(expand)).toEqual(expand);
     });
 });
+
+describe('an expand entry that names another object than its field refers to', () => {
+    it.each([
+        ['at the first level', { account: { object: 'sys_user', fields: ['name'] } }, 'nf_deal', 'expand.account.object', 'nf_account'],
+        ['below it', { account: { object: 'nf_account', expand: { manager: { object: 'nf_account' } } } }, 'nf_account', 'expand.account.expand.manager.object', 'sys_user'],
+    ])('answers 400 naming the place and the right object: %s', async (_where, expand, source, param, right) => {
+        const err = await refusal(expand);
+        expect(verdict(err)).toEqual({ code: 'INVALID_QUERY', status: 400, param, object: source, field: undefined, fields: undefined });
+        expect(err.message).toContain(`refers to '${right}'`);
+    });
+
+    it.each([
+        ['the right one', { account: { object: 'nf_account' } }],
+        ['none', { account: { fields: ['name'] } }],
+        ['the field itself, as the list form writes it', { account: { object: 'account' } }],
+        ['a name that is no object, such as `user` in the documentation', { owner: { object: 'user', fields: ['name'] } }],
+        ['an object the door withholds, which is not told', { account: { object: 'nf_hidden' } }],
+        ['an object of a disabled package, which is not told', { account: { object: 'nf_beta' } }],
+    ])('is served with %s', async (_what, expand) => {
+        expect(await handed(expand)).toEqual(expand);
+    });
+
+    it('a withheld target is not judged, so its name is not told', async () => {
+        expect(await handed({ hidden: { object: 'nf_account' }, account: { object: 'nf_account' } })).toEqual({ account: { object: 'nf_account' } });
+    });
+});
