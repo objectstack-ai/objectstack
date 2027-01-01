@@ -19,7 +19,6 @@ import { SharingRuleCloneDialog } from './SharingRuleCloneDialog';
 import './sharedWithCell';
 import './objectNameCell';
 import '../widget-ref-cells/WidgetRefCellFaces';
-import '@object-ui/fields/widgets/FilterConditionField';
 import '@object-ui/plugin-detail';
 import '@objectstack/spec/identity';
 

@@ -39,6 +39,7 @@ function mount(viewFilter: unknown, me: string | null = ME) {
         viewFilter={viewFilter}
         dataSource={dataSource as never}
         renderAdvanced={() => null}
+        renderSortLevels={() => null}
       />
     </PredicateScopeProvider>,
   );
