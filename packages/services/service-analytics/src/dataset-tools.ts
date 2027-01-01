@@ -828,7 +828,8 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
       fields: [...new Set(filterFieldNames(raw.selection.runtimeFilter))].filter((name) => fieldLabels.has(name) || !dimensionFields.has(name)),
       locale,
     };
-    // [#45413] The filter's values that are none of their field's options, noted on the answer.
+    // [#45413, #47764] The filter's values that are none of their field's options, or no
+    // record this caller can read, noted on the answer.
     const notAnOption: NotAnOptionRequest = { filter: raw.selection.runtimeFilter, locale };
     const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, { groupCount, rowRestriction, filterOptionLabels, notAnOption });
     const totalGroups = groupCount.outcome?.groupCount;
