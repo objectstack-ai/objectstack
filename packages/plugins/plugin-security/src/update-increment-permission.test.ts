@@ -216,6 +216,8 @@ describe('[#44246] by-id update `increment`: judged as a write and as a read', (
     await expect(r.engine.update(ITEM, { id: 'i1', cost: 41 }, { context: { ...CHECKED } } as never)).resolves.toBeTruthy();
     await expect(r.engine.update(ITEM, { id: 'i2', cost: 101 }, { context: { ...CHECKED } } as never))
       .rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    // [#47837] The save that went through locked its row for the `afterUpdate` hook. Below, no `increment` may.
+    expect(r.locked.splice(0)).toEqual(['{"id":"i1"}']);
 
     const answer = async (id: string, change: object): Promise<string> => {
       const e: any = await r.engine.update(ITEM, { id }, { context: { ...CHECKED }, increment: { cost: change } } as never)

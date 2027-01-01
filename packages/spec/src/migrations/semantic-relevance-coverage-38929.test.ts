@@ -414,6 +414,7 @@ const BARE_MANIFEST = { id: 'com.example.site', name: 'Site', version: '1.0.0', 
 /** Ids of protocol-19 entries, without the `19:` prefix, for the site table below. */
 const ACTION_BODY = [
   'action-body-regexp-literal-token-refused',
+  'app-automation-append-only-insert-refused',
   'application-code-roll-up-update-not-stored',
   'body-delete-options-invalid-refused',
   'body-memory-limit-covers-what-it-keeps',
@@ -429,7 +430,7 @@ const ACTION_BODY = [
   'refusal-reasons-list-literal-judged',
   'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
 ];
-const ACTION_TYPE = ['package-run-resolves-the-whole-artifact', 'ui-action-type-ask-ai-retired', 'lookup-filter-empty-field-refused', 'action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused'];
+const ACTION_TYPE = ['package-run-resolves-the-whole-artifact', 'ui-action-type-ask-ai-retired', 'lookup-filter-empty-field-refused', 'action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'cel-list-equality-refused', 'cel-decimal-beside-text-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused'];
 const LIST_VIEW = [
   'navigation-mode-record-open-deprecated',
   'publish-refuses-kanban-gallery-grouping-by-a-dotted-path',
@@ -475,7 +476,8 @@ const FIELD = [
   'converted-value-follows-source-field-permission',
   'platform-column-label-duplicate-in-platform-languages',
   'injected-column-field-type-judged',
-  'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused',
+  'formula-computed-date-subtraction-refused',
+  'cel-list-equality-refused', 'cel-decimal-beside-text-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused',
 ];
 const ARRANGEMENT = [
   'field-group-shadowed-six-highlights',
@@ -495,7 +497,7 @@ const VALIDATION = [
   'null-test-on-an-optional-read-no-guard-refused',
   'injected-lookup-hop-judged',
   'injected-column-field-type-judged',
-  'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused',
+  'cel-list-equality-refused', 'cel-decimal-beside-text-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused',
   'publish-refuses-metadata-the-runtime-ignores',
 ];
 const SEED = [
@@ -527,12 +529,12 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'objects[].listViews',
     stack: { objects: [{ name: 'site_thing', listViews: { all: { label: 'All' } } }] },
-    entries: LIST_VIEW,
+    entries: [...LIST_VIEW, 'option-label-four-more-positions-refused'],
   },
   {
     site: 'objects[] fields, fieldGroups, relatedLists, lifecycle',
     stack: { objects: [{ name: 'site_thing', fields: { title: { type: 'text' } } }] },
-    entries: [...FIELD, ...ARRANGEMENT, 'seal-default-chain-column-refused', 'injected-lookup-hop-judged', 'master-detail-total-field-requires-amount-field', 'object-ownership-business-unit-retired', 'private-object-unit-owned-refused', 'private-object-without-owner-refused', 'external-member-record-without-owner-needs-row-rule'],
+    entries: [...FIELD, ...ARRANGEMENT, 'option-label-four-more-positions-refused', 'seal-default-chain-column-refused', 'injected-lookup-hop-judged', 'master-detail-total-field-requires-amount-field', 'object-ownership-business-unit-retired', 'private-object-unit-owned-refused', 'private-object-without-owner-refused', 'external-member-record-without-owner-needs-row-rule'],
   },
   {
     site: 'objects[].validations',
@@ -563,7 +565,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'pages[] components',
     stack: { pages: [{ name: 'p' }] },
-    entries: ['action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'lookup-filter-empty-field-refused', 'object-grid-single-click-edit-retired', 'ui-action-type-ask-ai-retired', 'view-bulk-actions-declared-on-the-action', 'list-view-export-on-by-default', 'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused', 'view-conditional-formatting-option-label-refused', 'form-page-predicates-option-label-refused', 'master-detail-total-field-requires-amount-field', 'inline-grid-total-only-where-declared', 'row-table-row-action-copy-templates-refused', 'page-block-object-unresolved-refused', 'page-block-sort-judged-by-data-object', 'page-tree-tab-and-edit-form-link-unknown-refused', 'react-chart-dataset-binding-unknown-refused', 'sort-by-a-dotted-path-refused'],
+    entries: ['action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'lookup-filter-empty-field-refused', 'object-grid-single-click-edit-retired', 'ui-action-type-ask-ai-retired', 'view-bulk-actions-declared-on-the-action', 'list-view-export-on-by-default', 'cel-list-equality-refused', 'cel-decimal-beside-text-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused', 'view-conditional-formatting-option-label-refused', 'form-page-predicates-option-label-refused', 'option-label-four-more-positions-refused', 'master-detail-total-field-requires-amount-field', 'inline-grid-total-only-where-declared', 'row-table-row-action-copy-templates-refused', 'page-block-object-unresolved-refused', 'page-block-sort-judged-by-data-object', 'page-tree-tab-and-edit-form-link-unknown-refused', 'react-chart-dataset-binding-unknown-refused', 'sort-by-a-dotted-path-refused'],
   },
   { site: 'dashboards[] (a header action)', stack: { dashboards: [{ name: 'd' }] }, entries: ['ui-action-type-ask-ai-retired', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work', 'dashboard-global-filter-default-placeholder-refused', 'dashboard-compare-date-key-undeclared-refused', 'ui-dashboard-widget-duplicate-id-refused', 'ui-dashboard-date-filter-field-not-date-refused', 'ui-dashboard-number-filter-field-not-numeric-refused', 'ui-dashboard-text-filter-field-holds-no-text-refused', 'dataset-filter-on-formula-field-refused'] },
   { site: 'apps[]', stack: { apps: [{ name: 'a' }] }, entries: ['app-context-selector-id-data-reserved', 'app-context-selector-id-session-variable-reserved', 'menu-entry-view-on-another-packages-object-judged', 'package-run-resolves-the-whole-artifact', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work'] },
@@ -572,6 +574,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { hooks: [{ name: 'h' }] },
     entries: [
       'system-work-names-the-organization-day',
+      'app-automation-append-only-insert-refused',
       'application-code-roll-up-update-not-stored',
       'before-insert-hook-stamped-column-ordering-by-priority',
       'body-delete-options-invalid-refused',
@@ -596,7 +599,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'injected-column-field-type-judged',
       'insert-previous-read-the-null-guard-leaves-refused',
       'null-test-on-an-optional-read-no-guard-refused',
-      'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused',
+      'cel-list-equality-refused', 'cel-decimal-beside-text-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused',
     ],
   },
   {
@@ -612,12 +615,13 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'jobs[]',
     stack: { jobs: [{ name: 'j' }] },
-    entries: ['system-work-names-the-organization-day', 'application-code-roll-up-update-not-stored', 'body-memory-limit-covers-what-it-keeps', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'package-scheduled-work-runs-by-default', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
+    entries: ['system-work-names-the-organization-day', 'app-automation-append-only-insert-refused', 'application-code-roll-up-update-not-stored', 'body-memory-limit-covers-what-it-keeps', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'package-scheduled-work-runs-by-default', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
   },
   {
     site: 'flows[]',
     stack: { flows: [{ name: 'f' }] },
     entries: [
+      'app-automation-append-only-insert-refused',
       'application-code-roll-up-update-not-stored',
       'approval-approver-organization-retired',
       'approval-restore-prior-values-default-on',
@@ -644,12 +648,12 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'system-work-names-the-organization-day',
       'time-relative-window-counts-from-the-organization-day',
       'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
-      'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused',
+      'cel-list-equality-refused', 'cel-decimal-beside-text-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused',
     ],
   },
   { site: 'assignmentRules[]', stack: { assignmentRules: [{ name: 'ar' }] }, entries: ['system-work-names-the-organization-day'] },
-  { site: 'sharingRules[]', stack: { sharingRules: [{ name: 's' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'sharing-rule-condition-injected-column-type-judged'] },
-  { site: 'permissions[]', stack: { permissions: [{ name: 'p' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused', 'external-member-record-without-owner-needs-row-rule', 'default-permission-set-holds-no-recycle-bin-management', 'row-rule-judged-on-the-drafted-object'] },
+  { site: 'sharingRules[]', stack: { sharingRules: [{ name: 's' }] }, entries: ['cel-list-equality-refused', 'cel-decimal-beside-text-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'sharing-rule-condition-injected-column-type-judged'] },
+  { site: 'permissions[]', stack: { permissions: [{ name: 'p' }] }, entries: ['cel-list-equality-refused', 'cel-decimal-beside-text-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused', 'external-member-record-without-owner-needs-row-rule', 'default-permission-set-holds-no-recycle-bin-management', 'row-rule-judged-on-the-drafted-object'] },
   { site: 'objects[].defaultRowScope', stack: { objects: [{ name: 'o', defaultRowScope: { name: 's', operation: 'select', using: 'record.a == 1' } }] }, entries: ['row-rule-judged-on-the-drafted-object'] },
   { site: 'permissionExtensions[]', stack: { permissionExtensions: [{ extend: 'p' }] }, entries: ['default-permission-set-holds-no-recycle-bin-management'] },
   { site: 'data[] (a seed dataset)', stack: { data: [seed] }, entries: ['system-work-names-the-organization-day', ...SEED] },

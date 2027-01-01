@@ -178,6 +178,98 @@ describe('[#47454] an interval job across restarts', () => {
   });
 });
 
+// Node.js turns a delay above 2^31-1 ms (about 24.8 days) into 1 ms, and so
+// does the fake clock.
+describe('[#47531] a job due later than a timer can hold', () => {
+  const DAY = 24 * 60 * MINUTE;
+  const MONTHLY = { type: 'interval', intervalMs: 30 * DAY } as const;
+  let adapters: { destroy(): Promise<void> }[];
+  let runs: number;
+  const count = async () => void runs++;
+
+  beforeEach(() => {
+    adapters = [];
+    runs = 0;
+    vi.useFakeTimers({ now: at('10:00:00') });
+  });
+  afterEach(async () => {
+    for (const adapter of adapters) await adapter.destroy();
+    vi.useRealTimers();
+  });
+
+  /** A server on a database, whose job row reads or does not. */
+  const db = (timer: 'cron' | 'inner', readable: boolean) => () => {
+    const engine = makeEngine();
+    if (!readable) engine.find = async () => { throw new Error('store down'); };
+    return server(engine, timer);
+  };
+  const ADAPTERS: [string, () => IntervalJobAdapter | CronJobAdapter | DbJobAdapter][] = [
+    ['IntervalJobAdapter', () => new IntervalJobAdapter()],
+    ['CronJobAdapter', () => new CronJobAdapter()],
+    ['DbJobAdapter on the cron timer, start known', db('cron', true)],
+    ['DbJobAdapter on the cron timer, start not readable', db('cron', false)],
+    ['DbJobAdapter on the inner timer, start known', db('inner', true)],
+    ['DbJobAdapter on the inner timer, start not readable', db('inner', false)],
+  ];
+
+  it.each(ADAPTERS)('every 30 days: one run in each 30 days (%s)', async (_, make) => {
+    const adapter = make();
+    adapters.push(adapter);
+    await adapter.schedule('monthly', MONTHLY, count);
+    // One second first: a job that runs every millisecond fails here, not after 30 days of them.
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(runs).toBe(0);
+    await vi.advanceTimersByTimeAsync(30 * DAY - 1_001);
+    expect(runs).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(runs).toBe(1);
+    await vi.advanceTimersByTimeAsync(30 * DAY);
+    expect(runs).toBe(2);
+  });
+
+  it.each(ADAPTERS)('once, in 60 days: one run, at its time (%s)', async (_, make) => {
+    const adapter = make();
+    adapters.push(adapter);
+    await adapter.schedule('later', { type: 'once', at: new Date(Date.now() + 60 * DAY).toISOString() }, count);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(runs).toBe(0);
+    await vi.advanceTimersByTimeAsync(60 * DAY - 1_001);
+    expect(runs).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(runs).toBe(1);
+    await vi.advanceTimersByTimeAsync(60 * DAY);
+    expect(runs).toBe(1);
+  });
+
+  it.each([
+    ['IntervalJobAdapter', () => new IntervalJobAdapter(), true],
+    ['CronJobAdapter', () => new CronJobAdapter(), false],
+  ] as const)('%s: whether an armed timer keeps the process running', async (_, make, keeps) => {
+    const adapter = make();
+    adapters.push(adapter);
+    const armed = vi.spyOn(globalThis, 'setTimeout');
+    await adapter.schedule('monthly', MONTHLY, count);
+    await adapter.schedule('later', { type: 'once', at: new Date(Date.now() + DAY).toISOString() }, count);
+    expect(armed.mock.results.map(({ value }) => value.hasRef())).toEqual([keeps, keeps]);
+    armed.mockRestore();
+  });
+
+  it.each(ADAPTERS.slice(0, 2))('cancelled between two parts of the wait: no run (%s)', async (_, make) => {
+    const adapter = make();
+    adapters.push(adapter);
+    await adapter.schedule('monthly', MONTHLY, count);
+    await adapter.schedule('later', { type: 'once', at: new Date(Date.now() + 60 * DAY).toISOString() }, count);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(runs).toBe(0);
+    await vi.advanceTimersByTimeAsync(26 * DAY);
+    await adapter.cancel('monthly');
+    await adapter.cancel('later');
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60 * DAY);
+    expect(runs).toBe(0);
+  });
+});
+
 describe('[#47454] armInterval', () => {
   beforeEach(() => void vi.useFakeTimers({ now: at('10:00:00') }));
   afterEach(() => void vi.useRealTimers());

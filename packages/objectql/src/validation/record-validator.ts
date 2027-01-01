@@ -28,6 +28,9 @@
  *                   `invalid_type`, never stringified (#29133, #29645); a number or
  *                   a boolean is judged, and stored, as its string reading
  *                   (#29241). Then, on that string:
+ *    - the NUL character (U+0000) is `invalid_format`: PostgreSQL text cannot
+ *                   hold it, so it is refused on every database, unless the
+ *                   platform itself writes (`ValidateRecordOptions.systemWrite`)
  *    - `maxLength` / `minLength`
  *    - `valueDomain`  a declared standard domain's membership, judged by the
  *                   spec's shared `isValueDomainMember` — the WRITTEN value
@@ -1435,6 +1438,8 @@ function validateOne(
   // — the cells an import kept (`ValidateRecordOptions.keptOptionValues`).
   // Read by the two option arms only; every other arm ignores it.
   keptOptions: readonly string[] = [],
+  // `ValidateRecordOptions.systemWrite`: the NUL test alone reads it.
+  systemWrite = false,
 ): FieldValidationError | null {
   const fail = (
     code: FieldErrorCode,
@@ -1562,6 +1567,17 @@ function validateOne(
     }
     if (shapeOnly) return null;
     const s = typeof value === 'string' ? value : String(value);
+    // PostgreSQL text cannot hold this one character; SQLite and MySQL stored it.
+    // Refused here, one value is one answer everywhere. A field the platform
+    // fills itself (`readonly`) returned above, and a record the platform writes
+    // (a job's error, a mail's body) is not lost over a character it was sent.
+    if (!systemWrite && s.includes('\u0000')) {
+      return fail(
+        'invalid_format',
+        { type: t, detail: 'it holds the NUL character (U+0000), which a text value cannot carry; remove it' },
+        'invalid_value_shape',
+      );
+    }
     if (def.maxLength !== undefined && s.length > def.maxLength) {
       return fail('max_length', { maxLength: def.maxLength, actual: s.length });
     }
@@ -2453,6 +2469,15 @@ export interface ValidateRecordOptions {
    * import that kept a value — means no value is admitted beyond the options.
    */
   keptOptionValues?: Readonly<Record<string, readonly string[]>>;
+
+  /**
+   * Is this write made in the system context (`ExecutionContext.isSystem`)?
+   * Then a text holding the NUL character goes to the database as before, and
+   * the database answers: the platform's own records (job errors, mail bodies,
+   * inbox rows, delivery outcomes) carry text it was sent, and losing the
+   * record would be worse than the character. Read by that one test only.
+   */
+  systemWrite?: boolean;
 }
 
 /**
@@ -2606,7 +2631,7 @@ export function validateRecordInScope(
       // its presence) and never a constraint — see ReadonlyValueScope.
       const shapeOnly = def.readonly === true;
       const deferRequired = requiredVisibility === 'deferred' && requiredWhenShown(def);
-      const err = validateOne(name, def, data[name], shapeOnly || deferRequired, mediaStrict, messages, valueStrict, onAdmitted, shapeOnly, keptOptionsFor(kept, name));
+      const err = validateOne(name, def, data[name], shapeOnly || deferRequired, mediaStrict, messages, valueStrict, onAdmitted, shapeOnly, keptOptionsFor(kept, name), options.systemWrite === true);
       if (err) errors.push(err);
     }
   } else {
@@ -2645,7 +2670,7 @@ export function validateRecordInScope(
       // skipRequired: PATCH-omitted fields must not 400. (No def clone — the
       // registry's own field object flows through so the ADR-0104 value-shape
       // schema cache, keyed on def identity, hits.)
-      const err = validateOne(name, def, value, true, mediaStrict, messages, valueStrict, onAdmitted, false, keptOptionsFor(kept, name));
+      const err = validateOne(name, def, value, true, mediaStrict, messages, valueStrict, onAdmitted, false, keptOptionsFor(kept, name), options.systemWrite === true);
       if (err) errors.push(err);
     }
   }

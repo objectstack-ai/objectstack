@@ -94,7 +94,7 @@ describe('a syncable package takes', () => {
     }
     const name = type === 'view' ? 'type' : 'extra';
     const { exit, said } = await generate(type, name, '--package', ID, ...(target.binds.object === 'flag' ? ['--object', 'request'] : []));
-    expect(said).toContain(`\`os push ${ID}\` sends it to the server.`);
+    expect(said).toContain('`os sync` sends it to the server.');
     expect(said).not.toContain('objectstack.config');
     expect(exit).toBe(0);
 
@@ -183,7 +183,7 @@ describe('a new syncable package', () => {
   it('holds an object, its list view and an app that opens it, and is what `os push` takes', async () => {
     const { exit, said } = await generate('package', NEW, '--object', 'ticket');
     expect(exit).toBe(0);
-    expect(said).toContain(`\`os push ${NEW}\` sends it to the server.`);
+    expect(said).toContain('`os sync` sends it to the server and brings back what people change there.');
     expect(said).toContain(`g permission NAME --object help_desk_ticket --package ${NEW}`);
     expect(readdirSync(join(project, 'packages', NEW), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort())
       .toEqual(['help_desk_app.app.ts', 'help_desk_ticket.object.ts', 'help_desk_ticket.view.ts', 'index.ts', 'index.ts', 'index.ts', 'index.ts']);

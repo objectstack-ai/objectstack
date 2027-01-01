@@ -57,9 +57,9 @@ export const FORM_OBJECT_UNKNOWN_EXPLANATION: RuleExplanation = {
   covers: 'why a form must bind an object that exists',
   paragraphs: [
     'A `form` item submits into the one object its `object` names (ADR-0159 D2). Judged against the whole ' +
-      'collection a runtime write is judged against, the object exists nowhere in the deployment, so the ' +
-      'form has nothing to render and its submit nothing to write into.',
-    'To clear it, bind the form to an object that exists, or save the object before you publish the form.',
+      'collection a runtime write is judged against, the object is not a published object of the deployment ' +
+      '(a draft does not count), so the form has nothing to render and its submit nothing to write into.',
+    'To clear it, bind the form to an object that exists, or publish the object before the form or together with it.',
   ],
 };
 

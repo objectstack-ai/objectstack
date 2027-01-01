@@ -591,6 +591,7 @@ describe('a hand-off entry\'s parties', () => {
       stepLabel: () => undefined,
       groupLabel: () => undefined,
       objectLabel: () => undefined,
+      fieldLabels: () => undefined,
       positionLabel: (name) => (name === 'finance_lead' ? '财务主管' : undefined),
       queueLabel: () => undefined,
       sentence: (key, params) => zh[key]?.replace(/\{\{(\w+)\}\}/g, (_, n) => params[n] ?? ''),

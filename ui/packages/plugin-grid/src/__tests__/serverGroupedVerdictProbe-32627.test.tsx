@@ -25,7 +25,7 @@
  * the list's own budget and not a smaller number reached by asking nothing.
  */
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from 'vitest';
-import { render, cleanup, screen, act } from '@testing-library/react';
+import { render, cleanup, screen, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import React from 'react';
@@ -100,10 +100,33 @@ const explainAsks = (calls: ExplainDoubleCall[]) =>
     .filter((call) => call.url.endsWith('/api/v1/security/explain'))
     .map((call) => ({ operation: call.body?.operation, ids: [...((call.body?.recordIds as string[]) ?? [])].sort() }));
 
-/** Every group answered, and long enough after the last one for any late ask to have gone out. */
+/**
+ * Waits until nothing this page asked for is unanswered: the data source's
+ * reads and the explain requests. `act` runs what each answer sets off, so the
+ * loop ends only when a round of answers led to no further request. A late or
+ * repeated ask is then in the log before it is counted, however slow the
+ * machine is.
+ */
+async function allAnswered(ds: ReturnType<typeof makeDataSource>) {
+  const requests = () =>
+    [ds.getObjectSchema, ds.queryGroupHeaders, ds.find, vi.mocked(fetch)].flatMap((door) =>
+      door.mock.results.map((result) => result.value as Promise<unknown>),
+    );
+  let answered: number;
+  do {
+    const sent = requests();
+    answered = sent.length;
+    await act(async () => {
+      await Promise.all(sent);
+    });
+  } while (requests().length > answered);
+}
+
+/** Every read answered, and every row drawn with its actions. */
 async function settled(ds: ReturnType<typeof makeDataSource>, finds: number) {
-  await vi.waitFor(() => expect(ds.find).toHaveBeenCalledTimes(finds));
-  await new Promise((resolve) => setTimeout(resolve, 15 * PERIODS.length + 200));
+  await waitFor(() => expect(screen.getAllByTestId('row-action-trigger')).toHaveLength(ROWS.length));
+  await allAnswered(ds);
+  expect(ds.find).toHaveBeenCalledTimes(finds);
 }
 
 /**
@@ -111,12 +134,10 @@ async function settled(ds: ReturnType<typeof makeDataSource>, finds: number) {
  * for, so each pin first holds that the paint asked nothing, then reaches for
  * the first row's "⋮" and counts what that one use costs.
  */
-async function reachRowActions() {
+async function reachRowActions(ds: ReturnType<typeof makeDataSource>) {
   expect(explainAsks(calls)).toEqual([]);
   await userEvent.hover(screen.getAllByTestId('row-action-trigger')[0]);
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  });
+  await allAnswered(ds);
 }
 
 let calls: ExplainDoubleCall[];
@@ -134,7 +155,7 @@ describe('a grouped grid asks the row write verdict once per operation (objectst
     const ds = makeDataSource();
     renderGrid(ds, { grouping: { fields: [{ field: 'period_label' }] } });
     await settled(ds, PERIODS.length);
-    await reachRowActions();
+    await reachRowActions(ds);
 
     expect(explainAsks(calls)).toEqual([
       { operation: 'update', ids: ALL_IDS },
@@ -146,7 +167,7 @@ describe('a grouped grid asks the row write verdict once per operation (objectst
     const ds = makeDataSource();
     renderGrid(ds, {});
     await settled(ds, 1);
-    await reachRowActions();
+    await reachRowActions(ds);
 
     expect(explainAsks(calls)).toEqual([
       { operation: 'update', ids: ALL_IDS },

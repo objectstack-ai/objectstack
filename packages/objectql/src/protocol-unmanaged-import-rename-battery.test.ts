@@ -132,6 +132,7 @@ interface Fixture {
 const COLLECTION: Record<string, string> = {
     object: 'objects', view: 'views', form: 'forms', action: 'actions', permission: 'permissions', flow: 'flows', hook: 'hooks',
     capability: 'capabilities',
+    connector: 'connectors', mapping: 'mappings',
 };
 
 interface Harness {
@@ -408,6 +409,32 @@ const fieldKeys: Fixture[] = [
     },
 ];
 
+// ── a package that holds its own connector ─────────────────────────────────
+
+/** What names the connector comes first, so each door writes it before the connector. */
+const ownConnector: Fixture[] = [
+    { type: 'object', item: { name: 'dupsrc_order', label: 'Order', sharingModel: 'public_read_write', managedBy: 'synced', fields: { external_id: { type: 'text', label: 'External id' } } } },
+    {
+        type: 'mapping', item: {
+            name: 'dupsrc_orders', label: 'Orders', targetObject: 'dupsrc_order', mode: 'upsert', upsertKey: ['external_id'],
+            fieldMapping: [{ source: 'id', target: 'external_id' }],
+            connectorSource: { connector: 'dupsrc_api', action: 'request', input: { method: 'GET', path: '/orders' }, paging: { style: 'none' } },
+        },
+    },
+    {
+        type: 'flow', item: {
+            name: 'dupsrc_ping', label: 'Ping', type: 'autolaunched', status: 'active',
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start' },
+                { id: 'own', type: 'connector_action', label: 'Own', connectorConfig: { connectorId: 'dupsrc_api', actionId: 'request', input: { method: 'GET', path: '/ping' } } },
+                { id: 'other', type: 'connector_action', label: 'Other', connectorConfig: { connectorId: 'slack', actionId: 'chat.postMessage', input: { text: 'hi' } } },
+            ],
+            edges: [{ id: 'e1', source: 'start', target: 'own' }, { id: 'e2', source: 'own', target: 'other' }],
+        },
+    },
+    { type: 'connector', item: { name: 'dupsrc_api', label: 'API', type: 'api', provider: 'rest', providerConfig: { baseUrl: 'https://api.example.com' } } },
+];
+
 // ── `protocol-duplicate-package-objects-key-collision.test.ts` ─────────────
 
 const NARROW = { allowRead: true };
@@ -559,6 +586,22 @@ describe('[#30794] the duplicate battery, replayed through the unmanaged import 
                 'dupdst_ticket.ticket': OPEN,
                 'dupext_account.name': LOCKED,
             });
+        });
+
+        it('a connector: the mapping and the flow step that name the package\'s own follow it, and a name it does not hold stays', async () => {
+            const dup = await viaDuplicate(ownConnector);
+            const imp = await viaImport(ownConnector);
+
+            expect(dup.res.failed).toEqual([]);
+            expect(imp.error).toBeUndefined();
+            expect(itemsOf(imp.h, Q)).toEqual(itemsOf(dup.h, Q));
+
+            expect(storedBody(imp.h, 'connector', 'dupdst_api', Q)).toMatchObject({ name: 'dupdst_api' });
+            expect(storedBody(imp.h, 'mapping', 'dupdst_orders', Q).connectorSource.connector).toBe('dupdst_api');
+            expect(storedBody(imp.h, 'flow', 'dupdst_ping', Q).nodes.map((n: any) => n.connectorConfig?.connectorId))
+                .toEqual([undefined, 'dupdst_api', 'slack']);
+            // The source keeps its own.
+            expect(storedBody(dup.h, 'mapping', 'dupsrc_orders', P).connectorSource.connector).toBe('dupsrc_api');
         });
     });
 

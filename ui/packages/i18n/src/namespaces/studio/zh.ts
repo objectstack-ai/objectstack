@@ -1268,6 +1268,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.edit.auditCount': '条记录',
   'engine.edit.auditEmptyTitle': '暂无审计记录',
   'engine.edit.auditEmptyDescription': '该元数据尚未发生任何保存、发布、回滚、删除或重置操作。一旦有人尝试修改（无论允许或拒绝），都会在此显示。',
+  'engine.edit.auditPackageEmptyTitle': '没有写明属于这个包的记录',
+  'engine.edit.auditPackageEmptyDescription': '没有列出的记录可能与这一项有关，但记录里没有写明，无法确定。',
+  'engine.edit.auditOmittedOne': '另有 {count} 条记录没有列出：它没有写明属于哪个包。',
+  'engine.edit.auditOmittedOther': '另有 {count} 条记录没有列出：它们没有写明属于哪个包。',
   // The zh half of the audit failure state (objectui#5169). Same rule as the en
   // table above: the empty copy is a positive claim about the record, so this
   // copy must state only that the read did not complete.
@@ -5011,6 +5015,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.celRefusal.methodCall': '“{name}”不能写在点号后面调用，请把点号前面的内容放进括号，写成 {name}(…)。',
   'engine.celRefusal.templateBrace': '这个表达式无法计算。如果花括号是用来引用字段的，请去掉花括号，直接写 {ref}。具体原因：{detail}',
   'engine.celRefusal.listEquality': '“{reference}”是多值字段，用 {operator} 与单个值比较，结果永远是 {answer}。请写成 {rewrite}。',
+  'engine.celRefusal.optionalRead': '“{reference}”是可选读取，结果可能没有值，不能直接用于 {operator} 运算。',
+  'engine.celRefusal.optionalReadNullTest': '请写成 {nullTest}。',
+  'engine.celRefusal.optionalReadGuarded': '可以先判断有没有值：{guarded}，括号里填原来的表达式，并把其中的 {reference} 改成 {plain}。',
+  'engine.celRefusal.optionalReadDefault': '带默认值的写法是：{defaulted}。默认值只在没有值时起作用，字段里存的是 null 时不起作用。',
   'engine.celRefusal.invalidCel': '这个表达式无法计算：有内容缺失、多余、位置不对，或与旁边的值不匹配。具体原因：{detail}',
   'engine.pageBlockCanvas.renderFailed': '“{type}” 无法以当前配置渲染 —— 请检查它的属性。',
   'engine.pageBlockCanvas.itemN': '第 {n} 项',

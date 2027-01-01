@@ -30,7 +30,8 @@
 
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { oracleDayBinding, oracleRaw16AsUuid } from './sql-driver-oracle-dialect.js';
-import { binaryUuidColumns } from './sql-driver-federated-key-text.js';
+import { binaryUuidColumns, wideBitColumns } from './sql-driver-federated-key-text.js';
+import { presentBits, textBitsOf } from './external-bit-text.js';
 import {
   AUDIT_TIMESTAMP_COLUMNS, canonicalTimeOfDay, normalizeSqliteDatetimeOutput, presentAuditTimestampOutput,
 } from './sql-driver-top-level.js';
@@ -443,8 +444,10 @@ export class SqliteSerialisationFacet {
 
     // [#43139] MySQL: a field over a `BINARY(16)` column is written as the 16
     // bytes its uuid names, and a value that names none is refused. The binding
-    // decides per field, so a field of another column keeps its value.
-    if (this.isMysql && copy && typeof copy === 'object' && binaryUuidColumns(this.knex.client, object) !== undefined) {
+    // decides per field, so a field of another column keeps its value. [#45994] It
+    // also turns the text of a column of several bits into them.
+    if (this.isMysql && copy && typeof copy === 'object' &&
+        (binaryUuidColumns(this.knex.client, object) ?? wideBitColumns(this.knex.client, object)) !== undefined) {
       for (const field of Object.keys(copy)) {
         const bound = this.oracleUuidBinding(object, field, copy[field], 'write');
         if (bound === copy[field]) continue;
@@ -499,6 +502,15 @@ export class SqliteSerialisationFacet {
     if (uuidColumns && typeof data === 'object') {
       for (const column of Object.keys(data)) {
         if (uuidColumns.has(column.toLowerCase())) data[column] = oracleRaw16AsUuid(data[column]);
+      }
+    }
+    // [#45994] And the bytes of a column of several bits as the text of its bits, unless its field is a yes/no or a number.
+    if (this.isMysql && typeof data === 'object' && wideBitColumns(this.knex.client, object) !== undefined) {
+      const fields = this.columnFieldByObject[object];
+      for (const column of Object.keys(data)) {
+        const mapped = mappedColumn(fields, column, false);
+        const width = textBitsOf(this, object, mapped === undefined ? column : fields![mapped]!, column)?.width;
+        if (width !== undefined) data[column] = presentBits(data[column], width);
       }
     }
 
