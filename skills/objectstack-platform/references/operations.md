@@ -165,9 +165,11 @@ The vitest shape: [Testing Plugins](./plugin-development.md#testing-plugins).
 
 ## Driver Selection Guide
 
+19.2 removes MongoDB and the in-memory driver: use PostgreSQL or MySQL; for a temporary database, SQLite `:memory:`.
+
 | Driver | Package | Best For | Notes |
 |:-------|:--------|:---------|:------|
-| **SQL** | `@objectstack/driver-sql` | Production (PostgreSQL, MySQL, SQLite); tests (`:memory:`) | `SqlDriver` (`pg` / `mysql` / `better-sqlite3` clients) |
+| **SQL** | `@objectstack/driver-sql` | Production (PostgreSQL, MySQL, SQLite) | `SqlDriver` (`pg` / `mysql` / `better-sqlite3` clients) |
 | **SQLite WASM** | `@objectstack/driver-sqlite-wasm` | Browser / WebContainer | `SqliteWasmDriver` — in-process, no server |
 | **Turso** | `@objectstack/driver-turso` | Edge, serverless, multi-tenant | Optional package: a `libsql://` URL loads it; if missing, `MissingDriverPackageError` names the install command |
 
@@ -177,9 +179,7 @@ The vitest shape: [Testing Plugins](./plugin-development.md#testing-plugins).
 own plugins). Construct `DriverPlugin` yourself only when
 **you** own the runtime — embedding via `Runtime` / `ObjectKernel`, or a test
 that boots a kernel directly:
-`new DriverPlugin(new SqlDriver({ client: 'pg', connection: process.env.DATABASE_URL }))`
-(imports and a full boot:
-[Programmatic Bootstrap](./bootstrap.md#programmatic-bootstrap-without-cli)).
+`new DriverPlugin(new SqlDriver({ client: 'pg', connection: process.env.DATABASE_URL }))`.
 
 ## HTTP Layer (Hono)
 

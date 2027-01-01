@@ -3924,10 +3924,12 @@ export const CEILINGS = new Map([
   // IT: the file was read whole and no sentence restates another. 20666 -> 20787 bytes
   // (+121, all added), the measured +30, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20787 / 4)
-  // 5197 -> 5196 (#47621): LOWERED. § Driver Selection Guide loses two rows and its lead sentence, and
-  // the serverless row one driver; § Testing pattern gains the table and pool lines. 20787 -> 20782 bytes.
-  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20782 / 4)
-  ['skills/objectstack-platform/references/operations.md', 5196],
+  // 5197 -> 5195 (#47621): LOWERED. § Driver Selection Guide loses two rows and its lead sentence, and
+  // the serverless row one driver; § Testing pattern gains the table and pool lines; the guide's one
+  // sentence on the 19.2 removal is paid by the second link to Programmatic Bootstrap and the row's
+  // "tests" clause. 20787 -> 20777 bytes.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20777 / 4)
+  ['skills/objectstack-platform/references/operations.md', 5195],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook
