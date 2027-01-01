@@ -6,6 +6,8 @@
 // diagnostic — instead of letting the mismatch surface later as a deep crash.
 
 import { describe, it, expect, vi } from 'vitest';
+// Loaded here and not inside the first case's clocked window.
+import '@objectstack/lint';
 import { ProtocolIncompatibleError } from '@objectstack/metadata-core';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import { ObjectStackProtocolImplementation } from './index.js';

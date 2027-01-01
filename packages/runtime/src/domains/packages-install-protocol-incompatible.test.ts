@@ -40,6 +40,8 @@
  */
 
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+// Loaded here and not inside the first case's clocked window.
+import '@objectstack/metadata';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
