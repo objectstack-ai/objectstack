@@ -33,7 +33,7 @@ import { emptyGroupValueFor, isComposedReadableIds } from '@objectstack/spec/dat
 import type { Knex } from 'knex';
 import type { ComposedReadableIds, DriverOptions } from '@objectstack/spec/data';
 import type { DriverAggregateQuery, DriverQuery } from '@objectstack/spec/contracts';
-import { AGGREGATE_ACCUMULATION, AGGREGATE_ANSWER_KIND, aggregandOperandSql } from '@objectstack/core';
+import { AGGREGATE_ACCUMULATION, AGGREGATE_ANSWER_KIND, aggregateCallSql } from '@objectstack/core';
 import type { AggregandColumnClass } from '@objectstack/core';
 import {
   refuseDateBucketedGroupBy, refuseDistinctAggregateWithoutField, refuseZonedDateBucket, unsupportedAggregationFilterError,
@@ -439,14 +439,12 @@ export class AggregationFacet {
         // below). `count`/`count_distinct` are deliberately NOT cast (both
         // lower to `count`, defined over boolean everywhere — their answers
         // were correct before this and must not move).
-        // [#20387] `sum` / `avg` accumulate in double on PostgreSQL and MySQL,
-        // the arithmetic SQLite and the engine's rows path already use, so one
-        // query answers one number on every face (`AGGREGATE_ACCUMULATION`).
-        // [#21042] Both policies, and the order they compose in, are
-        // `aggregandOperandSql` (`@objectstack/core`), read with this column's
-        // class from the registries below — the rule the analytics native-SQL
-        // face applies too. Still one `??` binding: the cast and the wrap are
-        // SQL text around it, so the column stays a knex identifier binding.
+        // [#20387, #47904] `sum` / `avg` answer the exact result on every
+        // dialect, the number the engine's rows path answers
+        // (`AGGREGATE_ACCUMULATION`).
+        // [#21042] The whole call is `aggregateCallSql` (`@objectstack/core`),
+        // read with this column's class from the registries below — the rule the
+        // analytics native-SQL face applies too.
         const aggregandClass = fieldExpr === '*' ? undefined : this.aggregandColumnClassOf(table, fieldExpr);
         const dialect = this.dialectName;
         // [#45794] MySQL answers `min` / `max` over a `BIT` column as bytes, and
@@ -456,17 +454,26 @@ export class AggregationFacet {
         // and `max`. A managed object (`objectOf` names none) has no such column.
         const readsBitAsNumber = dialect === 'mysql' && aggregandClass === 'boolean'
           && (funcName === 'min' || funcName === 'max' || funcName === 'avg') && objectOf(builder) !== undefined;
-        const argExpr = dialect === 'mssql'
-          ? mssqlAggregandOperandSql(funcName, aggregandClass, '??')
-          : aggregandOperandSql(funcName, aggregandClass, coreSqlDialectOf(dialect), readsBitAsNumber ? '(?? + 0)' : '??');
-        // The operand, conditional when a measure filter compiled: the
-        // predicate's bindings precede the column's `??` in the text, so they
-        // precede it in the bindings too.
-        const operand = measureFilter ? `CASE WHEN (${measureFilter.sql}) THEN ${argExpr} END` : argExpr;
+        // The call may name the column and the measure filter more than once, so
+        // it is composed with a mark for each, and each mark binds in its place:
+        // the column stays a `??` identifier binding.
+        const COLUMN = '\u0001';
+        const FILTER = '\u0002';
+        const plainCall = (func: typeof funcName, value: string): string => {
+          const { sql, distinct } = this.mapAggregateFunc(func);
+          const operand = measureFilter ? `CASE WHEN (${FILTER}) THEN ${value} END` : value;
+          return `${sql}(${distinct ? 'distinct ' : ''}${operand})`;
+        };
+        const composed = dialect === 'mssql'
+          ? plainCall(funcName, mssqlAggregandOperandSql(funcName, aggregandClass, COLUMN))
+          : aggregateCallSql(funcName, aggregandClass, coreSqlDialectOf(dialect), readsBitAsNumber ? `(${COLUMN} + 0)` : COLUMN, plainCall);
         const filterBindings: Knex.Value[] = measureFilter ? [...measureFilter.bindings] : [];
-        const rawFunc = lowering.distinct
-          ? `${lowering.sql}(distinct ${operand})`
-          : `${lowering.sql}(${operand})`;
+        const funcBindings: Knex.Value[] = [];
+        const rawFunc = fieldExpr === '*' ? '' : composed.replace(/[\u0001\u0002]/g, (mark) => {
+          if (mark === COLUMN) funcBindings.push(columnOf(fieldExpr));
+          else funcBindings.push(...filterBindings);
+          return mark === COLUMN ? '??' : measureFilter!.sql;
+        });
         const starFunc = measureFilter
           ? `${lowering.sql}(CASE WHEN (${measureFilter.sql}) THEN 1 END)`
           : `${lowering.sql}(*)`;
@@ -475,7 +482,7 @@ export class AggregationFacet {
           if (fieldExpr === '*') {
             builder.select(this.knex.raw(`${starFunc} as ${as}`, filterBindings));
           } else {
-            builder.select(this.knex.raw(`${rawFunc} as ${as}`, [...filterBindings, columnOf(fieldExpr)]));
+            builder.select(this.knex.raw(`${rawFunc} as ${as}`, funcBindings));
           }
           // [#15546] What this aggregate answers over NOTHING, read from the
           // policy rather than restated: `sum` (and the two counts, which never
@@ -525,7 +532,7 @@ export class AggregationFacet {
           if (fieldExpr === '*') {
             builder.select(this.knex.raw(starFunc, filterBindings));
           } else {
-            builder.select(this.knex.raw(rawFunc, [...filterBindings, columnOf(fieldExpr)]));
+            builder.select(this.knex.raw(rawFunc, funcBindings));
           }
         }
       }
@@ -817,12 +824,9 @@ function relationGroupJoinsOf(query: DriverQuery): readonly RelationGroupJoin[] 
  *   bit is invalid for sum operator"), the same position PostgreSQL's
  *   `boolean` is in. So the four functions read `CAST(x AS int)`, answering the
  *   ruled 1 / 0 arithmetic; `count` / `count_distinct` stay uncast.
- * - **Double accumulation.** `AVG` over an integer column is INTEGER division
- *   on SQL Server (`AVG` of 1 and 2 is 1), so the policy's `'double'` functions
- *   read `CAST(x AS float)`. A direct cast is the value the rows path adds:
- *   tedious hands a `decimal` / `numeric` / `money` value to JS as the same
- *   double, so there is no text detour to reproduce (PostgreSQL and MySQL take
- *   one because their clients hand those types over as decimal TEXT).
+ * - **An average in double.** `AVG` over an integer column is INTEGER division
+ *   on SQL Server (`AVG` of 1 and 2 is 1), so it reads `CAST(x AS float)`. A
+ *   `sum` adds the column as stored, which is exact for a `decimal` (#47904).
  *
  * Kept beside its one caller rather than added to the core policy table: the
  * table's dialect vocabulary is shared with the analytics compilers, which do
@@ -835,9 +839,5 @@ export function mssqlAggregandOperandSql(
 ): string {
   const castsBoolean = columnClass === 'boolean' && func !== 'count' && func !== 'count_distinct';
   const cast = castsBoolean ? `cast(${operand} as int)` : operand;
-  const accumulation = AGGREGATE_ACCUMULATION[func];
-  const inDouble = accumulation === 'double'
-    ? columnClass !== undefined
-    : accumulation === 'double-over-fractional' && columnClass === 'fractional';
-  return inDouble ? `cast(${cast} as float)` : cast;
+  return AGGREGATE_ACCUMULATION[func] === 'double' && columnClass !== undefined ? `cast(${cast} as float)` : cast;
 }

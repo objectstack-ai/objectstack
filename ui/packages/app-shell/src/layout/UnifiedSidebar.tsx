@@ -71,6 +71,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
 import { useAppContextSelectors } from './ContextSelectors.js';
+import { declaredSelectorIds, describeUnknownNavName } from '../views/navUnknownName.js';
 import { AppMark } from './AppMark.js';
 import { CONSOLE_BELOW_TOP_BAR } from './consoleTopBar.js';
 import { LocalizedSidebarTrigger } from './LocalizedSidebarTrigger.js';
@@ -433,6 +434,8 @@ export function UnifiedSidebar({
   // a fresh object here redrew all of them each time the shell re-rendered.
   // `contextValues` is a fresh map every render, so it is keyed by its text.
   const contextValuesKey = JSON.stringify(contextValues);
+  // objectstack#47788 — keyed the same way: which names exist, with a value or not.
+  const selectorIdsKey: string | undefined = JSON.stringify(declaredSelectorIds(activeApp));
   const currentUserId = user?.id ?? null;
   const currentOrgId = activeOrganization?.id ?? null;
   const navTemplateContext = React.useMemo(
@@ -440,10 +443,11 @@ export function UnifiedSidebar({
       currentUserId,
       currentOrgId,
       contextValues: JSON.parse(contextValuesKey) as Record<string, string>,
+      contextSelectorIds: selectorIdsKey === undefined ? undefined : (JSON.parse(selectorIdsKey) as string[]),
       // objectstack#41604 — an entry's own bound value, its `recordId`'s `{data}`.
       entryData,
     }),
-    [currentUserId, currentOrgId, contextValuesKey, entryData],
+    [currentUserId, currentOrgId, contextValuesKey, selectorIdsKey, entryData],
   );
 
   // Area management.
@@ -1065,6 +1069,7 @@ export function UnifiedSidebar({
              onAction={dispatchNavAction}
              t={t}
              templateContext={navTemplateContext}
+             describeUnknownName={describeUnknownNavName}
            />
            )}
     </>
@@ -1280,6 +1285,7 @@ export function UnifiedSidebar({
              onAction={dispatchNavAction}
              t={t}
              templateContext={navTemplateContext}
+             describeUnknownName={describeUnknownNavName}
            />
 
            {/* Starred Apps */}

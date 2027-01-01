@@ -70,8 +70,12 @@ const mockCtx = (): PluginContext =>
     getKernel: vi.fn(),
   }) as unknown as PluginContext;
 
-/** One organization, its signed-in owner, and both kinds of door. */
-async function deployment() {
+/**
+ * One organization, its signed-in owner, and both kinds of door. `walled`: the
+ * administrator's doors join a new user to the current organization, in one
+ * unit of work with the account.
+ */
+async function deployment({ walled = false } = {}) {
   const engine = new ObjectQL();
   engines.push(engine);
   engine.registerDriver(
@@ -130,13 +134,19 @@ async function deployment() {
   const gated = new Proxy(manager, {
     get(target, key) {
       if (key === 'getApi') {
-        return async () => ({ ...api, getSession: async () => ({ user: { id: owner.id, email: OWNER, isPlatformAdmin: true } }) });
+        return async () => ({ ...api, getSession: async () => ({ user: { id: owner.id, email: OWNER, isPlatformAdmin: true }, ...(walled ? { session: { id: 'ses_owner', activeOrganizationId: ORG } } : {}) }) });
       }
       const value = Reflect.get(target, key, target);
       return typeof value === 'function' ? value.bind(target) : value;
     },
   });
   (plugin as unknown as { authManager: unknown }).authManager = gated;
+  if (walled) {
+    (plugin as unknown as { tenancy: unknown }).tenancy = {
+      posture: 'isolated', requestedPosture: 'isolated', isolationActive: true, requested: true, degraded: false,
+      defaultOrgId: async () => undefined,
+    };
+  }
   (plugin as unknown as { registerAuthRoutes(server: unknown, ctx: PluginContext): void })
     .registerAuthRoutes({ getRawApp: () => app, getPort: () => 0 }, ctx);
   const admin = async (path: string, body: unknown): Promise<Answer> =>
@@ -194,6 +204,28 @@ describe('creates that arrive together: one is recorded, the others hear what th
     const user = { email: 'twin@acme.example', name: 'Twin', password: PASSWORD, mustChangePassword: false };
     await oneRecorded(() => admin('/admin/create-user', user), 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL');
     expect(await rows('sys_user', { email: user.email })).toHaveLength(1);
+  });
+
+  // PostgreSQL aborts the transaction at the refused insert, so a unit that ended in a
+  // commit answered 500. SQLite would commit it: the row left behind shows that here.
+  it('the same where the account and its membership are one unit of work, which is rolled back', async () => {
+    const { engine, admin, rows } = await deployment({ walled: true });
+    const user = { email: 'twin@acme.example', name: 'Twin', password: PASSWORD, mustChangePassword: false };
+    // Another request's row, stored between this one's look for the address and its insert.
+    let stored = false;
+    engine.registerHook('beforeInsert', async () => {
+      if (stored) return;
+      stored = true;
+      await engine.insert('sys_user', { email: user.email, name: 'First' }, SYSTEM);
+    }, { object: 'sys_user' });
+    const refused = await admin('/admin/create-user', user);
+    expect(refused).toMatchObject({ status: 400, code: 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL' });
+    expect(await rows('sys_user', { email: user.email })).toEqual([]);
+
+    expect((await admin('/admin/create-user', user)).status).toBe(200);
+    expect(await admin('/admin/create-user', user)).toEqual(refused);
+    const [made] = await rows('sys_user', { email: user.email });
+    expect(await rows('sys_member', { user_id: made.id })).toHaveLength(1);
   });
 
   it('a member an administrator adds', async () => {

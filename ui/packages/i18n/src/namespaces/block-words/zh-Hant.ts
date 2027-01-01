@@ -94,6 +94,9 @@ const zhHant = {
   recordReadBasis: {
     approvalStep: '這條記錄只在等你審批期間對你開放，你可以檢視並作出決定。',
   },
+  navUnknownName: {
+    reason: '此選單項打不開：設定裡用了不存在的名字“{{name}}”，請聯絡管理員修正。',
+  },
 };
 
 export default zhHant;

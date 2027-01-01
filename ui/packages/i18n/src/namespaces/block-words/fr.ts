@@ -100,6 +100,9 @@ const fr = {
   recordReadBasis: {
     approvalStep: "Cet enregistrement ne vous est ouvert que tant que votre approbation est attendue. Vous pouvez le lire et décider.",
   },
+  navUnknownName: {
+    reason: "Cet élément de menu ne peut pas être ouvert : ses réglages utilisent « {{name}} », qui n'existe pas. Demandez à un administrateur de le corriger.",
+  },
 };
 
 export default fr;

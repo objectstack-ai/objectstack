@@ -74,6 +74,12 @@ export default withSharedTestLimits(defineConfig({
       // `failing-job-notice-45484.test.ts` starts a second `JobServicePlugin`
       // beside the booted one, both from this checkout.
       { find: /^@objectstack\/service-job$/, replacement: path.resolve(HERE, '../services/service-job/src/index.ts') },
+      // `jobs-of-a-stopped-server-47235.test.ts` stops a server with every plugin
+      // that schedules a platform job, each from this checkout.
+      { find: /^@objectstack\/plugin-approvals$/, replacement: path.resolve(HERE, '../plugins/plugin-approvals/src/index.ts') },
+      { find: /^@objectstack\/plugin-sharing$/, replacement: path.resolve(HERE, '../plugins/plugin-sharing/src/index.ts') },
+      { find: /^@objectstack\/service-knowledge$/, replacement: path.resolve(HERE, '../services/service-knowledge/src/index.ts') },
+      { find: /^@objectstack\/service-mailbox$/, replacement: path.resolve(HERE, '../services/service-mailbox/src/index.ts') },
       // `harness.served-composition.test.ts` constructs `PrintServicePlugin`, the
       // `print` slate provider, so the case reads the plugin in this checkout.
       { find: /^@objectstack\/service-print$/, replacement: path.resolve(HERE, '../services/service-print/src/index.ts') },

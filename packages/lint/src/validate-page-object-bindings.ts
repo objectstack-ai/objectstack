@@ -229,10 +229,10 @@ function doorVerdict(
       severity: 'error',
       rule: PAGE_OBJECT_UNKNOWN,
       message:
-        `binds object "${object}", which exists nowhere in this deployment (no installed package, platform object ` +
-        `or saved object has that name), ${uncheckedFields(subject)}`,
+        `binds object "${object}", which is not a published object of this deployment (no installed package, platform ` +
+        `object or published object has that name; a draft does not count), ${uncheckedFields(subject)}`,
       hint:
-        `Bind the ${subject} to an object that exists, or save the object "${object}" before you publish the page.` +
+        `Bind the ${subject} to an object that exists, or publish the object "${object}" before the page or together with it.` +
         suggestName(object, objects),
     };
   };

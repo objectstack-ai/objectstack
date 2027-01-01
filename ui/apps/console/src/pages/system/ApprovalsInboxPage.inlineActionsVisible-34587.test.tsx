@@ -24,6 +24,7 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, within, fireEvent, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { subscribeDataChanges } from '@object-ui/react';
 
 const APP = 'com.objectstack.account';
 const HINT = 'This approval collects decision outputs — open it to decide.';
@@ -206,6 +207,40 @@ describe('Approvals Inbox — inline Approve / Reject shown by default (objectst
       expect(el).not.toHaveClass('w-20');
       expect(el).toHaveClass('w-px', 'whitespace-nowrap');
     }
+  });
+});
+
+// objectstack#47919 — the bell's and the phone bar's count of waiting approvals
+// reads again on the data bus's word that a request changed.
+describe('Approvals Inbox — a decision taken from the list is announced (objectstack#47919)', () => {
+  const heard: string[] = [];
+  let stop: () => void;
+  beforeEach(() => {
+    heard.length = 0;
+    stop = subscribeDataChanges((change) => { heard.push(change.objectName); });
+  });
+  afterEach(() => stop());
+
+  async function decide(word: 'approve' | 'reject') {
+    const rowFor = await renderInbox();
+    fireEvent.click(rowFor('Quick Invoice')[word]);
+    const dialog = await screen.findByRole('alertdialog');
+    const reason = within(dialog).queryByRole('textbox');
+    if (reason) fireEvent.change(reason, { target: { value: 'Not this month' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: word === 'approve' ? 'Approve' : 'Reject' }));
+  }
+
+  it.each(['approve', 'reject'] as const)('%s: once, after the server took it', async (word) => {
+    await decide(word);
+    await waitFor(() => expect(heard).toEqual(['sys_approval_request']));
+    expect(approvalsApiStub[word]).toHaveBeenCalledTimes(1);
+  });
+
+  it('CONTROL: a refused decision announces nothing', async () => {
+    approvalsApiStub.approve.mockRejectedValueOnce(new Error('refused'));
+    await decide('approve');
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledTimes(1));
+    expect(heard).toEqual([]);
   });
 });
 

@@ -225,10 +225,10 @@ function failedStatusText(status: number, requested: string, answered: unknown):
         + `configured headers, the signature or the X-Objectstack-* headers: set the url to the final address.`;
 }
 
+/** The start of the answer, as the delivery row can store it: a text field takes no NUL character. */
 async function safeReadBody(res: { text(): Promise<string> }): Promise<string | undefined> {
     try {
-        const text = await res.text();
-        return text.length > RESPONSE_BODY_CAP ? text.slice(0, RESPONSE_BODY_CAP) : text;
+        return (await res.text()).slice(0, RESPONSE_BODY_CAP).replace(/\u0000/g, '\uFFFD');
     } catch {
         return undefined;
     }

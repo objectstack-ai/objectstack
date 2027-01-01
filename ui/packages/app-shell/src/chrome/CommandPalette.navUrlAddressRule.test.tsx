@@ -55,6 +55,8 @@ vi.mock('@object-ui/permissions', async (importOriginal) => ({
 // at module scope, so its cost is paid at import (ui/AGENTS.md, lazy boundaries).
 import '@object-ui/plugin-detail';
 
+// The source under test reaches these on first use: pay their load at collection.
+import '@objectstack/formula/eval-permissions';
 import { CommandPalette } from './CommandPalette';
 import { CommandPaletteProvider } from '../context/CommandPaletteProvider';
 
@@ -66,6 +68,8 @@ const APP = {
     { id: 'nav_bad_blank', type: 'url', label: 'Handbook outside blank', url: 'JAVASCRIPT:void(0)', target: '_blank' },
     { id: 'nav_bad_data', type: 'url', label: 'Handbook outside data', url: 'data:text/plain,hello' },
     { id: 'nav_bad_relative', type: 'url', label: 'Handbook outside relative', url: './handbook' },
+    { id: 'nav_today', type: 'object', objectName: 'task', label: 'Tasks due today', filters: { due_date: '{today}' } },
+    { id: 'nav_open', type: 'object', objectName: 'task', label: 'Tasks open', filters: { status: 'open' } },
     { id: 'nav_good_web', type: 'url', label: 'Handbook web', url: 'https://help.example.com/handbook', target: '_blank' },
     { id: 'nav_good_path', type: 'url', label: 'Handbook path', url: '/apps/crm/page/handbook' },
   ],
@@ -122,5 +126,13 @@ describe('the palette offers a url entry only when its address is inside the rul
     const HERE = __dirname;
     const src = readFileSync(resolve(HERE, 'CommandPalette.tsx'), 'utf8');
     expect(src).toMatch(/const \{ href, external, server \} = resolveHref\(item, baseUrl, templateContext\);[\s\S]{0,300}if \(href === '#'\) return;/);
+  });
+});
+
+describe('the palette leaves out an entry that names a value which does not exist (objectstack#47788)', () => {
+  it('offers the one beside it', () => {
+    mount('tasks');
+    const offered = Array.from(document.querySelectorAll('[cmdk-item]')).map((el) => (el.textContent ?? '').trim());
+    expect(offered.filter((text) => text.startsWith('Tasks'))).toEqual(['Tasks open']);
   });
 });

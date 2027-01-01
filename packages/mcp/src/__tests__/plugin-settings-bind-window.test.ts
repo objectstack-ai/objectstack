@@ -65,6 +65,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 
 import { MCPServerPlugin } from '../plugin.js';
 import { MCPServerRuntime } from '../mcp-server-runtime.js';
+import type { McpDataBridge } from '../mcp-http-tools.js';
 
 /** What the workspace has PERSISTED — readable only once the engine is bound. */
 const CONFIGURED: Record<string, string> = {
@@ -91,7 +92,7 @@ interface SettingsDouble {
   bind(): void;
 }
 
-function createSettingsDouble(): SettingsDouble {
+function createSettingsDouble(configured = CONFIGURED): SettingsDouble {
   let bound = false;
   const double: SettingsDouble = {
     reads: [],
@@ -103,7 +104,7 @@ function createSettingsDouble(): SettingsDouble {
     service: {},
   };
   const answer = (keys: string[]) => {
-    const source = bound ? CONFIGURED : MANIFEST_DEFAULTS;
+    const source = bound ? configured : MANIFEST_DEFAULTS;
     const out: Record<string, { value: string; source: string } | undefined> = {};
     for (const key of keys) {
       const value = source[key];
@@ -194,6 +195,8 @@ function servicePlugin(name: string, serviceName: string, service: unknown): Plu
 interface BootResult {
   /** The `ExecutionContext` the last row read carried into the engine. */
   context: ExecutionContext;
+  /** The tool bridge the plugin built for the stdio transport. */
+  bridge: McpDataBridge;
   settings: SettingsDouble;
   /** Plugin `start()` order as the KERNEL actually ran it. */
   startOrder: string[];
@@ -209,9 +212,9 @@ interface BootResult {
  * (when the settings handle is taken, what it answers, what reaches the engine)
  * runs for real.
  */
-async function bootAndRead(orderKeys: readonly PluginKey[], reads = 1): Promise<BootResult> {
+async function bootAndRead(orderKeys: readonly PluginKey[], reads = 1, configured = CONFIGURED): Promise<BootResult> {
   const finds: FindCall[] = [];
-  const settings = createSettingsDouble();
+  const settings = createSettingsDouble(configured);
   const startOrder: string[] = [];
 
   const plugins: Record<PluginKey, Plugin> = {
@@ -238,6 +241,8 @@ async function bootAndRead(orderKeys: readonly PluginKey[], reads = 1): Promise<
       startOrder.push('com.objectstack.mcp');
       getRecord = reader as typeof getRecord;
     });
+  const bridgeDataTools = vi.spyOn(MCPServerRuntime.prototype, 'bridgeDataTools');
+  let bridge: McpDataBridge | undefined;
   const bridgePrompts = vi
     .spyOn(MCPServerRuntime.prototype, 'bridgePrompts')
     .mockImplementation(async () => {});
@@ -250,6 +255,8 @@ async function bootAndRead(orderKeys: readonly PluginKey[], reads = 1): Promise<
     for (const key of orderKeys) kernel.use(plugins[key]);
     await kernel.bootstrap();
   } finally {
+    bridge = bridgeDataTools.mock.calls[0]?.[0];
+    bridgeDataTools.mockRestore();
     bridgeResources.mockRestore();
     bridgePrompts.mockRestore();
     transportStart.mockRestore();
@@ -260,7 +267,8 @@ async function bootAndRead(orderKeys: readonly PluginKey[], reads = 1): Promise<
 
   const rowRead = finds.filter((f) => f.object === 'crm_account').pop();
   if (!rowRead?.options.context) throw new Error('no row read carried an ExecutionContext');
-  return { context: rowRead.options.context, settings, startOrder };
+  if (!bridge) throw new Error('stdio start bridged no data tools');
+  return { context: rowRead.options.context, bridge, settings, startOrder };
 }
 
 type PluginKey = 'settings' | 'objectql' | 'metadata' | 'mcp';
@@ -371,5 +379,16 @@ describe('#11580 — the stdio transport reads localization after the settings b
     // process — the counterweight to the fix (#7279).
     expect(settings.reads).toHaveLength(1);
     expect(context.locale).toBe('zh-CN');
+  });
+
+  // [#47750] The object tools name the organization's currency from that same read.
+  it('answers the organization\'s currency from it, and `null` when it holds none', async () => {
+    const order = ['settings', 'objectql', 'metadata', 'mcp'] as const;
+    const set = await bootAndRead(order);
+    expect(await set.bridge.organizationCurrency!()).toBe('CNY');
+    expect(set.settings.reads).toHaveLength(1);
+    const { currency: _none, ...rest } = CONFIGURED;
+    const unset = await bootAndRead(order, 1, rest);
+    expect(await unset.bridge.organizationCurrency!()).toBeNull();
   });
 });

@@ -273,8 +273,13 @@ describe('action-confirmation contract, as amended: a person confirms, elicited 
     // so approving it resumes THAT run rather than starting a new one.
     const resumeHandOff: ActionConfirmationHandOff = {
       actionName: 'approve_discount', params: {}, door: 'mcp',
-      run: { runId: 'run_7', values: { discount: 12 } },
+      // The screen and its one showing bind the approval; both are optional.
+      run: { runId: 'run_7', values: { discount: 12 }, screenNodeId: 'screen_1', screenVisitId: '9f2c' },
     };
+    const unboundHandOff: ActionConfirmationHandOff = {
+      actionName: 'approve_discount', params: {}, door: 'mcp', run: { runId: 'run_7', values: {} },
+    };
+    expect([resumeHandOff.run?.screenVisitId, unboundHandOff.run?.screenVisitId]).toEqual(['9f2c', undefined]);
     const runWithoutValues: ActionConfirmationHandOff = {
       actionName: 'approve_discount', params: {}, door: 'mcp',
       // @ts-expect-error — the run leg carries the values it resumes with.
@@ -309,6 +314,12 @@ describe('action-confirmation contract, as amended: a person confirms, elicited 
     );
     expect(mapping, 'the contract no longer says where the record and the run go').toMatch(
       /So the record, the namespace and the run ride in `tool_input`, and the row has no column of its own for them/,
+    );
+    expect(mapping, 'the contract no longer says which run members a `resume_run` item stores').toMatch(
+      /on a `resume_run` item the run's `runId`, `values`, `screenNodeId` and `screenVisitId`/,
+    );
+    expect(mapping, 'the contract no longer tells the host to pass back the screen and its showing').toMatch(
+      /`run\.screenNodeId`, as `screenNodeId`, and `run\.screenVisitId`, as `screenVisitId`/,
     );
     expect(mapping, 'the contract no longer says what an object-less action stores as its object').toMatch(
       /and the empty string for an action that runs on no object/,

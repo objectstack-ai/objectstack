@@ -624,7 +624,8 @@ const de = {
       notAllowed: "Zum Öffnen der Zugriffsübersicht ist die Berechtigung {{capability}} nötig.",
       explain: {
         title: "Prüfen, ob jemand Zugriff hat",
-        person: "Person auswählen…", object: "Objekt auswählen…", operation: "Vorgang", record: "Datensatz (optional)",
+        person: "Person auswählen…", object: "Objekt auswählen…", operation: "Vorgang", record: "Datensatz-ID (optional)",
+        pickRecord: "Datensatz auswählen", recordId: "Datensatz-ID", enterRecord: "Drücken Sie die Eingabetaste, um diesen Datensatz zu prüfen.", clearRecord: "Datensatz entfernen",
         op: { read: "Ansehen", create: "Erstellen", update: "Bearbeiten", delete: "Löschen", export: "Exportieren" },
         verb: { read: "ansehen", create: "erstellen", update: "bearbeiten", delete: "löschen", export: "exportieren" },
         pick: "Wählen Sie eine Person und ein Objekt aus, um zu sehen, ob der Zugriff besteht.",
@@ -1198,7 +1199,7 @@ const de = {
         celBraces: "Dieser Ausdruck lässt sich nicht auswerten. Wenn die geschweiften Klammern auf ein Feld verweisen sollen, entfernen Sie sie und schreiben Sie {{ref}}. Der Grund: {{detail}}",
         celListCompare: "„{{reference}}“ enthält mehrere Werte, daher ergibt der Vergleich mit einem einzelnen Wert über {{operator}} immer {{answer}}. Schreiben Sie {{rewrite}}.",
         celInvalid: "Dieser Ausdruck lässt sich nicht auswerten: Etwas fehlt, ist überzählig, steht an der falschen Stelle oder passt nicht zu den Werten daneben. Der Grund: {{detail}}",
-        celOptionalRead: "„{{reference}}“ ist ein optionaler Lesezugriff, der keinen Wert liefern kann. {{operator}} lässt sich darauf nicht direkt anwenden.",
+        celOptionalRead: "„{{reference}}“ ist ein optionaler Lesezugriff, der möglicherweise keinen Wert liefert. {{operator}} lässt sich darauf nicht direkt anwenden.",
         celOptionalNullTest: "Schreiben Sie {{nullTest}}.",
         celOptionalGuard: "Sie können zuerst prüfen, ob ein Wert vorhanden ist: {{guarded}}. Setzen Sie den ursprünglichen Ausdruck in die Klammern und ersetzen Sie darin {{reference}} durch {{plain}}.",
         celOptionalDefault: "Sie können einen Standardwert angeben: {{defaulted}}. Er gilt nur, wenn kein Wert vorhanden ist, nicht, wenn das Feld null enthält.",
@@ -1233,6 +1234,16 @@ const de = {
     studioCounterpart: {
       approvals: "Genehmigungs-Flows werden im App Studio gestaltet.",
       assignmentRule: "Zuweisungsregeln, die Apps mitbringen, werden im App Studio gestaltet.",
+    },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "Unbekannt",
+      unknownTarget: "eine unbekannte Person oder Position",
+      handOver: "Übergeben an {{to}}",
+      notify: "Genehmigende benachrichtigen",
+      notifyWith: "Genehmigende und {{to}} benachrichtigen",
+      autoApprove: "Automatisch genehmigen",
+      autoReject: "Automatisch ablehnen",
     },
   },
 };

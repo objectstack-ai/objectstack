@@ -6,7 +6,7 @@
 //
 // What this file pins, on what THIS package ships:
 //
-//   - each entry of `SETUP_NAV_CONTRIBUTIONS` names one of the ten group ids of
+//   - each entry of `SETUP_NAV_CONTRIBUTIONS` names one of the nine group ids of
 //     `setup.app.ts` directly — never a retired id, so none of them draws the
 //     `nav_contribution_group_renamed` notice — and, folded the way the registry
 //     folds contributions (`applyNavContributions`: lower priority first, ties
@@ -84,35 +84,38 @@ const platformItem = (id: string): NavItem | undefined =>
 
 // ── The epic's table, the platform-owned entries of each row ─────────────────
 //
-// Rows 1–10 of the table on #39050, keeping only the entries this package
-// contributes, in the table's order. Users & Organization ends with the
+// The table on #39050 as #47926 regrouped it, keeping only the entries this
+// package contributes, in the table's order. Company Settings is second, opens
+// with Company Information and ends with the exchange rates and the units,
+// whose own group is gone. Users & Organization ends with the
 // active organization's page (`nav_organization`, 当前组织), which the table
 // does not list: it stays in the group it was in, after the listed entries.
-// Notifications ends with the notification event list (`nav_notification_events`,
-// 通知事件), which the table does not list either: the plan keeps every page
-// as its own entry, and once Delivery Log opened the delivery list (#39439)
-// the event list, with its Send In-App Message action, needed its own.
+// The notification event list (`nav_notification_events`, 通知事件) is not in
+// the table of #39050 either: once Delivery Log opened the delivery list
+// (#39439) the event list, with its Send In-App Message action, needed its
+// own entry.
 // Access & Sharing opens with the access overview (`nav_access_overview`,
 // 访问总览, #41282), first as the approved positions mockup draws it, then
 // Positions and Permission Sets, each opening its own list (#41584: the
 // directory hub between them is gone). Upgrade Notices (应用升级提示, #41804)
 // follows the overview: both read the whole access layer.
-// Audit & Data ends with the runs of the background jobs (`nav_job_runs`,
-// 任务执行, #45484), where the notice about a failing job sends the reader.
+// Audit & Data holds the runs of the background jobs (`nav_job_runs`,
+// 任务执行, #45484), where the notice about a failing job sends the reader,
+// and ends with Delivery Log and Notification Events: logs opened when
+// something went wrong (#47926).
 // Data Retention and File Storage left Audit & Data for the end of Integrations
 // & Developer (#47491), the folded group: a new administrator does not need
 // them, and Public Forms is no longer the last entry there.
 const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[]]> = [
-  ['group_users_org', ['nav_settings_company', 'nav_users', 'nav_invitations', 'nav_teams', 'nav_business_units', 'nav_organizations', 'nav_organization'], ['公司信息', '用户', '邀请', '团队', '业务单元', '所有组织', '当前组织']],
+  ['group_users_org', ['nav_users', 'nav_invitations', 'nav_teams', 'nav_business_units', 'nav_organizations', 'nav_organization'], ['用户', '邀请', '团队', '业务单元', '所有组织', '当前组织']],
+  ['group_company', ['nav_settings_company', 'nav_settings_localization', 'nav_work_calendars', 'nav_work_calendar_exceptions', 'nav_exchange_rates', 'nav_units_of_measure', 'nav_standard_unit_settings'], ['公司信息', '语言与区域', '工作日历', '节假日与调休', '汇率', '计量单位', '标准单位小数位']],
   ['group_access_sharing', ['nav_access_overview', 'nav_upgrade_notices', 'nav_access_positions', 'nav_access_permission_sets'], ['访问总览', '应用升级提示', '岗位', '权限集']],
   ['group_apps_ai', ['nav_packages', 'nav_settings_ai'], ['已安装应用', 'AI 模型服务']],
   ['group_routing_approvals', [], []],
-  ['group_audit_data', ['nav_recycle_bin', 'nav_job_runs'], ['回收站', '任务执行']],
-  ['group_company', ['nav_settings_localization', 'nav_work_calendars', 'nav_work_calendar_exceptions'], ['语言与区域', '工作日历', '节假日与调休']],
-  ['group_currency_units', ['nav_exchange_rates', 'nav_units_of_measure', 'nav_standard_unit_settings'], ['汇率', '计量单位', '标准单位小数位']],
-  ['group_notifications', ['nav_settings_mail', 'nav_settings_sms', 'nav_notifications', 'nav_notification_events'], ['邮件通道', '短信通道', '发送记录', '通知事件']],
-  ['group_login_security', ['nav_settings_auth', 'nav_settings_access_policy', 'nav_settings_calendar_feeds', 'nav_sessions'], ['登录方式', '访问策略', '日历订阅', '会话']],
-  ['group_integrations_dev', ['nav_api_keys', 'nav_oauth_apps', 'nav_public_forms', 'nav_settings_lifecycle', 'nav_settings_storage'], ['API 密钥', 'OAuth 应用', '对外表单', '数据保留', '文件存储']],
+  ['group_audit_data', ['nav_recycle_bin', 'nav_job_runs', 'nav_notifications', 'nav_notification_events'], ['回收站', '任务执行', '发送记录', '通知事件']],
+  ['group_notifications', ['nav_settings_mail', 'nav_settings_sms'], ['邮件通道', '短信通道']],
+  ['group_login_security', ['nav_settings_auth', 'nav_settings_access_policy', 'nav_sessions'], ['登录方式', '访问策略', '会话']],
+  ['group_integrations_dev', ['nav_api_keys', 'nav_oauth_apps', 'nav_settings_calendar_feeds', 'nav_public_forms', 'nav_settings_lifecycle', 'nav_settings_storage'], ['API 密钥', 'OAuth 应用', '日历订阅', '对外表单', '数据保留', '文件存储']],
 ];
 
 // ── Renamed entries: the former and the new label in every locale ────────────
@@ -173,7 +176,7 @@ const FORMER_GROUP_NAMES: Record<string, Record<Locale, string[]>> = {
   group_apps_ai: { 'en': ['Apps'], 'zh-CN': ['应用'], 'zh-Hant': ['應用程式'], 'ja-JP': ['アプリ'], 'ko': ['앱'], 'es-ES': ['Aplicaciones'], 'fr': ['Applications'], 'pt-BR': ['Aplicativos'], 'ru': ['Приложения'], 'de': ['Apps'], 'ar': ['التطبيقات'] },
   group_routing_approvals: { 'en': ['Approvals'], 'zh-CN': ['审批'], 'zh-Hant': ['核准'], 'ja-JP': ['承認'], 'ko': ['승인'], 'es-ES': ['Aprobaciones'], 'fr': ['Approbations'], 'pt-BR': ['Aprovações'], 'ru': ['Согласования'], 'de': ['Genehmigungen'], 'ar': ['الموافقات'] },
   group_audit_data: { 'en': ['Diagnostics'], 'zh-CN': ['诊断'], 'zh-Hant': ['診斷'], 'ja-JP': ['診断'], 'ko': ['진단'], 'es-ES': ['Diagnóstico'], 'fr': ['Diagnostics'], 'pt-BR': ['Diagnóstico'], 'ru': ['Диагностика'], 'de': ['Diagnose'], 'ar': ['التشخيص'] },
-  group_company: { 'en': ['Configuration'], 'zh-CN': ['配置'], 'zh-Hant': ['設定'], 'ja-JP': ['構成'], 'ko': ['구성'], 'es-ES': ['Configuración'], 'fr': ['Configuration'], 'pt-BR': ['Configuração'], 'ru': ['Конфигурация'], 'de': ['Konfiguration'], 'ar': ['التهيئة'] },
+  group_company: { 'en': ['Configuration', 'Currency & Units'], 'zh-CN': ['配置', '货币与单位'], 'zh-Hant': ['設定', '貨幣與單位'], 'ja-JP': ['構成', '通貨と単位'], 'ko': ['구성', '통화 및 단위'], 'es-ES': ['Configuración', 'Monedas y unidades'], 'fr': ['Configuration', 'Devises et unités'], 'pt-BR': ['Configuração', 'Moedas e unidades'], 'ru': ['Конфигурация', 'Валюты и единицы'], 'de': ['Konfiguration', 'Währungen & Einheiten'], 'ar': ['التهيئة', 'العملات والوحدات'] },
   group_integrations_dev: { 'en': ['Integrations', 'Advanced'], 'zh-CN': ['集成', '高级'], 'zh-Hant': ['整合', '進階'], 'ja-JP': ['統合', '詳細'], 'ko': ['통합', '고급'], 'es-ES': ['Integraciones', 'Avanzado'], 'fr': ['Intégrations', 'Avancé'], 'pt-BR': ['Integrações', 'Avançado'], 'ru': ['Интеграции', 'Дополнительно'], 'de': ['Integrationen', 'Erweitert'], 'ar': ['عمليات التكامل', 'متقدم'] },
 };
 
@@ -218,7 +221,7 @@ const BUSINESS_UNIT_ALIASES: Record<Locale, string[]> = {
 };
 
 describe('Setup platform-owned entries: groups, order, names and aliases (#39057)', () => {
-  it('the table and the shell agree on the ten groups, in order', () => {
+  it('the table and the shell agree on the nine groups, in order', () => {
     expect(shellGroups().map((g) => g.id)).toEqual(TABLE.map(([group]) => group));
   });
 
@@ -227,6 +230,9 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
     const retired = new Set(shellGroups().flatMap((g) => g.renamedFrom ?? []));
     // Control: the shell still lists retired ids, so the second check can fail.
     expect(retired.has('group_configuration')).toBe(true);
+    // Currency & Units was folded into Company Settings (#47926): a package
+    // still naming it lands there.
+    expect(shellGroups().filter((g) => (g.renamedFrom ?? []).includes('group_currency_units')).map((g) => g.id)).toEqual(['group_company']);
     const named = SETUP_NAV_CONTRIBUTIONS.map((c) => String(c.group));
     expect(named.filter((g) => !ids.has(g))).toEqual([]);
     expect(named.filter((g) => retired.has(g))).toEqual([]);
@@ -245,19 +251,20 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
   it('the priorities leave the capability plugins\' entries their slots', () => {
     const priorities = (group: string, id: string) =>
       SETUP_NAV_CONTRIBUTIONS.find((c) => c.group === group && (c.items as NavItem[]).some((i) => i.id === id))?.priority;
-    // Company Information opens Users & Organization; Installed Apps opens Apps & AI.
-    expect(priorities('group_users_org', 'nav_settings_company')).toBe(100);
+    // Company Information opens Company Settings, before Branding
+    // (service-settings, 100); Installed Apps opens Apps & AI.
+    expect(priorities('group_company', 'nav_settings_company')).toBe(50);
     expect(priorities('group_apps_ai', 'nav_packages')).toBe(100);
     // After the marketplace and AI entries other packages put between 101 and 299.
     expect(priorities('group_apps_ai', 'nav_settings_ai')).toBe(300);
-    // After the Audit Log (plugin-audit, 100) and Branding (service-settings, 110).
+    // After the Audit Log (plugin-audit, 100) and Branding (service-settings, 100).
     expect(priorities('group_audit_data', 'nav_recycle_bin')).toBe(200);
     expect(priorities('group_company', 'nav_settings_localization')).toBe(200);
-    // Notification Templates before the channels, Notification Preferences
-    // between them and the Delivery Log.
+    // After Failing Jobs (service-job, 300) and Sharing Details (plugin-sharing, 310).
+    expect(priorities('group_audit_data', 'nav_notifications')).toBe(320);
+    expect(priorities('group_audit_data', 'nav_notification_events')).toBe(320);
+    // Notification Templates before the channels, Notification Preferences after.
     expect(priorities('group_notifications', 'nav_settings_mail')).toBe(200);
-    expect(priorities('group_notifications', 'nav_notifications')).toBe(400);
-    expect(priorities('group_notifications', 'nav_notification_events')).toBe(400);
     // Public Forms after the integrations other packages contribute; Data
     // Retention and File Storage last, after the knowledge packages' Search
     // Terms (510) and Knowledge Sync Status (511) (#47491).
@@ -270,9 +277,9 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
   it('Data Retention and File Storage sit in a group that starts folded, behind the gate they always had (#47491)', () => {
     const group = shellGroups().find((g) => g.id === 'group_integrations_dev') as { expanded?: boolean; requiredPermissions?: string[] };
     expect(group.expanded).not.toBe(true);
-    // The move changes who sees them for nobody: the group asks for the
-    // capability each entry already asked for.
-    expect(group.requiredPermissions).toEqual(['manage_platform_settings']);
+    // The group asks for nothing (#47926), so the entries' own gate is the
+    // one that decides who sees them.
+    expect(group.requiredPermissions).toBeUndefined();
     for (const id of ['nav_settings_lifecycle', 'nav_settings_storage']) {
       expect({ id, gate: (platformItem(id) as { requiredPermissions?: string[] } | undefined)?.requiredPermissions })
         .toEqual({ id, gate: ['manage_platform_settings'] });

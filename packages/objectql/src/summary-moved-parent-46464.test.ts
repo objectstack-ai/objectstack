@@ -341,10 +341,12 @@ describe('[#46847] a line another save moved, and this save does not know', () =
   });
 
   for (const then of ['moved again', 'deleted'] as const) {
-    it.each(COMPARES)(`%s, and ${then} after the statement that did not find it: at most one more write, one pass of the hooks, the right answer`, async (_how, work, { answer, gone }) => {
+    it.each(COMPARES)(`%s, and ${then} after the statement that did not find it: at most one more write, one pass of the hooks, the right answer`, async (how, work, { answer, gone }) => {
       const s = await scene();
       const heard: string[] = [];
-      for (const event of ['beforeUpdate', 'beforeDelete', 'afterUpdate', 'afterDelete']) s.engine.registerHook(event, async (ctx: any) => { heard.push(`${event} ${ctx.input.id}`); }, { object: 'line' });
+      // [#47837] With an after hook the save by id holds its line, and its first statement finds it.
+      const byId = how === 'saved whole by id';
+      for (const event of ['beforeUpdate', 'beforeDelete', ...(byId ? [] : ['afterUpdate']), 'afterDelete']) s.engine.registerHook(event, async (ctx: any) => { heard.push(`${event} ${ctx.input.id}`); }, { object: 'line' });
       s.meanwhile(() => save(s.other, 'm', { shelf: 'y' }));
       s.pause.afterMiss = () => {
         if (then === 'deleted') s.rowsOf('line').delete('m');
@@ -356,17 +358,18 @@ describe('[#46847] a line another save moved, and this save does not know', () =
       else expect(done).toEqual(answer);
       // By a condition nothing is sent for a line that is gone ([#47657]).
       expect(s.log.filter((entry) => /^(update|delete)/.test(entry))).toHaveLength(then === 'deleted' && gone === 0 ? 1 : 2);
-      expect(heard.map((entry) => entry.slice(0, 5))).toEqual(then === 'deleted' && gone !== null ? ['befor'] : ['befor', 'after']);
+      expect(heard.map((entry) => entry.slice(0, 5))).toEqual(byId || then === 'deleted' ? ['befor'] : ['befor', 'after']);
       // The parent it left last is recomputed by the save that moved it, which is not played here.
       if (then === 'moved again') expect(s.totals()).toMatchObject({ x: s.right().x, z: s.right().z });
     });
   }
 
   it('a database that counts the changed rows only answers 0 for a line stored as it was: it is saved, and every total is right', async () => {
-    for (const work of [(e: ObjectQL) => save(e, 'm', { shelf: 'x', qty: 9 }), (e: ObjectQL) => saveWhere(e, { id: { $in: ['m'] } }, { qty: 9 })]) {
+    // The line is compared: by condition where its hooks had it read, by id where no after hook has it held ([#47837]).
+    for (const [followed, work] of [[false, (e: ObjectQL) => save(e, 'm', { shelf: 'x', qty: 9 })], [true, (e: ObjectQL) => saveWhere(e, { id: { $in: ['m'] } }, { qty: 9 })]] as const) {
       const s = await scene();
       s.pause.countsChangesOnly = true;
-      s.engine.registerHook('afterUpdate', async () => {}, { object: 'line' });
+      if (followed) s.engine.registerHook('afterUpdate', async () => {}, { object: 'line' });
       const answer = await work(s.engine);
       if (typeof answer === 'object') expect(answer).toMatchObject({ id: 'm', shelf: 'x', qty: 9 });
       expect(s.rowsOf('line').get('m')).toMatchObject({ shelf: 'x', qty: 9 });

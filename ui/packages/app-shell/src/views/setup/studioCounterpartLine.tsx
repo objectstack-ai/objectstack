@@ -101,7 +101,7 @@ export function StudioCounterpartLine({ text, type, t, 'data-testid': testId }: 
           </>
         )}
       </p>
-      {opensStudio && back && <div className="-my-1.5 shrink-0"><StudioReturnButton to={back} /></div>}
+      {opensStudio && back && <div className="-my-1.5 shrink-0"><StudioReturnButton to={back} variant="back" /></div>}
     </div>
   );
 }

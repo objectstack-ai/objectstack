@@ -7,6 +7,7 @@
  */
 
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { CHART_PAPER_CLASS } from './ChartContainerImpl';
 
 export interface ChartImplProps {
   data?: Array<Record<string, any>>;
@@ -65,7 +66,7 @@ export default function ChartImpl({
   const labels = data.map((d) => String(d?.[xAxisKey] ?? ''));
   const needAngle = labels.length > 4 || labels.some((l) => l.length > 8);
   return (
-    <div className={`p-2 sm:p-3 md:p-4 rounded-xl border border-border bg-card/40 backdrop-blur-sm shadow-lg shadow-background/5 ${className}`}>
+    <div className={`p-2 sm:p-3 md:p-4 rounded-xl border border-border bg-card/40 backdrop-blur-sm shadow-lg shadow-background/5 ${CHART_PAPER_CLASS} ${className}`}>
       <ResponsiveContainer width="100%" height={height}>
         <BarChart data={data} margin={{ top: 10, right: 10, left: 10, bottom: needAngle ? 24 : 5 }}>
           <defs>
