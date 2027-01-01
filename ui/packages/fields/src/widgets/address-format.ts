@@ -125,12 +125,17 @@ export function countryCodes(): readonly string[] {
 
 const regionNames = new Map<string, Intl.DisplayNames | undefined>();
 
-/** A country's name in `locale`; the code itself where the runtime has no name for it. */
+/**
+ * A country's name in `locale`; the code itself where the runtime has no name
+ * for it. Chinese, in either script, takes CLDR's short names (台湾, 香港, 澳门),
+ * by the maintainer's ruling on objectstack#47108. Any other language takes the
+ * long ones: the short English names are `US` and `UK`.
+ */
 export function countryName(code: string, locale: string): string {
   if (!regionNames.has(locale)) {
     let names: Intl.DisplayNames | undefined;
     try {
-      names = new Intl.DisplayNames([locale], { type: 'region' });
+      names = new Intl.DisplayNames([locale], { type: 'region', style: /^zh\b/i.test(locale) ? 'short' : 'long' });
     } catch {
       // A malformed locale tag: the codes are shown.
     }

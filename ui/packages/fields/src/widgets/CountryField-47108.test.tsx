@@ -22,7 +22,7 @@ import { isValueDomainMember } from '@objectstack/spec/browser-safe';
 import { AddressField, type AddressValue } from './AddressField';
 import { TextField } from './TextField';
 import { GridAddressCell } from './grid-field/GridAddressCell';
-import { addressCountry, countryCodes, formatAddress } from './address-format';
+import { addressCountry, countryCodes, countryName, formatAddress, storedCountryName } from './address-format';
 
 afterEach(() => cleanup());
 
@@ -136,6 +136,24 @@ describe('the list and the surface it opens over', () => {
     fireEvent.keyDown(country, { key: 'Enter', ctrlKey: true });
     fireEvent.keyDown(country, { key: 'Enter', metaKey: true });
     expect(onKeyDown).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the short names of Chinese', () => {
+  const named = (locale: string) => ['TW', 'HK', 'MO', 'CN'].map((c) => countryName(c, locale));
+
+  it('are used in either script, and the stored name stays the long English one', () => {
+    for (const locale of ['zh', 'zh-CN', 'zh-Hans']) expect(named(locale), locale).toEqual(['台湾', '香港', '澳门', '中国']);
+    for (const locale of ['zh-TW', 'zh-HK', 'zh-Hant']) expect(named(locale), locale).toEqual(['台灣', '香港', '澳門', '中國']);
+    expect(countryName('US', 'en')).toBe('United States');
+    expect(storedCountryName('GB')).toBe('United Kingdom');
+  });
+
+  it('are what the list offers and the closed control shows', () => {
+    openCountry({ country: storedCountryName('HK'), countryCode: 'HK' }, 'zh', '国家 / 地区');
+    expect(screen.getByLabelText('国家 / 地区')).toHaveTextContent(/^香港$/);
+    search('澳门');
+    expect(offered()).toEqual(['澳门MO']);
   });
 });
 
