@@ -4930,18 +4930,24 @@ class DoorDriver extends ScriptedDriver {
 function doorSetup(opts: { app?: () => DoorApp | FakeApp } = {}) {
   const { scenario, ops, apps } = setup<FakeApp>({ app: opts.app ?? (() => new DoorApp()) });
   const bootOptions: Array<{ authoringDoor?: boolean } | undefined> = [];
+  const templates: Array<string | undefined> = [];
+  const scaffold = ops.scaffold.bind(ops);
+  ops.scaffold = async (name, under, o) => {
+    templates.push(o?.template);
+    return scaffold(name, under, o);
+  };
   const boot = ops.boot.bind(ops);
   ops.boot = async (dir, o) => {
     bootOptions.push(o);
     return boot(dir, o);
   };
   const driver = new DoorDriver(scenario, ops, () => apps[apps.length - 1]!, undefined);
-  return { scenario, ops, apps, driver, bootOptions };
+  return { scenario, ops, apps, driver, bootOptions, templates };
 }
 
 describe('runCard — `--modes door` builds through the MCP draft door with no project, publishes as a person, and grades as today', () => {
   it('the client works in an empty directory outside the host; the package, the token, the drafts and the publish are recorded; the build and the Run half are scored', async () => {
-    const { scenario, ops, apps, driver, bootOptions } = doorSetup();
+    const { scenario, ops, apps, driver, bootOptions, templates } = doorSetup();
     const run = await runCard(scenario, driver, ops, { modes: ['door'], admin: ADMIN });
     const [mode] = run.modes;
     const app = apps[0] as DoorApp;
@@ -4949,6 +4955,8 @@ describe('runCard — `--modes door` builds through the MCP draft door with no p
     // The host is its own namespace's project; it boots with the authorization server the client's token comes from.
     expect(ops.scaffolded).toHaveLength(1);
     expect(ops.scaffolded[0]).toMatch(/\/hostcrm$/);
+    // It is the blank template: the default one ships an app with a Contacts count of its own beside the card's.
+    expect(templates).toEqual(['blank']);
     // So does each fresh copy an operation runs on after an earlier write: its package is published the same way.
     expect(bootOptions.length).toBeGreaterThan(1);
     expect(bootOptions).toEqual(bootOptions.map(() => ({ authoringDoor: true })));

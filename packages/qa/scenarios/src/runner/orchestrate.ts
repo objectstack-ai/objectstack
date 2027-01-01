@@ -42,7 +42,7 @@
  *             row can hold, such as a `capability`) it installs the same build
  *             managed instead, and records which mode it ran on
  *             (`ModeRun.template.installMode`); no other refusal falls back.
- *   door      scaffold a blank host → boot → the runner, as a person, creates a
+ *   door      scaffold a blank host (the scaffolder's `blank` template) → boot → the runner, as a person, creates a
  *             writable package in the card's namespace and connects an MCP
  *             client (an OAuth token scoped to the draft door) → the agent
  *             builds from the card prompt through the draft door ALONE, in an
@@ -148,8 +148,10 @@ export interface ProjectOps {
    * `npm create objectstack <name>` in a directory of its own, `under` (one per
    * card and mode): the project name is what the scaffolder derives the
    * namespace from, so two modes of one card cannot share a parent.
+   * `options.template` names the scaffolder's template; absent ⇒ its default,
+   * which ships an app of its own (the Starter app).
    */
-  scaffold(name: string, under: string): Promise<{ dir: string; result: CommandResult }>;
+  scaffold(name: string, under: string, options?: { template?: 'blank' }): Promise<{ dir: string; result: CommandResult }>;
   os(dir: string, args: readonly string[]): Promise<CommandResult>;
   readArtifact(dir: string): unknown | undefined;
   /**
@@ -2709,7 +2711,9 @@ async function doorMode(original: LoadedScenario, driver: AgentDriver, ops: Proj
   const mode: ModeRun = { mode: 'door', findings: [] };
   const target = doorPackageOf(card);
   // The host gets a namespace of its own (`templateHostName`): the package the runner creates holds the card's.
-  const { dir, result } = await ops.scaffold(templateHostName(card), modeDir(card, 'door'));
+  // It is the blank template: the default one ships an app whose objects, rows and datasets the Run half's asks
+  // would read beside the build's (a second "contacts" count to pick from).
+  const { dir, result } = await ops.scaffold(templateHostName(card), modeDir(card, 'door'), { template: 'blank' });
   if (result.exit !== 0) {
     mode.skipped = `scaffold failed: ${result.tail.slice(-500)}`;
     return mode;

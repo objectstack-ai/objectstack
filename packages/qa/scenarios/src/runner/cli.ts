@@ -635,15 +635,15 @@ export async function main(argv: readonly string[]): Promise<number> {
   let publishedVersions = new Set<string>();
 
   const ops: ProjectOps = {
-    scaffold: async (name, under) => {
+    scaffold: async (name, under, o) => {
       const parent = join(work, under);
       mkdirSync(parent, { recursive: true });
       if (workspace) {
-        const done = await scaffold(parent, name, workspaceScaffolder(workspace));
+        const done = await scaffold(parent, name, { ...workspaceScaffolder(workspace), ...o });
         if (done.result.exit !== 0) return done;
         return { dir: done.dir, result: await settleWorkspaceProject(done.dir, workspace) };
       }
-      const done = await scaffold(parent, name, args.createVersion ? { version: args.createVersion } : {});
+      const done = await scaffold(parent, name, { ...(args.createVersion ? { version: args.createVersion } : {}), ...o });
       const version = installedSpecVersion(done.dir);
       if (version) publishedVersions.add(version);
       return done;

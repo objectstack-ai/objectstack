@@ -372,7 +372,9 @@ half on what the environment serves after the publish, then the Run half on that
 
 Per card (`doorMode` in `src/runner/orchestrate.ts`):
 
-1. A host project of its own namespace (`host<code>`) boots with the OAuth authorization server on
+1. A host project of its own namespace (`host<code>`), scaffolded from the scaffolder's `blank` template so that the
+   environment holds no app but the one the client builds (the default template ships the Starter app, whose own
+   `Contacts` count a question about the card's contacts could pick), boots with the OAuth authorization server on
    (`OS_OIDC_PROVIDER_ENABLED=true`), and the runner signs in as the dev admin.
 2. **The person's steps, through the same doors Studio uses**: create a writable package `com.scenario.<namespace>`
    in the card's namespace (`POST /api/v1/packages`), and connect an MCP client: an OAuth 2.1 + PKCE token scoped
