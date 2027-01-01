@@ -741,7 +741,8 @@ A row whose related record the caller cannot read is still counted by a measure
 that does not ask for that record, whichever measures stand beside it. For a
 caller whom a read rule on the related object restricts, grouping by a field of
 that record puts such rows together under `(restricted)`, with the rows that have
-no related record.
+no related record. For a caller whom no such rule restricts, the rows that have no
+related record are the empty group.
 
 A lookup that holds several records (`multiple: true`) can be filtered through: a
 row counts when one of its related records matches. Grouping by a field behind it,

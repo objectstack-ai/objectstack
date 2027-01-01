@@ -497,6 +497,38 @@ for (const { label, config, live } of CELLS) {
       });
     });
 
+    describe('[#46737] a reader whom no rule on the related object restricts', () => {
+      const own = SCOPES[PRODUCT];
+      const open: Record<string, AnalyticsService> = {};
+      beforeAll(async () => {
+        open.native = await service({});
+        open.engine = await service({ queryCapabilities: () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false }) });
+      });
+      afterAll(() => { SCOPES[PRODUCT] = own; });
+
+      it.each([undefined, 'asc', 'desc'] as const)('a row with no related record is in the empty group on both paths (order: %s)', async (dir) => {
+        const selection = { dimensions: ['tier'], measures: ['invoices', 'total'], ...(dir ? { order: { tier: dir } } : {}) };
+        const rows = [
+          { tier: 'gold', invoices: 4, total: 89 }, { tier: 'silver', invoices: 2, total: 34 }, { tier: null, invoices: 1, total: 4 },
+        ];
+        if (dir === 'desc') rows.unshift(rows.splice(1, 1)[0]);
+        for (const path of ['native', 'engine']) {
+          const answered = plain((await open[path].queryDataset(dataset() as any, selection as any, SYSTEM as any)).rows);
+          expect(dir ? answered : sorted(answered), path).toEqual(dir ? rows : sorted(rows));
+        }
+      });
+
+      it('a rule on one related object does not name the group of another', async () => {
+        delete SCOPES[PRODUCT];
+        for (const path of ['native', 'engine']) {
+          expect(sorted((await answer(path, { dimensions: ['line'], measures: ['invoices'] })).rows), path)
+            .toEqual(sorted([{ line: 'open', invoices: 3 }, { line: 'hidden line', invoices: 2 }, { line: null, invoices: 1 }]));
+          const tiers = (await answer(path, { dimensions: ['tier'], measures: ['invoices'] })).rows;
+          expect(sorted(tiers), path).toEqual(sorted([{ tier: 'gold', invoices: 3 }, { tier: '(restricted)', invoices: 3 }]));
+        }
+      });
+    });
+
     it('CONTROL a reader with no rule reads the related values, and an empty relationship stays an empty group', async () => {
       const open = await service({});
       statements.length = 0;

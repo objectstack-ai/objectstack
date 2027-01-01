@@ -22,6 +22,8 @@
  * referenced object's own RLS) buckets under {@link RESTRICTED_BUCKET}: its
  * measure still counts, so grand totals are preserved, but the hidden record's
  * attribute value never appears (no leak — ADR-0021 D-C, the #3602 class).
+ * For a caller whom no read rule on the referenced object restricts, nothing is
+ * hidden: the row has no related record, and takes the empty value.
  */
 
 /** Only aggregation methods that re-combine across sub-buckets are supported. */
@@ -42,8 +44,14 @@ export interface CrossObjectDim {
   outputName: string;
   /** The base FK column the base aggregate was grouped by, e.g. `account`. */
   fkField: string;
-  /** `fkValue → attributeValue`. An FK absent from the map buckets as RESTRICTED. */
+  /** `fkValue → attributeValue`. An FK absent from the map takes {@link notReached}. */
   fkToAttr: Map<unknown, unknown>;
+  /**
+   * The value of a row no related record was found for: {@link RESTRICTED_BUCKET}
+   * when a read rule on the referenced object restricts the caller, and never
+   * which of the two it was, unreadable or absent. `null` when none does.
+   */
+  notReached: typeof RESTRICTED_BUCKET | null;
 }
 
 export interface MeasureRecombine {
@@ -111,11 +119,11 @@ export function rebucketCrossObject(
   const buckets = new Map<string, Record<string, unknown>>();
 
   for (const row of baseRows) {
-    // Resolve each cross-object FK to its attribute (or RESTRICTED).
+    // Resolve each cross-object FK to its attribute (or the dimension's `notReached`).
     const resolved: Record<string, unknown> = {};
     for (const cd of crossDims) {
       const fk = row[cd.fkField];
-      resolved[cd.outputName] = cd.fkToAttr.has(fk) ? cd.fkToAttr.get(fk) : RESTRICTED_BUCKET;
+      resolved[cd.outputName] = cd.fkToAttr.has(fk) ? cd.fkToAttr.get(fk) : cd.notReached;
     }
 
     // Bucket key = base dims (unchanged) + resolved attributes. `\u0001` is a
@@ -127,7 +135,10 @@ export function rebucketCrossObject(
     // real groups into one. Only this composite id is affected; the emitted
     // bucket keeps the row's own value verbatim below.
     for (const f of baseDimFields) keyParts.push(`${f}=${JSON.stringify(row[f] ?? null)}`);
-    for (const cd of crossDims) keyParts.push(`${cd.outputName}=${String(resolved[cd.outputName])}`);
+    for (const cd of crossDims) {
+      const value = resolved[cd.outputName];
+      keyParts.push(`${cd.outputName}=${value == null ? 'null' : JSON.stringify(String(value))}`);
+    }
     const key = keyParts.join('\u0001');
 
     let bucket = buckets.get(key);
