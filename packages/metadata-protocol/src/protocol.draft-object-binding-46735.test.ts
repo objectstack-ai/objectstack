@@ -36,9 +36,18 @@ function makeProtocol(type: string, item: AnyRec, objectState: 'draft' | 'active
         id: `${t}_${body.name}`, type: t, name: body.name, organization_id: null, package_id: null, state, metadata: JSON.stringify(body),
     });
     const stored: AnyRec[] = [row('object', object(DRAFTED), objectState), row(type, item, 'draft')];
-    const matches = (r: AnyRec, where: AnyRec): boolean => Object.entries(where).every(([key, want]) =>
-        key === '$or' ? want.some((w: AnyRec) => matches(r, w))
-            : want === undefined || (Array.isArray(want?.$in) ? want.$in.includes(r[key]) : r[key] === want));
+    const matches = (r: AnyRec, where: AnyRec): boolean => {
+        for (const [key, want] of Object.entries(where)) {
+            if (key === '$or') {
+                if (!want.some((w: AnyRec) => matches(r, w))) return false;
+                continue;
+            }
+            if (key.startsWith('$')) throw new Error(`this double does not implement ${key}`);
+            if (want === undefined) continue;
+            if (Array.isArray(want?.$in) ? !want.$in.includes(r[key]) : r[key] !== want) return false;
+        }
+        return true;
+    };
     const read = (table: string, where: AnyRec = {}) => (table === 'sys_metadata' ? stored.filter((r) => matches(r, where)) : []);
     const engine: AnyRec = {
         find: async (table: string, opts: AnyRec) => read(table, opts?.where),
