@@ -31,7 +31,7 @@ function boot(posture: 'single' | 'isolated' | 'group' | null) {
         revertCommit: vi.fn().mockResolvedValue({ success: true }),
         rollbackToPackageCommit: vi.fn().mockResolvedValue({ success: true }),
         moveIntoPackage: vi.fn().mockResolvedValue({ outcome: 'moved', targetPackageId: PKG, moved: [], refused: [] }),
-        duplicatePackage: vi.fn().mockResolvedValue({ package: { id: 'com.example.pkg-b' } }),
+        duplicatePackage: vi.fn().mockResolvedValue({ success: true, copiedCount: 0, failedCount: 0, targetPackageId: 'com.example.pkg-b', copied: [], failed: [] }),
         ensureCustomizationPackage: vi.fn().mockResolvedValue({ basePackageId: PKG, packageId: `${PKG}.custom`, namespace: 'pkg_custom', dependencyRange: '^1', created: true, writable: true }),
         updatePackage: vi.fn().mockResolvedValue({ package: { manifest: { id: PKG } } }),
         deletePackage: vi.fn().mockResolvedValue({ deletedCount: 0 }),

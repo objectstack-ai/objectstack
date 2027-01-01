@@ -449,10 +449,12 @@ export const SysOauthApplication = ObjectSchema.create({
       internal: true,
       // Citation, not a re-measurement: #8011 already verified by real
       // round-trip that this column stores a SHA-256 digest and never
-      // receives cleartext (#8313). The description below exists so a
-      // declaration-reading survey can confirm the claim from the storage
-      // side instead of re-measuring it a third time.
-      description: 'OAuth client secret — stored as a SHA-256 digest, never plaintext (`@better-auth/oauth-provider`\'s `storeClientSecret`, which defaults to hashed whenever the jwt plugin is enabled; wired in plugin-auth\'s `AuthManager.buildPluginList()`, oidcProvider branch). Shown once at registration.',
+      // receives cleartext (#8313), so a declaration-reading survey need not
+      // measure it a third time. The digest is `@better-auth/oauth-provider`'s
+      // `storeClientSecret`, hashed by default whenever the jwt plugin is
+      // enabled; plugin-auth's `AuthManager.buildPluginList()` wires it in the
+      // oidcProvider branch.
+      description: 'The secret the application proves its identity with. Only a hash of it is kept, so it is shown once: when the application is registered or its secret is rotated.',
       group: 'Credentials',
     }),
 

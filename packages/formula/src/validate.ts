@@ -58,6 +58,7 @@ import type {
   ExpressionRefusal,
   ExpressionRefusalParams,
   ExpressionSourceKind,
+  OptionalReadSpelling,
 } from './expression-refusal';
 import type { CelLimitKey } from './cel-engine';
 
@@ -1951,7 +1952,7 @@ function optionalReadHint(
   pos: { start: number; end: number } | undefined,
   role: CelFieldRole,
   schema: ExprSchemaHint | undefined,
-): string | null {
+): { text: string; operator: string; reads: OptionalReadSpelling[] } | null {
   if (!tree || !pos) return null;
   const filterCompiled = schema?.filterCompiled === true;
   let hit: { symbol: string; operands: unknown[]; reads: CelAstNode[]; isValue: boolean } | null = null;
@@ -1974,6 +1975,7 @@ function optionalReadHint(
   const nullTest = /^[=!]=$/.test(symbol) && operands.some((o) => isAstNode(o) && o.op === 'value' && (o as { args: unknown }).args === null);
   const seen = new Set<string>();
   const sentences: string[] = [];
+  const spellings: OptionalReadSpelling[] = [];
   for (const read of reads) {
     const written = printCelAst(read);
     const hop = /^(record|previous)\.(\w+)[.[]/.exec(printCelAst(plainReads(read)) ?? '');
@@ -1991,25 +1993,32 @@ function optionalReadHint(
         `${lead}No other spelling reads it here either: \`${reference}\` is a reference, and this site does ` +
           `not resolve it to the related record. Compare \`${reference}\` itself with an id.`,
       );
+      spellings.push({ reference: written });
       break;
     }
-    const defaulted = `\`${optional}.orValue(<default>)\``;
+    const withDefault = `${optional}.orValue(<default>)`;
+    const defaulted = `\`${withDefault}\``;
     if (filterCompiled) {
       const rewritten = printCelAst(plainReads(tree));
       const lowers = compileCelToFilter(nullTest ? rewritten ?? '' : `${plain} != null && (${rewritten})`, { variables: {} }).ok;
+      const test = `${plain} ${symbol} null`;
+      const guarded = `${plain} != null && (…)`;
+      spellings.push({ reference: written, ...(!lowers ? {} : nullTest ? { nullTest: test } : { plain, guarded }) });
       sentences.push(lead + (!lowers
         ? 'The condition compiles to a query filter, and it does not compile with the plain read either: compare a ' +
           'field of the record itself with a value, `record.<field> == <value>`.'
         : nullTest
-          ? `Test the plain read, \`${plain} ${symbol} null\`.`
-          : `Write the plain read \`${plain}\` behind its guard: \`${plain} != null && (…)\`, with the condition in the parentheses.`));
+          ? `Test the plain read, \`${test}\`.`
+          : `Write the plain read \`${plain}\` behind its guard: \`${guarded}\`, with the condition in the parentheses.`));
       if (!lowers) break;
     } else if (nullTest) {
-      sentences.push(lead + (guard && unset
-        ? `Test the plain read, \`(${symbol === '==' ? unset : guard})\`.`
-        : `Test it with a null default, \`${optional}.orValue(null) ${symbol} null\`.`));
+      const test = guard && unset ? `(${symbol === '==' ? unset : guard})` : `${optional}.orValue(null) ${symbol} null`;
+      spellings.push({ reference: written, nullTest: test });
+      sentences.push(lead + (guard && unset ? `Test the plain read, \`${test}\`.` : `Test it with a null default, \`${test}\`.`));
     } else {
-      const guarded = guard && `\`${guard} ${isValue ? '? (…) : <default>' : '&& (…)'}\``;
+      const behindGuard = guard && `${guard} ${isValue ? '? (…) : <default>' : '&& (…)'}`;
+      const guarded = behindGuard && `\`${behindGuard}\``;
+      spellings.push({ reference: written, ...(behindGuard ? { plain, guarded: behindGuard } : {}), defaulted: withDefault });
       sentences.push(sentences.length > 0
         ? `The same holds for \`${written}\`: ${guarded ? `${guarded}, or ` : ''}${defaulted}.`
         : lead +
@@ -2021,7 +2030,7 @@ function optionalReadHint(
           `stored null still reaches \`${symbol}\`.`);
     }
   }
-  return sentences.join(' ');
+  return { text: sentences.join(' '), operator: symbol, reads: spellings };
 }
 
 /**
@@ -2756,12 +2765,13 @@ export function validateExpression(
       // it reported them, beside the sentence: an editor keys its own
       // words to `celCode` and puts its caret at `pos`. Absent when unknown.
       const { pos } = compiled.error;
-      errors.push(refusal(
-        'invalid-cel',
-        { role: celRole, detail, ...(celCode ? { celCode } : {}), ...(pos ? { pos } : {}) },
-        source,
-        `${lead} — ${optionalRead ?? `${role}s are bare CEL (e.g. \`record.rating >= 4\`).`}`,
-      ));
+      const fault = { role: celRole, detail, ...(celCode ? { celCode } : {}), ...(pos ? { pos } : {}) };
+      if (optionalRead) {
+        const { text, ...advice } = optionalRead;
+        errors.push(refusal('cel-optional-read', { ...fault, ...advice }, source, `${lead} — ${text}`));
+      } else {
+        errors.push(refusal('invalid-cel', fault, source, `${lead} — ${role}s are bare CEL (e.g. \`record.rating >= 4\`).`));
+      }
     }
   } else if (schema?.flowValueEnvelope === true) {
     // [#34451] A flow value envelope: the date-text family alone (see the key's docblock).

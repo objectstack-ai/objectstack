@@ -59,7 +59,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_file: {
     label: "系统文件",
     pluralLabel: "系统文件",
-    description: "存储服务的文件元数据(fileId ↔ key 映射)",
+    description: "存储服务保存的文件：每个文件的信息，以及内容存放的位置。",
     fields: {
       id: {
         label: "文件 ID"

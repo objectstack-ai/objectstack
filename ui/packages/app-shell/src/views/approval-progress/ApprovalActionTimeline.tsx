@@ -196,9 +196,11 @@ export interface ApprovalActionTimelineProps {
   loading?: boolean;
   /** The step a row names, as a reader should see it; null names none. */
   stepText?: (action: ApprovalActionLite) => string | null;
+  /** The email of an actor whose name someone else on the request also has, by `actor_id` (`useNamesakeEmails`). */
+  actorEmails?: Record<string, string>;
 }
 
-export function ApprovalActionTimeline({ actions, loading = false, stepText }: ApprovalActionTimelineProps) {
+export function ApprovalActionTimeline({ actions, loading = false, stepText, actorEmails }: ApprovalActionTimelineProps) {
   const { t } = useObjectTranslation();
   const displayLocale = useDisplayLocale();
   const tr = React.useCallback(
@@ -330,6 +332,11 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
             <span className="font-medium">{actionText(a)}</span>
             <span className="text-muted-foreground">·</span>
             <span title={unnamedActorId(a)}>{actorName(a)}</span>
+            {a.actor_id && actorEmails?.[a.actor_id] && (
+              <span className="text-muted-foreground" data-testid="approval-action-actor-email">
+                · {actorEmails[a.actor_id]}
+              </span>
+            )}
             {/* The marker framework#4466 wrote and nothing read. Only an
                 explicit `via_override: true` earns it — see
                 `isViaOverrideRow` for why "not recorded" must not

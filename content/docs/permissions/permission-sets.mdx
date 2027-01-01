@@ -289,7 +289,7 @@ only to people you would make administrators. There is no app-builder standing b
 an administrator: a person who should only use an app, work with its records or
 approve requests needs none of it.
 
-Under a `group` or `isolated` tenancy posture only the platform operator writes
+Under the `isolated` tenancy posture only the platform operator writes
 the environment's metadata, whoever holds the capability; see
 [Under a wall, the environment's metadata is the platform operator's](/docs/deployment/tenancy-modes#under-a-wall-the-environments-metadata-is-the-platform-operators).
 The rule for granting it is the same there.
@@ -339,8 +339,8 @@ sufficient depends on the deployment's
   `single` first-user promotion writes. It confers standing under the `single`
   posture only. An organization-less grant (`organization_id = NULL`, the row an
   earlier release's promotion wrote, which the ownership ceremony attributes to
-  an organization) anchors nothing, in any posture. Under the walled postures
-  (`group` / `isolated`) no grant row is an anchor: the set it names still
+  an organization) anchors nothing, in any posture. Under the walled posture
+  (`isolated`) no grant row is an anchor: the set it names still
   grants what any held set grants, but it confers no `PLATFORM_ADMIN` standing,
   and nothing is logged about it per request. A walled deployment that declares
   no usable configured administrator is told so at boot: the log says it has
@@ -349,7 +349,7 @@ sufficient depends on the deployment's
 Which anchor a fresh deployment gets depends on its
 [tenancy posture](/docs/deployment/tenancy-modes). Under `single` the first
 human account to register is still promoted and its grant row written. Under
-the walled postures (`group` / `isolated`) **no grant row is ever written** —
+the walled posture (`isolated`) **no grant row is ever written** —
 first-registrant promotion is removed there, because on a deployment with
 self-registration reachable, whoever signs up first would otherwise receive
 cross-tenant access. Administrators come from configuration alone. The operator
@@ -435,7 +435,7 @@ The assignment writes are **governed**: tenant-level admins pass
 through to the ordinary checks; a delegated admin needs a covering
 `adminScope`; plain CRUD on the tables grants nothing by itself. A position's
 `permissionSets` is part of its definition, so changing it is a metadata write
-(`manage_metadata`; the platform operator under `group` or `isolated`). No
+(`manage_metadata`; the platform operator under `isolated`). No
 caller binds a set to the `everyone` or `guest` anchor: `everyone`'s sets are
 derived from the deployment's baseline and the package suggestions an admin
 accepted (next section), and the high-privilege gate runs on that derived
@@ -606,7 +606,7 @@ opens in Studio's editor), a grant
 names its set by its package and name (`sys_user_permission_set.permission_set_package`
 and `permission_set`), and a write
 goes through the metadata door (`PUT` or `DELETE /api/v1/meta/permission/:name`),
-which requires `manage_metadata` — and, under a `group` or `isolated` tenancy
+which requires `manage_metadata` — and, under the `isolated` tenancy
 posture, the platform operator. This has three author-visible consequences:
 
 - **A set shipped in code cannot be edited in this system.** That is a set
@@ -709,7 +709,7 @@ the source never reach the copy.
 - **The copy is held by nobody** until you add it to a position or assign it.
 - **Who may call it** is who may save a permission set through the metadata
   API: a holder of `manage_metadata`. Anyone else is refused `403`
-  `PERMISSION_DENIED`. Under a `group` or `isolated` tenancy posture the clone
+  `PERMISSION_DENIED`. Under the `isolated` tenancy posture the clone
   is the platform operator's alone: a `manage_metadata` holder
   inside one organization is refused `403` `PERMISSION_DENIED` too.
 

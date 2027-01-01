@@ -55,15 +55,16 @@ export const ACCESS_IMPACT_CHANGE_KINDS = Object.freeze(['position_extension', '
  *    (`permissionSet`, `package`);
  *  - `record_rule_limits_records` — a row-level rule now applies to an object
  *    these people read without one, so they may see fewer of its records
- *    (`object`, or `*` for a rule written for every object; `permissionSets`,
- *    the sets whose rules apply; `people`);
+ *    (`object`, or `*` as in `recordRules`: only where nothing but rules
+ *    written for every object limits them there, before and after;
+ *    `permissionSets`, the sets whose rules apply; `people`);
  *  - `record_rule_lifted` — the reverse: the only row-level rules on an object
  *    these people read no longer apply, so they may see more of its records
  *    (the same parameters);
  *  - `record_rules_changed` — row-level rules on an object these people read
  *    give way to others or to fewer of them. Rules are alternatives, so they may
- *    no longer see records only the old rules matched (`object`;
- *    `permissionSets`, the sets whose rules come or go; `people`).
+ *    no longer see records only the old rules matched (`object`, or `*` as
+ *    above; `permissionSets`, the sets whose rules come or go; `people`).
  */
 export const ACCESS_IMPACT_NOTICE_CODES = Object.freeze([
   'sharing_rule_without_read',
@@ -165,7 +166,11 @@ export const AccessImpactDeltaSchema = lazySchema(() => z.object({
     + 'stands under both `lost` and `gained`, the same entry twice',
   ),
   recordRules: z.array(z.object({
-    object: z.string().describe('The object, or `*` where the rule is written for every object'),
+    object: z.string().describe(
+      'The object, or `*` where nothing but rules written for every object limits the person, before the change and '
+      + 'after it. An object with a rule or a default row scope of its own is named, also when the rule that starts or '
+      + 'stops applying is written for every object, so a named object can stand beside `*`',
+    ),
     permissionSets: z.array(z.string()).describe('The sets whose row-level rules start or stop applying'),
   }).strict()).optional().describe(
     'Objects the person reads before and after the change, and whose row-level rules it changes. Rules are alternatives: '

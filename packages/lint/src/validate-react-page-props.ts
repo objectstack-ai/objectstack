@@ -20,6 +20,9 @@
 //   - <ObjectChart>'s data BINDINGS, by reading the attribute VALUES (#3701,
 //     retargeted to the spec shape in #3729). See the block comment above
 //     `checkObjectChart`.
+//   - <ObjectChart>'s DATASET binding (`dataset`, `dimensions`, `values`),
+//     through the judgement `validate-chart-bindings` runs on every other
+//     dataset chart (`reactChartBindingJudge`), under that rule's ids.
 //   - <ListView>'s `searchableFields` entries, resolved against the bound
 //     object's declared fields (#4329) — the react-surface twin of the
 //     metadata rule `searchable-field-unknown`, sharing its core.
@@ -85,6 +88,7 @@ import {
   unprovisionedAnchorVerdict,
 } from './system-fields.js';
 import { collectionEntries } from './collection-entries.js';
+import { reactChartBindingJudge } from './validate-chart-bindings.js';
 import { formTotalJudge } from './validate-form-total-visibility.js';
 
 // The TypeScript compiler must NOT be imported at module top level: it is
@@ -330,7 +334,8 @@ function filterAttrValue(tsc: typeof ts, sf: ts.SourceFile, attr: ts.JsxAttribut
 // block was excluded because it is OBJECT-bound — `objectName` + an inline
 // `aggregate` — and nothing said what the aggregated result columns were
 // called, so `xAxisKey`/`series[].dataKey` had nothing to resolve against.
-// (The block binds a `dataset` too. That selection is not read here: a chart
+// (The block binds a `dataset` too. That selection is judged by
+// `reactChartBindingJudge`, the judgement those dataset surfaces share; a chart
 // with no `aggregate` is left alone below.)
 //
 // #3701 closed that: `chartAggregateResultKeys` in @objectstack/spec/ui now
@@ -1245,6 +1250,7 @@ export function validateReactPageProps(stack: AnyRec): ReactPropFinding[] {
   // searchable here too, and the two surfaces still agree.
   const searchTargets = indexServedSearchTargets(stack);
   let totalJudge: ReturnType<typeof formTotalJudge> | undefined;
+  let datasetJudge: ReturnType<typeof reactChartBindingJudge> | undefined;
   for (const { rec: page, path: pagePath } of collectionEntries(stack.pages, 'pages')) {
     if (!page || page.kind !== 'react') continue;
     const source = page.source;
@@ -1445,6 +1451,12 @@ export function validateReactPageProps(stack: AnyRec): ReactPropFinding[] {
           // can see are an incomplete picture — skip rather than guess.
           if (tag === 'ObjectChart' && !hasSpread) {
             checkObjectChart({ values, where, path }, objectFields, findings, unprovisionedAnchors);
+            // Inline `data` wins over the dataset query, as it does over the
+            // aggregate one: the selection is then never run.
+            if (values.has('dataset') && !values.has('data')) {
+              datasetJudge ??= reactChartBindingJudge(stack);
+              findings.push(...datasetJudge(readableProps(values), where, path));
+            }
           }
           // <ListView searchableFields> names fields on the bound object — the
           // react-surface twin of `searchable-field-unknown` (#4329) and, as a

@@ -208,3 +208,12 @@ describe('[#47322] every command that boots the schema stack reads the database 
     expect(reads('commands/migrate/apply.ts')).toContain('hostConfigLoads(');
   });
 });
+
+describe('[#47541] no writing command creates a local file that is no database of the deployment', () => {
+  it('the one that creates it is the one that creates every table', () => {
+    const creating = [...sources(SRC)]
+      .filter((path) => optionValues(readFileSync(path, 'utf8'), 'createsLocalFile').length > 0)
+      .map((path) => relative(SRC, path).replace(/\\/g, '/'));
+    expect(creating).toEqual(['commands/migrate/apply.ts']);
+  });
+});

@@ -33,7 +33,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "Source",
-        help: "Origin of the request — `flow:<flowName|nodeId>` for node-driven approvals"
+        help: "Where the request comes from: `flow:` followed by the name of the flow or, when that is not known, the ID of the node."
       },
       process_package: {
         label: "Source Package",

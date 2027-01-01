@@ -79,7 +79,7 @@ describe('AddressField — unique sub-input ids (objectui#3343)', () => {
       // resolve `for` against the document.
       const control = document.getElementById(forId!);
       expect(control, `htmlFor of "${text}" must resolve`).not.toBeNull();
-      expect(control!.tagName).toBe('INPUT');
+      expect(control!.tagName).toBe(text === 'Country' ? 'BUTTON' : 'INPUT');
       expect(
         second.contains(control),
         `"${text}" must resolve into its OWN field, not the first one`,
@@ -136,9 +136,9 @@ describe('AddressField — sub-inputs laid out to use a wide row (#41097)', () =
 
   it('DOM order, accessible names and values are unchanged', () => {
     const { container } = renderOne();
-    const inputs = Array.from(container.querySelectorAll('input'));
+    const inputs = Array.from(container.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button'));
     expect(inputs.map((i) => (i.labels?.[0]?.textContent ?? ''))).toEqual(SUB_LABELS);
-    expect(inputs.map((i) => i.value)).toEqual([
+    expect(inputs.map((i) => (i.tagName === 'BUTTON' ? i.textContent : i.value))).toEqual([
       VALUE.street, VALUE.city, VALUE.state, VALUE.postalCode, VALUE.country,
     ]);
     expect(inputs.map((i) => i.id.split('-').pop())).toEqual([

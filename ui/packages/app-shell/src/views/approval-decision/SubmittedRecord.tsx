@@ -84,7 +84,8 @@
  * only because the reader's permission sets do not name it, and the rows are
  * drawn as served. So a field the service withholds is never drawn, from
  * either row. A field whose value is empty is drawn with the empty
- * placeholder, so the reader sees that it was submitted empty.
+ * placeholder, or the field's own word for it (`nullLabel`, objectstack#46047),
+ * so the reader sees that it was submitted empty.
  *
  * Each value is drawn through the record page's own cell for its type. A
  * reference the service resolved is drawn by `payload_display`, the name the
@@ -183,7 +184,7 @@ import {
   cn,
   type FormSectionNavItem,
 } from '@object-ui/components';
-import { getRecordDisplayName, withoutDeniedFields } from '@object-ui/core';
+import { getRecordDisplayName, nullLabelOf, withoutDeniedFields } from '@object-ui/core';
 import { isSystemManagedField } from '@object-ui/types';
 import { useSafeFieldLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -482,7 +483,7 @@ function SubmittedValue({ model, field }: { model: SubmittedRecordModel; field: 
   const { t } = useObjectTranslation();
   const def = { ...(model.objectDef.fields[field.key] as FieldDef), name: field.key };
   const submitted = isBlank(field.value)
-    ? <EmptyValue />
+    ? <EmptyValue nullLabel={nullLabelOf(field.value, def)} />
     : model.display?.[field.key] ?? (model.face === 'served'
       ? <span data-submitted-served>{servedValueText(field.value)}</span>
       : <FieldFace objectName={model.objectName} def={def} value={field.value} record={model.snapshot} fields={model.objectDef.fields} />
@@ -505,7 +506,7 @@ function SubmittedValue({ model, field }: { model: SubmittedRecordModel; field: 
         </span>
         <span className="min-w-0">
           {isBlank(field.current)
-            ? <EmptyValue />
+            ? <EmptyValue nullLabel={nullLabelOf(field.current, def)} />
             : <FieldFace objectName={model.objectName} def={def} value={field.current} record={currentRow} fields={model.objectDef.fields} />}
         </span>
       </div>

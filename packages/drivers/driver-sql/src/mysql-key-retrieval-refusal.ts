@@ -7,6 +7,10 @@
  * refusal is right and stays. Its text names options of the client's
  * constructor, which nobody who writes a connection URL or a datasource sees.
  *
+ * A server that remembers the user's last sign-in asks for no key, unless the
+ * password is another one. So the refusal also answers a wrong password, and
+ * only a connection that can send the password tells the two apart.
+ *
  * This text says what to write in each of the two, TLS first. The driver never
  * sets `allowPublicKeyRetrieval` by itself.
  */
@@ -22,6 +26,7 @@ export function explainMysqlKeyRetrievalRefusal(error: unknown): unknown {
   return Object.assign(
     new Error(
       `This MySQL user signs in with \`${plugin}\`, which needs a connection with TLS, and this connection has none. ` +
+        'The password may be wrong too: without TLS, MySQL gives a wrong password this same answer. ' +
         'Turn on TLS: add `?ssl={"rejectUnauthorized":true}` to the connection URL, or set `ssl: true` in the ' +
         "datasource's `config`. Only on a network you trust, you can do without TLS: add " +
         '`?allowPublicKeyRetrieval=true` to the connection URL, or set `allowPublicKeyRetrieval: true` in the ' +
