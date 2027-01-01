@@ -36,7 +36,9 @@ import { flowSlotRunStore } from './flow-slot-run-store.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import { buildRunTrigger, missedRunId } from './engine-run-trigger.js';
 import type { SuspendedRunStore } from './engine-resume.js';
-import type { AutomationEngineOptions, ExecutionLogEntry } from './engine-run-log.js';
+import type { RunModule } from './engine-run.js';
+import type { SuspensionModule } from './engine-suspension.js';
+import type { AutomationEngineOptions } from './engine-run-log.js';
 import {
     IN_PROCESS_DISPATCH_CLAIM_TTL_MS,
     type FlowDispatchStore,
@@ -100,21 +102,15 @@ export class DispatchModule {
      * @param options the engine's construction options; only `scheduledWorkPolicy` is read.
      * @param collaborators the engine's holder of its logger, read when a claim says something.
      * @param flows the engine's registered flows, read when a missed run is recorded.
-     * @param store the engine's run store, read when the missed-run bound is asked.
-     * @param maxLogSize the engine's run-log bound, read when the store declares no cap.
-     * @param recordLog the engine's run log writer, which records a missed run.
-     * @param parkedRun whether a run is parked, in the store or in this process alone; throws when that cannot be read.
-     * @param getRun the engine's run reader, asked for the status of a run that is not parked.
+     * @param suspension the engine's suspensions: the run store, read when the missed-run bound is asked, and whether a run is parked, in the store or in this process alone.
+     * @param runs the engine's runs: the run-log bound, read when the store declares no cap; the run log writer, which records a missed run; and the run reader, asked for the status of a run that is not parked.
      */
     constructor(
         options: Pick<AutomationEngineOptions, 'scheduledWorkPolicy'> | undefined,
         private readonly collaborators: EngineCollaborators,
         private readonly flows: () => ReadonlyMap<string, FlowParsed>,
-        private readonly store: () => SuspendedRunStore | undefined,
-        private readonly maxLogSize: () => number,
-        private readonly recordLog: (entry: ExecutionLogEntry, context?: AutomationContext) => unknown,
-        private readonly parkedRun: (runId: string) => Promise<boolean>,
-        private readonly getRun: (runId: string, options: { strict: true }) => Promise<ExecutionLogEntry | null>,
+        private readonly suspension: () => Pick<SuspensionModule, 'readStore' | 'hasSuspendedRun'>,
+        private readonly runs: () => Pick<RunModule, 'readMaxLogSize' | 'recordLog' | 'getRun'>,
     ) {
         this.scheduledWorkPolicy = options?.scheduledWorkPolicy;
         this.paused = new PausedDispatches({
@@ -125,7 +121,7 @@ export class DispatchModule {
             readClaim: (key) => this.readClaim(key),
             readPausedClaims: (which) => this.readPausedClaims(which),
             parkedRuns: (runIds) => this.parkedRuns(runIds),
-            runStatus: async (runId) => (await this.getRun(runId, { strict: true }))?.status,
+            runStatus: async (runId) => (await this.runs().getRun(runId, { strict: true }))?.status,
             reportUnread: (err) => this.logger().warn(
                 '[automation] what became of runs that paused could not be read or written against the dispatch claims, ' +
                     'so a claim may still say that its run waits. The next read of the claim tries again. The failure is ' +
@@ -277,8 +273,8 @@ export class DispatchModule {
 
     /** Which runs are parked: one read of the store where it can, and a read of each run it does not hold. */
     private async parkedRuns(runIds: readonly string[]): Promise<ReadonlySet<string>> {
-        const parked = new Set((await this.store()?.loadMany?.(runIds) ?? []).map((run) => run.runId));
-        for (const runId of runIds) if (!parked.has(runId) && await this.parkedRun(runId)) parked.add(runId);
+        const parked = new Set((await this.suspension().readStore()?.loadMany?.(runIds) ?? []).map((run) => run.runId));
+        for (const runId of runIds) if (!parked.has(runId) && await this.suspension().hasSuspendedRun(runId)) parked.add(runId);
         return parked;
     }
 
@@ -350,7 +346,13 @@ export class DispatchModule {
         }
     }
 
-    /** `AutomationEngine#takePausedRunFailures`; the method's docblock there is its contract. */
+    /**
+     * The body of `AutomationEngine#takePausedRunFailures`: the runs that
+     * failed after a pause and that no job run has named yet, among the
+     * dispatches whose claim key `isOwn` accepts. A run that fails at once
+     * fails the job run that started it; one that fails later has none, so the
+     * next job run of its flow asks here and names it. Each is answered once.
+     */
     takePausedRunFailures(isOwn: (key: string) => boolean): Promise<PausedDispatchFailure[]> {
         return this.paused.takeFailures(isOwn);
     }
@@ -359,8 +361,8 @@ export class DispatchModule {
     missedRunLimit(): number | null {
         const ledger = this.flowDispatchStore;
         if (!ledger || typeof ledger.read !== 'function') return null;
-        const cap = this.store()?.maxTerminalRunsPerFlow;
-        return typeof cap === 'number' && cap > 0 ? cap : this.maxLogSize();
+        const cap = this.suspension().readStore()?.maxTerminalRunsPerFlow;
+        return typeof cap === 'number' && cap > 0 ? cap : this.runs().readMaxLogSize();
     }
 
     /** `AutomationEngine#recordMissedRun`; the method's docblock there is its contract. */
@@ -386,7 +388,7 @@ export class DispatchModule {
             event: 'schedule',
             ...(missed.organization ? { tenantId: missed.organization } : {}),
         };
-        this.recordLog(
+        this.runs().recordLog(
             {
                 id: missedRunId(missed.flowName, missed.dueAt),
                 flowName: missed.flowName,

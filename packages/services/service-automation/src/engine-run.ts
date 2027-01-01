@@ -246,13 +246,12 @@ export class RunModule {
         private readonly seedRunVariables: FlowEvaluation['seedRunVariables'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
         private readonly renderFlowTerminalMessage: FlowEvaluation['renderFlowTerminalMessage'],
-        private readonly persistSuspendedRun: SuspensionModule['persistSuspendedRun'],
+        private readonly storeSuspendedRun: SuspensionModule['persistSuspendedRun'],
         private readonly watchLateBranches: SuspensionModule['watchLateBranches'],
         private readonly resolveSuspensionChainForCancel: SuspensionModule['resolveSuspensionChainForCancel'],
         private readonly loadSuspendedRunStrict: SuspensionModule['loadSuspendedRunStrict'],
         private readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'],
-        private readonly noteRunStarted: DispatchModule['noteRunStarted'],
-        private readonly noteRunLogged: DispatchModule['paused']['noteRunLogged'],
+        private readonly dispatch: () => Pick<DispatchModule, 'noteRunStarted' | 'paused'>,
         private readonly executeNode: ExtensionsModule['executeNode'],
         private readonly readExtensions: () => Pick<ExtensionsModule, 'warnIfNodeTypeVocabularyNeverSealed' | 'resolveCanonicalDescriptor' | 'readNodeExecutors'>,
     ) {
@@ -268,6 +267,11 @@ export class RunModule {
     private get flows(): AutomationEngine['flows'] { return this.readFlows(); }
     private get store(): SuspendedRunsModule['store'] { return this.readStore(); }
     private get consumedSuspensions(): ConsumedSuspensionModule['consumedSuspensions'] { return this.readConsumedSuspensions(); }
+
+    /** Store a run's pause, after the claims a time trigger made for the run say that it waits. */
+    private async persistSuspendedRun(run: SuspendedRun): Promise<void> {
+        await this.storeSuspendedRun(await this.dispatch().paused.parking(run));
+    }
 
     /** The bound of the in-memory run log: what the dispatch module reads as the missed-run bound when the store declares none. */
     readMaxLogSize(): number {
@@ -1333,7 +1337,7 @@ export class RunModule {
         const filed = this.flowKeyNow(entry.flowName);
         if (filed !== entry.flowName) entry = { ...entry, flowName: filed };
         // First, as the history write below can throw: the claims a time trigger made for the run.
-        this.noteRunLogged(entry, context);
+        this.dispatch().paused.noteRunLogged(entry, context);
         // The body lives in ./run-history.ts (#25222).
         const readStore = () => this.store;
         const host: ThisParameterType<typeof recordLog> = {
@@ -1384,7 +1388,7 @@ export class RunModule {
 
     /** Note the run started for `context`, and tell the store that nothing is stored of it yet ({@link StoredRunHints.noteMinted}). */
     private noteMintedRun(context: AutomationContext | undefined, runId: string): void {
-        this.noteRunStarted(context, runId);
+        this.dispatch().noteRunStarted(context, runId);
         (this.store as Partial<StoredRunHints> | undefined)?.noteMinted?.(runId);
     }
 
@@ -1801,7 +1805,7 @@ export class RunModule {
             recordLog: (...a) => this.recordLog(...a),
             logger: this.logger,
             finishRefusedRun: (...a) => this.finishRefusedRun(...a),
-            persistSuspendedRun: this.persistSuspendedRun,
+            persistSuspendedRun: (run) => this.persistSuspendedRun(run),
             watchLateBranches: this.watchLateBranches,
             flowChecksumOf: this.flowChecksumOf,
             renderFlowTerminalMessage: this.renderFlowTerminalMessage,

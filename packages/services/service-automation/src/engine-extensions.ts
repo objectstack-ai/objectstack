@@ -219,7 +219,7 @@ export class ExtensionsModule {
      * @param isDisabledHolderSlot the slot module's disabled-package test, read by a trigger-fired run.
      * @param loneSharedFlowKey the slot module's reader of a shared name's one served slot, read by the arming gate.
      * @param settleFlowName the slot module's fold of a lone qualified slot, called by a trigger-fired run.
-     * @param readScheduledWorkPolicy the dispatch module's scheduled-work policy, read by the arming gate.
+     * @param dispatch the dispatch module: its scheduled-work policy, read by the arming gate, and the claims of runs that pause.
      * @param describeUnboundReason the enablement module's unbound-reason sentence, read by the runtime-state rows.
      * @param seedRunVariables the evaluation module's run-variable seed, read by the record-update preview.
      * @param evaluateCondition the engine's condition evaluator, read by the preview.
@@ -257,14 +257,13 @@ export class ExtensionsModule {
         private readonly declineOntoSubflowRetriedCallout: EnablementModule['declineOntoSubflowRetriedCallout'],
         private readonly execute: AutomationEngine['execute'],
         private readonly executeKey: RunModule['executeKey'],
-        private readonly dispatching: DispatchModule['paused']['dispatching'],
         private readonly flowKeyNow: FlowSlotsModule['flowKeyNow'],
         private readonly flowSlotName: FlowSlotsModule['flowSlotName'],
         private readonly flowSlotPackage: FlowSlotsModule['flowSlotPackage'],
         private readonly isDisabledHolderSlot: FlowSlotsModule['isDisabledHolderSlot'],
         private readonly loneSharedFlowKey: FlowSlotsModule['loneSharedFlowKey'],
         private readonly settleFlowName: FlowSlotsModule['settleFlowName'],
-        private readonly readScheduledWorkPolicy: DispatchModule['readScheduledWorkPolicy'],
+        private readonly dispatch: () => Pick<DispatchModule, 'readScheduledWorkPolicy' | 'paused'>,
         private readonly describeUnboundReason: EnablementModule['describeUnboundReason'],
         private readonly seedRunVariables: FlowEvaluation['seedRunVariables'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
@@ -973,7 +972,7 @@ export class ExtensionsModule {
         //
         // The policy is read only for a time-triggered kind, as before: a
         // record-change or api flow never asks it.
-        const policy = isTimeTriggeredKind(resolved.triggerType) ? this.readScheduledWorkPolicy() : undefined;
+        const policy = isTimeTriggeredKind(resolved.triggerType) ? this.dispatch().readScheduledWorkPolicy() : undefined;
         if (policy !== undefined && !policy.enabled) {
             // [#21110] The sentence comes from the SAME reading that refused —
             // the host's own reason when its per-kernel policy carries one, else
@@ -1122,7 +1121,7 @@ export class ExtensionsModule {
                 ? { ...resolved.binding, refuseWrite: this.writeRefusal(flowName, resolved.binding.object) }
                 : resolved.binding;
             trigger.start(binding, (ctx: AutomationContext, dispatch?: FlowTriggerDispatch) => {
-                const followed = this.dispatching(ctx, dispatch?.claimKeys ?? []);
+                const followed = this.dispatch().paused.dispatching(ctx, dispatch?.claimKeys ?? []);
                 return run(ctx).then((result): FlowTriggerRunFailure | FlowTriggerRunPause | undefined => {
                     if (result === undefined) return undefined;
                     if (followed && result.status === 'paused' && result.runId) return { outcome: 'waiting', runId: result.runId };

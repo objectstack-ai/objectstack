@@ -164,7 +164,6 @@ export {
 import type {
     FlowDispatchOutcome,
     FlowDispatchClaim,
-    PausedDispatchFailure,
     MissedScheduledRun,
     MissedRunOutcome,
     FlowDispatchStore,
@@ -464,14 +463,12 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.evaluation.seedRunVariables(...a),
             (...a) => this.evaluateCondition(...a),
             (...a) => this.evaluation.renderFlowTerminalMessage(...a),
-            // The claims a time trigger made for the run say that it waits before its pause is stored.
-            async (run) => this.suspension.persistSuspendedRun(await this.dispatch.paused.parking(run)),
+            (...a) => this.suspension.persistSuspendedRun(...a),
             (...a) => this.suspension.watchLateBranches(...a),
             (...a) => this.suspension.resolveSuspensionChainForCancel(...a),
             (...a) => this.suspension.loadSuspendedRunStrict(...a),
             (...a) => this.suspension.forgetSuspendedRun(...a),
-            (...a) => this.dispatch.noteRunStarted(...a),
-            (...a) => this.dispatch.paused.noteRunLogged(...a),
+            () => this.dispatch,
             (...a) => this.extensions.executeNode(...a),
             () => this.extensions,
         );
@@ -484,11 +481,8 @@ export class AutomationEngine implements IAutomationService {
             options,
             this.collaborators,
             () => this.flows,
-            () => this.suspension.readStore(),
-            () => this.run.readMaxLogSize(),
-            (...a) => this.run.recordLog(...a),
-            (runId) => this.hasSuspendedRun(runId),
-            (...a) => this.getRun(...a),
+            () => this.suspension,
+            () => this.run,
         );
         this.extensions = new ExtensionsModule(
             this.collaborators,
@@ -520,14 +514,13 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.enablement.declineOntoSubflowRetriedCallout(...a),
             (...a) => this.execute(...a),
             (...a) => this.run.executeKey(...a),
-            (...a) => this.dispatch.paused.dispatching(...a),
             (...a) => this.slots.flowKeyNow(...a),
             (...a) => this.slots.flowSlotName(...a),
             (...a) => this.slots.flowSlotPackage(...a),
             (...a) => this.slots.isDisabledHolderSlot(...a),
             (...a) => this.slots.loneSharedFlowKey(...a),
             (...a) => this.slots.settleFlowName(...a),
-            (...a) => this.dispatch.readScheduledWorkPolicy(...a),
+            () => this.dispatch,
             (...a) => this.enablement.describeUnboundReason(...a),
             (...a) => this.evaluation.seedRunVariables(...a),
             (...a) => this.evaluateCondition(...a),
@@ -604,8 +597,6 @@ export class AutomationEngine implements IAutomationService {
 
     /**
      * Read one dispatch claim (#14501): `null` when the key was never claimed.
-     * It reads `waiting` while the run it started is paused, or is going on
-     * after its pause.
      *
      * A ledger that cannot answer reports the key as UNCLAIMED, never a guess.
      */
@@ -616,17 +607,7 @@ export class AutomationEngine implements IAutomationService {
     readDispatches(keys: readonly string[]): Promise<FlowDispatchClaim[] | null> {
         return this.dispatch.readDispatches(keys);
     }
-
-    /**
-     * The runs that failed after a pause and that no job run has named yet,
-     * among the dispatches whose claim key `isOwn` accepts. A run that fails at
-     * once fails the job run that started it; one that fails later has none, so
-     * the next job run of its flow asks here and names it. Each is answered
-     * once.
-     */
-    takePausedRunFailures(isOwn: (key: string) => boolean): Promise<PausedDispatchFailure[]> {
-        return this.dispatch.takePausedRunFailures(isOwn);
-    }
+    /** The runs that failed after a pause and that no job run has named yet, each answered once: see `DispatchModule#takePausedRunFailures`. */ takePausedRunFailures(isOwn: (key: string) => boolean) { return this.dispatch.takePausedRunFailures(isOwn); }
 
     /**
      * [#25235] How many missed due times one detection may record for one
