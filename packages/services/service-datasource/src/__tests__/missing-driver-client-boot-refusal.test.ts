@@ -54,7 +54,7 @@ vi.mock('@objectstack/driver-memory', () => ({}));
 import { DatasourceConnectionService, type ConnectionEngineLike } from '../datasource-connection-service.js';
 import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
 import {
-  GENERIC_CONNECT_FAILURE_REMEDY,
+  DEFAULT_CONNECT_FAILURE_REMEDY,
   UNBUILT_WORKSPACE_REMEDY,
   missingDriverClientRemedy,
 } from '../connect-failure-remedy.js';
@@ -198,11 +198,11 @@ describe('a missing database client refuses the boot with ITS install (#24909)',
     expect(outcome.result.status).toBe('failed-degraded');
   });
 
-  it('control: with the client present, a refused connection keeps the generic sentence', async () => {
+  it('control: with the client present, a refused connection ends on what to check for the main database', async () => {
     const { outcome } = await bootDefault('postgres', { url: 'postgres://app@127.0.0.1:1/app' });
     expect(outcome.refused).toBe(true);
     if (!outcome.refused) return;
     expect(outcome.error.message).toContain('ECONNREFUSED');
-    expect(outcome.error.message.endsWith(GENERIC_CONNECT_FAILURE_REMEDY)).toBe(true);
+    expect(outcome.error.message.endsWith(DEFAULT_CONNECT_FAILURE_REMEDY)).toBe(true);
   });
 });

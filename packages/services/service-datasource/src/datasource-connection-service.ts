@@ -43,7 +43,7 @@ import {
   assertDatasourcePoolSupported,
   unsupportedPoolIssue,
 } from './datasource-pool-support.js';
-import { connectFailureRemedy } from './connect-failure-remedy.js';
+import { connectFailureRemedy, defaultDegradedBootConsequence } from './connect-failure-remedy.js';
 import { connectionFailureOf, type ConnectionFailure } from './connection-failure.js';
 import {
   datasourceFileRefusal,
@@ -1504,7 +1504,9 @@ export class DatasourceConnectionService {
    * The fail-fast throw's closing sentence is chosen by CAUSE (#5794): a driver
    * package that could not be loaded at all gets `pnpm install && pnpm build`
    * and nothing else, because for that cause both halves of the generic advice
-   * are actively harmful — see `connect-failure-remedy.ts`. Everything above
+   * are actively harmful — see `connect-failure-remedy.ts`. The `default`
+   * datasource has its own sentence, in the throw and in the banner: the escape
+   * hatch does not get `os start` past its main database. Everything above
    * that sentence, and every other cause's text, is unchanged.
    */
   private handleFailure(
@@ -1566,15 +1568,18 @@ export class DatasourceConnectionService {
     }
 
     const why = causes.join('; ');
+    const isDefault = record.name === DEFAULT_DATASOURCE_NAME;
     if (!resolveAllowDriverConnectFailure()) {
-      throw new Error(`${msg}. (${why} ⇒ fail-fast per ADR-0062 D5). ${connectFailureRemedy(cause)}`);
+      throw new Error(`${msg}. (${why} ⇒ fail-fast per ADR-0062 D5). ${connectFailureRemedy(cause, isDefault)}`);
     }
+    const until = recovery ?? 'until it is reachable AND the server is restarted: nothing re-runs the connect.';
+    const consequence = isDefault
+      ? defaultDegradedBootConsequence(cause, until)
+      : `starting anyway. Queries against the objects bound to it fail with ERR_DATASOURCE_UNAVAILABLE ` +
+        `(HTTP 503) ${until} Its state shows as 'error' in Setup → Datasources.`;
     const banner =
-      `⚠️ DEGRADED BOOT: ${msg} (${why}), but OS_ALLOW_DRIVER_CONNECT_FAILURE is set — starting ` +
-      `anyway. Queries against the objects bound to it fail with ERR_DATASOURCE_UNAVAILABLE (HTTP ` +
-      `503) ${recovery ?? 'until it is reachable AND the server is restarted: nothing re-runs the connect.'} ` +
-      `Its state shows as 'error' in Setup → Datasources. Unset OS_ALLOW_DRIVER_CONNECT_FAILURE ` +
-      `to restore fail-fast boot.`;
+      `⚠️ DEGRADED BOOT: ${msg} (${why}), but OS_ALLOW_DRIVER_CONNECT_FAILURE is set — ` +
+      `${consequence} Unset OS_ALLOW_DRIVER_CONNECT_FAILURE to restore fail-fast boot.`;
     this.logger?.warn?.(banner);
     // …and again on a channel the host cannot silence — see the helper's note
     // on `os serve`'s boot-quiet stdout capture.
