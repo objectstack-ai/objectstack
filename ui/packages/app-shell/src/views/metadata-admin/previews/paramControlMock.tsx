@@ -51,7 +51,8 @@ export function paramControlMock({
       <Icon className="absolute end-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" aria-hidden />
     </div>
   );
-  const track = <div className="h-1.5 w-full rounded-full bg-muted"><div className="h-full w-1/3 rounded-full bg-primary" /></div>;
+  // Unfilled: a filled track would show a value the input does not have.
+  const track = <div className="h-1.5 w-full rounded-full bg-muted"><div className="h-full w-1.5 rounded-full bg-primary" /></div>;
 
   switch (widget) {
     case 'email':
