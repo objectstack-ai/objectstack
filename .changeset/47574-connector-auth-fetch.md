@@ -19,4 +19,4 @@ new AutomationServicePlugin({ connectorAuthFetch: myFetch });
 
 Without the option the global `fetch` is used, as before. The calls of a connector's own actions are sent by its provider, not with this option.
 
-Connecting an `authorization_code` instance whose provider no installed plugin registers now answers `400 VALIDATION_ERROR` and says which plugin to install. Reading its connection answers the same when nothing is stored. A stored connection can still be read and revoked.
+Connecting an `authorization_code` instance whose provider no installed plugin registers now answers `400 VALIDATION_ERROR` and says which plugin the operator has to install. Reading its connection answers the same when nothing is stored, and a callback that was waiting is refused before its code is used. A stored connection can still be read and revoked.

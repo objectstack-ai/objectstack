@@ -880,7 +880,9 @@ behind a `bearer` ref.
 The service sends its authorization requests with the global `fetch`: the token
 requests of an `oauth2` instance, the exchange of an `app-credential` instance,
 and the discovery and client registration of an `mcp` instance. A host can
-supply its own with `AutomationServicePluginOptions.connectorAuthFetch`. The
+supply its own with `AutomationServicePluginOptions.connectorAuthFetch`; it is
+handed each request's `redirect` mode and timeout `signal`, and must honor them
+as the global `fetch` does. The
 calls of a connector's own actions are sent by its provider, not with it.
 
 ### Request signing: `signed`

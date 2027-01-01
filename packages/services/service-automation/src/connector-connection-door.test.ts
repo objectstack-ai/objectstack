@@ -484,14 +484,18 @@ describe('ADR-0143 D4/D5 — connect an instance nobody authorized yet', () => {
     it('⛔ the door refuses an instance whose provider no plugin registered, naming it, on read and connect; once registered it connects', async () => {
         const { engine, provider, ql } = await boot();
         engine.unregisterConnectorProvider('granted');
+        engine.registerConnectorProvider('another_provider', provider.factory);
         const request = { connector: 'crm', context: ADMIN_A as never };
         const refusal = {
             status: 400,
             code: 'VALIDATION_ERROR',
-            message: expect.stringMatching(/^connector instance 'crm' declares provider 'granted', but no provider factory is registered\..*Installed providers: \[none\]/),
+            message: expect.stringMatching(/^connector instance 'crm' declares provider 'granted', but no provider factory is registered, .*has to install the connector plugin/),
         };
         await expect(engine.getConnectorConnection(request)).rejects.toMatchObject(refusal);
-        await expect(engine.beginConnectorConnection(request)).rejects.toMatchObject(refusal);
+        const err = await engine.beginConnectorConnection(request).catch((e) => e);
+        expect(err).toMatchObject(refusal);
+        // What else is installed is the operator's to read, in the server log.
+        expect(err.message).not.toContain('another_provider');
         expect(await rowsOf(ql)).toHaveLength(0);
         expect(idp.requests).toHaveLength(0);
 

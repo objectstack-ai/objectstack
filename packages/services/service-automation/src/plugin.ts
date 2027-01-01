@@ -1002,16 +1002,29 @@ function credentialHandleNotAppliedReason(name: string, provider: string, kind: 
         + 'out without the token. The instance is not served and is never called without its credential.';
 }
 
+/** The connector plugins that supply the built-in provider keys, as both missing-provider reasons name them. */
+const BUILT_IN_PROVIDER_PLUGINS = 'openapi → @objectstack/connector-openapi, mcp → @objectstack/connector-mcp, rest → @objectstack/connector-rest';
+
 /**
- * ADR-0097 — why an instance cannot be materialized or connected: no installed
- * plugin registered a factory for its provider. One text for the bring-up and
- * the connection door.
+ * ADR-0097 — why an instance cannot be materialized: no installed plugin
+ * registered a factory for its provider. Written for the operator, who reads
+ * it in the server log or the boot error and edits the stack.
  */
 function providerNotRegisteredReason(name: string, provider: string, installed: readonly string[]): string {
     return `connector instance '${name}' declares provider '${provider}', but no provider factory is registered. `
-        + 'Install the connector plugin that supplies it (openapi → @objectstack/connector-openapi, mcp → @objectstack/connector-mcp, '
-        + "rest → @objectstack/connector-rest) in the stack's plugins: array. Installed providers: "
-        + `[${installed.join(', ') || 'none'}] (ADR-0097).`;
+        + `Install the connector plugin that supplies it (${BUILT_IN_PROVIDER_PLUGINS}) in the stack's plugins: array. `
+        + `Installed providers: [${installed.join(', ') || 'none'}] (ADR-0097).`;
+}
+
+/**
+ * The same fault as the connection door answers it: written for the
+ * administrator who connects the instance. What the server has installed stays
+ * in the operator's text above.
+ */
+function providerNotRegisteredRefusal(name: string, provider: string): string {
+    return `connector instance '${name}' declares provider '${provider}', but no provider factory is registered, so the instance `
+        + 'is not served and cannot be connected. The operator of this server has to install the connector plugin that supplies it '
+        + `(${BUILT_IN_PROVIDER_PLUGINS}) (ADR-0097).`;
 }
 
 /**
@@ -5110,7 +5123,7 @@ export class AutomationServicePlugin implements Plugin {
      * ADR-0143 D5 — the declared `authorization_code` instance a connection
      * door call names, and the caller's organization and user. An instance
      * whose declaration cannot be served is refused here on every leg. One
-     * held only because its provider is not registered, or does not ask the
+     * not served only because its provider is not registered, or does not ask the
      * credential handle, is answered with that reason in `providerRefusal`, for the leg to judge: a
      * connect cannot help it, but a connection stored for it can still be read
      * and revoked.
@@ -5132,7 +5145,7 @@ export class AutomationServicePlugin implements Plugin {
         auth: Extract<OAuth2InstanceAuth, { grant: 'authorization_code' }>;
         organizationId: string;
         userId?: string;
-        /** The bring-up's reason when the provider is not registered (ADR-0097), or does not ask the credential handle (ADR-0143 D4). */
+        /** Why the provider cannot serve the instance: it is not registered (ADR-0097), or does not ask the credential handle (ADR-0143 D4). */
         providerRefusal?: string;
     }> {
         const name = request?.connector;
@@ -5168,7 +5181,7 @@ export class AutomationServicePlugin implements Plugin {
         const provider = entry.provider;
         const engine = this.engine;
         const providerRefusal = engine?.getConnectorProvider(provider) === undefined
-            ? providerNotRegisteredReason(name, provider, engine?.getRegisteredConnectorProviders() ?? [])
+            ? providerNotRegisteredRefusal(name, provider)
             : engine.providerAppliesCredentialHandle(provider)
                 ? undefined
                 : credentialHandleNotAppliedReason(name, provider, 'oauth2');
@@ -5367,7 +5380,7 @@ export class AutomationServicePlugin implements Plugin {
      * Connect step can show it before an administrator registers a client
      * with the vendor (ADR-0143 D2.1); with no base to derive it from the key
      * is absent, never a refusal: the read still answers the status. An
-     * instance its provider can never serve is refused with that reason
+     * instance its provider cannot serve is refused with that reason
      * instead of "not connected"; a connection stored for it is still
      * answered, so an administrator can see it and revoke it.
      */
