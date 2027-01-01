@@ -1774,6 +1774,33 @@ describe('an anonymous write carries no file (#25694, ruling C at every anonymou
       expect(await labelIn('zh-CN', { [OWNER]: 'fr' })).toBe('Picture');
     });
 
+    it.each([
+      ['A: declares en, reads German', ['en'], 'de', 'Foto'],
+      ['B: declares en and zh-Hans, reads Traditional Chinese', ['en', 'zh-Hans'], 'zh-Hant', '相片'],
+      ['CONTROL: declares en and zh-Hans, reads zh-CN', ['en', 'zh-Hans'], 'zh-CN', '照片'],
+    ])('[#47514] the field and the sentence in a language the project does not declare. %s', async (_case, declared, locale, label) => {
+      const SIMPLIFIED = '照片';
+      const packs: Record<string, string> = { en: 'Picture', 'zh-CN': SIMPLIFIED, 'zh-Hans': SIMPLIFIED, 'zh-Hant': '相片', de: 'Foto' };
+      const refusedIn = async (sourceLocale?: string) => {
+        const i18n = {
+          ...i18nOver({}),
+          getLocales: () => declared,
+          getTranslations: (code: string) => (packs[code]
+            ? { objects: { product: { fields: { image: { label: packs[code] } } } }, validation: { field: { anonymous_write_file_refused: packs[code] } } }
+            : {}),
+          t: (key: string, code: string) => (key === 'validation.field.anonymous_write_file_refused' ? (packs[code] ?? packs.en) : key),
+          getPackageSourceLocale: () => sourceLocale,
+        };
+        const engine = fakeEngine({ registry: { ...LABELLED, product: { ...LABELLED.product, _packageId: 'com.objectstack.shop' } }, files: [file()] });
+        installFileReferenceHooks(engine, () => fakeStorage(), silentLogger(), vi.fn(async () => true), () => i18n);
+        const err = await refusedBy(write(engine, 'insert', { image: 'file_a' }, 'p1', { session: guestSession, context: { ...GUEST, locale } }));
+        return err.fields[0] as { label: string; message: string };
+      };
+      expect(await refusedIn()).toMatchObject({ label, message: label });
+      // A package that declares `i18n` is read in its declared languages.
+      expect((await refusedIn('en')).label).toBe(declared.includes('zh-Hans') ? SIMPLIFIED : 'Picture');
+    });
+
     it('[#45687] a field the customer renamed is named as they wrote it, an untouched one by its translation', async () => {
       const i18n = i18nOver({ en: {}, 'zh-CN': { objects: { product: { fields: { image: { label: '照片' }, manual: { label: '手册' } } } } } });
       const withLabels = (image: string) => ({

@@ -88,13 +88,8 @@
  */
 
 import type { ResolveShareLinkResult, SecurityContext, ShareLink } from '@objectstack/spec/contracts';
-import {
-  itemOwnerPackageId,
-  itemTranslateOptions,
-  preferredLocaleFromHeader,
-  translateObject,
-  type TranslationBundle,
-} from '@objectstack/spec/system';
+import { itemOwnerPackageId, preferredLocaleFromHeader, translateObject } from '@objectstack/spec/system';
+import { readerTranslation } from './reader-translation.js';
 import { SHARE_PASSWORD_VARY } from './share-password-header.js';
 import { declaredShareLinkFieldShape, shapeSharedRecord, type ShareLinkFieldShape } from './share-link-field-shape.js';
 import {
@@ -281,17 +276,6 @@ function textOf(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
-/** Every locale the service holds, keyed by locale, as the metadata route builds it; `undefined` when it holds none. */
-function bundleOf(i18n: ShareLinkLabelI18n): TranslationBundle | undefined {
-  if (typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return undefined;
-  const bundle: Record<string, unknown> = {};
-  for (const locale of i18n.getLocales()) {
-    const data = i18n.getTranslations(locale);
-    if (data && typeof data === 'object') bundle[locale] = data;
-  }
-  return Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined;
-}
-
 /**
  * The object's packaged base as the meta door reads it (`packagedObjectBaseOf`
  * in `@objectstack/rest`, its `object` row: the protocol's
@@ -327,11 +311,13 @@ export function sharedObjectLabel(schema: unknown, request?: ShareLinkAnswerLoca
   try {
     const locale = requestLocaleOf(request);
     if (!locale) return authored;
-    const bundle = bundleOf(i18n);
-    if (!bundle) return authored;
+    const reader = readerTranslation(i18n, locale);
+    if (!reader) return authored;
     const packagedBase = packagedObjectBaseOf(request?.protocol, name);
+    const { bundle, options } = reader.forItem(itemOwnerPackageId(packagedBase, schema));
+    if (!bundle) return authored;
     const translated = translateObject({ name, label: authored }, bundle, {
-      ...itemTranslateOptions(i18n, locale, itemOwnerPackageId(packagedBase, schema)),
+      ...options,
       ...(packagedBase !== undefined ? { packagedBase } : {}),
     });
     return textOf(translated.label) ?? authored;

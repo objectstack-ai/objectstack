@@ -105,7 +105,6 @@ import { defaultVisibilityOf, markFilterSubtreeProvenance } from '@objectstack/s
 // for one defect class is what that module exists to prevent.
 import {
   BUILTIN_OPERATION_MESSAGES,
-  objectTranslateOptions,
   operationMessageTranslationKey,
   renderOperationMessage,
   resolveBundleLocale,
@@ -113,7 +112,6 @@ import {
   SystemFieldName,
   translateObject,
   type ObjectLike,
-  type TranslationBundle,
 } from '@objectstack/spec/system';
 // [#19989] The engine's own update-dispatch predicate, asked rather than
 // re-derived: step 3.6 needs to know which row the ENGINE will write.
@@ -121,7 +119,7 @@ import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from '@obj
 import type { II18nService, IMetadataService, IObjectQLEngine, RecordDepth, SharingWriteVerdict } from '@objectstack/spec/contracts';
 import { resolveCeilingDepth, resolveRecordDepth } from './record-depth.js';
 import { crossFieldClassRefusalCarriedBy, findCrossFieldClassRefusal } from '@objectstack/formula';
-import { declaredHttpStatus } from '@objectstack/types';
+import { declaredHttpStatus, readerText, readerTranslation } from '@objectstack/types';
 import type { SecurityPlugin } from './security-plugin.js';
 import { isGuestEnvelope, readUnlessRefused, requiredCapsForOperation } from './security-plugin.js';
 import {
@@ -358,9 +356,8 @@ export function denialTranslator(
 ): ((key: string, loc: string, params?: Record<string, unknown>) => string) | undefined {
   try {
     const i18n = ctx.getService<II18nService>('i18n');
-    const t = i18n?.t;
-    if (typeof t === 'function') {
-      return (key, loc, params) => t.call(i18n, key, loc, params);
+    if (typeof i18n?.t === 'function') {
+      return (key, loc, params) => readerText(i18n, key, loc, params);
     }
   } catch {
     // i18n is optional (ADR-0029 D8 registers it from another plugin, possibly
@@ -383,9 +380,8 @@ function engineRegistry(ctx: PluginContext): unknown {
  * [#34030] An object document with the labels a refusal's `userMessage` names,
  * in `locale`, put there by `translateObject` (`@objectstack/spec/system`) —
  * the translator the metadata route serves the object with, over the same
- * bundle (every locale the i18n service holds) and the same options
- * (`metaItemTranslateOptions` in rest), by the package that owns the
- * object and with its packaged base (`objectTranslateOptions`, #43800,
+ * table and the same options (`readerTranslation`, `@objectstack/types`), by
+ * the package that owns the object and with its packaged base (#43800,
  * #45687): a label the customer changed is named as they wrote it, so `doc`
  * carries the labels as served, untrimmed. So a request in the authored language reads the
  * label as written, never the `defaultLocale` row `t()` falls to. ⛔ No key is
@@ -393,10 +389,8 @@ function engineRegistry(ctx: PluginContext): unknown {
  *
  * `locale` is the sentence's locale, which may be a regional tag the service
  * holds no pack for (`en-US`). It is first negotiated against what
- * `getLocales()` reports, by `resolveBundleLocale` — the one negotiation rule
- * objectql (`negotiatedMessageLocale`), plugin-approvals
- * (`negotiatedReaderLocale`) and the metadata route ask before they translate
- * — so `en-US` reads as the authored `en` and names the master as `/meta`
+ * `getLocales()` reports, by `readerLocale` — the one rule every server-side
+ * reader and the metadata route ask before they translate — so `en-US` reads as the authored `en` and names the master as `/meta`
  * names it, instead of walking the fallback chain to the default language.
  * The tag passes through untouched when nothing matches. Every caller of this
  * function (the field-write and master-detail refusals) reads through it.
@@ -408,20 +402,8 @@ function engineRegistry(ctx: PluginContext): unknown {
 export function denialLabels<T extends ObjectLike>(ctx: PluginContext, doc: T, locale: string): T {
   try {
     const i18n = ctx.getService<II18nService>('i18n');
-    if (!i18n || typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return doc;
-    const bundle: Record<string, unknown> = {};
-    // `resolveBundleLocale` matches against a bundle's KEYS; the offered
-    // locales are exactly that key set, with no data behind them.
-    const offered: Record<string, true> = {};
-    for (const code of i18n.getLocales()) {
-      if (typeof code !== 'string' || code.length === 0) continue;
-      offered[code] = true;
-      const data = i18n.getTranslations(code);
-      if (data && typeof data === 'object') bundle[code] = data;
-    }
-    const negotiated = resolveBundleLocale(offered, locale) ?? locale;
-    const options = objectTranslateOptions(i18n, negotiated, engineRegistry(ctx), doc.name ?? '');
-    return translateObject(doc, Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined, options);
+    const translation = readerTranslation(i18n, locale)?.forObject(engineRegistry(ctx), doc.name ?? '');
+    return translation ? translateObject(doc, translation.bundle, translation.options) : doc;
   } catch {
     // i18n is optional (ADR-0029 D8 registers it from another plugin, possibly
     // later than this one), and a misbehaving one must not turn a 403 into a 500.

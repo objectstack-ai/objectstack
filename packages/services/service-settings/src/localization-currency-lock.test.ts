@@ -709,8 +709,9 @@ describe('the lock names its objects in the caller’s language', () => {
   /** An i18n service holding `objects.invoice.label` in zh-CN, authored in English. */
   const i18n = {
     getLocales: () => ['en', 'zh-CN'],
-    getTranslations: (locale: string) =>
-      locale === 'zh-CN' ? { objects: { invoice: { label: '发票' } } } : { objects: { invoice: { label: 'Invoice' } } },
+    // As the served service answers: a language it holds nothing in is an empty bundle.
+    getTranslations: (locale: string): Record<string, unknown> =>
+      ({ 'zh-CN': { objects: { invoice: { label: '发票' } } }, en: { objects: { invoice: { label: 'Invoice' } } } })[locale] ?? {},
     getDefaultLocale: () => 'en',
     getFallbackLocale: () => 'en',
   };
@@ -761,6 +762,25 @@ describe('the lock names its objects in the caller’s language', () => {
     expect(labels(declaring({}), registry)(invoice, 'ja')).toBe('Rechnung');
     expect(labels(declaring({}), registry)(invoice, 'zh-CN')).toBe('发票');
     expect(labels(declaring({ [OWNER]: 'de' }), registry)(invoice, 'ja')).toBe('Invoice');
+  });
+
+  it.each([
+    ['A: declares en, reads German', ['en'], 'de', 'Datei'],
+    ['B: declares en and zh-Hans, reads Traditional Chinese', ['en', 'zh-Hans'], 'zh-Hant', '檔案'],
+    ['CONTROL: declares en and zh-Hans, reads zh-CN', ['en', 'zh-Hans'], 'zh-CN', '文件'],
+  ])('[#47514] a platform object in a language the project does not declare. %s', (_case, declared, locale, label) => {
+    const packs: Record<string, string> = { en: 'File', 'zh-CN': '文件', 'zh-Hans': '文件', 'zh-Hant': '檔案', de: 'Datei' };
+    const service = (sourceLocale?: string) => ({
+      ...i18n,
+      getLocales: () => declared,
+      getTranslations: (code: string) => (packs[code] ? { objects: { sys_file: { label: packs[code] } } } : {}),
+      getPackageSourceLocale: () => sourceLocale,
+    });
+    const registry = { getObject: (name: string) => ({ name, label: 'File', _packageId: 'com.objectstack.storage' }) };
+    const file = { name: 'sys_file', label: 'File' };
+    expect(labels(service(), registry)(file, locale)).toBe(label);
+    // A package that declares `i18n` is read in its declared languages.
+    expect(labels(service('en'), registry)(file, locale)).toBe(declared.includes('zh-Hans') ? '文件' : 'File');
   });
 
   it('CONTROL: with no i18n service, no locale, or a service that throws, the authored label stands', async () => {

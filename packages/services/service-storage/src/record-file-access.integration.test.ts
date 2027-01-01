@@ -1173,6 +1173,38 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
       }
     });
 
+    it.each([
+      ['A: declares en, reads German', ['en'], 'de', 'Antrag', 'Police'],
+      ['B: declares en and zh-Hans, reads Traditional Chinese', ['en', 'zh-Hans'], 'zh-Hant', '報銷單', '保單'],
+      ['CONTROL: declares en and zh-Hans, reads zh-CN', ['en', 'zh-Hans'], 'zh-CN', '报销单', '保单'],
+    ] as const)('[#47514] the page names a platform object in a language the project does not declare. %s', async (_case, declared, locale, object, field) => {
+      const packs: Record<string, [string, string]> = {
+        en: ['Claim form', 'Policy file'], 'zh-CN': ['报销单', '保单'], 'zh-Hans': ['报销单', '保单'], 'zh-Hant': ['報銷單', '保單'], de: ['Antrag', 'Police'],
+      };
+      const service = (sourceLocale?: string) => ({
+        getLocales: () => [...declared],
+        getTranslations: (code: string) => (packs[code]
+          ? { objects: { claim: { label: packs[code][0], fields: { policy: { label: packs[code][1] } } } } } : {}),
+        getDefaultLocale: () => 'en',
+        getFallbackLocale: () => 'en',
+        getPackageSourceLocale: () => sourceLocale,
+      });
+      const grant = await files.createUploadLinkAs('claim', await titledClaim(), { field: 'policy' }, OWNER as never);
+      const pageOver = async (i18n: unknown) => {
+        let html = '';
+        await withServices({ i18n }, async () => { html = String((await openIn(tokenOf(grant.path), { 'accept-language': locale }))._sent); });
+        return html;
+      };
+      const html = await pageOver(service());
+      expect(html).toContain(object);
+      expect(html).toContain(field);
+      // A package that declares `i18n` is read in its declared languages.
+      const own = await pageOver(service('en'));
+      const [ownObject, ownField] = packs[(declared as readonly string[]).includes('zh-Hans') ? 'zh-CN' : 'en'];
+      expect(own).toContain(ownObject);
+      expect(own).toContain(ownField);
+    });
+
     it('an attachments link, a multi-file field and a record not yet created each name what they can', async () => {
       const id = await titledClaim();
       const attach = await files.createUploadLinkAs('claim', id, { attachments: true }, OWNER as never);
