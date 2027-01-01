@@ -140,15 +140,14 @@ export interface RoleExpectation {
   overview: boolean;
 }
 
-/** The ten groups, in the ruled order (epic ruling D1, `setup.app.ts`). */
+/** The nine groups, in the ruled order (epic ruling D1, regrouped by objectstack#47926, `setup.app.ts`). */
 export const ALL_GROUPS = [
   'Users & Organization',
+  'Company Settings',
   'Access & Sharing',
   'Apps & AI',
   'Routing & Approvals',
   'Audit & Data',
-  'Company Settings',
-  'Currency & Units',
   'Notifications',
   'Login & Security',
   'Integrations & Developer',
@@ -167,20 +166,23 @@ const PLATFORM_SETTINGS_ENTRIES = [
   'Approval Requests',
   'Assignment Rules',
   'Work Queues',
-  // group_access_sharing: plugin-sharing's entries.
+  // group_access_sharing: plugin-sharing's entry.
   'Sharing Rules',
+  // group_audit_data: no group gate; these carry it on the entry.
   'Sharing Details',
+  'Delivery Log',
   // group_notifications
   'Email Channel',
   'SMS Channel',
-  'Delivery Log',
   // group_login_security
   'Sign-in Methods',
   'Sessions',
-  // group_integrations_dev: the group's own gate.
+  // group_integrations_dev: no group gate (objectstack#47926); these carry it on the entry.
   'API Keys',
   'OAuth Applications',
   'Datasources',
+  'Webhooks',
+  'HTTP Deliveries',
   'Public Forms',
   'Data Retention',
   'File Storage',
@@ -195,23 +197,22 @@ export const ROLES = {
     overview: true,
     groups: ALL_GROUPS,
     sees: {
-      'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
+      'Users & Organization': ['Users', 'Invitations', 'Teams', 'Business Units'],
+      'Company Settings': ['Company Information', 'Branding', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps', 'Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
       // The access overview, the upgrade notices (objectstack#41804), then the
       // positions and permission-set lists the access directory opens, each
       // behind `studio.access` (`setup-nav.contributions.ts`), then
-      // plugin-sharing's two entries.
+      // plugin-sharing's Sharing Rules.
       // Position Members, Permission Set Grants and the directory hub are
       // retired from the menu (objectstack#41584): their old addresses
       // redirect.
-      'Access & Sharing': ['Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Sharing Rules', 'Sharing Details'],
+      'Access & Sharing': ['Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Sharing Rules'],
       'Apps & AI': ['Installed Apps', 'AI Model Service', 'Connect an AI Assistant'],
       'Routing & Approvals': ['Approval Requests', 'Approval History', 'Approval Delegations', 'Assignment Rules', 'Work Queues', 'Queue Members'],
-      'Audit & Data': ['Audit Log', 'Recycle Bin'],
-      'Company Settings': ['Branding', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
-      'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
-      Notifications: ['Notification Templates', 'Email Channel', 'SMS Channel', 'Notification Preferences', 'Delivery Log'],
+      'Audit & Data': ['Audit Log', 'Recycle Bin', 'Job Runs', 'Sharing Details', 'Delivery Log', 'Notification Events'],
+      Notifications: ['Notification Templates', 'Email Channel', 'SMS Channel', 'Notification Preferences'],
       'Login & Security': ['Sign-in Methods', 'Access policy', 'Sessions'],
-      'Integrations & Developer': ['API Keys', 'OAuth Applications', 'Datasources', 'Webhooks', 'HTTP Deliveries', 'Public Forms', 'Data Retention', 'File Storage'],
+      'Integrations & Developer': ['API Keys', 'OAuth Applications', 'Calendar subscriptions', 'Datasources', 'Webhooks', 'HTTP Deliveries', 'Public Forms', 'Data Retention', 'File Storage'],
     },
     exact: ['Access & Sharing'],
     // Retired from Setup by the epic: the All Settings hub (the command palette
@@ -222,31 +223,33 @@ export const ROLES = {
    * The auditor (`setup.access` + `view_all_audit_log`): the Audit Log, which
    * is gated on its own read capability, and the entries no capability gates;
    * nothing gated on `manage_platform_settings` (alone or by its group) and
-   * nothing gated on `studio.access`. Apps & AI, Routing & Approvals and
-   * Integrations & Developer are not shown at all: every entry of the first,
-   * and the whole of the other two, carry that gate. Access & Sharing is not
-   * shown either: its access entries carry `studio.access` and its sharing
-   * entries `manage_platform_settings` (objectstack#41584). Currency &
-   * Units and Notifications are shown for the object entries the member
-   * baseline reads (`member_default`).
+   * nothing gated on `studio.access`. Apps & AI and Routing & Approvals are not
+   * shown at all: every entry of the first, and the whole of the second, carry
+   * that gate. Access & Sharing is not shown either: its access entries carry
+   * `studio.access` and its sharing entry `manage_platform_settings`
+   * (objectstack#41584). Integrations & Developer is shown for Calendar
+   * subscriptions, the one entry there that asks for nothing
+   * (objectstack#47926). Notifications is shown for the object entries the
+   * member baseline reads (`member_default`).
    */
   auditor: {
     overview: false,
     groups: [
       'Users & Organization',
-      'Audit & Data',
       'Company Settings',
-      'Currency & Units',
+      'Audit & Data',
       'Notifications',
       'Login & Security',
+      'Integrations & Developer',
     ],
     sees: {
-      'Users & Organization': ['Company Information', 'Users'],
+      'Users & Organization': ['Users'],
+      'Company Settings': ['Company Information', 'Language & Region'],
       'Audit & Data': ['Audit Log', 'Recycle Bin'],
-      'Company Settings': ['Language & Region'],
       'Login & Security': ['Access policy'],
+      'Integrations & Developer': ['Calendar subscriptions'],
     },
-    exact: ['Audit & Data'],
+    exact: ['Audit & Data', 'Integrations & Developer'],
     notShown: ['System Overview', 'Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Position Members', 'Permission Set Grants', ...PLATFORM_SETTINGS_ENTRIES],
   },
   /**
@@ -255,30 +258,32 @@ export const ROLES = {
    * `manage_connector_connections`, and read on every object): every entry no
    * capability gates, the object entries included, since the set reads every
    * object. Nothing gated on `manage_platform_settings` (alone or by its
-   * group), so the same four groups as the auditor's are not shown (Access &
+   * group), so the same three groups as the auditor's are not shown (Access &
    * Sharing among them: nothing there it may open, `studio.access` or
    * `manage_platform_settings`); and not the Audit Log, whose
    * entry is gated on `view_all_audit_log`, which the set does not carry (a
    * platform administrator holds it by default, every other position only by
-   * explicit grant). No entry is gated on the capabilities it adds.
+   * explicit grant). Two entries are gated on the capabilities it adds:
+   * Notification Events (`setup.write`) and Connector Connections
+   * (`manage_connector_connections`).
    */
   deptAdmin: {
     overview: false,
     groups: [
       'Users & Organization',
-      'Audit & Data',
       'Company Settings',
-      'Currency & Units',
+      'Audit & Data',
       'Notifications',
       'Login & Security',
+      'Integrations & Developer',
     ],
     sees: {
-      'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
-      'Audit & Data': ['Recycle Bin'],
-      'Company Settings': ['Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
-      'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
+      'Users & Organization': ['Users', 'Invitations', 'Teams', 'Business Units'],
+      'Company Settings': ['Company Information', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps', 'Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
+      'Audit & Data': ['Recycle Bin', 'Notification Events'],
       Notifications: ['Notification Templates', 'Notification Preferences'],
       'Login & Security': ['Access policy'],
+      'Integrations & Developer': ['Calendar subscriptions', 'Connector Connections'],
     },
     exact: ['Audit & Data'],
     notShown: ['System Overview', 'Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Position Members', 'Permission Set Grants', 'Audit Log', ...PLATFORM_SETTINGS_ENTRIES],
@@ -451,7 +456,7 @@ export function defineSetupNavSuite(kind: Viewport): void {
         const page = await openSetupAs(kind, role, browser, request);
         const menu = setupMenu(page, kind);
         await menuDrawn(menu, expected.groups[0]);
-        // Audit & Data opens by default (ruling: the first five groups) and holds
+        // Audit & Data opens by default (as the other day-to-day groups) and holds
         // no role's landing page; Company Settings starts closed.
         const opened = groupButton(menu, 'Audit & Data');
         const closed = groupButton(menu, 'Company Settings');

@@ -271,3 +271,26 @@ describe('CommitTimeline — a revert of a commit changed since asks first (ADR-
     expect(onReverted).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('CommitTimeline — a row names people and changes, not ids (objectstack#46635)', () => {
+  const commit = (over: Record<string, unknown>) => ({ id: 'cmt_a1', operation: 'apply', message: 'Add a field', itemCount: 1, ...over });
+
+  it('shows who made the change by name, and keeps the id where the directory has none', async () => {
+    mockCommitsResponse(200, [commit({ actor: 'u_peer' }), commit({ id: 'cmt_b2', actor: 'u_gone' })]);
+    renderTimeline();
+    await waitFor(() => expect(screen.getByText('· Peer Person')).toHaveAttribute('title', 'u_peer'));
+    expect(screen.queryByText(/u_peer/)).toBeNull();
+    expect(screen.getByText('· u_gone')).toBeInTheDocument();
+  });
+
+  it('a revert named after a commit id reads in words; one named after a message keeps it', async () => {
+    mockCommitsResponse(200, [
+      commit({ id: 'cmt_c3', operation: 'revert', message: 'Revert: cmt_a1' }),
+      commit({ id: 'cmt_d4', operation: 'revert', message: 'Revert: Add a field' }),
+    ]);
+    renderTimeline();
+    expect(await screen.findByText('Reverted a change')).toBeInTheDocument();
+    expect(screen.getByText('Revert: Add a field')).toBeInTheDocument();
+    expect(screen.queryByText(/cmt_/)).toBeNull();
+  });
+});

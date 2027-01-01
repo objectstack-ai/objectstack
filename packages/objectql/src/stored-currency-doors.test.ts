@@ -102,6 +102,16 @@ describe('a stored computed amount and what a write may read (#46822)', () => {
     expect([t.storeFor('sd_plain').get(row.id).amount, settingsReads]).toEqual([2.01, 2]);
   });
 
+  it('the currency is asked for alone where the host can answer it alone', async () => {
+    const asked: unknown[] = [];
+    t.engine.setHomeLocalizationResolver(Object.assign(
+      async () => { asked.push('both'); return { currency: 'USD' }; },
+      { currencyAlone: async (organizationId: string | undefined) => { asked.push(organizationId); return 'JPY'; } },
+    ));
+    const row = await t.engine.insert('sd_plain', { raw: 1.6 }, SYSTEM as any);
+    expect([row.amount, asked]).toEqual([2, [undefined]]);
+  });
+
   it('a code a hook writes on the parent before the row lands is the one the amount is rounded to', async () => {
     t.engine.registerHook('beforeInsert', async () => { t.storeFor('sd_invoice').get('i2').code = 'JPY'; }, { object: 'sd_line' } as any);
     t.storeFor('sd_invoice').set('i2', { id: 'i2', code: 'KWD' });

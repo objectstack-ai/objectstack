@@ -30,6 +30,7 @@ import { areaHoldsPage, areaPageEntry, firstAreaPage, menuAreasOnAppAddress, pag
 import { readAreaMemory } from './areaPages.js';
 import { SIDEBAR_AREA_STATE } from './sidebarAreaElection.js';
 import { useAreaPageScope } from './useAreaNavigation.js';
+import { declaredSelectorIds } from '../views/navUnknownName.js';
 
 /** Where opening an app leads. */
 export interface AppOpening {
@@ -109,7 +110,7 @@ export function useAppOpenings(): (app: any) => AppOpening {
       basePath,
       areas: visibleAppAreas(menuAreasOnAppAddress(apps, app), gates),
       gates,
-      templateContext,
+      templateContext: { ...templateContext, contextSelectorIds: declaredSelectorIds(app) },
     };
     // An area picked and left without a page of its own opens on its first entry.
     const page = memory.page === undefined ? firstAreaPage(view, memory.areaId) : `${basePath}${memory.page}`;

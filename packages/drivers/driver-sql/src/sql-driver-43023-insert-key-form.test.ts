@@ -81,7 +81,7 @@ for (const dialect of DIALECT_CELLS) {
         }
       });
       afterAll(async () => {
-        for (const shape of [...Object.keys(keys), 'extra', 'behind', 'unfilled', 'unbacked', 'big']) await knex.raw(`DROP TABLE IF EXISTS t43023_${shape}`);
+        for (const shape of [...Object.keys(keys), 'extra', 'behind', 'unfilled', 'unbacked', 'big', ...['decimal_10_2_', 'decimal_20_0_', 'bigint', 'decimal_8_2_zerofill', 'bigint_20_zerofill'].map((type) => `spelled_${type}`)]) await knex.raw(`DROP TABLE IF EXISTS t43023_${shape}`);
         if (cell.id === 'pg') {
           await knex.raw('DROP SEQUENCE IF EXISTS os43023_seq');
           await knex.raw('DROP DOMAIN IF EXISTS os43023_key');
@@ -153,6 +153,44 @@ for (const dialect of DIALECT_CELLS) {
         }
         expect(await stored('t43023_unbacked')).toEqual([]);
       });
+
+      // [#45982] MySQL stored the row, looked for the text that was sent, found `12.00` and failed.
+      if (cell.id === 'mysql' || cell.id === 'pg') {
+        it.each([
+          ['decimal(10,2)', { '12': '12.00', '+13.5': '13.50', '014': '14.00', '1.5e1': '15.00', '-16.0': '-16.00', '.5': '0.50', '0': '0.00' }, 17, '17.00'],
+          ['decimal(20,0)', { '7.0': '7', '1e2': '100', '+9007199254740993': '9007199254740993', '9007199254740992.0': '9007199254740992' }, 8, '8'],
+          ['bigint', { '+9007199254740993': '9007199254740993', '0012': '12', '-7': '-7' }, 8, '8'],
+          ...(cell.id === 'mysql' ? [
+            ['decimal(8,2) zerofill', { '12': '000012.00', '+13.5': '000013.50' }, 8, '000008.00'],
+            ['bigint(20) zerofill', { '+9007199254740993': '00009007199254740993', '0012': '12' }, 8, '8'],
+          ] as const : []),
+        ] as const)('an own id over %s is answered as the column prints it, however it was spelled', async (ddl, spellings, number, printed) => {
+          // A table of its own: the driver keeps what it read of a table's columns.
+          const table = `t43023_spelled_${ddl.replace(/\W+/g, '_')}`;
+          const name = await setUp(table, `${ddl} PRIMARY KEY`);
+          const wanted = Object.entries(spellings).map(([id, answered]) => [id, answered] as const);
+          const named = (rows: Array<Record<string, unknown>>) => rows.map((row) => [String(row.id), row.title]);
+          for (const [id, answered] of wanted) {
+            expect(named([await driver.create(name, { id, title: id }, BYPASS)])).toEqual([[answered, id]]);
+          }
+          expect(named([await driver.create(name, { id: number, title: 'number' }, BYPASS)])).toEqual([[printed, 'number']]);
+          expect(await stored(table)).toHaveLength(wanted.length + 1);
+
+          await knex(table).delete();
+          // In the written order, which is not the order of the keys.
+          expect(named(await driver.bulkCreate(name, wanted.map(([id]) => ({ id, title: id })), BYPASS))).toEqual(wanted.map(([id, answered]) => [answered, id]));
+          expect(await stored(table)).toHaveLength(wanted.length);
+
+          // An upsert, over the rows that are there and as new ones.
+          for (const emptied of [false, true]) {
+            if (emptied) await knex(table).delete();
+            for (const [id, answered] of wanted) {
+              expect(named([await driver.upsert(name, { id, title: `again ${id}` }, ['id'], BYPASS)])).toEqual([[answered, `again ${id}`]]);
+            }
+            expect(await stored(table)).toHaveLength(wanted.length);
+          }
+        });
+      }
 
       if (cell.id === 'mysql') {
         it('a generated key past 2^53 is answered exactly', async () => {

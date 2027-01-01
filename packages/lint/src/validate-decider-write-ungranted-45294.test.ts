@@ -169,3 +169,26 @@ describe('what the explanation says', () => {
     expect(said).not.toContain('is not read');
   });
 });
+
+describe('two packages hold a set of one name', () => {
+  const started = (): AnyRec => {
+    const flow = approvalFlow();
+    (flow.nodes as AnyRec[])[0]!.config = { objectName: 'purchase_request', triggerType: 'record-after-update' };
+    (flow.nodes as AnyRec[])[1]!.type = 'update_record';
+    (flow.nodes as AnyRec[])[1]!.config = { objectName: 'purchase_request', fields: { status: 'sent' } };
+    (flow.nodes as AnyRec[]).push({ id: 'late', type: 'approval', label: 'Late', config: { approvers: [] } });
+    return flow;
+  };
+  const closed = (owner: string, editable = false): AnyRec =>
+    set('clerk', EDIT, { _packageId: owner, fields: { 'purchase_request.status': { readable: true, editable } } });
+  const stack = (...permissions: AnyRec[]): AnyRec => ({ objects: [REQUEST], flows: [started()], permissions, positions: [] });
+
+  it('says once that the holders of a set of the name may not write, and again when a second one may not', () => {
+    const both = stack(closed('com.example.a'), closed('com.example.b'));
+    expect(at(both)).toEqual(['flows[0].nodes[1]', 'flows[0].nodes[2]']);
+    const before = stack(closed('com.example.a'), closed('com.example.b', true));
+    expect(at(before)).toEqual(['flows[0].nodes[1]', 'flows[0].nodes[2]']);
+    expect(addedDeciderWriteFindings(before, both).map((f) => f.path)).toEqual(['flows[0].nodes[1]', 'flows[0].nodes[2]']);
+    expect(addedDeciderWriteFindings(both, before)).toEqual([]);
+  });
+});

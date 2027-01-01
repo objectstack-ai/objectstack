@@ -5081,6 +5081,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Seed Key",
         help: "Identifies a row of the seed data: the fields it was matched by and their values, as JSON, for example `[[\"name\",\"Acme\"]]`."
       },
+      record_id: {
+        label: "Record ID",
+        help: "The record the seed data created for the key. Empty when a record with the same key was already there, and for records loaded before this was kept."
+      },
       organization_id: {
         label: "Organization",
         help: "The organization the seed row landed in. Deleting the organization deletes its rows."
