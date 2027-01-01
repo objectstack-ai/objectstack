@@ -1441,6 +1441,11 @@ export type { FlowReadSortFinding, FlowReadSortSeverity } from './validate-flow-
 export { validateFlowCalledInputs, FLOW_CALLED_INPUT_OBJECT_MISSING, FLOW_CALLED_INPUT_NOT_FOLLOWED } from './validate-flow-called-inputs.js';
 export type { FlowCalledInputFinding } from './validate-flow-called-inputs.js';
 
+// An approval step that leaves it to its flow to tell the submitter the outcome
+// (`outcomeNotice`), and no step behind that edge can tell anybody.
+export { validateApprovalOutcomeNotice, FLOW_APPROVAL_OUTCOME_UNTOLD } from './validate-approval-outcome-notice.js';
+export type { ApprovalOutcomeNoticeFinding } from './validate-approval-outcome-notice.js';
+
 // A `notify` node's email-field recipient (`{ emailField }`) against the
 // trigger object's declared fields: the field must exist and be `email`-typed.
 export {
