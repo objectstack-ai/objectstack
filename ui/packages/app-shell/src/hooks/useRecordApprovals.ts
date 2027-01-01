@@ -210,6 +210,8 @@ export interface ApprovalRequestLite {
     can_override?: boolean;
     /** objectstack#46496: the viewer may take the request back because they may edit the record. */
     can_recall_as_editor?: boolean;
+    /** objectstack#47665: the request waits on a step left to its named approvers: nobody else may decide, reassign or recall it. */
+    named_approvers_only?: boolean;
     /** objectstack#47665: on a step left to its named approvers, an administrator may hand the request on: none of them can decide it. */
     can_override_reassign?: boolean;
     /** objectstack#47725: the viewer is a stand-by approver of the step: they may approve and reject, and nothing else. */

@@ -275,6 +275,17 @@ describe('record page → band: who may see recall (objectui#6464)', () => {
     expect(probe.getAttribute('data-approval-is-submitter')).toBe('true');
   });
 
+  /** objectstack#47665: the step is left to its named approvers, and the server refuses the submitter's recall. */
+  it('withdraws recall from the submitter on a step left to its named approvers', async () => {
+    stubApprovalsApi(pendingRequest({
+      viewer: { can_act: false, is_submitter: true, can_override: false, named_approvers_only: true },
+    }));
+    renderRecordPage();
+
+    const probe = await settledProbe(true);
+    expect(probe.getAttribute('data-approval-is-submitter')).toBe('false');
+  });
+
   /**
    * Older server, no `viewer` block: the page falls back to comparing the row's
    * `submitter_id` against the signed-in id — and must reach the SAME verdict,

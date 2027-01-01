@@ -92,7 +92,7 @@ import {
   isOverrideOnlyViewer,
   waitsOnNoOne,
 } from '../utils/approvalOverride.js';
-import { currentStepNumber, isActingApprover, isLeadDecision } from '../utils/approvalDecisionFold.js';
+import { currentStepNumber, isActingApprover, isLeadDecision, isStandbyApprover } from '../utils/approvalDecisionFold.js';
 import {
   approverCopyFrom,
   approverDisplay,
@@ -191,6 +191,8 @@ export interface DeclaredActionsBarProps {
    * - an approver (`can_act`): the decisions (`isLeadDecision`) as the only
    *   buttons, the approve one the page's one filled button, then one `⋯`
    *   holding the other levers, a separator, and the record's own actions;
+   * - a stand-by approver of the step (`can_decide_as_standby`,
+   *   objectstack#47725): the decisions the same way, then the same `⋯`;
    * - the submitter (`is_submitter`, no slot): the submitter's levers —
    *   resubmit, recall, remind, read off their routes — as buttons, then the
    *   same `⋯`;
@@ -1167,7 +1169,7 @@ const DeclaredActionsToolbar: React.FC<
   const unfolded = headerParts ? permitted.filter((action) => !folded.includes(action)) : [];
   const headerLeads = !headerParts
     ? []
-    : isActingApprover(record)
+    : isActingApprover(record) || isStandbyApprover(record)
       ? unfolded.filter((action) => isLeadDecision(action))
       : isSubmitterViewer(record)
         ? unfolded

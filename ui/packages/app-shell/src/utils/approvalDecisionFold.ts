@@ -57,6 +57,16 @@ export function isActingApprover(record: unknown): boolean {
 }
 
 /**
+ * May this viewer decide the request as a stand-by approver of its step
+ * (objectstack#47725)? They were not asked, so the request is no task of
+ * theirs, and the two decisions are all they may do. The server's
+ * `viewer.can_decide_as_standby`, strictly, like {@link isActingApprover}.
+ */
+export function isStandbyApprover(record: unknown): boolean {
+  return (record as { viewer?: { can_decide_as_standby?: unknown } | null } | null | undefined)?.viewer?.can_decide_as_standby === true;
+}
+
+/**
  * The 1-based number of the request's current step on its served route
  * (`flow_route.steps`, the list every step line draws), or `undefined` when
  * the route is absent or names no current step.

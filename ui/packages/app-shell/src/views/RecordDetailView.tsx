@@ -2702,7 +2702,10 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // A lock the viewer knows only from the record lock is one whose request they
   // cannot read, and the submitter can always read their own: `false`, so the
   // band offers this reader no recall.
-  const approvalIsSubmitter = lockedForReader
+  //
+  // Nor may the submitter on a step left to its named approvers
+  // (objectstack#47665), which the server refuses their recall on.
+  const approvalIsSubmitter = lockedForReader || approvals.pendingRequest?.viewer?.named_approvers_only === true
     ? false
     : isSubmitterOf(approvals.pendingRequest, user?.id);
   // Does this page mount the pending request's declared decision bar
