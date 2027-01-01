@@ -1043,7 +1043,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       referenceNameVisible: {
         label: "Mostrar nome quando ilegível",
-        helpText: "Permite que um leitor deste registro veja o nome do registro referenciado, como texto simples sem link, mesmo quando ele não pode abrir esse registro. Nada mais dele é exibido, e uma regra de campo no nome continua valendo (o nome passa então a ser Registro # e o id). Não definido: essa referência aparece como um registro restrito."
+        helpText: "Permite que um leitor deste registro veja o nome do registro referenciado, como texto simples sem link, mesmo quando ele não pode abrir esse registro. Nada mais dele é exibido, e uma regra de campo no nome continua valendo (o nome passa então a ser Registro # e o id). Mesmo com isto ativado, um registro de algumas tabelas da plataforma continua aparecendo como Registro # e o id para quem não pode abri-lo: o feed de atividades, os comentários e suas reações, os anexos e suas versões, os e-mails enviados e recebidos e seus vínculos com registros, as notificações no aplicativo, e os dispositivos e vínculos de espaços de chat de uma pessoa. Não definido: essa referência aparece como um registro restrito."
       },
       deleteBehavior: {
         label: "Comportamento na exclusão",

@@ -1043,7 +1043,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       referenceNameVisible: {
         label: "Show Name When Unreadable",
-        helpText: "Lets a reader of this record see the referenced record's name, as plain text with no link, even when they may not open that record. Nothing else of it is shown, and a field-level rule on the name still holds (the name then reads Record # and the id). Unset: such a reference shows as a restricted record."
+        helpText: "Lets a reader of this record see the referenced record's name, as plain text with no link, even when they may not open that record. Nothing else of it is shown, and a field-level rule on the name still holds (the name then reads Record # and the id). With this on, a record of some platform tables still reads Record # and the id to a reader who may not open it: the activity stream, comments and their reactions, attachments and their versions, sent and received mail and its links to records, in-app notifications, and a person's devices and chat-workspace links. Unset: such a reference shows as a restricted record."
       },
       deleteBehavior: {
         label: "Delete Behavior",
