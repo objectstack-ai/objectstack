@@ -31,6 +31,7 @@
     "@objectstack/objectql": "workspace:*",
     "@objectstack/platform-objects": "workspace:*",
     "@objectstack/spec": "workspace:*",
+    "@objectstack/types": "workspace:*",
     "nodemailer": "^10.6.2"
   },
   "devDependencies": {

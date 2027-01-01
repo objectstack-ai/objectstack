@@ -4173,7 +4173,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Abgeschlossen am"
       },
       created_by: {
-        label: "Angelegt von"
+        label: "Erstellt von"
       },
       created_at: {
         label: "Erstellt am"
@@ -4279,7 +4279,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Als JSON serialisiertes Array von Klassifizierungs-Tags"
       },
       created_by: {
-        label: "Angelegt von"
+        label: "Erstellt von"
       },
       created_at: {
         label: "Erstellt am"

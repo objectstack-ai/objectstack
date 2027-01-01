@@ -11,7 +11,7 @@
  *
  *  - the sentence is `hooks.<hook>.refusals.<CODE>.message`, picked through the
  *    `i18n` service in the caller's `HookContext.session.locale` (negotiated by
- *    `resolveBundleLocale`, the one negotiation rule), else the declared
+ *    `readerTextLocale`, `@objectstack/types`), else the declared
  *    `message` — served as the error's caller-facing sentence (`innerMessage`)
  *    and marked as the end user's (`userMessage`, the objectui#5210 opt-in);
  *  - the status is the declared `status`, else 400;
@@ -102,11 +102,10 @@ import {
   hookRefusalMessageKey,
   itemOwnerPackageId,
   readItemTranslation,
-  resolveBundleLocale,
 } from '@objectstack/spec/system';
 import { templateEngine } from '@objectstack/formula';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from '@objectstack/objectql';
-import { sandboxBusinessMessage } from '@objectstack/types';
+import { readerLocale, readerText, readerTextLocale, sandboxBusinessMessage } from '@objectstack/types';
 import {
   SandboxError,
   isHostRelayedSandboxError,
@@ -248,26 +247,6 @@ function actionOwner(action: ActionRefusalDeclaration): RefusalOwner {
 function catalogueOf(hook: Pick<Hook, 'refusals'> | ActionRefusalDeclaration): Record<string, DeclaredRefusal> | undefined {
   const refusals = (hook as { refusals?: unknown }).refusals;
   return refusals && typeof refusals === 'object' ? (refusals as Record<string, DeclaredRefusal>) : undefined;
-}
-
-/**
- * The locale the service can answer in for `requested` — `resolveBundleLocale`
- * against what it holds. Shared with a hook's declared text (`hook-text.ts`).
- */
-export function negotiatedLocale(service: HookRefusalI18nService, requested: string): string {
-  if (typeof service.getLocales !== 'function') return requested;
-  let available: unknown;
-  try {
-    available = service.getLocales();
-  } catch {
-    return requested;
-  }
-  if (!Array.isArray(available) || available.length === 0) return requested;
-  const offered: Record<string, true> = {};
-  for (const code of available) {
-    if (typeof code === 'string' && code.length > 0) offered[code] = true;
-  }
-  return resolveBundleLocale(offered, requested) ?? requested;
 }
 
 /**
@@ -429,7 +408,8 @@ function pickTranslatedSentence(
   if (!service || typeof service.t !== 'function') return undefined;
   const key = owner.messageKey(code, reason);
   try {
-    const translated = readItemTranslation(service, key, negotiatedLocale(service, locale), owner.packageId ?? i18n.packageId);
+    const packageId = owner.packageId ?? i18n.packageId;
+    const translated = readItemTranslation(service, key, readerTextLocale(service, key, locale, packageId), packageId);
     if (translated !== undefined && translated.trim().length > 0) return translated;
   } catch (err: unknown) {
     logger?.warn?.(
@@ -570,8 +550,7 @@ function answeredRefusal(
         return undefined;
       }
       if (typeof service?.t !== 'function') return undefined;
-      const { t } = service;
-      return { locale: negotiatedLocale(service, locale), translate: (key, inLocale) => t.call(service, key, inLocale) };
+      return { locale: readerLocale(service, locale), translate: (key, inLocale) => readerText(service, key, inLocale) };
     },
     door,
     answerBy: opts.answerBy,

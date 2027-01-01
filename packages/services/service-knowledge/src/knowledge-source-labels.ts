@@ -22,12 +22,8 @@
  */
 
 import type { II18nService } from '@objectstack/spec/contracts';
-import {
-  itemTranslateOptions,
-  resolveBundleLocale,
-  translateKnowledgeSource,
-  type TranslationBundle,
-} from '@objectstack/spec/system';
+import { translateKnowledgeSource } from '@objectstack/spec/system';
+import { readerTranslation, type ReaderTranslation } from '@objectstack/types';
 import type { KnowledgeService, KnowledgeSourceDescription } from './knowledge-service.js';
 import { knowledgeServiceHost } from './knowledge-service-host.js';
 import { describeIndexedSource } from './knowledge-service-sources.js';
@@ -65,12 +61,13 @@ type I18n = Partial<II18nService>;
 const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** `row` with its `source_label` in the reader's language, or `row` itself. */
-function localizedRow(row: unknown, sourceAt: IndexedSourceLookup, i18n: I18n, bundle: TranslationBundle, locale: string): unknown {
+function localizedRow(row: unknown, sourceAt: IndexedSourceLookup, reader: ReaderTranslation): unknown {
   if (!isRow(row) || typeof row.source_label !== 'string' || typeof row.id !== 'string') return row;
   const held = sourceAt(row.id);
   if (!held) return row;
   const doc = { name: held.source.name, label: row.source_label };
-  const { label } = translateKnowledgeSource(doc, bundle, itemTranslateOptions(i18n, locale, held.packageId));
+  const { bundle, options } = reader.forItem(held.packageId);
+  const { label } = translateKnowledgeSource(doc, bundle, options);
   return label === row.source_label ? row : { ...row, source_label: label };
 }
 
@@ -91,16 +88,9 @@ export function bindSourceLabelHook(
     const requested = ctx.session?.locale;
     if (ctx.session?.isSystem === true || !requested || !ctx.result) return;
     try {
-      const held = i18n();
-      if (typeof held?.getLocales !== 'function' || typeof held.getTranslations !== 'function') return;
-      const bundle: Record<string, unknown> = {};
-      for (const code of held.getLocales()) {
-        const data = held.getTranslations(code);
-        if (isRow(data)) bundle[code] = data;
-      }
-      const translations = bundle as TranslationBundle;
-      const locale = resolveBundleLocale(translations, requested) ?? requested;
-      const localize = (row: unknown) => localizedRow(row, sourceAt, held, translations, locale);
+      const reader = readerTranslation(i18n(), requested);
+      if (!reader) return;
+      const localize = (row: unknown) => localizedRow(row, sourceAt, reader);
       ctx.result = Array.isArray(ctx.result) ? ctx.result.map(localize) : localize(ctx.result);
     } catch {
       // The stored label stands (module doc).
