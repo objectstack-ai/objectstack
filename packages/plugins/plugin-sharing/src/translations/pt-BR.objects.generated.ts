@@ -259,7 +259,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Expira em",
-        help: "Quando definido, resolveToken retorna null após este carimbo de data/hora"
+        help: "A partir deste momento, o link deixa de funcionar. Vazio significa que ele não expira."
       },
       email_allowlist: {
         label: "Lista de e-mails permitidos",
@@ -290,11 +290,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "Último uso",
-        help: "Registrado por resolveToken; o painel usa isso para destacar os links ativos"
+        help: "Quando o conteúdo compartilhado foi visto pela última vez por este link. Vazio se o link nunca foi usado."
       },
       use_count: {
         label: "Contagem de usos",
-        help: "Incrementado por resolveToken a cada resolução bem-sucedida"
+        help: "Quantas vezes o conteúdo compartilhado foi visto por este link."
       }
     },
     _views: {

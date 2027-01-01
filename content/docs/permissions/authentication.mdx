@@ -782,7 +782,7 @@ organization the send resolves to, `tenancy.defaultOrgId()`:
 
 - Under the `single` posture that is the Default Organization, so the Default
   Organization's row is used.
-- Under `isolated` and `group` it resolves to no organization: no row is read
+- Under `isolated` it resolves to no organization: no row is read
   and the built-in text is sent, so one organization's row never decides the
   text another organization's user receives.
 
@@ -1606,8 +1606,8 @@ const response = await fetch('http://localhost:3000/api/v1/auth/admin/create-use
 // → { success, data: { user, organizationId?, membershipCreated, temporaryPassword? } }
 ```
 
-**Which organization the user joins.** Under a walled posture (`group` /
-`isolated`) the new user joins the calling administrator's **current**
+**Which organization the user joins.** Under the walled posture
+(`isolated`) the new user joins the calling administrator's **current**
 (active) organization as `member`, in the same step as the account — the
 organization the administrator has switched to in the console. There is no
 organization choice: to add someone to another organization, switch to it
@@ -1785,7 +1785,7 @@ every row through better-auth so the accounts are login-capable:
   writes (`banned`, for example), a field added through the interface, `image`
   and `locale` on a new user, and the `email` of a user matched by phone.
 - **Which organization the rows join** follows [Create a User Directly](#create-a-user-directly):
-  under a walled posture (`group` / `isolated`) every imported user joins your
+  under the walled posture (`isolated`) every imported user joins your
   **current** organization as `member`, each row in the same step as its
   account, so the `positions` column validates against that organization. A row
   the organization refuses (its membership limit, say) is failed on its row

@@ -59,7 +59,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_file: {
     label: "システムファイル",
     pluralLabel: "システムファイル",
-    description: "ストレージサービスのファイルメタデータ(fileId ↔ key マッピング)",
+    description: "ストレージサービスが保管するファイル。各ファイルの情報と、内容の保存場所を記録します。",
     fields: {
       id: {
         label: "ファイル ID"

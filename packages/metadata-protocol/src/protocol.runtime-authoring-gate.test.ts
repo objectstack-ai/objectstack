@@ -6441,6 +6441,51 @@ describe('runtime authoring gate on OBJECT writes — a validation rule comparin
     });
 });
 
+/** [#41514] The positions the label check did not read: an object's own list, a line's hand lock over its header, a page's grid and form. */
+describe('runtime authoring gate — an option label in four more positions (#41514)', () => {
+    const order = (word?: string) => ({
+        name: 'fx_order', label: 'Order', sharingModel: 'private',
+        fields: {
+            name: { type: 'text', label: 'Name' },
+            status: { type: 'select', label: 'Status', options: [{ label: 'Confirmed', value: 'confirmed' }, { label: 'Draft', value: 'draft' }] },
+        },
+        fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'fx_line' }],
+        ...(word && { listViews: { all: { label: 'All', type: 'grid', columns: ['name'], conditionalFormatting: [{ condition: `record.status == '${word}'`, style: { color: 'red' } }] } } }),
+    });
+    const line = (word?: string) => ({
+        name: 'fx_line', label: 'Line', sharingModel: 'controlled_by_parent',
+        fields: { name: { type: 'text', label: 'Name' }, order: { type: 'master_detail', label: 'Order', reference: 'fx_order', required: true } },
+        ...(word && { uiReadonlyWhen: `parent.status == '${word}'` }),
+    });
+    const page = (component: unknown) => ({ name: 'fx_page', label: 'Orders', type: 'home', regions: [{ name: 'main', components: [component] }] });
+    const grid = (word: string) => page({ type: 'object-grid', properties: {
+        data: { provider: 'object', object: 'fx_order' }, columns: ['name'], conditionalFormatting: [{ condition: `record.status == '${word}'`, style: { color: 'red' } }],
+    } });
+    const form = (word: string) => page({ type: 'object-form', properties: {
+        objectName: 'fx_order', sections: [{ label: 'Main', visibleWhen: `record.status == '${word}'`, fields: ['name'] }],
+    } });
+    const AT = 'pages[0].regions[0].components[0].properties';
+
+    it.each<[string, string, (word: string) => { name: string }, string, string]>([
+        ['an object\'s own list view', 'object', order, 'conditional-formatting-option-label', 'objects.fx_order.listViews.all.conditionalFormatting[0].condition'],
+        ['an object\'s uiReadonlyWhen over its header', 'object', line, 'display-rule-option-label', 'objects.fx_line.uiReadonlyWhen'],
+        ['a grid bound by its own data.object', 'page', grid, 'conditional-formatting-option-label', `${AT}.conditionalFormatting[0].condition`],
+        ['an object-form section', 'page', form, 'display-rule-option-label', `${AT}.sections[0].visibleWhen`],
+    ])('REFUSES the label in %s, 422 naming the value, and saves the value', async (_what, type, item, rule, path) => {
+        const { engine, rows } = makeStubEngine();
+        engine.registry.listItems = (t: string) => (t === 'object' ? [order(), line()] : []);
+        const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any;
+        const save = (body: { name: string }) => protocol.saveMetaItem({ packageId: TEST_PKG, type, name: body.name, item: body });
+
+        const err = await save(item('Confirmed')).catch((e: any) => e);
+        expect([err?.status, err?.code], JSON.stringify(err?.issues ?? err?.message)).toEqual([422, 'INVALID_METADATA']);
+        expect(err.issues).toEqual([expect.objectContaining({ rule, severity: 'error', path, hint: expect.stringContaining("write 'confirmed' in place of 'Confirmed'") })]);
+        expect(rows.size).toBe(0);
+
+        expect((await save(item('confirmed'))).success).toBe(true);
+    });
+});
+
 /**
  * [#39722] The object and object_extension save doors refuse a FIELD rule that
  * compares a choice field with an option LABEL, naming the value to write

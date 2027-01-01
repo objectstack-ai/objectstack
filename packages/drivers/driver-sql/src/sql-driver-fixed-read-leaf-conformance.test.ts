@@ -861,8 +861,8 @@ function declarePgKeyTypePins(driverOf: () => SqlDriver, knexOf: () => Knex): vo
         await fresh.find(EXT(intCase), { where });
         await fresh.count(EXT(intCase), { where });
         expect(catalogReads).toHaveLength(1);
-        // A statement with no leaf reads nothing.
-        await fresh.find(EXT(intCase), { where: { label: 'x' } as any });
+        // A statement with no leaf reads nothing. (One that compares a text reads the columns' types, [#45994].)
+        await fresh.find(EXT(intCase), { where: { label: null } as any });
         expect(catalogReads).toHaveLength(1);
       } finally {
         knex.removeListener('query', onQuery);

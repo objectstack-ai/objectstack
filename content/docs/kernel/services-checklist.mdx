@@ -253,9 +253,7 @@ declared rather than incidental: `realtime` is a **channel slot**
 
 | Driver | Package | CRUD | Aggregation | Ready |
 |:-------|:--------|:----:|:-----------:|:-----:|
-| InMemory | `@objectstack/driver-memory` | ✅ | ✅ | Dev/Test |
 | PostgreSQL / MySQL / SQLite | `@objectstack/driver-sql` (Knex) | ✅ | ✅ | ✅ |
-| MongoDB | `@objectstack/driver-mongodb` | ✅ | ✅ | ✅ |
 | SQLite (WASM) | `@objectstack/driver-sqlite-wasm` | ✅ | ✅ | Browser/WebContainer |
 
 ---
@@ -278,9 +276,8 @@ discovery reports `analytics: { enabled: false, status: "unavailable" }`.
 `analytics` dev stub, and the dispatcher treats a slot filled by any
 self-declared stub (`handlerReady: false`, ADR-0076 D12) exactly like an empty
 one — routes unmounted, request 404. To use analytics locally, install the real
-engine; `@objectstack/service-analytics` works against the in-memory driver
-(via its ObjectQL strategy, or `InMemoryStrategy` injected from
-`@objectstack/driver-memory`), so it needs no database of its own.
+engine; `@objectstack/service-analytics` runs on the SQLite database `os dev`
+starts, so it needs no database of its own.
 
 **And it is no longer analytics-only** (#4058 step 2): every dispatcher-owned
 domain now gates on `handlerReady`, so a slot occupied by a self-declared `stub`
@@ -563,7 +560,7 @@ a package that cannot be installed is a dead end, which is why
 | Flow orchestration, triggers, approval-node pauses | `@objectstack/service-automation` |
 | Internationalization | `@objectstack/service-i18n` |
 | File storage — local FS + S3 | `@objectstack/service-storage` |
-| DB drivers — PostgreSQL / MySQL / SQLite (Knex), MongoDB, SQLite-WASM, in-memory | `@objectstack/driver-sql` · `driver-mongodb` · `driver-sqlite-wasm` · `driver-memory` |
+| DB drivers — PostgreSQL / MySQL / SQLite (Knex), SQLite-WASM, Turso / libSQL | `@objectstack/driver-sql` · `driver-sqlite-wasm` · `driver-turso` |
 | Notification engine + inbox | `@objectstack/service-messaging` |
 | Scheduled tasks — interval, cron, DB-backed | `@objectstack/service-job` |
 | Message queue — memory + durable DB-backed | `@objectstack/service-queue` |

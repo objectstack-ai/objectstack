@@ -59,7 +59,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_file: {
     label: "Fichier système",
     pluralLabel: "Fichiers système",
-    description: "Métadonnées des fichiers du service de stockage (correspondance fileId ↔ key)",
+    description: "Fichiers conservés par le service de stockage : les informations de chaque fichier et l’endroit où son contenu est stocké.",
     fields: {
       id: {
         label: "ID du fichier"

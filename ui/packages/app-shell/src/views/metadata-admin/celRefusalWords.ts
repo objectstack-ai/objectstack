@@ -36,11 +36,14 @@ export interface CelRefusalLike {
 }
 
 /** The rows of one refusal, in reading order, or `undefined` for one whose params this console has no words for. */
-type RowsOf = (params: Readonly<Record<string, string>>) => CelRefusalRow[] | undefined;
+type RowsOf = (params: Readonly<Record<string, string>>, raw: Readonly<Record<string, unknown>>) => CelRefusalRow[] | undefined;
 
 /** The did-you-mean clause, present exactly when the engine suggests a name. */
 const suggestionRow = (p: Readonly<Record<string, string>>): CelRefusalRow[] =>
   p.suggestion ? [{ key: 'engine.celRefusal.didYouMean', vars: { suggestion: p.suggestion } }] : [];
+
+/** One optional read of a `cel-optional-read` refusal: its spellings, each present when the engine prescribes it. */
+type OptionalRead = Partial<Record<'reference' | 'plain' | 'guarded' | 'defaulted' | 'nullTest', string>>;
 
 const ROWS: Readonly<Record<string, RowsOf>> = {
   'unknown-field': (p) => {
@@ -88,6 +91,20 @@ const ROWS: Readonly<Record<string, RowsOf>> = {
           },
         ]
       : undefined,
+  // A read with no spelling that works (a site no Studio surface declares) has
+  // no row: the engine's sentence says why.
+  'cel-optional-read': ({ operator }, { reads }) => {
+    if (!operator || !Array.isArray(reads) || reads.length === 0) return undefined;
+    const rows: CelRefusalRow[] = [];
+    for (const { reference, plain, guarded, defaulted, nullTest } of reads as OptionalRead[]) {
+      if (!reference || !(nullTest || guarded || defaulted)) return undefined;
+      rows.push({ key: 'engine.celRefusal.optionalRead', vars: { reference, operator } });
+      if (nullTest) rows.push({ key: 'engine.celRefusal.optionalReadNullTest', vars: { nullTest } });
+      if (guarded && plain) rows.push({ key: 'engine.celRefusal.optionalReadGuarded', vars: { guarded, reference, plain } });
+      if (defaulted) rows.push({ key: 'engine.celRefusal.optionalReadDefault', vars: { defaulted } });
+    }
+    return rows;
+  },
   // The engine's own fault follows as written: it names what the parser or the
   // type check met, and this repo owns no wording for it.
   'invalid-cel': (p) => (p.detail?.trim() ? [{ key: 'engine.celRefusal.invalidCel', vars: { detail: p.detail } }] : undefined),
@@ -101,7 +118,7 @@ export function celRefusalRows(refusal: CelRefusalLike): CelRefusalRow[] | undef
   for (const [name, value] of Object.entries(params ?? {})) {
     if (typeof value === 'string') text[name] = value;
   }
-  return ROWS[code](text);
+  return ROWS[code](text, (params ?? {}) as Readonly<Record<string, unknown>>);
 }
 
 /**

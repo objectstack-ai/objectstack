@@ -282,6 +282,25 @@ describe("the condition's words", () => {
     }
   });
 
+  it.each(['ja', 'ar', 'ru', 'de'] as const)('follow it in the advice for an optional read (%s)', async (language) => {
+    const words = await wordsIn(language);
+    open({ object_name: 'crm_case', criteria: LIST }, 'edit', language);
+    const field = await builder();
+    const box = await within(field).findByDisplayValue(LIST);
+    for (const [text, sentences, spellings] of [
+      ['record.?priority > 1', [words.celOptionalRead, words.celOptionalGuard, words.celOptionalDefault], ['has(record.priority) && record.priority != null && (…)', 'record.?priority.orValue(<default>)']],
+      ['record.?priority == null', [words.celOptionalRead, words.celOptionalNullTest], ['(!has(record.priority) || record.priority == null)']],
+    ] as const) {
+      await act(async () => { fireEvent.change(box, { target: { value: text } }); });
+      for (const sentence of sentences) {
+        const [longest] = sentence.split(/\{\{\w+\}\}/).sort((a, b) => b.length - a.length);
+        await waitFor(() => expect(field.textContent).toContain(longest));
+      }
+      for (const spelling of spellings) expect(field.textContent).toContain(spelling);
+      expect(field.textContent).not.toMatch(/[{}]|engine\.|setupAccess|no such overload/);
+    }
+  });
+
   it.each(['ja', 'ar', 'ru'] as const)('follow it in the list the expression editor suggests from (%s)', async (language) => {
     const words = await wordsIn(language);
     open({ object_name: 'crm_case', criteria: LIST }, 'edit', language);

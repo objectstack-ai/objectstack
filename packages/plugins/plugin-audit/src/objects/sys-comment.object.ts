@@ -258,7 +258,7 @@ export const SysComment = ObjectSchema.create({
   icon: 'message-square',
   isSystem: true,
   managedBy: 'platform',
-  description: 'Threaded comments attached to records via thread_id',
+  description: 'Comments on records, grouped into threads.',
   displayNameField: 'body',
   nameField: 'body', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['created_at', 'author_name', 'body'],

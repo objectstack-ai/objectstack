@@ -72,7 +72,7 @@ Server-connected object table with toolbar and switchable visualizations (grid/k
 | `grouping` | `object` | data |  | Group records by one or more fields — server-side: the groups and their header numbers come from an aggregate query over the whole filtered set, rows within a … |
 | `rowHeight` | `'compact' \| 'short' \| 'medium' \| 'tall' \| 'extra_tall'` | data |  | Row height / density setting |
 | `selection` | `object` | data |  | Row selection configuration |
-| `rowActions` | `string[]` | data |  | Actions available for individual row items |
+| `rowActions` | `string[]` | data |  | Row actions, by name. A list page shows them once a row is ticked; `selection: { type: 'none' }` and a `variant: 'primary'` action put a button on the row |
 | `inlineEdit` | `boolean` | data |  | Allow inline editing of records directly in the list view |
 
 ## `<ObjectChart>` — `object-chart`

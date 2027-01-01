@@ -27,6 +27,8 @@ export interface ColumnFacts {
   /** A decimal column's declared digits; `columnInfo()` does not report them. */
   numericPrecision?: number;
   numericScale?: number;
+  /** [#45994] How many bits a `bit` column holds; `columnInfo()` does not report them for MySQL. */
+  bits?: number;
 }
 
 /**
@@ -87,6 +89,8 @@ export async function orderedColumnFacts(
         maxLength: row.max_length,
         defaultValue: dialect === 'mysql' && row.column_default === 'NULL' ? null : row.column_default,
         ...decimalDigits(row),
+        // PostgreSQL counts a `bit` as it counts a text, MySQL as it counts a number.
+        ...(/^bit$/i.test(row.data_type) && { bits: Number(row.max_length ?? row.numeric_precision ?? 1) }),
       },
     ]),
   );

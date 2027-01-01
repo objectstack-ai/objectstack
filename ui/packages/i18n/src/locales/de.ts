@@ -1568,7 +1568,7 @@ const de = {
     related: "Verknüpft",
     relatedRecords: "{{count}} Datensätze",
     relatedRecordOne: "{{count}} Datensatz",
-    noRelatedRecords: "Keine verknüpften Datensätze gefunden",
+    noRelatedRecords: "Keine sichtbaren Datensätze",
     loading: "Wird geladen…",
     copyToClipboard: "In Zwischenablage kopieren",
     copied: "Kopiert!",
@@ -4505,7 +4505,7 @@ const de = {
     yourApps: "Ihre Apps",
     showMoreApps: "Mehr",
     showLess: "Weniger anzeigen",
-    continueEmpty: "Elemente, die Sie öffnen, erscheinen hier.",
+    continueEmpty: "Datensätze, die Sie öffnen, erscheinen hier.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -4780,6 +4780,7 @@ const de = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: "Möchten Sie diesen Datensatz wirklich löschen?",
     restoredNamed: "{{label}} „{{name}}“ wiederhergestellt",
+    restoredEmptied: "Verknüpfungen zu gelöschten Datensätzen wurden entfernt aus: {{fields}}.",
     restoreSuccess: "{{label}} wiederhergestellt",
     restoreFailed: "{{label}} konnte nicht wiederhergestellt werden",
     deleteConfirmTitle: "{{label}} „{{name}}“ löschen?",
@@ -5557,42 +5558,6 @@ const de = {
       productionLimitTitle: "Ihre Organisation hat bereits ein System",
       productionLimitBody: "Jede Organisation hat genau ein System. Erstellen Sie für ein weiteres eine separate Organisation, oder sprechen Sie uns auf eine Enterprise-Vereinbarung an.",
       contactSalesCta: "Vertrieb kontaktieren",
-    },
-  },
-  cloudConnection: {
-    checking: "Verbindung wird geprüft…",
-    retry: "Erneut versuchen",
-    errors: {
-      expired: "Die Anfrage ist abgelaufen, bevor sie genehmigt wurde. Starten Sie erneut.",
-      accessDenied: "Die Verbindungsanfrage wurde abgelehnt. Starten Sie erneut.",
-      bindFailed: "Verbindung fehlgeschlagen.",
-      deviceCodeFailed: "Anforderung des Gerätecodes fehlgeschlagen.",
-    },
-    waiting: {
-      popupOpened: "Genehmigen Sie die Verbindung im soeben geöffneten Fenster — diese Seite aktualisiert sich von selbst.",
-      polling: "Warten auf die Genehmigung in der Cloud-Konsole…",
-      openApproval: "Genehmigungsseite öffnen",
-      copy: "Kopieren",
-      copied: "Kopiert",
-      codePrefilled: "Der Code ist auf der Genehmigungsseite bereits eingetragen.",
-      openItHere: "Fenster nicht erschienen? Hier öffnen",
-      cancel: "Abbrechen",
-    },
-    bound: {
-      title: "Mit ObjectOS Cloud verbunden",
-      runtime: "Runtime",
-      organization: "Organisation",
-      approvedBy: "Genehmigt von",
-      runtimeId: "Runtime-ID",
-      environment: "System",
-      since: "Verbunden seit",
-      privatePackages: "Die privaten Pakete Ihrer Organisation erscheinen jetzt im Marktplatz unter „Ihre Organisation“.",
-      disconnect: "Verbindung trennen",
-    },
-    unbound: {
-      title: "Nicht verbunden",
-      body: "Diese Runtime ist mit keiner Control Plane verbunden. Verbinden öffnet Ihr Cloud-Konto in einem neuen Fenster, wo ein einziger Klick die Verbindung genehmigt — es werden keine IDs oder Zugangsdaten auf dieser Seite eingegeben.",
-      connect: "Verbinden",
     },
   },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace

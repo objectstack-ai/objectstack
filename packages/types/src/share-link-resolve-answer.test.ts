@@ -292,3 +292,48 @@ describe('the object label keeps a rename, as the meta door serves it (packagedB
     expect(buildShareLinkResolveAnswer({}, RESOLVED, RENAMED, { acceptLanguage: 'zh-CN', i18n: I18N, protocol: throwing }).link.object_label).toBe('商机');
   });
 });
+
+describe('[#46047] the word of an empty amount', () => {
+  const ACCOUNT = {
+    name: 'account',
+    label: 'Account',
+    fields: {
+      credit_limit: { type: 'currency', label: 'Credit limit', nullLabel: 'Unlimited' },
+      seats: { type: 'number', label: 'Seats', nullLabel: '' },
+      secret_limit: { type: 'number', label: 'Secret limit', nullLabel: 'None agreed' },
+      other: { type: 'number', label: 'Other', nullLabel: 'Not shown' },
+    },
+  };
+  const ROW = { id: 'a1', credit_limit: null, seats: null, secret_limit: null };
+  const RESOLVED = { link: { id: 'l', object_name: 'account' }, redactFields: ['secret_limit'] } as never;
+  const i18n = {
+    getLocales: () => ['en', 'zh-CN'],
+    getDefaultLocale: () => 'en',
+    getTranslations: (locale: string) => (locale === 'zh-CN'
+      ? { objects: { account: { fields: { credit_limit: { label: '信用额度', nullLabel: '不限' } } } } }
+      : {}),
+  };
+
+  it('is served in the request locale, for a field the record shows and no other; the entry gains nothing else', () => {
+    const answer = buildShareLinkResolveAnswer(ROW, RESOLVED, ACCOUNT, { acceptLanguage: 'zh-CN', i18n });
+    expect(answer.fields).toEqual({
+      credit_limit: { label: 'Credit limit', type: 'currency', nullLabel: '不限' },
+      seats: { label: 'Seats', type: 'number' },
+    });
+    expect(JSON.stringify(answer)).not.toMatch(/None agreed|Not shown/);
+    expect(answer.record).toEqual({ id: 'a1', credit_limit: null, seats: null });
+  });
+
+  it('the authored word stands with no i18n service, or a throwing one', () => {
+    const throwing = { ...i18n, getTranslations: () => { throw new Error('boom'); } };
+    for (const request of [undefined, { acceptLanguage: 'zh-CN', i18n: throwing }]) {
+      expect(buildShareLinkResolveAnswer(ROW, RESOLVED, ACCOUNT, request).fields.credit_limit.nullLabel).toBe('Unlimited');
+    }
+  });
+
+  it('a word the environment changed keeps the change: the packaged word\'s translation is not laid over it', () => {
+    const protocol = { getPackagedObjectBase: () => ACCOUNT };
+    const changed = { ...ACCOUNT, fields: { ...ACCOUNT.fields, credit_limit: { ...ACCOUNT.fields.credit_limit, nullLabel: 'No cap' } } };
+    expect(buildShareLinkResolveAnswer(ROW, RESOLVED, changed, { acceptLanguage: 'zh-CN', i18n, protocol }).fields.credit_limit.nullLabel).toBe('No cap');
+  });
+});
