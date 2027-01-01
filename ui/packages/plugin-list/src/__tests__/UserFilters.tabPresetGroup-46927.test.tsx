@@ -160,3 +160,52 @@ describe('the list ANDs the tab with its other filters (objectstack#46927)', () 
     expect(buildEffectiveFilter(undefined, panel, conditions)).toEqual(['and', ['status', '=', 'open'], ['or', URGENT, OVERDUE]]);
   });
 });
+
+describe('a rule whose list is empty is asked as written (objectstack#46981)', () => {
+  const rule = (operator: 'in' | 'not_in') => ({ field: 'status', operator, value: [] });
+  const noPanel = { id: 'root', logic: 'and' as const, conditions: [] };
+
+  it.each(['in', 'not_in'] as const)('%s: alone, beside a rule and in a group, from every reader of the preset', (operator) => {
+    const EMPTY = ['status', operator, []];
+    for (const [filter, query] of [
+      [[rule(operator)], EMPTY],
+      [[rule(operator), urgent], ['and', EMPTY, URGENT]],
+      [[{ or: [rule(operator), urgent] }], ['or', EMPTY, URGENT]],
+    ] as const) {
+      expect(specAccepts(filter)).toBe(true);
+      for (const conditions of Object.values(readersOf(filter))) {
+        expect(queryOf(conditions as unknown[])).toEqual(query);
+        expect(isFilterAST(queryOf(conditions as unknown[]))).toBe(true);
+      }
+    }
+  });
+
+  it('on a field that holds several values it goes out whole too, for the server to refuse', () => {
+    expect(buildEffectiveFilter(undefined, noPanel, [['labels', 'in', []]], [], undefined, new Set(['labels']))).toEqual(['labels', 'in', []]);
+  });
+
+  it('a dropdown chip a person emptied asks for no filter', () => {
+    const told = vi.fn();
+    const config = { element: 'dropdown', fields: [{ field: 'status', label: 'Status', options: [{ value: 'new', label: 'New' }], defaultValues: ['new'] }] } as unknown as Config;
+    render(<UserFilters config={config} data={[]} onFilterChange={told} />);
+    expect(queryOf(told.mock.calls.at(-1)?.[0])).toEqual(['status', '=', 'new']);
+    fireEvent.click(screen.getByTestId('filter-badge-status'));
+    fireEvent.click(screen.getByRole('checkbox', { name: /New/ }));
+    expect(told.mock.calls.at(-1)?.[0]).toEqual([]);
+    expect(queryOf(told.mock.calls.at(-1)?.[0])).toBeUndefined();
+  });
+
+  it.each(['in', 'notIn'] as const)('a Filter panel row (%s) with no value chosen asks for no filter', (operator) => {
+    const panel = { ...noPanel, conditions: [{ id: 'a', field: 'status', operator, value: [] }] };
+    expect(buildEffectiveFilter(undefined, panel as never, [])).toBeUndefined();
+  });
+
+  it('a toggle whose `defaultValues` is empty adds no condition when pressed', () => {
+    const told = vi.fn();
+    const config = { element: 'toggle', fields: [{ field: 'status', label: 'Status', defaultValues: [] }] } as unknown as Config;
+    render(<UserFilters config={config} data={[]} onFilterChange={told} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Status' }));
+    expect(told).toHaveBeenCalled();
+    expect(queryOf(told.mock.calls.at(-1)?.[0])).toBeUndefined();
+  });
+});
