@@ -3,7 +3,7 @@
 import { accountIdsByAddress, hasPlatformAdminStanding } from '@objectstack/core';
 import type { IDataEngine, IOwnershipQueueService } from '@objectstack/spec/contracts';
 import { resolveInjectedColumnProvenance } from '@objectstack/spec/data';
-import { createRecordWallOrganizationResolver, type RecordOrganizationResolver } from '@objectstack/metadata-core';
+import { createRecordWallOrganizationResolver, type PackageScopedRefusal, type RecordOrganizationResolver } from '@objectstack/metadata-core';
 import { isObjectAbsentError } from '@objectstack/types';
 import type { Audience, AudienceSpec } from './messaging-service.js';
 import { FAN_OUT_SYSTEM_CONTEXT } from './fan-out-system-context.js';
@@ -720,7 +720,9 @@ export class RecipientResolver {
      * confers no access, and with `onFailedRead: 'refuse'`, so a membership
      * read that failed is logged as one and ⛔ never as an empty queue. An
      * empty queue and a name no queue has are one answer, 0 recipients, with a
-     * warning naming the queue.
+     * warning naming the queue. A name the service refuses to read as one queue
+     * (two packages declare it, or only a package outside the caller's reach
+     * does) is said as that, never as a failed read.
      *
      * With no emitting organization there is no read, as for `role:`: an
      * organization's own queue is its own. What comes back is a list a person
@@ -761,7 +763,14 @@ export class RecipientResolver {
                 ...(callerPackageId ? { callerPackageId } : {}),
             });
         } catch (err) {
-            this.opts.logger.warn(`[recipients] the members of queue '${name}' could not be read (${msg(err)}); 0 recipients`);
+            const refusal = nameRefusalOf(err);
+            this.opts.logger.warn(
+                !refusal
+                    ? `[recipients] the members of queue '${name}' could not be read (${msg(err)}); 0 recipients`
+                    : refusal.reason === 'outside-closure'
+                        ? `[recipients] queue '${name}' is out of reach of the package this audience was written in; 0 recipients — ${refusal.message}`
+                        : `[recipients] the queue name '${name}' is ambiguous; 0 recipients — ${refusal.message}`,
+            );
             return [];
         }
         if (listed.length === 0) {
@@ -806,8 +815,8 @@ export class RecipientResolver {
         if (dropped.length > 0) {
             this.opts.logger.warn(
                 `[recipients] ${dropped.length} member(s) of queue '${name}' are no members of organization `
-                + `'${organizationId}' (${dropped.map((id) => `'${id}'`).join(', ')}): 0 recipients for each — a user `
-                + 'member row names a user id',
+                + `'${organizationId}' (${dropped.map((id) => `'${id}'`).join(', ')}): 0 recipients for each — a person any kind of `
+                + 'member row reaches must be a member there, and a user member row may also hold text that is no user id',
             );
         }
         return listed.filter((id) => confirmed.has(id));
@@ -945,6 +954,15 @@ function rowsOf(rows: unknown, object: string): unknown[] {
 /** Pull distinct non-empty `user_id`s from a row set. */
 function userIds(rows: readonly unknown[]): string[] {
     return [...new Set(rows.map((r: any) => String(r?.user_id ?? '')).filter(Boolean))];
+}
+
+/**
+ * The package-scoped refusal (ADR-0150 D3) `err` carries, or `undefined`. Read
+ * by its shape, because the service that throws it belongs to a plugin.
+ */
+function nameRefusalOf(err: unknown): PackageScopedRefusal | undefined {
+    const refusal = (err as { refusal?: PackageScopedRefusal } | null | undefined)?.refusal;
+    return refusal?.status === 'refused' ? refusal : undefined;
 }
 
 function msg(err: unknown): string {

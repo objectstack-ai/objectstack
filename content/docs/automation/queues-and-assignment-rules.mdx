@@ -167,7 +167,6 @@ The same queue name works in three more places, each resolving to the queue's me
 
 - **An approval node's approver** — `{ type: 'queue', value: 'support_intake' }` puts the queue's members on the slate at node entry; see [Approval chains](/docs/automation/approvals).
 - **A sharing rule's recipient** — `sharedWith: { type: 'queue', value: 'support_intake' }` shares the rule's matching records with the queue's members, re-materialised as membership moves; see [Sharing rules](/docs/permissions/sharing-rules#recipient-types).
-
 - **A `notify` step's recipient** — `queue:support_intake` sends the message to the queue's members; see [Tell the people who staff the queue](#tell-the-people-who-staff-the-queue).
 
 In the Console all three pickers list the declared queues and the organization's own `sys_queue` records together. Note what a sharing rule does **not** do: naming a queue as a recipient shares *the rule's records* with *the queue's people*. It does not make records sit in the queue; only the `queue` column does that.
@@ -223,7 +222,7 @@ Add it to the stack's `flows`, and declare `requires: ['automation', 'triggers']
 
 Both halves of the condition matter:
 
-- **`!isBlank(record.owner_id)`: a parked record tells nobody.** An entry with no `strategy` leaves the owner empty, and so does a queue nobody staffs, so there is no one for this flow to tell. To alert the people who staff the queue, name the queue as the recipient, as the next section describes.
+- **`!isBlank(record.owner_id)`: this flow tells nobody about a parked record.** An entry with no `strategy` leaves the owner empty, and so does a queue nobody staffs, so there is no owner to tell. To alert the people who staff the queue, name the queue as the recipient, as the next section describes.
 - **`record.owner_id != record.created_by`: nobody is told about their own record.** A rule routes only records that arrive with no owner: a public form, an import the system runs, a flow that runs as the system. A signed-in person who creates a record through the data door or the Console owns it, so the rule leaves it alone; the same holds for a person's own REST or CSV import, whose rows are stamped to them. So does an outside system that calls with an API key: the key acts as its user, and that user owns what it creates unless the call parks the record in a queue or names an owner. Without this half, the flow would tell them about the record they just filed.
 
 The flow is yours to change: add `email` to `channels`, put two `notify` steps behind a decision to word an urgent case differently, or narrow the start condition to the records worth telling someone about.
@@ -278,9 +277,9 @@ There are two spellings:
 - **`queue:NAME`** is the members of the queue of that name, one the app declares or one the organization made in Setup. In Studio, pick **Work queue** as the recipient type and choose it from the list.
 - **`queue_of:OBJECT:ID`** is the members of the queue that record sits in, for an object whose rule routes into more than one: `{ dialect: 'cel', source: "'queue_of:crm_case:' + record.id" }`. A record sits in a queue only while nobody owns it, so once it is claimed this names nobody. To tell the home queue of a record that has an owner, name that queue: `{ dialect: 'cel', source: "isBlank(record.queue) ? null : 'queue:' + record.queue" }`. A record a rule gave straight to a user has no home queue, and a step left with no recipient at all fails, so put `!isBlank(record.queue)` in the start condition too, or list another recipient beside it.
 
-Which queues `queue:NAME` finds, written or computed, depends on where the flow lives. A flow that ships with a package finds the organization's own queues and those its package, or a package it depends on, declares; a queue only some other package declares reaches nobody. A flow made in Studio finds every queue, except that a name two packages declare reaches nobody, because it says neither. `queue_of:` reads the record's queue as a flow made in Studio does, wherever the flow lives.
+Which queues `queue:NAME` finds, written or computed, depends on where the flow lives. A flow that ships with a package finds the organization's own queues and those its package, or a package it depends on, declares; a queue only some other package declares reaches nobody. A flow made in Studio finds every queue, except that a name two packages declare reaches nobody, because it says neither; the server log says so. `queue_of:` reads the record's queue as a flow made in Studio does, wherever the flow lives.
 
-Who is in the queue is answered by the service an approval step asks: a person whom several member rows reach gets one message, and holders of a position that is switched off are still told. Only members of the organization the notification belongs to receive it: a user row that holds an address, or the id of a user who was deleted or belongs to another organization, is left out, and the server log names it. A queue nobody staffs reaches nobody: the step succeeds and the server log names the queue. So does a name no queue has, which is not checked when the flow is saved, and a member list that cannot be read is logged as a failed read, not as an empty queue.
+Who is in the queue is answered by the service an approval step asks: a person whom several member rows reach gets one message, and holders of a position that is switched off are still told. Only members of the organization the notification belongs to receive it. Anyone else a member row names is left out, and the server log names them: a person of another organization, a deleted user, or an address written in a user row. A queue nobody staffs reaches nobody: the step succeeds and the server log names the queue. So does a name no queue has, which is not checked when the flow is saved, and a member list that cannot be read is logged as a failed read, not as an empty queue.
 
 A message gives no access. What a member may open still follows [who sees a parked record](#what-a-parked-record-is-and-who-sees-it). Each new record is one message to every member, so for a busy queue narrow the start condition, or send a scheduled reminder instead.
 
@@ -292,8 +291,8 @@ A message gives no access. What a member may open still follows [who sees a park
 - An organization's own `sys_assignment_rule` records are tried before the stack's rules, lowest `sort_order` first; a `user` target is an active member of the organization.
 - Every `least_loaded` entry has a `load` your filter compiler can lower; no other entry has one.
 - Code that claims a record sends `{ owner_id: <self> }` by id and treats `409`, `404` or `403` straight after the claim as "no longer available": it reloads. A test of two claims at once, by users without the transfer grant, asserts exactly one owner and a refusal from that set, never `409` alone.
-- Alerts about new work address a team or a position, not the queue.
-- The person a rule picks is told by a flow on `record-after-create` that notifies `record.owner_id` when there is an owner who did not file the record; a parked record tells nobody.
+- The people who staff a queue are told of parked work by a `notify` step whose recipient is `queue:NAME`, or `queue_of:OBJECT:ID` for the queue one record sits in.
+- The person a rule picks is told by a flow on `record-after-create` that notifies `record.owner_id` when there is an owner who did not file the record; that flow tells nobody about a parked record.
 
 ## See also
 

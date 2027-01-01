@@ -2,7 +2,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { MEMBERSHIP_PAGE_SIZE, RecipientResolver, type QueueMemberSource } from './recipient-resolver.js';
-import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
+import { assertEngineFindOnePredicate, PackageScopedNameRefusedError } from '@objectstack/metadata-core';
 
 function silentLogger() {
     return { warn: () => {}, info: () => {} };
@@ -738,6 +738,8 @@ describe('queue: and queue_of: — the members of an ownership queue (ADR-0142)'
         expect(await resolver.resolve('queue:lead_intake', IN_A)).toEqual(['u_a']);
         expect(warns).toHaveLength(1);
         expect(warns[0]).toContain("('desk@example.com', 'u_deleted')");
+        // A position, team or unit row can name the person too, so a user row is one cause of several.
+        expect(warns[0]).toContain('any kind of member row');
         expect(await resolver.resolve('queue:text_only', IN_A)).toEqual([]);
         expect(warns).toHaveLength(2);
     });
@@ -771,6 +773,19 @@ describe('queue: and queue_of: — the members of an ownership queue (ADR-0142)'
         expect(warns[0]).toContain("queue 'quiet' has no members");
         expect(warns[1]).toContain("'broken' could not be read (sys_queue_member is locked)");
         expect(warns[1]).not.toContain('no members');
+    });
+
+    it('a name that is no one queue is said as that, not as a failed read', async () => {
+        const refused = (reason: 'ambiguous-in-environment' | 'outside-closure') => new PackageScopedNameRefusedError({
+            status: 'refused', reason, type: 'queue', name: 'desk', callerPackageId: null, candidates: [], message: 'held by a and b',
+        });
+        const { resolver, warns } = build({ both: refused('ambiguous-in-environment'), far: refused('outside-closure') });
+        expect(await resolver.resolve(['queue:both', 'queue:far'], IN_A)).toEqual([]);
+        expect(warns).toEqual([
+            expect.stringContaining("the queue name 'both' is ambiguous"),
+            expect.stringContaining("queue 'far' is out of reach"),
+        ]);
+        expect(warns.join()).not.toContain('could not be read');
     });
 
     it('with no ownership-queue service, or no emitting organization, a queue names nobody and never reads as a user id', async () => {
