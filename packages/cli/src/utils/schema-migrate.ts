@@ -1316,11 +1316,9 @@ export interface SchemaStackBoot extends UnbuiltProjectOption {
      *    rewrites sealed rows, which says it and whose `--apply` syncs the
      *    tables it writes itself (`redaction-seal-boot.ts`); `os audit verify`,
      *    which says it; and both modes of the data commands
-     *    booted by `rewritingBoot` (`./installed-packages-reading.ts`), of which
-     *    `record-currency-codes`, `unit-codes`, `recompute-base-quantities` and
-     *    `recompute-home-amounts` print `REWRITE_SKIPPED_SCHEMA_SYNC_NOTE`
-     *    (`--json`: `schemaSync: 'skipped'`); the other commands booted so do
-     *    not say it yet.
+     *    booted by `rewritingBoot` (`./installed-packages-reading.ts`), each of
+     *    which prints `REWRITE_SKIPPED_SCHEMA_SYNC_NOTE` (`--json`:
+     *    `schemaSync: 'skipped'`).
      *
      *  - `'skip-and-measure'` ([#47324], `previewedBoot` in `./previewed-boot.ts`):
      *    skip the sync as above, in a write mode that leaves
