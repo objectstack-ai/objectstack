@@ -273,6 +273,15 @@ export interface DatasetToolsDeps {
    */
   readonly translationLocale?: (context: ExecutionContext | undefined) => Promise<string | undefined>;
   /**
+   * [#47750] The organization's default currency (`localization.currency`):
+   * its code, `null` when the organization has set none, `undefined` when that
+   * could not be read. Asked only for a measure that is an amount in it and
+   * whose column carries no `currency`, so `sourceLine` can say that none is
+   * set. Optional: absent, answering `undefined` or throwing, the line says
+   * nothing about that measure's currency.
+   */
+  readonly organizationCurrency?: (context: ExecutionContext | undefined) => Promise<string | null | undefined>;
+  /**
    * [ADR-0149 D3, amendment note of 2026-12-01] The label of `field` on
    * `object`, read where `describe_object` reads it for this caller: the
    * authored label (`authored`) and the translation-bundle label resolved for
@@ -611,6 +620,33 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     }
   }
 
+  /**
+   * [#47750] The currency of each selected measure that is an amount, as its
+   * result column carries it, for `sourceLine` to state: a client that reads
+   * nothing but the line then names it too. `null` for an amount in the
+   * organization's default currency when none is set. A measure that is no
+   * amount, one whose currency is each row's (`currencyField`) and one whose
+   * currency is not known have no entry.
+   */
+  async function measureCurrencies(
+    service: AnalyticsService,
+    dataset: Dataset,
+    selection: DatasetSelection,
+    answer: AnalyticsResult,
+    context: ExecutionContext | undefined,
+  ): Promise<Map<string, string | null>> {
+    const named = new Map<string, string | null>(
+      (answer.fields ?? []).flatMap((f) => (f.currency ? [[f.name, f.currency] as const] : [])),
+    );
+    const unnamed = service.measuresInOrganizationCurrency(dataset, selection).filter((name) => !named.has(name));
+    if (unnamed.length === 0) return named;
+    const organization = await Promise.resolve()
+      .then(() => deps.organizationCurrency?.(context))
+      .catch(() => undefined);
+    if (organization !== undefined) for (const name of unnamed) named.set(name, organization);
+    return named;
+  }
+
   async function listDatasets(input: unknown, context?: ExecutionContext): Promise<ListDatasetsOutput> {
     const service = wiredService(deps.analytics);
     const parsed = ListDatasetsInputSchema.safeParse(input ?? {});
@@ -862,7 +898,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
       rows: served,
       provenance,
       // [ADR-0149 M1 note] The same source as one line, from `provenance`.
-      sourceLine: composeDatasetSourceLine(provenance, sentence),
+      sourceLine: composeDatasetSourceLine(provenance, sentence, await measureCurrencies(service, dataset, raw.selection, answer, context)),
       ...notAnOptionMembers(notAnOption.entries, sentence),
       rowCount: served.length,
       truncated,

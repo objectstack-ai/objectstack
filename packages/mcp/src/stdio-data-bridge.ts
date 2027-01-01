@@ -161,6 +161,7 @@ import { assertObjectFieldsJudgeable } from '@objectstack/core';
 // [#28715] The engine's own reading of "this field declares options" (its
 // `label()` map is built from it), never a second spelling here.
 import { declaresOptions } from '@objectstack/formula';
+import type { OrganizationCurrency } from './amount-currencies.js';
 import type { McpDataBridge, McpFieldVisibility, McpObjectSummary } from './mcp-http-tools.js';
 import { callerPrincipalOf } from './delete-caller-gate.js';
 import type { ListDatasetsOutput, QueryDatasetOutput } from '@objectstack/spec/ai';
@@ -336,6 +337,13 @@ export interface StdioDataBridgeDeps {
    */
   datasetTools?: StdioDatasetToolsService;
   /**
+   * [#47750] The organization's default currency, as the host resolves it for
+   * the principal's `ExecutionContext.currency`: `null` when the organization
+   * has set none, `undefined` when the setting could not be read. Absent ⇒ the
+   * tools say nothing about the currency of an amount that has none of its own.
+   */
+  organizationCurrency?: () => Promise<OrganizationCurrency>;
+  /**
    * [ADR-0149 D2] The `knowledge` service when it serves the knowledge tool's
    * executor ({@link StdioKnowledgeToolsService}), resolved by the host once
    * its services are registered. Present ⇒ the bridge carries
@@ -371,6 +379,8 @@ export interface StdioDatasetToolsService {
   datasetTools(deps: {
     loadDatasets: (context: unknown) => Promise<readonly unknown[] | { items: readonly unknown[]; warning?: string; translationWarning?: string }>;
     translationLocale?: (context: unknown) => Promise<string | undefined>;
+    /** [#47750] The organization's default currency: `null` when none is set, `undefined` when not known. */
+    organizationCurrency?: (context: unknown) => Promise<string | null | undefined>;
     diagnoseDelegation?: (object: string, context: unknown) => Promise<{ narrowed: boolean; statement?: string } | undefined>;
     /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale, [#45539] with its select options in it. */
     readFieldLabel?: (object: string, field: string, context: unknown) => Promise<{ authored?: unknown; translated?: unknown; options?: ReadonlyArray<{ value?: unknown; label?: unknown }> } | undefined>;
@@ -1906,6 +1916,8 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
       return fallback !== undefined ? [...ladder, fallback] : ladder;
     },
 
+    ...(deps.organizationCurrency ? { organizationCurrency: deps.organizationCurrency } : {}),
+
     async create(object, data) {
       const context = await resolvePrincipal();
       await enforceApiExposure(reads, object, GATED_ACTIONS.create, context);
@@ -2118,7 +2130,7 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
       };
     };
     const executor = (maxQueryLimit?: number) =>
-      service.datasetTools({ loadDatasets, translationLocale, readFieldLabel: fieldLabelReader(), ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}) });
+      service.datasetTools({ loadDatasets, translationLocale, readFieldLabel: fieldLabelReader(), organizationCurrency: async () => deps.organizationCurrency?.(), ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}) });
     bridge.listDatasets = async (input) => executor().listDatasets(input, await resolvePrincipal());
     bridge.queryDataset = async (input, opts) => executor(opts.maxRows).queryDataset(input, await resolvePrincipal());
     bridge.datasetToolDefinitions = () => executor().definitions;

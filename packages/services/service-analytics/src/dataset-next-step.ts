@@ -322,6 +322,8 @@ interface DatasetToolCopy {
   /** After a `one_measure` or `candidates_only` note: the left-out words with no measure and no reading fall back, labelled. */
   readonly leftFallbackTail: string;
   readonly source: (measures: readonly string[], dataset: string, dimensions: readonly string[]) => string;
+  /** One measure of the source line with the currency of its amounts; `null`: the organization has set none. */
+  readonly sourceCurrency: (measure: string, currency: string | null) => string;
   /** [#42678] After `source`: the caller's runtime filter, its own separator included. */
   readonly sourceFilter: (filter: string) => string;
   /** [#42678] After `source`: the date windows, each `label` and its range, separator included. */
@@ -365,6 +367,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     leftCandidateTail: 'For each word above with possible readings that is the user\'s own, ask the user which one is meant before using it; do not pick one.',
     leftFallbackTail: 'For those words, use the object query tools (query_records, aggregate_records) and say in the answer that no governed metric was used for them.',
     source: (ms, ds, dims) => `${ms.length === 1 ? 'Metric' : 'Metrics'}: ${ms.join(', ')} (dataset: ${ds})${dims.length > 0 ? `; grouped by: ${dims.join(', ')}` : ''}`,
+    sourceCurrency: (m, c) => `${m} (${c ?? 'default currency not set'})`,
     sourceFilter: (f) => `; filter: ${f}`,
     sourceWindows: (ws) => `; dates: ${ws.join(', ')}`,
     sourceRange: (start, end) => `${start} to ${end}`,
@@ -398,6 +401,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     leftCandidateTail: '上面有候选的词，如果就是用户的原话，先问用户指的是哪一个再使用；不要替用户选。',
     leftFallbackTail: '这些词改用对象查询工具（query_records、aggregate_records），并在回答中注明它们未使用治理指标（非指标口径）。',
     source: (ms, ds, dims) => `指标：${ms.join('、')}（数据集：${ds}）${dims.length > 0 ? `；维度：${dims.join('、')}` : ''}`,
+    sourceCurrency: (m, c) => `${m}（${c ?? '未设置默认货币'}）`,
     sourceFilter: (f) => `；筛选条件：${f}`,
     sourceWindows: (ws) => `；日期范围：${ws.join('、')}`,
     sourceRange: (start, end) => `${start} 至 ${end}`,
@@ -431,6 +435,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     leftCandidateTail: '上面有候選的詞，如果就是使用者的原話，先問使用者指的是哪一個再使用；不要替使用者選。',
     leftFallbackTail: '這些詞改用物件查詢工具（query_records、aggregate_records），並在回答中註明它們未使用治理指標（非指標口徑）。',
     source: (ms, ds, dims) => `指標：${ms.join('、')}（資料集：${ds}）${dims.length > 0 ? `；維度：${dims.join('、')}` : ''}`,
+    sourceCurrency: (m, c) => `${m}（${c ?? '未設定預設貨幣'}）`,
     sourceFilter: (f) => `；篩選條件：${f}`,
     sourceWindows: (ws) => `；日期範圍：${ws.join('、')}`,
     sourceRange: (start, end) => `${start} 至 ${end}`,
@@ -464,6 +469,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     leftCandidateTail: '候補のある上記の語がユーザー自身の書いた語であれば、使う前にどれを指しているかユーザーに確認してください。代わりに選ばないでください。',
     leftFallbackTail: 'これらの語にはオブジェクトのクエリツール（query_records、aggregate_records）を使い、管理された指標を使っていないことを回答に明記してください。',
     source: (ms, ds, dims) => `指標：${ms.join('、')}（データセット：${ds}）${dims.length > 0 ? `；ディメンション：${dims.join('、')}` : ''}`,
+    sourceCurrency: (m, c) => `${m}（${c ?? '既定の通貨は未設定'}）`,
     sourceFilter: (f) => `；条件：${f}`,
     sourceWindows: (ws) => `；期間：${ws.join('、')}`,
     sourceRange: (start, end) => `${start} から ${end} まで`,
@@ -827,17 +833,26 @@ const FILTERED_SOURCE_LINE_MAX = 280;
  * cited by two lines, and a caller known to be unrestricted is not told the
  * figure is partial. Both, and the filter's labels, are read off `provenance`,
  * the block the in-product chat draws, so the line and the block state one thing.
+ *
+ * [#47750] `currencies` holds the currency of each measure that is an amount,
+ * by the measure's name, written beside its label; `null` there says that the
+ * organization has set no default currency. A measure it does not hold (a
+ * count, a percentage) is written by its label alone.
  */
 export function composeDatasetSourceLine(
   provenance: DatasetProvenance,
   locales: readonly (string | undefined)[],
+  currencies: ReadonlyMap<string, string | null> = new Map(),
 ): string {
   const copy = COPY[datasetToolSentenceLocale(locales)];
   const windows = (provenance.dateRanges ?? []).map(({ label, dateRange }) => (
     `${label} ${typeof dateRange === 'string' ? dateRange : copy.sourceRange(dateRange[0], dateRange[1])}`
   ));
   const line = copy.source(
-    provenance.measures.map((m) => m.label),
+    provenance.measures.map(({ name, label }) => {
+      const currency = currencies.get(name);
+      return currency === undefined ? label : copy.sourceCurrency(label, currency);
+    }),
     provenance.dataset.label,
     (provenance.dimensions ?? []).map((d) => d.label),
   ) + (windows.length > 0 ? copy.sourceWindows(windows) : '');

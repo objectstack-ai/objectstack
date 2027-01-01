@@ -4671,7 +4671,9 @@ export class AnalyticsService implements IAnalyticsService {
    * The currency chain of one measure column, whose rules the comment above its
    * call in {@link enrichResultColumns} states: `currency`, one code for the
    * column, or `currencyField`, the selected dimension that holds each row's
-   * code. Neither for a measure that is not money.
+   * code. Neither for a measure that is not money. `organization` marks an
+   * amount with no currency of its own, which is in the organization's default
+   * one, whether or not the request carries it.
    */
   private measureCurrency(
     m: DatasetMeasure,
@@ -4679,7 +4681,7 @@ export class AnalyticsService implements IAnalyticsService {
     selection: DatasetSelection,
     currencies: ReturnType<typeof measureCurrencyResolver>,
     context: ExecutionContext | undefined,
-  ): { currency?: string; currencyField?: string } {
+  ): { currency?: string; currencyField?: string; organization?: true } {
     const declared = (m as { currency?: string }).currency;
     const meta = m.field ? this.sourceFieldMeta?.(dataset.object, m.field) : undefined;
     const amount = AMOUNT_AGGREGATES.has(m.aggregate ?? '');
@@ -4692,7 +4694,24 @@ export class AnalyticsService implements IAnalyticsService {
     const derivedCode = m.derived ? currencies.fixedCodeOf(m) : undefined;
     const monetary = !!declared || (amount && amountCurrencyOf(meta) !== undefined)
       || derivedCode !== undefined || currencies.inTenantCurrency(m);
-    return { currency: monetary ? declared ?? meta?.defaultCurrency ?? derivedCode ?? context?.currency : undefined };
+    if (!monetary) return {};
+    const own = declared ?? meta?.defaultCurrency ?? derivedCode;
+    return own !== undefined ? { currency: own } : { currency: context?.currency, organization: true };
+  }
+
+  /**
+   * [#47750] The selected measures that are amounts in the organization's
+   * default currency, by name: the ones whose result column carries no
+   * `currency` when the organization has set none. `query_dataset` asks, so
+   * that it can say so; the column alone cannot tell such an amount from a
+   * number that is no money.
+   */
+  measuresInOrganizationCurrency(dataset: Dataset, selection: DatasetSelection): string[] {
+    const currencies = measureCurrencyResolver(dataset, this.declaredCurrency);
+    return (dataset.measures ?? [])
+      .filter((m) => selection.measures.includes(m.name)
+        && this.measureCurrency(m, dataset, selection, currencies, undefined).organization === true)
+      .map((m) => m.name);
   }
 
   /** The decimal places each measure is zero at (`zero-rows.ts`), for a selection that leaves zero rows out. */
