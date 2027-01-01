@@ -121,7 +121,7 @@ export const SysConnectorConnection = ObjectSchema.create({
     registered_client: Field.secret({
       label: 'Registered Client',
       description:
-        "The OAuth client this connection authorizes with when the instance does not declare one (ADR-0143 D2.1): the client a `provider: 'mcp'` instance's MCP authorization flow discovered or registered (the issuer, the two endpoints, the resource indicator, the client id and any client secret the registration issued), or the client the administrator entered on an instance declaring `clientSource: 'installer'` (its id and secret, and the endpoints when they were discovered). Encrypted at rest and masked on every read; absent when the instance declares its endpoints and client.",
+        'The OAuth client this connection uses when the instance declares none of its own: either found or registered during MCP authorization, or entered by an administrator, with its ID, its secret and the addresses it needs. Stored encrypted and masked on every read. Empty when the instance declares its own addresses and client.',
     }),
 
     client_id: Field.text({
@@ -129,7 +129,7 @@ export const SysConnectorConnection = ObjectSchema.create({
       readonly: true,
       maxLength: 512,
       description:
-        "The id of the OAuth client the administrator entered on this connection, for an instance declaring `clientSource: 'installer'` (ADR-0143 D2.1). Not a secret: it is what a read shows to say which client is set. The client itself, with its secret, is kept in `registered_client`. Empty for any other instance.",
+        'The ID of the OAuth client an administrator entered for this connection; only for instances whose client the administrator provides. It is not a secret and shows which client is set. The client itself and its secret are kept in “Registered Client”. Empty for other instances.',
     }),
 
     client_has_secret: Field.boolean({
@@ -137,7 +137,7 @@ export const SysConnectorConnection = ObjectSchema.create({
       readonly: true,
       defaultValue: false,
       description:
-        "Whether the administrator's client (`client_id`) came with a client secret, which is kept encrypted in `registered_client` and never read back here. `false` for a public client and for any instance whose client is not the installer's.",
+        'Whether the client the administrator entered has a secret. The secret is kept encrypted in “Registered Client” and is not shown here. No for a public client, and for instances whose client was not entered by an administrator.',
     }),
 
     status: Field.select(['connected', 'reconnect_required'], {
@@ -145,7 +145,7 @@ export const SysConnectorConnection = ObjectSchema.create({
       required: true,
       defaultValue: 'connected',
       description:
-        "`connected` while the grant works; `reconnect_required` once the grant stopped working: the authorization server refused it on refresh, the connection keeps nothing to renew an access token it has to renew with (no refresh token was issued, or no client to refresh with), or the upstream refused the connection's token while an `mcp` instance discovered its tools. `status_reason` says which. Only a new connect returns it to `connected`.",
+        '“connected” while the grant works; “reconnect required” once it no longer does: the authorization server refused to renew it, there is no refresh token or client to renew it with, or the other system refused the token while the list of MCP tools was read. “Status Reason” says which. Only connecting again returns it to “connected”.',
     }),
 
     status_reason: Field.textarea({

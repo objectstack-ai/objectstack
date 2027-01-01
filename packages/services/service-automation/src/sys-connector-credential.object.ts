@@ -54,7 +54,7 @@ export const SysConnectorCredential = ObjectSchema.create({
   // plugin under a system context.
   access: { default: 'private' },
   description:
-    "Write-only store of declarative connector credentials, one encrypted row per `credentialRef` an administrator set. Read second in the resolver chain: an environment variable of the same name wins when the operator lists it.",
+    'Credentials for connectors, stored encrypted and never shown again: one entry for each credential reference an administrator has set. An environment variable of the same name on the server is used instead when the operator has listed it.',
   displayNameField: 'ref',
   nameField: 'ref', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['ref', 'status', 'connector_name', 'set_at'],
@@ -68,7 +68,7 @@ export const SysConnectorCredential = ObjectSchema.create({
       // environment-variable-shaped name. The unique index needs a bound, and
       // the credential door refuses a longer reference before any write.
       maxLength: 255,
-      description: 'The `auth.credentialRef` a declarative connector instance names, exactly as authored.',
+      description: 'The name of the credential that a connector instance gives, exactly as written.',
     }),
 
     value: Field.secret({

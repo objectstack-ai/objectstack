@@ -28,6 +28,14 @@ registerAllFields();
 afterEach(cleanup);
 
 const OBJ = 'asset';
+const LINE = 'asset_line';
+const LINE_DEF = {
+  name: LINE,
+  fields: {
+    asset: { name: 'asset', type: 'master_detail', label: 'Asset', reference: OBJ },
+    item: { name: 'item', type: 'text', label: 'Item' },
+  },
+};
 const OPEN = {
   title: { name: 'title', type: 'text', label: 'Title' },
   note: { name: 'note', type: 'text', label: 'Note' },
@@ -43,7 +51,9 @@ const principal = (systemPermissions: string[], fields: Record<string, unknown> 
   roles: [],
   permissionSets: [],
   systemPermissions,
-  objects: { [OBJ]: { allowCreate: true, allowRead: true, allowEdit: true, allowDelete: true } },
+  objects: Object.fromEntries(
+    [OBJ, LINE].map((name) => [name, { allowCreate: true, allowRead: true, allowEdit: true, allowDelete: true }]),
+  ),
   fields,
 });
 const MEMBER = { served: MEMBER_DEF, perms: principal([]) };
@@ -67,7 +77,7 @@ async function show(
   extra: Record<string, unknown> = {},
 ) {
   const dataSource: any = {
-    getObjectSchema: vi.fn().mockResolvedValue(reader.served),
+    getObjectSchema: vi.fn(async (name: string) => (name === LINE ? LINE_DEF : reader.served)),
     create: vi.fn().mockResolvedValue({ id: 'A1' }),
     update: vi.fn(),
     findOne: vi.fn(),
@@ -224,5 +234,30 @@ describe('a tab that names a field group (objectstack#46938)', () => {
   it('shows a wrong group key to a reader served the whole definition', async () => {
     await show('tabbed', grouped(ADMIN), [{ group: 'basics' }, { group: 'bassics' }, NOTES]);
     await waitFor(() => expect(tabs()).toEqual(['Basics', 'Tab 2', 'Notes']));
+  });
+
+  // The child lines route the form through `MasterDetailForm`, which prepares
+  // the sections a second time (objectstack#47751).
+  describe('on a form with child lines', () => {
+    const lines = {
+      subforms: [{ childObject: LINE, relationshipField: 'asset', title: 'Lines', columns: [{ field: 'item', label: 'Item' }] }],
+    };
+
+    it('has no tab for a group this reader may use no field of', async () => {
+      await show('tabbed', grouped(MEMBER), sections, lines);
+      await waitFor(() => expect(tabs()).toEqual(['Basics', 'Notes']));
+      cleanup();
+      await show('tabbed', grouped(ADMIN), sections, lines);
+      await waitFor(() => expect(tabs()).toEqual(['Basics', 'Notes']));
+      cleanup();
+      await show('tabbed', grouped(HOLDER), sections, lines);
+      await waitFor(() => expect(tabs()).toEqual(['Basics', 'Costs', 'Notes']));
+      expect(screen.getByText('Lines')).toBeTruthy();
+    });
+
+    it('shows a wrong group key to a reader served the whole definition', async () => {
+      await show('tabbed', grouped(ADMIN), [{ group: 'basics' }, { group: 'bassics' }, NOTES], lines);
+      await waitFor(() => expect(tabs()).toEqual(['Basics', 'Tab 2', 'Notes']));
+    });
   });
 });

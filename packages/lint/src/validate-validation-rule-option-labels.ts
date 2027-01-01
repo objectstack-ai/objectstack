@@ -142,6 +142,17 @@
  * field whole); a bare form view in `views[]` (a metadata form, whose root is
  * `data`); and a `parent.F` on any of these (no header is bound).
  *
+ * [#41514] Three positions of the same two families, at the same doors. An
+ * object's own `uiReadonlyWhen` read as `parent.F`: a child field with no lock
+ * rule of its own takes it into the line grid (`effectiveUiReadonlyWhen`),
+ * where the header is bound, so it is read against the header a field's is. An
+ * `object-form` block's `sections[]`: each section's `visibleWhen`, each
+ * `{ field }` entry's, and an inline field's three predicates, read as the
+ * `customFields` ones are; a field a section entry re-declares (an inline
+ * field of that `name`, or an entry with its own `options` or `type`) is left
+ * out for the whole form. Not judged: the `visibleWhen` of a wizard's step,
+ * which the wizard never reads. And the two row formatting positions below.
+ *
  * ## [#40293] Row formatting rules — `conditional-formatting-option-label`
  *
  * The same mistake in a list view's `conditionalFormatting[].condition`, at
@@ -164,9 +175,12 @@
  * Judged on each list view a `views[]` entry carries (the rungs
  * `validate-list-view-field-refs.ts` walks: the flattened list overlay, the
  * ViewItem record's `config`, `list`, each `listViews.<key>`, bound by its own
- * `data.object` before the entry's `objectName` / `object`), and on each
+ * `data.object` before the entry's `objectName` / `object`), [#41514] on each
+ * list view an object ships in its own `listViews` (bound by its own
+ * `data.object`, then the object), and on each
  * `object-grid`, `object-kanban` and `list-view` page block (bound by the
- * block's `dataSource.object` before its own position: `objectName` on a grid,
+ * block's `dataSource.object` before its own position, a grid's own
+ * `data.object` before either, the order `ObjectGrid` resolves: `objectName` on a grid,
  * as `validate-sortable-fields.ts` reads it, `objectName` on a board, as
  * `ObjectKanbanPropsSchema` declares it, and `data.object` on a `list-view`
  * block). An `api` `dataSource` names no object, so the block's own position
@@ -181,8 +195,7 @@
  * `object-grid`'s value-provider `data` or, with no `data` on the object arm,
  * `staticData`, the rungs of `resolveRecordSourceConfig`, whose first rung
  * passes over a bare `data` array; an `object-kanban`'s `data` cards, which bypass
- * the object query), an object's own `listViews` (the object door, outside
- * this ruling's doors), a block bound to no object of its own, and a report
+ * the object query), a block bound to no object of its own, and a report
  * (its `conditionalFormatting` is not a key: the parse refuses it).
  */
 
@@ -204,14 +217,14 @@ export const FIELD_RULE_OPTION_LABEL = 'field-rule-option-label';
  * `formColumns[].visibleWhen` / `.readonlyWhen` / `.requiredWhen`; [#40293] a row CRUD
  * override's `visibleWhen` / `disabledWhen`, a `form`'s section and field
  * `visibleWhen`, a page component's `visibleWhen` and an `object-form`'s
- * `customFields[]` predicates.
+ * `customFields[]` and [#41514] `sections[]` predicates.
  */
 export const DISPLAY_RULE_OPTION_LABEL = 'display-rule-option-label';
 
 /**
  * [#40293] The same comparand in a list view's row formatting rule:
- * `conditionalFormatting[].condition` on a view's list views and on an
- * `object-grid`, `object-kanban` or `list-view` page block.
+ * `conditionalFormatting[].condition` on a view's list views, on an object's
+ * own `listViews` and on an `object-grid`, `object-kanban` or `list-view` page block.
  */
 export const CONDITIONAL_FORMATTING_OPTION_LABEL = 'conditional-formatting-option-label';
 
@@ -533,6 +546,7 @@ function pushLabelFindings(
 const DISPLAY_RULE_CONSEQUENCE = {
   'object uiReadonlyWhen': ['no field is locked by this rule', 'every field with no lock rule of its own is locked by hand on every record'],
   uiReadonlyWhen: ['the field is never locked by hand', 'it is locked by hand on every record'],
+  'object line uiReadonlyWhen': ['no cell is locked by this rule in the line grid', 'every cell with no lock rule of its own is locked by hand on every line of the grid'],
   'line uiReadonlyWhen': ['the cell is never locked by hand in the line grid', 'it is locked by hand on every line of the grid'],
   settledWhen: ['the deadline never settles, so its overdue colour never clears', 'it is settled on every record, so none ever shows overdue'],
   'group visibleWhen': ['the group is never shown, header included', 'it is shown on every record'],
@@ -679,11 +693,20 @@ function judgeDisplayRules(
     });
   };
 
+  const placingGroups: FieldGroupsByObject = servedFieldGroupsByObject(stack);
+  const headers = lineGridHeaders(stack, placingGroups);
+
   for (const obj of recordsOf(stack.objects)) {
     if (typeof obj.name !== 'string' || !obj.name) continue;
     const where = `object '${obj.name}'`;
     const basePath = `objects.${obj.name}`;
     judge(celSourceOf(obj.uiReadonlyWhen), own(obj.name, VALIDATION_RULE_READS), 'object uiReadonlyWhen', `${where} uiReadonlyWhen`, `${basePath}.uiReadonlyWhen`);
+    // [#41514] A child field with no lock rule of its own carries this one into
+    // the line grid, which binds the header as `parent`.
+    const lineHeader = headers.get(obj.name);
+    if (lineHeader !== undefined) {
+      judge(celSourceOf(obj.uiReadonlyWhen), own(lineHeader, PARENT_READS), 'object line uiReadonlyWhen', `${where} uiReadonlyWhen`, `${basePath}.uiReadonlyWhen`);
+    }
     groups(obj.name, obj.fieldGroups, where, basePath);
     // [#40293] A row CRUD override's predicates, over this object's row as `record`.
     if (!isRec(obj.userActions)) continue;
@@ -707,8 +730,6 @@ function judgeDisplayRules(
     }
   }
 
-  const placingGroups: FieldGroupsByObject = servedFieldGroupsByObject(stack);
-  const headers = lineGridHeaders(stack, placingGroups);
   // [#41414] The placing groups whose `formColumns` were judged.
   const judgedGroups = new Set<AnyRec>();
   for (const { objectName, field, where, basePath } of walkFieldSites(stack)) {
@@ -775,7 +796,7 @@ const FORM_PAGE_CONSEQUENCE = {
   'component visibleWhen': ['the component is never shown', 'it is shown on every record'],
 } as const;
 
-/** [#40293] The three predicates an `object-form`'s custom field carries. */
+/** [#40293] The three predicates an `object-form`'s inline field carries: a custom field, [#41514] or one in a section. */
 const CUSTOM_FIELD_SLOTS = ['visibleWhen', 'readonlyWhen', 'requiredWhen'] as const;
 
 /**
@@ -790,7 +811,14 @@ function pageRowObject(page: AnyRec): string | undefined {
   return type === 'app' && isRec(page.record) ? nameOf(page.record.object) : undefined;
 }
 
-/** [#40293] The form and page half: a `form`'s sections and fields, page components, `object-form` custom fields. */
+/** [#41514] The fields a section's entries re-declare: an inline field (`name`), or an entry with its own `options` or `type`. */
+const redeclaredBySections = (sections: readonly unknown[]): string[] =>
+  sections
+    .flatMap((s) => (isRec(s) && Array.isArray(s.fields) ? s.fields : []))
+    .filter((e): e is AnyRec => isRec(e) && (e.options !== undefined || e.type !== undefined || e.field === undefined))
+    .map((e) => nameOf(e.field) ?? nameOf(e.name) ?? '');
+
+/** [#40293] The form and page half: a `form`'s sections and fields, page components, `object-form` custom fields and [#41514] sections. */
 function judgeFormPagePredicates(
   stack: AnyRec,
   optionFields: Map<string, ReadonlyMap<string, SelectOptions>>,
@@ -846,16 +874,33 @@ function judgeFormPagePredicates(
         judge(component.visibleWhen, rowReads, 'component visibleWhen', `page '${label}' · ${type} visibleWhen`, `${path}.visibleWhen`);
       }
       if (isRec(component.dataSource) || isRec(props.parentDataSource)) rebound.push(path);
-      if (type !== 'object-form' || !Array.isArray(props.customFields)) continue;
-      const members = props.customFields.filter(isRec);
+      if (type !== 'object-form') continue;
+      const members = Array.isArray(props.customFields) ? props.customFields : [];
+      const sections = Array.isArray(props.sections) ? props.sections : [];
       const bound = nameOf(isRec(component.dataSource) ? component.dataSource.object : undefined) ?? nameOf(props.objectName);
-      const reads = readsOf(bound, new Set(members.map((m) => nameOf(m.name) ?? '')), VALIDATION_RULE_READS);
-      props.customFields.forEach((member: unknown, i: number) => {
+      const reads = readsOf(bound, new Set([...members.filter(isRec).map((m) => nameOf(m.name) ?? ''), ...redeclaredBySections(sections)]), VALIDATION_RULE_READS);
+      const form = `page '${label}' · object-form`;
+      members.forEach((member: unknown, i: number) => {
         if (!isRec(member)) return;
         const name = nameOf(member.name) ?? String(i);
         for (const slot of CUSTOM_FIELD_SLOTS) {
-          judge(member[slot], reads, slot, `page '${label}' · object-form · custom field '${name}' ${slot}`, `${path}.properties.customFields[${i}].${slot}`);
+          judge(member[slot], reads, slot, `${form} · custom field '${name}' ${slot}`, `${path}.properties.customFields[${i}].${slot}`);
         }
+      });
+      sections.forEach((section: unknown, s: number) => {
+        if (!isRec(section)) return;
+        const at = `${path}.properties.sections[${s}]`;
+        // A wizard reads no predicate off a step (`ObjectForm` drops it), so a label there does nothing.
+        if (props.formType !== 'wizard') judge(section.visibleWhen, reads, 'section visibleWhen', `${form} · sections[${s}] visibleWhen`, `${at}.visibleWhen`);
+        if (!Array.isArray(section.fields)) return;
+        section.fields.forEach((entry: unknown, f: number) => {
+          if (!isRec(entry)) return;
+          const name = nameOf(entry.field) ?? nameOf(entry.name) ?? String(f);
+          // A `{ field }` entry carries `visibleWhen` alone; an inline field all three.
+          for (const slot of entry.field === undefined ? CUSTOM_FIELD_SLOTS : (['visibleWhen'] as const)) {
+            judge(entry[slot], reads, slot, `${form} · field '${name}' ${slot}`, `${at}.fields[${f}].${slot}`);
+          }
+        });
       });
     }
   });
@@ -874,7 +919,8 @@ const CONDITIONAL_FORMATTING_CONSEQUENCE = [
 /**
  * [#40293] The page blocks that paint rows through a list view's
  * `conditionalFormatting`, and the position in `properties` that names the
- * object each binds when no `dataSource.object` does: a grid's as
+ * object each binds when no `dataSource.object` does ([#41514] nor, on a grid,
+ * its own `data.object`, which the grid reads first): a grid's as
  * `validate-sortable-fields.ts` reads it, a board's as
  * `ObjectKanbanPropsSchema.objectName` declares it, a `list-view` block's as
  * its `ListViewSchema` `data.object`.
@@ -896,7 +942,7 @@ const listViewObject = (listView: AnyRec): string | undefined =>
  * the rows its rules style are not the bound object's stored records and may
  * hold an option's label as written. A list view (and a `list-view` block):
  * `data.provider: 'value'`, the provider that hands rows; any other provider
- * that is not `object` (`schema`, `api`) is simply not judged. An
+ * that is not `object` (`schema`) is simply not judged. An
  * `object-grid`: `data` on a provider other than `object`, or, with no `data`
  * on the object arm, a `staticData` array — the rungs of
  * `resolveRecordSourceConfig` on the `view-data` arm, whose first rung passes
@@ -947,6 +993,29 @@ function viewListSites(stack: AnyRec): ListViewSite[] {
   return sites;
 }
 
+/**
+ * [#41514] Every list view an object ships in its own `listViews`, bound as
+ * `validate-list-view-field-refs.ts` binds it: its own `data.object` (an
+ * explicit retarget), then the object that carries it.
+ */
+function objectListSites(stack: AnyRec): ListViewSite[] {
+  const sites: ListViewSite[] = [];
+  for (const obj of recordsOf(stack.objects)) {
+    const objectName = nameOf(obj.name);
+    if (objectName === undefined || !isRec(obj.listViews)) continue;
+    for (const [key, listView] of Object.entries(obj.listViews)) {
+      if (!isRec(listView) || handsItsOwnRows(listView, undefined)) continue;
+      sites.push({
+        listView,
+        objectName: listViewObject(listView) ?? objectName,
+        where: `object '${objectName}' · listViews.${key}`,
+        basePath: `objects.${objectName}.listViews.${key}`,
+      });
+    }
+  }
+  return sites;
+}
+
 /** Every `object-grid`, `object-kanban` and `list-view` block on every page, with its binding. */
 function pageBlockSites(stack: AnyRec): ListViewSite[] {
   const sites: ListViewSite[] = [];
@@ -965,7 +1034,7 @@ function pageBlockSites(stack: AnyRec): ListViewSite[] {
       const dataSource = isRec(component.dataSource) ? component.dataSource : undefined;
       sites.push({
         listView: props,
-        objectName: nameOf(dataSource?.object) ?? nameOf(bound),
+        objectName: (type === 'object-grid' ? listViewObject(props) : undefined) ?? nameOf(dataSource?.object) ?? nameOf(bound),
         where: `page '${label}' · ${type}`,
         basePath: `${path}.properties`,
       });
@@ -977,7 +1046,7 @@ function pageBlockSites(stack: AnyRec): ListViewSite[] {
 /**
  * [#40293] Refuse every list-view row formatting rule (`conditionalFormatting[].condition`)
  * that compares a choice field of the bound object with one of that field's
- * option labels, on a view's list views and on the `object-grid`,
+ * option labels, on a view's list views, an object's own `listViews` and the `object-grid`,
  * `object-kanban` and `list-view` page blocks. A cross-type read: the options
  * are those of the object the list view binds, read from the stack's
  * `objects` (at the publish door, the objects the runtime gate carries beside
@@ -1005,7 +1074,7 @@ function judgeConditionalFormatting(
   optionFields: Map<string, ReadonlyMap<string, SelectOptions>>,
   findings: ValidationRuleOptionLabelFinding[],
 ): void {
-  for (const { listView, objectName, where, basePath } of [...viewListSites(stack), ...pageBlockSites(stack)]) {
+  for (const { listView, objectName, where, basePath } of [...objectListSites(stack), ...viewListSites(stack), ...pageBlockSites(stack)]) {
     if (objectName === undefined || !Array.isArray(listView.conditionalFormatting)) continue;
     const options = optionFields.get(objectName);
     if (!options) continue;

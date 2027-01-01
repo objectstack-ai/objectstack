@@ -1553,7 +1553,7 @@ export const SysUser = ObjectSchema.create({
       defaultValue: false,
       readonly: true,
       group: 'Identity',
-      description: 'Whether two-factor authentication is enabled for this user. Maintained by the better-auth `twoFactor` plugin.',
+      description: 'Whether this user has set up two-factor authentication. Maintained by the system.',
     }),
 
     // ── Admin (managed by better-auth `admin` plugin when enabled) ───
@@ -1681,8 +1681,7 @@ export const SysUser = ObjectSchema.create({
       maxLength: 32,
       group: 'Admin',
       description:
-        'Sign-in phone number (E.164 recommended). Unique per user; managed by ' +
-        'better-auth when the phoneNumber plugin is enabled.',
+        'Phone number the user can sign in with when phone sign-in is turned on. Include the country code, for example +14155550123. Two users cannot have the same number.',
     }),
 
     phone_number_verified: Field.boolean({

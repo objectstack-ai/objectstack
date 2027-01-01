@@ -130,6 +130,7 @@ import { useIrreversibleChangesConfirm } from './useIrreversibleChangesConfirm.j
 import { destructiveChangeText } from './destructiveChangeText.js';
 import {
   destructiveFindings,
+  extensionHeldEdit,
   forceLifts,
   objectHeldEdit,
   objectSaveRefusal,
@@ -1364,6 +1365,12 @@ export function DataPillar({
     () => (dirty ? objectHeldEdit(dropServedPicklistOptions(objDraft), locale) : null),
     [dirty, objDraft, locale],
   );
+  // objectstack#47151 — and the same of an installed app's object, on the
+  // extension `doSaveExt` would send.
+  const extHeld = React.useMemo(
+    () => (extDirty && extWritable && extOpen ? extensionHeldEdit(extensionBodyForSave(extOpen.body), locale) : null),
+    [extDirty, extWritable, extOpen, locale],
+  );
 
   // objectui#11272 — the buffer is the open object's own once its load installed it.
   const objLoaded = current !== null && objDraftFor === `object:${current.name}`;
@@ -1583,6 +1590,7 @@ export function DataPillar({
     panelCelOwn === 0 &&
     error?.target?.kind === 'rule' &&
     error.target.id === objHeld.target.id;
+  const shownHeld = (heldByShownRefusal ? null : objHeld) ?? extHeld;
   // objectui#12725 — the copilot's mark on the selected field: its key path is
   // `["fields", NAME]` in the object body, and only a `copilot` write answers —
   // or, objectstack#27176, an `mcp` one: an agent through the MCP build door.
@@ -1676,7 +1684,7 @@ export function DataPillar({
       emitMetadataRefresh();
     }
   }, [adapter, locale, current, packageId, reloadObjDraft]);
-  useHeldEditReport(onHeldEditChange, objHeld?.clause ?? null);
+  useHeldEditReport(onHeldEditChange, (objHeld ?? extHeld)?.clause ?? null);
   // objectstack#36511 — the object page's buffers, saved and cancelled by the
   // top bar's one Save and Cancel: the object (its fields, rules, actions and
   // settings), then a read-only base's extension of it in the pair. A CEL
@@ -1712,8 +1720,9 @@ export function DataPillar({
           label: current.label || current.name,
           order: 1,
           dirty: extDirty,
-          held:
-            extRefusedRule !== null
+          held: extHeld
+            ? extHeld.clause
+            : extRefusedRule !== null
               ? tFormat('engine.studio.held.celInvalidRule', locale, {
                   rule: (typeof extRefusedRuleLabel === 'string' && extRefusedRuleLabel.trim()) || extRefusedRule,
                 })
@@ -2309,14 +2318,14 @@ export function DataPillar({
                   className={cn('mb-2 px-3 py-1.5 text-[11px]', bodyFlush && 'mx-6 mt-3')}
                 />
               )}
-              {objHeld && !heldByShownRefusal && (
+              {shownHeld && (
                 <StudioHeldNotice
-                  held={objHeld}
+                  held={shownHeld}
                   locale={locale}
                   explicitSave
                   // objectui#11786 — no "Show me" while that field is the one open.
                   onShow={
-                    fieldSel?.kind === objHeld.target.kind && fieldSel.id === objHeld.target.id
+                    fieldSel?.kind === shownHeld.target.kind && fieldSel.id === shownHeld.target.id
                       ? undefined
                       : showObjTarget
                   }

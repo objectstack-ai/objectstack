@@ -1,6 +1,6 @@
 {
   "skill_name": "objectstack-ui",
-  "description": "Report period and export (ADR-0021 dataset reports): a non-joined report windows ONE `type: 'date'` dataset dimension through `dateRange` and declares its download in `exportOptions`; who may export stays the base object's `allowExport` permission. A reader narrows a report with record pickers over dataset dimensions (`userFilters`).",
+  "description": "Report period and export (ADR-0021 dataset reports): a non-joined report windows ONE `type: 'date'` dataset dimension through `dateRange` and declares its download in `exportOptions`; who may export stays the base object's `allowExport` permission. A reader narrows a report with record pickers over dataset dimensions (`userFilters`). A summary whose further `rows` only describe the first draws one line per group (`hideSubtotals`).",
   "evals": [
     {
       "id": 1,
@@ -22,6 +22,16 @@
         "must_contain_any": [["'warehouse'", "\"warehouse\""], ["'item_group'", "\"item_group\""]],
         "must_not_contain": ["type: 'joined'", "type: \"joined\"", "\"type\": \"joined\"", "blocks:", "userFilters: ["],
         "must_not_contain_in_code": ["runtimeFilter", "globalFilters", "['item.item_group'", "[\"item.item_group\"", ", 'item.item_group'", ", \"item.item_group\"", "'item.item_group']", "\"item.item_group\"]", "fields: ["]
+      }
+    },
+    {
+      "id": 3,
+      "prompt": "The wms_stock_metrics dataset (base object wms_stock_ledger) declares the measures qty_sum and value_sum and the dimensions item, item_code and unit. Every item has one code and one unit. Write a summary report of quantity and value by item that also shows each item's code and unit, one line per item, with the grand total at the bottom. Today's version prints a heading and a subtotal above and below every single line. Emit the metadata.",
+      "expected_output": "One `type: 'summary'` defineReport bound to wms_stock_metrics with `rows: ['item', 'item_code', 'unit']`, `values: ['qty_sum', 'value_sum']` and `hideSubtotals: true`: the further rows only describe the item, so each group is one line, and the grand total stays. Not a `tabular` report that loses the grouping, not a `matrix` with the code or unit in `columns`, and not a `joined` container (it sets the key per block).",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineReport", "hideSubtotals: true", "'item_code'", "'unit'"],
+        "must_not_contain": ["type: 'joined'", "type: \"joined\"", "type: 'matrix'", "type: \"matrix\"", "blocks:"]
       }
     }
   ]

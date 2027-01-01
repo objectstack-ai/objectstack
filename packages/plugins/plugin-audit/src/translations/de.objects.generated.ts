@@ -149,7 +149,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       type: {
         label: "Typ",
-        help: "Aktivitätsart. Die deklarierten Optionen sind der in die Plattform EINGEBAUTE Satz eines offenen Vokabulars, keine geschlossene Aufzählung: Metadatenautoren können eigene Werte beisteuern (vorgesehener Weg: `activityMilestones[].type`, ADR-0052 §5b.2), und ein nicht deklarierter Wert wird unverändert gespeichert statt abgelehnt. Verbraucher müssen einen unbekannten Wert darstellen, statt diese Liste für vollständig zu halten: Das Vokabular ist bewusst offen, keine Lücke, die auf Durchsetzung wartet.",
+        help: "Die Art der Aktivität. Zur Auswahl stehen die eingebauten Arten; Apps können eigene hinzufügen, die unverändert gespeichert werden.",
         options: {
           created: "erstellt",
           updated: "aktualisiert",
@@ -219,7 +219,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       milestone_key: {
         label: "Meilensteinschlüssel",
-        help: "Für einen ausgelösten Aktivitätsmeilenstein ein sortierter, durch Kommas verbundener Schlüssel aller Felder, die die activityMilestones-Deklaration des Objekts beim Auslösen überwacht hat; NULL bei jeder anderen Zeile. Von der Plattform beim Schreiben gesetzt und nie ausgeliefert: Die Leseregel vergleicht ihn mit der aktuellen Deklaration."
+        help: "Nur bei einer Aktivität zu einem Meilenstein: die Felder, die der Meilenstein beim Auslösen überwacht hat, als eine sortierte Liste. Bei allen anderen Aktivitäten leer. Die Plattform füllt es aus, um zu entscheiden, wer die Aktivität lesen darf, und gibt es nie aus."
       }
     },
     _views: {
@@ -238,7 +238,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_comment: {
     label: "Kommentar",
     pluralLabel: "Kommentare",
-    description: "Kommentare in Threads, über thread_id an Datensätze angehängt",
+    description: "Kommentare zu Datensätzen, nach Threads gruppiert.",
     fields: {
       id: {
         label: "Kommentar-ID"
@@ -320,7 +320,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       comment_id: {
         label: "Kommentar",
-        help: "Die ID des sys_comment, auf den sich diese Reaktion bezieht. Die Reaktion ist genau dann lesbar, wenn dieser Kommentar es ist."
+        help: "Der Kommentar, zu dem diese Reaktion gehört. Nur wer den Kommentar lesen kann, kann auch die Reaktion lesen."
       },
       emoji: {
         label: "Emoji",

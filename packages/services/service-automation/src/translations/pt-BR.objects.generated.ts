@@ -96,7 +96,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       ref: {
         label: "Referência da credencial",
-        help: "O nome da credencial indicado por uma instância de conector (`auth.credentialRef`), exatamente como foi escrito."
+        help: "O nome da credencial indicado por uma instância de conector, exatamente como foi escrito."
       },
       value: {
         label: "Valor",
@@ -402,7 +402,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       source_kind: {
         label: "Tipo de fonte",
-        help: "A fonte declarada pelo mapeamento: “Conector” (`connectorSource`) ou “Fonte de dados” (`datasourceSource`). Vazio se a sincronização foi recusada antes da leitura do mapeamento.",
+        help: "A fonte declarada pelo mapeamento: “Conector” ou “Fonte de dados”. Vazio se a sincronização foi recusada antes da leitura do mapeamento.",
         options: {
           connector: "Conector",
           datasource: "Fonte de dados"
@@ -438,7 +438,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "“Concluída”: todas as linhas lidas foram gravadas e nenhuma linha recusada antes continua pendente. “Degradada”: a sincronização terminou, mas algumas linhas foram recusadas na gravação (veja “Recusadas”) ou há linhas recusadas antes que ainda não foram gravadas (veja “Número de linhas ainda não gravadas”), ou a resposta de um conector não tinha nada em `paging.nextPath` do mapeamento, então a fonte pode ter mais registros não lidos. “Falhou”: a sincronização foi recusada ou parou (veja “Motivo da falha”).",
+        help: "“Concluída”: todas as linhas lidas foram gravadas e nenhuma linha recusada antes continua pendente. “Degradada”: a sincronização terminou, mas algumas linhas foram recusadas na gravação (veja “Recusadas”) ou há linhas recusadas antes que ainda não foram gravadas (veja “Número de linhas ainda não gravadas”), ou a resposta de um conector não tinha nada no lugar que o mapeamento indica para a próxima página, então a fonte pode ter mais registros não lidos. “Falhou”: a sincronização foi recusada ou parou (veja “Motivo da falha”).",
         options: {
           running: "Executando",
           completed: "Concluída",
@@ -476,7 +476,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "Marcadas como excluídas",
-        help: "Linhas que esta sincronização marcou como excluídas na fonte: não apareceram em uma leitura de toda a fonte que foi até o fim, ou traziam o valor de `deletedField` da fonte."
+        help: "Linhas que esta sincronização marcou como excluídas na fonte: não apareceram em uma leitura de toda a fonte que foi até o fim, ou traziam a marca de exclusão da fonte."
       },
       cleared_deleted_count: {
         label: "Marcas retiradas",
@@ -484,7 +484,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       deletes: {
         label: "Tratamento de exclusões",
-        help: "O que a sincronização fez com as linhas excluídas na fonte. `judged`: uma leitura de toda a fonte foi até o fim e marcou todas as linhas que não leu. `by deletedField`: uma sincronização incremental marcou pelo campo `deletedField` da fonte. `ignored`: as exclusões são ignoradas (`deletePolicy: 'ignore'`). `unjudged, …`: sem avaliação, seguido do motivo pelo qual uma sincronização completa não marcou as linhas ausentes: `null watermark` (há linhas com o campo de posição vazio), `no paging declared` (nenhuma paginação declarada), `next page marker not found` (a resposta não tinha nada em `paging.nextPath`; o caminho pode estar escrito errado) ou `rows refused` (há linhas recusadas); em registros anteriores à leitura de todas as páginas pelos conectores, também `pages not followed` (páginas seguintes não lidas). `unjudged, deletedField not seen`: `deletedField` foi declarado, mas nenhuma linha lida o trazia, então todas contam como não excluídas (se uma sincronização completa também se enquadra em um dos motivos acima, esse motivo é registrado). É normal em uma fonte que só envia a marca nas linhas excluídas. Caso contrário, a fonte pode ter retirado o campo, principalmente se “Marcas retiradas” não for 0. Vazio se a sincronização falhou e em um conector cujo objeto de destino não tem colunas de procedência, que não avalia exclusões."
+        help: "O que a sincronização fez com as linhas excluídas na fonte. `judged`: uma leitura de toda a fonte foi até o fim e marcou todas as linhas que não leu. `by deletedField`: uma sincronização incremental marcou pela marca de exclusão da fonte. `ignored`: as exclusões são ignoradas. `unjudged, …`: sem avaliação, seguido do motivo pelo qual uma sincronização completa não marcou as linhas ausentes: `null watermark` (há linhas com o campo de posição vazio), `no paging declared` (nenhuma paginação declarada), `next page marker not found` (a resposta não tinha nada no lugar que o mapeamento indica para a próxima página; o caminho pode estar escrito errado) ou `rows refused` (há linhas recusadas); em registros anteriores à leitura de todas as páginas pelos conectores, também `pages not followed` (páginas seguintes não lidas). `unjudged, deletedField not seen`: o mapeamento indica um campo para a marca de exclusão, mas nenhuma linha lida o trazia, então todas contam como não excluídas (se uma sincronização completa também se enquadra em um dos motivos acima, esse motivo é registrado). É normal em uma fonte que só envia a marca nas linhas excluídas. Caso contrário, a fonte pode ter retirado o campo, principalmente se “Marcas retiradas” não for 0. Vazio se a sincronização falhou e em um conector cujo objeto de destino não tem colunas de procedência, que não avalia exclusões."
       },
       skipped_null_watermark: {
         label: "Ignoradas (campo de posição vazio)",
@@ -492,11 +492,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       refused_rows: {
         label: "Linhas recusadas",
-        help: "As primeiras 50 linhas que esta sincronização recusou, cada uma com sua chave na fonte, o código do motivo e o campo; o total está em “Recusadas”. A chave é o valor `upsertKey` da linha e pode ser um dado pessoal, por isso só administradores a veem. Vazio se nenhuma foi recusada."
+        help: "As primeiras 50 linhas que esta sincronização recusou, cada uma com sua chave na fonte, o código do motivo e o campo; o total está em “Recusadas”. A chave é o valor pelo qual o mapeamento identifica as linhas e pode ser um dado pessoal, por isso só administradores a veem. Vazio se nenhuma foi recusada."
       },
       open_refused_rows: {
         label: "Linhas ainda não gravadas",
-        help: "Linhas que esta sincronização ou uma anterior recusou e que nenhuma gravou desde então, no máximo 200, cada uma com sua chave na fonte, o código do motivo, o campo e a execução e o horário da última recusa; `more: true` indica que havia mais. Ficam só na execução que tem a posição de leitura. Uma linha sai da lista quando uma sincronização a grava ou quando uma sincronização completa termina sem recusá-la. Linhas excluídas na fonte e linhas sem chave só saem do segundo modo. Se uma `connectorSource` não declara `paging`, uma sincronização completa só retira as linhas que gravou. Uma chave pode ser um dado pessoal, por isso só administradores a veem."
+        help: "Linhas que esta sincronização ou uma anterior recusou e que nenhuma gravou desde então, no máximo 200, cada uma com sua chave na fonte, o código do motivo, o campo e a execução e o horário da última recusa; `more: true` indica que havia mais. Ficam só na execução que tem a posição de leitura. Uma linha sai da lista quando uma sincronização a grava ou quando uma sincronização completa termina sem recusá-la. Linhas excluídas na fonte e linhas sem chave só saem do segundo modo. Se um conector não declara paginação, uma sincronização completa só retira as linhas que gravou. Uma chave pode ser um dado pessoal, por isso só administradores a veem."
       },
       open_refused_count: {
         label: "Número de linhas ainda não gravadas",
@@ -504,15 +504,15 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "Verificação dos campos da fonte",
-        help: "Indica se foi verificado que a fonte ainda tem todos os campos que o mapeamento lê. `judged`: estão todos lá. `unjudged, …`: sem avaliação, seguido do motivo: `incremental pull` (um conector leu só o que mudou, e a fonte não declara a estrutura da resposta), `no rows read` (nenhuma linha lida) ou `columns not readable` (nem a leitura nem a consulta da estrutura pelo driver permitiram saber). Quando os campos da fonte podem ser verificados, o de `deletedField` também é. Vazio se a sincronização falhou; se falta um campo, ela falha, e “Motivo da falha” informa isso."
+        help: "Indica se foi verificado que a fonte ainda tem todos os campos que o mapeamento lê. `judged`: estão todos lá. `unjudged, …`: sem avaliação, seguido do motivo: `incremental pull` (um conector leu só o que mudou, e a fonte não declara a estrutura da resposta), `no rows read` (nenhuma linha lida) ou `columns not readable` (nem a leitura nem a consulta da estrutura pelo driver permitiram saber). Quando os campos da fonte podem ser verificados, o que traz a marca de exclusão também é. Vazio se a sincronização falhou; se falta um campo, ela falha, e “Motivo da falha” informa isso."
       },
       watermark_field: {
         label: "Campo de posição",
-        help: "O campo do qual a posição de leitura é um valor: `datasourceSource.watermark.field`, ou o campo de destino em que o `watermark` de um conector é copiado."
+        help: "O campo do qual a posição de leitura é um valor: o campo da fonte de dados que o mapeamento indica como posição, ou o campo de destino em que a posição de um conector é copiada."
       },
       watermark_from: {
         label: "Lido a partir de",
-        help: "Onde a leitura começou: na posição salva pela última execução que salvou uma, menos o trecho que o mapeamento declara para ler de novo (`rereadSeconds` ou `rereadAmount`), se houver. Se não há nenhuma, uma fonte de dados começa em `watermark.start` (sempre, com `full: true`) e um conector lê desde o início da fonte e deixa este campo vazio. Uma data e hora ISO, uma data ISO, um número ou o texto do campo de destino de um conector."
+        help: "Onde a leitura começou: na posição salva pela última execução que salvou uma, menos o trecho que o mapeamento declara para ler de novo, se houver. Se não há nenhuma, uma fonte de dados começa no valor inicial que o mapeamento indica (sempre, se ele pede para ler tudo a cada vez) e um conector lê desde o início da fonte e deixa este campo vazio. Uma data e hora ISO, uma data ISO, um número ou o texto do campo de destino de um conector."
       },
       watermark_committed: {
         label: "Posição de leitura salva",
@@ -528,7 +528,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       degraded_reason: {
         label: "Motivo do estado degradado",
-        help: "Por que a sincronização terminou em `degraded`: quantas linhas ela recusou, quantas linhas recusadas ainda não foram gravadas ou o `paging.nextPath` em que a resposta da fonte não continha nada. Vazio em qualquer outro status e em execuções registradas antes de este campo existir."
+        help: "Por que a sincronização terminou em `degraded`: quantas linhas ela recusou, quantas linhas recusadas ainda não foram gravadas ou o lugar da próxima página em que a resposta da fonte não continha nada. Vazio em qualquer outro status e em execuções registradas antes de este campo existir."
       },
       failure_reason: {
         label: "Motivo da falha",

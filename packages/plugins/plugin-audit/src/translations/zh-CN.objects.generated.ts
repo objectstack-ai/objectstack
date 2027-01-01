@@ -149,7 +149,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       type: {
         label: "类型",
-        help: "动态的种类。声明的选项是开放词汇中平台内置的一组，而不是封闭枚举：元数据作者可以加入自己的值（认可途径：`activityMilestones[].type`，ADR-0052 §5b.2），未声明的值会原样存储，不会被拒绝。使用方必须呈现未知的值，不能假设此列表已经穷尽：词汇开放是有意的决定，不是等待强制执行的缺口。",
+        help: "动态的种类。选项是平台内置的种类；应用可以加入自己的种类，按原样保存。",
         options: {
           created: "已创建",
           updated: "已更新",
@@ -219,7 +219,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       milestone_key: {
         label: "里程碑键",
-        help: "对于已触发的活动里程碑,为该对象 activityMilestones 声明在触发时所监视的全部字段的排序、逗号连接的键;其他行为 NULL。由平台在写入时标记且从不返回:读取规则会将其与当前声明进行比较。"
+        help: "仅用于里程碑动态：里程碑触发时所关注的字段，排序后列在一起。其他动态为空。由平台填写，用来判断谁可以查看这条动态，不会对外返回。"
       }
     },
     _views: {
@@ -238,7 +238,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_comment: {
     label: "评论",
     pluralLabel: "评论",
-    description: "通过 thread_id 附加到记录的线程化评论",
+    description: "对记录的评论，按会话归组。",
     fields: {
       id: {
         label: "评论 ID"
@@ -320,7 +320,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       comment_id: {
         label: "评论",
-        help: "该回应所在的评论。评论可读时，回应才可读。"
+        help: "这个表情回应所属的评论。能查看该评论的人才能查看这个回应。"
       },
       emoji: {
         label: "表情",
