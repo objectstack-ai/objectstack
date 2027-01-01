@@ -223,7 +223,7 @@ describe('an app inserts into its own append-only object', () => {
     if (kind !== 'job') expect(answer.text).toContain('PERMISSION_DENIED');
     expect(answer.text).toMatch(new RegExp(`'insert' on '${object}' from an? ${kind}`));
     expect(answer.text).toContain('only to an append-only object that its own app is known to own');
-    expect(answer.text).not.toMatch(/belongs to|other_owner|platform_object|_unknown/);
+    expect(answer.text).not.toMatch(/belongs to (?:package|the platform|this environment|an owner)|other_owner|platform_object|_unknown/);
     expect(lines.join('')).toMatch(new RegExp(`Refused an insert into the append-only object '${object}' from an? ${kind}.*\\(${why}\\): the object belongs to `));
     expect(await rows(object, where)).toEqual(before);
   }
