@@ -244,7 +244,7 @@ async function dataEngine(): Promise<ObjectQL> {
  */
 async function boot(
     declared: unknown[] = [crm()],
-    opts: { redirectUri?: string | null; cluster?: unknown; noData?: boolean; registry?: SchemaRegistry; credentialHandle?: boolean } = {},
+    opts: { redirectUri?: string | null; cluster?: unknown; noData?: boolean; registry?: SchemaRegistry; credentialHandle?: boolean; authFetch?: typeof fetch } = {},
 ) {
     const ql = await dataEngine();
     const provider = grantedProvider();
@@ -255,6 +255,7 @@ async function boot(
         suspendedRunStore: 'memory',
         credentialResolver: (ref) => (ref === 'CRM_CLIENT_SECRET' ? CLIENT_SECRET : undefined),
         ...(opts.redirectUri === null ? {} : { connectorOAuthRedirectUri: opts.redirectUri ?? REDIRECT_URI }),
+        ...(opts.authFetch === undefined ? {} : { connectorAuthFetch: opts.authFetch }),
     }));
     kernel.use({
         name: 'test.harness',
@@ -292,6 +293,50 @@ async function boot(
 }
 
 const rowsOf = async (ql: ObjectQL) => (await ql.find(CONNECTOR_CONNECTION_OBJECT, { context: SYSTEM } as never)) as any[];
+
+// ─── The host's transport ────────────────────────────────────────────
+
+describe('`connectorAuthFetch` — the fetch the token requests are sent with', () => {
+    /** The global `fetch`, recording the grant of each request it sent. */
+    function recordingFetch() {
+        const sent: { url: string; grant: string | null }[] = [];
+        const authFetch: typeof fetch = async (input, init) => {
+            sent.push({ url: String(input), grant: new URLSearchParams(String(init?.body)).get('grant_type') });
+            return fetch(input, init);
+        };
+        return { sent, authFetch };
+    }
+
+    it('sends the code exchange and the refresh', async () => {
+        const { sent, authFetch } = recordingFetch();
+        const { connect, call, provider } = await boot([crm()], { authFetch });
+        await (await connect()).done();
+        expect(sent).toEqual([{ url: `${idp.url}/token`, grant: 'authorization_code' }]);
+        provider.state.accepted = new Set(['dummy-at-refresh-2']);
+        expect(await call('org_a')).toMatchObject({ status: 200 });
+        expect(sent).toEqual([
+            { url: `${idp.url}/token`, grant: 'authorization_code' },
+            { url: `${idp.url}/token`, grant: 'refresh_token' },
+        ]);
+        expect(idp.requests).toHaveLength(2);
+    });
+
+    it('sends the client_credentials token request', async () => {
+        const { sent, authFetch } = recordingFetch();
+        const { authorizationUrl: _url, ...auth } = crm().auth;
+        const { call } = await boot([crm({ auth: { ...auth, grant: 'client_credentials' } })], { authFetch });
+        // The stand-in server issues no client_credentials token: only the request matters here.
+        await expect(call('org_a')).rejects.toThrow();
+        expect(sent).toEqual([{ url: `${idp.url}/token`, grant: 'client_credentials' }]);
+    });
+
+    it('a rejection of it is answered as an authorization server that cannot be reached, and nothing is connected', async () => {
+        const { connect, ql } = await boot([crm()], { authFetch: async () => { throw new Error('not sent'); } });
+        await expect((await connect()).done()).rejects.toMatchObject({ status: 503, code: 'SERVICE_UNAVAILABLE' });
+        expect(idp.requests).toHaveLength(0);
+        expect(await rowsOf(ql)).toHaveLength(0);
+    });
+});
 
 // ─── D4 boot, D5 flow ────────────────────────────────────────────────
 
@@ -434,10 +479,44 @@ describe('ADR-0143 D4/D5 — connect an instance nobody authorized yet', () => {
         const both = await boot([crm({ auth: { ...crm().auth, authorizationUrl: 'http://idp.example.com/authorize' } })], { credentialHandle: false });
         await expect(both.engine.getConnectorConnection(request))
             .rejects.toMatchObject({ status: 400, message: both.engine.getConnectorDegradedReason('crm') });
+    });
 
-        // No factory at all is another fault, not a provider that asks no handle.
+    it('⛔ the door refuses an instance whose provider no plugin registered, naming it, on read and connect; once registered it connects', async () => {
+        const { engine, provider, ql } = await boot();
         engine.unregisterConnectorProvider('granted');
-        await expect(engine.getConnectorConnection(request)).resolves.toMatchObject({ status: 'not_connected' });
+        engine.registerConnectorProvider('another_provider', provider.factory);
+        const request = { connector: 'crm', context: ADMIN_A as never };
+        const refusal = {
+            status: 400,
+            code: 'VALIDATION_ERROR',
+            message: expect.stringMatching(/^connector instance 'crm' declares provider 'granted', but no provider factory is registered, .*has to install the connector plugin/),
+        };
+        await expect(engine.getConnectorConnection(request)).rejects.toMatchObject(refusal);
+        const err = await engine.beginConnectorConnection(request).catch((e) => e);
+        expect(err).toMatchObject(refusal);
+        // What else is installed is the operator's to read, in the server log.
+        expect(err.message).not.toContain('another_provider');
+        expect(await rowsOf(ql)).toHaveLength(0);
+        expect(idp.requests).toHaveLength(0);
+
+        engine.registerConnectorProvider('granted', provider.factory, { credentialHandle: true });
+        await expect(engine.beginConnectorConnection(request)).resolves.toMatchObject({ authorizationUrl: expect.any(String) });
+    });
+
+    it('a provider that is no longer registered: a waiting callback is refused before its code is used; a stored connection is still read and revoked', async () => {
+        const { engine, connect, ql } = await boot();
+        const request = { connector: 'crm', context: ADMIN_A as never };
+        await (await connect()).done();
+        const waiting = await connect();
+        engine.unregisterConnectorProvider('granted');
+        const refusal = { status: 400, code: 'VALIDATION_ERROR', message: expect.stringContaining('no provider factory is registered') };
+
+        await expect(waiting.done()).rejects.toMatchObject(refusal);
+        expect(idp.requests).toHaveLength(1);
+        await expect(engine.getConnectorConnection(request)).resolves.toMatchObject({ status: 'connected' });
+        await expect(engine.revokeConnectorConnection(request)).resolves.toMatchObject({ status: 'not_connected' });
+        expect(await rowsOf(ql)).toHaveLength(0);
+        await expect(engine.getConnectorConnection(request)).rejects.toMatchObject(refusal);
     });
 
     it('a provider that stops asking the handle: a waiting callback is refused before its code is used; a stored connection is still read and revoked', async () => {

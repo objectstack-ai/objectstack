@@ -795,8 +795,9 @@ a rotating refresh token is never spent twice.
   whatever the status, `redirectUri`: the deployment's redirect URI to
   register with the vendor. It is absent when the deployment has no base to
   derive it from (the read still answers; a connect is then refused `503`),
-  never guessed from the request. An instance whose provider does not ask the
-  credential handle can never be served, so its read and its connect are
+  never guessed from the request. An instance whose provider no installed
+  plugin registers, or whose provider does not ask the credential handle,
+  cannot be served, so its read and its connect are
   refused `400` with that reason instead of "not connected"; a connection
   already stored for it is still read and can be revoked. The
   `state` and the PKCE verifier are bound to the user and organization that
@@ -875,6 +876,14 @@ that borrows from a grant-bearing instance (`external.connector`) is refused
 with `422`. Until then, declare a static kind (`bearer`, `api-key` or `basic`)
 to dispatch now; don't emulate a grant by putting a short-lived access token
 behind a `bearer` ref.
+
+The service sends its authorization requests with the global `fetch`: the token
+requests of an `oauth2` instance, the exchange of an `app-credential` instance,
+and the discovery and client registration of an `mcp` instance. A host can
+supply its own with `AutomationServicePluginOptions.connectorAuthFetch`; it is
+handed each request's `redirect` mode and timeout `signal`, and must honor them
+as the global `fetch` does. The
+calls of a connector's own actions are sent by its provider, not with it.
 
 ### Request signing: `signed`
 
