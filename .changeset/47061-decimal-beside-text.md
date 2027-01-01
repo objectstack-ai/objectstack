@@ -28,4 +28,12 @@ The fix: write the number as text, or compare it.
 
 Arithmetic with a number field is accepted as before, and so is the same shape in a branch of `? :`, in a side of `&&` or `||`, or in a macro: some record may not read it there. Nor is such a number looked up in a list, `(2 * 0.5) in [abs(6), 0.5 * record.n]`, refused by this change.
 
-Metadata already stored with such an expression still loads and works as before. Its next save is refused until the expression changes.
+**A stored flow with such an expression stops running.** At the next start the flow is not registered, where the expression is a condition or a value that a step sets. Until now only a run that reached that step failed. A run that took another way ended well, and now it does not start either. Before the upgrade, or right after it, run `os migrate meta --stored`: it names each such flow and the place in it, as a `registerFlow` TODO. It exits 0 also when it lists one, so read the list. The server log of the start names the flow too: `[Automation] failed to register flow`.
+
+Other stored metadata:
+
+- A hook whose `condition` is such an expression refused every operation it guards, and still does. The answer is now a 500 in place of a 400, and the start logs the hook by name: `condition formula failed to compile`.
+- A formula field, a stored computed field, a default value, a validation rule, a `requiredWhen` and an action load and answer as before.
+- A sharing rule and a row rule could not hold such an expression: a query filter has no arithmetic.
+
+The next save of any of these is refused until the expression changes.
