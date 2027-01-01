@@ -266,7 +266,8 @@ come at two severities: **errors** fail the build; **warnings** are advisory
 > **Integer literals in arithmetic are fine.** `record.amount / 100`,
 > `record.price * 2`, `record.total - fee` all work — the engine handles mixed
 > `double × int` arithmetic, so you never need the `100.0` / `2.0` float-literal
-> workaround. Equality against any type is also safe (`record.stage == 5` simply
+> workaround. The result is a number: to join it to a text, write `'N-' + string(3 * 1.5)`.
+> Equality against any type is also safe (`record.stage == 5` simply
 > returns `false`), so only arithmetic/ordering on a genuinely text/boolean
 > field is flagged.
 

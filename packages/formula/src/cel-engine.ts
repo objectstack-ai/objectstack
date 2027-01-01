@@ -18,6 +18,7 @@ import type { ASTNode } from '@marcbachmann/cel-js';
 import type { Expression } from '@objectstack/spec';
 
 import { printCel } from './cel-printer';
+import { certainDecimalFault, holdsWholeThenDecimal, registerNumberEqualities } from './certain-decimal-fault';
 import { wholeValueSpan } from './computed-date-span';
 import {
   DATE_TEXT_REACHES, holdsLengthOfTime, registerDateTextEquality, registerDateTextOrdering, registerDateTextSubtraction,
@@ -624,6 +625,11 @@ function compileEnv(origin: TextOrigin): Environment {
   return (canonicalParseEnvs[origin] ??= buildEnvReading(() => pinned, 'at-compile', origin));
 }
 
+/** {@link compileEnv} with the typing `as-decimal`, for {@link certainDecimalFault} alone. */
+function decimalEnv(origin: TextOrigin): Environment {
+  return (decimalEnvs[origin] ??= registerNumberEqualities(buildEnvReading(() => UNBOUND, 'as-decimal', origin)));
+}
+const decimalEnvs: Partial<Record<TextOrigin, Environment>> = {};
 
 /**
  * Parse a CEL source to its AST through the **canonical** front end — the one
@@ -3585,12 +3591,15 @@ function compileText(source: string, parsed: string): CelCompileOutcome {
     // silently accepted by `objectstack build` / `registerFlow`, then no-op'd
     // the flow at runtime (#1877). Reading the documented shape closes that.
     const checkResult = compiled.check?.();
-    if (checkResult && checkResult.valid === false) {
+    // #47061 — `'N-' + 3 * 1.5` is accepted, and no row has an answer.
+    const certain = checkResult?.valid && holdsWholeThenDecimal(compiled.ast)
+      ? certainDecimalFault(decimalEnv(origin), parsed) : null;
+    if (certain || checkResult?.valid === false) {
       // #46986 — either typing may accept; refused by both, the words are this one's.
-      const second = leftOperandReading(origin).env.parse(parsed);
-      if (second.check?.()?.valid) return { result: { ok: true, value: second.ast } };
-      const fault: unknown = checkResult.error;
-      const message = checkResult.error?.message ?? 'expression failed type checking';
+      const second = certain ? null : leftOperandReading(origin).env.parse(parsed);
+      if (second?.check?.()?.valid) return { result: { ok: true, value: second.ast } };
+      const fault = certain ?? checkResult?.error;
+      const message = fault?.message ?? 'expression failed type checking';
       // #27904 — the range only when the checker read the author's own text.
       const pos = parsed === source ? celFaultRange(fault) : undefined;
       const celCode = celFaultCode(fault);
