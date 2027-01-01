@@ -1,7 +1,16 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { filterValuesNotAnOption, notAnOptionMembers, type FilterFieldDefinition } from '@objectstack/core';
+import {
+  filterValuesNotAnOption,
+  notAnOptionMembers,
+  readReferenceValues,
+  referenceValuesNotRecords,
+  type FilterFieldDefinition,
+  type ReferenceValueReading,
+} from '@objectstack/core';
 import { declaresOptions } from '@objectstack/formula';
+import type { NotAnOption } from '@objectstack/spec/ai';
+import { isVirtualSearchField, referenceTargetOf, resolveDisplayField } from '@objectstack/spec/data';
 import type { McpDataBridge } from './mcp-http-tools.js';
 
 /**
@@ -190,18 +199,106 @@ export function pageWithOptionValueLabels(
  * `query_dataset` makes too), else `answer` itself. `def` is the object as the
  * caller is served it in their locale, so a field it leaves out is not named.
  * `locales` is asked only when there is something to say.
+ *
+ * [#47902] With `records`, so is a reference field compared with a value that
+ * is the id of no record the caller can read ({@link valuesThatAreNoRecord}).
  */
 export async function withNotAnOption(
   answer: unknown,
   filters: readonly unknown[],
   def: Record<string, unknown> | undefined,
   locales: () => Promise<readonly string[]>,
+  records?: RecordReads,
 ): Promise<unknown> {
   const fields = def?.fields;
   if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return answer;
   if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) return answer;
-  const entries = filterValuesNotAnOption(filters, (name) => (
+  const fieldOf = (name: string) => (
     Object.prototype.hasOwnProperty.call(fields, name) ? (fields as Record<string, FilterFieldDefinition | null>)[name] : undefined
-  ));
+  );
+  const entries = [
+    ...filterValuesNotAnOption(filters, fieldOf),
+    ...(records ? await valuesThatAreNoRecord(filters, fieldOf, records) : []),
+  ];
   return entries.length > 0 ? { ...answer, ...notAnOptionMembers(entries, await locales()) } : answer;
 }
+
+/** What {@link withNotAnOption} reads records through: the tool's own door and its read guard. */
+export interface RecordReads {
+  bridge: McpDataBridge;
+  /** Whether the read tools serve this object at all (the system-object guard). */
+  admitsRead: (objectName: string) => Promise<boolean>;
+  /** Takes the line of a read that broke. */
+  warn: (message: string) => void;
+}
+
+/**
+ * [#47902] `query_dataset`'s note on a lookup filtered by a record's name
+ * (`referenceValuesNotRecords`, `@objectstack/core`), for the object tools.
+ *
+ * The records are read by {@link McpDataBridge.aggregate}, the member
+ * `aggregate_records` itself reads through: AS THE CALLER, behind the same
+ * object guard, exposure decision, object permission, row-level security and
+ * field gate as if they had asked. So an id or a name of a record they cannot
+ * read and a made-up value are one case, and an object they cannot read at all
+ * answers one thing for every value and is not named.
+ *
+ * At most three reads for each object the compared fields point at, for at most
+ * `REFERENCE_VALUES_MAX` values of it; none when no reference field is compared
+ * with a value. The name field is the one the object as THIS caller is served
+ * it points at, and never one derived in its place: for a caller who may not
+ * read that field, the served object has no pointer. ⛔ A read that breaks is
+ * reported and costs the note alone.
+ */
+async function valuesThatAreNoRecord(
+  filters: readonly unknown[],
+  fieldOf: (name: string) => unknown,
+  { bridge, admitsRead, warn }: RecordReads,
+): Promise<NotAnOption[]> {
+  if (typeof bridge.aggregate !== 'function') return [];
+  const aggregate = bridge.aggregate.bind(bridge);
+  const broke = (what: string, error: unknown) =>
+    warn(`${what}, so the answer does not say whether they are records: ${messageOf(error)}`);
+  try {
+    return await referenceValuesNotRecords(filters, {
+      targetOf: (key) => referenceTargetOf(fieldOf(key)),
+      read: async (target, values) => {
+        if (!(await admitsRead(target))) return NOT_READABLE;
+        const served = await bridge.servedObjectDefinitionOf?.(target);
+        if (served === null) return NOT_READABLE;
+        const fields = (served?.fields ?? {}) as Record<string, { type?: unknown } | undefined>;
+        const title = resolveDisplayField({ nameField: served?.nameField, displayNameField: served?.displayNameField } as never);
+        return await readReferenceValues(values, {
+          rowsBy: async (groupBy, condition) => (await aggregate(target, {
+            where: condition,
+            groupBy,
+            aggregations: [{ function: 'count', field: 'id', alias: '_c' }],
+          })) as Record<string, unknown>[],
+          idType: fields.id?.type,
+          nameField: title !== undefined && fields[title] && !isVirtualSearchField(fields[title]) ? title : undefined,
+          isRefusal: isReadRefusal,
+          nameReadFailed: (error) =>
+            warn(`the records of "${target}" could not be read by name, so no id is offered for one: ${messageOf(error)}`),
+        });
+      },
+      readFailed: (target, error) => broke(`the records of "${target}" that a filter names could not be read`, error),
+    });
+  } catch (error) {
+    broke('the values a filter compares its reference fields with could not be judged', error);
+    return [];
+  }
+}
+
+/** What is read of an object the caller is not served: no value is the id of a record they can read. */
+const NOT_READABLE: ReferenceValueReading = { refused: true, ids: new Set(), idByName: new Map() };
+
+/**
+ * The door's refusals of an object as a whole, whatever value was asked about:
+ * no permission (403), not exposed or its package off (404), no list-class read (405).
+ */
+function isReadRefusal(error: unknown): boolean {
+  const { status, statusCode } = (error ?? {}) as { status?: unknown; statusCode?: unknown };
+  return [403, 404, 405].includes(Number(status ?? statusCode));
+}
+
+const messageOf = (error: unknown): string => String((error as { message?: unknown } | null)?.message ?? error);

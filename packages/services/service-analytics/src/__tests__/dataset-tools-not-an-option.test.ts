@@ -215,7 +215,7 @@ describe('[#45413] query_dataset — the filter values that are none of their fi
   it('a fault in reading the options leaves the slot unset, and the answer stands without the note', async () => {
     const warn = vi.fn();
     const request: NotAnOptionRequest = { filter: { stage: 'Closed Won' }, locale: 'en' };
-    await answerNotAnOption(request, DEAL, () => DEAL, { getObjectFields: () => { throw new Error('registry down'); } } as never, async () => true, { warn });
+    await answerNotAnOption(request, { baseObject: DEAL, dimensions: undefined, columnObjectOfField: () => DEAL }, { getObjectFields: () => { throw new Error('registry down'); } } as never, async () => true, { warn });
     expect(request.entries).toBeUndefined();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('registry down'));
 

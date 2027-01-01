@@ -71,6 +71,7 @@ import {
   VALUE_LABEL_SUFFIX,
   withNotAnOption,
   withOptionValueLabels,
+  type RecordReads,
 } from './option-value-labels.js';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { NAMESPACE_PATTERN } from '@objectstack/spec/kernel';
@@ -4600,6 +4601,12 @@ export function registerObjectTools(
    */
   const readGuard = async (objectName: string): Promise<string | undefined> =>
     (await readGuardRefusal(objectName))?.message;
+  /** [#47902] The reads behind the note on a lookup filtered by a name: this door's, behind {@link readGuard}. */
+  const recordReads: RecordReads = {
+    bridge,
+    admitsRead: async (objectName) => (await readGuard(objectName)) === undefined,
+    warn: (line) => (faultLogger ?? console).warn(`[MCP] ${line}`),
+  };
   /**
    * [#32442] The listed objects this surface serves: a system object is listed
    * only where the bridge attests its read opt-in, the same admission
@@ -5092,8 +5099,8 @@ export function registerObjectTools(
             ...(latestPer !== undefined ? { latestPer: { by: latestPer.by, orderBy: latestPer.orderBy } } : {}),
             records: countedTotalOf(result),
           }, labelDef));
-          // [#45413] …and the filter's values that are none of their field's options.
-          const answer = await withNotAnOption(sourced, [where], labelDef, () => sentenceLocalesOf(bridge));
+          // [#45413] …and the filter's values that are none of their field's options, [#47902] or no record.
+          const answer = await withNotAnOption(sourced, [where], labelDef, () => sentenceLocalesOf(bridge), recordReads);
           if (!diagnosed?.narrowed || !diagnosed.statement) return textResult(answer);
           return textResult(withDelegationNotice(answer, diagnosed.statement));
         } catch (err) {
@@ -5249,9 +5256,9 @@ export function registerObjectTools(
               ...read,
             }, labelDef);
             // [#45413] The answer with the values of its filters that are none
-            // of their field's options noted beside it.
+            // of their field's options, [#47902] or no record, noted beside it.
             const noted = (answer: unknown) => withNotAnOption(
-              answer, [where, ...aggregations.map((a) => a.filter)], labelDef, () => sentenceLocalesOf(bridge),
+              answer, [where, ...aggregations.map((a) => a.filter)], labelDef, () => sentenceLocalesOf(bridge), recordReads,
             );
             // [#35138] Each lookup key's record named beside it, read as the
             // caller, for the groups served only: one rule for both paths,

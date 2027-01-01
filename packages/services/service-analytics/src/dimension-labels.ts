@@ -347,29 +347,54 @@ export interface NotAnOptionRequest {
   entries?: readonly NotAnOption[];
 }
 
+/** Where a filter key's column is declared, by the query's own reading of the key. */
+export interface FilterKeyColumns {
+  baseObject: string;
+  /** The dataset's dimensions: a key that is no field of the base object names one. */
+  dimensions: ReadonlyArray<{ name: string; field?: string }> | undefined;
+  /** The object a field path's column lives on ({@link LabelDimension.columnObject}). */
+  columnObjectOfField: (field: string) => string;
+}
+
+/**
+ * The field or field path each filter key names: a field of the base object or
+ * a path first, and a dimension only when it is neither
+ * (`dataset-filter-field-binding.ts`).
+ */
+export function fieldOfFilterKey(
+  { baseObject, dimensions }: Pick<FilterKeyColumns, 'baseObject' | 'dimensions'>,
+  deps: Pick<DimensionLabelDeps, 'getObjectFields'>,
+): (key: string) => string {
+  const ownFields = deps.getObjectFields(baseObject);
+  return (key) => (key.includes('.') || ownFields?.[key] ? key : dimensions?.find((d) => d.name === key)?.field ?? key);
+}
+
 /**
  * Answer `request`, once the query ran. A field is read off the registry's own
  * declaration, as {@link answerFilterOptionLabels} reads it, so each one is put
  * to `mayTell` before it is named: the slot holds only fields this caller may
  * read and query on. No record is read, and a fault is logged and leaves the
- * answer as it was.
+ * answer as it was. [#47902] A key that is a dimension's name is judged as the
+ * field behind it, and named as the filter spells it.
  */
 export async function answerNotAnOption(
   request: NotAnOptionRequest,
-  baseObject: string,
-  columnObjectOfField: (field: string) => string,
+  columns: FilterKeyColumns,
   deps: DimensionLabelDeps,
   mayTell: MayTellOfField,
   logger?: { warn?(message: string): void },
 ): Promise<void> {
+  const { baseObject, columnObjectOfField } = columns;
   try {
-    const found = filterValuesNotAnOption([request.filter], (field) => {
+    const fieldOfKey = fieldOfFilterKey(columns, deps);
+    const found = filterValuesNotAnOption([request.filter], (key) => {
+      const field = fieldOfKey(key);
       const { object, column, meta } = dimensionFieldMeta(baseObject, { name: field, field, columnObject: columnObjectOfField(field) }, deps);
       if (!Array.isArray(meta?.options)) return undefined;
       return { ...meta, options: deps.translateSelectOptions?.(object, column, meta.options, request.locale) ?? meta.options };
     });
     const told: NotAnOption[] = [];
-    for (const entry of found) if (await mayTell(entry.field)) told.push(entry);
+    for (const entry of found) if (await mayTell(fieldOfKey(entry.field))) told.push(entry);
     request.entries = told;
   } catch (e) {
     logger?.warn?.(`[Analytics] the options a filter on "${baseObject}" is judged by could not be read: ${String((e as Error)?.message ?? e)}`);
