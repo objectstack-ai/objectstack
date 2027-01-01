@@ -5744,8 +5744,10 @@ export function registerObjectTools(
                 deleteRecordsRefusalMessage(objectName, resolved),
               );
               // [#45413] A label in `where` selects other records than the
-              // person means, so the preview says so. The confirmed call reads
-              // no definition and carries no note.
+              // person means, so the preview says so. [#47902] So does a
+              // record's name on a reference field: negated, it matches every
+              // record. The confirmed call reads no definition and no record
+              // for it, and carries no note.
               const preview = where === undefined
                 ? deleteRecordsPreview(objectName, resolved)
                 : await withNotAnOption(
@@ -5753,6 +5755,7 @@ export function registerObjectTools(
                   [where],
                   (await localizedDefinitionOf(bridge, objectName, undefined)) ?? (await servedDefinitionOf(bridge, objectName)),
                   () => sentenceLocalesOf(bridge),
+                  recordReads,
                 );
               return {
                 content: [{

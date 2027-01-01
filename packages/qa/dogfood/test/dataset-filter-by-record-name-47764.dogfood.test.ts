@@ -19,7 +19,8 @@
 //   3. an id the caller can read, and no value at all, get no note;
 //   4. [#47902] `query_records` and `aggregate_records` give the note
 //      `query_dataset` gives, word for word, on the HTTP and the stdio door, and
-//      hold the same line on a hidden record.
+//      hold the same line on a hidden record;
+//   5. [#47902] so does the preview of `delete_records`, and it deletes nothing.
 //
 // CONTROL: the hidden record is there at rest, and rows hold its id.
 
@@ -89,10 +90,15 @@ describe('[#47764] query_dataset says that a filter value is no record the calle
   const stdioPlugins: MCPServerPlugin[] = [];
 
   type Call = (tool: string, args: Record<string, unknown>) => Promise<any>;
-  const answerOf = (rpc: any) => {
+  /** A tool's answer; of an unconfirmed `delete_records`, the preview beside its refusal. */
+  const answerOf = (rpc: any, tool: string) => {
     const text = String(rpc.result?.content?.[0]?.text ?? JSON.stringify(rpc.error));
-    expect(rpc.result?.isError === true, text).toBe(false);
-    return JSON.parse(text);
+    const previews = tool === 'delete_records';
+    expect(rpc.result?.isError === true, text).toBe(previews);
+    const answer = JSON.parse(text);
+    if (!previews) return answer;
+    expect(answer.error.code, text).toBe('ACTION_CONFIRMATION_REQUIRED');
+    return answer.preview;
   };
   const overHttp = (token: string): Call => async (name, args) => {
     const res = await stack.api('/mcp', {
@@ -100,7 +106,7 @@ describe('[#47764] query_dataset says that a filter value is no record the calle
       headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
     });
-    return answerOf(await res.json());
+    return answerOf(await res.json(), name);
   };
   /** The stdio door as the person `token` signs in as: its own plugin over this kernel's services, on an in-process transport. */
   const overStdio = async (token: string): Promise<Call> => {
@@ -139,7 +145,7 @@ describe('[#47764] query_dataset says that a filter value is no record the calle
     });
     await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'record-name-filter', version: '0.0.0' } });
     transport.onmessage({ jsonrpc: '2.0', method: 'notifications/initialized' });
-    return async (name, args) => answerOf(await rpc('tools/call', { name, arguments: args }));
+    return async (name, args) => answerOf(await rpc('tools/call', { name, arguments: args }), name);
   };
 
   const ask = async (token: string, runtimeFilter: Record<string, unknown>) => {
@@ -283,5 +289,29 @@ describe('[#47764] query_dataset says that a filter value is no record the calle
         for (const answer of await askObjectTools(call, where)) expect(answer.note, `${door} ${answer.tool}`).toEqual(note);
       }
     }
+  });
+
+  it('[#47902] a delete_records preview gives that note on both doors, the same for a hidden and a made-up name, and deletes nothing', async () => {
+    const kept = async () => ((await ql.find('rfn_expense', SYS)) as any[]).map((row) => String(row.id)).sort();
+    const before = await kept();
+    expect(before).toEqual([id.paid, id.other].sort());
+    const previewOf = async (call: Call, value: string) => {
+      const preview = await call('delete_records', { objectName: 'rfn_expense', where: { unit: { $ne: value } } });
+      return { matched: preview.matched, note: preview.notAnOption, sentence: preview.ifNotAnOption };
+    };
+    const sales = await ask(admin, { unit: SALES });
+    for (const [door, call] of await doorsOf(admin)) {
+      // Negated, a name selects every row, and the preview says so; the id offered selects the one meant.
+      expect(await previewOf(call, SALES), door).toEqual({ matched: 2, note: sales.note, sentence: sales.sentence });
+      expect(await previewOf(call, id.sales), door).toEqual({ matched: 1, note: undefined, sentence: undefined });
+    }
+    const madeUp = await ask(member, { unit: 'made_up_value' });
+    for (const [door, call] of await doorsOf(member)) {
+      for (const value of ['Night shift', 'made_up_value']) {
+        expect(JSON.parse(JSON.stringify(await previewOf(call, value)).replaceAll(value, 'made_up_value')), `${door} ${value}`)
+          .toEqual({ matched: 2, note: madeUp.note, sentence: madeUp.sentence });
+      }
+    }
+    expect(await kept()).toEqual(before);
   });
 });

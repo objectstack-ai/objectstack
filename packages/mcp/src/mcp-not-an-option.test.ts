@@ -10,7 +10,7 @@
  *
  * [#47902] So is a reference field compared with a value that is the id of no
  * record the caller can read (`referenceValuesNotRecords`, its test beside the
- * other), on the two read tools: here, which reads the tools make for it and
+ * other), on the same three tools: here, which reads the tools make for it and
  * what a door that refuses or breaks leaves. Over both live doors and the real
  * security: `dataset-filter-by-record-name-47764` (dogfood).
  */
@@ -185,17 +185,19 @@ describe('[#47902] a reference field compared with a value that is no record the
   /** A door that groups {@link UNITS} as asked, and records the reads of any object but the one queried. */
   const door = (opts: { refuse?: unknown; defs?: Record<string, unknown>; aggregate?: null } = {}) => {
     const reads: Array<{ object: string; groupBy: unknown; where: any }> = [];
+    const removed: string[] = [];
     const defs = { ...DEFS, ...opts.defs };
     const bridge: McpDataBridge = {
       async listObjects() { return []; },
       async describeObject() { return null; },
       async aiReadExposed(name) { return name === 'sys_user'; },
       async servedObjectDefinitionOf(name) { return (defs[name] ?? null) as Record<string, unknown> | null; },
-      async query() { return { records: [], total: 0 }; },
+      async callerPrincipal() { return { principalKind: 'human' as const }; },
+      async query() { return { records: [{ id: 'd1' }, { id: 'd2' }], total: 2 }; },
       async get() { return null; },
       async create() { return {}; },
       async update() { return {}; },
-      async remove() { return {}; },
+      async remove(_object, id) { removed.push(id); return { success: true }; },
       async aggregateGroups() { return { rows: [{ n: 0 }], totalGroups: 1 }; },
       ...(opts.aggregate === null ? {} : {
         async aggregate(object, o) {
@@ -225,13 +227,12 @@ describe('[#47902] a reference field compared with a value that is no record the
       );
       return JSON.parse(((await res.json()) as any).result.content[0].text);
     };
-    return { call, reads };
+    return { call, reads, removed };
   };
-  const READ_TOOLS = TOOLS.filter(([, tool]) => tool !== 'delete_records');
 
-  it.each(READ_TOOLS)('%s: names the field, the value, the object and the id of the one record it names', async (_title, tool, args) => {
+  it.each(TOOLS)('%s: names the field, the value, the object and the id of the one record it names', async (_title, tool, args, noteOf) => {
     const { call, reads } = door();
-    const answer = await call(tool, { ...args, where: { $or: [{ unit: { $in: ['u2', 'Sales', 'Twin'] } }, { payer: { $ne: 'nobody' } }] } });
+    const answer = noteOf(await call(tool, { ...args, where: { $or: [{ unit: { $in: ['u2', 'Sales', 'Twin'] } }, { payer: { $ne: 'nobody' } }] } }));
     expect(answer.notAnOption).toEqual([
       { field: 'unit', values: [{ value: 'Sales', storedValue: 'u1' }, { value: 'Twin' }], reference: 'hr_unit' },
       { field: 'payer', values: [{ value: 'nobody' }], reference: 'hr_unit' },
@@ -241,13 +242,36 @@ describe('[#47902] a reference field compared with a value that is no record the
     expect(reads.map(({ object, groupBy }) => [object, groupBy])).toEqual([['hr_unit', ['id']], ['hr_unit', ['name']], ['hr_unit', ['id', 'name']]]);
   });
 
-  it.each(READ_TOOLS)('%s: reads nothing for a filter that compares no reference field with a value', async (_title, tool, args) => {
+  it.each(TOOLS)('%s: reads nothing for a filter that compares no reference field with a value', async (_title, tool, args, noteOf) => {
     for (const where of [{}, { stage: 'Closed Won' }, { unit: null }, { unit: { $exists: true } }, { unit: { name: 'Sales' } }, { owner: '{current_user_id}' }]) {
       const { call, reads } = door();
-      const answer = await call(tool, { ...args, where });
+      const answer = noteOf(await call(tool, { ...args, where }));
       expect(reads, JSON.stringify(where)).toEqual([]);
       expect(answer.ifNotAnOption ?? '', JSON.stringify(where)).not.toMatch(SPEECH);
     }
+  });
+
+  it('a delete_records preview says so for a negated name and deletes nothing; a right id gets no note', async () => {
+    const { call, removed } = door();
+    const ask = async (value: string) => call('delete_records', { where: { unit: { $ne: value } } });
+    const named = await ask('Sales');
+    expect(named.error.code).toBe('ACTION_CONFIRMATION_REQUIRED');
+    expect([named.preview.matched, named.preview.notAnOption]).toEqual([2, [{ field: 'unit', values: [{ value: 'Sales', storedValue: 'u1' }], reference: 'hr_unit' }]]);
+    expect(named.preview.ifNotAnOption).toMatch(SPEECH);
+    const right = await ask('u1');
+    expect(right.preview.matched).toBe(2);
+    expect(JSON.stringify(right)).not.toContain('otAnOption');
+    expect(removed).toEqual([]);
+  });
+
+  it('a confirmed delete_records, and a preview of an id list, read no record for a note and carry none', async () => {
+    const { call, reads, removed } = door();
+    const done = await call('delete_records', { where: { unit: { $ne: 'Sales' } }, confirm: true });
+    expect(done.error).toBeUndefined();
+    expect(JSON.stringify(done)).not.toContain('otAnOption');
+    expect(removed).toEqual(['d1', 'd2']);
+    expect(JSON.stringify(await call('delete_records', { recordIds: ['Sales'] }))).not.toContain('otAnOption');
+    expect(reads).toEqual([]);
   });
 
   it('a right id costs one read and gets no note, and at most the first values up to the cap are asked about', async () => {

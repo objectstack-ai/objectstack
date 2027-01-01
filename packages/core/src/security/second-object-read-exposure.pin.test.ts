@@ -324,8 +324,8 @@ const CALLERS: Record<string, Classification> = {
   'packages/mcp/src/option-value-labels.ts': {
     kind: 'executes',
     read:
-      "the MCP object tools' note on a filter value that is no record's id (`query_records`, `aggregate_records`: which " +
-      'values are ids of the target, then the id of the one record a value names), read by `McpDataBridge.aggregate`',
+      "the MCP object tools' note on a filter value that is no record's id (`query_records`, `aggregate_records`, a `delete_records` preview: " +
+      'which values are ids of the target, then the id of the one record a value names), read by `McpDataBridge.aggregate`',
     decidedIn: 'packages/mcp/src/stdio-data-bridge.ts',
     also:
       'the target is the ADDRESSED object of an ordinary `aggregate` of the door, behind the MCP read guard, so each door ' +
