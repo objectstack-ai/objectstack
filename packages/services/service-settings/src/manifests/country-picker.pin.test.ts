@@ -18,7 +18,7 @@ import { SettingsManifestSchema, type SettingsManifest } from '@objectstack/spec
 import { SettingsService } from '../settings-service.js';
 import { companySettingsManifest, countryOptionLabels } from './company.manifest.js';
 import { localizationSettingsManifest } from './localization.manifest.js';
-import { en, zhCN, jaJP, esES } from '../translations/index.js';
+import { en, zhCN, zhHant, jaJP, esES } from '../translations/index.js';
 
 const PICKERS: Array<[SettingsManifest, string]> = [
   [companySettingsManifest, 'country'],
@@ -93,5 +93,19 @@ describe('country pickers show names and store the code (#27867)', () => {
     const de = countryOptionLabels('de-DE').DE;
     expect(de).toContain('(DE)');
     expect(de).not.toBe(countryOptionLabels('en').DE);
+  });
+
+  it('Chinese, in either script, takes the short names; English keeps the long ones (#47108)', () => {
+    const named = (labels: Record<string, string>) => ['TW', 'HK', 'MO', 'CN'].map((code) => labels[code]);
+    const simplified = ['台湾 (TW)', '香港 (HK)', '澳门 (MO)', '中国 (CN)'];
+    const traditional = ['台灣 (TW)', '香港 (HK)', '澳門 (MO)', '中國 (CN)'];
+    for (const locale of ['zh', 'zh-CN', 'zh-Hans']) expect(named(countryOptionLabels(locale)), locale).toEqual(simplified);
+    for (const locale of ['zh-TW', 'zh-HK', 'zh-Hant']) expect(named(countryOptionLabels(locale)), locale).toEqual(traditional);
+    expect(countryOptionLabels('en').US).toBe('United States (US)');
+    for (const [pack, want] of [[zhCN, simplified], [zhHant, traditional]] as const) {
+      const settings = pack.settings as any;
+      expect(named(settings.company.keys.country.options)).toEqual(want);
+      expect(named(settings.localization.keys.default_country.options)).toEqual(want);
+    }
   });
 });
