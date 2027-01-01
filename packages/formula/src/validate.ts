@@ -50,7 +50,7 @@ import {
 } from './unknown-function';
 import { DEFAULT_TRAVERSAL_ROOT, type TraversalConflictKind } from './relationship-traversal';
 import { optionLabelFieldOf, optionlessLabelSentence } from './stdlib';
-import { functionCallOf, readItemsOf } from './optional-argument';
+import { functionCallOf, isOptionalArgumentFault, readItemsOf } from './optional-argument';
 import { dayOffsetFieldIssue } from './day-offset-call';
 import { firstTemporalOperandMismatch, temporalOperandHead, temporalOperandUse } from './temporal-operands';
 import type {
@@ -2768,8 +2768,9 @@ export function validateExpression(
     const bounds = compiled.error.kind === 'bounds' ? boundsHint(source) : null;
     // Asked first: it speaks only for a call that stands with the plain read, `can()` too, which the name arm does not know.
     const optionalRead = !bounds && compiled.error.kind === 'type' ? optionalReadHint(ast(), compiled.error.pos, celRole, schema) : null;
-    const method = !bounds && !optionalRead && compiled.error.kind === 'type' ? receiverCallHint(detail, source) : null;
-    const unknownFn = !bounds && !optionalRead && !method && compiled.error.kind === 'type' ? unknownFunctionHint(detail) : null;
+    const byName = !bounds && !optionalRead && compiled.error.kind === 'type' && !isOptionalArgumentFault(detail);
+    const method = byName ? receiverCallHint(detail, source) : null;
+    const unknownFn = byName && !method ? unknownFunctionHint(detail) : null;
     const braces = !bounds && !method && !unknownFn && !optionalRead ? bracesHint(source) : null;
     if (bounds) {
       const { text, ...budget } = bounds;

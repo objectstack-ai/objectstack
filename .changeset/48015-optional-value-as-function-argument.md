@@ -38,23 +38,25 @@ The fix: give the read a default, or write the plain read.
 | The `condition` of a hook | every operation it guards is refused |
 | A condition of a flow, or a value a step sets | the flow is not registered at the next start, and none of its runs start |
 | An approver expression | the step fails |
-| `publicSharing.eligibility` | no link is issued |
+| `publicSharing.eligibility` | no link is issued, and a link issued before does not open |
 | A seed value | the seed is refused |
 | An advisory validation rule | it is not applied, and the save goes on |
 | An entry of an assignment rule | it does not match, with one warning in the server log; the record goes to a later entry or has no owner |
-| The `visibleWhen` of a field | the field is shown in the form |
+| The `visibleWhen` of a field or a section in a form | it is shown; a field that is also `required` must be filled at each save |
+| The `visibleWhen` of a field group, a page block or a tab, the `visible` of a navigation entry | it is hidden for everybody |
+| The `trigger.condition` of an agent | the agent does not run, with an error in the server log |
 | The `visible` of a button | the button is hidden for everybody |
 | The `disabled` of a button | the button is disabled for everybody |
 | A formula field, a stored computed field, a default value | it is empty, with a warning in the server log |
 
-The last six give no refusal, so look for them.
+The last eight give no refusal, so look for them.
 
 **How to find them.** An older `os validate` does not see them.
 
 - In a project: take this release's packages, and run `os validate` before you deploy.
 - Flows saved in the interface: `os migrate meta --stored` of this release names each one as a `registerFlow` TODO. It exits 0 also when it lists one, so read the list.
-- Objects, rules, hooks, buttons and assignment rules saved in the interface: no command names them. For a syncable package, `os pull` brings what it carries into files, and `os validate` reads those. Look through the others for `.?` before the upgrade.
-- After the upgrade, the server log of an expression that the server evaluates says `an optional value needs a default`. A `visibleWhen`, `visible` or `disabled` is evaluated in the browser and is not in that log.
+- Objects, rules, hooks, buttons, assignment rules, pages, navigation, views and agents saved in the interface: no command names them. For a syncable package, `os pull` brings what it carries into files, and `os validate` reads those. Look through the others for `.?` before the upgrade.
+- After the upgrade, the server log of an expression that the server evaluates says `an optional value needs a default`. What only the browser evaluates is not in that log: page blocks, tabs, navigation, buttons, and the `visibleWhen` of a field that is not `required`.
 
 Records that already hold `[OBJECT OPTIONAL]` keep it until they are computed again: after the rewrite, run `os migrate stored-expressions --changed --apply`.
 

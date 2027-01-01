@@ -33,7 +33,11 @@ const WAY_OUT = 'an optional value needs a default before a function takes it, `
 
 type Registration = Pick<Environment, 'registerFunction'>;
 
-/** `env`, with every function registered through it refusing an optional argument when it is called. */
+/**
+ * `env`, with every function registered through it refusing an optional
+ * argument when it is called. It takes a signature and a handler, the one form
+ * the library registers with; cel-js's object form is not wrapped.
+ */
 export function refusingOptionals(env: Environment): Environment {
   const registration: Registration = {
     registerFunction: ((signature: string, handler: (...args: unknown[]) => unknown, ...options: unknown[]) => {
@@ -67,6 +71,11 @@ export function functionCallOf(node: CelAstNode): { name: string; args: readonly
 /** The items of a list written out as an argument of {@link READS_ITEMS}, which it reads as it reads an argument. */
 export function readItemsOf(name: string, args: readonly unknown[]): readonly unknown[] {
   return name !== READS_ITEMS ? [] : args.flatMap((arg) => (isNode(arg) && arg.op === 'list' ? (arg.args as unknown[]) : []));
+}
+
+/** Whether `message` is one of {@link optionalArgumentFault}'s: the call it quotes exists, so nothing is wrong with the name. */
+export function isOptionalArgumentFault(message: string): boolean {
+  return message.endsWith(WAY_OUT);
 }
 
 /**

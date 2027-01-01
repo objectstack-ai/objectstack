@@ -19,7 +19,8 @@ export const entry: SemanticMigration = {
   replacement:
     'Give the read a default, upper(record.?addr.?city.orValue(\'\')). For isBlank, isEmpty, coalesce and the items of '
     + 'joinNonEmpty the default is null: isBlank(record.?a.orValue(null)). Or, where the record always carries the key, '
-    + 'write the plain read: isBlank(record.a). An action visible and a key inside a json field may miss the key',
+    + 'write the plain read: isBlank(record.a). An action visible and a key inside a json field may miss the key: '
+    + 'give the default there',
   reason:
     'The function read the optional itself and not the value in it, so the answer was wrong on every record and nothing '
     + 'said so: upper gave the text [OBJECT OPTIONAL], which was stored, isBlank was always false, isEmpty always true, len 0, '
@@ -28,10 +29,12 @@ export const entry: SemanticMigration = {
     + 'invalid-cel, and a call stored before fails where it is evaluated. Refused then: the save, by a validation rule '
     + 'of severity error and by requiredWhen, also of a record with the field filled; '
     + 'the write that a readonlyWhen or an option\'s visibleWhen judges; each operation that a hook '
-    + 'condition guards; a link under publicSharing.eligibility; a seed value; the step of an approver expression. A '
+    + 'condition guards; a link under publicSharing.eligibility, also the opening of one issued before; a seed value; the step of an approver expression. A '
     + 'flow with it in a condition or in a value is not registered at the next start, so none of its runs start. '
     + 'Changed with no refusal: an advisory rule is not applied; an assignment rule entry does not match, so the '
-    + 'record goes to a later entry or has no owner; a field\'s visibleWhen shows the field; a button\'s visible hides '
+    + 'record goes to a later entry or has no owner; the visibleWhen of a field or a section in a form shows it, and a field that is also required must be filled at each save; '
+    + 'the visibleWhen of a field group, a page block or a tab and the visible of a navigation entry hide it for everybody; '
+    + 'an agent\'s trigger.condition does not run the agent; a button\'s visible hides '
     + 'it and its disabled disables it, for everybody; a formula field, a computed field and a default value are '
     + 'empty. ADR-0032 / ADR-0087.',
   acceptanceCriteria:
@@ -39,9 +42,9 @@ export const entry: SemanticMigration = {
     + 'POST /api/v1/packages/PKG/publish-drafts publishes the item that carries the expression; a save of a record '
     + 'with the field empty and one with it filled both answer as the rule means. For flows saved in the interface, '
     + 'os migrate meta --stored lists no registerFlow TODO (it exits 0 also with one, so read the list). No command names '
-    + 'the objects, rules, hooks, actions and assignment rules saved in the interface: bring a syncable package into '
+    + 'the objects, rules, hooks, actions, assignment rules, pages, navigation, views and agents saved in the interface: bring a syncable package into '
     + 'files with os pull and validate those, and look through the others for ".?". The server log has no "an optional '
-    + 'value needs a default"; visibleWhen, visible and disabled are evaluated in the browser and are not in it. For a '
+    + 'value needs a default"; what only the browser evaluates (page blocks, tabs, navigation, buttons, a field that is not required) is not in it. For a '
     + 'stored computed field, run os migrate stored-expressions --changed --apply to correct the records that hold '
     + '[OBJECT OPTIONAL].',
   relevantWhen: {

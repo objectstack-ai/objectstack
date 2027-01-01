@@ -119,6 +119,15 @@ describe('the refusal names the read and a spelling that works (#48015)', () => 
     expect(answer).toMatchObject({ ok: false, error: { message: expect.stringContaining('optional') } });
   });
 
+  it.each([
+    "current_user.can(optional.of('task'), 'read')", "cel.bind(v, record.?a, current_user.can(v, 'read'))",
+    'cel.bind(v, record.?a, current_user.hasCapability(v))', "has(record.a) ? current_user.can(record.?a, 'read') : null",
+  ])('a method with no read to name: `%s` is not refused as an unknown name', (source) => {
+    const [error] = validateExpression('predicate', source).errors;
+    expect(error!.code).toBe('invalid-cel');
+    expect(error!.message).toContain('an optional value needs a default before a function takes it, `.orValue(<default>)`');
+  });
+
   it('`dyn()` hides the optional from the check, and the call refuses it', () => {
     expect(refusal('upper(dyn(record.?a))')).toEqual([]);
     expect(evaluate('upper(dyn(record.?a))')).toMatchObject({ ok: false, error: { message: expect.stringContaining('upper() was given an optional value') } });
