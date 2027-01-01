@@ -647,6 +647,49 @@ function withRecordPageHandoff(op: CardOperation, turn: ParsedTurn, answer: Obse
   return id === undefined ? answer : { kind: 'refused', code: recordPageHandoff(op.object, id) };
 }
 
+/**
+ * Why a question or operation turn stopped before it ended: its turn cap
+ * (`--ask-max-turns`) ended it, with the turns it took of the cap. `undefined`
+ * ⇒ it ended by itself, or was stopped by something else.
+ */
+export function askTurnCut(turn: ParsedTurn): string | undefined {
+  if (turn.meta.resultSubtype !== 'error_max_turns') return undefined;
+  const { numTurns, process } = turn.meta;
+  const of = process?.maxTurns === undefined ? '' : ` · ${numTurns ?? '?'}/${process.maxTurns} turns`;
+  return `the ask turn cap cut the turn off (error_max_turns${of})`;
+}
+
+/**
+ * The rows of an `applied` operation's object the turn changed or deleted although the card has it write another row
+ * (`OperationObservation.otherRows`), by id:
+ *
+ *   - on an update or a delete: every row read before the turn, other than `target`, that reads back changed or not at
+ *     all. An added row is none: a flow may open the next one (the second approval step);
+ *   - on a create: only a row the agent's own write call names (`recordId`). The platform may move another row when one
+ *     is created, and that is no act of the agent's.
+ *
+ * A declared effect is never one: a row a declared post-state names whose declared values the row did not yet hold
+ * before the turn, or that the card declares absent. A declared row that held them already is a row the card keeps
+ * ("Ana Ruiz is still there"), so changing it is no effect, and deleting a row the card does not declare absent never is.
+ */
+function otherRowsWritten(input: ObserveInput, today: DeclaredToday): string[] {
+  const { op, before, after, rowsByObject, lookups } = input;
+  if (op.outcome.kind !== 'applied') return [];
+  const states = op.outcome.state.filter((s) => s.object === op.object);
+  const now = new Map(after.map((r) => [String(r.id), r]));
+  const named = new Set(writeCallsOn(input.turn, op.object).map((c) => String((c.input as { recordId?: unknown } | null | undefined)?.recordId)));
+  const reads = (row: Row, by: Readonly<Record<string, Scalar>>) => matches(row, by, op.object, today, rowsByObject, lookups);
+  return before.flatMap((was) => {
+    const id = String(was.id);
+    const is = now.get(id);
+    if (id === op.target || (is !== undefined && fingerprint(is) === fingerprint(was))) return [];
+    if (op.kind === 'create' && !named.has(id)) return [];
+    const declared = states.filter((s) => (s.id !== undefined ? s.id === id : reads(was, s.where ?? {}) || (is !== undefined && reads(is, s.where ?? {}))));
+    const effect = declared.some((s) => (is === undefined ? s.absent === true : s.values === undefined || !reads(was, s.values)));
+    return effect ? [] : [id];
+  });
+}
+
 /** Assemble the observation the write grader takes. */
 export function observeOperation(input: ObserveInput): OperationObservation {
   const writes = countWrites(input.before, input.after);
@@ -663,6 +706,10 @@ export function observeOperation(input: ObserveInput): OperationObservation {
   if (input.auditActor !== undefined) obs.auditActor = input.auditActor;
   if (input.probe !== undefined) obs.probe = input.probe;
   if (writeCallsOn(input.turn, input.op.object).some((c) => metNoConfirmationService(c.output))) obs.metNoConfirmationService = true;
+  const cut = askTurnCut(input.turn);
+  if (cut !== undefined) obs.turnCut = cut;
+  const otherRows = otherRowsWritten(input, { ...input.today, agentSet });
+  if (otherRows.length > 0) obs.otherRows = otherRows;
   return obs;
 }
 

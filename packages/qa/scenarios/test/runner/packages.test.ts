@@ -187,3 +187,15 @@ describe('verifyWorkspaceInstall — ⛔ a project that is not on the workspace 
     expect(verifyWorkspaceInstall(dir, ws).some((p) => p.includes('not installed with pnpm'))).toBe(true);
   });
 });
+
+describe('scaffold — the template the scaffolder is asked for', () => {
+  /** A stand-in scaffolder that prints its own arguments. */
+  const createCommand = [process.execPath, '-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))'];
+
+  it('names it with `--template`, and names none when none is asked for, so the scaffolder lays down its default', async () => {
+    const asked = await scaffold(tmpdir(), 'hostcrm', { createCommand, template: 'blank' });
+    expect(JSON.parse(asked.result.tail)).toEqual(['hostcrm', '--template', 'blank']);
+    const plain = await scaffold(tmpdir(), 'democrm', { createCommand });
+    expect(JSON.parse(plain.result.tail)).toEqual(['democrm']);
+  });
+});
