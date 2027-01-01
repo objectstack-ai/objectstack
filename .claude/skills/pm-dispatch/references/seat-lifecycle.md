@@ -31,7 +31,7 @@
 - 座位贴每仓登记合并是否对外发布及其验证层;登记缺失视为未验证。
 - 无心跳,活性归分诊巡查:>24h 无自有产出 ⇒ 敲门记轮次;贴降级同笔归兄弟席,无则总监。
 - 满 `RECLAIM_AFTER_HOURS` 无答 ⇒ 兄弟席 `label-write.mjs --release`;无则总监释放(`triage-duties.md`)。
-- ⛔ 永不从贴的 `updated_at` 或标题推死活;活性只认在任者自己的产出。
+- ⛔ 不从贴的 `updated_at` 或标题推死活。
 - 竞态三招:动手前重 fetch 正文、审计评论时间戳先到先得、写后回读。
 - 收班 = 状态 flush + 在飞 `Release:`+`Resume-from:` 回队、开工席认领,不等落地;简报非继承裁决。
 - 坐席同笔:建自绑巡查 routine、开信箱并订阅、存根记 `Patrol:` 与 `Mailbox:`、发 `seat-online`。
@@ -88,8 +88,8 @@
 - 每轮对所接车道与专题跑 `card-pick.mjs --order <序> --why`,报空即贴;无卡点即当轮派,⛔ 不得报空。
 - 卡点一份词表:候选定义反面,open `Blocked-by:`、`outside --order`、无分诊审计、他席 `Claim:`。
 - 单车道仓 `repo:*` 席:每轮首触 sweep 清空再认领,先于待命五项;cloud 细则见 `lanes/cloud.md`。
-- 巡查每轮探针后读信箱、认领满 `batch`,跑待命五项;间隔按 `execution-duties.md` 收集节②。
-- 待命五项各以其主节为准,⛔ 此处不另抄:findings 配合;`pm:blocked`/`pm:on-hold` 解锁扫描。
+- 巡查每轮探针后读信箱、认领满 `batch`、归属席照 `security-findings.md` 第 3 节比对公告,跑待命五项;间隔按 `execution-duties.md` 收集节②。
+- 待命五项各以其主节为准:findings 配合;`pm:blocked`/`pm:on-hold` 解锁扫描。
 - 在飞/已入队 PR 跟到 MERGED;决策箱仅在报告中列出 ⛔ 不 nag;跨车道备忘跟进。
 
 ## 断粮与跨墙恢复(5 小时用量墙)
