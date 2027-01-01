@@ -421,6 +421,7 @@ describe('[#41583] the dialog', () => {
 
       // Cleared, the question is about the object again.
       fireEvent.click(screen.getByRole('button', { name: '清除记录' }));
+      expect(screen.getByTestId('explain-access-record')).toHaveFocus();
       expect(await screen.findByText('能编辑商机。')).toBeInTheDocument();
       expect(LAST()).not.toHaveProperty('recordId');
       expect(screen.getByTestId('explain-access-record')).toHaveValue('');

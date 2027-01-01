@@ -464,6 +464,8 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
   // What the box shows for a picked record; `null` while an id is typed.
   const [pickedTitle, setPickedTitle] = React.useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = React.useState(false);
+  // Clearing takes the clear button away with the focus on it, so the box that replaces it takes the focus.
+  const focusBox = React.useRef(false);
   const takeRecord = (id: string, title: string | null) => {
     setRecordDraft(id);
     setRecordId(id);
@@ -636,6 +638,11 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
           <div className="flex min-w-0 flex-1 basis-full gap-1.5">
             {pickedTitle === null ? (
               <input
+                ref={(el) => {
+                  if (!el || !focusBox.current) return;
+                  focusBox.current = false;
+                  el.focus();
+                }}
                 type="text"
                 className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
                 value={recordDraft}
@@ -662,7 +669,10 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
                   variant="ghost"
                   size="sm"
                   className="h-7 w-7 shrink-0 p-0 text-muted-foreground"
-                  onClick={() => takeRecord('', null)}
+                  onClick={() => {
+                    focusBox.current = true;
+                    takeRecord('', null);
+                  }}
                   aria-label={c('explain.clearRecord')}
                   title={c('explain.clearRecord')}
                   data-testid="explain-access-record-clear"
