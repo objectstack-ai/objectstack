@@ -9,7 +9,7 @@
  */
 
 import { useState, useEffect, useLayoutEffect, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
-import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
+import { useParams, useHref, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
 import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, InlineEditUploadGateProvider, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordFormOpenerContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, fieldTabIdOfField, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
 // objectstack#36075 — the comment panel's unresolved count and the moderator's verdict.
 import { unresolvedThreadCount } from '@object-ui/plugin-detail';
@@ -57,10 +57,11 @@ import { confirmUnsavedLeaveTo } from '../chrome/unsavedEdits.js';
 import { RecordReadBasisNote } from './RecordReadBasisNote.js';
 import { readsByApprovalStepOnly, withRecordWritesWithheld } from './recordReadBasis.js';
 import { RecordEditStateController, RecordEditUploadNotice, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, withReadOnlyMasterDetails, type RecordEditHold, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
+import { documentHref } from './documentHref.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
-import { PrefetchUpcomingRelatedCounts, RecordDrawerUpcomingContext, RecordPageDrawerHost, RecordPaneBarToggles, useRecordPane, useRecordPaneBar, useRecordPageReturn } from './recordDrawerStack.js';
+import { PrefetchUpcomingRelatedCounts, RecordDrawerUpcomingContext, RecordPageDrawerHost, RecordPaneBarToggles, leaveRecordPage, useRecordPane, useRecordPaneBar, useRecordPageReturn } from './recordDrawerStack.js';
 import { feedReadVerdictOf, useRecordDiscussion, type FeedReadVerdict, type FeedSource, type MentionSuggestion } from './useRecordDiscussion.js';
 import { COMMENTS_PANEL_WIDTH, RecordCommentsAside, commentsPanelPlacement, useCommentsPanelOpen, useWindowWidth } from './recordCommentsPanel.js';
 import {
@@ -787,6 +788,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // (objectstack#35853: 「第 N 条，共 M 条 · 视图名」). The view's name and the
   // bar's ✕ return to the list as it was left (objectstack#35854). A record
   // drawn in a pane has the pane's bar.
+  const rootHref = useHref('/');
   const pageReturn = useRecordPageReturn(embedded ? undefined : recordId);
   const pageStepper = useMemo<RecordTopBarStepper | undefined>(
     () => (pageReturn.stepper && originFromState?.label
@@ -5574,7 +5576,9 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // objectstack#36557 — ✕ is the first control of the navigation row, on
   // every desktop face: back to the list the page came from as it was left
   // (objectstack#35854), else the object's default list.
-  const closePage = pageReturn.toList ?? (objectListPath ? () => navigate(objectListPath) : undefined);
+  // Either way it asks first while an edit is unsaved (objectstack#47735).
+  const closePage = pageReturn.toList
+    ?? (objectListPath ? () => leaveRecordPage(() => navigate(objectListPath), documentHref(rootHref, objectListPath)) : undefined);
   const pageClose = closePage ? (
     <RecordTopBarButton label={t('common.close', { defaultValue: 'Close' })} onClick={closePage} data-testid="record-page-close">
       <X className="h-3.5 w-3.5" />
