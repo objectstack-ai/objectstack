@@ -1617,6 +1617,35 @@ function withServedPositions(
 }
 
 /**
+ * The snapshot set of a permission-set write with the other packages' sets of
+ * the written name kept (ADR-0150 D4): the builder drops every entry of the
+ * name, and the write replaces only its own package's. The written item says
+ * its package too, which a body does not. Unchanged on every other write and on
+ * one bound to no package. Read by the subject pass alone, whose one rule asks
+ * which set a position's name means.
+ */
+function withNamesakeSets(
+  snapshots: ReturnType<typeof buildRuntimeWriteSnapshotSet>,
+  args: { type: string; item: unknown; packageScope?: RuntimePackageScope | undefined },
+): ReturnType<typeof buildRuntimeWriteSnapshotSet> {
+  const owner = args.packageScope?.packageId;
+  if (!snapshots || args.type !== 'permission' || owner === undefined) return snapshots;
+  const siblings = snapshots.baseline.permissions as readonly AnyRec[];
+  const ofTheName = (snapshots.stored?.permissions as readonly AnyRec[] | undefined)?.slice(siblings.length) ?? [];
+  const isOther = (set: AnyRec): boolean => {
+    const id = set[PACKAGE_PROVENANCE_KEY];
+    return typeof id === 'string' && id !== '' && id !== OVERLAY_PROVENANCE_SENTINEL && id !== owner;
+  };
+  const kept = [...siblings, ...ofTheName.filter(isOther)];
+  const baseline = { ...snapshots.baseline, permissions: kept };
+  return {
+    baseline,
+    candidate: { ...baseline, permissions: [...kept, { ...(args.item as AnyRec), [PACKAGE_PROVENANCE_KEY]: owner }] },
+    ...(snapshots.stored ? { stored: { ...baseline, permissions: [...kept, ...ofTheName.filter((set) => !isOther(set))] } } : {}),
+  };
+}
+
+/**
  * The differential over one snapshot set: the findings the candidate holds
  * that neither the baseline nor (#22118) the stored universe answers for,
  * name-keyed for the wire.
@@ -2048,12 +2077,12 @@ export function runRuntimeAuthoringRules(args: {
   if (subjectContext) {
     const subjectRules = rules.filter((r) => SUBJECT_PASS_ENTRIES.has(r.name));
     const subjectSnapshots = subjectRules.length > 0
-      ? withServedPositions(buildRuntimeWriteSnapshotSet({
+      ? withServedPositions(withNamesakeSets(buildRuntimeWriteSnapshotSet({
           type: args.type,
           item: args.item,
           context: subjectContext,
           ...(args.packageScope !== undefined ? { packageScope: args.packageScope } : {}),
-        }), args.type, args.servedPositions)
+        }), args), args.type, args.servedPositions)
       : null;
     if (subjectSnapshots) {
       // `restoredCredentialPaths` is spelled against the ordinary candidate;
