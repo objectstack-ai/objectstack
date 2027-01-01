@@ -504,7 +504,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "来源字段检查",
-        help: "此次同步是否确认来源仍有映射读取的所有字段。`judged`：字段都在。`unjudged, …`：没有判断，后面是原因：`incremental pull`（连接器同步只读取了变更的内容，而来源没有声明响应结构）、`no rows read`（没有读到行）或 `columns not readable`（读取结果和驱动的结构查询都无法说明）。能判断来源字段的同步也会一并判断 存放删除标记的字段。同步失败时为空；发现缺少字段的同步会失败，见「失败原因」。"
+        help: "此次同步是否确认来源仍有映射读取的所有字段。`judged`：字段都在。`unjudged, …`：没有判断，后面是原因：`incremental pull`（连接器同步只读取了变更的内容，而来源没有声明响应结构）、`no rows read`（没有读到行）或 `columns not readable`（读取结果和驱动的结构查询都无法说明）。能判断来源字段的同步也会一并判断存放删除标记的字段。同步失败时为空；发现缺少字段的同步会失败，见「失败原因」。"
       },
       watermark_field: {
         label: "位置字段",

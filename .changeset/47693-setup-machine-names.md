@@ -2,6 +2,7 @@
 "@objectstack/platform-objects": patch
 "@objectstack/service-messaging": patch
 "@objectstack/plugin-approvals": patch
+"@objectstack/service-automation": patch
 "@object-ui/fields": patch
 "@object-ui/app-shell": patch
 "@object-ui/plugin-detail": patch
@@ -20,3 +21,5 @@ Metadata-protocol: none
 - **Setup pages opened from App Studio** draw the way back as an arrow with its words, also on a phone. On Public Forms it takes the place of the link that creates a form in App Studio.
 
 `notification-topic` and `notification-channel`, until now only the widgets of a form, have a read face over a text field. `approval-note` is a new field widget, on the comment of an approval action. A record page passes the new cell prop `wholeText`, by which that face shows a long note in full there; a list keeps one line.
+
+The Chinese help of a sync run's drift field loses a stray space.
