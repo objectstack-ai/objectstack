@@ -140,7 +140,7 @@ describe('two metadata files with one name, over a real start (#47381)', () => {
             expect(before.hooks).toHaveLength(1);
             expect(before.actions).toHaveLength(1);
 
-            expect(await engine.find('sys_metadata', { where: { type: 'hook' }, context: { isSystem: true } } as any)).toEqual([]);
+            expect(await engine.find('sys_metadata', { where: { type: 'hook' }, context: { isSystem: true } })).toEqual([]);
 
             const context = (kernel as any).context;
             const error = vi.spyOn(context.logger, 'error');
