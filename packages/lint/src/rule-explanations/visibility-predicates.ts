@@ -55,8 +55,9 @@ export const VISIBILITY_PREDICATE_SYNTAX_EXPLANATION: RuleExplanation = {
       'predicate surface already gates a syntax fault (ADR-0032), so this one does too.',
     'An app navigation entry\'s `visible` is judged the same way, and there the cost is the opposite ' +
       'one: the console\'s navigation gate falls CLOSED, so an entry whose predicate does not parse is ' +
-      'hidden from every viewer, its author included. Only whether it parses is judged on a navigation ' +
-      'entry (a size overrun is `visibility-predicate-over-budget`): it binds `current_user`, `user`, ' +
+      'hidden from every viewer, its author included. A size overrun there is ' +
+      '`visibility-predicate-over-budget`, and a condition that parses but can never evaluate is ' +
+      '`visibility-predicate-type-fault` or `visibility-predicate-unknown-function`. A navigation entry binds `current_user`, `user`, ' +
       '`features` and the rest of the shell\'s roots rather than `record`, so the reference checks a page ' +
       'predicate gets do not apply to it.',
     'Spellings from other languages do not parse: write `==` (not `===`), `!=` (not `!==` or `<>`), ' +
@@ -79,6 +80,8 @@ export const VISIBILITY_PREDICATE_UNKNOWN_FUNCTION_EXPLANATION: RuleExplanation 
       'The callable names advertised for authoring are the `functions` list `introspectScope` returns ' +
       '(`CEL_STDLIB_FUNCTIONS`); pick one of those, or precompute the value into a formula field on the ' +
       'object and test that field.',
+    'An app navigation entry\'s `visible` is judged the same way. Its gate falls CLOSED too: the entry is ' +
+      'hidden from every viewer.',
   ],
 };
 
@@ -96,6 +99,24 @@ export const VISIBILITY_PREDICATE_HAS_ARGUMENT_EXPLANATION: RuleExplanation = {
       '(`data` instead of `record` on a metadata-editing form), and `size(record.items) > 0` to ask whether ' +
       'a list has a first element. `has()` over a selection whose receiver is indexed or called, such as ' +
       '`has(record.items[0].name)`, is accepted.',
+    'An app navigation entry\'s `visible` is judged the same way, and there the entry is hidden from every ' +
+      'viewer. It binds no `record`: `has(data.total)` tests a field of what its `dataSource` reads.',
+  ],
+};
+
+export const VISIBILITY_PREDICATE_TYPE_FAULT_EXPLANATION: RuleExplanation = {
+  rule: 'visibility-predicate-type-fault',
+  covers: 'a menu condition whose value types do not fit together',
+  paragraphs: [
+    'An app navigation entry\'s `visible` parses, but the engine refuses it on every evaluation because two ' +
+      'kinds of value in it do not fit together: a number added to a text (`1 + "x" > 2`), a list with mixed ' +
+      'members, two outcomes of a `? :` of different types, or an optional read used as a value ' +
+      '(`data.?total > 1`). No viewer and no data make it evaluate, and the console hides an entry whose ' +
+      'condition cannot be evaluated, so nobody sees the entry, its author included.',
+    'The finding quotes the engine\'s own words. Compare values of one type. For a field that may be missing, ' +
+      'write a plain read behind a guard: `has(data.total) && data.total != null && data.total > 1`.',
+    'Only what is certain from the text is reported. A fault that depends on a value, such as a field that ' +
+      'is null for one viewer, is not. A page component\'s and a form\'s `visibleWhen` are not judged by this rule.',
   ],
 };
 

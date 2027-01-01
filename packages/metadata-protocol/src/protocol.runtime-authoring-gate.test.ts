@@ -3665,6 +3665,28 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
         expect(activeRows(rows, 'app')).toHaveLength(1);
     });
 
+    it.each([
+        ['1 + "x" > 2', 'visibility-predicate-type-fault'],
+        ['data.?total > 1', 'visibility-predicate-type-fault'],
+        ['nope(1) > 2', 'visibility-predicate-unknown-function'],
+    ])('[#46879] REFUSES an active app save whose nav `visible` is %s, which never evaluates, with the build\'s finding; nothing stored', async (visible, rule) => {
+        const { protocol, rows } = makeProtocol();
+        const item = app(visible);
+        // `data` needs the entry's own read, or the spec parse refuses the entry first.
+        Object.assign(item.navigation[0]!, { dataSource: { provider: 'api', read: { url: '/api/v1/qa' } } });
+
+        const err = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'app', name: 'qa_app', item }).catch((e: any) => e);
+
+        expect(err, 'the save resolved').toBeInstanceOf(Error);
+        expect({ code: err.code, status: err.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        const atBuild = buildErrors({ apps: [item] }).filter((f) => f.rule === rule);
+        expect(atBuild).toHaveLength(1);
+        const { where, path, message, hint } = atBuild[0]!;
+        expect(err.issues).toEqual([expect.objectContaining({ rule, where, path, message, hint })]);
+        expect(path).toBe('apps[0].navigation[0].visible');
+        expect(activeRows(rows, 'app')).toEqual([]);
+    });
+
     it('an app whose nav `visible` parses saves, and the row lands', async () => {
         const { protocol, rows } = makeProtocol();
 

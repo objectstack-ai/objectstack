@@ -49,6 +49,10 @@
  * carries into `visibleWhen` intact — all three report normally on the
  * normalized tier, and none was affected by the retirement.
  *
+ * An app navigation entry's `visible` is walked too, and judged only for what no
+ * binding can repair; `visibility-predicate-type-fault` (**error**, #46879) is
+ * its alone — see `visibility-engine-refusal.ts`.
+ *
  * One advisory rule (`warning` — nothing is broken, a mis-rooted predicate just
  * never matches) plus FIVE **gating** rules (`error` — the predicate can never
  * evaluate at all):
@@ -574,6 +578,7 @@ import type { UserTextParams } from './finding-user-text.js';
 import { walkPageComponents } from './page-walk.js';
 import { COMPREHENSION_MACROS, bareRhsOnlyIdentifiers, schemaIdOf } from './predicate-rhs-position.js';
 import { formItemName, formItemSites, formViewSites, type ViewSite } from './view-walk.js';
+import { engineRefusal, type EngineRefusal } from './visibility-engine-refusal.js';
 
 export const VISIBILITY_ROOT_MISLAYERED = 'visibility-root-mislayered';
 export const VISIBILITY_BARE_IDENTIFIER = 'visibility-bare-identifier';
@@ -610,6 +615,12 @@ export const VISIBILITY_PREDICATE_HAS_ARGUMENT = 'visibility-predicate-has-argum
  * variable, or correct the name.
  */
 export const VISIBILITY_PAGE_VARIABLE_UNDECLARED = 'visibility-page-variable-undeclared';
+/**
+ * An app navigation entry's `visible` that the engine refuses for its types on
+ * every evaluation: `1 + "x" > 2`, `data.?total > 1` (#46879; the verdict is
+ * `visibility-engine-refusal.ts`). Not judged on a page component or a form.
+ */
+export const VISIBILITY_PREDICATE_TYPE_FAULT = 'visibility-predicate-type-fault';
 
 export type VisibilitySeverity = 'error' | 'warning';
 
@@ -641,10 +652,10 @@ export interface VisibilityOptions {
 export interface VisibilityFinding {
   /**
    * `warning` for the ADR-0089 D3b advisory (`visibility-root-mislayered`);
-   * `error` for the six rules that gate — `visibility-predicate-syntax`,
+   * `error` for the rules that gate — `visibility-predicate-syntax`,
    * `visibility-predicate-over-budget`, `visibility-predicate-unknown-function`,
-   * `visibility-predicate-has-argument`, `visibility-page-variable-undeclared`
-   * (#28725) and `visibility-bare-identifier` (see module note).
+   * `visibility-predicate-has-argument`, `visibility-predicate-type-fault`
+   * (#46879), `visibility-page-variable-undeclared` (#28725) and `visibility-bare-identifier` (see module note).
    */
   severity: VisibilitySeverity;
   /** Diagnostic rule id, e.g. `visibility-root-mislayered`. */
@@ -952,6 +963,49 @@ function overBudgetFinding(
       `${named ? '' : ` (${refusal.overrun.summary})`}, ${surface.consequence}`,
     hint: surface.overBudgetHint(root),
   };
+}
+
+/** The rule id of each {@link EngineRefusal}. */
+const ENGINE_REFUSAL_RULE: Readonly<Record<EngineRefusal['kind'], string>> = {
+  'unknown-function': VISIBILITY_PREDICATE_UNKNOWN_FUNCTION,
+  'has-argument': VISIBILITY_PREDICATE_HAS_ARGUMENT,
+  type: VISIBILITY_PREDICATE_TYPE_FAULT,
+};
+
+/**
+ * The finding for a navigation entry's `visible` that parses and that the engine
+ * refuses on every evaluation (#46879). The remedies name what an entry binds:
+ * the viewer, and `data` beside a `dataSource`.
+ */
+function navEngineRefusalFinding(source: string, refusal: EngineRefusal, where: string, path: string): VisibilityFinding {
+  const said = (what: string) =>
+    `visibility predicate ${what} (predicate: \`${quoteSource(source)}\`), ${NAV_SURFACE.consequence}`;
+  const finding = { severity: 'error' as const, rule: ENGINE_REFUSAL_RULE[refusal.kind], where, path };
+  switch (refusal.kind) {
+    case 'unknown-function':
+      return {
+        ...finding,
+        message: said(`calls unregistered \`${refusal.name}\``),
+        hint: `Call a function in \`CEL_STDLIB_FUNCTIONS\`, or test the viewer, e.g. \`${NAV_SURFACE.example}\``,
+      };
+    case 'has-argument':
+      return {
+        ...finding,
+        message: said('passes `has()` something other than a field selection'),
+        hint: '`has()` takes a field after a dot, e.g. `has(data.total)`',
+      };
+    case 'type':
+      return {
+        ...finding,
+        // The engine's words can be long, and with them the `path` is enough to
+        // find the predicate, so it is not quoted ([#22161] one short line).
+        message: `visibility predicate is refused by the engine: ${refusal.detail}, ${NAV_SURFACE.consequence}`,
+        hint: refusal.optional
+          ? '`a.?b` is an optional read, not a value: write a plain read behind a guard, e.g. '
+            + '`has(data.total) && data.total != null && data.total > 1`'
+          : `Compare and combine values of one type only, e.g. \`${NAV_SURFACE.example}\``,
+      };
+  }
 }
 
 /**
@@ -1721,6 +1775,7 @@ function isFieldObject(entry: unknown): entry is AnyRec {
  * `visibility-predicate-over-budget` (#7217),
  * `visibility-predicate-unknown-function` (#13594),
  * `visibility-predicate-has-argument` (#25281),
+ * `visibility-predicate-type-fault` (#46879, navigation entries only),
  * `visibility-page-variable-undeclared` (#28725) and
  * `visibility-bare-identifier` (#6128) are `error` and the caller is expected to
  * fail the build on them.
@@ -1851,17 +1906,17 @@ export function validateVisibilityPredicates(
 
   // ── Apps: every navigation entry's `visible` (#28663) ────────────────
   //
-  // The CEL front end's refusal only — syntax (#28663) and over-budget
-  // (#28726) — at the same severity as everywhere else: a nav `visible` the
-  // front end refuses never evaluates, and the console's nav gate falls CLOSED
-  // on a fault, so the entry vanishes for every viewer with nothing said to its
-  // author. The family's other judgments are not run here,
+  // What no binding can repair: the front end's refusal, syntax (#28663) and
+  // over-budget (#28726), and since #46879 what the engine refuses on every
+  // evaluation (`visibility-engine-refusal.ts`), at the same severity as
+  // everywhere else. Such a `visible` never evaluates, and the console's nav
+  // gate falls CLOSED on a fault, so the entry vanishes for every viewer with
+  // nothing said to its author. The family's other judgments are not run here,
   // and that is measured, not skipped: they judge references against the roots
   // a view or page binds (`record`, `current_user`, `page`), while a nav entry
   // binds `current_user`, `user`, `ctx.user`, `os.user`, `features` (and `data`
   // beside a `dataSource`) — so `features.cloudManaged != true`, which the
-  // console evaluates, would be refused as an unbound root. Whether a
-  // predicate PARSES is the one question every surface answers alike.
+  // console evaluates, would be refused as an unbound root.
   for (const { rec: app, path: appPath } of collectionEntries(subjectCollection(stack, 'apps'), 'apps')) {
     const appName = typeof app.name === 'string' ? app.name : appPath;
     walkNavPredicates(app.navigation, `${appPath}.navigation`, appName, findings);
@@ -1911,7 +1966,8 @@ function walkNavPredicates(
     const navPath = `${basePath}[${i}]`;
     const source = navPredicateSource(entry.visible);
     const refusal = source ? celRefusal(source) : null;
-    if (source && refusal) {
+    const engineSays = source && !refusal ? engineRefusal(source) : null;
+    if (source && (refusal || engineSays)) {
       const label = typeof entry.id === 'string' ? entry.id
         : typeof entry.label === 'string' ? entry.label
           : `#${i}`;
@@ -1921,7 +1977,8 @@ function walkNavPredicates(
       // a syntax error does (measured: `[bounds] Exceeded maxAstNodes (256)`,
       // the entry withheld), so it gets the id a page predicate of that size
       // gets, with the nav consequence.
-      findings.push(refusal.kind === 'bounds'
+      if (engineSays) findings.push(navEngineRefusalFinding(source, engineSays, where, `${navPath}.visible`));
+      else if (refusal) findings.push(refusal.kind === 'bounds'
         ? overBudgetFinding(refusal, where, `${navPath}.visible`, NAV_SURFACE, 'record' /* unused: the nav remedy names no row root */)
         : syntaxFinding(source, refusal, where, `${navPath}.visible`, NAV_SURFACE));
     }

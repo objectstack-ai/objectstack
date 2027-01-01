@@ -16,8 +16,9 @@
  *
  * ## What is judged on a nav entry, and what is not
  *
- * The front end's refusal only — syntax here, size since #28726 (below) —
- * the one judgment every predicate surface shares.
+ * The front end's refusal — syntax here, size since #28726 (below) — and
+ * since #46879 what the engine refuses on every evaluation
+ * (`runtime-gate.app-nav-visible-never-evaluates-46879.test.ts`).
  * The family's other ids judge references against the roots a view or page
  * binds (`record`, `current_user`, `page`); a navigation entry binds a
  * different set (`current_user`, `user`, `ctx.user`, `os.user`, `features`,
