@@ -47,7 +47,7 @@ import {
 // [#25522 cut 1] The validation-message localisation helpers; the methods of the
 // same names below hand each body the members it reads (`ValidationMessageHost`).
 import { negotiatedMessageLocale, objectDisplayLabel, validationMessageContext } from './engine-validation-messages.js';
-import { isDatasourceConnecting } from './connecting-datasources.js';
+import { packageDefaultRefuses } from './package-default-datasource.js';
 // [#25522 cut 2] The datasource-routing bodies; the methods of the same names
 // below hand each body the members it reads (`DatasourceRoutingHost`).
 import { getDriver, matchPattern, resolveDatasourceFromMapping } from './engine-datasource-routing.js';
@@ -6134,7 +6134,7 @@ export class ObjectQL implements IObjectQLEngine {
       get defaultDriver() { return engine.defaultDriver; },
       get drivers() { return engine.drivers; },
       getDriver: (...a) => engine.getDriver(...a),
-      isDatasourceConnecting: (name) => isDatasourceConnecting(engine, name),
+      packageDefaultRefuses: (name, manifest) => packageDefaultRefuses(engine, name, manifest),
       get logger() { return engine.logger; },
       get manifests() { return engine.manifests; },
       get relatedSchemaOf() { return engine.relatedSchemaOf; },
@@ -6143,7 +6143,6 @@ export class ObjectQL implements IObjectQLEngine {
       resolveObjectName: (...a) => engine.resolveObjectName(...a),
       get tenancyPostureProvider() { return engine.tenancyPostureProvider; },
       set tenancyPostureProvider(v) { engine.tenancyPostureProvider = v; },
-      get unavailableDatasources() { return engine.unavailableDatasources; },
     }));
     securityResolversHost.install((engine) => ({
       get _effectiveObjectPermissionsResolver() { return engine._effectiveObjectPermissionsResolver; },

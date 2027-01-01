@@ -19,14 +19,24 @@
  * the datasource. `index.ts` re-exports nothing from this module.
  */
 
+import { isDatasourceConnecting } from './connecting-datasources.js';
+
 /** Is this one of the platform's own packages? An author's package with this scope is refused at install and publish. */
 function isPlatformManifest(manifest: unknown): boolean {
   return (manifest as { scope?: unknown } | null | undefined)?.scope === 'system';
 }
 
-/** Does `manifest`'s default datasource, recorded as unusable, still route its objects, so that they are refused? */
-export function refusesWhileUnavailable(manifest: unknown): boolean {
-  return !isPlatformManifest(manifest);
+/**
+ * Does `datasource`, the default of the package of `manifest` and without a
+ * driver, still route the package's objects, so that `getDriver` refuses them?
+ */
+export function packageDefaultRefuses(
+  engine: { listUnavailableDatasources(): Array<{ name: string }> },
+  datasource: string,
+  manifest: unknown,
+): boolean {
+  return isDatasourceConnecting(engine, datasource)
+    || (!isPlatformManifest(manifest) && engine.listUnavailableDatasources().some(({ name }) => name === datasource));
 }
 
 /** What {@link UnservedPackageDefaults} reads of the engine. */

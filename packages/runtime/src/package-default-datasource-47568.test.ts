@@ -16,6 +16,7 @@ import { Runtime } from './runtime.js';
 import { DriverPlugin } from './driver-plugin.js';
 import { AppPlugin } from './app-plugin.js';
 // Paid at module load, not inside a clocked `it()` (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/metadata';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { DatasourceAdminServicePlugin, createDefaultDatasourceDriverFactory } from '@objectstack/service-datasource';
@@ -24,6 +25,12 @@ const BOOT_TIMEOUT = 60_000;
 const SQLITE = { driver: 'sqlite', config: { filename: ':memory:' } };
 /** Nothing listens on port 1, so the connect is refused at once. */
 const UNREACHABLE = { driver: 'mysql', config: { host: '127.0.0.1', port: 1, database: 'x', username: 'u' } };
+
+interface EngineView {
+  getDriverByName(name: string): unknown;
+  find(object: string, options: unknown): Promise<Array<{ title?: string }>>;
+  insert(object: string, row: unknown, options: unknown): Promise<unknown>;
+}
 
 const kernels: Array<{ shutdown?: () => Promise<void> }> = [];
 afterEach(async () => {
@@ -48,7 +55,7 @@ async function boot(datasource: Record<string, unknown> | undefined, admin: Reco
   await kernel.use(new DatasourceAdminServicePlugin({ driverFactory: createDefaultDatasourceDriverFactory(), ...admin }));
   const warn = vi.spyOn((kernel as unknown as { logger: { warn(message: string): void } }).logger, 'warn');
   await kernel.bootstrap();
-  return { main, warn, ql: kernel.getService('objectql') as any };
+  return { main, warn, ql: kernel.getService<EngineView>('objectql') };
 }
 
 const query = async (driver: any, sql: string): Promise<any[]> => {
@@ -65,7 +72,7 @@ describe('[#47568] a start of an app whose package names its own default datasou
     const { main, ql } = await boot(SQLITE);
     expect(await hasTable(main)).toBe(false);
     expect(await titles(ql.getDriverByName('ledger'))).toEqual(['seed']);
-    expect((await ql.find('led_note', asSystem)).map((row: any) => row.title)).toEqual(['seed']);
+    expect((await ql.find('led_note', asSystem)).map((row) => row.title)).toEqual(['seed']);
   }, BOOT_TIMEOUT);
 
   it.each<[string, Record<string, unknown>, Record<string, unknown>, string]>([
