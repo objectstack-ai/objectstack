@@ -2237,10 +2237,12 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
    * object's read scope restricts is told `(restricted)`, whether the record is
    * unreadable or absent; one with no such scope is told the empty value. The
    * native path decides by the same scope (`NativeSQLStrategy.reachedColumn`).
+   * With no scope provider wired nobody has said that nothing is hidden, and
+   * the engine may still hide records, so the group stays `(restricted)`.
    */
   private notReachedBucket(refObject: string, ctx: StrategyContext): CrossObjectDim['notReached'] {
-    const scope = typeof ctx.getReadScope === 'function' ? ctx.getReadScope(refObject) : null;
-    return scope == null ? null : RESTRICTED_BUCKET;
+    if (typeof ctx.getReadScope !== 'function') return RESTRICTED_BUCKET;
+    return ctx.getReadScope(refObject) == null ? null : RESTRICTED_BUCKET;
   }
 
   /**

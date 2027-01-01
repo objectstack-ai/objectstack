@@ -16,10 +16,10 @@
  * `OS_TEST_MYSQL_URL` is set, each in a database of its own.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { ReadableIds, SharedRecordIds, type FilterCondition } from '@objectstack/spec/data';
+import { ReadableIds, RLS_DENY_FILTER, SharedRecordIds, type FilterCondition } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { DatasetSchema } from '@objectstack/spec/ui';
 import { AnalyticsService } from '../analytics-service.js';
@@ -497,16 +497,17 @@ for (const { label, config, live } of CELLS) {
       });
     });
 
-    describe('[#46737] a reader whom no rule on the related object restricts', () => {
+    describe('[#46737] the group of a row no related record was found for', () => {
       const own = SCOPES[PRODUCT];
+      const ownAccount = SCOPES[ACCOUNT];
       const open: Record<string, AnalyticsService> = {};
       beforeAll(async () => {
         open.native = await service({});
         open.engine = await service({ queryCapabilities: () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false }) });
       });
-      afterAll(() => { SCOPES[PRODUCT] = own; });
+      afterEach(() => { SCOPES[PRODUCT] = own; SCOPES[ACCOUNT] = ownAccount; });
 
-      it.each([undefined, 'asc', 'desc'] as const)('a row with no related record is in the empty group on both paths (order: %s)', async (dir) => {
+      it.each([undefined, 'asc', 'desc'] as const)('no rule on the related object: a row with no related record is in the empty group on both paths (order: %s)', async (dir) => {
         const selection = { dimensions: ['tier'], measures: ['invoices', 'total'], ...(dir ? { order: { tier: dir } } : {}) };
         const rows = [
           { tier: 'gold', invoices: 4, total: 89 }, { tier: 'silver', invoices: 2, total: 34 }, { tier: null, invoices: 1, total: 4 },
@@ -526,6 +527,48 @@ for (const { label, config, live } of CELLS) {
           const tiers = (await answer(path, { dimensions: ['tier'], measures: ['invoices'] })).rows;
           expect(sorted(tiers), path).toEqual(sorted([{ tier: 'gold', invoices: 3 }, { tier: '(restricted)', invoices: 3 }]));
         }
+      });
+
+      it.each(['asc', 'desc'] as const)('a restricted reader cannot tell a hidden record from none: the same group, count and place (%s)', async (dir) => {
+        // i1 has a readable account, i2 a hidden one and i3 none.
+        for (const path of ['native', 'engine']) {
+          const beside = async (total: number) => plain((await answer(path, {
+            dimensions: ['tier'], measures: ['invoices'], order: { tier: dir }, runtimeFilter: { total: { $in: [1, total] } },
+          })).rows);
+          const rows = [{ tier: '(restricted)', invoices: 1 }, { tier: 'gold', invoices: 1 }];
+          expect(await beside(2), `${path}, hidden`).toEqual(dir === 'asc' ? rows : rows.reverse());
+          expect(await beside(4), `${path}, none`).toEqual(await beside(2));
+        }
+      });
+
+      it('a reader who may read no record of the related object gets "(restricted)" alone', async () => {
+        SCOPES[ACCOUNT] = RLS_DENY_FILTER;
+        for (const path of ['native', 'engine']) {
+          expect(plain((await answer(path, { dimensions: ['tier'], measures: ['invoices'] })).rows), path)
+            .toEqual([{ tier: '(restricted)', invoices: 6 }]);
+        }
+      });
+
+      it('a read scope that cannot be resolved refuses the query, and one nobody was asked for is never the empty group', async () => {
+        const selection = { dimensions: ['tier'], measures: ['invoices'] };
+        for (const queryCapabilities of [undefined, () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false })]) {
+          const failing = await service({
+            getReadScope: (object: string) => { if (object === ACCOUNT) throw new Error('down'); return undefined; },
+            ...(queryCapabilities ? { queryCapabilities } : {}),
+          });
+          await expect(failing.queryDataset(dataset() as any, selection as any, READER as any))
+            .rejects.toMatchObject({ code: 'READ_SCOPE_COMPILE_FAILED', status: 500 });
+        }
+        const unasked = new AnalyticsService({
+          logger: quiet,
+          queryCapabilities: () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false }),
+          // No host names the lookup's target here, so the relation is asked for by its own name.
+          executeAggregate: async (object: string, { filter, context, groupBy, aggregations }: any) => engine.aggregate(object === 'account' ? ACCOUNT : object, {
+            where: filter, groupBy, context, aggregations: aggregations?.map(({ method, ...rest }: any) => ({ ...rest, function: method })),
+          } as any),
+        } as any);
+        const { rows } = await unasked.queryDataset(dataset() as any, selection as any, READER as any);
+        expect(sorted(rows)).toEqual([{ tier: '(restricted)', invoices: 3 }, { tier: 'gold', invoices: 3 }]);
       });
     });
 
