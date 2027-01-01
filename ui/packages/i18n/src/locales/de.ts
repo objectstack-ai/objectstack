@@ -4780,7 +4780,7 @@ const de = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: "Möchten Sie diesen Datensatz wirklich löschen?",
     restoredNamed: "{{label}} „{{name}}“ wiederhergestellt",
-    restoredEmptied: "Leer wiederhergestellt, weil der verknüpfte Datensatz nicht mehr existiert: {{fields}}.",
+    restoredEmptied: "Leer wiederhergestellt, weil der verknüpfte Datensatz gelöscht wurde: {{fields}}.",
     restoreSuccess: "{{label}} wiederhergestellt",
     restoreFailed: "{{label}} konnte nicht wiederhergestellt werden",
     deleteConfirmTitle: "{{label}} „{{name}}“ löschen?",

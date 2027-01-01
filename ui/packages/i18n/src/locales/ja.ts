@@ -4782,7 +4782,7 @@ const ja = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: "このレコードを削除してもよろしいですか？",
     restoredNamed: "{{label}}「{{name}}」を復元しました",
-    restoredEmptied: "リンク先のレコードが存在しないため、次の項目は空で復元されました: {{fields}}。",
+    restoredEmptied: "リンク先のレコードが削除されているため、次の項目は空で復元されました: {{fields}}。",
     restoreSuccess: "{{label}} を復元しました",
     restoreFailed: "{{label}} の復元に失敗しました",
     deleteConfirmTitle: "{{label}}「{{name}}」を削除しますか？",

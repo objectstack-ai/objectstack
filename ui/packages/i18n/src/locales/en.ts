@@ -5924,7 +5924,7 @@ const en = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: 'Are you sure you want to delete this record?',
     restoredNamed: '{{label}} "{{name}}" restored',
-    restoredEmptied: 'Came back empty, because the linked record no longer exists: {{fields}}.',
+    restoredEmptied: 'Came back empty, because the linked record was deleted: {{fields}}.',
     restoreSuccess: '{{label}} restored',
     restoreFailed: 'Failed to restore {{label}}',
     deleteConfirmTitle: 'Delete {{label}} "{{name}}"?',

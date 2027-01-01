@@ -4887,7 +4887,7 @@ const fr = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: "Supprimer cet enregistrement ?",
     restoredNamed: '{{label}} "{{name}}" restauré',
-    restoredEmptied: "Restaurés vides, car l'enregistrement lié n'existe plus : {{fields}}.",
+    restoredEmptied: "Restaurés vides, car l'enregistrement lié a été supprimé : {{fields}}.",
     restoreSuccess: "{{label}} restauré",
     restoreFailed: "Impossible de restaurer {{label}}",
     deleteConfirmTitle: "Supprimer {{label}} \"{{name}}\" ?",
