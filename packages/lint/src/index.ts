@@ -100,6 +100,11 @@ export {
 } from './validate-dataset-member-vocabulary.js';
 export type { DatasetMemberVocabularyFinding } from './validate-dataset-member-vocabulary.js';
 
+// [#46940] A report, widget or chart that groups a balance measure in a way its
+// query is refused for.
+export { validateBalanceSplits, BALANCE_MEASURE_SPLIT_REFUSED } from './validate-balance-splits.js';
+export type { BalanceSplitFinding } from './validate-balance-splits.js';
+
 export { validateStackExpressions, fieldRuleRootIssue, FIELD_RULE_BOUND_ROOTS } from './validate-expressions.js';
 export type { ExprIssue } from './validate-expressions.js';
 // [#32872] The gate's verdict on one validation rule, formula field or
