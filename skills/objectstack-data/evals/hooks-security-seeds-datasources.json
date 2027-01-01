@@ -359,7 +359,7 @@
     {
       "id": 25,
       "prompt": "A `beforeInsert` hook on `time_entry`, declared in the stack's `hooks`, creates the week's `timesheet` row through `ctx.api` when there is none. A validation rule then refuses the entry (`hours > 24`). Is an empty timesheet left behind? Would `onError: 'log'` on the hook keep it? In which setups does it stay?",
-      "expected_output": "No: the save and the hook's `ctx.api` insert run in one transaction, so the refusal rolls the `timesheet` row back with the entry. `onError: 'log'` does not keep it: there is no per-hook opt-out. It stays stored only where no transaction is opened: `time_entry`, the hooked object, is off the default datasource, or the default driver has no transactions (Turso's remote transport). A hook registered in code with `registerHook` opens no transaction either, and inside a transaction the caller opened, the caller decides. A standalone MongoDB server refuses every write such a transaction carries (`NOT_IMPLEMENTED`, 501); a single-node replica set is enough. On PostgreSQL and a MongoDB replica set, a `ctx.api` statement of the hook that fails at the database refuses the save even when the body catches it, `onError: 'log'` swallows it or `retryPolicy` re-runs it (`25P02` on PostgreSQL, code `251` on MongoDB); SQLite lets a caught failure through.",
+      "expected_output": "No: the save and the hook's `ctx.api` insert run in one transaction, so the refusal rolls the `timesheet` row back with the entry. `onError: 'log'` does not keep it: there is no per-hook opt-out. It stays stored only where no transaction is opened: `time_entry`, the hooked object, is off the default datasource, or the default driver has no transactions (Turso's remote transport). A hook registered in code with `registerHook` opens no transaction either, and inside a transaction the caller opened, the caller decides. On PostgreSQL, a `ctx.api` statement of the hook that fails at the database refuses the save even when the body catches it, `onError: 'log'` swallows it or `retryPolicy` re-runs it (`25P02`); SQLite lets a caught failure through.",
       "files": [],
       "assertions": {
         "must_contain": ["roll", "default datasource", "registerHook"],
@@ -658,12 +658,13 @@
     },
     {
       "id": 63,
-      "prompt": "Our `erp` datasource is declared already (`schemaMode: 'external'`, writes allowed). Its table `orders` has the columns `order_no` (text, the primary key), `cust_region` and `total`. Write the `erp_order` object over that table, so that people can open an order from the list, correct its region, and link a `delivery` record to it.",
-      "expected_output": "A complete `ObjectSchema.create` with `datasource: 'erp'`, an authored `sharingModel`, and `external: { remoteName: 'orders', writable: true, columnMap: { order_no: 'id', cust_region: 'region' } }` (the other columns may keep their own names). The fields declare `id`, not `order_no`: a record is opened, edited and linked by `id`, so the table's key is mapped to it, and a new order sends its number as `id`. Does not declare a field `order_no` beside or in place of `id`, does not write `columnName` on a field, and does not add a second key field of its own.",
+      "prompt": "Our `erp` datasource is declared already (`schemaMode: 'external'`, writes allowed). Its table `orders` has the columns `order_no` (text, the primary key; our sales desk gives the number, the database does not make it), `cust_region` and `total`. Write the `erp_order` object over that table, so that people can open an order from the list, correct its region, and link a `delivery` record to it.",
+      "expected_output": "A complete `ObjectSchema.create` with `datasource: 'erp'`, an authored `sharingModel`, and `external: { remoteName: 'orders', writable: true, columnMap: { order_no: 'id', cust_region: 'region' } }` (the other columns may keep their own names). The fields declare `id`, not `order_no`: a record is opened, edited and linked by `id`, so the table's key is mapped to it, and a new order sends its number as `id`. `id` is declared `required: true`, because nobody but the sales desk makes the key: without it, a create that sends no number is stored under a value the platform made up. Does not declare a field `order_no` beside or in place of `id`, does not write `columnName` on a field, and does not add a second key field of its own.",
       "files": [],
       "assertions": {
         "must_contain": ["remoteName", "columnMap"],
         "must_contain_any": [
+          ["required: true", "required:    true", "\"required\": true"],
           ["order_no: 'id'", "order_no: \"id\"", "'order_no': 'id'", "\"order_no\": \"id\"", "order_no:    'id'", "order_no:    \"id\"", "'order_no':    'id'", "\"order_no\":    \"id\""],
           [" id: {", "\tid: {", " id: Field.", " id:  ", "\tid:  "]
         ],

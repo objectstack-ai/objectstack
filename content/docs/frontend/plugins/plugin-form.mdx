@@ -169,6 +169,37 @@ A line's full form opens in a dialog over the document, in the record's create d
 - A line its form refuses (a required field left empty, say) stays open.
 - **Cancel** drops what was typed. Esc and the X close the line only, never the document, and ask first when something typed would be lost. A new line nobody touched is dropped when it is left.
 
+### A grid field in an `object-form`
+
+A `grid` field of an `object-form`, written in `customFields` or inline in a section, keeps its lines in the value of that one field. Its columns take the same conditions as the line items of a document, and `parent` is the form around the grid, with what the person has typed and not saved yet:
+
+```json
+{
+  "type": "object-form",
+  "properties": {
+    "objectName": "invoice",
+    "mode": "create",
+    "fields": ["status", "lines"],
+    "customFields": [
+      {
+        "name": "lines",
+        "label": "Lines",
+        "type": "grid",
+        "columns": [
+          { "name": "item", "label": "Item", "type": "text" },
+          { "name": "shelf", "label": "Shelf", "type": "text", "visibleWhen": "parent.status == 'open'" },
+          { "name": "reason", "label": "Reason", "type": "text", "requiredWhen": "parent.status == 'paid'" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+- `visibleWhen` takes the column out of the grid while it is false. A column that holds a value on any line stays.
+- `requiredWhen` marks an empty cell. It does not stop the save.
+- `readonlyWhen` locks the cell only on a line that has an `id`. A line added in such a grid gets none, so **its cells stay editable**, also after the record is saved. To lock the lines with the header, make the whole field read-only, or keep them in a child object and draw them with an `object-master-detail-form`.
+
 ## A record-pointer pair
 
 A field can point at a record of *any* object with two columns: a `text` field holding the record's id, which declares `referenceVia` naming its sibling column, and that sibling holding the object's machine name. A task's or a note's primary record is one such pair (`record_id` with `referenceVia: 'object_name'`), and the server accepts the two halves together or not at all.

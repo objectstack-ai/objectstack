@@ -21,6 +21,7 @@ import {
   type ConnectionEngineLike,
 } from './datasource-connection-service.js';
 import { datasourceConnectivityChanged } from './datasource-connectivity-change.js';
+import { objectsPlacedOn, owningManifestOf, type PlacementEngineLike } from './datasource-placed-objects.js';
 import { resolveDatasourceSchemaMode } from './datasource-schema-mode.js';
 import type { DatasourceConnectPolicy } from './contracts/connect-policy.js';
 import type { Logger } from './logger.js';
@@ -30,6 +31,7 @@ import type { IDataEngine, IObjectQLEngine } from '@objectstack/spec/contracts';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, type IConnectorCredentialSource } from '@objectstack/types';
 import { borrowConnectorCredential, borrowedConnectorOf } from './datasource-connector-credential.js';
 import { resolveDatasourceEnvCredentialsSwitch } from './datasource-env-credential.js';
+import { datasourceFileSaveGate, type DatasourceSaveGateContext } from './datasource-file-save-gate.js';
 import { saveDatasourceRecord, withServedFormAt, type MetadataSaveDoorLike } from './datasource-record-save.js';
 
 /**
@@ -302,6 +304,13 @@ export class DatasourceAdminServicePlugin implements Plugin {
    * without knowing it exists; only pools THIS plugin built are ever in it.
    */
   private readonly livePoolRecords = new Map<string, StoredDatasource>();
+  /**
+   * The stored datasources that are switched off (`active: false`). The engine
+   * refuses what is placed on one ({@link DatasourceConnectionService.markSwitchedOff});
+   * without that, a package that names it as its `defaultDatasource` would be
+   * served by the default database.
+   */
+  private readonly switchedOff = new Set<string>();
   private readonly options: DatasourceAdminServicePluginOptions;
   /** The objects a pool's connect brings to its database, set by `init()`. */
   private objectsToSync: (record: StoredDatasource) => string[] = () => [];
@@ -409,13 +418,9 @@ export class DatasourceAdminServicePlugin implements Plugin {
       // The platform's own packages sync their tables themselves.
       packageDefaultObjects: (record) => {
         const { name } = record;
-        const registry = safeGetService<Partial<Pick<IObjectQLEngine, 'registry'>>>(ctx, 'objectql')?.registry as {
-          getObjectOwner?(object: string): { packageId?: string } | undefined;
-          getPackage?(id: string): { manifest?: { defaultDatasource?: unknown; scope?: unknown } } | undefined;
-        } | undefined;
+        const engine = safeGetService<PlacementEngineLike>(ctx, 'objectql');
         return this.objectsToSync(record as StoredDatasource).filter((object) => {
-          const owner = registry?.getObjectOwner?.(object)?.packageId;
-          const manifest = owner === undefined ? undefined : registry?.getPackage?.(owner)?.manifest;
+          const manifest = owningManifestOf(engine, object);
           return manifest?.defaultDatasource === name && manifest.scope !== 'system';
         });
       },
@@ -470,6 +475,24 @@ export class DatasourceAdminServicePlugin implements Plugin {
       ));
     };
     this.objectsToSync = objectsToSync;
+
+    // The objects a delete of `datasource` would cut off from their rows: the
+    // ones the metadata listing binds to it by name, and the ones the engine has
+    // there, which a mapping rule or a package's `defaultDatasource` may have
+    // placed (`datasource-placed-objects.ts`).
+    const boundTo = async (datasource: string): Promise<Array<{ name?: unknown; defaultOf?: string }>> => {
+      const metadata = metadataOf();
+      const objects = ((await metadata?.listObjects?.()) ??
+        (await metadata?.list('object')) ??
+        []) as Array<{ name?: unknown; datasource?: string }>;
+      const named = objects.filter((o) => o?.datasource === datasource).map(({ name }) => ({ name }));
+      const names = new Set(named.map((o) => o.name));
+      return [
+        ...named,
+        ...objectsPlacedOn(safeGetService<PlacementEngineLike>(ctx, 'objectql'), datasource)
+          .filter(({ name }) => !names.has(name)),
+      ];
+    };
 
     const config: DatasourceAdminServiceConfig = {
       probe: (input) => this.probe(factory(), input),
@@ -533,6 +556,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
         // the read withholds the slot, the stripped URL where the read rewrites
         // it in place. `withServedFormAt` replaces as well as removes.
         await metadata.register('datasource', record.name, withServedFormAt(record, saved.droppedWithheldKeys));
+        this.noteSwitch(record);
         return saved;
       },
 
@@ -543,6 +567,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
         }
         await metadata.unregister('datasource', name);
         await deleteDatasourceRow(engineOf(), name);
+        this.switchedOff.delete(name);
       },
 
       writeSecret: async (input, hint) => {
@@ -568,13 +593,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
         ? { readSecret: (ref: string) => this.options.secrets!.resolve!(ref) }
         : {}),
 
-      countBoundObjects: async (datasource) => {
-        const metadata = metadataOf();
-        const objects = ((await metadata?.listObjects?.()) ??
-          (await metadata?.list('object')) ??
-          []) as Array<{ datasource?: string }>;
-        return objects.filter((o) => o?.datasource === datasource).length;
-      },
+      countBoundObjects: async (datasource) => (await boundTo(datasource)).length,
 
       // [#6504] The same count with the completeness verdict attached — see
       // `DatasourceAdminService.removeDatasource` for why this one guard is
@@ -595,19 +614,18 @@ export class DatasourceAdminServicePlugin implements Plugin {
       // never manufacture one.
       countBoundObjectsDiagnosed: async (datasource) => {
         const metadata = metadataOf();
-        const objects = ((await metadata?.listObjects?.()) ??
-          (await metadata?.list('object')) ??
-          []) as Array<{ name?: unknown; datasource?: string }>;
         // [#30444] The names ride on the same filtered listing as the count,
         // so a refusal's message and its `details` describe one read.
-        const bound = objects.filter((o) => o?.datasource === datasource);
+        const bound = await boundTo(datasource);
         const count = bound.length;
         const names = bound
           .map((o) => o.name)
           .filter((n): n is string => typeof n === 'string')
           .sort();
+        const packages = [...new Set(bound.flatMap((o) => o.defaultOf ?? []))].sort();
+        const defaultOf = packages.length > 0 ? { defaultOf: packages } : {};
         if (typeof metadata?.listDiagnosed !== 'function') {
-          return { count, degraded: false, errors: [], objects: names };
+          return { count, degraded: false, errors: [], objects: names, ...defaultOf };
         }
         const diagnosed = await metadata.listDiagnosed('object');
         return {
@@ -615,6 +633,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
           degraded: diagnosed?.degraded === true,
           errors: Array.isArray(diagnosed?.errors) ? diagnosed.errors : [],
           objects: names,
+          ...defaultOf,
         };
       },
 
@@ -648,7 +667,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
 
       unregisterPool: async (name) => {
         this.livePoolRecords.delete(name);
-        await this.connection?.disconnect(name);
+        await this.connection?.disconnect(name, { switchedOff: this.switchedOff.has(name) });
       },
 
       // [#13804] The update path's in-place rebuild: evict the pool built from
@@ -702,10 +721,11 @@ export class DatasourceAdminServicePlugin implements Plugin {
       // per call for the same reason every other seam here resolves lazily.
       convergePool: (name) => this.convergePool(ctx, name, engineOf),
       // The resync's address list: the SHARED store's rows (the read
-      // `convergePool` makes), plus the pools this replica built — a pool
-      // whose row was deleted during an outage has no row left to name it.
+      // `convergePool` makes), plus the pools this replica built and the
+      // datasources it refuses as switched off — one whose row was deleted
+      // during an outage has no row left to name it.
       listConvergeNames: async () => {
-        const names = new Set<string>(this.livePoolRecords.keys());
+        const names = new Set<string>([...this.livePoolRecords.keys(), ...this.switchedOff]);
         for (const row of await findEnvironmentRows(engineOf())) {
           const name = (row as { name?: unknown }).name;
           if (typeof name === 'string' && name.length > 0) names.add(name);
@@ -780,8 +800,23 @@ export class DatasourceAdminServicePlugin implements Plugin {
     // over it (#21922, see restoreRuntimeDatasources).
     await this.restoreRuntimeDatasources(ctx);
     await this.rehydratePools(ctx);
+    this.judgeMetadataDoorWrites(ctx);
     this.projectMetadataDoorWrites(ctx);
     if (this.service) await ctx.trigger('datasource-admin:ready', this.service);
+  }
+
+  /**
+   * The file a datasource names, asked of a save through the `/meta` door as
+   * this door asks it of its own (`datasource-file-save-gate.ts`). Boot reads
+   * no gate: a row already stored is restored and listed whatever it names.
+   */
+  private judgeMetadataDoorWrites(ctx: PluginContext): void {
+    safeGetService<{
+      registerAuthoringGate?(type: string, gate: (evt: DatasourceSaveGateContext) => Promise<void>): void;
+    }>(ctx, 'protocol')?.registerAuthoringGate?.(DS_META_TYPE, datasourceFileSaveGate({
+      fileRefusal: (ds) => this.connection?.fileRefusal(ds),
+      storedDatasource: (name) => loadDatasourceRow(safeGetService<DataEngineLike>(ctx, 'data'), name),
+    }));
   }
 
   /**
@@ -929,6 +964,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
       return;
     }
 
+    for (const record of records) if (record.origin === 'runtime') this.noteSwitch(record);
     const runtime = records.filter((r) => r.origin === 'runtime' && (r.active ?? true));
     if (runtime.length === 0) return;
 
@@ -949,6 +985,20 @@ export class DatasourceAdminServicePlugin implements Plugin {
       `Rehydrated ${registered}/${own.length} runtime datasource pool(s) on boot; `
         + `${runtime.length - own.length} more connect beside the start`,
     );
+  }
+
+  /**
+   * Keep {@link switchedOff} on what the stored record says. One that is off and
+   * has no pool of ours is marked at the engine here; the pool of one that has
+   * is closed next, and that step marks it.
+   */
+  private noteSwitch(record: StoredDatasource): void {
+    if (record.active !== false) {
+      this.switchedOff.delete(record.name);
+      return;
+    }
+    this.switchedOff.add(record.name);
+    if (!this.livePoolRecords.has(record.name)) this.connection?.markSwitchedOff(record.name);
   }
 
   /**
@@ -1017,8 +1067,11 @@ export class DatasourceAdminServicePlugin implements Plugin {
     const row: StoredDatasource | undefined = stored ? { ...stored, origin: 'runtime' } : undefined;
     const live = this.livePoolRecords.get(name);
 
+    // Gone with no pool of ours, but switched off until now: its mark goes too.
+    const unmark = !row && this.switchedOff.delete(name);
+    if (row) this.noteSwitch(row);
     if (!row || row.active === false) {
-      if (live) await cfg.unregisterPool(name);
+      if (live || unmark) await cfg.unregisterPool(name);
       return;
     }
     if (!live) {

@@ -604,7 +604,7 @@ export const SysInvitation = ObjectSchema.create({
       label: 'Placement Positions',
       required: false,
       description:
-        'Position names assigned on acceptance. Every position\'s permission sets must be allowlisted by the issuer\'s adminScope.',
+        'Positions the person receives when they accept the invitation. Whoever invites can only choose positions they may assign themselves; for a delegated administrator, these are the positions whose permission sets are all listed in their “Admin Scope”.',
     }),
   },
   

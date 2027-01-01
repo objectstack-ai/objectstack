@@ -13,8 +13,9 @@
  *    `consoleUserPreferenceBudget.test.tsx`);
  *  - in the workbench, Recent lists entries opened in several apps, at most
  *    five, one compact line each: the tile is drawn in its app's colour, and
- *    the name, kind, app and time are in the tooltip. A business app's Recent
- *    still lists its own entries (`UnifiedSidebar.recentThisApp-36112.test.tsx`);
+ *    the name, kind, app and time are in the tooltip. From 768 px up no other
+ *    app has a Recent (`UnifiedSidebar.recentThisApp-36112.test.tsx`), so its
+ *    open state is read in the workbench;
  *  - objectstack#39946: a business app's Favorites list its own favorites (what
  *    the workbench's list is `workbenchMenuFavorites-47342.test.tsx`);
  *  - objectstack#39947: the section ends with 「全部收藏」 (the workbench whenever
@@ -191,18 +192,22 @@ afterEach(() => {
 describe('the sidebar’s Favorites and Recent keep their open state (objectstack#39948)', () => {
   it('a fresh member: Favorites open, Recent closed, each header a button saying so', () => {
     recent.items = [record('crm', 'a1', 'Acme', 5)];
-    renderSidebar('crm');
+    const crm = renderSidebar('crm');
     expect(favoritesButton()).toHaveAttribute('aria-expanded', 'true');
     expect(within(group(favoritesButton())).getByRole('link', { name: /Pipeline board/ })).toBeInTheDocument();
+    crm.unmount();
+
+    renderSidebar('workbench');
+    expect(favoritesButton()).toHaveAttribute('aria-expanded', 'true');
     expect(recentButton()).toHaveAttribute('aria-expanded', 'false');
     expect(within(group(recentButton())).queryByRole('link')).not.toBeInTheDocument();
     // Nothing is written until the member chooses.
     expect(localStorage.getItem(SIDEBAR_SECTIONS_PREFERENCE_KEY)).toBeNull();
   });
 
-  it.each(['crm', 'workbench'])('%s: Recent’s header is words and the arrow, as a group’s is (objectstack#46234)', (where) => {
+  it('Recent’s header is words and the arrow, as a group’s is (objectstack#46234)', () => {
     recent.items = [record('crm', 'a1', 'Acme', 5)];
-    renderSidebar(where);
+    renderSidebar('workbench');
     expect(recentButton().querySelectorAll('svg')).toHaveLength(1);
     expect(recentButton()).toHaveTextContent(/^Recent$/);
   });
@@ -210,11 +215,12 @@ describe('the sidebar’s Favorites and Recent keep their open state (objectstac
   it('the keyboard reaches both headers and toggles them', async () => {
     const user = userEvent.setup();
     recent.items = [record('crm', 'a1', 'Acme', 5)];
-    renderSidebar('crm');
+    renderSidebar('workbench');
+    expect(screen.getByTestId('all-favorites-entry')).toBeInTheDocument();
     favoritesButton().focus();
     await user.keyboard('{Enter}');
     expect(favoritesButton()).toHaveAttribute('aria-expanded', 'false');
-    expect(within(group(favoritesButton())).queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('all-favorites-entry')).not.toBeInTheDocument();
     recentButton().focus();
     await user.keyboard('{Enter}');
     expect(recentButton()).toHaveAttribute('aria-expanded', 'true');
@@ -229,11 +235,18 @@ describe('the sidebar’s Favorites and Recent keep their open state (objectstac
     starred.items = [STARRED_DASHBOARD, { id: 'conversation:c1', type: 'conversation', label: 'Plan', href: '/ai/c1', favoritedAt: minutesAgo(1) }];
     const first = renderSidebar('crm');
     await user.click(favoritesButton());
-    await user.click(recentButton());
     first.unmount();
 
-    renderSidebar('hr');
+    const second = renderSidebar('hr');
     expect(favoritesButton()).toHaveAttribute('aria-expanded', 'false');
+    second.unmount();
+
+    const third = renderSidebar('workbench');
+    expect(favoritesButton()).toHaveAttribute('aria-expanded', 'false');
+    await user.click(recentButton());
+    third.unmount();
+
+    renderSidebar('workbench');
     expect(recentButton()).toHaveAttribute('aria-expanded', 'true');
     expect(within(group(recentButton())).getByRole('link', { name: /Jane Doe/ })).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(SIDEBAR_SECTIONS_PREFERENCE_KEY)!)).toEqual([{ favorites: false, recent: true, apps: true }]);
@@ -259,6 +272,19 @@ describe('the workbench’s Recent lists every app’s entries, compact (objects
     expect(tiles).toEqual(['crm', 'hr', 'crm', 'hr', 'crm'].map((app) => autoTileColor(app)));
     // The row carries its name alone; the kind and the app are the tooltip's.
     expect(rows[0]).not.toHaveTextContent('CRM');
+  });
+
+  it('objects and list views stay in it, though the home leaves them out (objectstack#47340)', async () => {
+    const user = userEvent.setup();
+    recent.items = [
+      { id: 'object:crm_account', type: 'object', name: 'crm_account', href: '/apps/crm/crm_account', visitedAt: minutesAgo(1) },
+      { id: 'view:crm_account:mine', type: 'view', object: 'crm_account', name: 'mine', href: '/apps/crm/crm_account/view/mine', visitedAt: minutesAgo(2) },
+      record('crm', 'a1', 'Acme', 3),
+    ];
+    renderSidebar('workbench');
+    await user.click(recentButton());
+    const rows = within(group(recentButton())).getAllByTestId('workbench-recent-row');
+    expect(rows.map((row) => row.getAttribute('data-recent-type'))).toEqual(['object', 'view', 'record']);
   });
 
   it('the tooltip names the entry, its kind, its app and when it was opened', async () => {

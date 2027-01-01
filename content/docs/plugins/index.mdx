@@ -223,10 +223,10 @@ Security features including field-level and row-level security.
 - Permission enforcement
 - Middleware-based security
 
-### `@objectstack/driver-memory`
-In-memory (mingo) data driver for testing and embedding.
-- Not a boot store: `OS_DATABASE_DRIVER=memory`, `--database-driver memory` and a `memory://` URL are refused at boot, because the driver refuses every tenant-scoped read. For a throwaway dev database use `os dev --fresh`; for SQLite's own in-memory database use `OS_DATABASE_URL=:memory:`
-- Still built for a declared `driver: 'memory'` datasource and by direct construction (`new InMemoryDriver()`)
+### `@objectstack/driver-sql`
+The database driver for PostgreSQL, MySQL and SQLite.
+- SQLite is the default of `os dev`. For a throwaway dev database use `os dev --fresh`, or `OS_DATABASE_URL=:memory:` for SQLite's own in-memory database
+- See [Database Drivers](/docs/data-modeling/drivers)
 
 ---
 
@@ -237,7 +237,7 @@ The `os serve` and `os dev` commands automatically detect and load plugins:
 | Condition | Auto-loaded Plugin |
 |:----------|:-------------------|
 | `objects` defined, no ObjectQL | `@objectstack/objectql` |
-| `objects` defined, no driver | `DefaultDatasourcePlugin` (runtime) — driver kind from `OS_DATABASE_DRIVER` / `OS_DATABASE_URL`, defaulting to SQLite |
+| `objects` defined, no driver | `DefaultDatasourcePlugin` (runtime) — driver kind from `OS_DATABASE_DRIVER` / `OS_DATABASE_URL`, or SQLite in development; an `os serve` production start with no database named loads none |
 | `objects`, `manifest`, `apps`, `flows`, or `apis` defined | `AppPlugin` (runtime) |
 | Server not disabled | `@objectstack/plugin-hono-server` |
 | Server enabled | `@objectstack/rest` (REST API) |

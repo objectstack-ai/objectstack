@@ -106,7 +106,8 @@ export function WorkbenchHomePage() {
   // Opening a notification marks it read through the bell's own write.
   const { markRead: markNotificationRead } = useInboxBell();
   const draftsRow = usePendingDraftsRow(t, language);
-  const recents = useHomeRecentRows(activeApps);
+  // objectstack#47340 — what a person goes back to: no object, no list view.
+  const recents = useHomeRecentRows(activeApps, { menuTargets: false });
   // objectstack#39948 — between a phone and the desktop home the sidebar lists
   // the recent rows.
   const phone = usePhoneViewport();

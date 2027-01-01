@@ -1273,6 +1273,23 @@ const rows = await engine.aggregate('opportunity', {
 });
 ```
 
+On the data query door, `orderBy`, `offset` and `limit` beside a `having` are applied to the
+groups it keeps, and `total` counts those. A SQL database does all of it in one statement when
+`having` compares number columns of the row (a count, a sum, an average, the smallest or largest
+number) with numbers, or tests any column for a value (`null`, `$null`, `$exists`), under `$and`,
+`$or` and `$not`. Beside any other condition, such as one on text or a date, `orderBy` and
+`offset` are refused with `400 INVALID_QUERY`. Put a condition on a grouped field in `where`.
+
+```json
+{
+  "groupBy": ["account_id"],
+  "aggregations": [{ "function": "sum", "field": "amount", "alias": "total" }],
+  "having": { "total": { "$gt": 1000000 } },
+  "orderBy": [{ "field": "total", "order": "desc" }],
+  "limit": 5
+}
+```
+
 ### Date Bucketing
 
 A `groupBy` entry may be an object carrying `dateGranularity`, which buckets a

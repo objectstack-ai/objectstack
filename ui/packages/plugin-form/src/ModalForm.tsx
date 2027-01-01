@@ -72,6 +72,7 @@ import { RecordFieldAccessForForm, type RecordFieldAccessForFormProps } from './
 import { ClosedAffordanceNotice } from './closedAffordanceNotice';
 import { seedCreateValues } from './schemaDefaults';
 import { createWritePayload } from './writePayload';
+import { formFilesAsStored } from './formFiles';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
 import { useComputedDefaultsSource } from './useComputedDefaultsSource';
@@ -955,11 +956,13 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       // enough on its own — but the verdict is the same resolver's, adapted by
       // `fieldWriteGate` rather than copied here (`80c54122e`).
       const canEdit = fieldWriteGate(perms, schema.objectName, schema.mode);
+      // The files go back as the ids the server stores (objectstack#47744).
+      const { values, snapshot } = formFilesAsStored(data, loadedRecordRef.current, objectSchema?.fields, schema.customFields);
       // A cleared `referenceVia` id half clears its object half in the same
       // write, judged against the values this form opened with (`formData`:
       // the seed, or the record it read; `recordPointerPair.ts`).
       const payload = withClearedPointerObjects(
-        sanitizeFormData(data, objectSchema, { canEdit }),
+        sanitizeFormData(values, objectSchema, { canEdit }),
         formData,
         objectSchema?.fields,
       );
@@ -983,10 +986,10 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       // picked the same way (objectstack#32770): `createWritePayload` is the
       // record form's create step, so every key a create adds back reaches
       // this form too.
-      const owner = { values: data, objectSchema, canEdit };
+      const owner = { values, objectSchema, canEdit };
       const writePayload = schema.mode === 'create'
         ? createWritePayload(payload, formData, schema.objectName, owner, objectSchema)
-        : dirtyEditPayload(payload, loadedRecordRef.current, schema, owner);
+        : dirtyEditPayload(payload, snapshot, schema, owner);
 
       if (schema.submitHandler) {
         // The host owns persistence (e.g. MasterDetailForm batching the parent

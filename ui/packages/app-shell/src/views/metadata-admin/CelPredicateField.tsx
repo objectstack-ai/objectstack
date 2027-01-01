@@ -228,6 +228,27 @@ function issueText(iss: CelLintIssue, t: (k: string) => string): string {
   return t(iss.messageKey).replace(/\{(\w+)\}/g, (hole, name: string) => (name in vars ? vars[name] : hole));
 }
 
+const EXCERPT_CLASS =
+  'mt-1 overflow-x-auto whitespace-pre rounded bg-destructive/5 px-1.5 py-1 font-mono text-[10px] leading-4 text-destructive/90';
+
+/**
+ * A blocking finding's words. The engine's own sentence holds a source excerpt
+ * of several lines: that part is set in monospace, so its mark lines up. The
+ * text is the sentence as written; a catalogue row in its place holds none.
+ */
+function ErrorText({ issue, t }: { issue: Extract<CelLintIssue, { severity: 'error' }>; t: (k: string) => string }) {
+  const text = issueText(issue, t);
+  const at = issue.excerpt ? text.indexOf(issue.excerpt) : -1;
+  if (!issue.excerpt || at < 0) return <span>{text}</span>;
+  return (
+    <span className="min-w-0 flex-1">
+      {text.slice(0, at)}
+      <pre dir="auto" className={cn(EXCERPT_CLASS, 'mb-1')}>{issue.excerpt}</pre>
+      {text.slice(at + issue.excerpt.length)}
+    </span>
+  );
+}
+
 export function CelPredicateField({
   value,
   onChange,
@@ -513,7 +534,7 @@ export function CelPredicateField({
     }
   };
 
-  const errors = issues.filter((i) => i.severity === 'error');
+  const errors = issues.filter((i): i is Extract<CelLintIssue, { severity: 'error' }> => i.severity === 'error');
   const warnings = issues.filter((i) => i.severity === 'warning');
   // objectstack#26858 — the server's errors at this editor's path, each one
   // the lint does not already say: matched on the served sentence, whatever
@@ -659,12 +680,12 @@ export function CelPredicateField({
               {iss.plain ? (
                 <span className="min-w-0 flex-1" data-testid="cel-plain-error">
                   {t(iss.plain.key)}
-                  <pre dir="auto" className="mt-1 overflow-x-auto whitespace-pre rounded bg-destructive/5 px-1.5 py-1 font-mono text-[10px] leading-4 text-destructive/90">
+                  <pre dir="auto" className={EXCERPT_CLASS}>
                     {iss.plain.detail}
                   </pre>
                 </span>
               ) : (
-                <span>{issueText(iss, t)}</span>
+                <ErrorText issue={iss} t={t} />
               )}
             </li>
           ))}

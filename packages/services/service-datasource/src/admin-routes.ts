@@ -771,6 +771,12 @@ export function registerDatasourceAdminRoutes(
     if (envelope?.status === 404 && envelope?.code === 'RESOURCE_NOT_FOUND') {
       return sendError(res, 404, 'RESOURCE_NOT_FOUND', (err as Error).message);
     }
+    // Another save of the same datasource came first
+    // (`datasource-record-save.ts`): nothing is wrong with the request, so it
+    // is no `400`, and the `/meta` door answers the same race `409` too.
+    if (envelope?.status === 409 && envelope?.code === 'RESOURCE_CONFLICT') {
+      return sendError(res, 409, 'RESOURCE_CONFLICT', (err as Error).message);
+    }
     // [ADR-0070 D1] The kernel save's package refusal, relayed with its own
     // status and code: a create naming no package, or a package that is not
     // installed and writable. The writable packages it lists ride on

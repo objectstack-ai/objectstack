@@ -29,6 +29,7 @@
 import * as React from 'react';
 import { useLocation } from 'react-router-dom';
 import { useCodePageHeld } from '../layout/DesignModePageHold.js';
+import { useHeldPageScroll } from '../layout/heldPageScroll.js';
 
 export interface RouteFaderProps {
   children: React.ReactNode;
@@ -42,6 +43,8 @@ export function RouteFader({ children, className }: RouteFaderProps) {
   // objectstack#46474 — a page that is code is held whole in Design mode.
   const held = useCodePageHeld();
   const ref = React.useRef<HTMLDivElement>(null);
+  // objectstack#46603 — and can still be scrolled.
+  useHeldPageScroll(ref, held);
   const prevPath = React.useRef(location.pathname);
 
   React.useLayoutEffect(() => {

@@ -188,11 +188,10 @@ function isSeriesChartFamily(family: string): family is SeriesChartFamily {
 }
 
 /**
- * Single-value "performance" families — one number, optionally against a
- * target. They render as a metric card, which is what the spec's own
- * `ChartTypeSchema` comment calls "honest single-value variants pending a real
- * dial/target renderer". `metric` is the objectui widget spelling of the same
- * thing.
+ * Single-value "performance" families — one number. Each renders as the same
+ * metric card, with no dial and no target band, as the spec's own
+ * `ChartTypeSchema` comment says. `metric` is the objectui widget spelling of
+ * the same thing.
  */
 export const METRIC_LIKE_TYPES: ReadonlySet<string> = new Set([
   'metric', 'gauge', 'solid-gauge', 'kpi', 'bullet',

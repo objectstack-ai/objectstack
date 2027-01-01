@@ -43,6 +43,7 @@ import {
 import { operandsOf } from './deriveMasterDetail';
 import { idOf } from './masterDetailTx';
 import { isSameStoredValue, sanitizeFormData } from './sanitize';
+import { withHeldFiles } from './formFiles';
 
 type Row = Record<string, any>;
 
@@ -192,14 +193,16 @@ export function rowForEditor(row: Row, childSchema: CreateDefaultsSchema | null 
  * locked, or hidden by a rule or a closed group. So the line keeps that cell
  * and whose it is, unless `isEmptied`, the editor's own record, says somebody
  * emptied it there. A value that is the default is the form's, as it was in
- * the editor.
+ * the editor. A file the line holds keeps its name: the form hands back its id
+ * alone (objectstack#47744).
  */
 export function rowAfterEditor(
   row: Row,
-  values: Row,
+  editorValues: Row,
   input: RowDefaultsInput,
   isEmptied: (fieldName: string) => boolean,
 ): Row {
+  const values: Row = withHeldFiles(editorValues, row, input.childSchema?.fields);
   const all = idOf(row) != null ? [] : expressionDefaultFields(input.childSchema);
   if (all.length === 0) return { ...row, ...values };
   const names = all.filter((name) => (!isEmptyCell(values[name]) || isEmptied(name)) && (input.canCreate?.(name) ?? true));
