@@ -98,6 +98,7 @@ import type { CliExitCode } from '../utils/format.js';
 import { printHeader, printSuccess, printError, printKV, emitJson, errorCodeFields } from '../utils/format.js';
 import { writeAuthConfig, readAuthConfig } from '../utils/auth-config.js';
 import { browserOpenNotice, openBrowser } from '../utils/open-browser.js';
+import { promptPassword } from '../utils/prompt-password.js';
 import { terminalText } from '../utils/terminal-text.js';
 import { ObjectStackClient } from '@objectstack/client';
 import * as readline from 'node:readline/promises';
@@ -175,66 +176,6 @@ async function askOrFailAtEof(
 }
 
 /**
- * Prompt for a password with masked input (shows * per character).
- *
- * **TTY only** — the caller checks `process.stdin.isTTY` first. This used to
- * open a second `readline` interface for the non-TTY case, which was where the
- * unsettleable question of #6728 lived; the non-TTY prompts now share the one
- * interface in `run()`, which is what makes {@link askOrFailAtEof} cover both
- * of them. Reintroducing a private interface here would reintroduce the hang.
- */
-async function promptPassword(promptText: string): Promise<string> {
-  return new Promise((resolve) => {
-    const chars: string[] = [];
-    // Raw mode BEFORE the prompt: until it is on, the terminal itself echoes
-    // what is typed or pasted, so a quick answer to the prompt showed the password.
-    process.stdin.setRawMode(true);
-    process.stdout.write(promptText);
-    process.stdin.resume();
-    process.stdin.setEncoding('utf8');
-
-    const cleanup = () => {
-      process.stdin.setRawMode(false);
-      process.stdin.pause();
-      process.stdin.removeListener('data', handler);
-      process.stdout.write('\n');
-    };
-
-    // Pasted text arrives as one chunk, its Enter included, so a chunk is read
-    // character by character: as one "character" its Enter was never seen.
-    const handler = (chunk: string) => {
-      for (const char of chunk) {
-        switch (char) {
-          case '\u0003': // Ctrl+C
-            cleanup();
-            process.kill(process.pid, 'SIGINT');
-            return;
-          case '\r':
-          case '\n': // Enter
-            cleanup();
-            resolve(chars.join(''));
-            return;
-          case '\u007f': // Backspace
-            if (chars.length > 0) {
-              chars.pop();
-              process.stdout.clearLine(0);
-              process.stdout.cursorTo(0);
-              process.stdout.write(promptText + '*'.repeat(chars.length));
-            }
-            break;
-          default:
-            chars.push(char);
-            process.stdout.write('*');
-            break;
-        }
-      }
-    };
-
-    process.stdin.on('data', handler);
-  });
-}
-
-/**
  * Ask for whichever of the two credentials is missing. Callers never reach
  * this under `--json`, which refuses instead (#6728).
  */
@@ -255,7 +196,9 @@ async function askCredentials(
   try {
     if (!email) email = await askOrFailAtEof(rl, atEof.signal, 'Email: ');
     // The masked prompt needs raw mode on `process.stdin`, which cannot
-    // coexist with an open interface, so a TTY takes it below instead.
+    // coexist with an open interface, so a TTY takes it below instead. Any
+    // other input is asked HERE, on this one interface: a private one for the
+    // password would bring back the question that never settles.
     if (!password && !process.stdin.isTTY) {
       password = await askOrFailAtEof(rl, atEof.signal, 'Password: ');
     }
