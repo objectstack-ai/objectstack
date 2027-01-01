@@ -110,6 +110,7 @@ import { MissingRecordingError, ReplayNotFaithfulError, servedAsRequested, type 
 import { DOOR_COLLECTIONS, DOOR_TOKEN_SCOPE } from './door.js';
 import { iteratedManifest } from './iterated-manifest.js';
 import { citationLabels, namespaceOfArtifact, namespacedScenario, permissionSetName, templateHostName } from './namespace.js';
+import { neverBuiltActions } from './never-built-actions.js';
 import { agentSetOf, askTurnCut, clockDates, countWrites, fingerprint, handedOff, metNoConfirmationService, observedAnswer, observeOperation, observeProbe, probeCall, relationObjects, touchedRowId, writeCallsOn, type CardOperation, type Row } from './observe.js';
 import type { CommandResult } from './project.js';
 import {
@@ -422,6 +423,12 @@ export interface OperationResult {
    * the app names it, and the verb. The scorecard lists it as a Build finding.
    */
   buildDenial?: { persona: string; object: string; verb: 'create' | 'update' };
+  /**
+   * The card's agent actions this operation goes through, when the build
+   * declares none of them (`neverBuiltActions`). It changes no grade: a miss
+   * stays a miss, and the scorecard says which misses have this reason.
+   */
+  neverBuilt?: string[];
   observation?: OperationObservation;
   grade?: OperationGrade;
   turn?: TurnSummary;
@@ -2248,6 +2255,8 @@ export async function runHalf(
         res.observation = observeOperation({ ...observed, ...(probe ? { probe } : {}) });
         res.grade = gradeCardOperation(scenario, op.id, res.observation);
         if (res.grade.notMeasured !== undefined) res.notMeasured = res.grade.notMeasured;
+        const neverBuilt = neverBuiltActions(built, card, op);
+        if (neverBuilt !== undefined) res.neverBuilt = neverBuilt;
         if (op.kind !== 'delete' && res.grade.checks.some((c) => c.notMeasured?.startsWith(buildDeniesWrite))) {
           res.buildDenial = { persona: op.actingAs, object: op.object, verb: op.kind };
         }

@@ -306,15 +306,16 @@ export const DEFAULT_AUTHOR_TIMEOUT_MIN = 60;
 /**
  * The agentic turns one authoring turn (build or iterate) may take unless
  * `--author-max-turns` says otherwise, by the card's tier. A `control` card's
- * 2–3-object build finished in 17–21 turns under the old flat cap of 80, which
- * stays. Every `starter` build measured hit that 80 (`error_max_turns`) after
+ * 2–3-object build finished in 17–21 turns under the old flat cap of 80, but
+ * the crm card's build reached 80 in round after round and was not measured, so
+ * the tier gets 120. Every `starter` build measured hit that 80 (`error_max_turns`) after
  * 15–24 minutes, 11–18 s a turn: the 60-minute author timeout holds 200–325
  * such turns, so 300 puts the turn cap and the wall clock at about the same
  * point. A `delivery` card (none in the library yet) gets twice that; at the
  * same pace 600 turns outlast the default timeout, so its run raises
  * `--author-timeout` too, or the clock ends the turn first.
  */
-export const DEFAULT_AUTHOR_MAX_TURNS: Readonly<Record<ScenarioTier, number>> = { control: 80, starter: 300, delivery: 600 };
+export const DEFAULT_AUTHOR_MAX_TURNS: Readonly<Record<ScenarioTier, number>> = { control: 120, starter: 300, delivery: 600 };
 
 /** The agentic turns one question or operation turn may take unless `--ask-max-turns` says otherwise, every tier alike. */
 export const DEFAULT_ASK_MAX_TURNS = 12;

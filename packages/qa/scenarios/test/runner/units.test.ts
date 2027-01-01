@@ -1309,8 +1309,8 @@ describe('the live driver against a stand-in `claude`: the prompt on stdin, and 
     expect(() => makeDriver('recorded:/nowhere.json', { authorTimeoutMin: 90 })).toThrow(/live driver only/);
   });
 
-  it('with no flag, the card’s tier sizes the authoring turn’s `--max-turns` (control 80, starter 300, delivery 600), an ask turn takes 12, and each turn records its cap', async () => {
-    expect(DEFAULT_AUTHOR_MAX_TURNS).toEqual({ control: 80, starter: 300, delivery: 600 });
+  it('with no flag, the card’s tier sizes the authoring turn’s `--max-turns` (control 120, starter 300, delivery 600), an ask turn takes 12, and each turn records its cap', async () => {
+    expect(DEFAULT_AUTHOR_MAX_TURNS).toEqual({ control: 120, starter: 300, delivery: 600 });
     expect(DEFAULT_ASK_MAX_TURNS).toBe(12);
     const driver = new ClaudeCodeDriver({ bin });
     for (const tier of ['control', 'starter', 'delivery'] as const) {
@@ -1319,7 +1319,7 @@ describe('the live driver against a stand-in `claude`: the prompt on stdin, and 
     }
     const asked = await driver.ask(ask('ARGV'));
     expect([maxTurnsArg(asked), asked.meta.process!.maxTurns]).toEqual(['12', 12]);
-    expect(driver.info()).toMatchObject({ authorMaxTurns: { control: 80, starter: 300, delivery: 600 }, askMaxTurns: 12 });
+    expect(driver.info()).toMatchObject({ authorMaxTurns: { control: 120, starter: 300, delivery: 600 }, askMaxTurns: 12 });
   });
 
   it('`--author-max-turns` and `--ask-max-turns` reach the CLI’s argument list on every tier, the record states them, and a replay refuses them', async () => {

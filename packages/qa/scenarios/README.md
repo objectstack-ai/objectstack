@@ -689,6 +689,11 @@ npx @objectstack/scenarios help                                      # the comma
   replay re-sends each operation's recorded writes against the restored rows, so a recording made before restores
   whose later operation leaned on an earlier one's write reads NOT MEASURED there (the replay is not faithful), never a
   fail.
+- **A miss whose action was never built** (`never-built-actions.ts`): an operation the card routes through an agent
+  action (its `via`, or the card's confirm-gated actions where the write waits on a confirmation) stays one miss when
+  the build declares none of them; the totals do not change. The result carries `neverBuilt` (the actions' names), and
+  the `Run-operations` cell states the reason: `2/5 · 3 missed, 2 of them: action never built`. A miss counts there only
+  when the agent wrote nothing and no turn errored.
 - **Language and build prompt** (`prompts.ts`, `orchestrate.ts`, `scorecard.ts`, `driver.ts`): `--lang zh|en` renders
   every card-authored text a prompt carries in that language and no other — the build prompt (`prompt.short` or
   `prompt.detailed`), the iterate change (`iterate.change`), and each question's and each operation's `ask` — in every
@@ -712,7 +717,7 @@ npx @objectstack/scenarios help                                      # the comma
   language (`来源：` and `Source:` lines, Chinese measure words and declines), so a Chinese turn grades as an English
   one does.
 - **Turn caps** (`driver.ts`): an authoring turn, build and iterate alike, may take `DEFAULT_AUTHOR_MAX_TURNS` by the
-  card's `tier` — `control` 80, `starter` 300, `delivery` 600 — unless `--author-max-turns N` sets one cap for every
+  card's `tier` — `control` 120, `starter` 300, `delivery` 600 — unless `--author-max-turns N` sets one cap for every
   card; a question or operation turn takes 12 unless `--ask-max-turns N` says otherwise. The cap guards a looping turn
   and `--author-timeout` a slow one, whichever comes first: the `starter` builds measured ran 11–18 s a turn, so the
   60-minute default holds 200–325 of them and both limits bind at about the same point. A `delivery` card's 600 turns

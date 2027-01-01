@@ -58,7 +58,7 @@
  *                        Build half not measured
  *   --author-max-turns N the live driver's turn cap per authoring turn, build
  *                        and iterate alike, on every card (default by the card's
- *                        tier: control 80, starter 300, delivery 600); a turn
+ *                        tier: control 120, starter 300, delivery 600); a turn
  *                        that reaches it (`error_max_turns`) leaves its Build
  *                        half not measured
  *   --ask-max-turns N    the live driver's turn cap per question or operation
