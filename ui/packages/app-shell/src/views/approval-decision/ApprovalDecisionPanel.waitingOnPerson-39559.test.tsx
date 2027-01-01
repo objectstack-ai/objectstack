@@ -40,6 +40,8 @@ import { resetApproverDirectoryCache } from '../../hooks/useApproverDirectory';
 // The submitted record's detail surfaces load `@object-ui/plugin-detail` lazily;
 // pay that load at collection, never inside a clocked case.
 import '@object-ui/plugin-detail';
+// The same for the permission functions the actions bar's source loads on first use.
+import '@objectstack/formula/eval-permissions';
 
 const i18n = createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false });
 
