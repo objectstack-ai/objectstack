@@ -378,6 +378,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "設定經理",
         description: "設定該使用者的經理。彙報鏈決定由誰核准該使用者的申請，並讓經理能查看下屬的記錄。",
         successMessage: "已更新經理",
+        outcomeMessages: {
+          manager_banned: "已更新經理，但此人已被封禁。封禁期間，該使用者的申請不會交給此人核准。"
+        },
         params: {
           managerId: {
             label: "經理",

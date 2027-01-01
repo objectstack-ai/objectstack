@@ -32,6 +32,8 @@ const PEOPLE: Array<[string, string | null, (true | string)?]> = [
   ['u_back', null, '2020-01-01T00:00:00.000Z'],
   ['u_boss', null],
   ['u_cover', null],
+  ['u_later', null],
+  ['u_elsewhere', null, true],
   ['u_out', null],
   ['u_sub', 'u_gone'],
   ['u_sub_away', 'u_away'],
@@ -92,6 +94,8 @@ describe('[#47939] a banned person is not resolved as an approver', () => {
       objectDef('sys_member', ['user_id', 'organization_id', 'role']),
       objectDef('sys_team', ['name', 'organization_id']),
       objectDef('sys_team_member', ['team_id', 'user_id']),
+      objectDef('sys_business_unit', ['name', 'kind', 'parent_business_unit_id', 'organization_id', ['active', 'boolean']]),
+      objectDef('sys_business_unit_member', ['business_unit_id', 'user_id', 'organization_id']),
       objectDef('sys_user_position', ['user_id', 'position', 'organization_id']),
       objectDef('sys_user_permission_set', ['user_id', 'permission_set', 'organization_id']),
       objectDef('crm_deal', ['title', 'owner_id', 'picked']),
@@ -110,10 +114,14 @@ describe('[#47939] a banned person is not resolved as an approver', () => {
         id, name: id, email: `${id}@example.com`, manager_id,
         banned: ban !== undefined, ban_expires: typeof ban === 'string' ? ban : null,
       });
-      await put('sys_member', { id: `m_${id}`, user_id: id, organization_id: ORG, role: id === 'u_owner' || id === 'u_admin_gone' ? 'owner' : 'member' });
+      await put('sys_member', { id: `m_${id}`, user_id: id, organization_id: id === 'u_elsewhere' ? 'org_b' : ORG, role: id === 'u_owner' || id === 'u_admin_gone' ? 'owner' : id === 'u_gone' || id === 'u_boss' ? 'admin' : 'member' });
     }
     for (const id of ['u_owner', 'u_admin_gone']) {
       await put('sys_user_permission_set', { id: `g_${id}`, user_id: id, permission_set: 'organization_admin', organization_id: ORG });
+    }
+    await put('sys_business_unit', { id: 'bu_mixed', name: 'mixed', organization_id: ORG, active: true });
+    for (const user of ['u_gone', 'u_boss']) {
+      await put('sys_business_unit_member', { id: `bu_mixed_${user}`, business_unit_id: 'bu_mixed', user_id: user, organization_id: ORG });
     }
     await put('sys_team', { id: 't_mixed', name: 'mixed', organization_id: ORG });
     await put('sys_team', { id: 't_gone', name: 'gone', organization_id: ORG });
@@ -133,6 +141,7 @@ describe('[#47939] a banned person is not resolved as an approver', () => {
       engine: engine as any,
       clock: { now: () => new Date(NOW + count) },
       logger: { warn: () => {}, info: () => {}, error: () => {}, debug: () => {} } as any,
+      ownershipQueues: () => ({ expandMembers: async (name: string) => (name === 'mixed' ? ['u_gone', 'u_boss'] : []) }) as any,
     });
   });
 
@@ -165,6 +174,9 @@ describe('[#47939] a banned person is not resolved as an approver', () => {
     ['expression', [{ type: 'expression', value: 'current.picked' }]],
     ['team', [{ type: 'team', value: 't_mixed' }]],
     ['position', [{ type: 'position', value: 'mixed' }]],
+    ['department', [{ type: 'department', value: 'bu_mixed' }]],
+    ['queue', [{ type: 'queue', value: 'mixed' }]],
+    ['org_membership_level', [{ type: 'org_membership_level', value: 'admin' }]],
   ])('%s: the others named are asked, the banned person is not', async (_type, approvers) => {
     expect(await slate(approvers)).toEqual(['u_boss']);
   });
@@ -182,5 +194,72 @@ describe('[#47939] a banned person is not resolved as an approver', () => {
     await expect(svc.reassign(row.id, { actorId: 'u_owner', to: 'u_gone' }, OWNER)).rejects.toThrow(/^VALIDATION_FAILED/);
     const { request } = await svc.reassign(row.id, { actorId: 'u_owner', to: 'u_cover' }, OWNER);
     expect(request.pending_approvers).toEqual(['u_cover']);
+  });
+
+  const TWO = [{ type: 'user', value: 'u_gone' }, { type: 'user', value: 'u_boss' }];
+  const decide = (id: string, actorId: string) => svc.decideNode(id, { decision: 'approve', actorId }, as(actorId));
+
+  it.each([
+    ['unanimous', { behavior: 'unanimous' }],
+    ['a quorum larger than who is left', { behavior: 'quorum', minApprovals: 2 }],
+    ['a group asked for more than who is left', { behavior: 'per_group', minApprovals: 2 }],
+  ])('%s: the people who are left can complete the step', async (_name, step) => {
+    const row = await open([{ type: 'team', value: 't_mixed' }], step);
+    expect(row.pending_approvers).toEqual(['u_boss']);
+    expect((await decide(row.id, 'u_boss')).finalized).toBe(true);
+    const named = await open(TWO, step);
+    expect((await decide(named.id, 'u_boss')).finalized).toBe(true);
+  });
+
+  it('a group of only banned people beside others is the slot of an unstaffed group: an administrator can hand it on', async () => {
+    const row = await open([{ type: 'team', value: 't_gone' }, { type: 'user', value: 'u_boss' }], { behavior: 'unanimous' });
+    expect([...row.pending_approvers].sort()).toEqual(['team:t_gone', 'u_boss']);
+    expect((await decide(row.id, 'u_boss')).finalized).toBe(false);
+    await svc.reassign(row.id, { actorId: 'u_owner', from: 'team:t_gone', to: 'u_cover' }, OWNER);
+    expect((await decide(row.id, 'u_cover')).finalized).toBe(true);
+  });
+
+  it('a refused hand-over says why, and tells nothing of a ban in another organization', async () => {
+    const row = await open([{ type: 'user', value: 'u_boss' }]);
+    const refused = (to: string) => svc.reassign(row.id, { actorId: 'u_owner', to }, OWNER);
+    await expect(refused('u_gone')).rejects.toThrow(/account is banned.*Choose someone else, or end the ban first/);
+    await expect(refused('U_Gone@example.com')).rejects.toThrow(/account is banned/);
+    await expect(refused('position:gone')).rejects.toThrow(/not counting anyone whose account is banned/);
+    await expect(refused('u_elsewhere')).rejects.toThrow(/names no user in this request's organization/);
+  });
+
+  it('a decision output may not name a banned person', async () => {
+    const row = await open([{ type: 'user', value: 'u_boss' }], { decisionOutputs: [{ key: 'next', type: 'user' }] });
+    const answer = (next: string) => svc.decideNode(row.id, { decision: 'approve', actorId: 'u_boss', outputs: { next } }, as('u_boss'));
+    await expect(answer('u_gone')).rejects.toThrow(/'u_gone' names a user whose account is banned/);
+    expect((await answer('u_cover')).finalized).toBe(true);
+  });
+
+  it.each(['u_gone', 'gone'])('an escalation to %s keeps the approvers', async (escalateTo) => {
+    const row = await open([{ type: 'user', value: 'u_boss' }], { escalation: { timeoutHours: 1, action: 'reassign', escalateTo } });
+    await engine.update('sys_approval_request', { id: row.id, created_at: '2026-10-01T00:00:00.000Z' }, { context: SYSTEM } as any);
+    await svc.runEscalations();
+    expect((await svc.getRequest(row.id, OWNER))?.pending_approvers).toEqual(['u_boss']);
+    const acts: any[] = await engine.find('sys_approval_action', { where: { request_id: row.id, action: 'escalate' }, context: SYSTEM } as any);
+    expect(acts).toHaveLength(1);
+  });
+
+  it('a request that is already open keeps its approver when they are banned', async () => {
+    const row = await open([{ type: 'user', value: 'u_later' }, { type: 'user', value: 'u_boss' }], { behavior: 'unanimous' });
+    await engine.update('sys_user', { id: 'u_later', banned: true }, { context: SYSTEM } as any);
+    await decide(row.id, 'u_boss');
+    expect((await svc.getRequest(row.id, OWNER))?.pending_approvers).toEqual(['u_later']);
+  });
+
+  it('a ban that cannot be read keeps the slate', async () => {
+    const real = engine.find.bind(engine);
+    engine.find = (async (object: string, query: any) => {
+      if (object === 'sys_user' && query?.fields?.includes('banned')) throw new Error('store is down');
+      return real(object, query);
+    }) as any;
+    try {
+      expect(await slate([{ type: 'team', value: 't_mixed' }])).toEqual(['u_boss', 'u_gone']);
+      expect(await slate([{ type: 'user', value: 'u_gone' }])).toEqual(['u_gone']);
+    } finally { engine.find = real as any; }
   });
 });

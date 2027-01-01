@@ -1,13 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 // Which of the people a slate names are current members of the organization it
-// is built in. One directory read per batch of people, asked by every expansion
+// is built in, and which of them are banned. One directory read per batch of
+// people for each question, asked by every expansion
 // in `ApproverHolders` and, for the people an approver names one by one, by
 // `ApproverResolver`. A module of the service: it imports nothing from
 // `../approval-service.ts` and declares no execution context of its own; its
 // reads are the system's, made with the one system context the host hands it.
 
-import { hasPlatformAdminStanding, isGrantActive } from '@objectstack/core';
+import { hasPlatformAdminStanding, isGrantActive, isUserBanInForce, USER_BAN_FIELDS } from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isObjectAbsentError } from '@objectstack/types';
@@ -133,6 +134,36 @@ export async function peopleOutsideOrganization(
     batch.forEach((person, i) => { if (standings[i]) outside.delete(person); });
   }
   return outside;
+}
+
+/**
+ * [#47939] The people of `userIds` whose ban is in force
+ * (`isUserBanInForce`, the one predicate every door asks): they cannot sign
+ * in, so a slot of theirs would wait for good. One read for the whole batch.
+ *
+ * Nobody is reported where the read failed or there is no `sys_user`: a live
+ * slate is never emptied on evidence nobody could read.
+ */
+export async function bannedAmong(deps: CurrentMembersDeps, userIds: Iterable<string>): Promise<ReadonlySet<string>> {
+  const people = [...new Set([...userIds].map(String).filter((id) => id && !id.includes(':')))];
+  if (!people.length) return new Set();
+  try {
+    const rows = await deps.engine.find('sys_user', {
+      where: { id: people.length === 1 ? people[0] : { $in: people } },
+      fields: [...USER_BAN_FIELDS], limit: people.length, context: deps.systemContext,
+    } satisfies EngineQueryOptions);
+    const nowMs = Date.now();
+    return new Set((Array.isArray(rows) ? rows : []).filter((row) => isUserBanInForce(row, nowMs)).map((row) => String(row.id)));
+  } catch (err) {
+    if (!isObjectAbsentError(err, 'sys_user')) {
+      deps.logger?.warn?.(
+        '[approvals] who of an approver slate is banned could not be read, so the slate is left as it was resolved. '
+        + 'Fix the read (see error).',
+        { error: err instanceof Error ? err.message : String(err) },
+      );
+    }
+    return new Set();
+  }
 }
 
 /**

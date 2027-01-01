@@ -378,6 +378,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "设置经理",
         description: "设置该用户的经理。汇报链决定由谁审批该用户的申请，并让经理能查看下属的记录。",
         successMessage: "已更新经理",
+        outcomeMessages: {
+          manager_banned: "已更新经理，但此人已被封禁。封禁期间，该用户的申请不会交给此人审批。"
+        },
         params: {
           managerId: {
             label: "经理",
