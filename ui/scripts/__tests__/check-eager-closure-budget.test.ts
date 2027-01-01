@@ -2840,9 +2840,12 @@ describe('Studio text stays lazy (objectstack#48101)', () => {
   it('turns an eager catalogue into exit 1 through main', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'closure-studio-'));
     const reportPath = path.join(dir, 'eager-closure.json');
-    const files = [
-      ...Object.entries(PER_CHUNK_BASELINE).map(([name, gzipBytes]) => ({ fileName: `assets/${name}-hash.js`, name, bytes: 0, gzipBytes })),
-    ];
+    const files = Object.entries(PER_CHUNK_BASELINE).map(([name, gzipBytes]) => ({
+      fileName: `assets/${name}-hash.js`,
+      name,
+      bytes: 0,
+      gzipBytes: gzipBytes as number,
+    }));
     const rest = BASELINE.gzipBytes - files.reduce((n, f) => n + f.gzipBytes, 0);
     const write = (list: typeof files) =>
       fs.writeFileSync(
