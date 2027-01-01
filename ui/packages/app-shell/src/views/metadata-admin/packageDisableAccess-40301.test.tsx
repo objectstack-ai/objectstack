@@ -194,6 +194,28 @@ describe('Disable confirmation — the access it takes (objectstack#40301)', () 
     expect(writes()).toEqual([]);
   });
 
+  it('[objectstack#47393] draws a stored name only beside a label two items of one kind share', async () => {
+    exportAnswer.body = {
+      success: true,
+      data: {
+        ...ACCESS_EXPORT,
+        positions: [{ name: 'front_desk', label: 'Front desk' }],
+        permissions: [
+          // A set labelled as the position is told apart by its kind, not its name.
+          { name: 'front_desk_ax4', label: 'Front desk' },
+          { name: 'sales_read', label: 'Sales access' },
+          { name: 'sales_write', label: 'Sales access' },
+        ],
+      },
+    };
+    const block = await within(await openDisableDialog()).findByTestId('pkg-detail-disable-access');
+    const label = (testId: string) => within(block).getByTestId(testId).firstElementChild?.textContent;
+    expect(label('pkg-detail-disable-position-front_desk')).toBe('Front desk');
+    expect(label('pkg-detail-disable-permission-front_desk_ax4')).toBe('Front desk');
+    expect(label('pkg-detail-disable-permission-sales_read')).toBe('Sales accesssales_read');
+    expect(label('pkg-detail-disable-permission-sales_write')).toBe('Sales accesssales_write');
+  });
+
   it('(3) a refused holder read says the count could not be read, never 0', async () => {
     adapter = { find: vi.fn(async () => Promise.reject(new Error('PERMISSION_DENIED'))) };
     const dialog = await openDisableDialog();

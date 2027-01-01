@@ -93,6 +93,7 @@ export function convertPackageBodyForward(this: ConversionHost, body: any): any 
     }
     const result = applyArtifactForwardConversions(body);
     warnConvertedForward(this, body, result);
+    warnUnprovenTotals(this, result);
     return result.definition;
 }
 
@@ -114,25 +115,105 @@ export function convertPackageBodyForward(this: ConversionHost, body: any): any 
  * reads a package's manifest half reaches it from the definition root), and
  * each notice is located from the wrapper. Copy-on-write, per package and for
  * the wrapper.
+ *
+ * The other packages stand beside it with their object half, as stored, for an
+ * entry that has to see the whole app: the ones that move a child's layout keys
+ * do it only where a package of the app defines the parent, and a page's detail
+ * entry gets the column to sum from the child's object. They are read,
+ * never written: of each call only the one package whose range opened the
+ * window is kept, and only its notices.
+ *
+ * A value such an entry takes off this package and puts on another lands when
+ * that other package converts it in its own call. Where it does not, since its
+ * range is past the retirement, the value is left behind, and the log names it
+ * ({@link warnLeftBehind}).
  */
 function convertEachPackageForward(host: ConversionHost, wrapper: any): any {
     const packages: unknown[] = wrapper.packages;
-    let touched = false;
-    const next = packages.map((entry: any, i) => {
+    const beside = packages.map((entry: any) => {
         const manifest = entry?.manifest;
-        if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return entry;
-        if (!declaresReadableRange(manifest)) return entry;
+        if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return undefined;
+        const { id, name, dependencies, objects, objectExtensions } = manifest;
+        return { manifest: { id, name, dependencies, objects, objectExtensions } };
+    });
+    const results = packages.map((entry: any, i) => {
+        const manifest = entry?.manifest;
+        if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return undefined;
+        if (!declaresReadableRange(manifest)) return undefined;
         const result = applyArtifactForwardConversions({
             engines: manifest.engines,
             engine: manifest.engine,
-            packages: packages.map((_, j) => (j === i ? entry : undefined)),
+            packages: beside.map((other, j) => (j === i ? entry : other)),
         });
-        warnConvertedForward(host, manifest, result);
-        const converted = result.definition.packages[i];
-        if (converted !== entry) touched = true;
-        return converted;
+        warnConvertedForward(host, manifest, { ...result, notices: result.notices.filter((n) => packageOf(n.path) === i) });
+        warnUnprovenTotals(host, { ...result, unprovenTotals: result.unprovenTotals.filter((u) => packageOf(u.path) === i) });
+        return result;
     });
-    return touched ? { ...wrapper, packages: next } : wrapper;
+    warnLeftBehind(host, packages, results);
+    const next = packages.map((entry, i) => results[i]?.definition.packages[i] ?? entry);
+    return next.some((entry, i) => entry !== packages[i]) ? { ...wrapper, packages: next } : wrapper;
+}
+
+type ConversionResult = ReturnType<typeof applyArtifactForwardConversions>;
+type ConversionNotice = ConversionResult['notices'][number];
+
+/** What stands at a path of a notice (`packages[0].manifest.pages[1].name`), read from the definition root. */
+const valueAt = (root: unknown, path: string): unknown => path.split(/[.[\]]+/).reduce((at, step) => at?.[step], root as any);
+
+/** The index of the package a notice's path, or the site its `from` names, stands in. */
+const packageOf = (path: string): number => Number(/^packages\[(\d+)\]\./.exec(path)?.[1] ?? -1);
+
+/**
+ * One `warn` per value a conversion took off one package for another that is
+ * not rewritten: the value, and what to write where. `from` of such a notice
+ * is `<the site it left>: <value>`, located from the wrapper.
+ */
+function warnLeftBehind(host: ConversionHost, packages: readonly any[], results: readonly (ConversionResult | undefined)[]): void {
+    const siteOf = (n: ConversionNotice): string => n.from.slice(0, n.from.indexOf(': '));
+    const idOf = (i: number): string => String(packages[i].manifest.id || packages[i].manifest.name || '(unnamed)');
+    results.forEach((result, i) => {
+        for (const n of result?.notices ?? []) {
+            const home = packageOf(n.path);
+            const site = siteOf(n);
+            if (home === -1 || home === i || packageOf(site) !== i) continue;
+            const landed = results[home]?.notices.some((other) =>
+                other.conversionId === n.conversionId && packageOf(other.path) === home && siteOf(other) === site);
+            const key = `${idOf(i)}|${n.conversionId}|${site}`;
+            if (landed || host.registrationConversionWarned.has(key)) continue;
+            host.registrationConversionWarned.add(key);
+            const value = valueAt({ packages }, site);
+            host.logger.warn(
+                `[ObjectQL] package '${idOf(i)}' states ${JSON.stringify(value)} at ${site}, which ADR-0087 conversion `
+                + `'${n.conversionId}' moves to package '${idOf(home)}'. That package declares a protocol range past the `
+                + `retirement, or none, so it is not rewritten and the value does not apply. To keep it, write in `
+                + `'${idOf(home)}': ${n.to}.`,
+            );
+        }
+    });
+}
+
+/**
+ * One `warn` per page entry that names a total and whose amount column the app does not prove. The form saves that
+ * total empty unless the parent's field group that places the lines names a column, which is not resolved here: the
+ * line says so before the remedy, so that a working `totalField` is kept. No door refuses the entry, so this line is
+ * the only notice. An app of several packages is converted here
+ * as a whole and then package by package (`registerApp`), so a site is keyed by its place in its own package.
+ */
+function warnUnprovenTotals(host: ConversionHost, { definition, unprovenTotals }: Pick<ConversionResult, 'definition' | 'unprovenTotals'>): void {
+    for (const { conversionId, path, reason } of unprovenTotals) {
+        const [, root = '', site = '', page = ''] = /^(packages\[\d+\]\.manifest\.)?((pages\[\d+\]).*)$/.exec(path) ?? [];
+        const body = (root === '' ? definition : valueAt(definition, root.slice(0, -1))) as { id?: unknown; name?: unknown };
+        const id = String(body.id || body.name || '(unnamed)');
+        const key = `${id}|${conversionId}|${site}`;
+        if (host.registrationConversionWarned.has(key)) continue;
+        host.registrationConversionWarned.add(key);
+        host.logger.warn(
+            `[ObjectQL] package '${id}': the form on page '${String(valueAt(body, `${page}.name`))}' names no column to sum `
+            + `into '${String(valueAt(body, site))}' (at ${path}), so it saves no total there unless the parent's field group `
+            + 'that places the lines names one (`amountField`). If that group names one, change nothing. If it names none, '
+            + `name the column here: ADR-0087 conversion '${conversionId}' left the entry as written. ${reason}`,
+        );
+    }
 }
 
 /**
@@ -146,7 +227,10 @@ function declaresReadableRange(manifest: any): boolean {
     return resolveDeclaredRange(manifest) !== null;
 }
 
-/** One `warn` per (package, conversion) for what `result` converted in `body`; nothing when it converted nothing. */
+/**
+ * One `warn` per (package, conversion) for what `result` converted in `body`; nothing when it converted nothing.
+ * It quotes the first notice only, so a title that a sister package's own layout keeps out gets a line of its own.
+ */
 function warnConvertedForward(
   host: ConversionHost,
   body: any,
@@ -174,6 +258,15 @@ function warnConvertedForward(
             + `converted ${agg.count} site(s) forward (first at ${agg.firstPath}). ${agg.message} `
             + `The installed body itself is unchanged, so it converts again at every registration until the package `
             + `is rebuilt ('os build') and re-published with tooling from a release that ships this retirement.`,
+        );
+    }
+    for (const n of result.notices) {
+        const key = `${id}|${n.conversionId}|${n.path}`;
+        if (!n.to.includes('; to keep this title, write ') || host.registrationConversionWarned.has(key)) continue;
+        host.registrationConversionWarned.add(key);
+        host.logger.warn(
+            `[ObjectQL] package '${id}' states ${n.from} at ${n.path}, and the value does not apply after ADR-0087 `
+            + `conversion '${n.conversionId}': ${n.to}.`,
         );
     }
 }

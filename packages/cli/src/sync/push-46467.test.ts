@@ -9,17 +9,19 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { PushStop, adoptDrafts, planPush, sendPush, type PushOutcome } from './push.js';
 import { readPackageSource, type FolderFiles } from './package-source.js';
 import { SyncRequestError, SyncServer } from './server.js';
-import { syncedManifest, type SyncState } from './state.js';
+import { syncedManifest, type SyncState, type UnfinishedPush } from './state.js';
 import { Doors } from './doors-46467.fixture.js';
 import { FILES, ID, folderWith, reader, swap } from './sync-46467.fixture.js';
 
 let doors: Doors;
 let server: SyncServer;
 let state: SyncState | null;
+let unfinished: UnfinishedPush | null;
 beforeEach(() => {
   doors = new Doors();
   server = new SyncServer('http://localhost:1', 'key', doors.fetch as typeof fetch);
   state = null;
+  unfinished = null;
 });
 
 async function push(folder: FolderFiles, options: { replace?: boolean; allow?: string[] } = {}): Promise<PushOutcome & { lines: string[]; left: string[] }> {
@@ -28,8 +30,11 @@ async function push(folder: FolderFiles, options: { replace?: boolean; allow?: s
   const held = await server.package(ID);
   const served = held && await server.read(ID, held.manifest);
   const plan = planPush({ id: ID, source, state, served, replace: options.replace ?? false });
-  const { adopted, left } = await adoptDrafts(ID, server, plan, served?.drafts ?? []);
-  const outcome = await sendPush(plan, { id: ID, server, reader, source, folder, state, served, adopted, allowDataLoss: new Set(options.allow), record: (next) => { state = next; } });
+  const { adopted, stale, left } = await adoptDrafts(ID, server, plan, served?.drafts ?? [], unfinished);
+  const outcome = await sendPush(plan, {
+    id: ID, server, reader, source, folder, state, served, adopted, stale, allowDataLoss: new Set(options.allow),
+    record: (next) => { state = next; }, note: (next) => { unfinished = next; },
+  });
   return { ...outcome, lines: plan.lines, left };
 }
 
@@ -171,6 +176,17 @@ describe('a refusal', () => {
     expect(doors.items).toEqual(before);
     expect((await push(folder, { allow: ['object/leave_request'] })).refused).toBeUndefined();
     expect(doors.writes.filter((w) => w.includes('force'))).toEqual(['PUT /meta/object/leave_request?mode=draft&force=true']);
+  });
+
+  it('of a new unique rule over repeated rows is not offered `--allow-data-loss`, and is not sent again with it', async () => {
+    const folder = folderWith({ 'objects/leave_request.object.ts': swap("label: 'Days'", "label: 'Days off'") });
+    doors.repeated.add('object/leave_request');
+    for (const allow of [[], ['object/leave_request']]) {
+      doors.writes.length = 0;
+      const { refused } = await push(folder, { allow });
+      expect(refused!.reasons).toMatchObject([{ what: "object 'leave_request'", details: ['Two rows repeat it.'] }]);
+      expect(doors.writes.filter((w) => w.includes('force'))).toEqual([]);
+    }
   });
 
   it('of the batch leaves nothing live and no draft behind, and the next push sends it all again', async () => {

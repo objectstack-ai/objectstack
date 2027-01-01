@@ -55,16 +55,30 @@
  *
  * An action already withheld from a set is never also warned about for that
  * set: its handler does not run for those holders.
+ *
+ * ── What the author has checked ─────────────────────────────────────────────
+ *
+ * The action's `handlerReads` (#47065) names the fields its author checked the
+ * answer for, each with the reason. An entry settles the warning for that
+ * action and field, whichever set hides the field: what was checked is the
+ * answer, which is the same for every caller. An entry that settles nothing is
+ * `security-action-handler-reads-unmatched` (warning), so a mark goes when its
+ * reason goes; a mark on an action bound to no object is one. That is not said
+ * where this run cannot know it: the action's object is not in the stack, the
+ * `handler` function is not bundled yet (the bundle can name more fields), or a
+ * set of another package of the artifact hides the field, and this run, over
+ * one package, did not judge that set.
  */
 
 import { applyObjectSchemaMask } from '@objectstack/metadata-core';
 
 import type { AccessMatrixEntry } from '@objectstack/spec/security';
 import { buildAccessMatrix } from './build-access-matrix.js';
-import { recordsOf, type ObjectGraph } from './object-graph.js';
+import { packagesOf, recordsOf, type ObjectGraph } from './object-graph.js';
 import type { SecurityFinding } from './validate-security-posture.js';
 
 export const SECURITY_ACTION_HANDLER_READS_HIDDEN_FIELD = 'security-action-handler-reads-hidden-field';
+export const SECURITY_ACTION_HANDLER_READS_UNMATCHED = 'security-action-handler-reads-unmatched';
 export const SECURITY_ACTION_WITHHELD_BY_HIDDEN_FIELD = 'security-action-withheld-by-hidden-field';
 
 type AnyRec = Record<string, unknown>;
@@ -89,6 +103,11 @@ interface ActionSite {
   path: string;
 }
 
+/** The object an action names itself, under either key. */
+function boundObjectOf(action: AnyRec): string | undefined {
+  return strName(action.object) ?? strName(action.objectName);
+}
+
 /**
  * Every object-bound action of the stack. A top-level action carrying
  * `objectName` is also appended to its object's `actions` by `defineStack`'s
@@ -100,7 +119,7 @@ function collectActionSites(stack: AnyRec): ActionSite[] {
   const seen = new Set<string>();
   const collect = (actions: unknown, pathPrefix: string, parentObject?: string): void => {
     recordsOf(actions).forEach((action, index) => {
-      const object = strName(action.object) ?? strName(action.objectName) ?? parentObject;
+      const object = boundObjectOf(action) ?? parentObject;
       if (!object) return;
       const name = strName(action.name) ?? `#${index}`;
       const key = `${object}\u0000${name}`;
@@ -129,6 +148,84 @@ const IDENTIFIER = /[A-Za-z_][A-Za-z0-9_]*/g;
 /** The identifier tokens of a handler's source: the mask's own token test, over code. */
 function identifiersOf(source: string): ReadonlySet<string> {
   return new Set(source.match(IDENTIFIER) ?? []);
+}
+
+/** The fields `handlerReads` marks as checked. An entry with no reason is no mark: the schema refuses it. */
+function checkedFieldsOf(action: AnyRec): string[] {
+  if (!isRec(action.handlerReads)) return [];
+  return Object.entries(action.handlerReads)
+    .filter(([, reason]) => typeof reason === 'string' && reason.trim() !== '')
+    .map(([field]) => field);
+}
+
+/** Each row of `sets` that hides a field: the set's name and the row's `<object>.<field>` key. */
+function hidingRows(sets: readonly AnyRec[]): Array<readonly [set: string, key: string]> {
+  return sets.flatMap((set) => Object.entries(isRec(set.fields) ? set.fields : {})
+    .filter(([, row]) => isRec(row) && row.readable === false)
+    .map(([key]) => [strName(set.name) ?? '', key] as const));
+}
+
+/**
+ * The `<object>.<field>` keys hidden by a set of the artifact's packages that
+ * this run did not judge. The run over one package holds that package's sets
+ * alone; its siblings' stand under `packages`, beside its own.
+ */
+function hiddenOutsideRun(stack: AnyRec, permissionSets: readonly AnyRec[]): ReadonlySet<string> {
+  const judged = new Set(hidingRows(permissionSets).map((row) => row.join('\u0000')));
+  const keys = new Set<string>();
+  for (const entry of packagesOf(stack)) {
+    if (!isRec(entry.manifest)) continue;
+    for (const row of hidingRows(recordsOf(entry.manifest.permissions))) {
+      if (!judged.has(row.join('\u0000'))) keys.add(row[1]);
+    }
+  }
+  return keys;
+}
+
+/** Report each `handlerReads` entry that settled no warning of this run. */
+function pushUnmatchedMarks(
+  findings: SecurityFinding[],
+  stack: AnyRec,
+  permissionSets: readonly AnyRec[],
+  sites: readonly ActionSite[],
+  settled: ReadonlyMap<ActionSite, ReadonlySet<string>>,
+  graph: ObjectGraph,
+): void {
+  const push = (where: string, path: string, field: string, marked: string, why: string): void => {
+    findings.push({
+      severity: 'warning',
+      rule: SECURITY_ACTION_HANDLER_READS_UNMATCHED,
+      where,
+      path: `${path}.handlerReads.${field}`,
+      message: `${where} marks '${marked}' as checked in handlerReads, and the mark settles no warning: ${why}`,
+      hint: `Remove '${field}' from handlerReads, or correct it to the field the handler was checked for`,
+    });
+  };
+  // An action bound to no object is no site: it has no record whose field a set could hide.
+  recordsOf(stack.actions).forEach((action, index) => {
+    if (boundObjectOf(action)) return;
+    for (const field of checkedFieldsOf(action)) {
+      push(`action "${strName(action.name) ?? `#${index}`}"`, `actions[${index}]`, field, field, 'the action is bound to no object');
+    }
+  });
+  let hiddenElsewhere: ReadonlySet<string> | undefined;
+  for (const site of sites) {
+    const left = checkedFieldsOf(site.action).filter((field) => !settled.get(site)?.has(field));
+    if (left.length === 0 || !graph.get(site.object)) continue;
+    const source = handlerSource(site.action);
+    const named = identifiersOf(source ?? '');
+    const bundled = isRec(site.action.body) || typeof site.action.handler !== 'function';
+    for (const field of left) {
+      if (!named.has(field) && !bundled) continue;
+      if ((hiddenElsewhere ??= hiddenOutsideRun(stack, permissionSets)).has(`${site.object}.${field}`)) continue;
+      const why = source === undefined
+        ? 'the action carries no handler code to check'
+        : named.has(field)
+          ? 'no permission set that can run the action hides the field'
+          : 'the handler does not name the field';
+      push(`action "${site.name}" on "${site.object}"`, site.path, field, `${site.object}.${field}`, why);
+    }
+  }
 }
 
 /** The hidden fields of one set, by object: field name → the row's key as written. */
@@ -168,16 +265,20 @@ function overrideObjectsOf(site: ActionSite): string[] {
  * time, so the note can say where the field is named.
  */
 function withholdingKeys(site: ActionSite, deniedObject: string, deniedField: string, graph: ObjectGraph): string[] {
-  const surface = graph.get(site.object);
-  if (!surface) return [];
+  if (!graph.get(site.object)) return [];
+  // Of the action's own object the probe carries the denied field alone. The mask
+  // projects every field it is handed, and an action is judged by what the caller
+  // is denied, never by what stays: the others would cost one pass each and
+  // change no answer. This runs for every action, hidden field and key of the
+  // stack, and once for each item a package publish judges.
+  const own = site.object === deniedObject;
+  const fields = own ? { [deniedField]: { type: 'text' } } : {};
+  const readable: ReadonlySet<string> = new Set();
   const readableOf = (object: string, names: Iterable<string>): Set<string> => {
-    const readable = new Set(names);
-    if (object === deniedObject) readable.delete(deniedField);
-    return readable;
+    const left = new Set(names);
+    if (object === deniedObject) left.delete(deniedField);
+    return left;
   };
-  const all = [...surface.names, ...surface.injected.keys()];
-  const readable = readableOf(site.object, all);
-  const fields = Object.fromEntries(all.map((name) => [name, { type: 'text' }]));
 
   // A param under `objectOverride` is judged on the object it names. An object
   // this stack does not define is not ours to judge: every field a param names
@@ -189,14 +290,16 @@ function withholdingKeys(site: ActionSite, deniedObject: string, deniedField: st
     related.set(other, known ? readableOf(other, [...known.names, ...known.injected.keys()]) : new Set(paramFields));
   }
 
-  const keys: string[] = [];
-  for (const [key, value] of Object.entries(site.action)) {
-    // `'0'` stands for the action's name on every other key's probe: no field is named that.
-    const probe = { name: site.object, fields, actions: [{ name: '0', [key]: value }] };
+  // `'0'` stands for the action's name on every other key's probe: no field is named that.
+  const withheld = (action: AnyRec): boolean => {
+    const probe = { name: site.object, fields, actions: [{ name: '0', ...action }] };
     const served = applyObjectSchemaMask(probe, { kind: 'project', readable, related }).document as AnyRec;
-    if (recordsOf(served.actions).length === 0) keys.push(key);
-  }
-  return keys;
+    return recordsOf(served.actions).length === 0;
+  };
+  // The mask withholds an action for any one of its keys, so an action it serves
+  // whole has none to look for, which is what most actions answer.
+  if (!withheld(site.action)) return [];
+  return Object.entries(site.action).filter(([key, value]) => withheld({ [key]: value })).map(([key]) => key);
 }
 
 /** Per permission set: its access-matrix rows by object, the `'*'` row included. */
@@ -213,7 +316,7 @@ function indexGrants(stack: AnyRec): Map<string, Map<string, AccessMatrixEntry>>
 const quoted = (keys: readonly string[]): string => keys.map((key) => `\`${key}\``).join(', ');
 
 /**
- * Push both findings of this module. Called by `validateSecurityPosture` with
+ * Push the findings of this module. Called by `validateSecurityPosture` with
  * the stack's permission sets and the field graph of the objects as served.
  */
 export function pushActionHiddenFieldFindings(
@@ -222,9 +325,21 @@ export function pushActionHiddenFieldFindings(
   permissionSets: AnyRec[],
   graph: ObjectGraph,
 ): void {
-  if (permissionSets.length === 0) return;
   const sites = collectActionSites(stack);
-  if (sites.length === 0) return;
+  const settled = new Map<ActionSite, Set<string>>();
+  if (sites.length > 0 && permissionSets.length > 0) pushSetFindings(findings, stack, permissionSets, graph, sites, settled);
+  pushUnmatchedMarks(findings, stack, permissionSets, sites, settled, graph);
+}
+
+/** The findings each permission set raises on `sites`; a warning a mark answers goes to `settled` instead. */
+function pushSetFindings(
+  findings: SecurityFinding[],
+  stack: AnyRec,
+  permissionSets: AnyRec[],
+  graph: ObjectGraph,
+  sites: readonly ActionSite[],
+  settled: Map<ActionSite, Set<string>>,
+): void {
   const grants = indexGrants(stack);
 
   permissionSets.forEach((set, setIndex) => {
@@ -274,9 +389,14 @@ export function pushActionHiddenFieldFindings(
       const source = handlerSource(site.action);
       if (source === undefined) continue;
       const identifiers = identifiersOf(source);
+      const checked = new Set(checkedFieldsOf(site.action));
       for (const [object, field, flsKey] of rows) {
         // A handler's `ctx.record` is a record of the action's own object.
         if (object !== site.object || !identifiers.has(field)) continue;
+        if (checked.has(field)) {
+          settled.set(site, (settled.get(site) ?? new Set()).add(field));
+          continue;
+        }
         findings.push({
           severity: 'warning',
           rule: SECURITY_ACTION_HANDLER_READS_HIDDEN_FIELD,
@@ -287,8 +407,10 @@ export function pushActionHiddenFieldFindings(
             `'${flsKey}', which permission set "${setName}" hides: the handler reads the field for a holder of ` +
             `"${setName}", who is answered whatever it returns`,
           hint:
-            `Check that the handler returns nothing of '${flsKey}' to a caller who may not read it, or name a ` +
-            `capability "${setName}" does not hold in the action's requiredPermissions`,
+            `Take the name out of the handler if it has no need of '${flsKey}', or name a capability "${setName}" ` +
+            `does not hold in the action's requiredPermissions. If neither fits, check that the handler returns ` +
+            `nothing of the field to a caller who may not read it, then give the reason on the action: ` +
+            `handlerReads: { ${field}: '<reason>' }`,
         });
       }
     }

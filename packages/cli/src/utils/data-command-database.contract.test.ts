@@ -36,6 +36,20 @@ const PRIMARY_ONLY: Record<string, string> = {};
 /** Modules whose boot connects no declared datasource (`composeDeclaredDatasources: false`), and why. */
 const OPT_OUTS: Record<string, string> = {};
 
+/**
+ * [#47322] The modules that do not take the boot's own answer for a project
+ * without build output and a database nobody named (`UnbuiltProjectOption`), the
+ * value they give, and why. Every other one reads the database the config
+ * declares, or is refused.
+ */
+const UNBUILT_POSTURES: Record<string, { value: string; because: string }> = {
+  'commands/migrate/plan.ts': { value: 'caller-asks', because: 'composes the config itself and ends with exit 1 when it does not load; what an empty database lacks is its report' },
+  'commands/migrate/apply.ts': { value: 'caller-asks', because: 'as `plan`, and creates no file when the config does not load (`hostConfigLoads`); creating the tables an empty database lacks is its work' },
+  'commands/migrate/meta.ts': { value: 'caller-asks', because: 'asks `readUnbuiltProject` itself, and refuses a missing `sys_metadata` beside a config too' },
+  'commands/plugin/trust/add.ts': { value: 'may-be-new', because: 'a deployment of plugins alone trusts a key before its first start, so before it has a database' },
+  'utils/plugin-trust-read.ts': { value: 'may-be-new', because: 'an environment with no database trusts no key, and the install is refused by that name' },
+};
+
 /** The names a command can reach the primary's own description by. */
 const PRIMARY_NAMES = new Set(['dbLabel', 'describeDatabase', 'describeDriverConnection']);
 
@@ -123,13 +137,13 @@ describe('the commands that boot the schema stack name the database they read an
   });
 });
 
-/** Every value `composeDeclaredDatasources` is given in one file, as source text. */
-function optionValues(text: string): string[] {
+/** Every value `option` is given in one file, as source text. */
+function optionValues(text: string, option = 'composeDeclaredDatasources'): string[] {
   const file = ts.createSourceFile('module.ts', text, ts.ScriptTarget.Latest, true);
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
-    if (ts.isPropertyAssignment(node) && node.name.getText() === 'composeDeclaredDatasources') found.push(node.initializer.getText());
-    if (ts.isShorthandPropertyAssignment(node) && node.name.text === 'composeDeclaredDatasources') found.push(node.name.text);
+    if (ts.isPropertyAssignment(node) && node.name.getText() === option) found.push(node.initializer.getText());
+    if (ts.isShorthandPropertyAssignment(node) && node.name.text === option) found.push(node.name.text);
     ts.forEachChild(node, visit);
   };
   visit(file);
@@ -166,5 +180,31 @@ describe('[#47247] every command that boots the schema stack connects the declar
     expect([...given].filter(([, values]) => values.some((value) => value !== 'true' && value !== 'false'))).toEqual([]);
     expect(optionValues('boot({ composeDeclaredDatasources: false }); boot({ composeDeclaredDatasources });'))
       .toEqual(['false', 'composeDeclaredDatasources']);
+  });
+});
+
+describe('[#47322] every command that boots the schema stack reads the database the project declares, without build output too', () => {
+  const given = new Map(
+    [...sources(SRC)]
+      .map((path) => [relative(SRC, path).replace(/\\/g, '/'), optionValues(readFileSync(path, 'utf8'), 'unbuiltProject')] as const)
+      .filter(([, values]) => values.length > 0),
+  );
+
+  it('a caller that takes another answer than the boot\'s has a row with its reason, and no row is left over', () => {
+    expect([...given.keys()].sort()).toEqual(Object.keys(UNBUILT_POSTURES).sort());
+    for (const [name, { value }] of Object.entries(UNBUILT_POSTURES)) {
+      expect(given.get(name)!.join(' '), name).toContain(`'${value}'`);
+    }
+  });
+
+  it('a caller that asks by itself does ask', () => {
+    const reads = (name: string): string => readFileSync(join(SRC, name), 'utf8');
+    expect(reads('commands/migrate/meta.ts')).toContain('await readUnbuiltProject(');
+    for (const name of ['commands/migrate/plan.ts', 'commands/migrate/apply.ts']) {
+      expect(optionValues(reads(name), 'composeHostStack'), name).toEqual(['true']);
+      expect(reads(name), name).toContain('refuseWhenHostConfigUnloadable(');
+    }
+    // [#47541] `plan` creates no file in any run; `apply` asks before the boot that would.
+    expect(reads('commands/migrate/apply.ts')).toContain('hostConfigLoads(');
   });
 });

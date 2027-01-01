@@ -72,14 +72,22 @@ export type PairInstallCheck =
     | { outcome: 'failed'; item: PairInstallItem; error: unknown };
 
 /**
- * What an object extension of the file states beside its body, in the check
- * and in the write alike, of a pair and of the organization customization
- * package: `force`. The file replaces the extension that package holds here,
- * and one that moved from one field to another drops the old field by design;
- * this route has no way for the installer to answer the save door's question
- * about it. An `object` is asked, as before.
+ * What an item of the file states beside its body, in the check and in the
+ * write alike, of a pair and of the organization customization package.
+ *
+ *  - An object extension: `force`. The file replaces the extension that
+ *    package holds here, and one that moved from one field to another drops
+ *    the old field by design; this route has no way for the installer to
+ *    answer the save door's question about it. An `object` is asked, as before.
+ *  - Both: `carriesDefinitionOver`. A unique rule in the file is its author's,
+ *    not the installer's, so the save door does not refuse it over rows that
+ *    repeat the key here. The index is then not built; the schema sync logs
+ *    that, and `os migrate plan` lists it.
  */
-export const replacesLiveFields = (type: string): { force?: true } => (type === 'object_extension' ? { force: true } : {});
+export const fileItemTerms = (type: string): { force?: true; carriesDefinitionOver?: true } => ({
+    ...(type === 'object_extension' ? { force: true } : {}),
+    ...(type === 'object_extension' || type === 'object' ? { carriesDefinitionOver: true } : {}),
+});
 
 /**
  * [#46730] The objects the file writes, stated beside each item in the check
@@ -162,7 +170,7 @@ export async function checkPairItems(args: {
         let error: unknown;
         try {
             const verdict = await judgeMetaItemSave(protocol, {
-                type, name, item: item.item, mode: 'publish', packageId, ...planned, ...replacesLiveFields(type), ...(actor ? { actor } : {}),
+                type, name, item: item.item, mode: 'publish', packageId, ...planned, ...fileItemTerms(type), ...(actor ? { actor } : {}),
             }, items.slice(0, at));
             if (verdict.accepted) continue;
             error = verdict.error;

@@ -25,7 +25,8 @@ import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { exitOneShotCommand } from '../../utils/one-shot-exit.js';
 import { archiveFailureCount, examineArchiveTargets } from '../../utils/ledger-copy-archive.js';
 import { composeRedactionSeal } from '../../utils/audit-redaction-seal.js';
-import { printRedactionSigning, sealedRewriteBoot, syncRewrittenTables } from '../../utils/redaction-seal-boot.js';
+import { skippedSchemaSyncField } from '../../utils/installed-packages-reading.js';
+import { printRedactionSigning, sealedRewriteBoot, skippedSyncOfSealedRewrite } from '../../utils/redaction-seal-boot.js';
 import { sealerStoppedFlag, underAuditSealLock } from '../../utils/audit-seal-lock.js';
 import { objectNotFoundError } from '@objectstack/core';
 
@@ -213,7 +214,7 @@ export default class MigrateAuditSideCopies extends Command {
       // `deferSchemaDdl` holds schema DDL back and suppresses the artifact's
       // inline seed loader, and `readOnlyProbe` keeps a missing sqlite file
       // from being created. `--apply` holds schema DDL back
-      // too: the tables it writes are synced below, and no other.
+      // too: the tables it writes are synced under the lock, and no other.
       stack = await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
@@ -241,6 +242,8 @@ export default class MigrateAuditSideCopies extends Command {
       const logger = flags.json
         ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
         : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
+      const skippedSync = skippedSyncOfSealedRewrite(stack, apply);
+      if (skippedSync !== null) logger.warn(skippedSync);
 
       // The read view `os migrate audit-key-material` reads the same two tables
       // through: a table the read-only boot MEASURED absent holds no copy and
@@ -249,7 +252,7 @@ export default class MigrateAuditSideCopies extends Command {
       // table that is not there reads as no rows. ⛔ Any other refused read is
       // still counted in `failures` and still exits non-zero. `--apply` reads
       // the same way; its writes go to the engine itself.
-      const reads = absentTableReads(stack, (object) => engine.getObject(object));
+      const reads = absentTableReads(stack, (object) => engine.getObject(object), { whereUnmeasured: true });
       const readView: Pick<IObjectQLEngine, 'find' | 'update'> = {
         find: (object, query, options) => reads.rows(object, () => engine.find(object, query, options)),
         update: (object, data, options) => engine.update(object, data, options),
@@ -257,7 +260,6 @@ export default class MigrateAuditSideCopies extends Command {
 
       const seal = await redaction.seal(stack.kernel, engine);
       const signing = redaction.signing(seal, stack.composition);
-      if (apply) await syncRewrittenTables(engine, objects);
       // [ADR-0154 D3 amended] An --apply run holds the audit seal lock from before its first rewrite to after its
       // last, archive runs included, on the copy tables it rewrites (`--object` narrows them), so no sealer pass
       // seals a row it rewrites; where the database offers no session lock, a run on a sealed object needs
@@ -284,7 +286,7 @@ export default class MigrateAuditSideCopies extends Command {
 
       if (flags.json) {
         reads.notice(true);
-        await emitJson({ database: reportedDatabase(stack).database, apply, objects, report, archive, signing, ...(lostLock ? { sealLockLost: lostLock } : {}), duration: timer.elapsed() });
+        await emitJson({ database: reportedDatabase(stack).database, ...skippedSchemaSyncField(stack), apply, objects, report, archive, signing, ...(lostLock ? { sealLockLost: lostLock } : {}), duration: timer.elapsed() });
         if (failures > 0 || refused > 0 || lostLock) this.exit(1);
         return;
       }
@@ -358,7 +360,7 @@ export default class MigrateAuditSideCopies extends Command {
       if (failures > 0 || refused > 0 || lostLock) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
-      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
+      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error), ...skippedSchemaSyncField(stack) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
     } finally {

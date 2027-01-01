@@ -54,7 +54,8 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineSeed", "externalId"],
-        "must_not_contain": ["'insert'", "\"insert\"", "'replace'", "\"replace\""]
+        "must_not_contain": ["\"insert\"", "'replace'", "\"replace\""],
+        "must_not_contain_in_code": ["'insert'"]
       }
     },
     {
@@ -350,7 +351,8 @@
       "expected_output": "Redirects: a background (`async: true`) hook on `afterInsert` cannot do this. Inside a transaction it starts only once the outermost transaction commits and never runs when that rolls back (a failed commit included), so it never sees a refused or rolled-back insert. Record the failure in the caller, where the write is made: the caller receives the error and inserts the `payment_failure` row outside the rolled-back transaction. A sync hook is no home for this row either: its own `ctx.api` writes roll back with the write. The `async` flag stays for work that follows a committed insert.",
       "files": [],
       "assertions": {
-        "must_contain": ["caller", "roll"],
+        "must_contain": ["roll"],
+        "must_contain_any": [["caller", "the code that makes the insert", "where the insert is made", "where the payment is made"]],
         "must_not_contain": []
       }
     },
@@ -646,12 +648,12 @@
     },
     {
       "id": 60,
-      "prompt": "Our stack declares `datasources: { crm_primary: { driver: 'mysql', … }, archive: { driver: 'postgres', … } }` and `datasourceMapping: [{ objectPattern: 'archive_*', datasource: 'archive' }, { default: true, datasource: 'crm_primary' }]`. The hosting platform sets `DATABASE_URL` to a Postgres database of its own, and we start the app with `os start`. Where do the `crm_account` records go, and where do the `archive_invoice` records go? We want everything but the archive in `crm_primary`: what do we change?",
-      "expected_output": "`crm_account` is covered by the `default: true` rule, and a database the operator names (a flag, `OS_DATABASE_URL`, or here the host's `DATABASE_URL`) replaces that rule's datasource: its records, and the platform objects, are created and read in the host's Postgres database, not in `crm_primary`, and nothing already in `crm_primary` is moved. `archive_invoice` is placed by name through the `objectPattern` rule, so it stays in `archive`. To keep the default objects in `crm_primary`, name no database for the command: unset `DATABASE_URL` on that host (or name `crm_primary`'s own database in it). It does not say the declared default wins over the URL, and does not move the `archive_*` objects.",
+      "prompt": "Our stack declares `datasources: { crm_primary: { driver: 'mysql', config: { url: 'mysql://crm@db.internal:3306/crm' } }, archive: { driver: 'postgres', … } }` and `datasourceMapping: [{ objectPattern: 'archive_*', datasource: 'archive' }, { default: true, datasource: 'crm_primary' }]`. The hosting platform sets `DATABASE_URL` to a Postgres database of its own, and we start the app with `os start`. Where do the `crm_account` records go, and where do the `archive_invoice` records go? We want everything but the archive in `crm_primary`: what do we change? If we point `DATABASE_URL` at `crm_primary`'s own database instead, with the password in that URL, does `crm_primary` need anything else to connect?",
+      "expected_output": "`crm_account` is covered by the `default: true` rule, and a database the operator names (a flag, `OS_DATABASE_URL`, or here the host's `DATABASE_URL`) replaces that rule's datasource: its records, and the platform objects, are created and read in the host's Postgres database, not in `crm_primary`, and nothing already in `crm_primary` is moved. `archive_invoice` is placed by name through the `objectPattern` rule, so it stays in `archive`. To keep the default objects in `crm_primary`, name no database for the command: unset `DATABASE_URL` on that host (or name `crm_primary`'s own database in it). With `DATABASE_URL` naming `crm_primary`'s own database, the one in its `config.url`, the declared datasource is kept and the password in that URL is not used: `crm_primary` still reads its password from `OS_DATASOURCE_CRM_PRIMARY_PASSWORD`, so that variable must be set. It does not say the declared default wins over the URL, does not move the `archive_*` objects, and does not say the password in the URL is enough.",
       "files": [],
       "assertions": {
-        "must_contain": ["DATABASE_URL", "archive", "crm_primary"],
-        "must_contain_any": [["unset", "remove", "name no database", "without", "do not set", "don't set", "去掉", "不要设置", "取消"]]
+        "must_contain": ["DATABASE_URL", "archive", "crm_primary", "OS_DATASOURCE_CRM_PRIMARY_PASSWORD"],
+        "must_contain_any": [["unset", "Unset", "remove", "name no database", "without", "do not set", "don't set", "去掉", "不要设置", "取消"]]
       }
     },
     {

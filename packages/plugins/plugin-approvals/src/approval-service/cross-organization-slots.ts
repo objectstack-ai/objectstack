@@ -4,8 +4,12 @@
  * [ADR-0105 D9, beside ADR-0117 D6] The approver entries of an open step that
  * name ANOTHER organization, and the `position:POSITION` slots they leave.
  *
- * Such an entry is looked up in the other organization's directory. Where nobody
- * there can take the step it leaves the address of the position on the slate,
+ * `organization` is retired: no step opens with one any more, and an entry that
+ * carries it is refused. This module reads the requests that were opened while
+ * it was accepted and are still pending.
+ *
+ * Such an entry was looked up in the other organization's directory. Where nobody
+ * there could take the step it left the address of the position on the slate,
  * and whoever holds that position in the request's own organization may take it.
  * The company of the record says nothing about an entry that never asked this
  * organization's companies, so that slot stays open to every holder however many
@@ -23,11 +27,13 @@
  *    address already on the slate is refused, so the two never stand together.
  */
 
-import { APPROVER_ORG_SYMBOLS } from '@objectstack/spec/automation';
 import { positionAddresses } from '../approver-address.js';
 import { chunksOf, type ReadRows } from './approver-company-levels.js';
 import { HOLDER_PAGE_ROWS } from './approver-directory.js';
 import { parseJson } from './parse-json.js';
+
+/** The names an entry gave an organization above its request's own by. */
+const ORGANIZATION_SYMBOLS: readonly string[] = ['$root', '$parent'];
 
 /** One approver of an open step: an expression by the values it answered when the step opened. */
 export interface StepApprover {
@@ -72,8 +78,7 @@ export function stepApproversOf(cfg: any): { approvers: StepApprover[]; fallback
 export async function organizationsElsewhere(
   readRows: ReadRows, organizationId: string, named: readonly string[],
 ): Promise<ReadonlySet<string>> {
-  const symbols: readonly string[] = APPROVER_ORG_SYMBOLS;
-  if (named.every((name) => symbols.includes(name))) return new Set(named);
+  if (named.every((name) => ORGANIZATION_SYMBOLS.includes(name))) return new Set(named);
   const [own] = await readRows(
     'sys_organization', { id: organizationId }, ['slug'], `the slug of organization '${organizationId}'`, HOLDER_PAGE_ROWS,
   ) ?? [];

@@ -2039,7 +2039,9 @@ const TRANSLATED_METADATA_TYPE_NAMES = [
   'picklist',
   'position',
   'permission',
+  'capability',
   'queue',
+  'knowledge_source',
   'report',
   'book',
   'mapping',
@@ -2066,10 +2068,17 @@ const METADATA_DOCUMENT_TRANSLATORS: Readonly<Record<string, MetadataDocumentTra
   // whole wiring.
   position: translatePosition,
   permission: translatePermissionSet,
+  // The permission-set editors, the position page and every capability picker
+  // read `GET /meta/capability`, so registering here (and in the name list) is
+  // the whole wiring.
+  capability: translateCapability,
   // Every console queue picker, the change-owner dialog and a queue member's
   // label read the declared queues from `GET /meta/queue`, so registering
   // here (and in the name list) is the whole wiring.
   queue: translateQueue,
+  // A knowledge source's name and description, `GET /meta/knowledge_source`.
+  // Its stored copy on the sync-state row is overlaid by the knowledge service.
+  knowledge_source: translateKnowledgeSource,
   // The console's report index and report page both read `GET /meta/report`,
   // so registering here (and in the name list) is the whole wiring.
   report: translateReport,
@@ -2951,10 +2960,10 @@ export function translateDataset<T extends DatasetLike>(
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Security catalog resolvers (position / permission set / queue: label + description)
+// Security catalog resolvers (position / permission set / capability / queue: label + description)
 // ────────────────────────────────────────────────────────────────────────────
 
-/** Minimal shape of a security-catalog document — a position, a permission set or a declared queue. */
+/** Minimal shape of a security-catalog document — a position, a permission set, a capability or a declared queue. */
 export interface SecurityCatalogItemLike {
   name: string;
   label?: string;
@@ -2962,8 +2971,11 @@ export interface SecurityCatalogItemLike {
   [key: string]: any;
 }
 
-/** The bundle groups addressing a security-catalog document, by its own name. */
-type SecurityCatalogGroup = 'positions' | 'permissions' | 'queues';
+/**
+ * The bundle groups addressing a security-catalog document, by its own name,
+ * and the one other group of the same face (`label` and `description`).
+ */
+type SecurityCatalogGroup = 'positions' | 'permissions' | 'capabilities' | 'queues' | 'knowledgeSources';
 
 function lookupSecurityCatalogAttr(
   bundle: TranslationBundle | undefined,
@@ -3036,6 +3048,24 @@ export function translatePermissionSet<T extends SecurityCatalogItemLike>(
 }
 
 /**
+ * Apply the active locale to a capability — its `label` and `description`
+ * against `capabilities.<name>.label` / `.description`. Same posture as
+ * {@link translatePosition}: no mutation, the same reference when nothing
+ * matched, and registered so `GET /meta/capability` is localized at the REST
+ * boundary.
+ *
+ * The console names the platform's own capabilities from its locale packs
+ * (#41608) and reads the served text only for the rest.
+ */
+export function translateCapability<T extends SecurityCatalogItemLike>(
+  doc: T,
+  bundle: TranslationBundle | undefined,
+  opts?: ResolveOptions,
+): T {
+  return translateSecurityCatalogItem('capabilities', doc, bundle, opts);
+}
+
+/**
  * Apply the active locale to a declared ownership queue — its `label` and
  * `description` against `queues.<name>.label` / `.description`. Same posture as
  * {@link translatePosition}: no mutation, the same reference when nothing
@@ -3051,6 +3081,22 @@ export function translateQueue<T extends SecurityCatalogItemLike>(
   opts?: ResolveOptions,
 ): T {
   return translateSecurityCatalogItem('queues', doc, bundle, opts);
+}
+
+/**
+ * Apply the active locale to a knowledge source — its `label` and
+ * `description` against `knowledgeSources.<name>.label` / `.description`. Same
+ * posture as {@link translatePosition}: no mutation, the same reference when
+ * nothing matched, and registered so `GET /meta/knowledge_source` is localized
+ * at the REST boundary. The knowledge service reads it too, for the source's
+ * name on its sync-state row.
+ */
+export function translateKnowledgeSource<T extends SecurityCatalogItemLike>(
+  doc: T,
+  bundle: TranslationBundle | undefined,
+  opts?: ResolveOptions,
+): T {
+  return translateSecurityCatalogItem('knowledgeSources', doc, bundle, opts);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -5064,16 +5110,45 @@ function lookupObjectFieldOption(
  * declared by no platform object), so its wording composes the ownership
  * qualifier the bundles' `sys_user.primary_business_unit_id` leaves use with
  * their `sys_business_unit` kind option `company`.
+ *
+ * Every row carries every language of the platform locale table
+ * (`PLATFORM_LOCALES`), and so does every row of the description table: a
+ * reader's language needs no declaration by the project to be read here.
+ * `i18n-resolver.test.ts` fails for a language added to the table alone.
  */
 const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
-  organization_id: { en: 'Organization', 'zh-CN': '组织', 'ja-JP': '組織', 'es-ES': 'Organización' },
-  owner_id: { en: 'Owner', 'zh-CN': '负责人', 'ja-JP': '所有者', 'es-ES': 'Propietario' },
-  created_at: { en: 'Created At', 'zh-CN': '创建时间', 'ja-JP': '作成日時', 'es-ES': 'Creado el' },
-  created_by: { en: 'Created By', 'zh-CN': '创建人', 'ja-JP': '作成者', 'es-ES': 'Creado por' },
-  updated_at: { en: 'Last Modified At', 'zh-CN': '更新时间', 'ja-JP': '更新日時', 'es-ES': 'Actualizado el' },
-  updated_by: { en: 'Last Modified By', 'zh-CN': '更新人', 'ja-JP': '更新者', 'es-ES': 'Actualizado por' },
-  owning_company_id: { en: 'Owning Company', 'zh-CN': '归属公司', 'ja-JP': '所属会社', 'es-ES': 'Empresa propietaria' },
-  queue: { en: 'Queue', 'zh-CN': '队列', 'ja-JP': 'キュー', 'es-ES': 'Cola' },
+  organization_id: {
+    en: 'Organization', 'zh-CN': '组织', 'ja-JP': '組織', 'es-ES': 'Organización',
+    'zh-Hant': '組織', ar: 'المؤسسة', fr: 'Organisation', 'pt-BR': 'Organização', ru: 'Организация', de: 'Organisation', ko: '조직',
+  },
+  owner_id: {
+    en: 'Owner', 'zh-CN': '负责人', 'ja-JP': '所有者', 'es-ES': 'Propietario',
+    'zh-Hant': '負責人', ar: 'المالك', fr: 'Propriétaire', 'pt-BR': 'Proprietário', ru: 'Владелец', de: 'Eigentümer', ko: '소유자',
+  },
+  created_at: {
+    en: 'Created At', 'zh-CN': '创建时间', 'ja-JP': '作成日時', 'es-ES': 'Creado el',
+    'zh-Hant': '建立時間', ar: 'تاريخ الإنشاء', fr: 'Créé le', 'pt-BR': 'Criado em', ru: 'Создано', de: 'Erstellt am', ko: '생성 시각',
+  },
+  created_by: {
+    en: 'Created By', 'zh-CN': '创建人', 'ja-JP': '作成者', 'es-ES': 'Creado por',
+    'zh-Hant': '建立者', ar: 'المُنشئ', fr: 'Créé par', 'pt-BR': 'Criado por', ru: 'Кем создано', de: 'Erstellt von', ko: '만든 사람',
+  },
+  updated_at: {
+    en: 'Last Modified At', 'zh-CN': '更新时间', 'ja-JP': '更新日時', 'es-ES': 'Actualizado el',
+    'zh-Hant': '更新時間', ar: 'تاريخ التحديث', fr: 'Mis à jour le', 'pt-BR': 'Atualizado em', ru: 'Обновлено', de: 'Aktualisiert am', ko: '수정 시각',
+  },
+  updated_by: {
+    en: 'Last Modified By', 'zh-CN': '更新人', 'ja-JP': '更新者', 'es-ES': 'Actualizado por',
+    'zh-Hant': '更新者', ar: 'حدّثه', fr: 'Mis à jour par', 'pt-BR': 'Atualizado por', ru: 'Кем обновлено', de: 'Aktualisiert von', ko: '수정한 사람',
+  },
+  owning_company_id: {
+    en: 'Owning Company', 'zh-CN': '归属公司', 'ja-JP': '所属会社', 'es-ES': 'Empresa propietaria',
+    'zh-Hant': '歸屬公司', ar: 'الشركة المالكة', fr: 'Entreprise propriétaire', 'pt-BR': 'Empresa proprietária', ru: 'Компания-владелец', de: 'Zugehöriges Unternehmen', ko: '소속 회사',
+  },
+  queue: {
+    en: 'Queue', 'zh-CN': '队列', 'ja-JP': 'キュー', 'es-ES': 'Cola',
+    'zh-Hant': '佇列', ar: 'قائمة الانتظار', fr: 'File d’attente', 'pt-BR': 'Fila', ru: 'Очередь', de: 'Warteschlange', ko: '대기열',
+  },
 };
 
 /**

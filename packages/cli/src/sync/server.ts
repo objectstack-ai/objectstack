@@ -17,8 +17,13 @@ import { SYNCED_TYPES, type SyncedType } from './synced-types.js';
 
 /** A request the server refused, or that never got an answer (`status` 0). */
 export class SyncRequestError extends Error {
-  constructor(readonly status: number, readonly code: string | undefined, message: string, readonly issues: readonly string[] = []) {
+  constructor(readonly status: number, readonly code: string | undefined, message: string, readonly issues: readonly string[] = [], readonly unforceable = false) {
     super(message);
+  }
+
+  /** Whether the server said no. After any other error it may have done what was asked. */
+  get saidNo(): boolean {
+    return this.status >= 400 && this.status < 500;
   }
 }
 
@@ -31,10 +36,12 @@ export interface ServedPackage {
   manifest: Record<string, unknown>;
   items: StoredItems;
   drafts: ServerDraft[];
-  /** What the package holds beside the synced types, an entry for each item: `form 'ticket.new'`. */
+  /** What the package holds beside the synced types, an entry for each item: `job 'remind'`. */
   others: string[];
   /** What the package holds and the server does not show to the caller, in words. */
   hidden: string[];
+  /** The newest entry of the server's metadata history when this was read, see {@link SyncServer.newestEntry}. */
+  entry?: string;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -77,7 +84,7 @@ export class SyncServer {
       if (res.status === 401) {
         throw new SyncRequestError(res.status, code, `${this.url} does not accept this key or sign-in: ${said.replace(/\.$/, '')}. Sign in again with \`os login --url ${this.url} --force\`, or pass an API key of that server with --token.`);
       }
-      throw new SyncRequestError(res.status, code, `${said} (${[res.status, code].filter(Boolean).join(' ')})`, issueLines(answer.issues ?? error.issues));
+      throw new SyncRequestError(res.status, code, `${said} (${[res.status, code].filter(Boolean).join(' ')})`, issueLines(answer.issues ?? error.issues), hasUnforceableIssue(answer.issues ?? error.issues));
     }
     return isRecord(answer.data) ? answer.data : answer;
   }
@@ -96,6 +103,12 @@ export class SyncServer {
     const { capabilities } = await this.request('GET', '/discovery');
     const automation = isRecord(capabilities) ? capabilities.automation : undefined;
     return !(isRecord(automation) && automation.enabled === false);
+  }
+
+  /** The names of every permission set the server holds, whoever made it. */
+  async permissionSets(): Promise<Set<string>> {
+    const { items } = await this.request('GET', '/meta/permission');
+    return new Set((Array.isArray(items) ? items : []).filter(isRecord).map((item) => String(item.name)));
   }
 
   /** The package as the server records it, or null when it holds none of that id. */
@@ -153,6 +166,38 @@ export class SyncServer {
   }
 
   /**
+   * The newest entry of the server's metadata history, or undefined where there
+   * is none or this key may not read it. Each saved change adds an entry, so a
+   * server that holds an entry has the database it was read from, in a state no
+   * older than it had then. That a server without it has another one relies on
+   * nothing pruning the history, as today: `HistoryCleanupManager`
+   * (`packages/metadata`) would, and nothing starts it. Were it turned on, the
+   * entry of a package that was quiet for long could be gone, and both commands
+   * would stop as on another database. Nothing is lost that way.
+   */
+  async newestEntry(): Promise<string | undefined> {
+    const id = (await this.entries('sort=-event_seq&limit=1'))?.[0]?.id;
+    return typeof id === 'string' ? id : undefined;
+  }
+
+  /** Whether the metadata history holds an entry; undefined where that cannot be told. */
+  async holdsEntry(id: string): Promise<boolean | undefined> {
+    const found = await this.entries(`filter=${encodeURIComponent(JSON.stringify(['id', '=', id]))}&limit=1`);
+    return found && found.length > 0;
+  }
+
+  /** Entries of the metadata history, or undefined where the server does not let this key read them. */
+  private async entries(query: string): Promise<Array<Record<string, unknown>> | undefined> {
+    try {
+      const { records } = await this.request('GET', `/data/sys_metadata_history?select=id&${query}`);
+      return Array.isArray(records) ? records.filter(isRecord) : undefined;
+    } catch (error) {
+      if (error instanceof SyncRequestError && error.saidNo) return undefined;
+      throw error;
+    }
+  }
+
+  /**
    * Whether the server lets this key change no metadata. To such a caller it
    * serves a menu without the entries they may not open, which would read as
    * entries somebody deleted.
@@ -178,6 +223,7 @@ export class SyncServer {
    * the package's export is the door that tells the two apart.
    */
   async read(id: string, manifest: Record<string, unknown>): Promise<ServedPackage> {
+    const entry = await this.newestEntry();
     const items = await this.items(id);
     const drafts = await this.drafts(id);
     const content = await this.request('GET', `/packages/${encodeURIComponent(id)}/export`);
@@ -200,12 +246,20 @@ export class SyncServer {
       if (left.reason === 'not_readable') hidden.push(what);
       else others.push(what);
     }
-    return { manifest, items, drafts, others, hidden };
+    return { manifest, items, drafts, others, hidden, entry };
   }
 }
 
 /** Items that a server counts and does not name. */
 const howMany = (count: number | undefined, type: string): string => (count === undefined ? type : count === 1 ? `1 ${type}` : `${count} items of the type ${type}`);
+
+/**
+ * Whether a `409 DESTRUCTIVE_CHANGE` holds the one finding that `force` does
+ * not lift: a new unique rule over stored rows that repeat the key.
+ */
+export function hasUnforceableIssue(issues: unknown): boolean {
+  return Array.isArray(issues) && issues.some((i) => isRecord(i) && i.code === 'unique_over_duplicates'); // adr0112-ok: D6 field-addressed finding code of the refusal's issues[], not an error.code
+}
 
 /** What a refusal says is wrong, an entry each: its message, and its hint where it has one. */
 export function issueLines(issues: unknown): string[] {

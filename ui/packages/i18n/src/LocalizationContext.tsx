@@ -51,6 +51,17 @@ export interface LocalizationValue {
    * without the key reads back {@link timezone}.
    */
   organizationTimezone?: string;
+  /**
+   * The organization's language (BCP-47) as the server resolves it: the one set
+   * in Setup → Localization, else the app's declared default. It is the language
+   * for a value the organization stores (a pre-filled language field), never for
+   * drawing text or formatting a number: that is {@link locale}, the VIEWER's
+   * language, and the two differ whenever a member picked their own.
+   *
+   * Undefined when the server names none, which includes a server older than
+   * this key. {@link locale} does not stand in for it.
+   */
+  organizationLocale?: string;
 }
 
 const LocalizationCtx = React.createContext<LocalizationValue>({});
@@ -94,8 +105,9 @@ export function LocalizationProvider({
       locale: value.locale,
       timezone: appliedZone,
       organizationTimezone: organizationZone,
+      organizationLocale: value.organizationLocale,
     }),
-    [value.currency, value.locale, appliedZone, organizationZone],
+    [value.currency, value.locale, appliedZone, organizationZone, value.organizationLocale],
   );
   return <LocalizationCtx.Provider value={memo}>{children}</LocalizationCtx.Provider>;
 }

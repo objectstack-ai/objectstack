@@ -37,17 +37,16 @@
  * row's `summary` from its stored code in that locale. The locale is the
  * door's already-resolved one (the request's `Accept-Language`, else the
  * `localization` settings), negotiated against the locales the `i18n` service
- * holds by `resolveBundleLocale`, the one negotiation rule; the text is
- * `II18nService.t()`. ⛔ Nothing here is a second way to do that: it is the
+ * holds by `readerLocale` (`@objectstack/types`), the one rule every
+ * server-side reader asks; the text is `II18nService.t()`, through `readerText`. ⛔ Nothing here is a second way to do that: it is the
  * sequence `plugin-approvals`'s `reader-locale-labels.ts` uses.
  *
  * [#35384] The object, field and option LABELS inside the sentence are
  * metadata `/meta` serves, so they are not read through `t()`: the reader's
  * object definition is put in its language by `translateObject`
- * (`@objectstack/spec/system`) over every locale the service holds, with the
- * metadata route's `ResolveOptions` (the reader's locale, the DECLARED
- * fallback chain, and the authored language — the declared `sourceLocale`,
- * else `defaultLocale`), and every label is read off that definition. So a
+ * (`@objectstack/spec/system`) over the table and the `ResolveOptions` the
+ * metadata route translates it with (`readerTranslation`,
+ * `@objectstack/types`), and every label is read off that definition. So a
  * reader in a deployment's declared `sourceLocale` reads the labels as
  * authored, never the `defaultLocale` row `t()` falls back to; `t()` carries
  * the `messages.*` templates. The object's packaged base rides along as
@@ -90,14 +89,11 @@
 
 import {
   itemOwnerPackageId,
-  itemTranslateOptions,
-  resolveBundleLocale,
   resolveObjectMilestoneSummary,
   scalarOverridesPackagedBase,
   translateObject,
-  type ResolveOptions,
-  type TranslationBundle,
 } from '@objectstack/spec/system';
+import { readerLocale, readerText, readerTranslation, type ReaderTranslation } from '@objectstack/types';
 
 import { PLAIN_TEXT_READING_OF_TYPE, fieldValuePlainText } from '@objectstack/spec/data';
 
@@ -539,64 +535,12 @@ export interface ActivitySummaryI18n {
 }
 
 /**
- * [#35384] What the metadata route (`GET /meta/object/:name`) translates an
- * object definition with, for a request in `locale`: the bundle — every locale
- * `service` holds, keyed by locale (`translationBundleOf` in rest) — and the
- * `ResolveOptions` that route builds, by the package that owns the object
- * (`itemTranslateOptions`, #43800). The locale is the negotiated one, as
- * objectql's refusal labels hand `translateObject`.
- *
- * `undefined` — the authored labels stand — for a service that cannot hand its
- * translations over (no `getLocales` / `getTranslations`). A throwing service
- * is the caller's to survive.
- */
-function labelTranslationOf(
-  service: ActivitySummaryI18n,
-  locale: string,
-): { bundle: TranslationBundle | undefined; optionsFor: (ownerPackageId: string | undefined) => ResolveOptions } | undefined {
-  if (typeof service.getLocales !== 'function' || typeof service.getTranslations !== 'function') return undefined;
-  const locales = service.getLocales();
-  if (!Array.isArray(locales)) return undefined;
-  const bundle: Record<string, unknown> = {};
-  for (const code of locales) {
-    if (typeof code !== 'string' || code.length === 0) continue;
-    const data = service.getTranslations(code);
-    if (data && typeof data === 'object') bundle[code] = data;
-  }
-  return {
-    bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined,
-    optionsFor: (owner) => itemTranslateOptions(service, locale, owner),
-  };
-}
-
-/**
- * The locale `service` can ANSWER in, for the locale the reader asked for:
- * `resolveBundleLocale` over what `getLocales()` reports. The requested tag
- * passes through untouched when there is nothing to negotiate against.
- */
-function negotiatedLocale(service: ActivitySummaryI18n, requested: string): string {
-  if (typeof service.getLocales !== 'function') return requested;
-  let available: unknown;
-  try {
-    available = service.getLocales();
-  } catch {
-    return requested;
-  }
-  if (!Array.isArray(available) || available.length === 0) return requested;
-  const offered: Record<string, true> = {};
-  for (const code of available) {
-    if (typeof code === 'string' && code.length > 0) offered[code] = true;
-  }
-  return resolveBundleLocale(offered, requested) ?? requested;
-}
-
-/**
  * The language a reader whose `ExecutionContext.locale` is `requested` reads
  * in, or `undefined` when this read can compose nothing: no locale, or no
  * service with a `t()`.
  *
  * [#35384] Its `getObjectDef` answers the definition `translateObject` put in
- * the reader's language ({@link labelTranslationOf}), built once per object
+ * the reader's language (`readerTranslation`), built once per object
  * for the read; the authored definition when there is nothing to translate
  * with, or the translator throws. `getPackagedObjectBase` answers the object's
  * packaged base, handed to the translator as `packagedBase`, as `/meta` hands
@@ -611,8 +555,8 @@ export function readerSummaryLocale(
 ): ActivitySummaryLocale | undefined {
   if (typeof requested !== 'string' || requested.length === 0) return undefined;
   if (!service || typeof service.t !== 'function') return undefined;
-  const locale = negotiatedLocale(service, requested);
-  let translation: { value: ReturnType<typeof labelTranslationOf> } | undefined;
+  const locale = readerLocale(service, requested);
+  let translation: { value: ReaderTranslation | undefined } | undefined;
   const definitions = new Map<string, any>();
   // [#37635] One answer per milestone for the read: a feed page holds many
   // rows of the same milestone, and each answer walks the authored and the
@@ -631,11 +575,12 @@ export function readerSummaryLocale(
     let served = def;
     if (def && typeof def === 'object') {
       try {
-        translation ??= { value: labelTranslationOf(service, locale) };
+        translation ??= { value: readerTranslation(service, locale) };
         if (translation.value) {
           const packagedBase = packagedBaseOf(objectName);
-          served = translateObject({ ...def, name: objectName }, translation.value.bundle, {
-            ...translation.value.optionsFor(itemOwnerPackageId(packagedBase, def)),
+          const { bundle, options } = translation.value.forItem(itemOwnerPackageId(packagedBase, def));
+          served = translateObject({ ...def, name: objectName }, bundle, {
+            ...options,
             ...(packagedBase && typeof packagedBase === 'object' ? { packagedBase } : {}),
           });
         }
@@ -649,7 +594,7 @@ export function readerSummaryLocale(
   return {
     translate: (key, params) => {
       try {
-        const text = service.t(key, locale, params);
+        const text = readerText(service, key, locale, params);
         // `II18nService.t` echoes the key back on a miss.
         return typeof text === 'string' && text.length > 0 && text !== key ? text : undefined;
       } catch {
@@ -665,7 +610,7 @@ export function readerSummaryLocale(
       if (milestoneTemplates.has(cacheKey)) return milestoneTemplates.get(cacheKey);
       let template: string | undefined;
       try {
-        translation ??= { value: labelTranslationOf(service, locale) };
+        translation ??= { value: readerTranslation(service, locale) };
         if (translation.value) {
           // ADR-0029 D9.2a: a tenant's rewording of a packaged milestone is
           // authored data and keeps its words, judged as a validation message
@@ -674,13 +619,8 @@ export function readerSummaryLocale(
           const served = milestoneOn(getObjectDef(objectName), field, value);
           const packaged = milestoneOn(packagedBaseOf(objectName), field, value);
           if (!scalarOverridesPackagedBase(packaged, 'summary', served?.summary)) {
-            template = resolveObjectMilestoneSummary(
-              translation.value.bundle,
-              objectName,
-              field,
-              value,
-              translation.value.optionsFor(itemOwnerPackageId(packagedBaseOf(objectName), getObjectDef(objectName))),
-            );
+            const { bundle, options } = translation.value.forItem(itemOwnerPackageId(packagedBaseOf(objectName), getObjectDef(objectName)));
+            template = resolveObjectMilestoneSummary(bundle, objectName, field, value, options);
           }
         }
       } catch {

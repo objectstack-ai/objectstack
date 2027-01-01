@@ -3,6 +3,7 @@
 import { TRUSTED_KEY_OBJECT, resolveTrustedKey, type TrustedKeyResolution } from '@objectstack/runtime';
 import { isExitSignal } from './format.js';
 import { bootSchemaStack } from './schema-migrate.js';
+import { previewedBoot } from './previewed-boot.js';
 import { absentTableReads } from './absent-table-reads.js';
 import { NO_TRUST_STORE_ENGINE, trustStoreEngine, trustStorePlugins } from './plugin-trust-store.js';
 
@@ -31,7 +32,9 @@ export type TrustedKeysRead =
 export async function readTrustedKeys(
   keyIds: readonly string[],
   /** `databaseUrlDatasource`, `databaseUrlFromProject`, `databaseUrlDeclared`: see {@link bootSchemaStack}'s options of those names. */
-  opts: { databaseUrl?: string; databaseUrlDatasource?: string; databaseUrlFromProject?: boolean; databaseUrlDeclared?: string; json: boolean },
+  opts: { databaseUrl?: string; databaseUrlDatasource?: string; databaseUrlFromProject?: boolean; databaseUrlDeclared?: string; json: boolean;
+    /** The read is made inside another boot, `os serve`'s among them, which has settled its own database. */
+    insideBoot?: boolean },
 ): Promise<TrustedKeysRead> {
   const keys = new Map<string, TrustedKeyResolution>();
   if (keyIds.length === 0) return { ok: true, keys };
@@ -44,8 +47,9 @@ export async function readTrustedKeys(
       databaseUrlFromProject: opts.databaseUrlFromProject,
       databaseUrlDeclared: opts.databaseUrlDeclared,
       extraPlugins: await trustStorePlugins(false),
-      deferSchemaDdl: true,
-      readOnlyProbe: true,
+      // An environment that has no database yet trusts no key: that answer names what to do.
+      unbuiltProject: opts.insideBoot ? 'caller-asks' : 'may-be-new',
+      ...previewedBoot(false),
     });
   } catch (error) {
     return { ok: false, error: 'boot_failed', message: error instanceof Error ? error.message : String(error) };

@@ -44,6 +44,7 @@ import { equalByValue, objectExtensionContribution } from './engine-registration
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { applyProtection } from '@objectstack/spec/shared';
 import { describeAtRestFinding } from '@objectstack/spec/automation';
+import { DATASOURCE_CONNECTING_SLOT, connectingInKernel } from './connecting-datasources.js';
 // [#21777] The ONE "is this schema the remote's?" predicate, shared with `ObjectQL.syncSchemas`.
 import { isFederatedObject, isStampableColumn } from './federated-object.js';
 import { RecordCurrencyFollowRefusedError } from './record-currency-aggregate-door.js';
@@ -105,6 +106,7 @@ import { sealBareNameHoldersAtColdBoot } from './registry.js';
 import { backfillActivationLedgerAtBoot } from './activation-ledger-backfill.js';
 import { selectAuthoredHooks } from './authored-hook-selection.js';
 import { BARE_NAME_COLD_BOOT_MODE } from './bare-name-one-holder.js';
+import { UnservedPackageDefaults } from './package-default-datasource.js';
 import { agentCeilingPlanOption, planPackageUpgrade, type UpgradeServedOverride } from './package-upgrade-environment.js';
 // [ADR-0029 D3] The registry's own refusal of a second owner — read, never
 // re-derived, when a residual object's name is already owned.
@@ -724,6 +726,7 @@ export class ObjectQLPlugin implements Plugin {
 
   /** What the hydration kept for {@link logRetiredFieldNotice}. */
   private retiredFieldNotice?: () => string | undefined;
+  private readonly unservedPackageDefaults = new UnservedPackageDefaults();
 
   /**
    * [#24400] Set at `kernel:ready` beside the registry's picklist seal
@@ -1065,6 +1068,8 @@ export class ObjectQLPlugin implements Plugin {
     // same way: a source, resolved at use. ⛔ `ownership-queue`, never the job
     // queue's `queue`.
     (this.ql as unknown as Record<symbol, unknown>)[OWNERSHIP_QUEUE_SOURCE_SLOT] = () => ctx.getService(OWNERSHIP_QUEUE_SERVICE);
+    // The routing asks which datasources are still connecting the same way: read per request.
+    (this.ql as unknown as Record<symbol, unknown>)[DATASOURCE_CONNECTING_SLOT] = (datasource: string) => connectingInKernel(ctx, datasource);
 
     // Register as provider for Core Kernel Services
     ctx.registerService('objectql', this.ql);
@@ -1663,6 +1668,7 @@ export class ObjectQLPlugin implements Plugin {
         // `os migrate summary-nulls`; a bounded sample read that writes nothing
         // and never fails the boot (`summary-hole-announce.ts`).
         if (ql) runAfterBoot(ctx, 'objectql: roll-up advisory', () => announceSummaryHoles(ql, ctx.logger));
+        this.announceUnservedPackageDefaults(ctx);
         // [ADR-0161 K4 · ADR-0078] `knowledge_source` items with no knowledge
         // service to load them are valid and inert: said once, at warn, never
         // a boot refusal (`knowledge-source-unserved.ts`).
@@ -1747,6 +1753,8 @@ export class ObjectQLPlugin implements Plugin {
             });
             await this.reloadSchemaSync;
         }
+        // A package installed now may name a default datasource nobody has.
+        this.announceUnservedPackageDefaults(ctx);
         // [ADR-0110 D5] Re-run the inventory after a live metadata reload —
         // a Studio edit can orphan a handler (declaration deleted) or bind
         // one (declaration added), and a boot-only snapshot goes stale the
@@ -2919,6 +2927,8 @@ export class ObjectQLPlugin implements Plugin {
       const driver: any = this.ql.getDriverForObject(obj.name);
       if (!driver) {
         const datasource = datasourceOf(obj.name);
+        // Its connect is still under way, and binds its objects itself.
+        if (connectingInKernel(ctx, datasource)) continue;
         (blocked.has(datasource) ? denied : unbound).push(`${obj.name} -> datasource '${datasource}'`);
         continue;
       }
@@ -3063,7 +3073,9 @@ export class ObjectQLPlugin implements Plugin {
    * Pure in-memory metadata assignment on the driver side
    * (`registerObjectMetadata`, the managed sibling of
    * `registerExternalObject`): no `CREATE TABLE`, no `ALTER TABLE`, no
-   * existence probe, no round-trip. That matters, because the reason
+   * existence probe, no round-trip. The one exception is a driver that keeps
+   * an object as one table per period (SQLite): it reads its local catalog once
+   * for such an object (`adoptRotationShards`), or every write to it fails. That matters, because the reason
    * `skipSchemaSync` exists is a cold-start budget shorter than "one round-trip
    * per table × N objects" — this pass costs one pass over the object list and
    * keeps the promise the flag actually makes.
@@ -3130,6 +3142,21 @@ export class ObjectQLPlugin implements Plugin {
           e instanceof Error ? e : new Error(String(e)),
           { driver: driver?.name, objects: objects.length },
         );
+        continue;
+      }
+      // An object kept as one table per period (`lifecycle.storage`) is a
+      // read-only view under its own name: its driver has to find the tables.
+      if (typeof driver.adoptRotationShards !== 'function') continue;
+      try {
+        await driver.adoptRotationShards(objects);
+      } catch (e: unknown) {
+        ctx.logger.error(
+          `[ObjectQLPlugin] The period tables of driver '${driver?.name}' could not be read: an object stored as one table per ` +
+            `period (such as the activity timeline) is served and read as usual, but what is written to it is refused and lost ` +
+            `until the next lifecycle sweep. Fix the driver error below and restart.`,
+          e instanceof Error ? e : new Error(String(e)),
+          { driver: driver?.name },
+        );
       }
     }
 
@@ -3138,6 +3165,17 @@ export class ObjectQLPlugin implements Plugin {
         `registered ${registered} object schema(s) with their drivers WITHOUT DDL`,
       { registered, federated, unsupported, unbound, total: allObjects.length },
     );
+  }
+
+  /** Say, once each and behind the boot, which packages' default datasource serves nothing (`package-default-datasource.ts`). */
+  private announceUnservedPackageDefaults(ctx: PluginContext): void {
+    const ql = this.ql;
+    if (!ql) return;
+    runAfterBoot(ctx, 'objectql: package default datasources', () => this.unservedPackageDefaults.announce(
+      ql as unknown as Parameters<UnservedPackageDefaults['announce']>[0],
+      async (name) => (await ctx.getService<IMetadataService>('metadata').get('datasource', name)) !== undefined,
+      (message) => ctx.logger.warn(message),
+    ));
   }
 
   /**

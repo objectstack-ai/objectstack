@@ -49,7 +49,7 @@ Drivers can be selected in two ways:
 | `libsql://…`, `http(s)://*.turso.…` | Turso / libSQL | `@objectstack/driver-turso` (**optional** — install it yourself) |
 | `wasm-sqlite://…`, `*.wasm.db` | SQLite (pure-JS WASM) | `@objectstack/driver-sqlite-wasm` |
 | `file:…`, `sqlite:…`, `:memory:`, `*.db` / `*.sqlite` | SQLite (Knex `better-sqlite3`) | `@objectstack/driver-sql` + `better-sqlite3` |
-| _(unset, dev mode)_ | SQLite (native, falling back to WASM, then in-memory) | `@objectstack/driver-sql` / `-sqlite-wasm` / `-memory` |
+| _(unset, dev mode)_ | SQLite (native, falling back to WASM) | `@objectstack/driver-sql` / `-sqlite-wasm` |
 
 <Callout type="info">
 **Turso / libSQL needs one extra install.** `libsql://` and `*.turso.io` URLs *are*
@@ -374,10 +374,19 @@ and the metadata save door refuse it, and so does the datasource admin API's
 create door.
 
 <Callout type="warn">
-`OS_ALLOW_DRIVER_CONNECT_FAILURE=1` boots anyway, in an explicitly degraded
-state announced by a `DEGRADED BOOT` banner. Queries to a failed driver fail
-until the datasource becomes reachable, and its boot-time schema sync is skipped
-for good. Do not set it in production.
+`OS_ALLOW_DRIVER_CONNECT_FAILURE=1` starts the server without a datasource **other
+than the main database**, in an explicitly degraded state announced by a
+`DEGRADED BOOT` banner. Queries to a failed driver fail until the datasource
+becomes reachable, and its boot-time schema sync is skipped for good. Do not set
+it in production.
+
+It does not start a server whose **main database** is down: `os start` and
+`os serve` read that database while they start, so with the setting they stop a
+little later, with the message of the plugin that read it. The refusal therefore
+does not offer it. Check that the database server is running and can be reached,
+and that the address (`OS_DATABASE_URL`), the database name and the credentials are
+right, then start again. Only an embedded host that mounts no auth and no other
+plugin reading the main database starts without it.
 </Callout>
 
 ### Writing a driver: `connect()` is where you refuse to start
@@ -1155,10 +1164,11 @@ equivalent age-based reap.
 The in-memory driver keeps records in plain in-process objects (queried via
 [`mingo`](https://github.com/kofrasa/mingo)). Data is lost when the process
 exits unless persistence is explicitly requested.
-It is the **last-resort fallback** in dev mode: `objectstack dev` prefers native
-SQLite (`better-sqlite3`), falls back to the pure-JS WASM SQLite driver if the
-native binary is unavailable, and only drops to the in-memory driver if WASM also
-fails to load.
+Nothing falls back to it: `objectstack dev` runs on native SQLite
+(`better-sqlite3`), or on the pure-JS WASM SQLite driver when the native binary
+cannot load. When neither loads, the start is refused with both reasons and the
+repair: `npm rebuild better-sqlite3` (`pnpm rebuild better-sqlite3`), or
+`npm install @objectstack/driver-sqlite-wasm`.
 
 <Callout type="warn">
 **It cannot be selected as a boot store.** The driver has no row-level tenant

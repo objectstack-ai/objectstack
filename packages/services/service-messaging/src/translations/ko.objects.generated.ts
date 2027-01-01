@@ -118,9 +118,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "알림 전송",
-    pluralLabel: "알림 전송",
-    description: "수신자 × 채널별 영속 전송 발신함입니다.",
+    label: "발송 기록",
+    pluralLabel: "발송 기록",
+    description: "각 알림을 누구에게, 어떤 채널로 보냈고 발송에 성공했는지 보여 줍니다. 시스템이 기록하며 보기만 할 수 있습니다.",
     fields: {
       id: {
         label: "전송 ID"
@@ -208,7 +208,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "최근",
         emptyState: {
           title: "발송 기록 없음",
-          message: "아직 누구에게도 알림을 보내지 않았습니다."
+          message: "알림을 보내면 받는 사람과 채널마다 한 행이 생깁니다. 누군가 알림을 받지 못했다고 할 때 여기에서 확인하세요."
         }
       }
     }
@@ -231,19 +231,19 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       topic: {
         label: "토픽",
-        help: "알림을 보낼 때 쓰는 토픽입니다. 플로의 알림 단계가 지정한 토픽이나 approval.requested, collab.mention처럼 플랫폼이 보내는 토픽입니다. 모든 토픽은 * 를 입력하세요. 아무것도 보내지 않는 토픽은 어떤 알림과도 일치하지 않습니다."
+        help: "무엇에 관한 알림인지 나타냅니다. 목록에서 토픽을 고르거나, 전체를 대상으로 하려면 ‘모든 주제’를 선택하세요. 플로의 알림 단계가 사용하는 토픽을 직접 입력할 수도 있습니다. 어떤 알림도 쓰지 않는 토픽은 효과가 없습니다."
       },
       channel: {
         label: "채널",
-        help: "채널: inbox(앱 안에 표시되는 알림, 항상 사용 가능), email(이메일 서비스 구성 후), sms(SMS 서비스 구성 후), push(푸시 서비스 구성 후, 사용자의 등록된 기기로), 또는 설치된 플러그인이 추가한 채널 ID입니다. 모든 채널은 * 를 입력하세요. 어떤 채널도 쓰지 않는 ID는 어떤 알림과도 일치하지 않습니다."
+        help: "알림을 전달하는 방법입니다. 앱 안, 이메일, SMS 또는 사용자 기기로 보내는 푸시 알림입니다. 목록에는 플러그인이 추가한 채널도 나오며, 아직 구성되지 않은 채널이 표시됩니다. 전체를 대상으로 하려면 ‘모든 채널’을 선택하세요."
       },
       enabled: {
         label: "사용",
-        help: "false이면 이 (사용자, 토픽, 채널) 조합은 음소거됩니다."
+        help: "끄면 선택한 채널에서 선택한 토픽의 알림이 음소거됩니다."
       },
       digest: {
         label: "다이제스트",
-        help: "이 알림들을 도착할 때마다 보내지 않고 하나의 요약으로 모읍니다. daily는 자정에, weekly는 월요일 자정에 보내고, none은 하나씩 바로 보냅니다. 심각한 알림은 항상 즉시 보냅니다. 채널이 *(모든 채널)인 기본 설정에서만 적용됩니다. 비워 두면 다음 기본 설정이 결정합니다: 모든 사용자의 기본값, 그다음 none.",
+        help: "이 알림들을 도착할 때마다 보내지 않고 하나의 요약으로 모읍니다. 매일 요약은 자정에, 매주 요약은 월요일 자정에 보냅니다. ‘안 함’을 선택하면 하나씩 바로 보냅니다. 심각한 알림은 항상 즉시 보냅니다. ‘채널’이 ‘모든 채널’일 때만 적용됩니다. 비워 두면 모든 사용자의 기본값이 적용됩니다.",
         options: {
           none: "안 함",
           daily: "매일",
@@ -252,7 +252,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       quiet_hours: {
         label: "방해 금지 시간",
-        help: "알림을 보류했다가 끝날 때 전달하는 하루 중 시간대입니다. 예: { \"tz\": \"Europe/Berlin\", \"start\": \"22:00\", \"end\": \"07:00\" }. 시간은 해당 시간대의 HH:MM(tz를 생략하면 UTC)이며, 자정을 넘겨도 됩니다. 심각한 알림은 보류되지 않습니다. 채널이 *(모든 채널)인 기본 설정에서만 적용됩니다. { \"off\": true }는 방해 금지 시간 없음을 뜻합니다. 비워 두면 다음 기본 설정이 결정합니다: 모든 사용자의 기본값, 그다음 없음."
+        help: "알림을 보류했다가 끝날 때 전달하는 하루 중 시간대입니다(예: 오후 10시부터 오전 7시까지). 자정을 넘겨도 됩니다. 심각한 알림은 보류되지 않습니다. ‘채널’이 ‘모든 채널’일 때만 적용됩니다. 비워 두면 모든 사용자의 기본값이 적용됩니다."
       },
       created_at: {
         label: "생성 일시"
@@ -284,22 +284,22 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       channel: {
         label: "채널",
-        help: "이 템플릿을 쓰는 채널: email 또는 sms이며, 다른 값은 거부됩니다. 앱 내 받은편지함은 사용하지 않습니다. 앱 내 콘텐츠가 필요하면 이메일 템플릿을 작성해 알림 단계의 template에 지정하세요."
+        help: "이 문구를 보내는 방법입니다. 이메일 또는 SMS입니다. 앱 안의 알림은 이 템플릿을 쓰지 않습니다. 그 문구는 이메일 템플릿으로 설정하세요."
       },
       locale: {
         label: "언어",
-        help: "BCP-47 언어 코드(예: 'en' / 'en-US' / 'zh-CN')."
+        help: "이 문구의 언어입니다. 받는 사람의 언어로 된 템플릿이 있으면 그 템플릿이 전달됩니다. 새 템플릿은 조직의 언어로 시작합니다."
       },
       version: {
         label: "버전"
       },
       subject: {
         label: "제목 / 타이틀",
-        help: "이메일 제목이며, SMS는 본문이 비어 있을 때만 보냅니다. 변수: {{ topic }}, 선택한 토픽이 보내는 각 값({{ name }} 또는 {{ payload.name }}로 씀, 토픽 선택기에 나열됨), 그리고 알림으로 보내는 토픽에서만 {{ title }}와 {{ body }}(알림 자체의 제목과 본문)."
+        help: "이메일 제목입니다(예: “승인이 필요합니다”). SMS는 본문이 비어 있을 때만 사용합니다. 넣을 수 있는 값은 ‘토픽’ 아래에 표시됩니다."
       },
       body: {
         label: "본문",
-        help: "템플릿 본문이며 `format`에 따라 해석됩니다. 변수: {{ topic }}, 선택한 토픽이 보내는 각 값({{ name }} 또는 {{ payload.name }}로 씀, 토픽 선택기에 나열됨), 그리고 알림으로 보내는 토픽에서만 {{ title }}와 {{ body }}(알림 자체의 제목과 본문)."
+        help: "메시지 본문이며, ‘본문 형식’에서 선택한 형식으로 작성합니다. 넣을 수 있는 값은 ‘토픽’ 아래에 표시됩니다."
       },
       format: {
         label: "본문 형식",
@@ -312,7 +312,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       is_active: {
         label: "활성",
-        help: "렌더링 시 활성 템플릿만 선택됩니다."
+        help: "끄면 템플릿을 삭제하지 않고 사용을 중지합니다."
       },
       created_at: {
         label: "생성 일시"
@@ -339,7 +339,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "HTTP 전송",
     pluralLabel: "HTTP 전송",
-    description: "웹훅과 플로가 보내는 아웃바운드 HTTP 호출로, 호출마다 한 행이며 전송 상태를 함께 기록합니다.",
+    description: "웹훅과 백그라운드로 보내는 플로 단계가 외부 시스템을 호출한 내역과 성공 여부입니다. 시스템이 기록하며 보기만 할 수 있습니다.",
     fields: {
       id: {
         label: "전송 ID",
@@ -453,7 +453,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "최근"
+        label: "최근",
+        emptyState: {
+          title: "아직 외부 호출 없음",
+          message: "웹훅이나 백그라운드로 보내는 플로 단계가 외부 시스템을 호출하면 여기에 나타납니다. 외부 시스템이 데이터를 받지 못했다고 할 때 여기에서 확인하세요."
+        }
       },
       failures: {
         label: "실패"

@@ -1,15 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The Subject and Body help on the notification template form names the
- * variables a template can write, and each one it names is one the renderer
- * fills. Topics now declare the values they send (the topic picker lists
- * them), so the help names `{{ topic }}`, each value as `{{ name }}` or
- * `{{ payload.name }}`, and scopes `{{ title }}` / `{{ body }}` to topics sent
- * as notifications: a topic sent outside that path (the auth SMS topics) fills
- * neither, and the help used to promise them on every topic. The English
- * source is pinned verbatim, since it is the text every locale translates;
- * the render pins check that each variable it names is one
+ * The Subject and Body help on the notification template form sends its reader
+ * to the variables instead of spelling them (#47387): the form lists them under
+ * the chosen topic (`NotificationTopicVariables` in `ui/`), and only that list
+ * can tell a topic that fills `{{ title }}` / `{{ body }}` from one sent outside
+ * the notification path (the auth SMS topics), which fills neither. The English
+ * source is pinned verbatim, since it is the text every locale translates; the
+ * render pin keeps the variables a notification's list offers ones that
  * `renderNotification` fills.
  */
 
@@ -20,27 +18,22 @@ import { renderNotification, templateHoles } from '../template-renderer.js';
 const fields = NotificationTemplate.fields as Record<string, { description?: string }>;
 const HELP_FIELDS = ['subject', 'body'] as const;
 
-/** The variables a help text names, as the renderer's own hole grammar reads them. */
-function namedVariables(help: string): string[] {
-    return templateHoles(help).map((hole) => hole.path);
-}
-
-describe('sys_notification_template — the Subject and Body help names the variables', () => {
-    it.each(HELP_FIELDS)('%s names topic, the value spellings, then title and body', (field) => {
-        expect(namedVariables(fields[field]?.description ?? '')).toEqual(['topic', 'name', 'payload.name', 'title', 'body']);
+describe('sys_notification_template — the Subject and Body help points at the variables', () => {
+    it.each(HELP_FIELDS)('%s spells no variable and says where they are listed', (field) => {
+        const help = fields[field]?.description ?? '';
+        expect(templateHoles(help)).toEqual([]);
+        expect(help).toMatch(/The values you can insert are listed under the topic\.$/);
     });
 
-    it('pins the English source both helps share, title and body scoped to notification topics', () => {
-        const variables = 'Variables: {{ topic }}, each value the chosen topic sends as {{ name }} or {{ payload.name }} '
-            + '(the topic picker lists them), and, on topics sent as notifications, {{ title }} and {{ body }} '
-            + "(the notification's own title and text).";
-        expect(fields.subject?.description).toBe('The email subject; an SMS sends it only when the body is empty. ' + variables);
-        expect(fields.body?.description).toBe('Template body, interpreted per `format`. ' + variables);
+    it('pins the English source', () => {
+        expect(fields.subject?.description).toBe('The subject line of the email, for example “Your approval is needed”. '
+            + 'An SMS uses it only when the body is empty. The values you can insert are listed under the topic.');
+        expect(fields.body?.description).toBe('The text of the message, written in the format chosen in Body Format. '
+            + 'The values you can insert are listed under the topic.');
     });
 
-    it.each(HELP_FIELDS)('every variable the %s help names is filled by the renderer', (field) => {
-        const vars = namedVariables(fields[field]?.description ?? '');
-        const template = vars.map((v) => `[{{ ${v} }}]`).join(' ');
+    it('every variable listed for a topic sent as a notification is filled by the renderer', () => {
+        const template = ['topic', 'name', 'payload.name', 'title', 'body'].map((v) => `[{{ ${v} }}]`).join(' ');
         const rendered = renderNotification(
             { subject: template, body: template, format: 'text' },
             { topic: 'approval.requested', title: 'Approve PO-7', body: 'Needs your approval', payload: { name: 'N-1' } },

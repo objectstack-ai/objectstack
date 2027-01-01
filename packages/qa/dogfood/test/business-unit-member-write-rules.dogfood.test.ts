@@ -12,8 +12,10 @@
  *  - Nobody is added to a unit that is switched off. The unit is judged on what
  *    the writer reads, so with two organizations a unit outside the writer's
  *    reach answers as an unknown one (the second block below).
+ *  - A unit that only closed invitations name is deleted, and they keep everything but the unit.
  *  - A unit with members, or a company that owns records, is not deleted; switching it
- *    off works and leaves both in place.
+ *    off works and leaves both in place. A unit that is still somebody's primary one
+ *    says so, in the reader's language, and names the people.
  *
  * The rules themselves, on every write shape, are pinned on a real engine in
  * `packages/plugins/plugin-sharing/src/business-unit-member-write-rules.test.ts`.
@@ -86,6 +88,23 @@ describe('department membership rules and unit deletion over HTTP', () => {
     expect(text).toContain('Rules Closed');
   });
 
+  it("a unit that is still somebody's primary one answers 409 on delete, naming the people in the reader's language", async () => {
+    // The case above left South the person's primary unit.
+    expect(await projected()).toBe(units.South);
+    const name = (await ql.findOne('sys_user', { where: { id: userId }, context: SYS }))?.name as string;
+    const res = await stack.api(`${UNIT}/${units.South}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${admin}`, 'Accept-Language': 'zh-CN' },
+    });
+    const body = (await res.json()) as any;
+    expect(res.status, JSON.stringify(body)).toBe(409);
+    expect(body).toMatchObject({ code: 'DELETE_RESTRICTED', dependentObject: 'sys_user', dependentCount: 1 });
+    expect(body.error).toContain(name);
+    expect(body.error).toContain('主属业务单元');
+    expect(await projected()).toBe(units.South);
+    expect((await ql.find('sys_business_unit', { where: { id: units.South }, context: SYS })).length).toBe(1);
+  });
+
   it('a unit with members, and a company that owns records, answer 409 on delete; both can be switched off', async () => {
     const withMembers = await call('DELETE', `${UNIT}/${units.East}`);
     expect(withMembers.status, JSON.stringify(withMembers.body)).toBe(409);
@@ -106,6 +125,70 @@ describe('department membership rules and unit deletion over HTTP', () => {
       expect((await call('PATCH', `${UNIT}/${id}`, { active: false })).status).toBe(200);
     }
     expect(await owning()).toBe(ownerId);
+  });
+
+  it('a unit that only closed invitations name is deleted, by id and in a batch; a pending one still answers 409', async () => {
+    const INVITATION = 'sys_invitation';
+    const DAY = 86_400_000;
+    const org = (await ql.findOne('sys_business_unit', { where: { id: units.East }, context: SYS })).organization_id;
+    const stored = (id: string) => ql.findOne(INVITATION, { where: { id }, context: SYS });
+    const unitExists = async (id: string) => (await ql.find('sys_business_unit', { where: { id }, context: SYS })).length === 1;
+    const invited = async (status: string, expiresIn = DAY) => {
+      const name = `Invited ${status} ${expiresIn > 0 ? 'open' : 'past'} ${Math.random().toString(36).slice(2, 8)}`;
+      const unit = created(await call('POST', UNIT, { name, kind: 'department' }));
+      const { id } = await ql.insert(INVITATION, {
+        email: `${name.replace(/ /g, '-').toLowerCase()}@verify.test`, organization_id: org, inviter_id: userId, role: 'member',
+        status, expires_at: new Date(Date.now() + expiresIn), business_unit_id: unit, positions: ['everyone'],
+      }, { context: SYS });
+      return { unit, invitation: id as string, before: await stored(id) };
+    };
+    // The invitation stays as it was, apart from the unit and the row's own stamps.
+    const keptAllButTheUnit = async (one: { invitation: string; before: any }) => {
+      const stamps = { updated_at: null, updated_by: null };
+      expect({ ...(await stored(one.invitation)), ...stamps }).toEqual({ ...one.before, ...stamps, business_unit_id: null });
+    };
+
+    // A write that a hook makes as the person, while the clear runs, is a write of its own.
+    const bystander = await invited('accepted');
+    const nested: unknown[] = [];
+    ql.registerHook('beforeUpdate', async (ctx: any) => {
+      if (ctx.referentialFieldClear !== true || ctx.input.id === bystander.invitation) return;
+      await ctx.api.object(INVITATION).update({ id: bystander.invitation, business_unit_id: null })
+        .then(() => nested.push('written'), (error: any) => nested.push(error?.code));
+    }, { object: INVITATION, packageId: 'test.nested-clear' });
+    try {
+      for (const [status, expiresIn] of [['accepted', DAY], ['canceled', DAY], ['rejected', DAY], ['pending', -DAY]] as const) {
+        const one = await invited(status, expiresIn);
+        const res = await call('DELETE', `${UNIT}/${one.unit}`);
+        expect(res.status, `${status}: ${JSON.stringify(res.body)}`).toBe(200);
+        expect(await unitExists(one.unit)).toBe(false);
+        await keptAllButTheUnit(one);
+      }
+    } finally {
+      ql.unregisterHooksByPackage('test.nested-clear');
+    }
+    expect(nested).toEqual(Array(4).fill('PERMISSION_DENIED'));
+    expect(await stored(bystander.invitation)).toEqual(bystander.before);
+
+    const batch = [await invited('accepted'), await invited('canceled')];
+    const many = await call('POST', `${UNIT}/deleteMany`, { ids: batch.map((one) => one.unit) });
+    expect(many.body, JSON.stringify(many.body)).toMatchObject({ succeeded: 2, failed: 0 });
+    for (const one of batch) await keptAllButTheUnit(one);
+
+    const pending = await invited('pending');
+    const refused = await call('DELETE', `${UNIT}/${pending.unit}`);
+    expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'DELETE_RESTRICTED' });
+    expect(await unitExists(pending.unit)).toBe(true);
+    expect(await stored(pending.invitation)).toEqual(pending.before);
+
+    // A person's own write of an invitation is refused, a cleared unit included.
+    const own = await call('PATCH', `/data/${INVITATION}/${bystander.invitation}`, { business_unit_id: null, referentialFieldClear: true });
+    expect(own.status).toBe(405);
+    const person = { userId, tenantId: org, positions: [], permissions: ['admin_full_access'], __referentialFieldClear: true };
+    await expect(ql.update(INVITATION, { id: bystander.invitation, business_unit_id: null }, { context: person }))
+      .rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    expect(await stored(bystander.invitation)).toEqual(bystander.before);
   });
 });
 

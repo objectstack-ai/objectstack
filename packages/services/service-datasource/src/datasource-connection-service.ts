@@ -43,7 +43,8 @@ import {
   assertDatasourcePoolSupported,
   unsupportedPoolIssue,
 } from './datasource-pool-support.js';
-import { connectFailureRemedy } from './connect-failure-remedy.js';
+import { connectFailureRemedy, defaultDegradedBootConsequence } from './connect-failure-remedy.js';
+import { connectionFailureOf, type ConnectionFailure } from './connection-failure.js';
 import {
   datasourceFileRefusal,
   hostDatabaseFiles,
@@ -51,6 +52,7 @@ import {
   PROJECT_DATA_DIRECTORY,
   type DatasourceProvenance,
 } from './datasource-file-place.js';
+import { BackgroundConnects, closeUnlessHosts, PENDING_CONNECT_REASON, type PendingConnect } from './background-connects.js';
 import type { Logger } from './logger.js';
 import type { IDataDriver, IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { ConnectorCredentialHandle, IConnectorCredentialSource } from '@objectstack/types';
@@ -211,6 +213,13 @@ export interface DatasourceConnectionServiceConfig {
    * the line never goes missing from a start.
    */
   refusalLogger?: { warn: (message: string) => void };
+  /**
+   * The objects a package keeps on `record` by naming it as its
+   * `defaultDatasource`, asked once its driver is registered. They are bound to
+   * it as much as an object that names it, and no caller's list holds them: the
+   * engine routes them here only from that moment on.
+   */
+  packageDefaultObjects?: (record: ConnectableDatasource) => readonly string[];
   logger?: Logger;
 }
 
@@ -228,6 +237,8 @@ export interface ConnectResult {
   name: string;
   status: ConnectStatus;
   reason?: string;
+  /** [#47393] Which common failure a failed connect was, when it is one. */
+  failure?: ConnectionFailure;
   /**
    * Teardown ownership recorded at connect time from the factory handle
    * (ADR-0062 D5, #3993). `'host'` marks an ADOPTED pre-built instance
@@ -363,8 +374,13 @@ export function isDatasourceAddressed(
   return false;
 }
 
+/** What a denied connect may tell an end user: `DatasourceConnectDecision.publicReason`, of ONE attempt. */
+interface PolicyDetail {
+  publicReason?: string;
+}
+
 /** The datasource a host registers for the platform's own log data (`OS_TELEMETRY_DB`). */
-const TELEMETRY_DATASOURCE_NAME = 'telemetry';
+export const TELEMETRY_DATASOURCE_NAME = 'telemetry';
 
 export class DatasourceConnectionService {
   private readonly cfg: DatasourceConnectionServiceConfig;
@@ -407,6 +423,10 @@ export class DatasourceConnectionService {
    * for two connections; the second is refused instead.
    */
   private readonly envCredentialOwners = new Map<string, string>();
+  /** The connects a start does not wait for (`background-connects.ts`). */
+  private readonly background = new BackgroundConnects();
+  /** The rebuilds under way ({@link reconnect}), by name. Each settles when one pool or the other serves. */
+  private readonly swaps = new Map<string, Promise<void>>();
 
   constructor(cfg: DatasourceConnectionServiceConfig) {
     this.cfg = cfg;
@@ -638,6 +658,61 @@ export class DatasourceConnectionService {
       declared?: string;
     } = {},
   ): Promise<ConnectResult> {
+    while (this.swaps.has(record.name)) await this.swaps.get(record.name);
+    // This connect is the one that counts now: a pending one of the same name
+    // ends, unless its driver already serves and this one will only find it. The
+    // name stays pending, so nothing is routed past it before this verdict.
+    if (this.background.get(record.name)?.registered === false) {
+      return this.background.takeOver(record.name, (slot) => this.runConnect(record, opts, slot));
+    }
+    return this.runConnect(record, opts);
+  }
+
+  /**
+   * Connect `records` a bounded number at a time, for a start that does not
+   * wait for them. Each is pending from this call until its verdict: no status
+   * is claimed for it, and a request that reaches it is refused as for a
+   * datasource whose connect failed, saying that the connect is under way. A
+   * name edited, deleted or connected by another door meanwhile is that door's.
+   * `optsFor` is asked when a connect begins; its `objects` is read once the
+   * driver is registered, so a getter there names the objects bound by then.
+   *
+   * Never rejects. ⛔ Not to be awaited by anything the start waits for.
+   */
+  async connectInBackground(
+    records: readonly ConnectableDatasource[],
+    optsFor: (record: ConnectableDatasource) => { objects?: readonly string[]; context?: DatasourceConnectContext },
+  ): Promise<void> {
+    const byName = new Map(records.map((record) => [record.name, record]));
+    for (const name of byName.keys()) {
+      this.background.reserve(name);
+      this.cfg.engine()?.markDatasourceUnavailable?.({ name, kind: 'failed', publicDetail: PENDING_CONNECT_REASON });
+    }
+    await this.background.run([...byName.keys()], async (name, slot) => {
+      const record = byName.get(name)!;
+      try {
+        await this.runConnect(record, optsFor(record), slot);
+      } catch (err) {
+        if (!slot.released) this.logger?.warn?.(`datasource '${name}': the connect failed: ${errMsg(err)}`);
+      }
+    });
+  }
+
+  /** Settles when the connect of `name` that is under way has its verdict; `undefined` when none is pending. */
+  pendingConnect(name: string): Promise<void> | undefined {
+    return this.background.get(name)?.settled;
+  }
+
+  /** Whose `name`'s live driver is to close: its verdict says, or the connect still under way. */
+  private ownershipOf(name: string): DatasourceDriverOwnership | undefined {
+    return this.background.get(name)?.ownership ?? this.states.get(name)?.ownership;
+  }
+
+  private async runConnect(
+    record: ConnectableDatasource,
+    opts: NonNullable<Parameters<DatasourceConnectionService['connect']>[1]>,
+    slot?: PendingConnect,
+  ): Promise<ConnectResult> {
     // Who declared it is the caller's to say: the host's own code
     // (`declared-auto`, and the default), unless the caller names an installed
     // package; every other connect is a stored datasource.
@@ -645,12 +720,18 @@ export class DatasourceConnectionService {
       ? 'package'
       : opts.asDefault || opts.context?.trigger === 'declared-auto' ? 'host' : 'stored';
     if (provenance === 'host') this.keepHostFiles(record);
+    // The policy's tenant-safe detail stays out of {@link ConnectResult}, whose
+    // `reason` is privileged: only this opt-in string may reach an end user (#3828).
+    const policyDetail: PolicyDetail = {};
     try {
-      const result = await this.attemptConnect(record, opts, provenance);
+      const result = await this.attemptConnect(record, opts, provenance, policyDetail, slot);
+      // Edited, deleted or stopped meanwhile: the verdict is not this attempt's.
+      if (slot?.released) return result;
       if (result.status === 'connected' && provenance !== 'host') this.guests.add(record.name);
-      this.recordState(result, this.lastPublicDetail);
+      this.recordState(result, policyDetail.publicReason);
       return result;
     } catch (err) {
+      if (slot?.released) throw err;
       // A D5 fail-fast verdict. The boot is about to abort, but a host that
       // catches it (tests, an embedder, a plugin that degrades on its own) must
       // not be left with a datasource whose state says "never attempted".
@@ -659,18 +740,8 @@ export class DatasourceConnectionService {
         undefined,
       );
       throw err;
-    } finally {
-      this.lastPublicDetail = undefined;
     }
   }
-
-  /**
-   * Policy-supplied, tenant-safe detail for the connect currently in flight.
-   * Threaded through an instance field rather than the {@link ConnectResult} so
-   * the public result shape stays the operator-facing one: `reason` is
-   * privileged, and only this opt-in string may reach an end user (#3828).
-   */
-  private lastPublicDetail?: string;
 
   /** Retain the verdict and mirror an unusable datasource into the engine. */
   private recordState(result: ConnectResult, publicDetail: string | undefined): void {
@@ -761,6 +832,8 @@ export class DatasourceConnectionService {
     record: ConnectableDatasource,
     opts: { objects?: readonly string[]; mappedObjects?: readonly string[]; syncObjects?: boolean; context?: DatasourceConnectContext; asDefault?: boolean; credentialDatasource?: string; installed?: boolean; serverAddress?: boolean; declared?: string },
     provenance: DatasourceProvenance,
+    policyDetail: PolicyDetail,
+    slot?: PendingConnect,
   ): Promise<ConnectResult> {
     const name = record.name;
     const engine = this.cfg.engine();
@@ -854,7 +927,7 @@ export class DatasourceConnectionService {
       this.logger?.info?.(`datasource '${name}': connect denied by policy${decision.reason ? ` (${decision.reason})` : ''}`);
       // `reason` is operator-facing and stays in logs + the admin list;
       // only the opt-in `publicReason` may reach a tenant (#3828).
-      this.lastPublicDetail = decision.publicReason;
+      policyDetail.publicReason = decision.publicReason;
       return { name, status: 'skipped-policy', reason: decision.reason };
     }
 
@@ -1000,7 +1073,15 @@ export class DatasourceConnectionService {
         ...(secret ? { secret } : {}),
         ...(credential ? { credential } : {}),
       });
-      if (typeof handle?.connect === 'function') await handle.connect();
+      if (slot) {
+        await slot.open(handle);
+        // Released after it opened. ⛔ No `await` from here to the registration
+        // below, or a release would fit in between again.
+        if (slot.released) {
+          await closeUnlessHosts(handle).catch(() => undefined);
+          throw new Error('released');
+        }
+      } else if (typeof handle?.connect === 'function') await handle.connect();
 
       // The engine routes a datasource to a driver by `driver.name === <datasource>`.
       // Prefer the factory's underlying engine driver (the `driver` escape hatch);
@@ -1037,6 +1118,10 @@ export class DatasourceConnectionService {
           : true;
       engine.registerDriver(engineDriver, opts.asDefault === true);
       if (!heldBefore) registeredByThisAttempt = engineDriver.name;
+      if (slot) {
+        slot.registered = true;
+        slot.ownership = handle.ownership;
+      }
       // [#27666] `driver` rides along: the engine keys its plugin-driver floor
       // on the def's driver id, and this registration is the ONLY one a
       // runtime-origin datasource gets (the manifest path never sees it), and
@@ -1071,8 +1156,13 @@ export class DatasourceConnectionService {
       //
       // [#47189] `syncObjects: false`: the caller syncs them, under the
       // schema-migration lock this connect does not take.
-      const toSync = opts.syncObjects === false ? [] : [...(opts.objects ?? []), ...(opts.mappedObjects ?? [])];
+      const toSync = opts.syncObjects === false ? [] : new Set([
+        ...(opts.objects ?? []),
+        ...(opts.mappedObjects ?? []),
+        ...(opts.asDefault ? [] : this.cfg.packageDefaultObjects?.(record) ?? []),
+      ]);
       for (const objectName of toSync) {
+        if (slot?.released) break;
         try {
           await engine.syncObjectSchema?.(objectName);
         } catch (err) {
@@ -1093,6 +1183,7 @@ export class DatasourceConnectionService {
       this.logger?.info?.(`datasource '${name}': connected (driver=${record.driver}, schemaMode=${record.schemaMode ?? 'managed'})`);
       return { name, status: 'connected', ...(handle.ownership ? { ownership: handle.ownership } : {}) };
     } catch (err) {
+      if (slot?.released) return { name, status: 'failed-degraded', reason: errMsg(err) };
       // #13578 — failed-start ROLLBACK, the first path the card asked to be
       // walked. Registration happens partway through this block, so a throw
       // after it used to return `failed-degraded` while leaving a live entry in
@@ -1169,6 +1260,8 @@ export class DatasourceConnectionService {
    *    so only the retained verdict is cleared and the host keeps the pool.
    */
   async disconnect(name: string, opts: { asDefault?: boolean } = {}): Promise<void> {
+    const ownership = this.ownershipOf(name);
+    this.background.release(name);
     const engine = this.cfg.engine();
     const driverName = registeredDriverName(engine, name, opts.asDefault === true);
     // [commit 77b91bdb4] Cast-free: `getDriverByName` now answers the contract's
@@ -1176,7 +1269,7 @@ export class DatasourceConnectionService {
     // The `typeof … === 'function'` guard below stays — a host-built driver in
     // the registry satisfies the contract only structurally.
     const driver = driverName ? engine?.getDriverByName?.(driverName) : undefined;
-    if (this.states.get(name)?.ownership === 'host') {
+    if (ownership === 'host') {
       this.logger?.debug?.(`datasource '${name}': adopted (host-owned) instance — pool left to the host, clearing state only`);
     } else if (typeof driver?.disconnect === 'function') {
       try {
@@ -1241,10 +1334,15 @@ export class DatasourceConnectionService {
    *    registry before the unavailable mark, so the restored driver keeps
    *    serving while the verdict tells the operator the truth.
    *
-   * The eviction window is real but narrow: between the evict and the new
-   * registration, queries against this datasource fail with "not registered".
-   * That is the cost of an in-place rebuild; the caller only takes it when a
-   * connectivity-bearing field actually changed (a label edit never enters).
+   * From the eviction until the new pool serves or the old one is back, the name
+   * is pending like a connect beside the start: a request is refused with `503`,
+   * saying that the connect is under way, and nothing is routed past it, a
+   * package's `defaultDatasource` included. The caller only takes this path when
+   * a connectivity-bearing field actually changed (a label edit never enters).
+   *
+   * A delete or the server's stop ends the rebuild: neither pool serves after
+   * that, and both are closed. Another connect or rebuild of the name waits for
+   * this one, which holds the only pool there is to keep.
    *
    * `previous` is the record the LIVE pool was built from. It exists because
    * `unregisterDriver` removes the datasource def together with the driver
@@ -1285,6 +1383,8 @@ export class DatasourceConnectionService {
           'Pass the stored record as it was before this update.',
       );
     }
+    // Read again after each wait, in the same step that goes on: two edits never rebuild at once.
+    while (this.swaps.has(name)) await this.swaps.get(name);
     const engine = this.cfg.engine();
     const oldDriver = engine?.getDriverByName?.(name);
     if (!oldDriver || !engine || typeof engine.unregisterDriver !== 'function') {
@@ -1295,7 +1395,7 @@ export class DatasourceConnectionService {
       // the safe direction for a host that cannot express a swap.
       return this.connect(record, { objects: opts.objects, context: opts.context });
     }
-    const oldOwnership = this.states.get(name)?.ownership;
+    const oldOwnership = this.ownershipOf(name);
 
     const restoreOldPool = (): void => {
       engine.registerDriver?.(oldDriver, false);
@@ -1313,36 +1413,52 @@ export class DatasourceConnectionService {
     const stillServingSuffix =
       " — the previous configuration's pool was kept and is still the one serving; the new configuration is NOT in force";
 
-    engine.unregisterDriver(name);
-    let result: ConnectResult;
-    try {
-      result = await this.connect(record, { objects: opts.objects, context: opts.context });
-    } catch (err) {
-      // `connect` re-throws authoring verdicts (an unhonourable `pool` block,
-      // #5714) after recording a failed state. Same settlement as a returned
-      // failure: the old pool comes back, the loud verdict stands.
-      restoreOldPool();
-      this.amendRetainedReason(name, stillServingSuffix);
-      throw err;
-    }
-
-    if (availabilityOf(result.status) === 'available') {
-      if (oldOwnership !== 'host' && typeof oldDriver.disconnect === 'function') {
-        try {
-          await oldDriver.disconnect();
-        } catch (err) {
-          this.logger?.warn?.(`datasource '${name}': closing the replaced pool failed: ${errMsg(err)}`);
-        }
+    const closeOldPool = async (): Promise<void> => {
+      if (oldOwnership === 'host' || typeof oldDriver.disconnect !== 'function') return;
+      try {
+        await oldDriver.disconnect();
+      } catch (err) {
+        this.logger?.warn?.(`datasource '${name}': closing the replaced pool failed: ${errMsg(err)}`);
       }
-      return result;
-    }
+    };
 
-    restoreOldPool();
-    this.amendRetainedReason(name, stillServingSuffix);
-    this.logger?.warn?.(
-      `datasource '${name}': rebuild after reconfigure failed (${result.reason ?? result.status})` +
-        stillServingSuffix,
-    );
+    // ⛔ No `await` between the reservation and the eviction, or between a failed
+    // verdict and the restore: a request in between would be routed past the name.
+    const swap = this.background.takeOver(name, async (slot) => {
+      engine.markDatasourceUnavailable?.({ name, kind: 'failed', publicDetail: PENDING_CONNECT_REASON });
+      engine.unregisterDriver?.(name);
+      let kept = false;
+      const keepOldPool = (): void => {
+        if (slot.released) return;
+        restoreOldPool();
+        this.amendRetainedReason(name, stillServingSuffix);
+        kept = true;
+      };
+      try {
+        const result = await this.runConnect(record, { objects: opts.objects, context: opts.context }, slot);
+        if (availabilityOf(result.status) !== 'available') keepOldPool();
+        return { result, kept };
+      } catch (err) {
+        // `runConnect` re-throws authoring verdicts (an unhonourable `pool`
+        // block, #5714) after recording a failed state. Same settlement as a
+        // returned failure: the old pool comes back, the loud verdict stands.
+        keepOldPool();
+        throw err;
+      } finally {
+        if (!kept) await closeOldPool();
+      }
+    });
+    const settled = swap.then(() => undefined, () => undefined);
+    this.swaps.set(name, settled);
+    void settled.then(() => { if (this.swaps.get(name) === settled) this.swaps.delete(name); });
+
+    const { result, kept } = await swap;
+    if (kept) {
+      this.logger?.warn?.(
+        `datasource '${name}': rebuild after reconfigure failed (${result.reason ?? result.status})` +
+          stillServingSuffix,
+      );
+    }
     return result;
   }
 
@@ -1365,11 +1481,14 @@ export class DatasourceConnectionService {
    * that driver — an `onEnable` bridge, the default's idempotent replay — and
    * this service closing it would pull a pool from under its real owner);
    * host-owned adopted instances are skipped inside {@link disconnect}.
+   *
+   * A background connect still open is ended and never waited for; one that had
+   * registered its driver and has no verdict yet is closed with the rest.
    */
   async disconnectAll(): Promise<void> {
-    const names = Array.from(this.states.entries())
-      .filter(([, st]) => st.status === 'connected')
-      .map(([n]) => n);
+    this.background.releaseUnregistered();
+    const names = new Set(this.background.registeredNames());
+    for (const [n, st] of this.states) if (st.status === 'connected') names.add(n);
     for (const n of names) {
       await this.disconnect(n, { asDefault: n === DEFAULT_DATASOURCE_NAME });
     }
@@ -1421,7 +1540,9 @@ export class DatasourceConnectionService {
    * The fail-fast throw's closing sentence is chosen by CAUSE (#5794): a driver
    * package that could not be loaded at all gets `pnpm install && pnpm build`
    * and nothing else, because for that cause both halves of the generic advice
-   * are actively harmful — see `connect-failure-remedy.ts`. Everything above
+   * are actively harmful — see `connect-failure-remedy.ts`. The `default`
+   * datasource has its own sentence, in the throw and in the banner: the escape
+   * hatch does not get `os start` past its main database. Everything above
    * that sentence, and every other cause's text, is unchanged.
    */
   private handleFailure(
@@ -1449,6 +1570,8 @@ export class DatasourceConnectionService {
   ): ConnectResult {
     const isExternal = record.schemaMode && record.schemaMode !== 'managed';
     const msg = `datasource '${record.name}': connect failed — ${reason}`;
+    const failure = connectionFailureOf(cause);
+    const failed: ConnectResult = { name: record.name, status, reason, ...(failure ? { failure } : {}) };
 
     const causes: string[] = [];
     if (context?.trigger === 'declared-auto') {
@@ -1477,24 +1600,27 @@ export class DatasourceConnectionService {
     }
     if (causes.length === 0) {
       this.logger?.warn?.(`${msg} — degrading (datasource left unconnected)`);
-      return { name: record.name, status, reason };
+      return failed;
     }
 
     const why = causes.join('; ');
+    const isDefault = record.name === DEFAULT_DATASOURCE_NAME;
     if (!resolveAllowDriverConnectFailure()) {
-      throw new Error(`${msg}. (${why} ⇒ fail-fast per ADR-0062 D5). ${connectFailureRemedy(cause)}`);
+      throw new Error(`${msg}. (${why} ⇒ fail-fast per ADR-0062 D5). ${connectFailureRemedy(cause, isDefault)}`);
     }
+    const until = recovery ?? 'until it is reachable AND the server is restarted: nothing re-runs the connect.';
+    const consequence = isDefault
+      ? defaultDegradedBootConsequence(cause, until)
+      : `starting anyway. Queries against the objects bound to it fail with ERR_DATASOURCE_UNAVAILABLE ` +
+        `(HTTP 503) ${until} Its state shows as 'error' in Setup → Datasources.`;
     const banner =
-      `⚠️ DEGRADED BOOT: ${msg} (${why}), but OS_ALLOW_DRIVER_CONNECT_FAILURE is set — starting ` +
-      `anyway. Queries against the objects bound to it fail with ERR_DATASOURCE_UNAVAILABLE (HTTP ` +
-      `503) ${recovery ?? 'until it is reachable AND the server is restarted: nothing re-runs the connect.'} ` +
-      `Its state shows as 'error' in Setup → Datasources. Unset OS_ALLOW_DRIVER_CONNECT_FAILURE ` +
-      `to restore fail-fast boot.`;
+      `⚠️ DEGRADED BOOT: ${msg} (${why}), but OS_ALLOW_DRIVER_CONNECT_FAILURE is set — ` +
+      `${consequence} Unset OS_ALLOW_DRIVER_CONNECT_FAILURE to restore fail-fast boot.`;
     this.logger?.warn?.(banner);
     // …and again on a channel the host cannot silence — see the helper's note
     // on `os serve`'s boot-quiet stdout capture.
     emitDegradedBootBanner(banner);
-    return { name: record.name, status, reason };
+    return failed;
   }
 }
 

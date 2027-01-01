@@ -20,6 +20,7 @@ vi.mock('../utils/terminal-confirm.js', () => ({
   askYesNo: async (question: string) => { terminal.asked.push(question); return terminal.answer; },
 }));
 const { default: Push } = await import('../commands/push.js');
+const { default: Pull } = await import('../commands/pull.js');
 const { isExitSignal } = await import('../utils/format.js');
 
 const config = await Config.load({ root: resolve(dirname(fileURLToPath(import.meta.url)), '../..') });
@@ -56,12 +57,14 @@ function put(files: ReadonlyMap<string, string>): void {
   }
 }
 
-async function push(...argv: string[]): Promise<{ exit: number; said: string }> {
+const push = (...argv: string[]): Promise<{ exit: number; said: string }> => run((args) => Push.run(args, config), argv);
+const pull = (): Promise<{ exit: number; said: string }> => run((args) => Pull.run(args, config), []);
+async function run(command: (args: string[]) => Promise<unknown>, argv: string[]): Promise<{ exit: number; said: string }> {
   const said: string[] = [];
   const spies = (['log', 'warn', 'error'] as const).map((face) => vi.spyOn(console, face).mockImplementation((...args: unknown[]) => void said.push(args.map(String).join(' '))));
   const args = argv.includes('--url') ? argv : [...argv, '--url', LOCAL];
   try {
-    await Push.run([ID, '--token', 'key-1234', ...args], config);
+    await command([ID, '--token', 'key-1234', ...args]);
     return { exit: 0, said: said.join('\n') };
   } catch (error) {
     if (!isExitSignal(error)) throw error;
@@ -154,7 +157,9 @@ describe('the yes it waits for', () => {
 describe('says which scripts the server will not run', () => {
   const body = (source: string): string => `body: { language: 'js', source: '${source}', capabilities: [] }`;
   const scripted = (source: string): ReadonlyMap<string, string> => folderWith({
-    'index.ts': (text) => text.replace("import * as objects from './objects/index.js';", "import * as objects from './objects/index.js';\nimport * as hooks from './hooks/index.js';").replace('  objects: exportsOf(objects),', '  objects: exportsOf(objects),\n  hooks: exportsOf(hooks),'),
+    'index.ts': (text) => text.replace("import * as objects from './objects/index.js';", "import * as objects from './objects/index.js';\nimport * as hooks from './hooks/index.js';\nimport * as flows from './flows/index.js';").replace('  objects: exportsOf(objects),', '  objects: exportsOf(objects),\n  hooks: exportsOf(hooks),\n  flows: exportsOf(flows),'),
+    'flows/index.ts': "export { CountFlow } from './count.flow.js';\n",
+    'flows/count.flow.ts': `import * as Automation from '@objectstack/spec/automation';\n\nexport const CountFlow: Automation.Flow = {\n  name: 'count',\n  label: 'Count',\n  type: 'autolaunched',\n  nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'one', type: 'script', label: 'One', config: { ${body(source)} } }],\n  edges: [{ id: 'e1', source: 'start', target: 'one' }],\n};\n`,
     'hooks/index.ts': "export { CheckDaysHook } from './check_days.hook.js';\n",
     'hooks/check_days.hook.ts': `import * as Data from '@objectstack/spec/data';\n\nexport const CheckDaysHook: Data.Hook = {\n  name: 'check_days',\n  object: 'leave_request',\n  events: ['beforeInsert'],\n  ${body(source)},\n};\n`,
     'objects/leave_type.object.ts': swap('  fields: {', `  actions: [\n    { name: 'recount', label: 'Recount', type: 'script', ${body(source)} },\n  ],\n  fields: {`),
@@ -164,6 +169,7 @@ describe('says which scripts the server will not run', () => {
     [['hook', 'action'], ["hook or action script", "    object 'leave_type'\n    hook 'check_days'", 'with OS_DISABLE_AUTHORED_HOOKS and OS_DISABLE_AUTHORED_ACTIONS.']],
     [['hook'], ["runs no hook script", ":\n    hook 'check_days'\n", 'with OS_DISABLE_AUTHORED_HOOKS.']],
     [['action'], ["runs no action script", ":\n    object 'leave_type'\n", 'with OS_DISABLE_AUTHORED_ACTIONS.']],
+    [['flow'], ['runs no flow script', ":\n    flow 'count'\n", 'with OS_DISABLE_AUTHORED_FLOW_SCRIPTS.']],
   ])('%j, before it asks, and pushes them all the same', async (unrun, lines) => {
     doors.unrun = unrun;
     put(scripted('return 1;'));
@@ -181,7 +187,7 @@ describe('says which scripts the server will not run', () => {
       put(scripted(`return ${unrun?.length};`));
       expect((await push()).said).not.toContain('will not run');
     }
-    doors.unrun = ['hook', 'action'];
+    doors.unrun = ['hook', 'action', 'flow'];
     put(new Map(scripted('return 0;')).set('apps/leave_app.app.ts', folderWith().get('apps/leave_app.app.ts')!.replace("label: 'Leave'", "label: 'Time off'")));
     expect(await push()).toMatchObject({ exit: 0, said: expect.not.stringContaining('will not run') });
   });
@@ -203,6 +209,32 @@ describe('says which scripts the server will not run', () => {
       put(withFlow(`Tidy ${automation}`));
       expect(await push()).toMatchObject({ exit: 0, said: expect.not.stringContaining('will not run') });
     }
+  });
+});
+
+describe('a position that gives a permission set of nobody', () => {
+  const withPosition = (sets: string, label = 'Clerk'): ReadonlyMap<string, string> => folderWith({
+    'index.ts': (text) => text.replace("import * as objects from './objects/index.js';", "import * as objects from './objects/index.js';\nimport * as permissions from './permissions/index.js';\nimport * as positions from './positions/index.js';")
+      .replace('  objects: exportsOf(objects),', '  objects: exportsOf(objects),\n  permissions: exportsOf(permissions),\n  positions: exportsOf(positions),'),
+    'permissions/index.ts': "export { LeaveStaff } from './leave_staff.permission.js';\n",
+    'permissions/leave_staff.permission.ts': "import * as Security from '@objectstack/spec/security';\n\nexport const LeaveStaff: Security.PermissionSet = {\n  name: 'leave_staff',\n  label: 'Staff',\n  objects: { leave_request: { allowRead: true } },\n};\n",
+    'positions/index.ts': "export { LeaveClerk } from './leave_clerk.position.js';\n",
+    'positions/leave_clerk.position.ts': `import * as Identity from '@objectstack/spec/identity';\n\nexport const LeaveClerk: Identity.Position = {\n  name: 'leave_clerk',\n  label: '${label}',\n  permissionSets: [${sets}],\n};\n`,
+  });
+
+  it('is named before the question, and pushed all the same', async () => {
+    put(withPosition("'leave_staff', 'leave_staf', 'crm_staff'"));
+    const { exit, said } = await push();
+    expect([exit, doors.items.has('position/leave_clerk')]).toEqual([0, true]);
+    expect(said).toMatch(/Neither these files nor \S+ holds a permission set of this name[^\n]*:\n    position 'leave_clerk' names 'leave_staf', 'crm_staff'\n/);
+    expect(said.indexOf('Neither these files')).toBeLessThan(said.indexOf('now holds'));
+  });
+
+  it('is not said of a set that the server holds, whoever made it', async () => {
+    doors.save('permission/crm_staff', { name: 'crm_staff', label: 'CRM', objects: {} });
+    doors.others.add('permission/crm_staff');
+    put(withPosition("'leave_staff', 'crm_staff'"));
+    expect(await push()).toMatchObject({ exit: 0, said: expect.not.stringContaining('Neither these files') });
   });
 });
 
@@ -233,4 +265,111 @@ describe('exits 1', () => {
     put(withoutType);
     expect(await push(...DELETE_IT)).toMatchObject({ exit: 1, said: expect.stringContaining('The next push tries again') });
   });
+});
+
+describe('a push whose end nobody saw', () => {
+  /** Both items say `label`. */
+  const saying = (label: string): ReadonlyMap<string, string> => folderWith({
+    'apps/leave_app.app.ts': swap("label: 'Leave'", `label: '${label}'`), 'objects/leave_type.object.ts': swap('Leave type', `${label} type`),
+  });
+  const live = (): unknown[] => ['app/leave_app', 'object/leave_type'].map((key) => doors.items.get(key)!.body.label);
+  const isPublish = (method: string, path: string): boolean => method === 'POST' && path.endsWith('/publish-drafts');
+  /** Pushes `files`, and loses the line to the server on the way. */
+  async function cutOff(files: ReadonlyMap<string, string>, at: (method: string, path: string) => boolean, done: boolean): Promise<void> {
+    put(files);
+    doors.cut = { at, done };
+    expect((await push()).exit).toBe(1);
+    doors.back();
+  }
+
+  it.each([
+    ['the server went away before the second draft', 2, false],
+    ['the answer to a saved draft was lost', 1, true],
+  ])('when %s: the next push goes on with what the files say by then', async (_, nth, done) => {
+    put(folderWith());
+    await push();
+    let saves = 0;
+    await cutOff(saying('Absence'), (method) => method === 'PUT' && (saves += 1) === nth, done);
+    expect([doors.drafts.size, live()]).toEqual([1, ['Leave', 'Leave type']]);
+
+    put(saying('Time off'));
+    const next = await push();
+    expect(next.exit, next.said).toBe(0);
+    expect([doors.drafts.size, live()]).toEqual([0, ['Time off', 'Time off type']]);
+    expect((await push()).said).toContain('already holds everything');
+  });
+
+  it.each([
+    ['before the publish', false, 'Leave'],
+    ['with the answer to the publish', true, 'Absence'],
+  ])('when the line went dead %s: the next push goes on with what the files say by then', async (_, done, meanwhile) => {
+    put(folderWith());
+    await push();
+    await cutOff(saying('Absence'), isPublish, done);
+    expect([doors.drafts.size, live()[0]]).toEqual([done ? 0 : 2, meanwhile]);
+
+    put(saying('Time off'));
+    const next = await push();
+    expect(next.exit, next.said).toBe(0);
+    expect([doors.drafts.size, live()]).toEqual([0, ['Time off', 'Time off type']]);
+  });
+
+  it('a pull after one that went through merges from what it sent, and finds no conflict', async () => {
+    put(folderWith());
+    await push();
+    await cutOff(saying('Absence'), isPublish, true);
+    doors.save('object/leave_request', { ...doors.items.get('object/leave_request')!.body, label: 'Request' });
+
+    put(saying('Time off'));
+    const pulled = await pull();
+    expect(pulled.exit, pulled.said).toBe(0);
+    expect(pulled.said).toContain("object 'leave_request'");
+    expect((await push()).exit).toBe(0);
+    expect([...live(), doors.items.get('object/leave_request')!.body.label]).toEqual(['Time off', 'Time off type', 'Request']);
+  });
+
+  it('a draft of it that the files no longer ask for is taken back, and a pull between the two changes nothing about that', async () => {
+    put(folderWith());
+    await push();
+    await cutOff(saying('Absence'), isPublish, false);
+    put(folderWith());
+    expect((await pull()).exit).toBe(0);
+    doors.writes.length = 0;
+    expect(await push()).toMatchObject({ exit: 0, said: expect.stringContaining("take back the draft of app 'leave_app' that an earlier push left") });
+    expect([doors.drafts.size, live(), doors.writes.some((w) => w.startsWith('POST'))]).toEqual([0, ['Leave', 'Leave type'], false]);
+    expect((await push()).said).toContain('already holds everything');
+  });
+
+  it('a draft of it that somebody changed since is theirs', async () => {
+    put(folderWith());
+    await push();
+    await cutOff(saying('Absence'), isPublish, false);
+    const theirs = { body: { ...doors.drafts.get('app/leave_app')!.body, label: 'Desk' }, version: 'theirs' };
+    doors.drafts.set('app/leave_app', theirs);
+    put(saying('Time off'));
+    expect(await push()).toMatchObject({ exit: 1, said: expect.stringContaining('Somebody drafted another change') });
+    expect(doors.drafts.get('app/leave_app')).toBe(theirs);
+  });
+
+  it('a package it created is its own, though the answer was lost', async () => {
+    await cutOff(folderWith(), (method, path) => method === 'POST' && path === '/packages', true);
+    expect([doors.manifest?.id, doors.items.size]).toEqual([ID, 0]);
+    put(saying('Time off'));
+    const next = await push();
+    expect(next.exit, next.said).toBe(0);
+    expect(live()).toEqual(['Time off', 'Time off type']);
+  });
+});
+
+it('a record of another database behind the same address does not count: a push undoes nothing there', async () => {
+  put(folderWith());
+  await push();
+  const first = doors;
+  doors = new Doors();
+  vi.stubGlobal('fetch', doors.fetch);
+  doors.manifest = { ...first.manifest };
+  for (const [key, { body }] of first.items) doors.save(key, key === 'app/leave_app' ? { ...body, label: 'Absence' } : body);
+
+  expect(await push()).toMatchObject({ exit: 1, said: expect.stringMatching(/the server is not the one of the last sync: [^]*app 'leave_app'/) });
+  expect(doors.writes).toEqual([]);
 });

@@ -29,8 +29,9 @@ import {
   ObjectStackDefinitionSchema,
   applyConversions,
   type ConversionNotice,
+  type ConversionTodoNotice,
 } from '@objectstack/spec';
-import { applyArtifactForwardConversions } from './artifact-forward-conversion.js';
+import { applyArtifactForwardConversions, type ArtifactUnprovenTotal } from './artifact-forward-conversion.js';
 import { SUPERSEDED_AT_THIS_DOOR, afterRetiringEntries, derivedRetiringIds } from './artifact-forward-conversion.test-support.js';
 
 const SUBJECT = 'dashboard-refresh-interval-to-refresh-interval-seconds';
@@ -425,4 +426,86 @@ describe('the major-19 type moves replay at the artifact door, in every window i
       });
     }
   }
+});
+
+describe('the entries that read across packages: each finds every body as all the entries before it leave it', () => {
+  it('a former primary table gives a sister package its group, then the grid keys, the columns and the title land on what that made', () => {
+    const line = {
+      name: 'ob_line', label: 'Line', pluralLabel: 'Lines', sharingModel: 'private',
+      fields: {
+        name: { type: 'text', label: 'Name' }, qty: { type: 'number', label: 'Qty' },
+        order: {
+          type: 'master_detail', label: 'Order', reference: 'ob_order', relatedList: 'primary', relatedListTitle: 'Positions',
+          relatedListColumns: ['qty', 'name'], inlineTitle: 'Rows', inlineEdit: 'form', inlineAmountField: 'qty',
+        },
+      },
+    };
+    const visit = { ...line, name: 'ob_visit', label: 'Visit', fields: { name: line.fields.name, order: { ...line.fields.order, relatedList: undefined, relatedListColumns: undefined, relatedListTitle: 'Visits', inlineTitle: undefined, inlineEdit: undefined, inlineAmountField: undefined } } };
+    const definition = JSON.parse(JSON.stringify(optionB(
+      '^19.0.0',
+      { objects: [{ name: 'ob_order', label: 'Order', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } }, visit] },
+      { objects: [line] },
+    ))) as OptionB;
+    const { definition: out, notices } = applyArtifactForwardConversions(definition, { runtimeSpecVersion: '19.1.0' });
+
+    const order = (out.packages[1]!.manifest.objects as Body[])[0]!;
+    expect(order.fieldGroups).toEqual([{ key: 'ob_line', label: 'Rows', relatedList: 'ob_line.order', inlineEdit: 'form', amountField: 'qty' }]);
+    // The page draws a list a group places first, so the group had to stand before the names were written.
+    expect(order.relatedLists).toEqual(['ob_line', { list: 'ob_visit', label: 'Visits' }, '*']);
+    expect(out.packages[0]!.manifest.objectExtensions).toEqual([
+      { extend: 'ob_order', place: [{ list: 'ob_line', columns: ['qty', 'name'], label: 'Positions' }] },
+    ]);
+    expect(entryGate(out)).toEqual([[], []]);
+
+    // Once each, the definition's own notices first and then each body's, whichever stretch gave them.
+    expect(new Set(notices.map((n) => `${n.path}|${n.from}`)).size).toBe(notices.length);
+    const root = notices.filter((n) => n.conversionId !== 'field-title-keys-to-parent' || !n.path.includes('packages[1]'));
+    expect(notices.slice(0, root.length)).toEqual(root);
+    const again = applyArtifactForwardConversions(out, { runtimeSpecVersion: '19.1.0' });
+    expect(again.definition).toBe(out);
+    expect(again.notices).toEqual([]);
+  });
+});
+
+describe('a page entry whose amount column the definition does not prove: the one site left as written that the result carries', () => {
+  const entry = (childObject: string, over: Body = {}): Body => ({ childObject, totalField: 'total', ...over });
+  const pages = [{
+    name: 'ob_desk', label: 'Desk', type: 'app', template: 'default', kind: 'full', isDefault: false,
+    regions: [{ name: 'main', components: [{
+      type: 'object-master-detail-form',
+      properties: { objectName: 'ob_order', details: [entry('ob_line'), entry('ob_elsewhere'), { childObject: 'ob_elsewhere', amountField: '' }] },
+    }] }],
+  }];
+  const orders = { objects: [{ name: 'ob_order', label: 'Order', sharingModel: 'private', fields: { total: { type: 'currency', label: 'Total' } } }], pages };
+  const lines = {
+    objects: [{
+      name: 'ob_line', label: 'Line', sharingModel: 'private',
+      fields: { net: { type: 'currency', label: 'Net' }, order: { type: 'master_detail', label: 'Order', reference: 'ob_order', inlineAmountField: 'net' } },
+    }],
+  };
+  const at = (root: string): string => `${root}pages[0].regions[0].components[0].properties.details`;
+  const details = (body: Body): unknown => JSON.parse(JSON.stringify(body)).pages[0].regions[0].components[0].properties.details;
+
+  it('in an app of several packages: once, located from the definition root, beside the column a sister package proves', () => {
+    const { definition, unprovenTotals } = applyArtifactForwardConversions(optionB('^19.0.0', lines, orders), { runtimeSpecVersion: '19.1.0' });
+    expect(details(definition.packages[0]!.manifest)).toEqual([
+      entry('ob_line', { amountField: 'net' }), entry('ob_elsewhere'), { childObject: 'ob_elsewhere', amountField: '' },
+    ]);
+    expect(unprovenTotals).toEqual([{
+      conversionId: 'master-detail-amount-field-defaulted',
+      path: `${at('packages[0].manifest.')}[1].totalField`,
+      reason: expect.stringContaining('Set `amountField` to the numeric child column to sum, or delete `totalField`.'),
+    }]);
+    // Mirrors the spec's own notice, so a renamed member there fails to compile here.
+    expect(unprovenTotals satisfies Pick<ConversionTodoNotice, keyof ArtifactUnprovenTotal>[]).toBe(unprovenTotals);
+  });
+
+  it('in a flat package body, and nowhere where the window is closed', () => {
+    const body = { ...ORDERS, ...engines('^19.0.0'), ...orders };
+    const open = applyArtifactForwardConversions(body, { runtimeSpecVersion: '19.1.0' });
+    expect(open.definition).toBe(body);
+    expect(open.unprovenTotals.map((u) => u.path)).toEqual([0, 1].map((i) => `${at('')}[${i}].totalField`));
+    const closed = { ...body, ...engines(`^${currentSurfaceFloor('19.1.0')}`) };
+    expect(applyArtifactForwardConversions(closed, { runtimeSpecVersion: '19.1.0' }).unprovenTotals).toEqual([]);
+  });
 });

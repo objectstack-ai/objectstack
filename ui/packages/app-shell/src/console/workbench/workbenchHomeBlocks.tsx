@@ -63,6 +63,8 @@ export interface WorkbenchHomeData {
   tasks: WorkbenchTasksReading;
   /** 「Customize home」, for the greeting's line to end with; absent where the home draws it on a line of its own. */
   customize?: ReactNode;
+  /** The shell's expand-sidebar button, for the greeting's line to start with (objectstack#47411); absent where the home draws it above. */
+  sidebarExpand?: ReactNode;
   /** The launcher's apps (`useLauncherApps`) and the routed app list. */
   launcherApps: readonly any[];
   routeApps: readonly any[];
@@ -145,10 +147,13 @@ function TodayBlock(data: WorkbenchHomeData): ReactNode {
 }
 
 const BLOCKS: Readonly<Record<string, WorkbenchHomeBlock>> = {
-  'workbench:greeting': ({ summary, customize, t }) =>
-    customize ? (
+  'workbench:greeting': ({ summary, customize, sidebarExpand, t }) =>
+    customize || sidebarExpand ? (
       <div className="flex items-start justify-between gap-4">
-        <HomeGreeting summary={summary} t={t} />
+        <div className="flex min-w-0 items-start gap-2 [&>button]:mt-0.5">
+          {sidebarExpand}
+          <HomeGreeting summary={summary} t={t} />
+        </div>
         {customize}
       </div>
     ) : (
@@ -165,9 +170,10 @@ const BLOCKS: Readonly<Record<string, WorkbenchHomeBlock>> = {
   // home read them, for this card, the greeting and the ask slot's overdue chip.
   'workbench:tasks': ({ hostAppSegment, tasks }) => <WorkbenchTaskColumn appSegment={hostAppSegment} tasks={tasks} />,
   // No empty strip on a first run: the section appears with its first recent
-  // item. Where the sidebar's Recent lists these rows (objectstack#39948) the
-  // home does not repeat them: that is between a phone and the home's left
-  // menu, which has no Recent of its own (objectstack#46560).
+  // item (an opened object or list view is none, objectstack#47340). Where the
+  // sidebar's Recent lists what was opened (objectstack#39948) the home does
+  // not repeat it: that is between a phone and the home's left menu, which has
+  // no Recent of its own (objectstack#46560).
   'workbench:recent': ({ phone, appsInMenu, recents, navigate, t }) =>
     (phone || appsInMenu) && recents.items.length > 0 ? (
       <HomeContinue

@@ -108,8 +108,8 @@ export const zhHant: TranslationData = {
         nav_approval_requests: { label: '核准請求' },
         nav_approval_actions: { label: '核准歷史' },
         // `核准委派` is sys_approval_delegation's object label, the page the entry
-        // opens (epic #39050); the former 「（外出）」 qualifier stays a search word.
-        nav_approval_delegations: { label: '核准委派', keywords: ['外出'] },
+        // opens (epic #39050); the former name stays a search word, shown as 「原名 …」.
+        nav_approval_delegations: { label: '核准委派', keywords: ['核准委派（外出）'] },
 
         // Each nav_settings_* entry reads as its hub card's title in
         // service-settings' zh-Hant bundle (`setup-nav-hub-parity.test.ts`), so
@@ -141,17 +141,17 @@ export const zhHant: TranslationData = {
         nav_notification_preferences: { label: '通知偏好設定' },
         nav_notification_templates: { label: '通知範本' },
 
-        nav_sessions: { label: '線上工作階段', keywords: ['工作階段'] },
+        nav_sessions: { label: '工作階段', keywords: ['線上工作階段'] },
         nav_audit_logs: { label: '稽核日誌' },
         nav_notifications: { label: '傳送記錄', keywords: ['通知'] },
         nav_notification_events: { label: '通知事件' },
 
         // Integrations — contributed at RUNTIME by the owning capability
         // plugins (ADR-0029 K2), so no static walk of SETUP_APP can see them.
-        // `Webhooks` stays the loanword deliberately, as in zh-CN: sys_webhook's
-        // own zh-Hant object label is `Webhook` too, and this bundle is where
-        // that choice is RECORDED rather than reached by falling back (#5750).
-        nav_webhooks: { label: 'Webhooks' },
+        // `Webhook` stays the loanword deliberately, as in zh-CN: spelled as
+        // sys_webhook's own zh-Hant object label, and this bundle is where that
+        // choice is RECORDED rather than reached by falling back (#5750).
+        nav_webhooks: { label: 'Webhook' },
         nav_http_deliveries: { label: 'HTTP 傳送' },
         nav_datasources: { label: '資料來源' },
         nav_connector_credentials: { label: '連接器憑證' },

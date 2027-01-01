@@ -2,8 +2,7 @@
 
 // Who an approver slot resolves to, around the group reads: a step's slate,
 // expanded spec by spec (`expandApprovers`), each spec resolved to its people
-// (`resolveApproverSpec`); which
-// organization's directory an approver is looked up in (ADR-0105 D9), an
+// (`resolveApproverSpec`), always in the request's own organization; an
 // `expression` approver's evaluation and expansion, the out-of-office
 // delegation a person's slot is rerouted along, whether an address names an
 // account, and the warnings a slot logs when it resolves to nobody or its read
@@ -15,17 +14,11 @@
 // made with the one system context the host hands it (`systemContext`), so the
 // service's declaration stays the only one.
 
-import { approverTypeIsOrgScoped, canonicalApproverType } from '@objectstack/spec/automation';
+import { APPROVER_ORGANIZATION_RETIRED, canonicalApproverType } from '@objectstack/spec/automation';
 import { ExpressionEngine, collectCelRootIdentifiers } from '@objectstack/formula';
 import { isGrantActive } from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import {
-  filterApproversWhoCanRead,
-  resolveApproverDirectoryOrg,
-  type ApproverOrgScopeDeps,
-  type ApproverOrgScopeEngine,
-} from '../approver-org-scope.js';
 import {
   PLATFORM_ADMIN_ADDRESS,
   readsAsPlatformAdminAddress,
@@ -42,7 +35,6 @@ import {
   APPROVER_EXPRESSION_ROOTS,
   ApproverDirectoryUnreadableError,
   type ApproverExpressionContext,
-  crossOrgFilterReadFailure,
   DIRECTORY_REFUSING_APPROVER_TYPES,
   GRAPH_APPROVER_TYPES,
   OOO_MAX_CHAIN,
@@ -53,13 +45,14 @@ import type { ApprovalSubject } from './approver-company-levels.js';
 import type { ApproverHolders } from './approver-holders.js';
 import type { SlateMembership } from './current-members.js';
 import { organizationNamed } from './ids.js';
+import type { AddressedAccount } from './person-address.js';
 import { csvSplit } from './rows.js';
 
 /**
  * An approver entry that cannot be answered as it is written: its `expression`
  * does not parse, reads what is not bound, cannot be evaluated or yields
  * something that is no id, or the resolver refuses what the entry declares
- * (`resolveAs`, `organization`).
+ * (an unknown `resolveAs`, the retired `organization`).
  *
  * The class says where the failure comes from, so nobody has to read the
  * message: a failed read of an approver's people is never one of these. A step
@@ -68,6 +61,12 @@ import { csvSplit } from './rows.js';
  * after a failed read.
  */
 export class UnanswerableApproverError extends Error {}
+
+/** A person an authored value names: `slot` as the slate stores them, `asked` as a look-up by user id takes them. */
+interface NamedPerson {
+  readonly slot: string;
+  readonly asked: string;
+}
 
 /** What `ApprovalService` hands its one {@link ApproverResolver}. */
 export interface ApproverResolverDeps {
@@ -86,13 +85,6 @@ export interface ApproverResolverDeps {
    */
   readonly holders: ApproverHolders;
   /**
-   * [ADR-0105 D9] The tenancy posture provider the org-scope helpers ask,
-   * asked on every call: the host's slot is late-bound
-   * (`attachTenancyPosture`), so the module never keeps the provider it saw at
-   * construction.
-   */
-  readonly tenancyPosture: () => string | undefined;
-  /**
    * The host's clock, asked on every call for the instant a slate resolved
    * without one ({@link ApproverResolver.expandApprovers}' `now`) is judged
    * at. A getter: the host assigns its clock after it builds this module.
@@ -105,7 +97,6 @@ export class ApproverResolver {
   private readonly logger?: ApprovalServiceOptions['logger'];
   private readonly systemContext: ExecutionContext;
   private readonly holders: ApproverHolders;
-  private readonly tenancyPosture: () => string | undefined;
   private readonly clock: () => ApprovalClock;
 
   constructor(deps: ApproverResolverDeps) {
@@ -113,37 +104,20 @@ export class ApproverResolver {
     this.logger = deps.logger;
     this.systemContext = deps.systemContext;
     this.holders = deps.holders;
-    this.tenancyPosture = deps.tenancyPosture;
     this.clock = deps.clock;
   }
 
-  /** Deps bundle for the ADR-0105 D9 org-scope helpers. */
-  get orgScopeDeps(): ApproverOrgScopeDeps {
-    return {
-      engine: this.engine as unknown as ApproverOrgScopeEngine,
-      posture: this.tenancyPosture,
-      logger: this.logger,
-    };
-  }
-
   /**
-   * [ADR-0105 D9] Which organization's directory resolves ONE approver spec.
-   * Absent declaration ⇒ the request's own organization (unchanged, no reads).
+   * Refuse an entry that still carries the retired `organization` (ADR-0105 D9).
+   *
+   * The flow contract refuses the key wherever a flow is built, saved or
+   * published. A flow stored before loads with a finding, and its step is
+   * refused here, where the approver is looked up. A blank value never named an
+   * organization, and an expression that names people looks none up.
    */
-  async directoryOrgFor(a: any, requestOrgId: string | null | undefined): Promise<string | null | undefined> {
-    const rawType = String(a?.type ?? '');
-    try {
-      return await resolveApproverDirectoryOrg(
-        this.orgScopeDeps,
-        a?.organization,
-        requestOrgId,
-        rawType,
-        approverTypeIsOrgScoped(rawType),
-      );
-    } catch (err) {
-      // It throws only to refuse the declaration. A read of the organizations that fails there is
-      // answered as an organization that does not exist, and is refused in the same words.
-      throw new UnanswerableApproverError(err instanceof Error ? err.message : String(err));
+  refuseRetiredOrganization(a: any): void {
+    if (typeof a?.organization === 'string' && a.organization.trim() !== '') {
+      throw new UnanswerableApproverError(`VALIDATION_FAILED: ${APPROVER_ORGANIZATION_RETIRED}`);
     }
   }
 
@@ -290,10 +264,12 @@ export class ApproverResolver {
       // warns and adds no slot, so a slate it leaves empty reaches the node's
       // onEmptyApprovers; a failed read keeps the slot.
       const slots: Array<{ id: string }> = [];
-      const membership = await this.membershipOf(raw, organizationId);
-      for (const id of raw) {
-        const routed = await this.applyOooDelegation(
-          id, now, organizationId, substitutions, membership, slotsFollowDelegation,
+      const named = await this.namedPeople(raw);
+      const membership = await this.membershipOf(named.map(({ asked }) => asked), organizationId);
+      for (const person of named) {
+        const id = person.slot;
+        const routed = await this.routeOf(
+          person, now, organizationId, substitutions, membership, slotsFollowDelegation,
         );
         if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
           this.logger?.warn?.(
@@ -308,31 +284,14 @@ export class ApproverResolver {
       }
       return { slots, raw };
     }
-    // [ADR-0105 D9] An expression that re-expands into a graph kind consults the
-    // same org-scoped directories the static types do, so it honours the same
-    // targeting. Resolved once for the whole slate, before the per-value loop —
-    // the declaration is a property of the spec, not of what the CEL returned.
-    const directoryOrg = await this.directoryOrgFor(a, organizationId);
-    const crossOrg = directoryOrg !== organizationId;
-    // Whose members the expansion screens to; a cross-organization slate is
-    // screened to the request's below.
-    const memberOf = crossOrg ? null : directoryOrg;
+    this.refuseRetiredOrganization(a);
     const slots: Array<{ id: string; subGroup: string }> = [];
     for (const key of raw) {
       let users: string[] = [];
       try {
-        if (resolveAs === 'department') users = await this.holders.expandBusinessUnitUsers(key, directoryOrg, memberOf, now);
-        else if (resolveAs === 'position') {
-          users = await this.holders.expandPositionUsers(key, directoryOrg, memberOf, crossOrg ? undefined : subject);
-        }
-        // #10230: `directoryOrg` and NOT the request org, the opposite of the
-        // static `team` branch — and deliberately so. `expression` IS org-scoped
-        // (APPROVER_ORG_SCOPED), so a declaration here resolves to a legitimately
-        // retargeted sibling organization and the team must belong to the
-        // directory actually being consulted. `filterApproversWhoCanRead` below
-        // then applies the D2 read screen to what comes back, exactly as it
-        // already does for the other `resolveAs` kinds.
-        else if (resolveAs === 'team') users = await this.holders.expandTeamUsers(key, directoryOrg, memberOf);
+        if (resolveAs === 'department') users = await this.holders.expandBusinessUnitUsers(key, organizationId, now);
+        else if (resolveAs === 'position') users = await this.holders.expandPositionUsers(key, organizationId, subject);
+        else if (resolveAs === 'team') users = await this.holders.expandTeamUsers(key, organizationId);
         else {
           throw new UnanswerableApproverError(
             `VALIDATION_FAILED: expression approver has unknown resolveAs '${resolveAs}' — `
@@ -346,7 +305,7 @@ export class ApproverResolver {
         // static types, and refuses the node the same way.
         if (onDirectoryFailure === 'refuse' && DIRECTORY_REFUSING_APPROVER_TYPES.has(resolveAs)) {
           throw new ApproverDirectoryUnreadableError({
-            type: resolveAs, value: key, organizationId: directoryOrg,
+            type: resolveAs, value: key, organizationId,
             failedRead: err instanceof Error ? err.message : String(err), expression: source, cause: err,
           });
         }
@@ -356,25 +315,6 @@ export class ApproverResolver {
         // at staffing it.
         this.warnExpansionFailed(resolveAs, key, organizationId, err instanceof Error ? err.message : String(err), source);
         users = [];
-      }
-      if (crossOrg && users.length) {
-        try {
-          users = await filterApproversWhoCanRead(this.orgScopeDeps, users, organizationId, {
-            approverType: resolveAs, value: key, directoryOrgId: directoryOrg,
-          });
-        } catch (err) {
-          // [#29604] The read filter is a read behind a `team` or `position`
-          // value as much as the expansion is: it refuses the node the same
-          // way, naming the filter's read as the static resolver's `bounded`
-          // does. Every other case fails as it always did.
-          if (onDirectoryFailure === 'refuse' && DIRECTORY_REFUSING_APPROVER_TYPES.has(resolveAs)) {
-            throw new ApproverDirectoryUnreadableError({
-              type: resolveAs, value: key, organizationId: directoryOrg,
-              failedRead: crossOrgFilterReadFailure(directoryOrg, organizationId, err), expression: source, cause: err,
-            });
-          }
-          throw err;
-        }
       }
       if (!users.length) {
         slots.push({ id: `${resolveAs}:${key}`, subGroup: key });
@@ -436,7 +376,8 @@ export class ApproverResolver {
     for (let hop = 0; hop < OOO_MAX_CHAIN; hop++) {
       const del = await this.lookupActiveDelegation(current, now, organizationId);
       if (!del) break;
-      const to = String(del.delegate_id ?? '').trim();
+      const named = String(del.delegate_id ?? '').trim();
+      const to = (await this.accountForEmail(named))?.email ?? named;
       if (!to || to === current || visited.has(to)) break; // no-op / self / cycle
       if (!readsAsPlatformAdminAddress(to) && await this.isOutsideSlateOrganization(to, membership)) {
         this.logger?.warn?.(
@@ -503,7 +444,7 @@ export class ApproverResolver {
    */
   private async isOutsideSlateOrganization(value: string, membership: SlateMembership): Promise<boolean> {
     if (!membership.organizationId || value.includes(':')) return false;
-    const person = value.includes('@') ? await this.accountIdForEmail(value) : value;
+    const person = value.includes('@') ? (await this.accountForEmail(value))?.id : value;
     return person !== undefined && membership.isOutside(person);
   }
 
@@ -517,19 +458,48 @@ export class ApproverResolver {
   }
 
   /**
-   * The id of the one `sys_user` row whose email is `value`, or `undefined`
-   * when `value` is not an email, no account carries it, or the read fails —
-   * the addressing path fails open, so a failed read leaves the value as is.
+   * The account the email `value` names, in any letter case
+   * ({@link ApproverHolders.accountOfAddress}), or `undefined` when `value` is
+   * not an email, names no one account, or the read fails: the addressing path
+   * fails open, so a failed read leaves the value as is.
    */
-  async accountIdForEmail(value: string): Promise<string | undefined> {
-    if (!value.includes('@') || value.includes(':')) return undefined;
-    try {
-      const rows = await this.engine.find('sys_user', {
-        where: { email: value }, fields: ['id'], limit: 1, context: this.systemContext,
-      } satisfies EngineQueryOptions);
-      const id = Array.isArray(rows) && rows[0]?.id != null ? String(rows[0].id) : '';
-      return id || undefined;
-    } catch { return undefined; }
+  async accountForEmail(value: string): Promise<AddressedAccount | undefined> {
+    try { return await this.holders.accountOfAddress(value); } catch { return undefined; }
+  }
+
+  /**
+   * The people `values` name, each as its slot stores it and as a look-up asks
+   * for it: an email is stored in the spelling of the account it names, and
+   * asked as that account's id. Everything else is both as written.
+   */
+  private async namedPeople(values: readonly string[]): Promise<NamedPerson[]> {
+    const out: NamedPerson[] = [];
+    for (const value of values) {
+      const account = await this.accountForEmail(value);
+      out.push(account ? { slot: account.email, asked: account.id } : { slot: value, asked: value });
+    }
+    return out;
+  }
+
+  /**
+   * Where the slot of `person` goes ({@link ApproverResolver.applyOooDelegation}).
+   * A delegation names its delegator by user id, so an email is asked as the
+   * id of the account carrying it; a route that ends on that id (no
+   * delegation, or one that routes back) keeps the address, in the account's
+   * own spelling: every reader of a slot compares it by exact text.
+   */
+  private async routeOf(
+    person: NamedPerson,
+    now: number,
+    organizationId: string | null | undefined,
+    collector: OooSubstitution[] | undefined,
+    membership: SlateMembership | undefined,
+    slotsFollowDelegation: boolean,
+  ): Promise<string[]> {
+    const routed = await this.applyOooDelegation(
+      person.asked, now, organizationId, collector, membership, slotsFollowDelegation,
+    );
+    return routed.map((id) => (id === person.asked ? person.slot : id));
   }
 
   /**
@@ -785,7 +755,7 @@ export class ApproverResolver {
       }
       if (opts?.originLabels && canonicalApproverType(String(a.type)) === 'queue' && ids.some((u) => !!u && !u.includes(':'))) {
         recordOriginLabel(opts.originLabels, approverOriginRef('queue', a.value), await resolveQueueOriginLabel(
-          this.holders.queueSource(), String(a.value), (await this.directoryOrgFor(a, organizationId)) ?? null, opts.callerPackageId ?? null,
+          this.holders.queueSource(), String(a.value), organizationId ?? null, opts.callerPackageId ?? null,
         ));
       }
     }
@@ -826,26 +796,8 @@ export class ApproverResolver {
         { deprecated: a.type, canonical: type },
       );
     }
-    // [ADR-0105 D9] WHERE this approver is looked up — the request's own
-    // organization unless the spec targets another one in the same group.
-    //
-    // Resolved HERE, above the `user` / `field` / `manager` early returns,
-    // because refusing a declaration on a directory-less type is one of the
-    // things this resolution DOES (those types name a person outright, so
-    // `organization` on them cannot narrow anything and an author who wrote it
-    // misunderstood the field). Resolving it after those returns made the
-    // refusal unreachable and the declaration silently inert — exactly the
-    // "ignored, not refused" behaviour ADR-0105 D9 rules out, and what the
-    // cloud group-posture dogfood caught.
-    //
-    // Costs nothing on the overwhelmingly common path: with no `organization`
-    // declared, the resolver returns the request org without reading anything.
-    const directoryOrg = await this.directoryOrgFor(a, organizationId);
-    const crossOrg = directoryOrg !== organizationId;
-    // Whose members the expansions below screen to; a cross-organization slate
-    // is screened to the request's by `bounded`.
-    const memberOf = crossOrg ? null : directoryOrg;
-
+    // Ahead of every type's own path, so no type carries the key unread.
+    this.refuseRetiredOrganization(a);
     // The platform administrators: ONE address slot, never the people in it.
     // Who may name this type is judged once, at node entry, before any slate
     // is resolved (`ApprovalService.platformAdminApproverRefusal`); who takes the slot
@@ -856,7 +808,7 @@ export class ApproverResolver {
       // #27397: the value is the slot only when an account carries it — asked
       // through the ONE "does this address resolve to a person" predicate the
       // reassign door asks ({@link ApproverHolders.reassignTargetRefusal}): a `sys_user` row
-      // carries the id (or the email, as stored). Asked with NO organization,
+      // carries the id (or the email, in any letter case). Asked with NO organization,
       // so it asks about the account alone: whether that person is a current
       // member of the request's organization is judged with the hop, in
       // {@link ApproverResolver.applyOooDelegation}, for this type as for every
@@ -872,15 +824,9 @@ export class ApproverResolver {
       // open, never empty a live slate on a hiccup). A value spelled as a
       // `type:value` literal is not asked: `slateNamesAPerson` already reads it
       // as naming no one.
-      // A delegation names its delegator by user id, so an email value is
-      // asked as the id of the account carrying it; a route that ends on that
-      // id (no delegation, or one that routes back) keeps the value as written.
-      const value = String(a.value);
-      const delegator = (await this.accountIdForEmail(value)) ?? value;
-      const routed = (await this.applyOooDelegation(
-        delegator, now, organizationId, substitutions, undefined, slotsFollowDelegation,
-      ))
-        .map((id) => (id === delegator ? value : id));
+      const [person] = await this.namedPeople([String(a.value)]);
+      const value = person.slot;
+      const routed = await this.routeOf(person, now, organizationId, substitutions, undefined, slotsFollowDelegation);
       // No route: the person is not a member here, so the value names no one
       // who could decide, as one no account carries.
       if (routed.length) {
@@ -899,10 +845,11 @@ export class ApproverResolver {
       // `user` does and adds no slot, so a slate it leaves empty reaches the
       // node's onEmptyApprovers; a failed read keeps the slot.
       const out: string[] = [];
-      const ids = csvSplit((record as any)[a.value]);
-      const membership = await this.membershipOf(ids, organizationId);
-      for (const id of ids) {
-        const routed = await this.applyOooDelegation(id, now, organizationId, substitutions, membership, slotsFollowDelegation);
+      const named = await this.namedPeople(csvSplit((record as any)[a.value]));
+      const membership = await this.membershipOf(named.map(({ asked }) => asked), organizationId);
+      for (const person of named) {
+        const id = person.slot;
+        const routed = await this.routeOf(person, now, organizationId, substitutions, membership, slotsFollowDelegation);
         if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
           this.logger?.warn?.(
             `[approvals] approver 'field:${a.value}' id '${id}' expanded to nobody — the slot names no one, so no `
@@ -916,29 +863,6 @@ export class ApproverResolver {
       }
       return out;
     }
-    // `directoryOrg` / `crossOrg` were resolved at the TOP of this method, so
-    // the refusal reaches directory-less types too. Resolution failures
-    // propagate: they are routing bugs, and that call sits OUTSIDE the
-    // swallowing try below on purpose (see the catch's comment).
-    //
-    // A cross-org slate is filtered to the people who can actually READ the
-    // request (D2 union); same-org routing is untouched and does no extra read.
-    //
-    // [#29604] A failure of the read filter itself is named as that read, not
-    // as the directory's, so the warning and the node's refusal below say which
-    // read could not be done.
-    const bounded = async (users: string[]): Promise<string[]> => {
-      if (!crossOrg) return users;
-      try {
-        return await filterApproversWhoCanRead(this.orgScopeDeps, users, organizationId, {
-          approverType: type, value: a.value != null ? String(a.value) : undefined,
-          directoryOrgId: directoryOrg,
-        });
-      } catch (err) {
-        throw Object.assign(new Error(crossOrgFilterReadFailure(directoryOrg, organizationId, err)), { cause: err });
-      }
-    };
-
     // The user a `manager` approver resolved FROM, kept for the warning below
     // when no manager comes back.
     let managerSubject: unknown;
@@ -947,40 +871,28 @@ export class ApproverResolver {
     let directoryFailure: string | undefined;
     try {
       if (type === 'team') {
-        // #10230: the request's OWN organization, not `directoryOrg`. They are
-        // provably equal on this branch (`team` is not org-scoped, so an
-        // `organization` declaration is refused above), and naming the request
-        // org says what the screen asserts: tenancy of the record being
-        // approved, never an ADR-0105 D9 retarget this type does not have.
         const users = await this.holders.expandTeamUsers(String(a.value), organizationId);
         if (users.length) return users;
       } else if (type === 'department' || type === 'business_unit' || type === 'bu') {
-        const users = await bounded(await this.holders.expandBusinessUnitUsers(String(a.value), directoryOrg, memberOf, now));
+        const users = await this.holders.expandBusinessUnitUsers(String(a.value), organizationId, now);
         if (users.length) return users;
       } else if (type === 'position') {
-        const users = await bounded(await this.holders.expandPositionUsers(
-          String(a.value), directoryOrg, memberOf, crossOrg ? undefined : subject,
-        ));
+        const users = await this.holders.expandPositionUsers(String(a.value), organizationId, subject);
         if (users.length) return users;
       } else if (type === 'org_membership_level') {
-        const users = await bounded(await this.holders.expandMembershipTierUsers(String(a.value), directoryOrg));
+        const users = await this.holders.expandMembershipTierUsers(String(a.value), organizationId);
         if (users.length) return users;
       } else if (type === 'queue') {
-        // [ADR-0142 D6] The queue's members at node entry, in the directory
-        // organization (a queue is an organization's: APPROVER_ORG_SCOPED), on
-        // the ADDRESSING purpose — the slate routes work, so the holders of a
-        // switched-off position stay on it (D2).
-        const users = await bounded(await this.holders.expandQueueUsers(String(a.value), directoryOrg, callerPackageId, memberOf));
+        // [ADR-0142 D6] The queue's members at node entry, in the request's
+        // organization (a queue is an organization's), on the ADDRESSING purpose:
+        // the slate routes work, so the holders of a switched-off position stay
+        // on it (D2).
+        const users = await this.holders.expandQueueUsers(String(a.value), organizationId, callerPackageId);
         if (users.length) return users;
       } else if (type === 'manager' && record) {
         const subject = (record as any)[a.value] ?? (record as any).owner_id;
         managerSubject = subject;
         if (subject) {
-          // #10153: the request's OWN organization, not `directoryOrg`. They are
-          // provably equal on this branch (`manager` is not org-scoped, so a
-          // `organization` declaration is refused above), and naming the request
-          // org says what the screen asserts: tenancy of the request, never an
-          // ADR-0105 D9 retarget this type does not have.
           const mgr = await this.holders.lookupManager(String(subject), organizationId);
           if (mgr) return this.applyOooDelegation(
             mgr, now, organizationId, substitutions, undefined, slotsFollowDelegation,
@@ -999,7 +911,7 @@ export class ApproverResolver {
       // as an empty one.
       if (onDirectoryFailure === 'refuse' && DIRECTORY_REFUSING_APPROVER_TYPES.has(type)) {
         throw new ApproverDirectoryUnreadableError({
-          type, value: a.value, organizationId: directoryOrg, failedRead: directoryFailure, cause: err,
+          type, value: a.value, organizationId, failedRead: directoryFailure, cause: err,
         });
       }
     }
@@ -1047,7 +959,7 @@ export class ApproverResolver {
         this.logger?.warn?.(
           `[approvals] approver 'queue:${a.value}' could not be expanded — a directory or read-filter lookup failed. `
           + `It adds no slot to this slate, as an empty queue adds none; fix the read (see error).`,
-          { type, value: a.value ?? null, organizationId: directoryOrg ?? null, error: directoryFailure },
+          { type, value: a.value ?? null, organizationId: organizationId ?? null, error: directoryFailure },
         );
         return [];
       }
@@ -1057,7 +969,7 @@ export class ApproverResolver {
           ? `the queue has no members in this organization, or no queue of that name exists there`
           : `no ownership-queue service is registered, so no queue can be expanded`)
         + `. It adds no slot to this request; a slate left naming no one is decided by the node's onEmptyApprovers.`,
-        { type, value: a.value ?? null, organizationId: directoryOrg ?? null },
+        { type, value: a.value ?? null, organizationId: organizationId ?? null },
       );
       return [];
     }

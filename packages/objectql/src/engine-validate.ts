@@ -43,13 +43,14 @@
  */
 
 import { withOperationTimezone } from './context-timezone.js';
+import { multiValueStorageForm } from '@objectstack/core';
 import { RAW_FILE_VALUES_CONTEXT_KEY } from '@objectstack/spec/data';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ValidateDataIssue, ValidateDataResponse } from '@objectstack/spec/api';
 import type { WriteObservabilityOptions } from '@objectstack/spec/contracts';
 import { validateRecordInScope, normalizeBlankTypedValues, normalizeNumericStringValues, ValidationError, authoredEntriesOf, valueShapeStrictEffective, mediaStrictEffective } from './validation/record-validator.js';
-import { evaluateValidationRules, hasParentScopedRequiredWhen, stripReadonlyFields, stripReadonlyWhenFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
+import { evaluateValidationRules, hasParentScopedRequiredWhen, stripReadonlyFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
 import { attachInsertSummaryDependents } from './engine-update.js';
 import {
@@ -64,6 +65,7 @@ import { insertRowBlanks, storedRowBlanks } from './declared-fields.js';
 import { declaredOptionLabels } from './formula-option-labels.js';
 import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
+import { previewReadonlyWhenLocks } from './preview-readonly-when.js';
 import { assertRecordCurrencyCodes, CURRENCY_CODE_REQUIRED_CODE, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs, RecordCurrencyCodeRequiredError, touchesRecordCurrency } from './validation/record-currency-code.js';
 import { assertUnitCodes, isUnitCodeRefusal, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes, UNIT_CODE_REQUIRED_CODE } from './validation/unit-code-membership.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
@@ -177,25 +179,19 @@ function appMayFillBlanks(
  *  - what `stored` holds already. The write forgives such a value (#29062);
  *    taken out here, it is not read for either. `stored` holds only what this
  *    caller's read door serves as stored, the image that forgiveness compares.
- *  - a field its `readonlyWhen` lock keeps. The write drops that value before
- *    it checks references. Named limit: a lock that cannot be judged here (it
- *    reads a `parent` header this preview did not load, or it faults) leaves
- *    its field unjudged, so the preview may accept what the write refuses.
- *    It never refuses for that reason a row the write accepts.
+ *  - a field in `unjudged`, whose `readonlyWhen` lock could not be judged on
+ *    what this caller is served ([#46967], `preview-readonly-when.ts`). What a
+ *    judged lock takes is out of `row` already. For such a field the preview
+ *    may accept a reference the write refuses. It never refuses for that
+ *    reason a row the write accepts.
  */
 function addedReferences(
-  schema: { fields?: Record<string, any> } | undefined,
   row: Record<string, unknown>,
   stored: Record<string, unknown>,
-  parent: Record<string, unknown> | undefined,
-  timezone: string | undefined,
+  unjudged: readonly string[],
 ): Record<string, unknown> {
-  let added = { ...row };
-  try {
-    added = { ...stripReadonlyWhenFields(schema, added, stored, undefined, parent, { timezone }) };
-  } catch {
-    for (const name of Object.keys(added)) if (schema?.fields?.[name]?.readonlyWhen) delete added[name];
-  }
+  const added = { ...row };
+  for (const name of unjudged) delete added[name];
   for (const [name, value] of Object.entries(added)) {
     const members = Array.isArray(value) ? value : [value];
     const left = referencesBesideStoredMembers({ [name]: members }, stored, name)[name] as unknown[];
@@ -226,8 +222,11 @@ function addedReferences(
  * first, in the write's order (`computed-write-steps.ts`), and put on the row
  * beside it: a rule that compares the two sees the pair the write stores.
  *
- * Answers, per row, the fields whose sent value the write would replace, and
- * the refusal of a conversion made here.
+ * [#46967] `beforeHooks` is the write's first pass alone: every computed field
+ * in one silent pass and no conversion, the row its `readonlyWhen` locks judge.
+ *
+ * Answers, per row, the fields whose sent value the write would replace, the
+ * refusal of a conversion made here, and the fields left out (`left`).
  */
 async function computePreviewedExpressions(
   host: Pick<ValidateHost, 'facade' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'homeAmountServing' | '_registry' | 'find'>,
@@ -235,13 +234,14 @@ async function computePreviewedExpressions(
   write: {
     object: string; schema: any; mode: 'insert' | 'update'; context: ExecutionContext | undefined; mayWrite: boolean;
     permissionResolution: ReturnType<ObjectQL['permissionResolution']>; onFault: StoredExpressionServing['onFault'];
+    beforeHooks?: true;
   },
   rows: Record<string, unknown>[],
   storedRows: ReadonlyArray<Record<string, unknown> | undefined>,
   withheld: ReadonlyArray<readonly string[]>,
   suppliedRows: ReadonlyArray<Record<string, unknown>>,
   skip: (i: number) => boolean,
-): Promise<{ replaced: string[][]; refusals: unknown[] }> {
+): Promise<{ replaced: string[][]; refusals: unknown[]; left: string[][] }> {
   const { object, schema, mode, context } = write;
   const names = new Set(plan.map((entry) => entry.name));
   const homeServing = host.homeAmountServing(context);
@@ -256,8 +256,8 @@ async function computePreviewedExpressions(
     ]),
   };
   // The write's first pass is silent. Without it the answer is the same where no computed field reads another.
-  const sinks = storedExpressionsReading(plan, names).length > 0 ? [undefined, write.onFault] : [write.onFault];
-  const steps = planComputedSteps(plan, schema);
+  const sinks = !write.beforeHooks && storedExpressionsReading(plan, names).length > 0 ? [undefined, write.onFault] : [write.onFault];
+  const steps = write.beforeHooks ? { first: plan, rounds: [] } : planComputedSteps(plan, schema);
   const conversions = planConversions(schema);
   const refusals: unknown[] = [];
   const hops = write.mayWrite ? [] : plan.flatMap((entry) => [...(entry.hops?.keys() ?? [])]);
@@ -329,7 +329,8 @@ async function computePreviewedExpressions(
       await compute(round.expressions.filter((entry) => part.includes(entry)), open, write.onFault);
     }
   }
-  return { refusals, replaced: judged.map((part, i) => replacedStoredExpressionFields(part.filter(({ name }) => name in rows[i]!), suppliedRows[i], sent[i], [rows[i]!])) };
+  const left = judged.map((part) => plan.flatMap((entry) => (part.includes(entry) ? [] : [entry.name])));
+  return { refusals, left, replaced: judged.map((part, i) => replacedStoredExpressionFields(part.filter(({ name }) => name in rows[i]!), suppliedRows[i], sent[i], [rows[i]!])) };
 }
 
 /** The body of `ObjectQL#validate`; the method's docblock there is its contract. */
@@ -498,9 +499,11 @@ export async function validate(
   // every update door folds the target id into the payload (`updateData`) —
   // and is never judged as a payload key (#8093, ADDRESSING IS NOT PAYLOAD).
   // [#22445] That address now names the stored row the rules judge (the
-  // `storedRows` block below). `readonlyWhen` and the primary-key strip are
-  // still not run: they remain the named limit `ValidateDataResponse`
-  // states, so the preview can report fewer drops than the update.
+  // `storedRows` block below). The `readonlyWhen` locks are judged once
+  // that row is read ([#46967], `locks` below). The primary-key strip is not
+  // run, and a lock on a value this caller is not served is not judged: the
+  // named limits `ValidateDataResponse` states, so the preview can report
+  // fewer drops than the update.
   //
   // [#20922] Each strip's result is recorded twice at the strip itself: into
   // the batch-level union the listener reports (unchanged), and into the
@@ -516,7 +519,8 @@ export async function validate(
   const collectTaken = (i: number, before: Record<string, unknown>, after: Record<string, unknown>): void => {
     recordTaken(i, Object.keys(before).filter((k) => !(k in after)));
   };
-  if (!options?.context?.isSystem) {
+  const staticStripRuns = !options?.context?.isSystem;
+  if (staticStripRuns) {
     const preserveAudit = options?.context?.preserveAudit === true;
     if (mode === 'insert') {
       for (let i = 0; i < rows.length; i++) {
@@ -689,9 +693,45 @@ export async function validate(
   // and nothing below runs or is read for it. Where a hook may still fill an
   // input, a fault is not the write's answer, so it is not reported.
   const storedExpressionPlan = planStoredExpressions(schemaForValidation);
+  const previewWrite = { object, schema: schemaForValidation, mode, context: options?.context, mayWrite, permissionResolution };
+  // [#46967] What the update's `readonlyWhen` locks take, out of the rows before
+  // anything computes over them or judges them. Judged on the row as it was
+  // before the static strip, so a key both take is reported as the update
+  // reports it: `readonly_when`. An insert judges no lock.
+  const locks = mode !== 'update' ? [] : await previewReadonlyWhenLocks(
+    schemaForValidation as any,
+    rows.map((_, i) => (storedRows[i] && !wallRefusalOf(i)
+      ? { sent: heldBeforeStrips[i]!, stored: storedRows[i]!, withheld: withheldColumns[i]!, wallJudgesOrganization: wallJudgesOrganizationOf(i) }
+      : undefined)),
+    {
+      staticStripRuns,
+      preserveAudit: options?.context?.preserveAudit === true,
+      timezone: options?.context?.timezone,
+      mayDiffer: appMayFill,
+      computed: async (payloads, skip) => {
+        if (storedExpressionPlan.length === 0) return [];
+        const { left } = await computePreviewedExpressions(this, storedExpressionPlan, { ...previewWrite, onFault: undefined, beforeHooks: true }, payloads, storedRows, withheldColumns, rawRows, skip);
+        return left;
+      },
+      headers: async (fk, ids) => {
+        const { parents, servedColumns } = await this.resolvePreviewParents(schemaForValidation, ids.map((id) => ({ [fk]: id })), ids.map(() => undefined), options?.context);
+        return parents.map((row, k) => ({ row, served: servedColumns[k]! }));
+      },
+    },
+  );
+  locks.forEach(({ taken }, i) => {
+    if (taken.length === 0) return;
+    rows[i] = Object.fromEntries(Object.entries(rows[i]!).filter(([key]) => !taken.includes(key)));
+    readonlyDroppedPerRow[i] = readonlyDroppedPerRow[i]!.filter((key) => !taken.includes(key));
+  });
+  // [#46958] One value an earlier release stored bare in a list field counts as
+  // the list it stands for, as the update's judgement of the field counts it.
+  for (const { name } of storedExpressionPlan.filter((entry) => entry.list)) {
+    for (const stored of storedRows) if (stored && name in stored) stored[name] = multiValueStorageForm(stored[name]);
+  }
   const faultSink = appMayFill || !mayWrite ? undefined : this.facade['formulaFaultSink'](object);
   const { replaced: expressionReplacedPerRow, refusals: conversionRefusals } = storedExpressionPlan.length === 0 ? { replaced: [], refusals: [] } : await computePreviewedExpressions(this, storedExpressionPlan, {
-    object, schema: schemaForValidation, mode, context: options?.context, mayWrite, permissionResolution,
+    ...previewWrite,
     onFault: faultSink && mode === 'insert' ? withoutAwaitedNumberFaults(faultSink, storedExpressionPlan, schemaForValidation) : faultSink,
   }, rows, storedRows, withheldColumns, rawRows, (i) => wallRefusalOf(i) !== undefined);
   // [#45535] A record number is issued after the write validates, so a required
@@ -714,6 +754,7 @@ export async function validate(
       computedStrip.dropped.filter((key) => admittedTook(computedStrip.droppedPerRow, key)),
       readonlyDropped.filter((key) => admittedTook(readonlyDroppedPerRow, key)),
       [...new Set(expressionReplacedPerRow.flat())],
+      [...new Set(locks.flatMap(({ taken }) => taken))],
     );
     for (const drop of drops) {
       try {
@@ -747,11 +788,7 @@ export async function validate(
   // see {@link resolvePreviewParents}. A header the caller cannot read binds
   // as a missing header binds; unlike the write, a header column the read
   // door did not serve this caller as stored is judged as empty.
-  //
-  // Named limit: the update's `readonlyWhen` judgement of the FK itself
-  // (`settleMasterDetailLanding` ①) is not run, the limit `readonlyWhen`
-  // already holds in this preview, so a repoint that lock would take back
-  // out is judged against the header it names.
+  // [#46967] A repoint a lock takes back out is out of the view already.
   const previewParents = hasParentScopedRequiredWhen(schemaForValidation as any)
     ? await this.resolvePreviewParents(schemaForValidation, judgedViews, storedRows, options?.context)
     : undefined;
@@ -820,7 +857,7 @@ export async function validate(
   // together, as a multi-row insert reads them (`reference-check-batch.ts`).
   const updateReferences = mode === 'update' && mayWrite
     ? rows.map((row, i) => (storedRows[i] && !wallRefusalOf(i)
-        ? addedReferences(schemaForValidation as any, row, storedRows[i]!, previewParents?.parents[i] ?? undefined, options?.context?.timezone)
+        ? addedReferences(row, storedRows[i]!, locks[i]?.unjudged ?? [])
         : undefined))
     : [];
   const checkUpdateReferences = (i: number, answers: BatchReferenceAnswers | undefined, msgs?: typeof messages, treeLoops?: () => Promise<void>) =>
@@ -871,6 +908,9 @@ export async function validate(
         warnings,
       };
     }
+    // [#46967] A lock that cannot be evaluated refuses the update before it judges a value.
+    const lockRefusal = locks[i]?.refusal;
+    if (lockRefusal) return { valid: false, errors: lockRefusal.fields.map((f) => ({ ...f })), warnings };
     // [#44465] Run one of the write's checks. Where the app may still fill a
     // field, a blank the check refuses is reported in `warnings`, under the
     // code the write refuses it with, and the refusal is answered to the
@@ -1078,7 +1118,7 @@ export async function validate(
     // them", and the write refuses an invalid row, so it drops nothing
     // (`insertMany` answers that row `ok: false`, with no drops). Absent
     // when nothing would be taken.
-    const droppedFields = droppedFieldEvents(object, computedStrip.droppedPerRow[i]!, readonlyDroppedPerRow[i]!, expressionReplacedPerRow[i]);
+    const droppedFields = droppedFieldEvents(object, computedStrip.droppedPerRow[i]!, readonlyDroppedPerRow[i]!, expressionReplacedPerRow[i], locks[i]?.taken);
     return { valid: true, errors: [], warnings, ...(droppedFields.length > 0 ? { droppedFields } : {}) };
   };
   const results: NonNullable<ValidateDataResponse['results']> = [];

@@ -98,7 +98,7 @@ describe('lintDuplicateFieldLabels', () => {
 
   it('the explanation names exactly the locales the platform translates the injected columns into', () => {
     const text = explainRule(FIELD_LABEL_DUPLICATE)!.paragraphs.join(' ');
-    const named = new Set([...text.matchAll(/`([a-z]{2}(?:-[A-Z]{2})?)`/g)].map((m) => m[1]));
+    const named = new Set([...text.matchAll(/`([a-z]{2}(?:-[A-Z][A-Za-z]{1,3})?)`/g)].map((m) => m[1]));
     expect([...named].sort()).toEqual([...BUILTIN_SYSTEM_FIELD_LABEL_LOCALES].sort());
   });
 });

@@ -72,7 +72,8 @@ export interface DefaultDatasourceDefinition {
 export interface DefaultDatasourcePluginOptions {
   /**
    * Arms the shared factory's dev sqlite step-down (#2229): native
-   * better-sqlite3 → wasm → in-memory when the native binding cannot load.
+   * better-sqlite3 → wasm when the native binding cannot load, refused when
+   * wasm cannot load either.
    * That is ALL it arms. The dev schema self-heal does not ride here: it rides
    * in the definition's `config.autoMigrate`, which the host decides with
    * `devAutoMigrateConfig` (`dev-auto-migrate.ts`, #21733) before it builds
@@ -240,8 +241,10 @@ export class DefaultDatasourcePlugin implements Plugin {
     this.connection = connection;
 
     // Throws on failure (bootCritical ⇒ fail-fast per ADR-0062 D5), aborting
-    // bootstrap exactly like the engine-level guard did — same escape hatch,
-    // same DEGRADED BOOT banner when the operator overrides.
+    // bootstrap exactly like the engine-level guard did. The operator's escape
+    // hatch is the same too, but the refusal does not offer it for `default`:
+    // only a host whose other plugins read nothing from this database finishes
+    // its start without it.
     const result = await connection.connect(this.record(), {
       asDefault: true,
       ...this.provenance(),
@@ -383,6 +386,10 @@ export class DefaultDatasourcePlugin implements Plugin {
    * closed here; only the retained verdict is cleared. Note the kernel's
    * teardown phase is `destroy()` — `stop()` exists nowhere in the Plugin
    * contract and is never called.
+   *
+   * Every other plugin has stopped by then: the kernel destroys this one last,
+   * by its name (`teardown-order.ts` in `@objectstack/core`), so what another
+   * plugin still writes in its `destroy()` lands.
    */
   destroy = async () => {
     try {

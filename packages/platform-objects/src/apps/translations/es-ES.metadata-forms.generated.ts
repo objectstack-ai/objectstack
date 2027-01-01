@@ -1043,7 +1043,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       referenceNameVisible: {
         label: "Mostrar nombre si no es legible",
-        helpText: "Permite que quien lee este registro vea el nombre del registro referenciado, como texto sin enlace, aunque no pueda abrir ese registro. No se muestra nada más de él, y una regla de nivel de campo sobre el nombre sigue aplicándose (el nombre se muestra entonces como Record # y el id). Sin definir: esa referencia se muestra como «Registro restringido»."
+        helpText: "Permite que quien lee este registro vea el nombre del registro referenciado, como texto sin enlace, aunque no pueda abrir ese registro. No se muestra nada más de él, y una regla de nivel de campo sobre el nombre sigue aplicándose (el nombre se muestra entonces como Record # y el id). Aunque esté activado, un registro de algunas tablas de la plataforma se sigue mostrando como Record # y el id a quien no puede abrirlo: el feed de actividad, los comentarios y sus reacciones, los adjuntos y sus versiones, el correo enviado y recibido y sus vínculos con registros, las notificaciones dentro de la aplicación, y los dispositivos y vínculos de espacios de chat de una persona. Sin definir: esa referencia se muestra como «Registro restringido»."
       },
       deleteBehavior: {
         label: "Comportamiento al eliminar",
@@ -4563,11 +4563,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       description: {
         label: "Descripción",
-        helpText: "Descripción legible que se muestra en Setup."
+        helpText: "Descripción legible que se muestra en Configuración."
       },
       isDefault: {
         label: "Predeterminado",
-        helpText: "Concede este conjunto a todos los que inician sesión, mediante la posición integrada everyone. Un conjunto que declara la propia aplicación se concede al arrancar; uno de un paquete instalado se convierte en una sugerencia que un administrador confirma en Setup. Un conjunto con permisos de alto privilegio nunca se concede así. false por defecto."
+        helpText: "Concede este conjunto a todos los que inician sesión, mediante la posición integrada everyone. Un conjunto que declara la propia aplicación se concede al arrancar; uno de un paquete instalado se convierte en una sugerencia que un administrador confirma en Configuración. Un conjunto con permisos de alto privilegio nunca se concede así. false por defecto."
       },
       packageId: {
         label: "ID de paquete",

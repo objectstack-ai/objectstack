@@ -40,6 +40,7 @@ export const REMOTE_UNIT_ANSWERS = {
   deleteMany: 'in',
   issueAutonumbers: 'in',
   databaseMakesKey: 'in',
+  makeKeys: 'in',
   listPhysicalColumns: 'in',
   // Statements on rows. Schema work and transaction control are refused (`runsInUnit`).
   execute: 'in',
@@ -72,6 +73,7 @@ export const REMOTE_UNIT_ANSWERS = {
   checkHealth: 'no-handle',
   initObjects: 'no-handle',
   detectManagedDrift: 'no-handle',
+  upcomingUniqueConflicts: 'no-handle',
   applyMigrationEntries: 'no-handle',
   applyPublishedColumnChanges: 'no-handle',
   relaxDeclaredNotNull: 'no-handle',
@@ -86,6 +88,7 @@ export const REMOTE_UNIT_ANSWERS = {
   supportsRotation: 'sends-nothing',
   registerExternalObject: 'sends-nothing',
   registerObjectMetadata: 'sends-nothing',
+  adoptRotationShards: 'sends-nothing',
   schemaDdlDeferred: 'sends-nothing',
   deferredSchemaObjectCount: 'sends-nothing',
   previewDeferredSchemaWork: 'sends-nothing',

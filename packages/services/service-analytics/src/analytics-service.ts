@@ -149,7 +149,7 @@ import { assertDatasetGroupColumnsDistinct } from './dataset-group-column-door.j
 import { assertDatasetDateBucketsTemporal, assertDatasetGroupTargetsStored } from './dataset-date-bucket-door.js';
 // [#25778] The one lookup of a dataset duration measure by name.
 import { durationMeasureIn } from './duration-measure-sql.js';
-import { assertBalanceApplied, type BalanceReadRequest } from './balance-measure.js';
+import { assertBalanceApplied, assertBalancePeriodInOrder, type BalanceReadRequest } from './balance-measure.js';
 import { assertReverseSignApplied } from './reverse-sign-measure.js';
 import { scopedMeasureFilter, scopedMeasureKey } from './scoped-measure-key.js';
 // [#5918] The measure mint refuses a dotted member through the SAME constructor
@@ -162,7 +162,7 @@ import { undeclaredMembersRefusal, undeclaredSelectionMembers } from './dataset-
 // [#20807] A grouped dimension on a structured-JSON field is refused in
 // `ensureCube`, ahead of both strategies, naming the member the caller wrote.
 import { assertNoStructuredJsonDimension } from './structured-json-dimension-door.js';
-import { assertOrderKeysSelected } from './order-key-door.js';
+import { assertOrderKeysSelected, projectedDimensions } from './order-key-door.js';
 // [#16206] The `sqlDialect` hook's DECLARED accept set, and the predicate that
 // says whether a host answered outside it. Both live next to the membership set
 // the compilers read, so the contract has one definition and this file states
@@ -4021,6 +4021,13 @@ export class AnalyticsService implements IAnalyticsService {
     await this.assertSelectionMembersDeclared(dataset, compiled, selection, context);
     this.logger.debug(`[Analytics] queryDataset "${dataset.name}" (object=${dataset.object}, include=${(dataset.include ?? []).join(',') || '—'})`);
 
+    // [#47078] The period of a balance, while its macros are still written.
+    if (compiled.balances) {
+      const balances = [...expandSelectedMeasures(selection.measures ?? [], compiled.derived).base].flatMap((m) => compiled.balances?.[m] ?? []);
+      const asked = bindDatasetFiltersToObjectFields(compiled, selection, this.getObjectFieldNames?.(dataset.object));
+      if (balances.length > 0) assertBalancePeriodInOrder(asked.compiled.cube, balances, asked.selection.runtimeFilter);
+    }
+
     // [#30526] Tokens resolved ONCE, here, for every reader of the filters: the
     // executor, which computes the numbers (its own resolution is then the
     // identity), and `drillScopes` below, which states the same filters to the
@@ -4449,8 +4456,11 @@ export class AnalyticsService implements IAnalyticsService {
       return undefined; // unknown field type under a non-UTC reference tz → omit (superset).
     };
     const rangeDims: Array<{ d: (typeof selectedDims)[number]; granularity: DateGranularityValue; instant: boolean }> = [];
-    for (const d of selectedDims) {
-      if (!d.field || d.type !== 'date') continue;
+    // A date that only a `timeDimensions` entry groups by splits the rows too.
+    const splitBy = projectedDimensions({ measures: [], dimensions: selection.dimensions, timeDimensions: selection.timeDimensions });
+    for (const name of splitBy) {
+      const d = dataset.dimensions?.find((dim) => dim.name === name);
+      if (!d?.field || d.type !== 'date') continue;
       const granularity = resolveDimensionGranularity(selection, d.name, d.dateGranularity);
       if (!granularity) continue;
       const instant = instantOf(d.field as string);
@@ -4512,7 +4522,7 @@ export class AnalyticsService implements IAnalyticsService {
     if (compared && result.rows.length) {
       const windows = windowed.map((w) => windowOf(w.name, w.name === compared.dimension ? compared.dateRange : w.dateRange));
       const bucketed = rangeDims.some(({ d }) => d.name === compared.dimension);
-      const grouped = (selection.dimensions ?? []).includes(compared.dimension);
+      const grouped = splitBy.includes(compared.dimension);
       if (windows.every((w): w is DrillWindow => !!w) && bucketed === grouped) {
         result.compareDrillRanges = result.rows.map((row) => {
           const group = compared.groupOf(row);
@@ -4912,9 +4922,9 @@ export class AnalyticsService implements IAnalyticsService {
     // Kept out of the SELECTED set deliberately, which is why the widening
     // happens here and not in {@link selectedDimensions}. Drill metadata and
     // row-value label resolution (both in `queryDataset`) answer a different
-    // question — which dimensions the caller GROUPED THE GRID BY, i.e. what a
-    // click can be turned back into records — and widening those would change
-    // drill payloads and row values, not table headers.
+    // question — which dimensions the caller GROUPED THE GRID BY — and widening
+    // those would change row values, not table headers. The drill RANGES do
+    // count such a date, by `projectedDimensions` of their own.
     const describableDims = [...this.selectedDimensions(dataset, selection)];
     for (const t of selection.timeDimensions ?? []) {
       if (describableDims.some((d) => d.name === t.dimension)) continue;

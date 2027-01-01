@@ -321,32 +321,51 @@ function commandFiles(dir: string): string[] {
  * files and boots nothing. Following the module counted `os run` and `os verify`,
  * which take only the latter (#45655). Both boot through `@objectstack/verify`
  * instead, which never writes the `[StandaloneStack]` line asserted below.
+ *
+ * A name its file does not export is followed inside that file alone: the
+ * private `bootStack` of `schema-migrate.ts` is not the `bootStack` that
+ * `os verify` imports from `@objectstack/verify` (#47397). For the same reason a
+ * name that a file imports from a package is not followed there. A chain through
+ * a private function still counts for the exported one that calls it.
  */
 function bootingNames(): Set<string> {
-  const declarations: { name: string; body: string }[] = [];
-  for (const abs of commandFiles(UTILS_DIR)) {
+  const files = commandFiles(UTILS_DIR).map((abs) => {
     const src = maskComments(readFileSync(abs, 'utf-8'));
-    const starts = [...src.matchAll(/^(?:export )?(?:async )?(?:function|const|class) (\w+)/gm)];
-    starts.forEach((start, i) => {
-      const end = starts[i + 1]?.index;
-      declarations.push({ name: start[1], body: src.slice(start.index + start[0].length, end) });
-    });
-  }
+    const lists = [...src.matchAll(/^export \{([^}]*)\}(?! from)/gm)];
+    const listed = new Set(lists.flatMap(([, names]) => names.split(',').map((name) => name.trim())));
+    const starts = [...src.matchAll(/^(export )?(?:async )?(?:function|const|class) (\w+)/gm)];
+    const declarations = starts.map((start, i) => ({
+      name: start[2],
+      exported: start[1] !== undefined || listed.has(start[2]),
+      body: src.slice(start.index + start[0].length, starts[i + 1]?.index),
+    }));
+    return { declarations, fromPackages: packageNames(src), own: new Set<string>() };
+  });
   const booting = new Set(['bootSchemaStack']);
   for (let grew = true; grew;) {
     grew = false;
-    for (const { name, body } of declarations) {
-      if (booting.has(name) || !calls(body, booting)) continue;
-      booting.add(name);
-      grew = true;
+    for (const { declarations, fromPackages, own } of files) {
+      for (const { name, exported, body } of declarations) {
+        const found = exported ? booting : own;
+        if (found.has(name) || !(calls(body, own) || calls(body, booting, fromPackages))) continue;
+        found.add(name);
+        grew = true;
+      }
     }
   }
   return booting;
 }
 
-/** Whether `src` (masked) calls one of `names`. */
-const calls = (src: string, names: ReadonlySet<string>): boolean =>
-  [...names].some((name) => new RegExp(`\\b${name}\\(`).test(src));
+/** The names `src` (masked) imports from a package, statically or by `await import()`. */
+function packageNames(src: string): Set<string> {
+  const imports = src.matchAll(/\{([^{}]*)\}\s*(?:from|=\s*await import\()\s*['"]([^'"]+)['"]/g);
+  return new Set([...imports].filter(([, , from]) => !from.startsWith('.'))
+    .flatMap(([, names]) => names.split(',').map((name) => name.trim().split(/\s+as\s+|\s*:\s*/).pop()!)));
+}
+
+/** Whether `src` (masked) calls one of `names`, those in `except` left out. */
+const calls = (src: string, names: ReadonlySet<string>, except?: ReadonlySet<string>): boolean =>
+  [...names].some((name) => !except?.has(name) && new RegExp(`\\b${name}\\(`).test(src));
 
 /**
  * The family, read off the source rather than remembered: a command belongs iff
@@ -364,7 +383,7 @@ function discoverFamily(): string[] {
     // diagnostics it never writes — a red in a tier no pull request collects,
     // wearing this file's title rather than the docblock's (#18520).
     const src = maskComments(readFileSync(abs, 'utf-8'));
-    if (!calls(src, booting)) continue;
+    if (!calls(src, booting, packageNames(src))) continue;
     if (!/\bjson:\s*Flags\.boolean\(/.test(src)) continue;
     const rel = relative(COMMANDS_DIR, abs).replace(/\.ts$/, '');
     const parts = rel.split(sep).filter((p) => p !== 'index');

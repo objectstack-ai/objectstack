@@ -185,6 +185,7 @@ export function gradeCardAnswer(scenario: LoadedScenario, answer: CardAnswer): P
       ...(inScopeFigures ? { inScopeFigures } : {}),
       ...(readableRows ? { readableRows } : {}),
       ...(answer.schemaMasking !== undefined ? { schemaMasking: answer.schemaMasking } : {}),
+      ...(card.asOf !== undefined ? { asOf: card.asOf } : {}),
     },
     answer.turn,
   );

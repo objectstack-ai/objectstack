@@ -29,7 +29,7 @@ import {
 import { RealtimePresenceSchema, TransportProtocol } from './realtime.zod';
 import { ObjectPermissionSchema, EffectiveObjectPermissionSchema, FieldPermissionSchema } from '../security/permission.zod';
 import { ActionDescriptorSchema } from '../automation/node-executor.zod';
-import { FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID } from '../automation/at-rest-tolerance';
+import { APPROVER_ORGANIZATION_RULE_ID, FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID } from '../automation/at-rest-tolerance';
 import { ServedTranslationDataSchema, LocaleSchema } from '../system/translation.zod';
 import { PushVendorSchema } from '../system/push-config.zod';
 import { PUSH_DEVICE_PLATFORMS } from '../system/push-device-platform';
@@ -231,7 +231,7 @@ export const GetMetaTypesResponseSchema = lazySchema(() => z.object({
     schema: z.record(z.string(), z.unknown()).optional().describe('JSON Schema of the type, derived from its spec schema, for the generic metadata editor. Absent for a type with neither a spec schema nor a hand-crafted one.'),
     form: FormViewSchema.optional().describe('Form layout of the type\'s App Studio editor, labels in the request locale. Absent for a type with no declared form, which App Studio edits from `schema` alone.'),
     list: MetadataListViewSchema.optional().describe('App Studio list layout of this type: the columns its metadata list shows, each naming a key of the type schema, headers in the request locale. Absent for a type with no declared list, which App Studio lists by name, label and description.'),
-    runsAuthoredBodies: z.boolean().optional().describe('Whether this server runs the `body` of an item of this type that was written in the environment (in App Studio, over the API or by `os push`). On `hook` and `action` only; the one of `action` also covers the actions an object declares. `false` when the server has no runner for them, as with OS_DISABLE_AUTHORED_HOOKS=1 or OS_DISABLE_AUTHORED_ACTIONS=1: such an item is saved and its body never runs. The code of an installed app is not covered. Absent on every other type, and from a server that cannot tell.'),
+    runsAuthoredBodies: z.boolean().optional().describe('Whether this server runs the `body` of an item of this type that was written in the environment (in App Studio, over the API or by `os push`). On `hook`, `action` and `flow` only; the one of `action` also covers the actions an object declares, and the one of `flow` is about the script that a `script` step carries in `config.body`, not about the flow itself. `false` when the server has no runner for them, as with OS_DISABLE_AUTHORED_HOOKS=1, OS_DISABLE_AUTHORED_ACTIONS=1 or OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1: such an item is saved and its body never runs. The code of an installed app is not covered. Absent on every other type, and from a server that cannot tell.'),
     actions: z.array(ActionSchema).optional().describe('Type-level actions on a definition of this type (e.g. a datasource "Test connection"): the registry\'s declarative actions merged with plugin-registered ones. Absent when there are none.'),
   })).optional().describe('Enriched per-type registry entries (Phase 3a)'),
 }));
@@ -323,13 +323,14 @@ export const FlowRegistrationRefusalSchema = lazySchema(() => z.object({
  * registration status serves it.
  */
 export const FlowRegistrationAtRestFindingSchema = lazySchema(() => z.object({
-  ruleId: z.enum([FLOW_SEQUENTIAL_PAUSE_RULE_ID, FLOW_CONCURRENT_PAUSE_RULE_ID]).describe(
+  ruleId: z.enum([FLOW_SEQUENTIAL_PAUSE_RULE_ID, FLOW_CONCURRENT_PAUSE_RULE_ID, APPROVER_ORGANIZATION_RULE_ID]).describe(
     'The rule\'s id: the id of its D3 semantic migration entry, one of the flow rules of `AT_REST_TOLERATED_RULES` '
-    + '(`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`).',
+    + '(`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`, '
+    + '`approval-approver-organization-retired`).',
   ),
   path: z.string().describe('Where in the flow the rule hit, dotted (`edges.1`).'),
   message: z.string().describe(
-    'The engine\'s warning, verbatim: the rule\'s own sentence naming the node and the edges, what the armed '
+    'The engine\'s warning, verbatim: the rule\'s own sentence naming the place in the flow, what the armed '
     + 'flow does at run time, and that its next save is refused. Render it as sent; do not parse it.',
   ),
 }));
@@ -779,6 +780,15 @@ export type MetadataAuthoringClient = z.input<typeof MetadataAuthoringClientSche
  * of another object can be withheld from this caller by that object's
  * ADR-0106 mask, and an object read withholds no object.
  *
+ * [#47369] `clearedReferences` is its other half: the references the delete
+ * clears instead of following (`IObjectQLEngine.getClearedReferences`), so the
+ * confirmation can name what it unlinks. It takes the same positions, with one
+ * difference: it must name FIELDS of other objects, so it is filtered by each
+ * object's ADR-0106 mask for the caller. For that reason no protocol method
+ * serves it. The item answer both transports run adds it after the filter, so
+ * a door that does not filter has nothing to leak, and
+ * {@link GetMetaItemCachedResponseSchema} does not declare it.
+ *
  * [#24298] `draftChanges` is a pending draft's per-key provenance: for each
  * changed key path of the draft body, which authoring surface (`copilot`,
  * `mcp`, `studio`, `api`) last changed it, under which actor, and when. It is what
@@ -898,6 +908,22 @@ export const GetMetaItemResponseSchema = lazySchema(() => z.object({
     + 'keys it is published by the cached branch too, read live and folded into the ETag; it is absent on a '
     + 'draft read. Beside `item`, never inside it: it is derived from other objects\' definitions and is not '
     + 'authorable.',
+  ),
+  clearedReferences: z.array(z.object({
+    object: z.string().describe('The object, by name, whose records hold the reference.'),
+    field: z.string().describe('The field of `object` that holds it.'),
+  })).optional().describe(
+    'The references that deleting a record of this object clears: each field of another object (or of this '
+    + 'one) that points at it and is emptied by the delete, while the record that holds it stays. A `lookup` '
+    + 'or `tree` field by default. A `cascade` relation is not named (see `cascadeDeleteObjects`), nor a '
+    + '`restrict` one or a required single-value field, which refuse the delete instead. Read from the rule '
+    + 'the delete runs; it never says which records or how many, and covers the deleted record only, not the '
+    + 'records its cascade deletes. Filtered for the caller: a reference held in an object they may not read, '
+    + 'or in a field they may not read, is left out, and nothing says so. A list served, `[]` included, is '
+    + 'therefore what this caller may be told, not everything the delete clears. Present only where '
+    + '`cascadeDeleteObjects` is, and `[]` when there is nothing to name. Absent otherwise, also when the '
+    + 'caller\'s field permissions could not be evaluated; absence never means that nothing is cleared. '
+    + 'Beside `item`, never inside it, and not authorable.',
   ),
   draftChanges: z.array(z.object({
     path: z.array(z.string().min(1)).describe(
@@ -1561,7 +1587,8 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
 /**
  * One finding of the `409 DESTRUCTIVE_CHANGE` refusal of an `object` or an
  * `object_extension` save (the save door's destructive-change diff; an
- * extension save raises `field_removed` and `field_type_change` alone): an
+ * extension save raises `field_removed`, `field_type_change` and
+ * `unique_over_duplicates` alone): an
  * entry of the refusal's `issues[]`,
  * which every door relays verbatim beside the message — the REST `PUT` doors
  * as a top-level `issues`, the runtime dispatcher as `details.issues`, the MCP
@@ -1570,7 +1597,9 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
 export const DestructiveChangeIssueSchema = lazySchema(() => z.object({
   code: z.string().describe(
     'What the save loses: `field_removed`, `field_type_change`, `field_required_no_default`, '
-    + '`currency_mode_to_record`, `currency_field_repointed`, `home_amount_rate_source_changed`, `unit_code_field_declared` or `unit_mode_to_record`.',
+    + '`currency_mode_to_record`, `currency_field_repointed`, `home_amount_rate_source_changed`, `unit_code_field_declared` or `unit_mode_to_record`; '
+    + 'or, where the save would lose nothing, `unique_over_duplicates`: a new unique rule the stored rows '
+    + 'already break, refused with `force` too, its message giving counts and no record value.',
   ),
   field: z.string().optional().describe('The field the finding is about.'),
   message: z.string().describe(
@@ -3887,11 +3916,11 @@ export const ValidateDataRequestSchema = lazySchema(() => z.object({
  * write's computed-field strip (every context) and its strips of static
  * `readonly` and runtime-owned fields (`isSystem`-gated), records what each
  * takes from each row, and reports it on a row the verdict accepts;
- * `validateData` relays it. An `update`-mode preview does not run the
- * `readonlyWhen` or primary-key strips, which the update runs against its prior
- * record and its dispatch, so it can report fewer drops than the update it
- * predicts — including for a row whose stored row it reads (see `mode` on the
- * request).
+ * `validateData` relays it. An `update`-mode row whose stored row is read (see
+ * `mode` on the request) also loses what the update's `readonlyWhen` locks take,
+ * judged on the stored values. A lock that reads a stored value the caller
+ * cannot read is not judged, and the preview does not run the primary-key
+ * strip, so it can report fewer drops than the update it predicts.
  * The element IS {@link DroppedFieldsEventSchema} — the same shape and `reason`
  * vocabulary the write reports, ⛔ never a second enum — so a preview and the
  * write it predicts answer in one vocabulary, exactly as `errors` / `warnings`

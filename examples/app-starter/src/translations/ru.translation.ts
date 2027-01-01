@@ -5,15 +5,13 @@ import type { TranslationData } from '@objectstack/spec/system';
 /**
  * Starter translations — Russian (`ru`).
  *
- * AI-written from the English source. The tasks and notes entries of
- * the menu carry no label of their own, so they show the platform's
- * translations of `sys_task` and `sys_note`.
+ * AI-written from the English source.
  */
 export const ru: TranslationData = {
   packages: {
     'com.example.starter': {
-      name: 'Старт',
-      description: 'Компании, контакты и справочные статьи, а также задачи и заметки платформы в меню.',
+      name: 'Пример: компании и знания',
+      description: 'Пример, который можно изучить и изменить: компании, контакты и справочные статьи.',
     },
   },
   objects: {
@@ -121,8 +119,8 @@ export const ru: TranslationData = {
   },
   apps: {
     biz_app: {
-      label: 'Старт',
-      description: 'Компании, контакты и справочные статьи, а также задачи и заметки платформы в меню.',
+      label: 'Пример: компании и знания',
+      description: 'Пример, который можно изучить и изменить: компании, контакты и справочные статьи.',
     },
   },
   datasets: {
@@ -176,10 +174,13 @@ export const ru: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: 'Участники приложения «Старт»', description: 'Просмотр, создание и изменение компаний, контактов и справочных статей.' },
+    biz_member: { label: 'Пример: компании и знания (участники)', description: 'Просмотр, создание и изменение компаний, контактов и справочных статей.' },
     biz_staff: {
-      label: 'Сотрудники приложения «Старт»',
+      label: 'Пример: компании и знания (сотрудники)',
       description: 'Просмотр и экспорт компаний, контактов и справочных статей.',
     },
+  },
+  knowledgeSources: {
+    biz_articles: { label: 'Справочные статьи', description: 'Опубликованные справочные статьи, по одному фрагменту на раздел.' },
   },
 };

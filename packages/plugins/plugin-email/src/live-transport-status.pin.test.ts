@@ -25,6 +25,7 @@ import {
   type MailDeliveryCopy,
   type MailDeliveryCopyLocale,
 } from './live-transport-status.js';
+import { MAIL_TEST_COPY } from './mail-test-copy.js';
 import { PLATFORM_LOCALE_TAGS, type PlatformLocaleTag } from '@objectstack/spec/system';
 
 vi.mock('nodemailer', () => {
@@ -382,8 +383,11 @@ describe('GET /api/settings/mail — live.provider states the provider in use', 
 // explicitly `false` (its `emailTransportRefusal`): the delivery is suppressed
 // as `transport_not_configured` and never handed to the LogTransport, so no
 // `sys_email` row is written for it. That `false` is exactly the answer that
-// selects `noMailText` here. Invitations, password resets and test mail go
-// straight through the service, so the LogTransport records them.
+// selects `noMailText` here. Invitations and password resets go straight
+// through the service, so the LogTransport records them. The test button does
+// not: it uses the provider on the form, and refuses while none is chosen
+// (`providerRequired` in `mail-test-copy.ts`), so the banner says that of it and
+// never lists test mail as logged (#47387).
 //
 // Pinned by the stated fact, not by importing the channel: plugin-email takes
 // no dependency on service-messaging, and adding one only for this pin would
@@ -418,10 +422,39 @@ describe('the log-only banner agrees with the notification channel: notification
     }
   });
 
-  it('the logged list names invitations, password resets and test mail, never notifications', () => {
+  it('the logged list names invitations and password resets, never notifications or test mail', () => {
     const { noMailText } = MAIL_DELIVERY_COPY.en;
-    expect(noMailText).toContain('Invitations, password resets and test mail are recorded in `sys_email`');
+    expect(noMailText).toContain('Invitations and password resets are recorded in `sys_email`');
     expect(noMailText).not.toMatch(/notifications\)? (is|are) recorded/i);
-    expect(MAIL_DELIVERY_COPY['zh-CN'].noMailText).toContain('邀请、密码重置和测试邮件会记入邮件日志');
+    expect(noMailText).not.toMatch(/test mail/i);
+    expect(MAIL_DELIVERY_COPY['zh-CN'].noMailText).toContain('邀请和密码重置邮件会记入邮件日志');
+    expect(MAIL_DELIVERY_COPY['zh-CN'].noMailText).not.toContain('测试邮件会记入');
   });
+
+  /**
+   * What each entry says of the test button: it is called by the name the
+   * refusal (`providerRequired`) calls it, and sends nothing with no provider.
+   */
+  const TEST_BUTTON: Record<MailDeliveryCopyLocale, { name: string; sendsNothing: string }> = {
+    en: { name: 'Send test email', sendsNothing: 'while none is chosen, it sends nothing' },
+    'zh-CN': { name: '发送测试邮件', sendsNothing: '未选择服务商时，它不会发送任何邮件' },
+    'zh-Hant': { name: '傳送測試郵件', sendsNothing: '未選擇服務商時，它不會寄出任何郵件' },
+    'ja-JP': { name: 'テストメール送信', sendsNothing: '未選択の間は何も送信しません' },
+    'es-ES': { name: 'Enviar correo de prueba', sendsNothing: 'mientras no se elija ninguno, no envía nada' },
+    ar: { name: 'إرسال بريد تجريبي', sendsNothing: 'ولا يرسل شيئًا ما لم يُختَر موفّر' },
+    fr: { name: 'Envoyer un e-mail de test', sendsNothing: 'tant qu’aucun n’est choisi, il n’envoie rien' },
+    'pt-BR': { name: 'Enviar e-mail de teste', sendsNothing: 'enquanto nenhum for escolhido, ele não envia nada' },
+    ru: { name: 'Отправить тестовое письмо', sendsNothing: 'пока он не выбран, она ничего не отправляет' },
+    de: { name: 'Test-E-Mail senden', sendsNothing: 'solange keiner gewählt ist, sendet sie nichts' },
+    ko: { name: '테스트 이메일 보내기', sendsNothing: '선택하지 않은 동안에는 아무것도 보내지 않습니다' },
+  };
+
+  it('every entry says what the test button does, by the name its refusal uses', () => {
+    for (const key of Object.keys(MAIL_DELIVERY_COPY) as MailDeliveryCopyLocale[]) {
+      expect(MAIL_DELIVERY_COPY[key].noMailText, key).toContain(TEST_BUTTON[key].name);
+      expect(MAIL_DELIVERY_COPY[key].noMailText, key).toContain(TEST_BUTTON[key].sendsNothing);
+      expect(MAIL_TEST_COPY[key].providerRequired, key).toContain(TEST_BUTTON[key].name);
+    }
+  });
+
 });

@@ -1047,11 +1047,11 @@ export const CEILINGS = new Map([
   // measurement. The file is inside the 9 KB router target (decision record 6943107981,
   // S3 = A), measured at 8994 bytes.
   //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8974 / 4)
-  // 2244 -> 2242 (#47163): the `readonly` bullet says that no update stores a roll-up, `runAs: 'system'`
+  // 2244 -> 2243 (#47163): the `readonly` bullet says that no update stores a roll-up, `runAs: 'system'`
   // included. PAID IN FULL BY DELETION, same file: the two examples of a rerun in the `dedupKey`
   // bullet, whose "one send per key" says what they illustrate. Pinned AT the measurement.
-  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8967 / 4)
-  ['skills/objectstack-automation/SKILL.md', 2242],
+  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8969 / 4)
+  ['skills/objectstack-automation/SKILL.md', 2243],
   // 13783 -> 13892 (2026-08-31 app-repo-principles raise, see the block above).
   // The invariant-vs-transition-gate choice, placed in the field-conditional-rule
   // bullet list where the tool is actually picked. Both wrong picks are silent:
@@ -1193,7 +1193,7 @@ export const CEILINGS = new Map([
   // `rules/field-types.md` § Choosing a type says which) and is cut to one clause; § Access
   // depth gains only the link to `rules/security.md`, where the rule that a depth is read post
   // by post lives. 8999 -> 8987 bytes, inside the 9 KB entry budget, pinned AT the measurement.
-  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8967 / 4)
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8969 / 4)
   // 2242 -> 2241 (#46004): LOWERED. The record hooks row also routes to `references/batch-hooks.md`
   // (row below). PAID IN FULL: "never `NOT NULL`" leaves trap 1, which links to where
   // `rules/field-types.md` says it, and three words of emphasis leave the first checks.
@@ -3328,7 +3328,19 @@ export const CEILINGS = new Map([
   // moved in, with zero headroom, and the sum of ceilings does not rise (this row +194, the
   // entry's row -455). 25729 -> 26505 bytes (+776) -> 6627 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-automation/references/examples-flows.md) / 4) == ceil(26505 / 4)
-  ['skills/objectstack-automation/references/examples-flows.md', 6627],
+  // 6627 -> 6665 (the three things a `script` step runs): RAISED on the recognised path,
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). Item 2 of `## Value slots
+  // and the other silent traps — the rest` said that `config.function` is required; a step
+  // runs one of `body`, `handler` and `function`, and the item now carries what the entry's
+  // rule 3 has no room for under its 9 KB router target: the refusal of two or none, the two
+  // capabilities a `body` may name, the `handler` form of a syncable package and where
+  // `function` still fits. Deleted from this file as restatement: "A flow `function` does NOT
+  // read/write the database." (rule 3 of the entry says pure compute, and item 2 keeps what a
+  // function with `effect: 'writes'` reports). 26508 -> 26658 bytes (+150) -> 6665 tokens
+  // (26508: this file after the action-button text of the same day, which did not move the row);
+  // the row moves +38, the measured remainder only, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/examples-flows.md) / 4) == ceil(26658 / 4)
+  ['skills/objectstack-automation/references/examples-flows.md', 6665],
   // NEW FILE (card #27223): one recipe per integration archetype — OpenAPI with
   // a static key, remote MCP with a static header, plain REST, the vendor
   // callback, a hand-written document for a spec-less vendor — plus the two
@@ -3759,6 +3771,10 @@ export const CEILINGS = new Map([
   // (+105 net: -15 cut, +120 added; 17732 priced, the five body pin values excluded), the
   // measured remainder, +26, pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 30) / 4) == ceil(17732 / 4)
+  // 4433 holds (#47621): the programmatic boot builds `SqlDriver` on SQLite `:memory:`, the starter
+  // package.json lists no driver (one of its five body pins goes with the line) and the boot
+  // tree names no database. 17762 -> 17754 bytes (17732 -> 17730 priced), still AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 24) / 4) == ceil(17730 / 4)
   ['skills/objectstack-platform/references/bootstrap.md', 4433],
   // 3108 -> 3287: `os deploy`, the managed-package dev loop — when to deploy
   // rather than publish a release, its entry points, how it picks the
@@ -3909,14 +3925,44 @@ export const CEILINGS = new Map([
   // 6513306068, letter B). NO DELETION PAYS FOR IT. 20119 -> 20132 bytes (+13, all added),
   // the measured +3, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20132 / 4)
-  ['skills/objectstack-platform/references/operations.md', 5027],
+  // 5027 -> 5167 (#47292, flows, pages, permission sets, positions and script steps): the
+  // row stood at 5027, the measurement of 20108 bytes. § Syncable packages said that flows and
+  // pages stay in `src/` and that a permission set goes in a second package, both false now.
+  // It names the four types with their files and typed constants, what a page and a
+  // permission set may name, that an `html` page leaves `requires` out, the two forms of a
+  // flow's `script` step with the one that is refused (`config.function`), and
+  // `os generate TYPE NAME --package ID`. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST: the
+  // two false clauses ("Flows, pages, ... stay in `src/`", "where a permission set gives
+  // rights on this package's objects"); the file was read whole and no sentence restates
+  // another. 20108 -> 20666 bytes (+558 net), the measured remainder, +140, pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20666 / 4)
+  // 5167 -> 5197 (#47592, forms): § Syncable packages lists forms among what `os pull` /
+  // `os push` carry, with the file `forms/OBJECT.KEY.form.ts`, the typed constant `UI.Form`,
+  // that a form's `object` names an object of the package, and that the plan of a push names
+  // each public form address it opens or closes. Without it the list of types is one short
+  // and an agent keeps a form out of the package. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). NO DELETION PAYS FOR
+  // IT: the file was read whole and no sentence restates another. 20666 -> 20787 bytes
+  // (+121, all added), the measured +30, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20787 / 4)
+  // 5197 -> 5195 (#47621): LOWERED. § Driver Selection Guide loses two rows and its lead sentence, and
+  // the serverless row one driver; § Testing pattern gains the table and pool lines; the guide's one
+  // sentence on the 19.2 removal is paid by the second link to Programmatic Bootstrap and the row's
+  // "tests" clause. 20787 -> 20777 bytes.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20777 / 4)
+  ['skills/objectstack-platform/references/operations.md', 5195],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook
   // example with its event list (`references/plugin-hooks.md`); the `data:*` warning keeps the
   // silent failure and links the rest. 12505 -> 11360 bytes (-1145) -> 2840 tokens.
   //   ceil($(wc -c < skills/objectstack-platform/references/plugin-development.md) / 4) == ceil(11360 / 4)
-  ['skills/objectstack-platform/references/plugin-development.md', 2840],
+  // 2840 -> 2835 (#47621): LOWERED. § A third answer drops its pointer to a deleted example and the
+  // clause its heading says; § Using Plugins builds `SqlDriver`. 11357 -> 11338 bytes.
+  //   ceil($(wc -c < skills/objectstack-platform/references/plugin-development.md) / 4) == ceil(11338 / 4)
+  ['skills/objectstack-platform/references/plugin-development.md', 2835],
   // 1193 -> 5044 (#34770): RECEIVES from SKILL.md, no new teaching: `## 0 · Preflight`,
   // `## 1 · Mechanical layer`, `## 2 · Semantic residue` (2.1, 2.2, 2.4 to 2.6 around the worked
   // R1 already here), `## 3 · Acceptance` (3.1 to 3.3, 3.5, 3.6 around the report template

@@ -23,7 +23,7 @@ defaults, adapter recipes, go-live checklist) follow the deep-dive links.
 | Auth / session / JWT lifecycle | On via `@objectstack/plugin-auth` (better-auth) | HARDENING.md |
 | Metrics (counter / histogram / gauge) | Noop (no adapter) | [OBSERVABILITY.md](https://github.com/objectstack-ai/objectstack/blob/main/docs/OBSERVABILITY.md) |
 | Error reporting (5xx only) | Noop (no adapter) | OBSERVABILITY.md |
-| Request id (`X-Request-Id`) | Auto-generated when enabled | OBSERVABILITY.md |
+| Request id (`X-Request-Id`) | **On**, on every response of the standard HTTP server | OBSERVABILITY.md |
 | W3C Trace Context (`traceparent`) | Parser exported; SDK wiring is host's job | OBSERVABILITY.md |
 
 ## Wiring everything together
@@ -54,9 +54,11 @@ const dispatcher = createDispatcherPlugin({
 That's it — every route the dispatcher mounts now:
 
 1. Sends conservative security headers.
-2. Echoes `X-Request-Id` (honored from caller, or freshly minted).
-3. Reports 5xx exceptions to Sentry (or your reporter) with the
+2. Reports 5xx exceptions to Sentry (or your reporter) with the
    request id attached.
+
+Every response of the server, not only the dispatcher's, carries
+`X-Request-Id` (honored from the caller, or freshly minted).
 
 The `http_requests_total{method,route,status}` counter and the
 `http_request_duration_ms{method,route}` histogram are emitted at the
@@ -194,8 +196,9 @@ unless the kernel registers a shared `cache` service. See the
       **datasource** that objects bind to explicitly (`datasource: 'analytics'`):
       those objects have no fallback, so a misconfigured `analytics` URL fails
       the deploy instead of leaving a server where most pages work and that one
-      subset errors. Setting the flag boots without the database and never
-      reconnects; never set it in production.
+      subset errors. Setting the flag boots without such a datasource and never
+      reconnects, and it does not start a server whose main database is down;
+      never set it in production.
 - [ ] `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` is a **decision**, not a default.
       Package-authored scheduled work — time-triggered flows and packaged
       `defineJob` cron jobs — runs in every posture unless this is `false`, so a

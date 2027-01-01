@@ -100,7 +100,11 @@ and a stored bare domain links to its `https://` form. A same-origin root-relati
 — `//host`, `ftp://`, `javascript:`, `data:` — is shown as plain text, never as a link.
 
 ### `phone`
-Phone number field.
+Phone number with format validation: at least 5 characters, each a digit, whitespace or one of
+`+ ( ) - .`. Anything else is refused with `invalid_phone`. It checks the characters, not that the
+number exists; for a stricter shape, add a
+[`format` validation rule](/docs/data-modeling/validation#format-validation). The shape is
+`PHONE_FIELD_VALUE_RE` in `@objectstack/spec/data`.
 
 | Property | Type | Default | Description |
 |:---|:---|:---|:---|
@@ -112,7 +116,9 @@ Phone number field.
 
 **In the Console:** a `tel` input, which opens the dial pad on a phone. Read-only, and in a
 grid, the value is a `tel:` link. The widget applies no input mask: the value is stored as
-typed.
+typed. A form, an inline cell and an action's dialog check the shape before sending. On an edit
+form, a stored value that nobody changed is not checked again for its shape (phone, email, web
+address), its length or its range.
 
 ### `password`
 Masked password input. On a generic object the value is **plaintext at rest** but **masked to `••••••••` on read** — it is *not* one-way hashed. One-way hashing is owned by the auth subsystem and applies only to its identity tables, never to an authored `password` field. For reversible encrypted-at-rest secrets (API keys, tokens, DB passwords), use the `secret` type instead; for login credentials, model them on the auth user object.
@@ -1335,7 +1341,9 @@ preference decides, which is the default for all users and then none. The explic
 for the digest and `{ "off": true }` for quiet hours. Otherwise the field holds a value. For each
 field, the most specific preference that sets it decides, so a person's own "no digest" or "no
 quiet hours" beats the organization's default. The `quiet-hours` widget shows a stored
-`{ "off": true }` as stored and keeps it unless it is replaced.
+`{ "off": true }` as stored and keeps it unless it is replaced. New quiet hours open on the
+organization's time zone and store it as `tz`; a stored range with no `tz` is read as UTC and keeps
+saying so.
 
 A typed topic or channel the list does not hold is still stored. Like every `widget` value,
 a name no host registers falls back to the type's default input.
@@ -1360,8 +1368,10 @@ a pick-or-type list instead of a bare box:
 The list is read from the organization's Localization settings (`GET /api/settings/localization`):
 the served options of its `locale` key and the language in effect. It only suggests. Any tag the
 field accepts is still stored, up to the field's `maxLength`, and a stored tag the list does not
-hold is shown as written. The widget fills nothing in: a new record shows the field's declared
-`defaultValue`, not the organization's language. The settings page is for administrators
+hold is shown as written. A required field with this widget and no `defaultValue` opens a new
+record on the organization's language: the one set in Localization settings, else the app's
+`i18n.defaultLocale`. A declared `defaultValue` wins, an optional field stays empty, and so does a
+required one when neither names a language. This fills in the form only. The settings page is for administrators
 (`setup.access`); for anyone else, and whenever the read fails, the field is the plain text box.
 
 ### Naming a sharing rule (`sharing-rule-ref`)

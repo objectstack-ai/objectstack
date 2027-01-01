@@ -198,6 +198,7 @@ export {
 export { OBJECT_ACTION_LAYOUT_BUILTINS, OBJECT_ACTION_LAYOUT_PINNED_LIMIT } from '../data/object-action-layout-vocabulary';
 export { OBJECT_COLORS } from '../data/object-colors';
 export { percentScaleOf, type PercentScale } from '../data/percent-scale';
+export { PHONE_FIELD_VALUE_RE } from '../data/phone-value';
 export {
   RECORD_SURFACE_PAGE_THRESHOLD,
   countAuthorableFields,

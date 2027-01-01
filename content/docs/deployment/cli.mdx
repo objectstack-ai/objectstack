@@ -359,7 +359,9 @@ forever.
 Starts the ObjectStack server with automatic plugin discovery:
 
 - Auto-loads **ObjectQL Engine** when objects are defined
-- Auto-loads **InMemory Driver** in dev mode
+- Auto-loads the **database driver** when the config registers none: the one
+  `OS_DATABASE_DRIVER` / `OS_DATABASE_URL` name, or SQLite in development.
+  A production start with no database named loads none
 - Auto-loads **App Plugin** for metadata
 - Auto-loads **Hono HTTP Server** for REST APIs
 - Auto-loads the **`auth` tier** plugins (`@objectstack/plugin-auth`,
@@ -666,8 +668,9 @@ that does not exist is not created. Its first connection can still change a SQLi
 file's header; [Data migrations](#data-migrations) says when. Pointed at a database
 that lacks `sys_secret` (one that was never booted, or the wrong `--database-url`), it
 does not read the table, since a table that does not exist holds no row: it reports
-nothing to act on, names the tables it did not read, and exits 0. Any other read it
-cannot make still refuses and exits 1 (under `--json`: `"error": "scan_failed"`).
+nothing to act on, names the tables it did not read, and exits 0. With no build output, no
+config, no database named and no `sys_metadata` table in the default local file, it
+[refuses instead](#data-migrations). Any other read it cannot make still refuses and exits 1 (under `--json`: `"error": "scan_failed"`).
 
 ```bash
 os secret orphans                                    # report (writes no rows)
@@ -1153,7 +1156,8 @@ os validate path/to/config   # Validate specific file
    a dangling binding fails here instead of rendering an empty chart.
 4. **Syncable packages** — the files of every
    [syncable package](/docs/deployment/syncable-packages) in `packages/`, checked as
-   `os push` checks them, with no server and no key. This gate is not one of `os build`,
+   `os push` checks them, and by the rules that a server's publish runs, with no server
+   and no key. This gate is not one of `os build`,
    which leaves such packages out. It runs first, and a finding in it ends the run
    before the config is loaded. In a project that has such packages and no
    `objectstack.config.ts`, it is the whole run.
@@ -2014,13 +2018,33 @@ A read-only data command does not read a table it found missing, since that tabl
 holds nothing, and answers with empty work and exit 0. `os migrate value-shapes` is
 clean over zero records and names the objects it did not read. `os migrate
 recorded-by` has nothing to convert and `os migrate resume` no interrupted runs.
-`os migrate meta --stored` has no stored metadata to examine (with no
-build output and no database named, [it refuses instead](#os-migrate-meta---stored)), `os migrate
+`os migrate meta --stored` has no stored metadata to examine, `os migrate
 audit-metadata-bodies`, `os migrate audit-mail-bodies`, `os migrate audit-key-material` and `os migrate audit-side-copies` no audit copy to rewrite, and
 `os migrate account-issuer` no account to collide. `os secret orphans`, `os secret rewrap` and `os storage orphans`
 report no secret and no file. A read the command cannot avoid and that fails for any
 other reason still refuses and exits 1. Point `--database-url` at the deployment's
 database, or boot the deployment once first, to see what it holds.
+
+**Without build output, name the database or have a config.** The build output,
+`dist/objectstack.json`, names the database the project declares. Where it is missing and
+you name no database in `--database-url`, in `OS_DATABASE_URL`, `DATABASE_URL` or
+`TURSO_DATABASE_URL`, or in a `.env` file that sets one of these, a one-shot
+command (`os migrate`, `os secret`, `os user set-password` and the like) reads the database
+`objectstack.config.ts` declares. A config that declares none means the default local file.
+Two cases stop with exit 1, name what is missing and create no file, with `--apply` too:
+
+- The config does not load. Under `--json` the error is `host_config_unloadable` in most
+  commands. A command that needs the deployment's data key stops earlier, with its own
+  error, which names the config. `os migrate plan` and `os migrate apply` print their report
+  first, and `apply` writes nothing: its `message` is `refused_unloadable_host_config`.
+- There is no config, and the default local file has no `sys_metadata` table
+  (`no_build_output` under `--json`).
+
+Run `os build` in the project root first, or name the database. In the second case
+`os migrate plan`, `os migrate apply`, `os plugin trust add` and `os plugin install` do not
+refuse, because the database may not exist yet. `os audit verify` ends both cases with
+exit 2. `os migrate meta --stored` also refuses beside a config that loads, when the
+database it opens has no `sys_metadata` table: see [its section](#os-migrate-meta---stored).
 
 **The first connection to a SQLite file can change its header.** SQLite keeps a file's
 journal mode in the file itself, and every ObjectStack connection switches a file still
@@ -2312,12 +2336,13 @@ A dry run over 100,000 empty records takes a few seconds, and `--apply` one to t
 minutes. The server can stay up: a record that gets a company meanwhile keeps it. On
 SQLite, stop it first or pass `--force`.
 
-**On a remote libSQL (Turso) database**, neither the dry run nor `--apply` creates a
-table or column. The command says so before it starts, and `--json` carries
-`schemaSync: 'skipped'`. Start the deployment on the new release first, then run the dry
-run, then `--apply`. Where a table or column is still missing, both stop with an error
-and write nothing. One dry run does not work there yet: where a record to fill is one of
-a sealed object, it stops with an error and shows no counts.
+**On a remote libSQL (Turso) database**, the start of the command creates no table or
+column in that database, in a dry run or with `--apply`. The command says so before it
+starts its work, and `--json` carries `schemaSync: 'skipped'`. Start the deployment on the new release
+first, then run the dry run, then `--apply`. Where a table or column is still missing,
+both stop with an error and write nothing. Only an `--apply` that fills records of a
+sealed object first brings the table of that object and the one of the amendments up to
+date, and it says so.
 
 #### `os migrate blank-single-values`
 
@@ -3732,6 +3757,7 @@ os g action escalate --object customer --flow customer_changed_flow  # Name the 
 os g object task -d lib/                      # Override target directory
 os g object task --dry-run                    # Preview without writing
 os g object task --package com.acme.leave     # Write into a syncable package
+os g package com.acme.leave --object request  # Start a syncable package: a manifest, an object, its list view and an app
 ```
 
 **Available types:**
@@ -3749,6 +3775,9 @@ os g object task --package com.acme.leave     # Write into a syncable package
 | `permission` | `src/security/` | `NAME.permission.ts` | `permissions` | Permission set: what a signed-in user may do with an object |
 | `dataset` | `src/datasets/` | `NAME.dataset.ts` | `datasets` | Analytics dataset: the dimensions and measures dashboard widgets bind to |
 | `form` | `src/forms/` | `NAME.form.ts` | `forms` | Data-entry form that creates a record of one object; its name is `OBJECT.NAME`, and its public link is off until you switch `sharing` on. With `--notify`, also `src/flows/NAME_notify.flow.ts` (collected as `flows`) |
+
+`os g package ID` writes no metadata item but a whole new package: see
+[Syncable packages](/docs/deployment/syncable-packages#start-a-package).
 
 <Callout type="info" title="Why generated files carry a type infix">
 Every scaffold is written as `NAME.TYPE.ts`, and the infix is read from the
@@ -3871,7 +3900,7 @@ emits a scoped, publishable `@objectstack/plugin-<name>`, and it lands under
 | `os test [files]` | Run Quality Protocol test scenarios against a running server |
 | `os doctor` | Check development environment health |
 | `os run <hook\|action\|job> <name>` | Run one hook, action or job once, on a new in-memory database with the seed data |
-| `os locate [log]` | Find the source file and line of a failed hook, action or job in a server log |
+| `os locate [log]` | Find the source file and line of a failed hook, action, job or flow script in a server log |
 
 #### `os run`
 
@@ -3924,7 +3953,7 @@ hook's condition did not hold).
 
 #### `os locate`
 
-A production log names a failed hook, action or job by the line of its built
+A production log names a failed hook, action, job or flow script by the line of its built
 text. For a `handler` from `logic/`, `os build` keeps a source map beside the
 artifact, in `dist/body-maps/`, and `os locate` reads the two:
 
@@ -5528,8 +5557,8 @@ the command prints that order too, and never re-sorts what the read answered.
 - **Menu entries in other apps travel.** The entries an installed app adds to
   another app's menu (`navigationContributions`) are in the file as the
   exporting account is served them: a caller without `manage_metadata` carries
-  only the entries that account's own menu would show, and nothing in the file
-  marks one it lacks. A managed install adds them to the same app. If that app
+  only the entries that account's own menu would show, and the `leftOut` list
+  says that entries are missing. A managed install adds them to the same app. If that app
   is not installed on the target, the install does not say so; the entries show
   once it is. An unmanaged install refuses an app that has such entries.
 - **A customization package keeps some work for you.** A `.custom` package names
@@ -5545,11 +5574,13 @@ the command prints that order too, and never re-sorts what the read answered.
 - **Who can export.** The same callers who can read a single package's export:
   `studio.access` or `setup.access`. Each item comes as its own read serves it to
   that caller, so export with an account that also holds `manage_metadata`: it
-  gets every skill and every app whole. Without `manage_metadata`, an app leaves
-  with the menu that caller is served, and nothing in the file marks an entry
-  that menu lacks; without `studio.access` as well, a skill leaves without its
-  `instructions`. An item the caller may not open is not in the file; the
-  `leftOut` list counts it under the reason `not_readable`.
+  gets every item whole. Without `manage_metadata`, an app leaves
+  with the menu that caller is served; without `studio.access` as well, a skill leaves without its
+  `instructions`, and an action, a hook, a job or a script step of a flow without its code. The
+  `leftOut` list names each such item under the reason `served_in_part`, and the command says that
+  the package is not complete. An item the caller may not open is not in the file; the
+  `leftOut` list counts it under the reason `not_readable`. A file from an older version does not
+  say which items it holds in part.
 
 **Options:**
 

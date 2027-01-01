@@ -228,3 +228,42 @@ A pull that leaves an item unpulled because the check would refuse it, a flow th
 - A server older than PR #47107 does not say whether it has authored scripts switched off (`OS_DISABLE_AUTHORED_HOOKS`, `OS_DISABLE_AUTHORED_ACTIONS`). The command then says nothing, and a script it sends may be stored and never run.
 - No server says whether it shows `react` pages, so a push cannot tell.
 - Not established: what a server does with a package's position that is saved under a built-in name, such as `everyone`. A push saves it through the door Studio uses, so it changes nothing there.
+
+## Addendum (2026-12-31, card 47502): a flow with script steps syncs
+
+A dated note. It adds to D2 and to the addendum of 2026-12-30, and rewrites neither. It says what `main` holds at `6df145f85`. Where a line above says something else, that line is the record as it was written, and this note is what the commands do.
+
+zhuangjianguo, as card #47502 records the words: 「流程里的脚本步骤要支持同步」
+
+### D2: a script step that carries its script
+
+The addendum of 2026-12-30 says, under "D2: the types a package holds now", that a flow may hold no `script` step, because such a step calls a function of the server's own code. That was the only form a `script` step had. It has two more now, and a flow whose `script` steps all have one of them is synced.
+
+- PR #47363 (`ff843bd9d`): a `script` step may carry its script as text in `config.body` (`language: 'js'`, `source`, `capabilities`), in the shape of a hook's or an action's body. The server runs it in the sandbox that runs those (`packages/runtime/src/sandbox/flow-script-runner.ts`). The script reads the values of the step's `inputs` and returns a value. It computes only: `capabilities` may name `log` and `crypto.uuid` and nothing else (`FLOW_SCRIPT_CAPABILITIES`, `packages/spec/src/automation/schemaless-node-config.zod.ts`), and the records are read and written by the flow's other steps. A step has a `body` or a `function`, never both and never neither.
+- The scripts of flows have a switch of their own, `OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1`. Neither `OS_DISABLE_AUTHORED_HOOKS` nor `OS_DISABLE_AUTHORED_ACTIONS` covers a flow. The text of such a script is served to people who may author metadata, as that of a hook or an action is, and everyone else is served the flow without it (`packages/metadata-core/src/handler-source-read.ts`).
+- PR #47443 (`aeebc97e9`): `os push` and `os pull` carry such a step in one of two forms. Its file holds the script as text in `config.body`, so the file stays data, and a script changed in Studio comes back with a pull as any other change does. Or its `config` names a function of the package's `logic/` in `handler`, with `capabilities` beside it. The CLI then bundles the function and checks its types as it does for a hook and an action, and sends the script as `config.body`, so the server holds no other form. What the addendum of 2026-12-30 says of functions in the logic folder, under D2, D3, D6 and D7, holds for a step too: a `body` or a `handler` and never both, one comment line that names the function and its file, and a pull that never writes the script or a file in `logic/`. The argument of such a function is typed `FlowScriptContext` (`@objectstack/spec/automation`).
+- A step that names a `function` of the server's own code is still refused, for the reason D2 gives for code: a synced package has none on the server. Both commands name the step by file and line, also inside a step that holds other steps (`packages/cli/src/sync/package-source.ts`, `packages/cli/src/sync/flow-steps.ts`). A pull leaves a flow that got such a step in Studio on the server and names it, as the note on D6 says.
+
+### D5: what the plan of a push says
+
+The plan names each step whose script is new or changed and what it may use, as it does for a hook and an action (`packages/cli/src/sync/scripts.ts`). On a server that has the scripts of flows switched off, the push names the flows whose scripts are stored and will not run, and does not stop.
+
+### Not established
+
+A server older than PR #47363 knows no `config.body` on a `script` step. What such a server does with a pushed flow that has one was not measured.
+
+## Addendum (2027-01-01, card 47592): forms sync
+
+A dated note. It adds to D2, to D5 and to the addendum of 2026-12-30, and rewrites none of them. It says what `main` holds at `b81fad2e2`. Where a line above says something else, that line is the record as it was written, and this note is what the commands do.
+
+### D2: forms are a type a package holds
+
+PR #47575 (`c66163068`).
+
+- The list of record, `packages/cli/src/sync/synced-types.ts#SYNCED_TYPES` with `packages/spec/src/kernel/syncable-package.ts#SYNCABLE_PACKAGE_METADATA_TYPES` beside it, gains forms. The list that the addendum of 2026-12-30 gives under "D2: the types a package holds now" is one type short of it. Its line under "Stage 4", "Forms have not", held until this change: of stage 4's list, forms have entered too.
+- A form's file is `forms/OBJECT.KEY.form.ts`, a typed constant (`UI.Form`), one definition per file. The form is named `OBJECT.KEY`, and so is its file. Its `object` names an object of the package; another name is refused at its file and line, as for a hook.
+- A form that Studio made in such a package no longer stops both commands.
+
+### D5: what the plan of a push says
+
+A form with a public address is open to anyone who has the address, without signing in. The plan names each such address that the push opens, and each that takes no more submissions because its form was switched off, moved or deleted (`packages/cli/src/sync/scripts.ts#addressNote`). The server refuses a push that gives the address of one form to another in one step.

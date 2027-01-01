@@ -18,6 +18,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { settleMissingSchema, previewedBoot } from '../../utils/previewed-boot.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
 import { JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -173,16 +174,20 @@ export default class DbOrphans extends Command {
       stack = await bootSchemaStack({
         jsonOutput: json,
         databaseUrl: flags['database-url'],
+        // The app's own objects are read too, so a project without build output brings its config's.
+        readsAppObjects: true,
         // The platform's objects are registered as `os serve` registers them, so
         // the cascade a delete runs here reaches the relations it reaches there.
         extraPlugins: [new PlatformObjectsPlugin()],
         // The report boots READ-ONLY, the boot `os migrate plan` takes. `--delete`
         // keeps the plain boot: it deletes rows.
-        ...(flags.delete ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
+        // A remote libSQL database has a boot of its own: see `previewedBoot`.
+        ...previewedBoot(flags.delete),
       });
+      await settleMissingSchema(stack, { write: flags.delete, json: json, flag: '--delete' });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (json) { await emitJson({ error: 'boot_failed', message }, 1, { compact: true }); return; }
+      if (json) { await emitJson({ error: 'boot_failed', message, ...errorCodeFields(error) }, 1, { compact: true }); return; }
       printError(message);
       this.exit(1);
       return;

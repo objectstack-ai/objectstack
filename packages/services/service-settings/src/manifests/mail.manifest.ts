@@ -47,7 +47,7 @@ const manifest = {
   version: 1,
   label: 'Mail Delivery',
   icon: 'Mail',
-  description: 'SMTP and transactional email provider configuration.',
+  description: "Which server or provider sends this system's email. Set it up so that invitations, password resets and notifications can go out. It affects the whole system.",
   scope: 'global',
   readPermission: 'manage_platform_settings',
   writePermission: 'manage_platform_settings',

@@ -29,6 +29,14 @@
  * or its transaction is still open. The totals of all three parents are right
  * once both are done.
  *
+ * [#46847] The second deletes the line, changes its amount by a condition, or
+ * saves it whole with the parent it had, in the same three orders. A line whose
+ * parent is empty and a MySQL client that counts the changed rows alone are
+ * asked on their own, and so are two writes by a condition over the same lines
+ * in opposite order, which must not lock each other out. [#47657] The two ways
+ * in which they did are forced: a write that held no line, and one of more lines
+ * than one statement names.
+ *
  * ## The dialect axis of THIS file
  *
  * The SQLite cell always runs, with one engine: its database is in memory. The
@@ -163,6 +171,64 @@ for (const cell of CELLS) for (const where of ['default', 'second'] as const) {
       type Standing = 'has committed' | 'has committed and its recompute still runs' | 'is in a transaction still open';
       const STANDINGS: readonly Standing[] = cell.id === 'sqlite' ? ['has committed'] : ['has committed', 'has committed and its recompute still runs', 'is in a transaction still open'];
       // One engine holds the one connection of SQLite, so nothing can overlap a transaction there.
+      /** What a save does to a line another save moves away meanwhile, and the line it leaves. */
+      const OVERTAKEN: ReadonlyArray<[string, (engine: ObjectQL, id: string, shelf: string, context?: unknown) => Promise<unknown>, (from: string, to: string) => { shelf: string; qty: number } | null]> = [
+        ['deleted by id', (engine, id, _shelf, context) => engine.delete(LINE, { where: { id }, context } as never), () => null],
+        ['deleted by a condition', (engine, id, _shelf, context) => engine.delete(LINE, { where: { id: { $in: [id] } }, multi: true, context } as never), () => null],
+        ['given another amount by a condition', (engine, id, _shelf, context) => engine.update(LINE, { qty: 5 } as never, { where: { id: { $in: [id] } }, multi: true, context } as never), (_from, to) => ({ shelf: to, qty: 5 })],
+        ['saved whole by id, with the parent it had', (engine, id, shelf, context) => engine.update(LINE, { id, shelf, qty: 5 }, { context } as never), (from) => ({ shelf: from, qty: 5 })],
+        ['saved whole by a condition, with the parent it had', (engine, id, shelf, context) => engine.update(LINE, { shelf, qty: 5 } as never, { where: { id: { $in: [id] } }, multi: true, context } as never), (from) => ({ shelf: from, qty: 5 })],
+      ];
+      for (const [how, save, left] of OVERTAKEN) for (const standing of STANDINGS) for (const own of where === 'default' && cell.id !== 'sqlite' ? ['on its own', 'in a transaction'] as const : ['on its own'] as const) {
+        if (where !== 'default' && standing === 'is in a transaction still open') continue;
+        it(`[#46847] a line ${how}, ${own}, while another save that moved it ${standing}: two right totals`, async () => {
+          const r = ++round;
+          const one = engines[0]!;
+          const two = engines[1] ?? one;
+          const [x, y, line] = [`o${r}x`, `o${r}y`, `o${r}l`] as const;
+          await one.insert(REGION, { id: `r${r}` } as never);
+          for (const id of [x, y]) await one.insert(SHELF, { id, region: `r${r}` } as never);
+          await one.insert(LINE, [{ id: line, shelf: x, qty: 9 }, ...[x, y].map((shelf) => ({ id: `${shelf}k`, shelf, qty: 1 }))] as never);
+
+          let release: () => void = () => {};
+          const released = new Promise<void>((resolve) => { release = resolve; });
+          let other: Promise<unknown> = Promise.resolve();
+          let ran = false;
+          const move = (context?: unknown) => two.update(LINE, { id: line, shelf: y }, { context } as never);
+          const beside = async (ctx: any): Promise<void> => {
+            if (ran || String(ctx.input.id) !== line) return;
+            ran = true;
+            if (standing === 'has committed') return void await move();
+            await new Promise<void>((arrived) => {
+              if (standing === 'is in a transaction still open') {
+                other = two.transaction(async (context: any) => { await move(context); arrived(); await released; });
+                // The first save waits for this one, or goes on without it. Both are given the time.
+                setTimeout(() => release(), 300);
+                return;
+              }
+              let held = false;
+              two.registerHook('beforeUpdate', async (inner: any) => { if (String(inner.input.id) !== y || held) return; held = true; arrived(); await released; }, { object: SHELF });
+              other = move();
+            });
+          };
+          for (const event of ['beforeUpdate', 'beforeDelete'] as const) one.registerHook(event, beside, { object: LINE });
+
+          await (own === 'on its own' ? save(one, line, x) : one.transaction((context: any) => save(one, line, x, context)));
+          release();
+          await other;
+
+          expect(ran).toBe(true);
+          const now = left(x, y);
+          const stored = await one.findOne(LINE, { where: { id: line } } as never);
+          if (now) expect(stored).toMatchObject(now);
+          else expect(stored).toBeNull();
+          const totals = (await one.find(SHELF, { where: { id: { $in: [x, y] } }, orderBy: [{ field: 'id', order: 'asc' }] } as never) as Array<Record<string, any>>)
+            .map((shelf) => [shelf.id, Number(shelf.total), Number(shelf.lines)]);
+          expect(totals).toEqual([x, y].map((id) => (now?.shelf === id ? [id, 1 + now.qty, 2] : [id, 1, 1])));
+          expect(Number((await one.findOne(REGION, { where: { id: `r${r}` } } as never) as any).grand)).toBe(2 + (now?.qty ?? 0));
+        });
+      }
+
       for (const [how, move] of MOVES) for (const standing of STANDINGS) for (const own of where === 'default' && cell.id !== 'sqlite' ? ['on its own', 'in a transaction'] as const : ['on its own'] as const) {
         // `engine.transaction()` opens one on the default datasource alone.
         if (where !== 'default' && standing === 'is in a transaction still open') continue;
@@ -270,8 +336,138 @@ for (const cell of CELLS) for (const where of ['default', 'second'] as const) {
         expect(updates.count).toBe(1);
       });
 
+      const standing = async (engine: ObjectQL, ids: string[]) => (await engine.find(SHELF, { where: { id: { $in: ids } }, orderBy: [{ field: 'id', order: 'asc' }] } as never) as Array<Record<string, any>>)
+        .map((shelf) => [Number(shelf.total), Number(shelf.lines)]);
+
+      it('[#46847] a line whose second parent is empty: moved meanwhile or not, every total is right', async () => {
+        const engine = engines[0]!;
+        for (const [how, save, left] of OVERTAKEN) for (const moved of [false, true]) {
+          const { ids } = await parents(engine, 2);
+          const [x, y] = ids as [string, string];
+          let ran = !moved;
+          for (const event of ['beforeUpdate', 'beforeDelete'] as const) engine.registerHook(event, async (ctx: any) => {
+            if (ran || ctx.input.id !== `a${x}`) return;
+            ran = true;
+            await engine.update(LINE, { id: `a${x}`, shelf: y }, {} as never);
+          }, { object: LINE });
+          await save(engine, `a${x}`, x, undefined);
+          const now = left(x, y);
+          expect(await standing(engine, ids), `${how}, ${moved ? 'moved' : 'not moved'}`).toEqual([x, y].map((id) => {
+            const own = id === x ? 1 : 2;
+            const at = now && (moved ? now.shelf : x) === id;
+            return at ? [own + now.qty, own + 1] : [own, own];
+          }));
+        }
+      });
+
       // One engine holds the one connection of SQLite, so nothing can overlap there.
       if (cell.id === 'sqlite') return;
+
+      it.runIf(cell.id === 'mysql')('[#46847] a client that counts the changed rows alone: a line saved again as it is keeps its parent and its total', async () => {
+        const engine = await boot({ connection: { uri: process.env.OS_TEST_MYSQL_URL, flags: '-FOUND_ROWS' } });
+        engines.push(engine);
+        try {
+          const { ids } = await parents(engine, 1);
+          const line = `a${ids[0]}`;
+          // The driver stamps `updated_at` unless it is told to keep it, and a row with a new stamp is a changed row.
+          const { updated_at } = await engine.findOne(LINE, { where: { id: line } } as never) as any;
+          const as = { shelf: ids[0], qty: 1, updated_at };
+          const context = { isSystem: true, preserveAudit: true };
+          const counts: unknown[] = [];
+          const driver = engine.getDriverForObject(LINE) as any;
+          const updateMany = driver.updateMany.bind(driver);
+          driver.updateMany = async (...args: unknown[]) => { const count = await updateMany(...args); counts.push(count); return count; };
+          engine.registerHook('afterUpdate', async () => {}, { object: LINE });
+          expect(await engine.update(LINE, { id: line, ...as }, { context } as never)).toMatchObject({ id: line, shelf: ids[0], qty: 1 });
+          await engine.update(LINE, as as never, { where: { id: { $in: [line] } }, multi: true, context } as never);
+          expect(counts).toEqual([0, 0, 0]);
+          expect(await standing(engine, ids)).toEqual([[2, 2]]);
+          await engine.delete(LINE, { where: { id: line } } as never);
+          expect(await standing(engine, ids)).toEqual([[1, 1]]);
+        } finally {
+          await engines.pop()!.destroy();
+        }
+      });
+
+      it('[#46847] writes by a condition over the same lines in opposite order do not lock each other out', async () => {
+        const [one, two] = engines as [ObjectQL, ObjectQL];
+        const { ids } = await parents(one, 8);
+        const lines = ids.map((id) => `a${id}`);
+        const amount = (engine: ObjectQL, qty: number, where: unknown) => engine.update(LINE, { qty } as never, { where, multi: true } as never);
+        for (let i = 0; i < ROUNDS; i++) {
+          await Promise.all([
+            amount(one, 2, { id: { $in: lines } }), amount(two, 3, { id: { $in: [...lines].reverse() } }),
+            amount(one, 4, { shelf: { $in: [...ids].reverse() }, qty: { $gte: 2 } }), amount(two, 5, { shelf: { $in: ids } }),
+          ]);
+          const stored = await one.find(LINE, { where: { shelf: { $in: ids } } } as never) as Array<Record<string, any>>;
+          expect(await standing(one, ids)).toEqual([...ids].sort().map((id) => [stored.filter((line) => line.shelf === id).reduce((sum, line) => sum + Number(line.qty), 0), 2]));
+        }
+        const gone = await Promise.all([[one, lines], [two, [...lines].reverse()]].map(([engine, which]) => (engine as ObjectQL).delete(LINE, { where: { id: { $in: which } }, multi: true } as never)));
+        expect(gone.map(Number).reduce((a, b) => a + b, 0)).toBe(lines.length);
+        expect((await standing(one, ids)).map(([, count]) => count)).toEqual(ids.map(() => 1));
+      });
+
+      /**
+       * Runs `amount` by a condition that another save makes a line match right
+       * after the rows were read under the lock. A third transaction then holds
+       * that line, and asks for `wants` only once the write waits or is through.
+       */
+      const metHeadOn = async (reach: { lines: string[]; late: string; wants: string }, amount: (engine: ObjectQL) => Promise<unknown>) => {
+        const [one, two] = engines as [ObjectQL, ObjectQL];
+        const own = one.getDriverForObject(LINE) as any;
+        const raw = (two.getDriverForObject(LINE) as any).knex;
+        const find = own.find;
+        let third: Promise<unknown> = Promise.resolve();
+        let reads = 0;
+        own.find = async (object: string, ast: unknown, options: any) => {
+          const rows = await find.call(own, object, ast, options);
+          if (object !== LINE || !options?.lockRows || ++reads > 1) return rows;
+          await raw(LINE).whereIn('id', reach.lines).update({ qty: 2 });
+          await new Promise<void>((holds) => {
+            third = raw.transaction(async (trx: any) => {
+              await trx(LINE).where({ id: reach.late }).forUpdate().select('id');
+              holds();
+              await new Promise((resolve) => setTimeout(resolve, 300));
+              await trx(LINE).where({ id: reach.wants }).forUpdate().select('id');
+            });
+            third.catch(() => {});
+          });
+          return rows;
+        };
+        try {
+          return { answer: await amount(one), third: await third.then(() => 'through', (error) => String(error.code)), reads };
+        } finally {
+          own.find = find;
+        }
+      };
+
+      it('[#47657] a write whose locked read found no line sends nothing, so it cannot lock out a write that takes the lines in order', async () => {
+        const [one] = engines as [ObjectQL];
+        const { ids } = await parents(one, 2);
+        const [first, last] = ids.map((id) => `a${id}`) as [string, string];
+        // PostgreSQL then holds them in the other order, and a statement with no order of its own takes them in that one.
+        const raw = (one.getDriverForObject(LINE) as any).knex;
+        await raw(LINE).where({ id: first }).update({ qty: 1 });
+        const met = await metHeadOn(
+          { lines: [first, last], late: first, wants: last },
+          (engine) => engine.update(LINE, { qty: 7 } as never, { where: { shelf: { $in: ids }, qty: { $gte: 2 } }, multi: true } as never),
+        );
+        expect(met).toEqual({ answer: 0, third: 'through', reads: 1 });
+      });
+
+      it('[#47657] a write of more lines than one statement names is sent again when it meets a write over a line that came to match', async () => {
+        const [one] = engines as [ObjectQL];
+        const { ids: [id] } = await parents(one, 1);
+        const lines = Array.from({ length: 501 }, (_, k) => `m${id}_${String(k).padStart(3, '0')}`);
+        await one.insert(LINE, [...lines.map((line) => ({ id: line, shelf: id, qty: 3 })), { id: `l${id}`, shelf: id, qty: 1 }] as never);
+        const met = await metHeadOn(
+          { lines: [`l${id}`], late: `l${id}`, wants: lines[0]! },
+          (engine) => engine.update(LINE, { qty: 7 } as never, { where: { shelf: id, qty: { $gte: 2 } }, multi: true } as never),
+        );
+        // PostgreSQL ends the one that waited first, which is this write; MySQL may end the other.
+        expect(met.answer).toBe(502);
+        expect(await standing(one, [id!])).toEqual([[502 * 7 + 2, 504]]);
+      });
 
       it('[#46412] two batches over the same parents in opposite order do not lock each other out', async () => {
         const [one, two] = engines as [ObjectQL, ObjectQL];

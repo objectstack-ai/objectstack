@@ -77,7 +77,7 @@ import {
 import { isEmptyForRequired, isMissing } from '@objectstack/core';
 import type { CreateDataRequest, GetMetaItemsRequest, PublicFormSubmitResponse } from '@objectstack/spec/api';
 import { isPublicFormServedField, PUBLIC_FORM_SERVER_MANAGED_FIELDS } from '@objectstack/spec/security';
-import { renderValidationMessage, resolveBundleLocale, translateMetadataDocument } from '@objectstack/spec/system';
+import { renderValidationMessage, translateMetadataDocument } from '@objectstack/spec/system';
 import {
     formIntakeLayer,
     openFormAt,
@@ -85,7 +85,7 @@ import {
     type FormIntakeLayer,
     type UnreadableFormBody,
 } from '@objectstack/spec/ui';
-import { answerVariesByLanguage, applyRetryAfter, LOCALIZED_ANSWER_VARY, sendError as sendEnvelopeError, validationFailure } from '@objectstack/types';
+import { answerVariesByLanguage, applyRetryAfter, LOCALIZED_ANSWER_VARY, readerLocaleAmong, readerText, sendError as sendEnvelopeError, validationFailure } from '@objectstack/types';
 import { FILE_REFERENCE_TYPES, RUNTIME_OWNED_FIELD_TYPES } from '@objectstack/spec/data';
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import { isExpectedRouteError, mapDataError } from './error-response.js';
@@ -211,8 +211,8 @@ function normalisedVisitorLocale(requested: string | undefined, i18n: any): stri
 
 /**
  * The locale the door's own refusals are rendered in: `locale` negotiated
- * through `resolveBundleLocale` against what the i18n service's
- * `getLocales()` reports it holds, the question the engine's
+ * against what the i18n service's `getLocales()` reports it holds
+ * (`readerLocaleAmong`, `@objectstack/types`), the question the engine's
  * `negotiatedMessageLocale` (`engine-validation-messages.ts`) asks for the
  * write's refusals. A served adapter's `t()` resolves a locale exactly and
  * then falls to its declared fallback, so an un-negotiated `es-MX` would read
@@ -230,12 +230,7 @@ function negotiatedDoorLocale(locale: string | undefined, i18n: any): string | u
         warnDoorLocalesUnreadable(i18n, error);
         return locale;
     }
-    if (!Array.isArray(available) || available.length === 0) return locale;
-    const offered: Record<string, true> = {};
-    for (const code of available) {
-        if (typeof code === 'string' && code.length > 0) offered[code] = true;
-    }
-    return resolveBundleLocale(offered, locale) ?? locale;
+    return readerLocaleAmong(available, locale);
 }
 
 /** A form the anonymous doors serve: the body they serve as the form, its object, and the item itself. */
@@ -896,11 +891,10 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                     visitorLocale = normalisedVisitorLocale(this.extractLocale(req), undefined);
                 }
                 const messageLocale = negotiatedDoorLocale(visitorLocale, messageI18n);
-                const doorT = typeof messageI18n?.t === 'function' ? messageI18n.t : undefined;
                 const doorMessageOptions = {
                     ...(messageLocale ? { locale: messageLocale } : {}),
-                    ...(doorT
-                        ? { translate: (key: string, locale: string) => doorT.call(messageI18n, key, locale) as string }
+                    ...(typeof messageI18n?.t === 'function'
+                        ? { translate: (key: string, locale: string) => readerText(messageI18n, key, locale) }
                         : {}),
                 };
                 const context: any = {

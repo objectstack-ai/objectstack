@@ -18,7 +18,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_request: {
     label: "Genehmigungsanfrage",
     pluralLabel: "Genehmigungsanfragen",
-    description: "Laufende Genehmigungsinstanz, je Einreichung verfolgt",
+    description: "Jede eingereichte Genehmigung: wer sie eingereicht hat, bei welchem Schritt sie steht und auf wen sie wartet. Von Genehmigungs-Flows erstellt.",
     fields: {
       id: {
         label: "Anfrage-ID"
@@ -145,7 +145,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_requests: {
-        label: "Alle"
+        label: "Alle",
+        emptyState: {
+          title: "Noch keine Genehmigungsanfragen",
+          message: "Anfragen erscheinen, wenn jemand einen genehmigungspflichtigen Datensatz einreicht. Schauen Sie hier nach, wenn eine Genehmigung stockt und Sie wissen möchten, auf wen sie wartet."
+        }
       },
       my_pending: {
         label: "Meine ausstehenden Genehmigungen",
@@ -263,7 +267,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "Genehmigungsaktion",
-    pluralLabel: "Genehmigungsaktionen",
+    pluralLabel: "Genehmigungsverlauf",
     description: "Nur anfügbarer Prüfpfad der Genehmigungsaktionen",
     fields: {
       id: {
@@ -328,7 +332,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "Handelnd als",
-        help: "Der Slot, als der diese Aktion ausgeführt wurde, zur Anzeige: der Name der genannten Person oder seine Adresse, wenn er keine Person nennt"
+        help: "Für wen diese Aktion ausgeführt wurde, zur Anzeige: der Name der Person, die der Slot nennt, oder seine Adresse, wenn er keine Person nennt. Leer, wenn die Person für sich selbst gehandelt hat."
       },
       comment: {
         label: "Kommentar"
@@ -421,7 +425,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Aktiv",
         emptyState: {
           title: "Keine Vertretungen",
-          message: "Legen Sie eine Abwesenheitsvertretung an, damit Genehmigungen während Ihrer Abwesenheit an eine Vertretung gehen."
+          message: "Jede Person richtet ihre eigene ein, bevor sie abwesend ist; ein Administrator kann das nicht für sie tun. Hier sehen Sie, wessen Genehmigungen an wen gehen."
         }
       },
       mine: {

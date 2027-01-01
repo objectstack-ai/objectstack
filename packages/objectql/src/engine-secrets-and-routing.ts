@@ -37,8 +37,8 @@
 
 import type { EngineQueryOptions, ServiceObject } from '@objectstack/spec/data';
 import type { EngineFilterJudgement, EngineFilterJudgementOptions, ICryptoProvider } from '@objectstack/spec/contracts';
-import { DriverConnectError, emitDegradedBootBanner } from './driver-connect-errors.js';
-import type { DriverConnectFailure } from './driver-connect-errors.js';
+import { DEFAULT_DRIVER_DEGRADED_BOOT, DriverConnectError, emitDegradedBootBanner, includesDefaultDriver } from './driver-connect-errors.js';
+import type { BootDriverFailure } from './driver-connect-errors.js';
 import { resolveAllowDriverConnectFailure } from '@objectstack/types';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { objectNotFoundError } from '@objectstack/core';
@@ -61,6 +61,7 @@ export interface SecretsAndRoutingHost {
   readonly defaultDriver: ObjectQL['defaultDriver'];
   readonly drivers: ObjectQL['drivers'];
   getDriver: ObjectQL['getDriver'];
+  packageDefaultRefuses(datasource: string, manifest: unknown): boolean;
   readonly logger: ObjectQL['logger'];
   readonly manifests: ObjectQL['manifests'];
   readonly relatedSchemaOf: ObjectQL['relatedSchemaOf'];
@@ -212,11 +213,15 @@ export class SecretsAndRoutingFacet {
    * they are BINDINGS, and `getDriver` stops there (it throws rather than
    * falling through — #4462). Steps 3-5 answer only when their driver is
    * registered, because that registration is what turns each of them on.
+   * One exception: a package's `defaultDatasource` answers too while its connect
+   * is under way (`connecting-datasources.ts`), and after it failed or the host's
+   * policy refused it (`package-default-datasource.ts`), and `getDriver` refuses
+   * the request. The default database would take rows the app never shows again.
    *
    * `undefined` means nothing routes the object anywhere: no binding, and no
    * global default driver to fall back to.
    */
-  static resolveDatasourceBinding(this: Pick<SecretsAndRoutingHost, '_registry' | 'defaultDriver' | 'drivers' | 'manifests' | 'resolveDatasourceFromMapping'>, objectName: string): {
+  static resolveDatasourceBinding(this: Pick<SecretsAndRoutingHost, '_registry' | 'defaultDriver' | 'drivers' | 'manifests' | 'packageDefaultRefuses' | 'resolveDatasourceFromMapping'>, objectName: string): {
     datasource: string;
     via: 'explicit' | 'mapping' | 'lifecycle' | 'package' | 'default';
     /** Owning package, on `via: 'package'` only — for the debug line. */
@@ -270,7 +275,8 @@ export class SecretsAndRoutingFacet {
     if (owner?.packageId) {
       const manifest = this.manifests.get(owner.packageId);
       const packageDatasource = manifest?.defaultDatasource;
-      if (packageDatasource && packageDatasource !== 'default' && this.drivers.has(packageDatasource)) {
+      if (packageDatasource && packageDatasource !== 'default'
+        && (this.drivers.has(packageDatasource) || this.packageDefaultRefuses(packageDatasource, manifest))) {
         return { datasource: packageDatasource, via: 'package', packageId: owner.packageId };
       }
     }
@@ -310,19 +316,19 @@ export class SecretsAndRoutingFacet {
   }
 
   /** The body of `ObjectQL#init`; the method's docblock there is its contract. */
-  static async init(this: Pick<SecretsAndRoutingHost, 'drivers' | 'logger'>): Promise<void> {
+  static async init(this: Pick<SecretsAndRoutingHost, 'defaultDriver' | 'drivers' | 'logger'>): Promise<void> {
     this.logger.info('Initializing ObjectQL engine', {
       driverCount: this.drivers.size,
       drivers: Array.from(this.drivers.keys())
     });
 
-    const failures: DriverConnectFailure[] = [];
+    const failures: BootDriverFailure[] = [];
     for (const [name, driver] of this.drivers) {
       try {
         await driver.connect();
         this.logger.info('Driver connected successfully', { driverName: name });
       } catch (e) {
-        failures.push({ driverName: name, error: e });
+        failures.push({ driverName: name, error: e, isDefault: name === this.defaultDriver });
         this.logger.error('Failed to connect driver', e as Error, { driverName: name });
       }
     }
@@ -334,7 +340,8 @@ export class SecretsAndRoutingFacet {
       const failedDrivers = failures.map(f => f.driverName);
       const banner =
         `⚠️ DEGRADED BOOT: ${failures.length} of ${this.drivers.size} driver(s) failed to connect ` +
-        `(${failedDrivers.join(', ')}), but OS_ALLOW_DRIVER_CONNECT_FAILURE is set — starting anyway. ` +
+        `(${failedDrivers.join(', ')}), but OS_ALLOW_DRIVER_CONNECT_FAILURE is set — ` +
+        (includesDefaultDriver(failures) ? DEFAULT_DRIVER_DEGRADED_BOOT : 'starting anyway. ') +
         `Every query routed to them fails until the datasource becomes reachable, and the boot-time ` +
         `schema sync is SKIPPED FOR GOOD — the client will reconnect on its own, but nothing re-runs ` +
         `the DDL, so those objects may have no tables even after the database comes back. Unset ` +

@@ -3077,8 +3077,8 @@ export default class Serve extends Command {
           const standaloneInput = {
             ...(config.standalone ?? {}),
             projectRoot: (config.standalone?.projectRoot ?? path.dirname(absolutePath)),
-            // #2229: dev enables the native-better-sqlite3 → wasm → in-memory
-            // step-down in the shared datasource factory; prod fails loudly.
+            // #2229: dev enables the native-better-sqlite3 → wasm step-down in
+            // the shared datasource factory; prod fails loudly.
             dev: isDev,
             // #21501: a supervised config boot serves the supervisor's answer
             // (here always the config's own compiled output — `configJoins`),
@@ -3652,7 +3652,7 @@ export default class Serve extends Command {
       //        wasm-sqlite://, *.wasm.db        → sqlite-wasm
       //        memory://, mingo://              → REFUSED (the retired in-memory engine)
       //        file:, sqlite:, *.db, :memory:   → sqlite (SQLite's own in-memory mode)
-      //   3. Default: dev SQLite (native → wasm → in-memory step-down); prod none
+      //   3. Default: dev SQLite (native → wasm step-down); prod none
       //
       // Kind-resolution and construction live in utils/storage-driver.ts so the
       // whole dispatch is unit-testable (storage-driver.test.ts). #3276: a
@@ -5842,7 +5842,7 @@ export default class Serve extends Command {
             // actually work — `config.storage` was in this sentence and was
             // never read (framework#4167).
             console.warn(chalk.yellow(
-              `  ⚠ StorageServicePlugin using local driver (${resolved.localStorageRoot}) — switch to S3/GCS/Azure for production (set OS_STORAGE_* or configure storage in Setup → Audit & Data → File Storage).`,
+              `  ⚠ StorageServicePlugin using local driver (${resolved.localStorageRoot}) — switch to S3/GCS/Azure for production (set OS_STORAGE_* or configure storage in Setup → Integrations & Developer → File Storage).`,
             ));
           }
           // The default settings service seals its encrypted settings with the

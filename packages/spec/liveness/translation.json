@@ -465,6 +465,26 @@
         }
       }
     },
+    "capabilities": {
+      "status": "live",
+      "verifiedAt": "2027-01-01",
+      "evidence": "packages/spec/src/system/i18n-resolver.ts#translateCapability (`capabilities.<name>.label` / `.description`, registered in METADATA_DOCUMENT_TRANSLATORS); packages/rest/src/meta-item-read-gate.ts#translateMetaList (the /meta list read that applies it per request locale)",
+      "note": "Seeded LIVE with its reader in the same change (the `knowledgeSources` precedent, #47663). Every console surface that names a capability reads `GET /meta/capability`; the platform's own capabilities are named from the console's locale packs (#41608).",
+      "children": {
+        "label": {
+          "status": "live",
+          "verifiedAt": "2027-01-01",
+          "evidence": "packages/spec/src/system/i18n-resolver.ts#lookupSecurityCatalogAttr (`capabilities.<name>.label`, read by translateCapability)",
+          "note": "Overlays the served capability's own `label`."
+        },
+        "description": {
+          "status": "live",
+          "verifiedAt": "2027-01-01",
+          "evidence": "packages/spec/src/system/i18n-resolver.ts#lookupSecurityCatalogAttr (`capabilities.<name>.description`, read by translateCapability)",
+          "note": "Overlays the served capability's own `description`."
+        }
+      }
+    },
     "queues": {
       "status": "live",
       "verifiedAt": "2026-12-24",
@@ -482,6 +502,26 @@
           "verifiedAt": "2026-12-24",
           "evidence": "packages/spec/src/system/i18n-resolver.ts#lookupSecurityCatalogAttr (`queues.<name>.description`, read by translateQueue)",
           "note": "Overlays the served declared queue's own `description`."
+        }
+      }
+    },
+    "knowledgeSources": {
+      "status": "live",
+      "verifiedAt": "2026-12-31",
+      "evidence": "packages/spec/src/system/i18n-resolver.ts#translateKnowledgeSource (`knowledgeSources.<name>.label` / `.description`, registered in METADATA_DOCUMENT_TRANSLATORS); packages/rest/src/meta-item-read-gate.ts#translateMetaList (the /meta list read that applies it per request locale); packages/services/service-knowledge/src/knowledge-source-labels.ts#bindSourceLabelHook (the source's name on its sys_knowledge_sync_state row)",
+      "note": "Seeded LIVE with its readers in the same change (the `queues` precedent, #47437). The sync-state row stores the authored label once for every reader; the knowledge service overlays it at read time in the reader's locale.",
+      "children": {
+        "label": {
+          "status": "live",
+          "verifiedAt": "2026-12-31",
+          "evidence": "packages/spec/src/system/i18n-resolver.ts#lookupSecurityCatalogAttr (`knowledgeSources.<name>.label`, read by translateKnowledgeSource)",
+          "note": "Overlays the served knowledge source's own `label`."
+        },
+        "description": {
+          "status": "live",
+          "verifiedAt": "2026-12-31",
+          "evidence": "packages/spec/src/system/i18n-resolver.ts#lookupSecurityCatalogAttr (`knowledgeSources.<name>.description`, read by translateKnowledgeSource)",
+          "note": "Overlays the served knowledge source's own `description`."
         }
       }
     },

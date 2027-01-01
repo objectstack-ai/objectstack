@@ -44,7 +44,19 @@ const compileFindings = <T extends { rule: string }>(fs: readonly T[]): T[] =>
 
 describe('hook-body-does-not-compile / job-body-does-not-compile · the wrapper is the runtime\'s', () => {
   it('compiles the body inside `(async (ctx) => { SOURCE })`, source on the first line', () => {
-    expect(hookBodyFunctionExpression('return 1;')).toBe('(async (ctx) => { return 1; })');
+    expect(hookBodyFunctionExpression('return 1;')).toBe('(async (ctx) => { return 1;\n})');
+  });
+
+  it('accepts a source that ends in a line comment, which does not comment out the closing brace', () => {
+    const source = "ctx.input.name = 'x';\n// done";
+    expect(validateHookAndJobBodyCompiles({ hooks: [hook('stamp', source)], jobs: [job('close', source)] })).toEqual([]);
+  });
+
+  it('names a line of the source, never the closing brace\'s, when the source ends too early', () => {
+    const [f, ...rest] = validateHookAndJobBodyCompiles({ hooks: [hook('stamp', 'if (ctx.input.name) {\n  ctx.input.name = 1;')] });
+    expect(rest).toEqual([]);
+    expect(f.message).toContain('line 2)');
+    expect(f.message).toContain('(async (ctx) => { … })');
   });
 
   it('refuses an uncompilable hook: `ctx` declared again is a SyntaxError in that wrapper', () => {

@@ -2,6 +2,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { FLOW_SCRIPT_RUNNER_SERVICE } from '@objectstack/spec/contracts';
 import { ObjectQL } from './engine.js';
 import { SchemaRegistry } from './registry.js';
 import { resetEnvWritableMetadataTypes } from '@objectstack/metadata-protocol';
@@ -224,15 +225,17 @@ describe('ObjectStackProtocolImplementation - getMetaTypes rich response', () =>
  * [ADR-0171, #47058] `runsAuthoredBodies` answers from the engine's installed
  * runners. `OS_DISABLE_AUTHORED_HOOKS=1` and `OS_DISABLE_AUTHORED_ACTIONS=1`
  * keep AppPlugin from installing them (pinned in runtime's `app-plugin.test.ts`).
+ * [#47329] The one of `flow` is a kernel service. It also serves packaged flows,
+ * so it is registered either way and says itself whether authored scripts run.
  */
 describe('getMetaTypes says whether an authored body runs', () => {
-    const answers = async (engine: any): Promise<unknown[]> => {
-        const { entries }: any = await new ObjectStackProtocolImplementation(engine).getMetaTypes();
+    const answers = async (engine: any, services?: Map<string, unknown>): Promise<unknown[]> => {
+        const { entries }: any = await new ObjectStackProtocolImplementation(engine, services && (() => services)).getMetaTypes();
         return entries.filter((e: any) => 'runsAuthoredBodies' in e).map((e: any) => [e.type, e.runsAuthoredBodies]);
     };
     const engineWith = (): ObjectQL => {
         const engine = new ObjectQL();
-        for (const type of ['hook', 'action', 'view']) engine.registry.registerItem(type, { name: 'one' }, 'name');
+        for (const type of ['hook', 'action', 'flow', 'view']) engine.registry.registerItem(type, { name: 'one' }, 'name');
         return engine;
     };
 
@@ -243,6 +246,16 @@ describe('getMetaTypes says whether an authored body runs', () => {
         expect(await answers(engine)).toEqual([['hook', true], ['action', false]]);
         engine.setDefaultActionRunner(() => undefined);
         expect(await answers(engine)).toEqual([['hook', true], ['action', true]]);
+    });
+
+    it('answers for `flow` from the registered runner, and from what it says about authored scripts', async () => {
+        const services = new Map<string, unknown>();
+        const flowOf = async () => (await answers(engineWith(), services)).find((e: any) => e[0] === 'flow');
+        expect(await flowOf()).toEqual(['flow', false]);
+        services.set(FLOW_SCRIPT_RUNNER_SERVICE, { runsAuthoredScripts: false, run: async () => 1 });
+        expect(await flowOf()).toEqual(['flow', false]);
+        services.set(FLOW_SCRIPT_RUNNER_SERVICE, { runsAuthoredScripts: true, run: async () => 1 });
+        expect(await flowOf()).toEqual(['flow', true]);
     });
 
     it('says nothing on a host whose engine has no such accessor', async () => {

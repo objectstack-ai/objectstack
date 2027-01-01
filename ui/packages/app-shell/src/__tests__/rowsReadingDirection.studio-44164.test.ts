@@ -80,10 +80,14 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
   it.each([
     ['views/metadata-admin/LooseMoveDialog.tsx', 2],
     ['views/metadata-admin/PermissionMatrixEditor.tsx', 1],
-    ['views/metadata-admin/inspectors/ConditionBuilder.tsx', 1],
     ['views/metadata-admin/widgets.tsx', 5],
   ])('%s: %i notes in a line of text are runs of their own', (file, count) => {
     expect(code(file).match(/m[se]-[\d.]+ \[unicode-bidi:isolate\]/g)).toHaveLength(count);
+  });
+
+  // The subject picker draws the note (`InspectorComboField`); the builder isolates it.
+  it('views/metadata-admin/inspectors/ConditionBuilder.tsx: the note on the subject picker is a run of its own', () => {
+    expect(code('views/metadata-admin/inspectors/ConditionBuilder.tsx').match(/\[&_\.font-mono\]:\[unicode-bidi:isolate\]/g)).toHaveLength(1);
   });
 
   // A browser centres a `th` whose row says `text-start`: that is the default value,

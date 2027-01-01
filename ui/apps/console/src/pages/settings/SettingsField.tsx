@@ -38,11 +38,12 @@ import {
   cn,
   getLazyIcon,
 } from '@object-ui/components';
+import { TimeZonePicker } from '@object-ui/fields';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import { AlertTriangle, ChevronRight, Info, RotateCcw } from 'lucide-react';
 import { pickedColorOver, pickerColorOf } from './colorSettingValue';
 import { EnvLockBadge, InUseLockBadge } from './EnvLockBadge';
-import { SettingsMapField, type MapRefusalAt } from './SettingsMapField';
+import { SettingsMapField, type MapRefusalAt, type SettingsMapFacts } from './SettingsMapField';
 import {
   resolveLabel,
   type Specifier,
@@ -143,6 +144,8 @@ export interface SettingsFieldProps {
    * cell named are marked; `error` stays the sentence. Read by `map` only.
    */
   errorAt?: MapRefusalAt;
+  /** What the page knows about the keys of a `map` (objectstack#47390). Read by `map` only. */
+  mapFacts?: SettingsMapFacts;
   /**
    * A fact the PAGE knows about this row that the manifest cannot carry
    * (objectstack#30313: the address the server judges beside Allowed IP
@@ -437,11 +440,12 @@ function optionByName<T extends { value: string; label: string }>(options: reado
 
 /**
  * <DomainCombobox> — the control a `select` gets when its specifier declares a
- * `valueDomain` (objectstack#5712 / PR objectstack#6581).
+ * `valueDomain` (objectstack#5712 / PR objectstack#6581), except a time zone,
+ * which gets `TimeZonePicker`.
  *
  * Such a key is judged against a STANDARD, not against the manifest's table:
- * `PUT /api/settings/localization` takes any IANA zone or ISO 4217 code, so the
- * 17 curated timezones and 9 currencies are a convenience list, not the domain.
+ * `PUT /api/settings/localization` takes any ISO 4217 code, so the curated
+ * currencies are a convenience list, not the domain.
  * A closed dropdown therefore advertises a narrower contract than the server
  * enforces, and leaves every legal value outside the table reachable only by
  * API or env.
@@ -1003,17 +1007,26 @@ export function SettingsField(props: SettingsFieldProps) {
       // clothes, so the two branches are pinned against each other in
       // `__tests__/SettingsField.valueDomain.test.tsx`.
       if (spec.valueDomain) {
+        const domainOptions = (spec.options ?? []).map((opt) => ({
+          value: String(opt.value),
+          label: renderOptionLabel(opt),
+        }));
+        // The browser can list this whole domain, so nothing has to be typed:
+        // every zone is offered, the curated ones first, and found by its
+        // city's name (objectstack#47383).
+        if (spec.valueDomain === 'iana_time_zone') {
+          return wrapper(
+            <TimeZonePicker
+              id={id}
+              value={value == null ? null : String(value)}
+              disabled={disabled}
+              onChange={onChange}
+              commonZones={domainOptions}
+            />,
+          );
+        }
         return wrapper(
-          <DomainCombobox
-            id={id}
-            value={value}
-            disabled={disabled}
-            onChange={onChange}
-            options={(spec.options ?? []).map((opt) => ({
-              value: String(opt.value),
-              label: renderOptionLabel(opt),
-            }))}
-          />,
+          <DomainCombobox id={id} value={value} disabled={disabled} onChange={onChange} options={domainOptions} />,
         );
       }
       // A stored value the manifest no longer offers (an option removed in a
@@ -1225,6 +1238,7 @@ export function SettingsField(props: SettingsFieldProps) {
           labelId={labelId}
           optionLabel={renderOptionLabel}
           headerText={renderMapHeader}
+          facts={props.mapFacts}
           errorAt={error ? errorAt : undefined}
         />,
         undefined,

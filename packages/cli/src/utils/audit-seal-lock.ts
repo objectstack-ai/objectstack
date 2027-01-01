@@ -2,6 +2,7 @@
 
 import { Flags } from '@oclif/core';
 import type { AuditSealLockEngine, AuditSealLockFinish } from '@objectstack/plugin-audit';
+import { syncRewrittenTables } from './redaction-seal-boot.js';
 
 /**
  * [ADR-0154 D3 as amended, seat ruling 6885005594] What an `os migrate audit-*`
@@ -40,7 +41,8 @@ export interface AuditSealLockRun<T> {
 /**
  * Run `rewrite` under the audit seal lock when `apply`; a dry run runs it bare.
  * A refusal (contention past the wait, or B without `sealerStopped`) is thrown
- * before `rewrite` starts.
+ * before `rewrite` starts, and before the tables it writes are brought up to
+ * date ([#47324]: that sync is a write too).
  */
 export async function underAuditSealLock<T>(
   engine: unknown,
@@ -56,6 +58,7 @@ export async function underAuditSealLock<T>(
   });
   let finished: AuditSealLockFinish | undefined;
   try {
+    await syncRewrittenTables(engine, options.objects);
     const result = await rewrite();
     finished = await hold.finish();
     return { result, lostLock: finished.lost ? finished.line : null };

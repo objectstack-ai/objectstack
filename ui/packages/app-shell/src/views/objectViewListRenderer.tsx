@@ -11,7 +11,7 @@
 import type { ColumnSummary } from '@objectstack/spec/ui';
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, lazy, Suspense, type ReactNode } from 'react';
 import { DENSITY_MODE_TO_ROW_HEIGHT, columnIdentity, normalizeListViewSchema, parseRelatedColumn, servedPackageId, type FilterTokenScope } from '@object-ui/core';
-import { layKanbanDraft, listDraftPreference, nextKanbanDraft, type useListDraft } from './listDraftStore.js';
+import { layKanbanDraft, listDraftPreference, nextColumnOrderDraft, nextKanbanDraft, type useListDraft } from './listDraftStore.js';
 import { columnSummaryOf, columnsWithSummaries, declaredColumnFields } from './columnSummaryWrite.js';
 import type { useObjectListLayout } from './listLayoutStore.js';
 import type { ListViewPreference } from './listDraftStore.js';
@@ -19,12 +19,13 @@ const ObjectChart = lazy(() =>
   import('@object-ui/plugin-charts').then((m) => ({ default: m.ObjectChart })),
 );
 import { ListView, type ListEffectiveFilter, type ListFieldCreation, type ListFieldEditing, type ListToolbarTrailingState } from '@object-ui/plugin-list';
-import type { ListColumn, ListViewSchema, TreeViewConfig } from '@object-ui/types';
+import type { ListColumn, ListViewSchema, TreeViewConfig, UIActionSchema } from '@object-ui/types';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
 import type { useAuth } from '@object-ui/auth';
 import type { useActionTextLocalizer } from '@object-ui/react';
 import { useLocalization, type useObjectLabel, type useObjectTranslation } from '@object-ui/i18n';
-import { resolveManagedByEmptyState } from '../utils/managedByEmptyState.js';
+import { resolveManagedByEmptyState, safeFirstStep } from '../utils/managedByEmptyState.js';
+import { ListHeaderActionBar } from './objectViewHeaderLaunchGate.js';
 import { usePreviewDrafts } from '../preview/PreviewModeContext.js';
 import { withUnpublishedObjectReads } from '../preview/unpublishedObjectReads.js';
 import { stagedFieldsDataSource, type StagedFields } from './objectViewNewField.js';
@@ -466,10 +467,15 @@ export function useObjectViewListRenderer({
         // ones follow, where the list draws them once shown again, so a column
         // the order leaves out is one the list does not know, and a save keeps
         // its place (`layListStateOverView`).
+        // objectstack#47152 — columns moved back to the view's own order are no change.
         const persistListColumnState = (state: { order?: string[]; widths?: Record<string, number> }) => {
-            const order = state.order ?? [];
-            const hidden = (viewPref?.hiddenFields ?? viewHiddenFields ?? []).filter((name) => !order.includes(name));
-            listDraft.patch({ columnOrder: order.length > 0 ? [...order, ...hidden] : undefined });
+            listDraft.patch({
+                columnOrder: nextColumnOrderDraft(state.order ?? [], {
+                    columns: listColumns.columns,
+                    fieldOrder: activeViewDeclaresColumns ? (viewDef.fieldOrder ?? listSchema.fieldOrder) : undefined,
+                    hidden: viewPref?.hiddenFields ?? viewHiddenFields,
+                }),
+            });
             const keptWidths = listLayout.layout.perView?.[viewDef.id]?.widths;
             if (JSON.stringify(state.widths ?? {}) !== JSON.stringify(keptWidths ?? {})) {
                 listLayout.patchView(viewDef.id, { widths: state.widths ?? null });
@@ -1227,6 +1233,21 @@ export function useObjectViewListRenderer({
             ? { ...fullSchema, userActions: { ...fullSchema.userActions, editInline: false } }
             : fullSchema;
 
+        // objectstack#47492 — the toolbar's own action again, through the
+        // toolbar's own renderer: same gates, same dialog.
+        const firstStep = safeFirstStep(objectDef.name, objectDef.actions as UIActionSchema[] | undefined);
+        const emptyStateAction = firstStep ? (
+            <ListHeaderActionBar
+                schema={{
+                    type: 'action:bar',
+                    location: 'list',
+                    actions: [localizeActionTexts(objectDef.name, firstStep)],
+                    size: 'sm',
+                    variant: 'outline',
+                }}
+            />
+        ) : undefined;
+
         const drawList = (dots: RowCommentDotHandoff) => (
             // objectstack#46825 — always mounted, naming no object outside
             // the design of a shared view: entering the mode keeps the list.
@@ -1280,6 +1301,7 @@ export function useObjectViewListRenderer({
                 // `onEdit(null)`, which the host routes to the record-form
                 // overlay or an `editMode: 'page'` object's create route.
                 onAddRecord={listAddRecordOpensCreate ? createRecord : undefined}
+                emptyStateAction={emptyStateAction}
                 onDelete={(record: any) => {
                     if (record?.id != null) {
                         // useObjectActions.deleteRecord wraps execute() which

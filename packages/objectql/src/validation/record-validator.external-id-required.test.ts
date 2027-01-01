@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { ValidationError, validateRecord, type validateRecordInScope } from './record-validator.js';
+import { ValidationError, validateRecord, validateRecordInScope } from './record-validator.js';
 
 type Schema = Parameters<typeof validateRecordInScope>[0];
 const external = (id: Record<string, unknown> = { type: 'text', label: 'Order No', required: true }): Schema => ({
@@ -36,6 +36,11 @@ describe('[#46593] a create in an external object whose `id` is required', () =>
 
   it('an update is not asked for it', () => {
     expect(refused(external(), { title: 'b' }, 'update')).toEqual([]);
+  });
+
+  it('nor is the pass over the readonly fields alone, which runs beside the one that asks', () => {
+    expect(() => validateRecordInScope(external(), { title: 'a' }, 'insert', 'only')).not.toThrow();
+    expect(() => validateRecordInScope(external(), { title: 'a' }, 'insert', 'include')).toThrow(ValidationError);
   });
 });
 

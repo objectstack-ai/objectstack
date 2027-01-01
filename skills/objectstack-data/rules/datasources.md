@@ -9,15 +9,13 @@ named `default` is refused). Declare one under its own name only for a
 save is refused `SHARING_NOT_ENABLED` (422), and a `sharingRules` reconcile
 aborts on it.
 
-## `schemaMode` — who owns the schema
+## `schemaMode`
 
 - `managed` (default): ObjectStack owns the schema; DDL + migrations allowed.
 - `external`: a DB ObjectStack does **not** own; DDL forbidden; boot mismatch **fails**.
 - `validate-only`: like `external`, but a mismatch **warns**.
 
 ## Federated (external) objects
-
-Each binds to its remote table via `external`:
 
 <!-- os:check -->
 ```ts
@@ -42,7 +40,7 @@ create, unless the database generates it. Where it does not and the key is no
 uuid, declare `id` with `required: true`: without it, a create that sends no key
 stores one the platform made up.
 
-- ❌ `field.columnName` does not exist on any object: a parse error.
+- ❌ `field.columnName` exists on no object: a parse error.
 - **Walled posture (`OS_TENANCY_POSTURE=isolated`): every external
   object states its organization scope** — its own `organization_id` field (or
   `columnMap` onto it), `tenancy: { enabled: false }` (shared), or
@@ -65,11 +63,13 @@ datasource only**, in every command: its objects, platform ones included,
 live in the named database, and records already in the datasource are not
 moved. An object placed by name (its `datasource`; a `namespace`, `package`
 or `objectPattern` rule) stays put; when every object is, the command stops.
-To stay on the declared datasource, name its own database in the URL (a
-production `os serve` whose config brings its own plugins is refused without
-`OS_DATABASE_URL`), or name no database: unset a host's `DATABASE_URL`.
+To stay on the declared datasource, name its own database (its `config.url`'s)
+in the URL (a production `os serve` whose config brings its own plugins is
+refused without `OS_DATABASE_URL`): its password still comes from
+`OS_DATASOURCE_<NAME>_PASSWORD`, not the URL. Or name no database: unset a
+host's `DATABASE_URL`.
 
-## Credentials — fail-closed
+## Credentials
 
 Never inline a password. A code-declared datasource reads one at connect from
 `OS_DATASOURCE_<NAME>_PASSWORD` (`NAME` = the name upper-cased) while the host

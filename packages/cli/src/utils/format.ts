@@ -263,7 +263,7 @@ export function isReportedError(error: unknown): boolean {
  *         this.exit(1);
  *       }
  */
-export interface ErrorCodeFields {
+export interface ErrorCodeFields extends Partial<RefusalDocument> {
   /**
    * The machine code the failure carried, when it carried one — passed
    * through, never minted or filtered. For wire failures this is the semantic
@@ -281,9 +281,32 @@ export interface ErrorCodeFields {
   httpStatus?: number;
 }
 
+/** What a refused run answers under `--json`: `error` is the machine code, `message` the sentence. */
+export interface RefusalDocument {
+  error: string;
+  message: string;
+  /** The build output that was looked for. */
+  artifact?: string;
+  /** The database the run opened. */
+  database?: string;
+}
+
+/**
+ * [#47322] A refusal raised below a command, by the boot it asked for. In text
+ * its message is printed as any error's is. Under `--json`, {@link errorCodeFields}
+ * spreads its whole document, `error` included, over the command's own.
+ */
+export class CommandRefusal extends Error {
+  constructor(readonly document: RefusalDocument) {
+    super(document.message);
+    this.name = 'CommandRefusal';
+  }
+}
+
 export function errorCodeFields(error: unknown): ErrorCodeFields {
   const fields: ErrorCodeFields = {};
   if (isExitSignal(error)) return fields;
+  if (error instanceof CommandRefusal) return { ...error.document };
   const e = error as { code?: unknown; httpStatus?: unknown } | null | undefined;
   if (typeof e?.code === 'string' && e.code !== '') fields.code = e.code;
   if (typeof e?.httpStatus === 'number' && Number.isInteger(e.httpStatus)) {

@@ -473,6 +473,7 @@ const FIELD = [
   'publish-refuses-data-model-fields-that-save-and-do-not-work',
   'roll-up-over-unreturned-column-refused',
   'converted-value-follows-source-field-permission',
+  'platform-column-label-duplicate-in-platform-languages',
   'injected-column-field-type-judged',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused',
 ];
@@ -618,6 +619,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { flows: [{ name: 'f' }] },
     entries: [
       'application-code-roll-up-update-not-stored',
+      'approval-approver-organization-retired',
       'approval-restore-prior-values-default-on',
       'flow-cel-days-in-the-organization-zone',
       'flow-concurrent-branch-durable-pause-refused',

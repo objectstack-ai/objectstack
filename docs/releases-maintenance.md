@@ -357,7 +357,8 @@ at 14:44Z without another refresh, five landings behind, so four changesets
 (#29957).
 
 **First, check the Version Packages PR is current** (#11233). It is regenerated on a
-6-hourly schedule rather than on every push, so at cut time it can be up to one
+6-hourly schedule rather than on every push (a tick within two hours of the last
+refresh is skipped, so its checks can finish), so at cut time it can be up to one
 refresh window behind main — i.e. it may not yet carry a changeset that landed in
 the last few hours. Compare its head against `main` (step 1's list) and, if it is
 behind, **Actions → Release → Run
@@ -387,7 +388,8 @@ have refused had it been complete, so treat it as that refusal (recovery: the
 second answer counts. While they run, the gate refuses when that run is the nearest one,
 and names the run it waits for: wait for it to end, then start the release again, as the
 `full-battery` job's header says. If the second try is cancelled or cannot start, the
-first red stands: do not approve. The run's card says why. `CI` is the long battery, so
+first red stands, unless a newer run on the same commit has answered since: without one,
+do not approve. The run's card says why. `CI` is the long battery, so
 it is the window that matters in practice; an in-flight `Lint & Type Check` or `Spec
 Shape Gate` run nearer than its line's run deserves the same wait.
 

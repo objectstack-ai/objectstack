@@ -204,6 +204,7 @@
     "data/DriverCapabilities:jsonQuery [RETIRED]",
     "data/DriverCapabilities:lockRows",
     "data/DriverCapabilities:migrations [RETIRED]",
+    "data/DriverCapabilities:phoneDigitsMatch",
     "data/DriverCapabilities:preparedStatements [RETIRED]",
     "data/DriverCapabilities:queryAggregations [RETIRED]",
     "data/DriverCapabilities:queryCTE [RETIRED]",

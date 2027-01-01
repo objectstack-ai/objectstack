@@ -190,11 +190,45 @@ describe('[#46593] rows that owe their key', () => {
 
   it.each<[string, unknown]>([
     ['an external object that does not require it', { ...owing, fields: { ...owing.fields, id: { type: 'text' } } }],
+    ['an external object whose id the platform writes, as the validator reads it', { ...owing, fields: { ...owing.fields, id: { type: 'text', required: true, readonly: true } } }],
     ['a managed object, whatever it declares', { ...owing, external: undefined }],
     ['an object that cannot be read', undefined],
   ])('%s: the row gets an id of ours, as before', async (_, item) => {
     const { p, stored } = numbering({ makesKey: vi.fn(async () => false) });
     await run({ ...p, ...declares(item) }, [{ name: 'a' }]);
     expect(stored).toEqual([{ id: expect.stringMatching(UUID), name: 'a' }]);
+  });
+});
+
+describe('[#47314] rows whose key the driver makes', () => {
+  const made = (count: number) => Array.from({ length: count }, (_, i) => `key-${i}`);
+
+  it('carry the ids the driver made, asked for once a batch and only for the rows without one', async () => {
+    const makeKeys = vi.fn(async ({ count }: { count: number }) => made(count));
+    const { p, batches } = numbering({ makesKey: false });
+    const onBeforeCreate = vi.fn();
+    await run({ ...p, makeKeys }, [{ name: 'a' }, { id: 'own', name: 'b' }, { id: '', name: 'c' }], { captureUndo: true, onBeforeCreate });
+    expect(makeKeys.mock.calls).toEqual([[{ object: 'order', count: 2 }]]);
+    expect(batches).toEqual([[{ id: 'key-0', name: 'a' }, { id: 'own', name: 'b' }, { id: 'key-1', name: 'c' }]]);
+    expect(onBeforeCreate.mock.calls).toEqual([[['key-0', 'key-1'], true]]);
+  });
+
+  it.each<[string, ImportProtocolLike['makeKeys']]>([
+    ['omits the member', undefined],
+    ['names no form', async () => undefined],
+    ['cannot answer', async () => { throw new Error('catalog unreachable'); }],
+  ])('carry a UUID where the protocol %s', async (_label, makeKeys) => {
+    const { p, batches } = numbering({ makesKey: false });
+    await run({ ...p, makeKeys }, [{ name: 'a' }]);
+    expect(batches[0]![0]!.id).toMatch(UUID);
+  });
+
+  it('a stored row is known by its id when the database fills the key up with blanks', async () => {
+    const { p, stored, batches } = numbering({ makesKey: false, fail: () => (stored.length === 0 ? { stored: true, error: lost() } : undefined) });
+    p.findData = vi.fn(async () => stored.map((row) => ({ ...row, id: `${String(row.id)}    ` })));
+    const summary = await run({ ...p, makeKeys: async ({ count }) => made(count) }, [{ name: 'a' }]);
+    expect(batches).toHaveLength(1);
+    expect(stored).toHaveLength(1);
+    expect(summary).toMatchObject({ created: 1, errors: 0 });
   });
 });

@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { touchedByDelete } from './action-lock-object.js';
 import { servedFromStoredBatch, storedObjectRowsBatch } from './stored-object-rows-batch.js';
 import { serveStoredItemConversion } from './protocol-stored-item-conversion.js';
 import { mayNameRetiredField, retiredFieldBootLine, storedRetiredFieldReferences } from './stored-retired-fields.js';
@@ -236,10 +237,12 @@ export class ProtocolDiffDeleteLoadFacet {
         // slot's versions: its own, the environment's and those attributed to
         // no package (the sole-holder rule), while a version recorded as a
         // holder whose row was deleted is refused saying whose, as the bare
-        // rollback refuses it.
+        // rollback refuses it. [#46255] Two slots only because a disabled
+        // package's row is counted: the one enabled holder's (`enabledHolder`).
         const slot = await historySlotOf(host, {
             type: singularType, name: request.name,
             ...(request.packageId !== undefined ? { packageId: request.packageId } : {}),
+            enabledHolder: true,
         });
         const versionsOf = slot?.owner;
         // [#8798] Read the history rows DIRECTLY, once. `historyMetaItem`
@@ -717,6 +720,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 ...(request.packageId ? { packageId: request.packageId } : {}),
                 ...(request.actor ? { actor: request.actor } : {}),
                 source: 'protocol.deleteMetaItem',
+                touched: touchedByDelete(host, request),
             });
             if (lockErr) throw lockErr;
         }

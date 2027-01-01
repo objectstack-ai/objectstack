@@ -8,18 +8,21 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { Args, Flags } from '@oclif/core';
+import ts from 'typescript';
 import { isSameControlPlane } from '../utils/active-environment.js';
 import { DEFAULT_RUNTIME_INSTALL_URL } from '../utils/runtime-target.js';
 import { askYesNo, canAskOnTerminal } from '../utils/terminal-confirm.js';
 import { checkHandlerTypes } from '../utils/typecheck-handlers.js';
+import { itemKey, sameItem, sameValue, type StoredItem } from './documents.js';
 import { makeScripts, type MadeScripts } from './logic.js';
 import {
   checkPackageSource, configImportOfPackage, readFolder, readPackageSource, storedSource, type FolderFiles, type PackageSource,
 } from './package-source.js';
+import { publishRefusals } from './publish-rules.js';
 import { SyncServer, isLoopbackAddress, type ServedPackage } from './server.js';
 import { PACKAGE_INDEX_FILE, sourceReader, type Finding, type SourceReader } from './source-file.js';
 import { SYNCED_TYPES_IN_WORDS } from './synced-types.js';
-import { readSyncState, syncStateFile, writeSyncState, type SyncState } from './state.js';
+import { noteUnfinishedPush, readSyncState, readUnfinishedPush, syncStateFile, syncedManifest, writeSyncState, type SyncState, type UnfinishedPush } from './state.js';
 import { keepProjectServer, projectServer, syncTarget, wasSynced } from './target.js';
 
 /** A stop with its reason, and the lines that go under it. */
@@ -64,7 +67,10 @@ export interface LocalPackage {
 export interface SyncSession extends LocalPackage {
   server: SyncServer;
   stateFile: string;
+  /** The record of the last sync with this address. What counts of it is for {@link lastSync} to say. */
   state: SyncState | null;
+  /** A push to this address whose end nobody saw. */
+  unfinished: UnfinishedPush | null;
   scratch: string;
   /** Whether this run may name the project's server: its first sync does, and later only a run that was told no server. */
   mayKeep: boolean;
@@ -78,6 +84,30 @@ export interface SyncSession extends LocalPackage {
 export function recordSync(session: SyncSession, state: SyncState): void {
   writeSyncState(session.stateFile, state);
   session.recorded = true;
+}
+
+/**
+ * The record of the last sync, as far as it counts for what the server holds.
+ *
+ * A push that nobody saw end comes first: when the server holds all that it
+ * sent, it went through, and the record is brought up to it. Then a record
+ * counts only on the database it was made with. Another one behind the same
+ * address, or an older copy, holds older versions, which would pass for
+ * changes made on the server: `elsewhere` is set, and there is no record.
+ * `unfinished` is the push whose drafts may still be there.
+ */
+export async function lastSync(session: SyncSession, served: ServedPackage): Promise<{ state: SyncState | null; elsewhere: boolean; unfinished: UnfinishedPush | null }> {
+  const { server, stateFile, unfinished } = session;
+  const live = (sent: StoredItem): boolean => sameItem(sent.type, sent.body, served.items.get(itemKey(sent))?.body ?? {});
+  const wentThrough = unfinished?.done && sameValue(syncedManifest(served.manifest), unfinished.done.manifest) && [...unfinished.sent.values()].every(live);
+  const last = wentThrough ? unfinished.done! : session.state;
+  if (last?.entry !== undefined && await server.holdsEntry(last.entry) === false) return { state: null, elsewhere: true, unfinished: null };
+  if (!wentThrough) return { state: last, elsewhere: false, unfinished };
+  const sent = [...unfinished.sent.keys()].map((key) => [key, served.items.get(key)!] as const);
+  const state = { ...last!, items: new Map([...last!.items, ...sent]), entry: served.entry };
+  recordSync(session, state);
+  noteUnfinishedPush(stateFile, null);
+  return { state, elsewhere: false, unfinished: null };
 }
 
 /** What stops both commands in the files of a package, by file and line. Files are relative to the project. */
@@ -104,14 +134,15 @@ export async function readLocalPackage(projectRoot: string, id: string): Promise
   const source = folder && readPackageSource(reader, id, folder);
   const made = source && await makeScripts(packageDir, source.docs);
   const stored = source && made && storedSource(source, made);
-  if (stored) {
-    const findings = await checkPackageSource(stored);
-    if (findings.length > 0) {
-      throw new PackageStop(`${findings.length === 1 ? 'One thing' : `${findings.length} things`} in packages/${id} cannot be synced:`,
-        findings.map((finding) => ({ ...finding, file: fromProject(join(packageDir, finding.file)) })));
-    }
-  }
-  return { id, projectRoot, packageDir, reader, folder, source, stored, made };
+  const local = { id, projectRoot, packageDir, reader, folder, source, stored, made };
+  if (stored) refuseFindings(local, await checkPackageSource(stored));
+  return local;
+}
+
+function refuseFindings({ id }: LocalPackage, findings: readonly Finding[]): void {
+  if (findings.length === 0) return;
+  throw new PackageStop(`${findings.length === 1 ? 'One thing' : `${findings.length} things`} in packages/${id} cannot be synced:`,
+    findings.map((finding) => ({ ...finding, file: `packages/${id}/${finding.file}` })));
 }
 
 /** The types of the functions in `logic/`, which bundling leaves unread. A push asks this, a pull does not. */
@@ -130,8 +161,9 @@ export function judgeLogicTypes({ id, projectRoot, made }: LocalPackage): void {
 
 /**
  * What `os validate` asks of a project: the files of every syncable package,
- * checked as a push checks them before it looks at a server. Resolves the ids
- * it read, and what stops a push, empty when nothing does. A stop on the files
+ * checked as a push checks them before it looks at a server, then what the
+ * server's publish would refuse ({@link publishRefusals}). Resolves the ids it
+ * read, and what stops a push, empty when nothing does. A stop on the files
  * themselves carries what is wrong by file and line.
  */
 export async function judgeSyncablePackages(projectRoot: string): Promise<{ ids: string[]; stops: Array<{ id: string; stop: SyncStop; findings?: PackageStop['findings'] }> }> {
@@ -139,7 +171,9 @@ export async function judgeSyncablePackages(projectRoot: string): Promise<{ ids:
   const stops: Awaited<ReturnType<typeof judgeSyncablePackages>>['stops'] = [];
   for (const id of ids) {
     try {
-      judgeLogicTypes(await readLocalPackage(projectRoot, id));
+      const local = await readLocalPackage(projectRoot, id);
+      judgeLogicTypes(local);
+      if (local.stored) refuseFindings(local, await publishRefusals(local.stored, projectRoot));
     } catch (error) {
       if (!(error instanceof SyncStop)) throw error;
       stops.push({ id, stop: error, ...(error instanceof PackageStop ? { findings: error.findings } : {}) });
@@ -168,6 +202,7 @@ export async function openSyncSession(projectRoot: string, input: { id?: string;
     ...local, stateFile,
     server: new SyncServer(target.url, target.token),
     state: readSyncState(stateFile),
+    unfinished: readUnfinishedPush(stateFile),
     scratch: join(projectRoot, '.objectstack', 'sync', `.work-${process.pid}`),
     mayKeep: !input.url?.trim() || !wasSynced(projectRoot),
     recorded: false,
@@ -218,8 +253,22 @@ export function syncablePackages(projectRoot: string): string[] {
   const dir = join(projectRoot, 'packages');
   return (existsSync(dir) ? readdirSync(dir) : []).filter((name) => {
     const index = join(dir, name, PACKAGE_INDEX_FILE);
-    return existsSync(index) && /^\s*syncable:\s*true\b/m.test(readFileSync(index, 'utf8'));
+    return existsSync(index) && declaresSyncable(readFileSync(index, 'utf8'));
   });
+}
+
+/**
+ * Whether an `index.ts` holds the key `syncable: true`, however it is laid out.
+ * It is read off the syntax tree, so the words in a comment or a string do not
+ * count, and a file that is broken elsewhere still counts: the check of the
+ * package then says what is wrong with it.
+ */
+function declaresSyncable(text: string): boolean {
+  if (!text.includes('syncable')) return false;
+  const declares = (node: ts.Node): boolean => (ts.isPropertyAssignment(node)
+    && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && node.name.text === 'syncable' && node.initializer.kind === ts.SyntaxKind.TrueKeyword)
+    || (ts.forEachChild(node, declares) ?? false);
+  return declares(ts.createSourceFile(PACKAGE_INDEX_FILE, text, ts.ScriptTarget.Latest));
 }
 
 /** The objects of the project's syncable packages, for `os generate types`. What cannot be read is left out: `os push` says why. */

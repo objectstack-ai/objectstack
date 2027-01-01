@@ -89,6 +89,27 @@ export function signInRefusalMessages(
             defaultValue:
               'Invalid email or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Reset it to sign in right away.',
           }),
+    // objectstack#47402 — the phone door's own wrong-password code, refused and
+    // paused by the same rule as the email one.
+    INVALID_PHONE_NUMBER_OR_PASSWORD:
+      context.emailDelivery === false
+        ? t('auth.login.errors.invalidPhoneCredentialsNoMail', {
+            defaultValue:
+              'Invalid phone number or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Ask your administrator to reset it.',
+          })
+        : t('auth.login.errors.invalidPhoneCredentials', {
+            defaultValue:
+              'Invalid phone number or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Reset it to sign in right away.',
+          }),
+    // A verification code was right, but its number belongs to no account.
+    PHONE_NUMBER_NOT_EXIST: t('auth.login.errors.phoneNotRegistered', {
+      defaultValue: 'No account is registered for this phone number. Check the number and try again.',
+    }),
+    // The number's shape, judged before a code is sent or a password is read.
+    INVALID_PHONE_NUMBER: t('auth.login.errors.phoneNumberInvalid', {
+      defaultValue: 'This phone number is not valid. Check the number and try again.',
+    }),
+    ...phoneCodeRefusalMessages(t),
     EMAIL_NOT_VERIFIED: t('auth.login.errors.emailNotVerified', {
       defaultValue: 'Please verify your email address before signing in.',
     }),
@@ -150,6 +171,32 @@ export function signInRefusalMessages(
 }
 
 /**
+ * The refusals of a code sent by text message (better-auth's `phoneNumber()`
+ * codes, objectstack#47414), read by the two doors that take one: the sign-in
+ * by code and the password reset by code.
+ *
+ * `OTP_NOT_FOUND` answers a number that was sent no code, and one whose code is
+ * already used. The try after the last allowed one answers `TOO_MANY_ATTEMPTS`
+ * and drops the code, so only a new code helps.
+ */
+function phoneCodeRefusalMessages(t: TranslateFn): Record<string, string> {
+  return {
+    INVALID_OTP: t('auth.login.errors.phoneCodeInvalid', {
+      defaultValue: 'That verification code is not correct. Check the code and try again.',
+    }),
+    OTP_EXPIRED: t('auth.login.errors.phoneCodeExpired', {
+      defaultValue: 'This verification code has expired. Get a new code and try again.',
+    }),
+    OTP_NOT_FOUND: t('auth.login.errors.phoneCodeNotFound', {
+      defaultValue: 'There is no verification code in use for this phone number. Get a new code and try again.',
+    }),
+    TOO_MANY_ATTEMPTS: t('auth.login.errors.phoneCodeTooManyAttempts', {
+      defaultValue: 'Too many incorrect codes, so this verification code no longer works. Get a new code and try again.',
+    }),
+  };
+}
+
+/**
  * Refusal `code` → localized text for the doors that request, reset or set a
  * password: the forgot-password form's `errorMessages`, the reset-password
  * page and the set-password page (objectstack#34171).
@@ -175,7 +222,8 @@ export function signInRefusalMessages(
  * (`auth.password_min_length` / `password_max_length`), which the profile
  * page's password change meets too (objectstack#40296); see
  * `passwordLengthRefusalMessages` for when they name a number. A default
- * password and one that is too simple read `passwordPolicyRefusalMessages`. Any other code keeps the
+ * password and one that is too simple read `passwordPolicyRefusalMessages`, and a
+ * refused texted code reads `phoneCodeRefusalMessages`. Any other code keeps the
  * server's text.
  */
 export function passwordDoorRefusalMessages(
@@ -187,6 +235,7 @@ export function passwordDoorRefusalMessages(
       defaultValue:
         "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
     }),
+    ...phoneCodeRefusalMessages(t),
     ...passwordLengthRefusalMessages(t, rule),
     ...passwordPolicyRefusalMessages(t),
   };

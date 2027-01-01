@@ -1,5 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { randomUUID } from 'node:crypto';
 import { ActionSchema } from '@objectstack/spec/ui';
 import { ID } from './sync-46467.fixture.js';
 
@@ -21,6 +22,10 @@ export class Doors {
   /** Items a publish refuses. */
   readonly invalid = new Set<string>();
   readonly undeletable = new Set<string>();
+  /** Items whose new unique rule the stored rows break: `force` does not lift that. */
+  readonly repeated = new Set<string>();
+  /** Items of another package. */
+  readonly others = new Set<string>();
   /** A server that does not read which drafts a publish names: it publishes them all, unpinned. */
   publishesAll = false;
   /** What the publish door answers instead of publishing. */
@@ -29,10 +34,22 @@ export class Doors {
   unrun: readonly string[] | undefined;
   /** Whether the server's config turns flows on; `undefined` is a server that does not say. */
   automation: boolean | undefined;
+  /** The ids of the metadata history, an entry for each change of a published item. */
+  readonly history: string[] = [];
+  /** The request at which the line to the server goes dead, and whether the server still does it. No later request gets through. */
+  cut: { at: (method: string, path: string) => boolean; done: boolean } | undefined;
+  private dead = false;
   private n = 0;
 
   save(key: string, body: unknown): void {
     this.items.set(key, { body: kept(key, body), version: `p${++this.n}` });
+    this.history.push(`${key} ${randomUUID()}`);
+  }
+
+  /** The line is back after a {@link cut}. */
+  back(): void {
+    this.cut = undefined;
+    this.dead = false;
   }
 
   fetch = async (input: unknown, init: RequestInit = {}): Promise<Response> => {
@@ -40,8 +57,12 @@ export class Doors {
     const method = init.method ?? 'GET';
     const path = decodeURIComponent(url.pathname.replace('/api/v1', ''));
     this.before(method, path);
+    const cut = !this.dead && this.cut?.at(method, path);
+    if (cut) this.dead = true;
+    if (this.dead && !(cut && this.cut!.done)) throw new TypeError('fetch failed');
     if (method !== 'GET') this.writes.push(`${method} ${path}${url.search.replace(/[?&]package=[^&]*/, '').replace(/^&/, '?')}`);
     const answer = this.answer(method, path, url.searchParams, init.body ? JSON.parse(String(init.body)) : undefined, new Headers(init.headers).get('If-Match'));
+    if (cut) throw new TypeError('fetch failed');
     return new Response(JSON.stringify(answer.body), { status: answer.status });
   };
 
@@ -51,6 +72,10 @@ export class Doors {
     const [, root, type, name, tail] = path.split('/');
     if (root === 'security') return ok({ data: {} });
     if (root === 'discovery') return ok({ data: { capabilities: this.automation === undefined ? {} : { automation: { enabled: this.automation } } } });
+    if (root === 'data') {
+      const filter = query.get('filter');
+      return ok({ records: (filter ? this.history.filter((id) => id === JSON.parse(filter)[2]) : this.history.slice(-1)).map((id) => ({ id })) });
+    }
     if (root === 'packages') {
       if (!type) { this.manifest = body.manifest; return ok({ data: {} }); }
       if (!this.manifest) return no(404, 'RESOURCE_NOT_FOUND');
@@ -76,8 +101,8 @@ export class Doors {
     }
     const key = `${type}/${name}`;
     if (type === '_drafts') return ok({ drafts: [...this.drafts.keys()].map((k) => ({ type: k.split('/')[0], name: k.split('/')[1] })) });
-    if (type === 'types') return ok({ types: [], entries: ['hook', 'action', 'view'].map((t) => ({ type: t, ...(this.unrun && t !== 'view' ? { runsAuthoredBodies: !this.unrun.includes(t) } : {}) })) });
-    if (!name) return ok({ items: [...this.items.keys()].filter((k) => k.startsWith(`${type}/`)).map((k) => ({ name: k.split('/')[1], _packageId: ID })) });
+    if (type === 'types') return ok({ types: [], entries: ['hook', 'action', 'flow', 'view'].map((t) => ({ type: t, ...(this.unrun && t !== 'view' ? { runsAuthoredBodies: !this.unrun.includes(t) } : {}) })) });
+    if (!name) return ok({ items: [...this.items.keys()].filter((k) => k.startsWith(`${type}/`)).map((k) => ({ name: k.split('/')[1], _packageId: this.others.has(k) ? 'com.acme.other' : ID })) });
     const [live, draft] = [this.items.get(key), this.drafts.get(key)];
     if (tail === 'layers') return ok({ overlay: live?.body, overlayVersion: live?.version, draft: draft?.body ?? null });
     if (method === 'GET') return ok({ version: draft?.version });
@@ -86,9 +111,11 @@ export class Doors {
       if (map === this.items && this.undeletable.has(key)) return no(403, 'FORBIDDEN');
       if (map.get(key)?.version !== pin) return no(409, 'METADATA_CONFLICT');
       map.delete(key);
+      if (map === this.items) this.history.push(`${key} ${randomUUID()}`);
       return ok({});
     }
     if (query.get('createOnly') ? live || draft : live?.version !== pin) return no(409, 'METADATA_CONFLICT');
+    if (this.repeated.has(key)) return no(409, 'DESTRUCTIVE_CHANGE', [{ code: 'unique_over_duplicates', message: 'Two rows repeat it.' }]); // adr0112-ok: D6 field-addressed finding code of the refusal's issues[], not an error.code
     const lost = type === 'object' && live && Object.keys(live.body.fields).find((f) => !body.fields[f]);
     if (lost && query.get('force') !== 'true') return no(409, 'DESTRUCTIVE_CHANGE', [{ message: `Field '${lost}' removed.` }]);
     this.drafts.set(key, { body: kept(key, body), version: `d${++this.n}` });

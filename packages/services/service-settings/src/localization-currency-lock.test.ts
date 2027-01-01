@@ -391,11 +391,11 @@ describe('the copy — every language on the platform locale table', () => {
   });
 
   it.each([
-    ['zh-CN', '默认币种已锁定为 USD：它已被 1 个对象（Invoice）和 2 条汇率使用。'],
+    ['zh-CN', '默认货币已锁定为 USD：它已被 1 个对象（Invoice）和 2 条汇率使用。'],
     ['ja', '既定の通貨は USD でロックされています。1 件のオブジェクト（Invoice）と 2 件の為替レートで使用されているためです。'],
     ['es-MX', 'La moneda predeterminada está bloqueada en USD porque está en uso en 1 objeto (Invoice) y 2 tipos de cambio.'],
     ['fr-FR', 'La devise par défaut est verrouillée sur USD, car elle est utilisée par 1 objet (Invoice) et 2 taux de change.'],
-    ['zh-TW', '預設幣別已鎖定為 USD：它已被 1 個物件（Invoice）和 2 筆匯率使用。'],
+    ['zh-TW', '預設貨幣已鎖定為 USD：它已被 1 個物件（Invoice）和 2 筆匯率使用。'],
     ['ru', 'Валюта по умолчанию зафиксирована как USD, потому что она используется: 1 объект (Invoice) и 2 обменных курса.'],
     ['sw-KE', 'The default currency is locked at USD because it is in use by 1 object (Invoice) and 2 exchange rates.'],
   ])('writes the refusal in %s', async (locale, opening) => {
@@ -492,7 +492,7 @@ describe('the Localization page states what uses the currency', () => {
         'It can change again only once no exchange rate is recorded and no record is stored in an object with a home-currency amount, the recycle bin included. ',
     )).toBe(true);
     const zh = (await call('GET', { 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' })).body.data.manifest.specifiers[0];
-    expect(zh.label).toBe('默认币种已锁定：USD');
+    expect(zh.label).toBe('默认货币已锁定：USD');
     expect(zh.bannerText.startsWith(
       '已被 1 个对象（Invoice）和 1 条汇率使用。换算后的金额都以该币种存储。只有在不再有任何汇率记录，且带本位币金额的对象中不再存有任何记录（包括回收站）之后，才能修改。',
     )).toBe(true);
@@ -709,8 +709,9 @@ describe('the lock names its objects in the caller’s language', () => {
   /** An i18n service holding `objects.invoice.label` in zh-CN, authored in English. */
   const i18n = {
     getLocales: () => ['en', 'zh-CN'],
-    getTranslations: (locale: string) =>
-      locale === 'zh-CN' ? { objects: { invoice: { label: '发票' } } } : { objects: { invoice: { label: 'Invoice' } } },
+    // As the served service answers: a language it holds nothing in is an empty bundle.
+    getTranslations: (locale: string): Record<string, unknown> =>
+      ({ 'zh-CN': { objects: { invoice: { label: '发票' } } }, en: { objects: { invoice: { label: 'Invoice' } } } })[locale] ?? {},
     getDefaultLocale: () => 'en',
     getFallbackLocale: () => 'en',
   };
@@ -761,6 +762,25 @@ describe('the lock names its objects in the caller’s language', () => {
     expect(labels(declaring({}), registry)(invoice, 'ja')).toBe('Rechnung');
     expect(labels(declaring({}), registry)(invoice, 'zh-CN')).toBe('发票');
     expect(labels(declaring({ [OWNER]: 'de' }), registry)(invoice, 'ja')).toBe('Invoice');
+  });
+
+  it.each([
+    ['A: declares en, reads German', ['en'], 'de', 'Datei'],
+    ['B: declares en and zh-Hans, reads Traditional Chinese', ['en', 'zh-Hans'], 'zh-Hant', '檔案'],
+    ['CONTROL: declares en and zh-Hans, reads zh-CN', ['en', 'zh-Hans'], 'zh-CN', '文件'],
+  ])('[#47514] a platform object in a language the project does not declare. %s', (_case, declared, locale, label) => {
+    const packs: Record<string, string> = { en: 'File', 'zh-CN': '文件', 'zh-Hans': '文件', 'zh-Hant': '檔案', de: 'Datei' };
+    const service = (sourceLocale?: string) => ({
+      ...i18n,
+      getLocales: () => declared,
+      getTranslations: (code: string) => (packs[code] ? { objects: { sys_file: { label: packs[code] } } } : {}),
+      getPackageSourceLocale: () => sourceLocale,
+    });
+    const registry = { getObject: (name: string) => ({ name, label: 'File', _packageId: 'com.objectstack.storage' }) };
+    const file = { name: 'sys_file', label: 'File' };
+    expect(labels(service(), registry)(file, locale)).toBe(label);
+    // A package that declares `i18n` is read in its declared languages.
+    expect(labels(service('en'), registry)(file, locale)).toBe(declared.includes('zh-Hans') ? '文件' : 'File');
   });
 
   it('CONTROL: with no i18n service, no locale, or a service that throws, the authored label stands', async () => {

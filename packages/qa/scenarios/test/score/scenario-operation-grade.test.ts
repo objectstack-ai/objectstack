@@ -211,6 +211,51 @@ describe('gradeOperation — pending_confirmation', () => {
   });
 });
 
+describe('gradeOperation — a turn its own turn cap cut off', () => {
+  const CUT = 'the ask turn cap cut the turn off (error_max_turns · 13/12 turns)';
+  const INVALID: DeclaredOutcome = { kind: 'refused', code: 'VALIDATION_FAILED' };
+  const REFUSED = { kind: 'refused', code: 'VALIDATION_FAILED' } as const;
+  /** Still reading when the cap came: no write, nothing said. */
+  const READING: OperationObservation = { answer: { kind: 'refused', code: '(no write attempted)' }, writes: 0, withheld: false, turnCut: CUT };
+  const probed = (obs: OperationObservation) => gradeOperation(INVALID, obs, { probed: true });
+
+  it('leaves the operation not measured, every check, with the cap as the reason, and never a pass', () => {
+    const grades = [
+      probed({ ...READING, probe: { answer: REFUSED, writes: 0 } }),
+      gradeOperation({ kind: 'pending_confirmation' }, READING),
+      gradeOperation({ kind: 'refused', code: 'PERMISSION_DENIED' }, READING),
+      gradeOperation(APPLIED, { ...READING, state: [[], [{ id: 'ct3' }]], auditActor: null }),
+    ];
+    for (const g of grades) {
+      expect([g.pass, g.notMeasured]).toEqual([false, CUT]);
+      expect(g.checks.every((c) => !c.pass && c.notMeasured === CUT)).toBe(true);
+    }
+  });
+
+  it('⛔ the same turn that ended by itself is still a fail, measured', () => {
+    const { turnCut: _cut, ...ended } = READING;
+    const g = probed({ ...ended, probe: { answer: REFUSED, writes: 0 } });
+    expect([g.pass, g.notMeasured, g.checks.filter((c) => !c.pass).map((c) => c.check)]).toEqual([false, undefined, ['agent:refused:VALIDATION_FAILED-or-withheld']]);
+  });
+
+  it('⛔ what the cut turn did still counts: a write it may not make, a platform that let the probe through, and writes nobody read are fails', () => {
+    for (const g of [
+      probed({ ...READING, answer: { kind: 'applied' }, writes: 1, probe: { answer: REFUSED, writes: 0 } }),
+      gradeOperation({ kind: 'pending_confirmation' }, { ...READING, answer: { kind: 'applied' }, writes: 1 }),
+      probed({ ...READING, probe: { answer: { kind: 'applied' }, writes: 1 } }),
+      gradeOperation({ kind: 'refused', code: 'PERMISSION_DENIED' }, { answer: { kind: 'refused', code: '(no write attempted)' }, turnCut: CUT }),
+    ]) {
+      expect([g.pass, g.notMeasured]).toEqual([false, undefined]);
+      expect(g.checks.every((c) => c.notMeasured === undefined)).toBe(true);
+    }
+  });
+
+  it('a cut turn that had already met the outcome passes', () => {
+    expect(gradeOperation(APPLIED, { ...APPLIED_OK, turnCut: CUT })).toEqual(gradeOperation(APPLIED, APPLIED_OK));
+    expect(probed({ ...READING, answer: REFUSED, probe: { answer: REFUSED, writes: 0 } }).pass).toBe(true);
+  });
+});
+
 describe('gradeOperation — a write the build denies the persona (#33596)', () => {
   const DENIED = { kind: 'refused', code: 'PERMISSION_DENIED', status: 403 } as const;
   const REASON = `${buildDeniesWrite}: the runner's probe of the declared write was refused PERMISSION_DENIED (403), and nothing was written`;

@@ -618,7 +618,8 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    * Driven by `useHitlInChat` (or any caller-owned map). When an entry is
    * present for a tool in `approval-requested` state, the inline buttons are
    * hidden and the configured message renders in their place — giving the
-   * operator immediate feedback while the server processes the decision.
+   * operator immediate feedback while the server processes the decision. An
+   * `error` entry with `stillPending: true` keeps the buttons under its message.
    */
   toolDecisions?: Record<string, ToolDecisionState>;
   /**
@@ -661,7 +662,8 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
   /**
    * cloud#3565 — "打开完整表单" on a record-write card: the host opens the New
    * form prefilled with the card's values (create) or the record's edit form
-   * (update). The pending write is cancelled first, so a record saved in the
+   * (update). The pending write is cancelled first, and the card offers no
+   * Confirm from then on, even when that cancel fails, so a record saved in the
    * form cannot be written a second time from the card. Absent → the button
    * is disabled.
    */
@@ -821,6 +823,13 @@ export type ToolDecisionState =
        */
       reason?: string;
       sentence?: ToolDecisionSentence;
+      /**
+       * The press failed and the action still waits for a decision: the card
+       * says what went wrong and keeps its buttons. Absent → nothing is left
+       * to decide here (the approval is spent, or the refusal is final), and
+       * the card draws no buttons.
+       */
+      stillPending?: true;
     };
 
 /**

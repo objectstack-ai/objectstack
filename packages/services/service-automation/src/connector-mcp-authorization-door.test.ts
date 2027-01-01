@@ -220,7 +220,7 @@ function captureOutput(): { text: () => string } {
     return { text: () => chunks.join('\n') };
 }
 
-async function boot(declared: unknown[] = [notion()], opts: { lists?: boolean } = {}) {
+async function boot(declared: unknown[] = [notion()], opts: { lists?: boolean; authFetch?: typeof fetch } = {}) {
     const ql = new ObjectQL();
     engines.push(ql);
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
@@ -240,6 +240,7 @@ async function boot(declared: unknown[] = [notion()], opts: { lists?: boolean } 
         suspendedRunStore: 'memory',
         credentialResolver: (ref) => (ref === 'HUBSPOT_CLIENT_SECRET' ? DECLARED_SECRET : undefined),
         connectorOAuthRedirectUri: REDIRECT_URI,
+        ...(opts.authFetch === undefined ? {} : { connectorAuthFetch: opts.authFetch }),
     }));
     kernel.use({
         name: 'test.harness',
@@ -317,6 +318,23 @@ describe('ADR-0143 D2.1 — the MCP authorization flow, with dynamic client regi
         expect(provider.state.sent).toEqual(['dummy-at-1', 'dummy-at-2']);
         const refresh = Object.fromEntries(new URLSearchParams(requestsTo('/auth/token')[1].body));
         expect(refresh).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'dummy-rt-1', client_id: 'dcr-client-1', resource: `${mcp.base}/mcp` });
+    });
+
+    it('sends discovery, registration and the token requests with the host\'s `connectorAuthFetch`', async () => {
+        const paths: string[] = [];
+        const { call, connect, provider } = await boot(undefined, {
+            authFetch: async (input, init) => {
+                paths.push(new URL(String(input)).pathname);
+                return fetch(input, init);
+            },
+        });
+        await (await connect()).done();
+        provider.state.refuse.add('dummy-at-1');
+        expect(await call()).toMatchObject({ status: 200 });
+        expect(paths).toContain('/auth/register');
+        expect(paths.filter((p) => p === '/auth/token')).toHaveLength(2);
+        // Every request the server saw came through it.
+        expect(paths).toEqual(mcp.seen.map((r) => r.path));
     });
 
     it('a reconnect reuses the client the connection keeps; nothing is registered twice', async () => {

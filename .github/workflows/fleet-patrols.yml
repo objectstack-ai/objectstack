@@ -1030,7 +1030,7 @@ jobs:
   # The standing caller for `node scripts/pm/check-governed-merges.mjs` in its
   # sweep mode over the past week's `main`. AGENTS.md Prime Directive 14 names
   # that audit as the compensating control for every seat-landed governed merge
-  # (Tier S, and the low-risk skills arm the queue guard reads at Tier S); until
+  # (Tier S, and the legs a seat may land on without the maintainer); until
   # this job it had no caller that does not depend on a seat being on duty — and
   # the seat it audits was the one running it.
   #
@@ -1039,12 +1039,14 @@ jobs:
   # The ruling (option 0, recorded on #33717): 「#33711 合并后加一个每周任务，只在
   # 发现违规或读不到时开一张卡给你。」 So:
   #
-  #   * a CLEAN week — the sweep exits 0 and no low-risk arm landing reads
-  #     ⛔ BREACH — writes NOTHING. The run summary and the uploaded JSON are the
+  #   * a CLEAN week — the sweep exits 0 and no landing reads ⛔ BREACH —
+  #     writes NOTHING. The run summary and the uploaded JSON are the
   #     record that it ran; the Actions run list is the heartbeat.
-  #   * a BREACH (an arm landing without a same-head at-tier PASS record, or on
-  #     a record stage reading Tier H) or a NOT MEASURED week (exit 2: a repo, a
-  #     window edge, an attribution or an arm read the sweep could not make;
+  #   * a BREACH (a seat landing whose record does not clear the leg it landed
+  #     on: the low-risk skills arm, the `.claude/**` declaration split, or a
+  #     workflow-only landing; or a landing from a fork that the queue guard
+  #     refuses) or a NOT MEASURED week (exit 2: a repo, a window edge, an
+  #     attribution, a leg or the list of forks the sweep could not read;
   #     exit 1 or no JSON: it could not sweep at all) opens or refreshes ONE
   #     card for the maintainer.
   #

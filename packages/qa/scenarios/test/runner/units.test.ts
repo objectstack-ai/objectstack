@@ -787,19 +787,22 @@ describe('prompts, seed order, template manifest and change size', () => {
     expect(refusals.map(formatRefusal)).toEqual([]);
     expect(cards).toHaveLength(10);
     expect(cards.flatMap((c) => [...userHandleFields(c.card)]).sort()).toEqual(['account.owner', 'invoice.owner', 'task.assignee']);
-    // Every scoped persona names its person: a seed row (`record`), or a handle on a declared handle field.
+    // Every scoped persona names its person: a seed row (`record`), or a handle on a declared handle field; a global one may too.
     const byRecord = cards.flatMap((c) => c.card.run.personas.filter((p) => p.record).map((p) => `${c.card.id}/${p.id}=${p.record!.object}:${p.record!.id}`));
     expect(byRecord).toEqual([
       'asset_lifecycle/employee=employee:e06',
       'asset_lifecycle/dept_manager=employee:e05',
+      'asset_lifecycle/asset_admin=employee:e12',
       'capex_approval/requester=employee:e02',
       'capex_approval/dept_manager=employee:e13',
       'leave_balances/employee=employee:e07',
       'leave_balances/dept_manager=employee:e05',
+      'leave_balances/hr_officer=employee:e13',
       'order_to_cash/sales_rep=employee:e03',
       'order_to_cash/sales_manager=employee:e01',
       'requisition_to_receipt/requester=employee:e02',
       'requisition_to_receipt/dept_manager=employee:e13',
+      'requisition_to_receipt/buyer=employee:e17',
       'service_desk/support_agent=agent:a02',
       'service_desk/team_lead=agent:a04',
       'service_desk/portal_customer=customer:cus_03',
@@ -1306,8 +1309,8 @@ describe('the live driver against a stand-in `claude`: the prompt on stdin, and 
     expect(() => makeDriver('recorded:/nowhere.json', { authorTimeoutMin: 90 })).toThrow(/live driver only/);
   });
 
-  it('with no flag, the card’s tier sizes the authoring turn’s `--max-turns` (control 80, starter 300, delivery 600), an ask turn takes 12, and each turn records its cap', async () => {
-    expect(DEFAULT_AUTHOR_MAX_TURNS).toEqual({ control: 80, starter: 300, delivery: 600 });
+  it('with no flag, the card’s tier sizes the authoring turn’s `--max-turns` (control 120, starter 300, delivery 600), an ask turn takes 12, and each turn records its cap', async () => {
+    expect(DEFAULT_AUTHOR_MAX_TURNS).toEqual({ control: 120, starter: 300, delivery: 600 });
     expect(DEFAULT_ASK_MAX_TURNS).toBe(12);
     const driver = new ClaudeCodeDriver({ bin });
     for (const tier of ['control', 'starter', 'delivery'] as const) {
@@ -1316,7 +1319,7 @@ describe('the live driver against a stand-in `claude`: the prompt on stdin, and 
     }
     const asked = await driver.ask(ask('ARGV'));
     expect([maxTurnsArg(asked), asked.meta.process!.maxTurns]).toEqual(['12', 12]);
-    expect(driver.info()).toMatchObject({ authorMaxTurns: { control: 80, starter: 300, delivery: 600 }, askMaxTurns: 12 });
+    expect(driver.info()).toMatchObject({ authorMaxTurns: { control: 120, starter: 300, delivery: 600 }, askMaxTurns: 12 });
   });
 
   it('`--author-max-turns` and `--ask-max-turns` reach the CLI’s argument list on every tier, the record states them, and a replay refuses them', async () => {

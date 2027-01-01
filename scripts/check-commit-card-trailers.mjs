@@ -45,9 +45,9 @@
  * ## What "a card relation" means here, and where the grammar comes from
  *
  * ⛔ NOT A NEW PARSER. The relation extractors are the half-state sweep's,
- * imported: this repository spells GitHub's closing-keyword grammar in three
- * places and holds them behaviourally equal with a parity gate, and a FOURTH
- * spelling would be a fourth thing to keep in step — the one nobody remembers
+ * imported: this repository spells GitHub's closing-keyword grammar in two
+ * places and holds them behaviourally equal with a parity gate, and a THIRD
+ * spelling would be a third thing to keep in step — the one nobody remembers
  * when the grammar next moves. The parity gate's own sweep would find it.
  *
  * They are read at `markdown: false`, which is a measured contract rather than
@@ -241,7 +241,7 @@ export function citedSentences(text) {
  * Every card-relation trailer one commit message carries, in a fixed order.
  *
  * ⛔ No grammar of its own: three imported extractors, read at the commit
- * surface. A fourth spelling belongs nowhere, least of all here.
+ * surface. Another spelling belongs nowhere, least of all here.
  */
 export function commitRelations(message) {
   const found = [];

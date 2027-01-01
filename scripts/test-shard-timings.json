@@ -85,7 +85,6 @@
     "@objectstack/embedder-openai": 7.9,
     "@objectstack/eslint-plugin": 6.36,
     "@objectstack/example-crm": 45.88,
-    "@objectstack/example-embed-objectql": 11.41,
     "@objectstack/example-showcase": 256.67,
     "@objectstack/example-starter": 144.88,
     "@objectstack/example-todo": 83.73,
@@ -179,7 +178,6 @@
     "@objectstack/embedder-openai": 9.1,
     "@objectstack/eslint-plugin": 8.51,
     "@objectstack/example-crm": 68.83,
-    "@objectstack/example-embed-objectql": 51.51,
     "@objectstack/example-showcase": 192.05,
     "@objectstack/example-starter": 202.92,
     "@objectstack/example-todo": 88.84,
@@ -285,7 +283,6 @@
       "@objectstack/embedder-openai": 0.0003927,
       "@objectstack/eslint-plugin": 0.0003284,
       "@objectstack/example-crm": 0.00228,
-      "@objectstack/example-embed-objectql": 0.0005836,
       "@objectstack/example-showcase": 0.01324,
       "@objectstack/example-starter": 0.007198,
       "@objectstack/example-todo": 0.004281,
@@ -422,9 +419,6 @@
     },
     "@objectstack/example-crm": {
       "test": 45.88
-    },
-    "@objectstack/example-embed-objectql": {
-      "test": 11.41
     },
     "@objectstack/example-showcase": {
       "test": 256.67

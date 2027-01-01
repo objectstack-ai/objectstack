@@ -18,7 +18,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_request: {
     label: "Approval Request",
     pluralLabel: "Approval Requests",
-    description: "Live approval instance tracked per submission",
+    description: "Every approval submitted: who submitted it, which step it is at and who it waits for. Created by approval flows.",
     fields: {
       id: {
         label: "Request ID"
@@ -145,7 +145,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_requests: {
-        label: "All"
+        label: "All",
+        emptyState: {
+          title: "No approval requests yet",
+          message: "Requests appear when someone submits a record that needs approval. Come here when an approval is stuck and you need to know who it waits for."
+        }
       },
       my_pending: {
         label: "My Pending",
@@ -263,7 +267,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "Approval Action",
-    pluralLabel: "Approval Actions",
+    pluralLabel: "Approval History",
     description: "Append-only audit trail for approval actions",
     fields: {
       id: {
@@ -328,7 +332,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "Acting As",
-        help: "The slot this action was taken as, for display: the name of the person it names, or its address when it names no person"
+        help: "Whom this action was taken for, for display: the name of the person the slot names, or its address when it names no person. Empty when the person acted for themselves."
       },
       comment: {
         label: "Comment"
@@ -421,7 +425,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Active",
         emptyState: {
           title: "No delegations",
-          message: "Declare an out-of-office delegation so approvals route to a backup while you are away."
+          message: "Each person sets up their own before they go away; an administrator cannot do it for them. Come here to see whose approvals go to whom."
         }
       },
       mine: {

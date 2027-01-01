@@ -152,9 +152,9 @@ export const en: TranslationData = {
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in
         // `setup-nav-dead-key-tombstone.test.ts`.
-        nav_approval_requests: { label: 'Requests' },
-        nav_approval_actions: { label: 'Action History' },
-        nav_approval_delegations: { label: 'Delegations (OOO)' },
+        nav_approval_requests: { label: 'Approval Requests' },
+        nav_approval_actions: { label: 'Approval History' },
+        nav_approval_delegations: { label: 'Approval Delegations' },
 
         // Configuration
         nav_settings_localization: { label: 'Language & Region' },
@@ -185,7 +185,7 @@ export const en: TranslationData = {
         nav_notification_templates: { label: 'Notification Templates' },
 
         // Diagnostics
-        nav_sessions: { label: 'Active Sessions' },
+        nav_sessions: { label: 'Sessions' },
         // The one audit entry: the console's audit browser (`audit:log`),
         // contributed by @objectstack/plugin-audit. The `sys_audit_log` list is
         // reached from that page's "Open as list" link, not from this menu, and

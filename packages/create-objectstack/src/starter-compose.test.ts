@@ -92,9 +92,16 @@ describe('the Starter app has one source', () => {
       expect(text, tag).toMatch(/^ {4}field_desk_member: \{ label: '/m);
       expect(text, tag).toMatch(/^ {4}field_desk_staff: /m);
       // The package's name is the project's own until someone translates it,
-      // as in a Blank project — not the example's translated "Starter".
+      // as in a Blank project — not the example's translated sample name.
       expect(text, tag).toContain("'com.example.field-desk': { name: 'Field Desk' }");
     }
+    // Which the README says, with the two places to change (#47370).
+    const config = fs.readFileSync(path.join(project, 'objectstack.config.ts'), 'utf8');
+    expect(config).toMatch(/^ {4}name: 'Field Desk',$/m);
+    const readme = splitReadme(fs.readFileSync(path.join(project, 'README.md'), 'utf8'));
+    const naming = readme.sections.find((s) => s.heading === "The project's name")?.text;
+    expect(naming).toContain('`name` under `manifest` in `objectstack.config.ts`');
+    expect(naming).toContain('`name` under `packages` in each file in `src/translations/`');
   }, 30_000);
 
   it('with fewer languages, drops the others from the composed project too', () => {
@@ -128,7 +135,7 @@ describe('the Starter README', () => {
     // follows what the project starts with.
     expect(headings.filter((h) => blankHeadings.includes(h))).toEqual(blankHeadings);
     expect(headings.indexOf('Search the help articles')).toBe(headings.indexOf('What this project starts with') + 1);
-    expect(out.startsWith('# Blank\n\nAn ObjectStack environment that starts with companies')).toBe(true);
+    expect(out.startsWith('# Blank\n\nAn ObjectStack project that starts with companies')).toBe(true);
     expect(out).not.toContain('<!--');
     // Every section the Starter's file carries is in the result, word for word.
     for (const s of splitReadme(sections.replace(/^<!--[\s\S]*?-->\n*/, '')).sections) {
@@ -180,7 +187,7 @@ describe('a Starter into a directory that has its files', () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'create-objectstack-starter-'));
     fs.mkdirSync(path.join(tmp, 'src', 'objects'), { recursive: true });
     fs.mkdirSync(path.join(tmp, 'src', 'translations'), { recursive: true });
-    const object = "export const mine = { name: 'biz_mine', biz_key: 1, packages: { 'com.example.starter': { name: 'Starter' } } };\n";
+    const object = "export const mine = { name: 'biz_mine', biz_key: 1, packages: { 'com.example.starter': { name: 'Sample: Companies & Knowledge' } } };\n";
     const translation = "export const mine = {\n  packages: {\n    'com.example.starter': { name: 'Mine' },\n  },\n};\n";
     fs.writeFileSync(path.join(tmp, 'src', 'objects', 'mine.object.ts'), object);
     fs.writeFileSync(path.join(tmp, 'src', 'translations', 'mine.translation.ts'), translation);

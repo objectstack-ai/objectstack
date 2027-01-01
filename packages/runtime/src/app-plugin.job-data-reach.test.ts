@@ -45,11 +45,8 @@
  * ## The backend, and why it is sqlite `:memory:`
  *
  * These tests need *a* store — nothing here is about any one driver's behaviour.
- * #5704 migrated this project's test backends to sqlite `:memory:` and ruled
- * that only the two files in `scripts/driver-memory-census.ledger.json` keep
- * `@objectstack/driver-memory`, each being one arm of a cross-family pin that
- * genuinely cannot run on SQL. This file is neither, so it boots on the migrated
- * backend. ⛔ Do not "simplify" it back onto the in-memory driver: that is an
+ * This project's test backend is sqlite `:memory:` (#5704), and no test of this
+ * package binds `@objectstack/driver-memory` any more. ⛔ Do not "simplify" it back onto the in-memory driver: that is an
  * unledgered arrival and `pnpm check:driver-memory-census` refuses it (#6664).
  * The card's own reproduction used the in-memory driver because that is what the
  * reporter had in hand — a manual probe, never a constraint on this rig.

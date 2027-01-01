@@ -30,6 +30,7 @@
 
 import { createHash } from 'node:crypto';
 
+import { buildIndexName, companyKeyColumns } from '@objectstack/core';
 import {
   isAppResolvedDefaultToken,
   isRuntimeDefaultToken as isRuntimeDefaultValue,
@@ -589,7 +590,19 @@ export interface ManagedDriftEntry extends SchemaDiffEntry {
    * transport is the driver's own `driftApplyLimit`, not this.
    */
   applyLimit?: string;
+  /**
+   * How much of the data stands in the way of a unique index, set by the same
+   * pre-flight and in the same write as {@link applyLimit}: the groups of rows
+   * that share one key, and the rows in them. `atLeast` when the probe stopped
+   * at its limit, so both numbers are a floor. ⛔ Counts only, never a key
+   * value: the metadata save door shows them to an author who may not be
+   * allowed to read the records.
+   */
+  uniqueConflict?: { groups: number; rows: number; atLeast: boolean };
 }
+
+/** The groups one duplicate probe reads at most (`probeNullSafeUniqueDuplicates`). */
+export const UNIQUE_PROBE_GROUP_LIMIT = 20;
 
 /**
  * [#23925] The remedy sentence {@link diffManagedTable} ends each destructive
@@ -2394,27 +2407,8 @@ export function driftKey(d: ManagedDriftEntry): string {
 // through the same `os migrate plan` / `apply` path as column drift.
 // ───────────────────────────────────────────────────────────────────────
 
-/** Identifier budget for generated index names (Postgres caps at 63, MySQL 64). */
-const INDEX_NAME_MAX = 60;
-/** Chars kept from `<prefix>_<table>` before the `_<hash8>` suffix of a truncated name. */
-const INDEX_NAME_HEAD = INDEX_NAME_MAX - 9;
-
-/**
- * Build a deterministic index name so repeated syncs converge on the same
- * identifier (and an already-materialized index is recognisable by name).
- * Long names are hash-suffixed to stay inside the dialect identifier limits.
- *
- * This is the single definition — `SqlDriver.buildIndexName` delegates here, so
- * the names the driver *creates* and the names the differ *looks for* cannot
- * drift apart.
- */
-export function buildIndexName(table: string, columns: string[], unique: boolean): string {
-  const prefix = unique ? 'uniq' : 'idx';
-  const base = `${prefix}_${table}_${columns.join('_')}`;
-  if (base.length <= INDEX_NAME_MAX) return base;
-  const hash = createHash('sha1').update(base).digest('hex').slice(0, 8);
-  return `${`${prefix}_${table}`.slice(0, INDEX_NAME_HEAD)}_${hash}`;
-}
+// The one definition of an index's name; `SqlDriver.buildIndexName` delegates here.
+export { buildIndexName };
 
 /** An index metadata says should exist. */
 export interface ExpectedIndex {
@@ -2818,9 +2812,8 @@ export function uniqueIndexesFromFields(
  * group. The organization part is plain, as under `'organization'` (ADR-0131
  * D1), and absent on a table with no tenant column.
  *
- * A listed organization or company column stays where the author put it and is
- * never repeated: a listed `owning_company_id` IS the folded company part. A
- * company part the author did not list goes right after the organization part.
+ * A listed `owning_company_id` IS the folded company part; the order of the
+ * columns is `companyKeyColumns`' (`@objectstack/core`).
  *
  * The part never falls away, unlike the organization part of S11: on a table
  * with no `owning_company_id` the key names a column that is not there, so the
@@ -2830,11 +2823,7 @@ function companyScopedKey(
   listed: readonly string[],
   tenantField: string | null | undefined,
 ): { columns: string[]; nullSafeColumns: string[] } {
-  const columns = tenantField && !listed.includes(tenantField) ? [tenantField, ...listed] : [...listed];
-  if (!columns.includes(COMPANY_KEY_COLUMN)) {
-    columns.splice(tenantField ? columns.indexOf(tenantField) + 1 : 0, 0, COMPANY_KEY_COLUMN);
-  }
-  return { columns, nullSafeColumns: [COMPANY_KEY_COLUMN] };
+  return { columns: companyKeyColumns(listed, tenantField), nullSafeColumns: [COMPANY_KEY_COLUMN] };
 }
 
 /** The declared-index shape this module normalizes (spec's `IndexSchema` + the driver-side extras). */
@@ -3720,7 +3709,7 @@ export function isManagedIndexName(table: string, index: PhysicalIndex): boolean
     if (
       name.length > 9 &&
       /^_[0-9a-f]{8}$/.test(name.slice(-9)) &&
-      name.slice(0, -9) === `${prefix}_${table}`.slice(0, INDEX_NAME_HEAD)
+      name.slice(0, -9) === buildIndexName(table, ['x'.repeat(name.length)], prefix === 'uniq').slice(0, -9)
     ) {
       return true;
     }

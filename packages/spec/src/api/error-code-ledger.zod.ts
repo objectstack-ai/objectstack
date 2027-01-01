@@ -840,17 +840,22 @@ export const ERROR_CODE_LEDGER = {
     // 18 reserved the old HTTP-callout node types, so no live owner can
     // collide with a rename and no conversion reports a conflict.
     'INVALID_METADATA',
-    // Among its throws: the batch upsert's `matchFields` planning
-    // (`protocol-batch-upsert-match.ts`, ruling records 7777750322 and
-    // 7787639223 on #41614), 400 before any row is read or written. A key
+    // Among its throws, three refusals of the batch doors
+    // (`protocol-batch-upsert-match.ts`), each 400 before any row is read or
+    // written. Two come before the read check, so a caller who may not read
+    // the object meets them too: a `matchFields` inside `options` or on a row
+    // (#42846; the request schema refuses it with this code and sentence as
+    // well, #47192), and an `atomic` outside `options` (#47144). The third is
+    // the batch upsert's `matchFields` planning (ruling records 7777750322 and
+    // 7787639223 on #41614), which comes after the read check. A key
     // set the object does not declare unique (a unique field, or exactly the
     // fields of a unique index) is refused here, and so are `matchFields` on
     // another operation, an empty key, the primary key `id`, an object whose
     // declaration cannot be read, a field the object does not declare or the
     // caller cannot read, and a field holding a list or a structured value.
-    // On an upsert, a caller who may not read the object never reaches these:
-    // the read check before match planning answers it `403
-    // PERMISSION_DENIED` first (#39764 R-a).
+    // On an upsert, a caller who may not read the object never reaches the
+    // planning: the read check before it answers `403 PERMISSION_DENIED`
+    // first (#39764 R-a).
     'INVALID_REQUEST',
     'ITEM_LOCKED',                // _lock refuses the write/delete (ADR-0010 §3.3)
     'METADATA_CONFLICT',
@@ -2708,6 +2713,16 @@ export const PROVENANCE_WAIVERS: readonly ProvenanceWaiver[] = [
       'the ledger at all is an open scope question, recorded when the provenance gate ' +
       'landed and left unruled for want of pull — deliberately a waiver, not a row, until ' +
       'that question is ruled.',
+  },
+  {
+    package: '@objectstack/spec',
+    code: 'INVALID_REQUEST',
+    registeredUnder: '@objectstack/metadata-protocol',
+    reason: 'One refusal asked in two places: `BatchUpdateRequestSchema` (api/batch.zod.ts) puts the ' +
+      'code on its zod issue as `params.code` when `matchFields` stands inside `options` or on a row, ' +
+      'so the REST batch route answers the code and the sentence the protocol\'s ' +
+      '`refuseMisplacedMatchFields`, the registered emitter, answers a caller in process. Spec ships ' +
+      'the schema and the sentence, never an HTTP door.',
   },
   {
     package: '@objectstack/spec',

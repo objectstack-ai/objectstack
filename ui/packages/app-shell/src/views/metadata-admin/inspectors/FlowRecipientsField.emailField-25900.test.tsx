@@ -25,6 +25,11 @@
  *   5. the inspector writes both keys in one patch.
  */
 
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
@@ -210,11 +215,11 @@ describe('objectstack#25900 — the Record field row on a node that sends email'
   it('does not suggest an email-typed field there, and still does on a node that does not mail', async () => {
     mount(undefined, ['email']);
     fireEvent.click(screen.getByRole('button', { name: 'Add recipient' }));
-    expect(suggestions()).toEqual(['owner', 'subject']);
+    expect(suggestions()).toEqual(['owner']);
     cleanup();
     mount(undefined, ['inbox']);
     fireEvent.click(screen.getByRole('button', { name: 'Add recipient' }));
-    expect(suggestions()).toEqual(['owner', 'requester_email', 'backup_email', 'subject']);
+    expect(suggestions()).toEqual(['owner', 'requester_email', 'backup_email']);
   });
 
   it('a stored record.EMAIL_FIELD row there says the address must be a user\'s, and is kept as read', () => {

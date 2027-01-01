@@ -298,6 +298,17 @@ const PERSON_SITES: Readonly<Record<string, { count: number; role: PersonRole; w
       + '(#25576), the submitter exclusion note (#25573), the no-approver note or the record-deleted '
       + 'cancellation (#37531) this renders in the reader\'s language',
   },
+  [`${DISPLAY} · actionRow · action.actor_id`]: {
+    count: 1,
+    role: 'display',
+    why: 'the person who acted, handed to `actedAsLabels` with the slot they took: the display label is empty where the '
+      + 'slot names that very person. A label only: no slot is granted, counted or found by it',
+  },
+  'display-label-backfill.ts · backfillApprovalDisplayLabels · row.actor_id': {
+    count: 1,
+    role: 'display',
+    why: 'the same question for a stored row with no label yet, asked of the same `actedAsLabels`',
+  },
   'approval-service/superseded.ts · closedByNobody · recall.actor_id': {
     count: 1,
     role: 'attribution',

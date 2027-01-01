@@ -99,17 +99,20 @@ const platformItem = (id: string): NavItem | undefined =>
 // follows the overview: both read the whole access layer.
 // Audit & Data ends with the runs of the background jobs (`nav_job_runs`,
 // 任务执行, #45484), where the notice about a failing job sends the reader.
+// Data Retention and File Storage left Audit & Data for the end of Integrations
+// & Developer (#47491), the folded group: a new administrator does not need
+// them, and Public Forms is no longer the last entry there.
 const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[]]> = [
   ['group_users_org', ['nav_settings_company', 'nav_users', 'nav_invitations', 'nav_teams', 'nav_business_units', 'nav_organizations', 'nav_organization'], ['公司信息', '用户', '邀请', '团队', '业务单元', '所有组织', '当前组织']],
   ['group_access_sharing', ['nav_access_overview', 'nav_upgrade_notices', 'nav_access_positions', 'nav_access_permission_sets'], ['访问总览', '应用升级提示', '岗位', '权限集']],
   ['group_apps_ai', ['nav_packages', 'nav_settings_ai'], ['已安装应用', 'AI 模型服务']],
   ['group_routing_approvals', [], []],
-  ['group_audit_data', ['nav_recycle_bin', 'nav_settings_lifecycle', 'nav_settings_storage', 'nav_job_runs'], ['回收站', '数据保留', '文件存储', '任务执行']],
+  ['group_audit_data', ['nav_recycle_bin', 'nav_job_runs'], ['回收站', '任务执行']],
   ['group_company', ['nav_settings_localization', 'nav_work_calendars', 'nav_work_calendar_exceptions'], ['语言与区域', '工作日历', '节假日与调休']],
   ['group_currency_units', ['nav_exchange_rates', 'nav_units_of_measure', 'nav_standard_unit_settings'], ['汇率', '计量单位', '标准单位小数位']],
   ['group_notifications', ['nav_settings_mail', 'nav_settings_sms', 'nav_notifications', 'nav_notification_events'], ['邮件通道', '短信通道', '发送记录', '通知事件']],
-  ['group_login_security', ['nav_settings_auth', 'nav_settings_access_policy', 'nav_settings_calendar_feeds', 'nav_sessions'], ['登录方式', '访问策略', '日历订阅', '在线会话']],
-  ['group_integrations_dev', ['nav_api_keys', 'nav_oauth_apps', 'nav_public_forms'], ['API 密钥', 'OAuth 应用', '对外表单']],
+  ['group_login_security', ['nav_settings_auth', 'nav_settings_access_policy', 'nav_settings_calendar_feeds', 'nav_sessions'], ['登录方式', '访问策略', '日历订阅', '会话']],
+  ['group_integrations_dev', ['nav_api_keys', 'nav_oauth_apps', 'nav_public_forms', 'nav_settings_lifecycle', 'nav_settings_storage'], ['API 密钥', 'OAuth 应用', '对外表单', '数据保留', '文件存储']],
 ];
 
 // ── Renamed entries: the former and the new label in every locale ────────────
@@ -135,7 +138,10 @@ const NEW_LABEL: Record<string, Record<Locale, string>> = {
   nav_settings_ai: { 'en': 'AI Model Service', 'zh-CN': 'AI 模型服务', 'zh-Hant': 'AI 模型服務', 'ja-JP': 'AI モデルサービス', 'ko': 'AI 모델 서비스', 'es-ES': 'Servicio de modelos de IA', 'fr': 'Service de modèles d’IA', 'pt-BR': 'Serviço de modelos de IA', 'ru': 'Сервис моделей ИИ', 'de': 'KI-Modelldienst', 'ar': 'خدمة نماذج الذكاء الاصطناعي' },
   nav_settings_lifecycle: { 'en': 'Data Retention', 'zh-CN': '数据保留', 'zh-Hant': '資料保留', 'ja-JP': 'データ保持', 'ko': '데이터 보존', 'es-ES': 'Retención de datos', 'fr': 'Conservation des données', 'pt-BR': 'Retenção de dados', 'ru': 'Хранение данных', 'de': 'Datenaufbewahrung', 'ar': 'الاحتفاظ بالبيانات' },
   nav_notifications: { 'en': 'Delivery Log', 'zh-CN': '发送记录', 'zh-Hant': '傳送記錄', 'ja-JP': '送信履歴', 'ko': '발송 기록', 'es-ES': 'Registro de envíos', 'fr': 'Journal des envois', 'pt-BR': 'Registro de envios', 'ru': 'Журнал отправки', 'de': 'Versandprotokoll', 'ar': 'سجل الإرسال' },
-  nav_sessions: { 'en': 'Active Sessions', 'zh-CN': '在线会话', 'zh-Hant': '線上工作階段', 'ja-JP': 'アクティブなセッション', 'ko': '활성 세션', 'es-ES': 'Sesiones activas', 'fr': 'Sessions actives', 'pt-BR': 'Sessões ativas', 'ru': 'Активные сеансы', 'de': 'Aktive Sitzungen', 'ar': 'الجلسات النشطة' },
+  // Its page's own title. The epic had named it after the live sessions; the
+  // maintainer took that back for this entry (#47384), and the epic's name is
+  // the former one below.
+  nav_sessions: { 'en': 'Sessions', 'zh-CN': '会话', 'zh-Hant': '工作階段', 'ja-JP': 'セッション', 'ko': '세션', 'es-ES': 'Sesiones', 'fr': 'Sessions', 'pt-BR': 'Sessões', 'ru': 'Сеансы', 'de': 'Sitzungen', 'ar': 'الجلسات' },
   nav_access_positions: { 'en': 'Positions', 'zh-CN': '岗位', 'zh-Hant': '職位', 'ja-JP': '役職', 'ko': '직위', 'es-ES': 'Puestos', 'fr': 'Postes', 'pt-BR': 'Cargos', 'ru': 'Должности', 'de': 'Positionen', 'ar': 'المناصب' },
   nav_access_permission_sets: { 'en': 'Permission Sets', 'zh-CN': '权限集', 'zh-Hant': '權限集', 'ja-JP': '権限セット', 'ko': '권한 세트', 'es-ES': 'Conjuntos de permisos', 'fr': 'Ensembles d’autorisations', 'pt-BR': 'Conjuntos de permissões', 'ru': 'Наборы разрешений', 'de': 'Berechtigungssätze', 'ar': 'مجموعات الأذونات' },
   nav_record_shares: { 'en': 'Sharing Details', 'zh-CN': '共享明细', 'zh-Hant': '共用明細', 'ja-JP': '共有の明細', 'ko': '공유 내역', 'es-ES': 'Detalle de uso compartido', 'fr': 'Détail des partages', 'pt-BR': 'Detalhes de compartilhamento', 'ru': 'Сведения о доступе', 'de': 'Freigabedetails', 'ar': 'تفاصيل المشاركة' },
@@ -154,7 +160,7 @@ const FORMER_LABEL: Record<string, Record<Locale, string>> = {
   nav_settings_ai: { 'en': 'AI & Embedder', 'zh-CN': 'AI 与向量化', 'zh-Hant': 'AI 與 Embedder', 'ja-JP': 'AI と Embedder', 'ko': 'AI 및 Embedder', 'es-ES': 'IA y Embedder', 'fr': 'IA et Embedder', 'pt-BR': 'IA e Embedder', 'ru': 'ИИ и Embedder', 'de': 'KI und Embedder', 'ar': 'الذكاء الاصطناعي والتضمين (Embedder)' },
   nav_settings_lifecycle: { 'en': 'Data Lifecycle', 'zh-CN': '数据生命周期', 'zh-Hant': '資料生命週期', 'ja-JP': 'データライフサイクル', 'ko': '데이터 수명 주기', 'es-ES': 'Ciclo de vida de los datos', 'fr': 'Cycle de vie des données', 'pt-BR': 'Ciclo de vida dos dados', 'ru': 'Жизненный цикл данных', 'de': 'Datenlebenszyklus', 'ar': 'دورة حياة البيانات' },
   nav_notifications: { 'en': 'Notifications', 'zh-CN': '通知', 'zh-Hant': '通知', 'ja-JP': '通知', 'ko': '알림', 'es-ES': 'Notificaciones', 'fr': 'Notifications', 'pt-BR': 'Notificações', 'ru': 'Уведомления', 'de': 'Benachrichtigungen', 'ar': 'الإشعارات' },
-  nav_sessions: { 'en': 'Sessions', 'zh-CN': '会话', 'zh-Hant': '工作階段', 'ja-JP': 'セッション', 'ko': '세션', 'es-ES': 'Sesiones', 'fr': 'Sessions', 'pt-BR': 'Sessões', 'ru': 'Сеансы', 'de': 'Sitzungen', 'ar': 'الجلسات' },
+  nav_sessions: { 'en': 'Active Sessions', 'zh-CN': '在线会话', 'zh-Hant': '線上工作階段', 'ja-JP': 'アクティブなセッション', 'ko': '활성 세션', 'es-ES': 'Sesiones activas', 'fr': 'Sessions actives', 'pt-BR': 'Sessões ativas', 'ru': 'Активные сеансы', 'de': 'Aktive Sitzungen', 'ar': 'الجلسات النشطة' },
   nav_access_positions: { 'en': 'Position Members', 'zh-CN': '岗位成员', 'zh-Hant': '職位成員', 'ja-JP': 'ポジションのメンバー', 'ko': '직위 구성원', 'es-ES': 'Miembros de posiciones', 'fr': 'Membres des postes', 'pt-BR': 'Membros de cargos', 'ru': 'Участники должностей', 'de': 'Positionsmitglieder', 'ar': 'أعضاء المناصب' },
   nav_access_permission_sets: { 'en': 'Permission Set Grants', 'zh-CN': '权限集授权', 'zh-Hant': '權限集授權', 'ja-JP': '権限セットの付与', 'ko': '권한 세트 부여', 'es-ES': 'Concesiones de conjuntos de permisos', 'fr': 'Octroi des ensembles d’autorisations', 'pt-BR': 'Concessões de conjuntos de permissões', 'ru': 'Предоставление наборов разрешений', 'de': 'Vergabe von Berechtigungssätzen', 'ar': 'منح مجموعات الأذونات' },
   nav_record_shares: { 'en': 'Record Shares', 'zh-CN': '记录共享', 'zh-Hant': '記錄共用', 'ja-JP': 'レコード共有', 'ko': '레코드 공유', 'es-ES': 'Registros Compartidos', 'fr': 'Partages d’enregistrements', 'pt-BR': 'Compartilhamentos de registros', 'ru': 'Общий доступ к записям', 'de': 'Datensatzfreigaben', 'ar': 'مشاركات السجلات' },
@@ -191,7 +197,7 @@ const SOURCE_KEYWORDS: Record<string, string[]> = {
   // Events" is the name of the event list's own entry now (#39439), so a
   // search for it finds that entry, not the Delivery Log.
   nav_notifications: ['Notifications'],
-  nav_sessions: ['Sessions'],
+  nav_sessions: ['Active Sessions'],
   nav_access_positions: ['Position Members'],
   nav_access_permission_sets: ['Permission Set Grants'],
 };
@@ -252,9 +258,25 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
     expect(priorities('group_notifications', 'nav_settings_mail')).toBe(200);
     expect(priorities('group_notifications', 'nav_notifications')).toBe(400);
     expect(priorities('group_notifications', 'nav_notification_events')).toBe(400);
-    // Public Forms last, after the integrations other packages contribute.
+    // Public Forms after the integrations other packages contribute; Data
+    // Retention and File Storage last, after the knowledge packages' Search
+    // Terms (510) and Knowledge Sync Status (511) (#47491).
     expect(priorities('group_integrations_dev', 'nav_api_keys')).toBe(100);
     expect(priorities('group_integrations_dev', 'nav_public_forms')).toBe(500);
+    expect(priorities('group_integrations_dev', 'nav_settings_lifecycle')).toBe(520);
+    expect(priorities('group_integrations_dev', 'nav_settings_storage')).toBe(520);
+  });
+
+  it('Data Retention and File Storage sit in a group that starts folded, behind the gate they always had (#47491)', () => {
+    const group = shellGroups().find((g) => g.id === 'group_integrations_dev') as { expanded?: boolean; requiredPermissions?: string[] };
+    expect(group.expanded).not.toBe(true);
+    // The move changes who sees them for nobody: the group asks for the
+    // capability each entry already asked for.
+    expect(group.requiredPermissions).toEqual(['manage_platform_settings']);
+    for (const id of ['nav_settings_lifecycle', 'nav_settings_storage']) {
+      expect({ id, gate: (platformItem(id) as { requiredPermissions?: string[] } | undefined)?.requiredPermissions })
+        .toEqual({ id, gate: ['manage_platform_settings'] });
+    }
   });
 
   it('zh-CN: each entry reads as the epic\'s table does', () => {

@@ -8,6 +8,7 @@ import type { AutomationEngine } from '../engine.js';
 import { flowScreenCopyKey, type FlowScreenCopyKey } from '@objectstack/spec/system';
 import { renderTextSlot } from './template.js';
 import { parseNodeConfig } from './parse-config.js';
+import { runScriptBody } from './script-body.js';
 import { resolveValueSlot, resolveValueSlotMap } from './value-slot-map.js';
 import { judgeHeadlessScreen } from '../screen-input-contract.js';
 import { screenWantsPause } from './screen-pause.js';
@@ -35,7 +36,9 @@ import { isPackageScopedRefusal } from '../function-package-scope.js';
  *   form a headless invoker cannot submit. `judgeHeadlessScreen` owns that
  *   verdict and refuses on every uncertainty, so an interactive run is
  *   untouched.
- * - 'script' nodes call a registered function (#1870): `config.function` names
+ * - 'script' nodes that carry `config.body` run it in the host's sandbox
+ *   (#47329, `script-body.ts`).
+ * - Any other 'script' node calls a registered function (#1870): `config.function` names
  *   it, `engine.resolveFunction()` resolves it, and the host bridges that to
  *   `bundle.functions` / `defineStack({ functions })`. A name that resolves to
  *   nothing fails the step LOUDLY rather than the old silent "no-op handler"
@@ -47,8 +50,8 @@ import { isPackageScopedRefusal } from '../function-package-scope.js';
  *
  *   #4343 converged this node to that single path. `config.actionType`'s
  *   built-in side effects ('email' / 'slack') were logger-backed stubs that
- *   delivered nothing, inline `config.script` was never executed (no
- *   server-side JS sandbox), and any other `actionType` was a second spelling
+ *   delivered nothing, inline `config.script` was never executed (there was no
+ *   server-side JS sandbox then), and any other `actionType` was a second spelling
  *   of `config.function`. All five keys are retired in the spec contract, which
  *   this executor now parses before it runs — see the note in `execute` for why
  *   that parse is what makes the retirement audible to stored metadata.
@@ -614,7 +617,8 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
       },
     });
 
-    // script — call the registered function named by `config.function`.
+    // script — run the script in `config.body`, or call the registered function
+    // named by `config.function`.
     engine.registerNodeExecutor({
       type: 'script',
       descriptor: defineActionDescriptor({
@@ -629,8 +633,8 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
       }),
       async execute(node, variables, context) {
         // #4343 — the contract is parsed before anything runs. A `script` node
-        // calls a registered function and nothing else, so `config.function` is
-        // required and a retired dispatch key refuses here with its tombstone
+        // runs its own `config.body` or calls the registered function
+        // `config.function` names, exactly one of the two, and a retired dispatch key refuses here with its tombstone
         // prescription (`notify` for mail, a Slack connector for slack, a
         // registered function for an inline body).
         //
@@ -638,7 +642,7 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
         // contract is wrong METADATA — re-running it unchanged can never
         // succeed — so no `fault` edge may silence it (#3863).
         //
-        // What a STORED flow meets here is the required `function`, not the
+        // What a STORED flow meets here is the missing `function`, not the
         // tombstones: `registerFlow` canonicalizes data at rest through the
         // retired conversion as well (#3903), so an old `actionType: 'email'`
         // node arrives stripped of the keys nothing read, and refuses for
@@ -651,7 +655,9 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
         const parsed = parseNodeConfig<ScriptConfigParsed>('script', node.id, ScriptConfigSchema, node.config);
         if (!parsed.ok) return parsed.refusal;
         const cfg = parsed.config;
-        const target = cfg.function.trim();
+        if (cfg.body) return runScriptBody(engine, ctx, node.id, { ...cfg, body: cfg.body }, variables, context);
+        // The contract holds a step with no `body` to a `function`.
+        const target = (cfg.function ?? '').trim();
 
         // Unresolvable is a RUNTIME failure, deliberately: the function
         // registry is the host's (`defineStack({ functions })`), so the same

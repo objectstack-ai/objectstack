@@ -25,6 +25,9 @@
  *   as an action): the click asks, and {@link confirmUnsavedLeaveTo} takes that
  *   answer for the same address, so one departure asks once
  *   (objectstack#45197).
+ * - **A button above an open form dialog** (a toast's): the dialog registers
+ *   nothing here, so {@link confirmLeaveOverDialog} asks the page as a reload
+ *   would (objectstack#47369).
  *
  * The listeners are installed while at least one page is registered, and
  * removed the moment the last one goes clean (a save, a discard) or unmounts.
@@ -247,6 +250,28 @@ export function confirmUnsavedLeave(go: () => unknown, href?: string): void {
     return;
   }
   if (window.confirm(message)) leaveAsAgreed(go);
+}
+
+/**
+ * {@link confirmUnsavedLeave} for a button drawn above an open form dialog, as a
+ * toast is. The form dialogs of `@object-ui/plugin-form` keep their edits to
+ * themselves and register nothing: they hold the page with a `beforeunload`
+ * listener of their own. So when nothing is registered, this puts the
+ * browser's own question to the page, and a listener that would hold a reload
+ * makes it ask `message` first. A registration is the whole answer where there
+ * is one, so no departure asks twice, and none asks about edits it keeps at
+ * `href` (read as {@link confirmUnsavedLeave} reads it).
+ *
+ * Only for such a button. A dialog covers every other way out, and some pages
+ * hold `beforeunload` for work that an in-app move does not drop.
+ */
+export function confirmLeaveOverDialog(go: () => unknown, message: string, href?: string): void {
+  if (registrations.size > 0) {
+    confirmUnsavedLeave(go, href);
+    return;
+  }
+  const held = !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  if (!held || window.confirm(message)) go();
 }
 
 /**

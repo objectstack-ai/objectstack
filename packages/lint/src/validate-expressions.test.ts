@@ -183,7 +183,7 @@ describe('validateStackExpressions (ADR-0032 build-time)', () => {
     expect(refused).toHaveLength(3);
     for (const r of refused) expect(r.message).toContain('https://objectstack.ai/docs/protocol-upgrade');
     expect(rest).toHaveLength(1);
-    expect(rest[0].message).toMatch(/made `script` a call to a registered function and nothing else/);
+    expect(rest[0].message).toMatch(/made `script` a call to a registered function\./);
     expect(rest[0].message).toMatch(/config\.actionType/);
     expect(rest[0].message).toMatch(/config\.template/);
     expect(rest[0].message).toMatch(/`notify` node/);
@@ -4316,7 +4316,8 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
     // defs whose `confirmText` is judged.
     // `fieldGroups` joined with #26646: each group's section predicate.
     // `uiReadonlyWhen` joined with #37402: the whole-record hand lock's predicate.
-    expected: ['actions', 'attachedOnRead', 'fieldGroups', 'fields', 'listViews', 'name', 'uiReadonlyWhen', 'validations'],
+    // `label` names the object in a finding's user-facing sentence, never a verdict.
+    expected: ['actions', 'attachedOnRead', 'fieldGroups', 'fields', 'label', 'listViews', 'name', 'uiReadonlyWhen', 'validations'],
     declaredBy: 'ObjectSchema',
     keys: () => Object.keys(ObjectSchema.shape),
   },
@@ -4731,6 +4732,12 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       'enclosingProofs',
       // [#44585] The same keys, tested on the optional read: message wording only.
       'optionalTests',
+      // The user-facing sentence's names: `refusal` is the shared validator's
+      // finding (`code`, `params`), `labels` / `objectLabels` are a Map read
+      // with `get` / `set`, `declared` is the Set of an object's field names,
+      // and `text` is the tail of the `finding-user-text.js` module specifier.
+      // None is authored metadata; the label itself is read off the tabled `obj`.
+      'refusal', 'labels', 'objectLabels', 'declared', 'text',
     ]);
     expect(receivers.filter((r) => !tabled.has(r) && !PLUMBING.has(r))).toEqual([]);
   });
@@ -6497,11 +6504,10 @@ describe('node config an executor requires (#20316)', () => {
     expect(errorsOf(stackWith({ type: 'script', config })).map((i) => [i.where, i.message, i.source])).toEqual([
       ["flow 'config_flow' · node 'n' (script) config.bogusKey", flowNodeConfigRefusals('script', config)[0].message, ''],
     ]);
-    // On a raw alias source the judge names `function`, `functionName` and
-    // `bogusKey`; the pass hands the first two to the callable check and
-    // keeps the third.
+    // On a raw alias source the judge names `functionName` and `bogusKey`; the
+    // pass hands the first to the callable check and keeps the second.
     const aliased = { functionName: 'recalc_totals', bogusKey: 1 };
-    expect(flowNodeConfigRefusals('script', aliased).map((r) => r.path).sort()).toEqual(['bogusKey', 'function', 'functionName']);
+    expect(flowNodeConfigRefusals('script', aliased).map((r) => r.path).sort()).toEqual(['bogusKey', 'functionName']);
     expect(errorsOf(stackWith({ type: 'script', config: aliased })).map((i) => i.where)).toEqual([
       "flow 'config_flow' · node 'n' (script) config.bogusKey",
     ]);

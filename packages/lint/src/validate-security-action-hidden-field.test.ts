@@ -6,13 +6,21 @@
  * withheld for it. Each case beside its control.
  */
 
-import { describe, expect, it } from 'vitest';
+import { applyObjectSchemaMask } from '@objectstack/metadata-core';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   SECURITY_ACTION_HANDLER_READS_HIDDEN_FIELD,
+  SECURITY_ACTION_HANDLER_READS_UNMATCHED,
   SECURITY_ACTION_WITHHELD_BY_HIDDEN_FIELD,
 } from './validate-security-action-hidden-field.js';
 import { validateSecurityPosture } from './validate-security-posture.js';
+
+/** The real mask, counted: what this rule hands it decides what a publish costs. */
+vi.mock('@objectstack/metadata-core', async (load) => {
+  const real = await load<typeof import('@objectstack/metadata-core')>();
+  return { ...real, applyObjectSchemaMask: vi.fn(real.applyObjectSchemaMask) };
+});
 
 type AnyRec = Record<string, unknown>;
 
@@ -125,6 +133,97 @@ describe('security-action-handler-reads-hidden-field', () => {
   });
 });
 
+describe('[#47065] `handlerReads`: a handler checked for a hidden field', () => {
+  const unmatched = (stack: AnyRec) => of(stack, SECURITY_ACTION_HANDLER_READS_UNMATCHED);
+  const checked = (handlerReads: unknown, source = 'return { ok: ctx.record.bill > 0 };', extra: AnyRec = {}) =>
+    script('settle', source, { handlerReads, ...extra });
+  const BILL = { bill: 'The answer is a yes or no.' };
+
+  it('settles the warning for that action and field, whichever set hides it', () => {
+    const stack = { objects: [invoice([checked(BILL)])], permissions: [member(), member({ name: 'clerk' })] };
+    expect(warnings(stack)).toEqual([]);
+    expect(unmatched(stack)).toEqual([]);
+    expect(notes(stack)).toEqual([]);
+  });
+
+  it('settles no other field and no other action', () => {
+    const both = member({ fields: { 'invoice.bill': { readable: false }, 'invoice.total': { readable: false } } });
+    const stack = {
+      objects: [invoice([checked(BILL, 'return ctx.record.bill + ctx.record.total;'), script('resettle', 'return ctx.record.bill;')])],
+      permissions: [both],
+    };
+    expect(warnings(stack).map((f) => `${f.where} ${f.message.match(/'invoice\.[a-z]+'/)![0]}`)).toEqual([
+      'action "settle" on "invoice" \'invoice.total\'',
+      'action "resettle" on "invoice" \'invoice.bill\'',
+    ]);
+    expect(unmatched(stack)).toEqual([]);
+  });
+
+  it('an entry with no reason settles nothing', () => {
+    for (const reason of ['', '  ', true]) {
+      expect(warnings({ objects: [invoice([checked({ bill: reason })])], permissions: [member()] })).toHaveLength(1);
+    }
+  });
+
+  it.each([
+    ['the handler does not name the field', () => ({ objects: [invoice([checked(BILL, 'return { ok: true };')])], permissions: [member()] })],
+    ['no set hides the field', () => ({ objects: [invoice([checked(BILL)])], permissions: [member({ fields: {} })] })],
+    ['the set that hides it cannot run the action', () => ({
+      objects: [invoice([checked(BILL, undefined, { requiredPermissions: ['settle_invoices'] })])], permissions: [member()],
+    })],
+    ['the action is withheld from the set that hides it', () => ({
+      objects: [invoice([checked(BILL, undefined, { visible: 'record.bill > 0' })])], permissions: [member()],
+    })],
+    ['the action names a registered function', () => ({
+      objects: [invoice([{ ...checked(BILL), body: undefined, target: 'settle_invoice' }])], permissions: [member()],
+    })],
+    ['the stack declares no permission sets', () => ({ objects: [invoice([checked(BILL)])] })],
+  ])('reports an entry that settles nothing: %s', (_label, stackOf) => {
+    const found = unmatched(stackOf());
+    expect(found.map((f) => [f.severity, f.where, f.path])).toEqual([
+      ['warning', 'action "settle" on "invoice"', 'objects[0].actions[0].handlerReads.bill'],
+    ]);
+  });
+
+  it('reads a `handler` function before the build: a name only the bundle can hold is not reported', () => {
+    const action = (source: (input: unknown, ctx: any) => unknown) =>
+      ({ name: 'settle', type: 'script', capabilities: [], handler: source, handlerReads: BILL });
+    const shared = { objects: [invoice([action(() => ({ ok: true }))])], permissions: [member()] };
+    expect(unmatched(shared)).toEqual([]);
+    const own = { objects: [invoice([action((_i, ctx) => ctx.record.bill > 0)])], permissions: [member()] };
+    expect([...warnings(own), ...unmatched(own)]).toEqual([]);
+  });
+
+  it('in the run over one package, leaves a field that a set of another package hides', () => {
+    const body = { objects: [invoice([checked(BILL)])], permissions: [{ name: 'finance', objects: { invoice: { allowRead: true } } }] };
+    const access = { permissions: [member()] };
+    const run = (sibling: AnyRec) => ({ ...body, manifest: body, packages: [{ manifest: body }, { manifest: sibling }] });
+    expect(unmatched(run(access))).toEqual([]);
+    expect(unmatched(run({ permissions: [member({ fields: {} })] }))).toHaveLength(1);
+  });
+
+  it('with `packages`, still reports a field that only a set judged in this run hides', () => {
+    const run = (action: AnyRec) => {
+      const body = { objects: [invoice([action])], permissions: [member()] };
+      return { ...body, manifest: body, packages: [{ manifest: structuredClone(body) }, { manifest: { permissions: [] } }] };
+    };
+    expect(unmatched(run(checked(BILL, undefined, { requiredPermissions: ['settle_invoices'] })))).toHaveLength(1);
+    expect(unmatched(run(checked(BILL, undefined, { visible: 'record.bill > 0' })))).toHaveLength(1);
+    expect(unmatched(run(checked(BILL)))).toEqual([]);
+  });
+
+  it('reports a mark on an action bound to no object', () => {
+    const stack = { objects: [VENDOR], actions: [checked(BILL)], permissions: [member()] };
+    expect(unmatched(stack).map((f) => [f.where, f.path])).toEqual([['action "settle"', 'actions[0].handlerReads.bill']]);
+    expect(unmatched(stack)[0]!.message).toContain('the action is bound to no object');
+  });
+
+  it('says nothing of an action on an object the stack does not define', () => {
+    const foreign = { ...checked(BILL), objectName: 'elsewhere' };
+    expect(unmatched({ objects: [VENDOR], actions: [foreign], permissions: [member()] })).toEqual([]);
+  });
+});
+
 describe('security-action-withheld-by-hidden-field', () => {
   const source = 'return { ok: true };';
 
@@ -181,5 +280,35 @@ describe('security-action-withheld-by-hidden-field', () => {
   it('is silent for a set that cannot run the action', () => {
     const gated = script('settle', source, { visible: 'record.bill > 0', requiredPermissions: ['settle_invoices'] });
     expect(notes({ objects: [invoice([gated])], permissions: [member()] })).toEqual([]);
+  });
+});
+
+describe('what the rule asks the mask', () => {
+  const wide = (actions: AnyRec[]): AnyRec => {
+    const object = invoice(actions);
+    const more = Array.from({ length: 40 }, (_, i) => [`extra_${i}`, { type: 'text', label: `Extra ${i}` }]);
+    return { ...object, fields: { ...(object.fields as AnyRec), ...Object.fromEntries(more) } };
+  };
+  const asked = (actions: AnyRec[]): AnyRec[] => {
+    const mask = vi.mocked(applyObjectSchemaMask);
+    mask.mockClear();
+    notes({ objects: [wide(actions)], permissions: [member()] });
+    return mask.mock.calls.map(([document]) => document as AnyRec);
+  };
+
+  it('asks once about an action the mask serves, with the hidden field alone', () => {
+    const probes = asked([script('settle', 'return 1;', { visible: 'record.total > 0', params: [{ field: 'total' }] })]);
+    expect(probes).toHaveLength(1);
+    expect(Object.keys(probes[0]!.fields as AnyRec)).toEqual(['bill']);
+  });
+
+  it('asks key by key only about an action it withholds', () => {
+    const settle = script('settle', 'return 1;', { visible: 'record.bill > 0' });
+    expect(asked([settle])).toHaveLength(1 + Object.keys(settle).length);
+  });
+
+  it('notes an action whose own name is the hidden field', () => {
+    const found = notes({ objects: [invoice([script('bill', 'return 1;')])], permissions: [member()] });
+    expect(found.map((f) => f.message)).toEqual([expect.stringContaining('names in `name`:')]);
   });
 });

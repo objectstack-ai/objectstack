@@ -125,10 +125,7 @@ export function entryLink(menu: Locator, label: string): Locator {
  * plugins), and the console's object-read prune for an `object` entry.
  */
 export interface RoleExpectation {
-  /**
-   * The group labels the role is shown, in the ruled order, and no other but
-   * the desktop's Recent group (`recentOnDesktop`).
-   */
+  /** The group labels the role is shown, in the ruled order, and no other. */
   groups: string[];
   /**
    * Entries the role is shown, by group, in their order inside the group (other
@@ -141,23 +138,6 @@ export interface RoleExpectation {
   notShown: string[];
   /** Whether the pinned System Overview entry is drawn above the groups. */
   overview: boolean;
-  /**
-   * Whether the desktop sidebar draws its Recent group after the groups. The
-   * group lists this app's own recent visits on a desktop (`UnifiedSidebar`,
-   * objectstack#36112) and the route the role lands on is itself recorded as a
-   * visit (`useTrackRouteAsRecent`: a dashboard, an object's list view), so a
-   * role whose landing is recorded has one on its very first visit. The phone's
-   * app home draws no Recent group.
-   */
-  recentOnDesktop: boolean;
-}
-
-/** The desktop sidebar's recent-visits group (`sidebar.recent`). */
-export const RECENT_GROUP = 'Recent';
-
-/** The group labels the role's menu draws at the viewport, in order. */
-export function viewportGroups(role: RoleExpectation, kind: Viewport): string[] {
-  return kind === 'desktop' && role.recentOnDesktop ? [...role.groups, RECENT_GROUP] : role.groups;
 }
 
 /** The ten groups, in the ruled order (epic ruling D1, `setup.app.ts`). */
@@ -184,27 +164,26 @@ const PLATFORM_SETTINGS_ENTRIES = [
   'AI Model Service',
   'Connect an AI Assistant',
   // group_routing_approvals: the group's own gate.
-  'Requests',
+  'Approval Requests',
   'Assignment Rules',
   'Work Queues',
   // group_access_sharing: plugin-sharing's entries.
   'Sharing Rules',
   'Sharing Details',
-  // group_audit_data
-  'Data Retention',
-  'File Storage',
   // group_notifications
   'Email Channel',
   'SMS Channel',
   'Delivery Log',
   // group_login_security
   'Sign-in Methods',
-  'Active Sessions',
+  'Sessions',
   // group_integrations_dev: the group's own gate.
   'API Keys',
   'OAuth Applications',
   'Datasources',
   'Public Forms',
+  'Data Retention',
+  'File Storage',
 ];
 
 export const ROLES = {
@@ -214,8 +193,6 @@ export const ROLES = {
    */
   admin: {
     overview: true,
-    // Lands on the System Overview dashboard, a recorded visit.
-    recentOnDesktop: true,
     groups: ALL_GROUPS,
     sees: {
       'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
@@ -228,13 +205,13 @@ export const ROLES = {
       // redirect.
       'Access & Sharing': ['Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Sharing Rules', 'Sharing Details'],
       'Apps & AI': ['Installed Apps', 'AI Model Service', 'Connect an AI Assistant'],
-      'Routing & Approvals': ['Requests', 'Action History', 'Delegations (OOO)', 'Assignment Rules', 'Work Queues', 'Queue Members'],
-      'Audit & Data': ['Audit Log', 'Recycle Bin', 'Data Retention', 'File Storage'],
+      'Routing & Approvals': ['Approval Requests', 'Approval History', 'Approval Delegations', 'Assignment Rules', 'Work Queues', 'Queue Members'],
+      'Audit & Data': ['Audit Log', 'Recycle Bin'],
       'Company Settings': ['Branding', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
       'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
       Notifications: ['Notification Templates', 'Email Channel', 'SMS Channel', 'Notification Preferences', 'Delivery Log'],
-      'Login & Security': ['Sign-in Methods', 'Access policy', 'Active Sessions'],
-      'Integrations & Developer': ['API Keys', 'OAuth Applications', 'Datasources', 'Webhooks', 'HTTP Deliveries', 'Public Forms'],
+      'Login & Security': ['Sign-in Methods', 'Access policy', 'Sessions'],
+      'Integrations & Developer': ['API Keys', 'OAuth Applications', 'Datasources', 'Webhooks', 'HTTP Deliveries', 'Public Forms', 'Data Retention', 'File Storage'],
     },
     exact: ['Access & Sharing'],
     // Retired from Setup by the epic: the All Settings hub (the command palette
@@ -255,11 +232,6 @@ export const ROLES = {
    */
   auditor: {
     overview: false,
-    // Lands on the Users list's All Users view as the department
-    // administrator does, a recorded visit. It used to go unlisted: the saved
-    // recent list, arriving after the landing drew, replaced it
-    // (objectstack#42241).
-    recentOnDesktop: true,
     groups: [
       'Users & Organization',
       'Audit & Data',
@@ -292,8 +264,6 @@ export const ROLES = {
    */
   deptAdmin: {
     overview: false,
-    // Lands on the Users list's All Users view, a recorded visit.
-    recentOnDesktop: true,
     groups: [
       'Users & Organization',
       'Audit & Data',
@@ -355,12 +325,11 @@ export async function menuDrawn(menu: Locator, firstGroup: string): Promise<void
  * Assert the role's Setup menu: its groups in order, then (every group opened)
  * the entries it must list, in order, and the ones it must not list anywhere.
  */
-export async function expectRoleMenu(menu: Locator, role: RoleExpectation, kind: Viewport): Promise<void> {
-  const groups = viewportGroups(role, kind);
+export async function expectRoleMenu(menu: Locator, role: RoleExpectation): Promise<void> {
+  const { groups } = role;
   await menuDrawn(menu, groups[0]);
   // Retried, not read once: the admin's phone menu is drawn in two stages (see
-  // `menuDrawn`), and its first frame holds only the first four groups; on a
-  // desktop the Recent group follows the landing's recorded visit.
+  // `menuDrawn`), and its first frame holds only the first four groups.
   await expect.poll(() => groupLabels(menu)).toEqual(groups);
   if (role.overview) await expect(entryLink(menu, 'System Overview')).toBeVisible();
   else await expect(entryLink(menu, 'System Overview')).toHaveCount(0);
@@ -379,6 +348,9 @@ export async function expectRoleMenu(menu: Locator, role: RoleExpectation, kind:
   for (const name of role.notShown) {
     await expect(entryLink(menu, name), `${name} is not shown`).toHaveCount(0);
   }
+  // Read again at the end: a group drawn from the landing's recorded visit would
+  // come after the first read.
+  expect(await groupLabels(menu)).toEqual(groups);
 }
 
 /** The command palette's dialog (`COMMAND_PALETTE_TESTID` in `@object-ui/app-shell`). */
@@ -471,7 +443,7 @@ export function defineSetupNavSuite(kind: Viewport): void {
     test.describe(`Setup navigation, ${role}, ${kind}`, () => {
       test('shows the groups and entries its gates allow, and none they withhold', async ({ browser, request }) => {
         const page = await openSetupAs(kind, role, browser, request);
-        await expectRoleMenu(setupMenu(page, kind), expected, kind);
+        await expectRoleMenu(setupMenu(page, kind), expected);
         await page.context().close();
       });
 

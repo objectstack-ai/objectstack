@@ -186,7 +186,13 @@ updates a row or inserts several at once, and 0 for such a column that a new row
 has no default. For a record's own id and for a `lookup`, that is another record. Such a write is
 refused with `400 VALIDATION_FAILED` and the field, and nothing is written. Other number fields store
 what MySQL stores. Without strict mode, MySQL also cuts a text to the length of its column. A record's own
-`id` that is longer than its key column is refused with `max_length`, as strict mode refuses it.
+`id`, or a `lookup`, that is longer than its column is refused with `max_length`, as strict mode refuses it.
+So is one that is no member of its `enum` or `set` column, with `invalid_type`: there MySQL would store an
+empty text or, in strict mode too, read digits as the place of a member. Where only the collation of the
+column can tell, as for a value or a member with characters other than plain ASCII, MySQL decides as before.
+A `lookup` that holds several ids is stored as one text, and that text has to fit. In a `text` column, or a
+binary one such as `varbinary`, MySQL counts bytes. Where those are of a character set other than UTF-8 with
+several bytes to a character, such as `gbk`, only the characters are counted, so a text can still be cut there.
 
 A `BEFORE` trigger of the remote table that fills in the `lookup` still does in strict mode, and for a
 `null` in a single new row in every mode. The other writes named above are refused before the trigger
@@ -275,8 +281,10 @@ stored, and an import marks the key as required. Send the `id`, or make the colu
 trigger may still set the key of such a column. A trigger that fills a key must keep an `id` that is sent:
 if it writes another one, the row is stored under that key and the answer is not the new record.
 
-Two more cases on MySQL:
+Three more cases on MySQL:
 
+- **Nothing fills the key.** Over a number key with no `AUTO_INCREMENT`, no default and no trigger, a
+  create without an `id` is refused with `required` too.
 - **The key is a UUID in a text column.** Where a `char` or `varchar` key of 36 characters or more has the
   default `(uuid())`, the platform makes the UUID itself, so a create needs no `id`.
 - **The column cannot hold the platform's id.** That id is a text of 16 characters. A create without an
@@ -443,7 +451,7 @@ leaving a server that looks healthy and errors only on the affected pages:
 |:---|:---|
 | **external** with `validation.onMismatch: 'fail'` | refuses the boot |
 | **objects bind explicitly** via `object.datasource` | refuses the boot — the error names them |
-| **`autoConnect: true`** with nothing bound | warning; left unconnected |
+| **`autoConnect: true`** with nothing bound | warning; left unconnected. A package that names it as its `defaultDatasource` is refused, see [A package's default datasource](#a-packages-default-datasource) |
 
 This covers every reason a connect can fail — unreachable database, unresolvable
 `credentialsRef`, unsupported `driver` — because the bound objects are equally
@@ -452,7 +460,8 @@ one failed start reports *all* the misconfigured ones.
 
 <Callout type="warn">
 `OS_ALLOW_DRIVER_CONNECT_FAILURE=1` boots anyway — the same flag as the
-[engine-level driver-connect guard](/docs/data-modeling/drivers#startup-a-driver-that-cannot-connect-aborts-the-boot) —
+[engine-level driver-connect guard](/docs/data-modeling/drivers#startup-a-driver-that-cannot-connect-aborts-the-boot),
+which does not start a server whose main database is down —
 in an explicitly degraded state announced by a `DEGRADED BOOT` banner. The
 datasource stays unconnected for the process lifetime: nothing re-runs the
 connect, so queries against its objects keep failing until the server is
@@ -473,6 +482,47 @@ The install answer lists each datasource's verdict under `datasources`. A packag
 declaring a datasource name the runtime already holds is refused `409`.
 </Callout>
 
+<Callout type="info">
+**A datasource created in Setup** never refuses the boot, and the server does not wait for it:
+at every start its connect runs beside the start, a few at a time, so a database that does not
+answer cannot keep the server from coming up. Until its connect has a result the datasource
+shows `unvalidated`, a **Test** says that the server is still connecting to it, and queries
+against its objects answer `503 ERR_DATASOURCE_UNAVAILABLE`. The start does wait for a
+Setup-created datasource that holds the app's own data: one that an object of a code package is
+bound to, by `object.datasource` or by a `datasourceMapping` rule, one that a package names as
+its `defaultDatasource`, or the one named `telemetry`.
+</Callout>
+
+### A package's default datasource
+
+`defaultDatasource` in a package's manifest places every object of the package that
+neither names a `datasource` itself nor is placed by a `datasourceMapping` rule. It routes;
+it does not connect. Set `autoConnect: true` on the datasource you declare in code, or create
+the datasource in Setup.
+
+| The datasource it names | The package's objects |
+|:---|:---|
+| connects | are on it: their tables are created there, and their seed records load there |
+| failed to connect, was refused by the host's connect policy, or is still connecting | are refused with `503 ERR_DATASOURCE_UNAVAILABLE`, as an object bound by name is. Nothing is read from or written to the main database |
+| does not exist, or exists and nothing connects it | stay in the main database. One warning in the server log names the package, the datasource and the objects |
+| is `default` | are in the main database |
+
+**When it cannot be connected, the server still starts.** The package's tables are not created
+or changed during that start, and its seed records are refused and logged, not written
+elsewhere. Repair the datasource and restart: the restart creates the tables and loads the
+seed records. For a datasource created in Setup, an edit there that connects it creates the
+missing tables at once; the seed records still load at the next start. With such a datasource a
+start can also create tables of the package in the main database. They stay empty.
+
+**Editing the datasource in Setup** replaces its connection. Until the new one is open, requests
+on its objects get the same `503`. When the new connection fails, the previous one stays in use
+and the datasource shows `error`.
+
+The platform's own packages (sign-in, permissions, settings) are an exception in one case: when
+the datasource they name failed to connect, or the host's connect policy refused it, they stay in
+the main database. While it is still connecting, or an edit replaces its connection, they get the
+same `503`.
+
 ### Seeing the state of a datasource
 
 Every connect attempt's verdict is retained, so a datasource that is down no
@@ -486,7 +536,7 @@ longer has to be diagnosed by restarting the server and re-reading boot logs.
 | `ok` | A live driver is registered and routable. |
 | `error` | A connect was attempted and failed, or the last **Test** of the datasource failed. `statusReason` carries the cause. |
 | `blocked` | The host's connect policy refused it — a decision, not a fault. It will not clear on its own. |
-| `unvalidated` | No connect attempted: a `managed` datasource left metadata-only by the gate above, or a runtime row nobody has tested. |
+| `unvalidated` | No connect attempted: a `managed` datasource left metadata-only by the gate above, a runtime row nobody has tested, or one the server is still connecting to after a start. |
 
 `statusReason` is **operator-facing** and may name hosts, ports, or internal
 plans — this surface is already admin-gated.
@@ -757,8 +807,8 @@ A write sends only columns the remote has. The platform's own `created_at`, `upd
 an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier`, `RAW(16)` or
 MySQL `BINARY(16)` key, the database's own number for a key it generates (an identity, `serial`,
 `AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key. On MySQL, a create
-without an `id` is refused where the column cannot hold that id, or where a default or a trigger fills a
-number key: see "On MySQL, a key made by a default or a trigger has to be sent" above. Where the
+without an `id` is refused where the column cannot hold that id, or where the key is a
+number without `AUTO_INCREMENT`: see "On MySQL, a key made by a default or a trigger has to be sent" above. Where the
 object declares `id` required, nothing is made up and the create is refused.
 An `id` sent as `null` or as an empty text counts as none.
 

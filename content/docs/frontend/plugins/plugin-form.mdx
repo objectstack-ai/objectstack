@@ -92,6 +92,15 @@ its own drawer or dialog around it. The `split` form type and its `SplitForm`
 renderer were removed: use `tabbed`, or an
 `object-master-detail-form` block to edit child records beside the parent.
 
+## Tabs and steps closed to the reader
+
+A section whose every field is closed to the reader gets no tab and no step: the
+tabs and the step numbers count what is left. A section that is empty for another
+reason stays: one its author gave no fields, such as a closing review step, and one
+naming a field or a group that does not exist, for a reader who is served the
+object's whole definition. A wizard's `onStepChange` still reports the step's index
+in `sections`.
+
 ## Where a record dialog puts focus
 
 `ModalForm` opens with focus on its first editable field, once the body has
@@ -103,6 +112,12 @@ layout). A name the form does not draw falls back to the first editable field.
 The full-page record form does the same with `watchNamedFieldFocus(root, name)`,
 which focuses the field once the form draws it and leaves focus alone once the
 person has moved it.
+
+## What a refused submit shows
+
+A submit that finds errors shows all of them at once. Each message is written under its field, focus goes to the first field in error, and the line beside the Save button says how many fields are left to fix. The browser's own message bubble never appears: what it would have said, about text a number box cannot read, too many decimal places or a value outside `min` and `max`, is written under the field like every other message.
+
+An object's own validation rules (`validations`) are checked by the server when the record is saved. If the server refuses a field, its reason stays under that field until the field is changed, also while other fields still have errors.
 
 ## What an edit save writes
 

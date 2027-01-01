@@ -292,7 +292,7 @@ export class RunModule {
         const { label, itemObject: object } = step;
         const inputs = handedOnRecordIds(collaborators, called, step, context);
         if (object === undefined) return { inputs };
-        return { inputs, items: mapItemRecords(collaborators, { label, object }, runnableChild(called, step.flowName, context)?.runAs, context) };
+        return { inputs, items: mapItemRecords(collaborators, { label, object, config: step.config }, runnableChild(called, step.flowName, context)?.runAs, context) };
     }
 
     /** `AutomationEngine#getFlowBodyChecksum`; the method's docblock there is its contract. */

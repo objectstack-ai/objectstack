@@ -220,6 +220,9 @@ export {
 // plugin-auth's session-shaped refusals all ask it.
 export { isUserBanInForce, USER_BAN_FIELDS, type UserBanFields } from './user-ban.js';
 
+// The one "which account does this e-mail address name" for a recipient.
+export { accountIdsByAddress, type AccountsByEmailRead } from './account-by-address.js';
+
 // [ADR-0165 D4, D5] The in-process entrance of a background agent run: an AI
 // service account's id in, that account's execution context out, or a branded
 // refusal (not an account, suspended, retired, or held in more than one

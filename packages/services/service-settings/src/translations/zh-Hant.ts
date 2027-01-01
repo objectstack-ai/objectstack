@@ -13,7 +13,7 @@ export const zhHant: PlatformTranslationData = {
   settings: {
     mail: {
       title: '郵件通道',
-      description: 'SMTP 與交易郵件服務商設定。',
+      description: '系統寄送郵件所用的伺服器或服務商。要讓邀請、重設密碼和通知郵件寄得出去，請先設定這裡。影響整個系統。',
       groups: {
         provider: { title: '服務商', description: '選擇本系統如何寄出外寄郵件。' },
         smtp: { title: 'SMTP' },
@@ -51,7 +51,7 @@ export const zhHant: PlatformTranslationData = {
     },
     sms: {
       title: '簡訊通道',
-      description: '用於 OTP 登入、邀請與通知的簡訊服務商設定。',
+      description: '系統傳送簡訊所用的服務商。需要簡訊驗證碼登入、簡訊邀請或簡訊通知時才要設定。影響整個系統。',
       groups: {
         provider: { title: '服務商', description: '選擇本系統如何寄出外寄簡訊。' },
         aliyun: { title: '阿里雲簡訊' },
@@ -98,7 +98,7 @@ export const zhHant: PlatformTranslationData = {
     },
     company: {
       title: '公司資訊',
-      description: '法律實體資訊——登記名稱、地址、稅籍編號與主要聯絡人。',
+      description: '公司的法定名稱、登記地址、稅籍編號和主要聯絡人。啟用系統時填一次，有變更再來修改。只影響本組織。',
       groups: {
         identity: { title: '主體資訊' },
         address: { title: '登記地址' },
@@ -126,7 +126,7 @@ export const zhHant: PlatformTranslationData = {
     },
     localization: {
       title: '語言與地區',
-      description: '預設時區、語言、國家／地區、貨幣與會計年度。',
+      description: '本組織預設的時區、語言、國家／地區、貨幣和會計年度。啟用系統時先核對一遍，日期和金額都依這裡而定。只影響本組織。',
       groups: {
         region: { title: '區域' },
         finance: { title: '財務' },
@@ -134,7 +134,7 @@ export const zhHant: PlatformTranslationData = {
       keys: {
         timezone: {
           label: '預設時區',
-          help: '決定公式中的「今天」是哪一天、報表如何依日期分組，以及日期與時間如何顯示。可填寫任何 IANA 時區名稱（例如 Asia/Taipei）。',
+          help: '決定公式中的「今天」是哪一天、報表如何依日期分組，以及日期與時間如何顯示。可依城市或 IANA 時區名稱（例如 Asia/Taipei）搜尋。',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) 洛杉磯',
@@ -198,7 +198,7 @@ export const zhHant: PlatformTranslationData = {
     },
     auth: {
       title: '登入方式',
-      description: '登入、註冊以及內建驗證功能的控制項。',
+      description: '大家如何註冊和登入，以及密碼、工作階段等安全要求。要放寬或收緊登入時來修改。影響整個系統的所有人。',
       groups: {
         email_password: { title: '電子郵件與密碼', description: '控制本機電子郵件／密碼登入與自助註冊。' },
         membership: { title: '成員歸屬', description: '新建立的使用者加入什麼。與上方的自助註冊搭配設定。' },
@@ -331,7 +331,7 @@ export const zhHant: PlatformTranslationData = {
 
     storage: {
       title: '檔案儲存',
-      description: '附件、匯出檔案與使用者上傳所使用的儲存後端。',
+      description: '附件和其他上傳的檔案存放在哪裡：伺服器本機，或物件儲存。最好在大家開始上傳檔案之前決定。影響整個系統。',
       groups: {
         adapter: { title: '儲存後端', description: '選擇上傳檔案的存放位置。' },
         local: { title: '本機' },
@@ -363,7 +363,7 @@ export const zhHant: PlatformTranslationData = {
     },
     ai: {
       title: 'AI 模型服務',
-      description: '平台 AI 服務使用的 LLM 提供者、模型與憑證。',
+      description: '平台 AI 使用哪家提供者、哪個模型和金鑰。要使用 AI 功能時請先設定這裡。影響整個系統。',
       groups: {
         provider: { title: '提供者',
           description: '開啟每個可使用其模型的提供者。預設提供者一律開啟。' },
@@ -533,28 +533,35 @@ export const zhHant: PlatformTranslationData = {
     },
     lifecycle: {
       title: '資料保留',
-      description: '系統資料保留多久：覆寫保留期、為每張資料表設定列數上限，並在資料表意外成長時發出警示。平台會在週期性清理時套用這些設定。',
+      description: '系統記錄保留多久，以及資料表成長過快時何時提醒。平台每次執行清理時套用這些設定。',
       keys: {
-        enabled: { label: '執行生命週期原則', help: '週期性清理的總開關。關閉 = 已宣告的保留期／TTL／輪替原則不再執行（資料會再度無限成長）。' },
+        enabled: {
+          label: '清理到期記錄',
+          help: '關閉後不再執行清理：不會清除或封存任何記錄，資料表會持續成長。',
+        },
         retention_overrides: {
-          label: '保留期覆寫',
-          help: '依物件覆寫保留期。時長使用 h/d/w/y。依組織設定，因此受監管的組織可保留數年，開發用組織只保留數天。短於某項平台功能所需最短期限（例如工作佇列的重複偵測期限）的覆寫值會被忽略並記錄為錯誤，繼續套用預設期限。',
+          label: '自訂保留期限',
+          help: '某個物件的記錄保留多久，用來取代其預設值。未在此列出的物件依預設值保留。超過期限的記錄會被永久清除；有封存的物件則移入封存。依組織設定，因此受監管的組織可以保留數年，開發用的組織只保留數天。短於某項平台功能所需最短期限（例如作業佇列的重複檢查）的設定不會生效，繼續依預設值保留。',
           keyColumn: { label: '物件' },
-          columns: { maxAge: { label: '列保留期限' }, expireAfter: { label: '列到期期限' } },
+          columns: { maxAge: { label: '自建立起保留' }, expireAfter: { label: '自其他日期起保留' } },
         },
         quotas: {
-          label: '列數配額',
-          help: '依物件的最大列數。超出時會發出治理警示——配額絕不會刪除超出已宣告原則的資料。',
+          label: '記錄數上限',
+          help: '每個物件最多應有多少筆記錄。超出時在伺服器記錄檔中寫入一則警告，不會清除任何記錄。',
           keyColumn: { label: '物件' },
-          columns: { max_rows: { label: '最大列數' } },
+          columns: { max_rows: { label: '最大記錄數' } },
         },
         quota_defaults: {
-          label: '依類別的預設配額',
-          help: '依生命週期類別的備援配額（telemetry、transient、event、audit）。',
-          keyColumn: { label: '生命週期類別' },
-          columns: { max_rows: { label: '最大列數' } },
+          label: '預設記錄數上限',
+          help: '上面未列出的物件依其資料類別使用的上限。',
+          keyColumn: { label: '資料類別' },
+          columns: { max_rows: { label: '最大記錄數' } },
+          options: { audit: '稽核記錄', telemetry: '執行與活動記錄', transient: '暫存記錄', event: '事件訊息' },
         },
-        growth_alert_rows: { label: '成長警示門檻（每次清理的列數）', help: '宣告了生命週期的資料表在兩次清理之間增加超過這麼多列時發出警示。0 表示停用成長警示。' },
+        growth_alert_rows: {
+          label: '成長提醒（兩次清理之間新增的記錄數）',
+          help: '某張資料表在兩次清理之間新增的記錄超過此數時，在伺服器記錄檔中寫入一則警告。0 表示關閉。',
+        },
       },
     },
   },

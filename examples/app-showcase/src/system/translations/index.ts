@@ -2003,6 +2003,10 @@ export const ShowcaseTranslationBundle = {
       showcase_employee_number_lock: { label: '工号（只读）' },
       showcase_people_admin: { label: '人员管理员' },
     },
+    capabilities: {
+      'showcase.export_data': { label: '导出示例数据', description: '把示例记录（客户、发票）批量导出为 CSV/XLSX。' },
+      'showcase.restricted_ops': { label: '受限的示例操作', description: '专供权限项拦截示例使用，有意不授予任何权限集。' },
+    },
     // The reports, as the report index lists them and each report page is
     // headed. Counted by `check-i18n-coverage` like the groups above.
     reports: {
@@ -2038,6 +2042,9 @@ export const ShowcaseTranslationBundle = {
     // Counted by `check-i18n-coverage` like the groups above (#34939).
     mappings: {
       showcase_inquiry_feed: { label: '询盘导入（营销 CSV）' },
+    },
+    knowledgeSources: {
+      showcase_task_notes: { label: '任务备注', description: '未完成任务的标题和备注，可按含义搜索。' },
     },
   },
 };

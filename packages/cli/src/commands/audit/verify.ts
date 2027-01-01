@@ -30,13 +30,18 @@ import { hostSeam } from '../../utils/audit-redaction-seal.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import { EXPECTED_SIGNERS, mayRegisterCheckpointSigner, signerOfRun, type AuditSigner } from '../../utils/checkpoint-signer-known.js';
 import { describeInstalledPluginsRead } from '../../utils/installed-plugins-reading.js';
-import { describeInstalledPackageNotRead, describeInstalledPackagesRead } from '../../utils/installed-packages-reading.js';
+import { describeInstalledPackageNotRead, describeInstalledPackagesRead, skippedSchemaSyncField } from '../../utils/installed-packages-reading.js';
 
 type VerifyOptions = Parameters<typeof import('@objectstack/plugin-audit').verifyAuditLedger>[0];
 type Driver = ReturnType<VerifyOptions['engine']['getDriverForObject']>;
 
 /** Human output lists this many rows that are not `unmodified`; `--json` lists every one. */
 const ROWS_SHOWN = 100;
+
+/** [#47324] Printed when the boot skipped the schema sync; `--json` carries `schemaSync: 'skipped'`. */
+const SKIPPED_SYNC_NOTE =
+  'Schema sync was SKIPPED: this database\'s transport (the Turso REMOTE transport) cannot hold schema DDL back. This '
+  + 'check writes nothing. A table the database lacks is read as no rows; a missing column can end the check with an error.';
 
 /** ISO-8601: a date, or a date and time with a zone. */
 const ISO_8601 = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2}))?$/;
@@ -159,6 +164,9 @@ export default class AuditVerify extends Command {
     }),
   };
 
+  /** `{ schemaSync: 'skipped' }` once a boot that skipped the schema sync is up: every `--json` document after it carries it. */
+  private skippedSync: ReturnType<typeof skippedSchemaSyncField> = {};
+
   /**
    * The process ends when the check does, as the `os migrate audit-*` commands
    * end: the boot connects the declared datasources, and a pool it opened can
@@ -263,13 +271,19 @@ export default class AuditVerify extends Command {
         // archive datasource is registered under its name.
         composeDeclaredDatasources: true,
         // Read-only, the boot `os migrate plan` takes: no DDL, no new file.
+        // A remote libSQL connection cannot hold DDL back: there the boot skips
+        // the schema sync, and the check says so ([#47324]).
         deferSchemaDdl: true,
+        deferredDdlUnsupported: 'skip-schema-sync',
         readOnlyProbe: true,
       });
     } catch (error) {
-      await this.refuse(json, 'boot_failed', error instanceof Error ? error.message : String(error));
+      await this.refuse(json, 'boot_failed', error instanceof Error ? error.message : String(error), { ...errorCodeFields(error) });
       return;
     }
+
+    this.skippedSync = skippedSchemaSyncField(stack);
+    if (!json && stack.schemaSync === 'skipped') printWarning(SKIPPED_SYNC_NOTE);
 
     try {
       const unloadable = describeUnloadableHostConfig(stack.composition);
@@ -291,10 +305,10 @@ export default class AuditVerify extends Command {
 
       // Reads only: a table the read-only boot measured absent holds nothing and
       // is not read, and nothing is written through this view.
-      const reads = absentTableReads(stack, (object) => engine.getObject(object));
+      const reads = absentTableReads(stack, (object) => engine.getObject(object), { whereUnmeasured: true });
       const readView = (driver: Driver): Driver => driver && {
         find: (object: string, query: Record<string, unknown>) => reads.rows(object, () => driver.find(object, query)),
-        count: async (object: string, query?: Record<string, unknown>) => (reads.absent(object) ? 0 : driver.count!(object, query)),
+        count: async (object: string, query?: Record<string, unknown>) => (await reads.rows(object, async () => [await driver.count!(object, query)]))[0] ?? 0,
         create: async () => {
           throw new Error('os audit verify writes nothing');
         },
@@ -405,7 +419,7 @@ export default class AuditVerify extends Command {
 
       if (json) {
         reads.notice(true);
-        await emitJson({ database: reportedDatabase(stack).database, signer, signerNote, report, notComposed, installedPlugins, installedPackages, guardNote, ...(out !== undefined ? { out } : {}), duration: timer.elapsed() });
+        await emitJson({ database: reportedDatabase(stack).database, ...this.skippedSync, signer, signerNote, report, notComposed, installedPlugins, installedPackages, guardNote, ...(out !== undefined ? { out } : {}), duration: timer.elapsed() });
         if (!report.ok) this.exit(exitCodeOf(report));
         return;
       }
@@ -438,7 +452,7 @@ export default class AuditVerify extends Command {
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       // The check did not finish: no verdict, so neither 0 nor 1.
-      if (json) await emitJson({ error: 'verify_failed', message: error.message, ...errorCodeFields(error) }, 0, { compact: true });
+      if (json) await emitJson({ error: 'verify_failed', message: error.message, ...errorCodeFields(error), ...this.skippedSync }, 0, { compact: true });
       else printError(error.message || String(error));
       this.exit(2);
     } finally {
@@ -454,7 +468,7 @@ export default class AuditVerify extends Command {
    * read of the `--json` flag is the shape it refuses, whatever branch guards it.
    */
   private async refuse(json: boolean, error: string, message: string, detail: Record<string, unknown> = {}): Promise<never> {
-    if (json) await emitJson({ error, message, ...detail }, 0, { compact: true });
+    if (json) await emitJson({ error, message, ...detail, ...this.skippedSync }, 0, { compact: true });
     else printError(message);
     return this.exit(2);
   }

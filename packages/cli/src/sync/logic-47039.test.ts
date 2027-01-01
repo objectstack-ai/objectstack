@@ -109,7 +109,7 @@ async function push(files: FolderFiles): Promise<readonly string[]> {
   const served = held && await server.read(ID, held.manifest);
   const plan = planPush({ id: ID, source, state, served, replace: false });
   const { adopted } = await adoptDrafts(ID, server, plan, served?.drafts ?? []);
-  await sendPush(plan, { id: ID, server, reader, source, folder: files, state, served, adopted, allowDataLoss: new Set(), record: (next) => { state = next; } });
+  await sendPush(plan, { id: ID, server, reader, source, folder: files, state, served, adopted, stale: [], allowDataLoss: new Set(), record: (next) => { state = next; }, note: () => undefined });
   return plan.lines;
 }
 
@@ -182,7 +182,7 @@ describe('a function in `logic/`', () => {
     edit('hook/check_days', (b) => { b.body.source += '\n// by hand'; b.priority = 5; });
     await expect(push(FOLDER)).rejects.toThrow(PushStop);
     const first = await pull(FOLDER);
-    expect(first.edited).toEqual([{ what: "hook 'check_days'", type: 'hook', name: 'check_days', from: '`checkDays` in `logic/rules.ts`', source: expect.stringMatching(/\n\/\/ by hand$/) }]);
+    expect(first.edited).toEqual([{ key: 'hook/check_days', what: "hook 'check_days'", type: 'hook', name: 'check_days', from: '`checkDays` in `logic/rules.ts`', source: expect.stringMatching(/\n\/\/ by hand$/) }]);
     expect(first.files.get(HOOK)).toContain('priority: 5,');
     for (const file of [RULES, 'logic/shared/limits.ts']) expect(first.files.get(file)).toBe(FOLDER.get(file));
     expect(first.unpushed).toEqual([]);

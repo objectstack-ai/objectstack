@@ -334,3 +334,32 @@ describe('a code extender\'s placed title or added field, over a stored row that
         expect(restored.map((r: any) => r.path)).toEqual(expect.arrayContaining(['relatedLists[acme_audit].label', 'fields.cb_market.label']));
     });
 });
+
+/**
+ * [#47374] A `/meta` read serves the platform's own text in every platform
+ * language, whatever the project declares (`i18n.supportedLocales`), so the
+ * catalog the save door compares with holds those languages too.
+ */
+describe('[#47374] the save door\'s catalog holds the platform languages the project does not declare', () => {
+    const user = (label: string) => ({ objects: { sys_user: { label } } });
+    const HELD: Record<string, any> = { 'zh-Hans': user('用户'), en: user('User'), ar: user('المستخدم') };
+    const catalogOf = (service: unknown) => ProtocolDiscoveryAndBasesFacet.registeredTranslationBundle({
+        getServicesRegistry: () => new Map<string, any>([['i18n', service]]),
+    } as any);
+    const service = (locales: string[]) => ({ getLocales: () => locales, getTranslations: (locale: string) => HELD[locale] ?? {} });
+
+    it('a label read in an undeclared platform language and saved back is stored as the source', () => {
+        const catalog = catalogOf(service(['zh-Hans', 'en']));
+        const source = { name: 'sys_user', label: 'User', fields: {} };
+        const echo = translateObject(source, HELD as TranslationBundle, { locale: 'ar' });
+        expect(echo.label).toBe('المستخدم');
+        const { item, restored } = restoreTranslatedEchoes(echo, { source, bundle: catalog, packagedBase: source });
+        expect(item.label).toBe('User');
+        expect(restored).toEqual([{ path: 'label', from: 'المستخدم', to: 'User' }]);
+    });
+
+    it('a language nothing is held for adds no entry, and a service that offers none answers no catalog', () => {
+        expect(Object.keys(catalogOf(service(['zh-Hans', 'en'])) ?? {}).sort()).toEqual(['ar', 'en', 'zh-Hans']);
+        expect(catalogOf(service([]))).toBeUndefined();
+    });
+});

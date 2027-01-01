@@ -22,9 +22,6 @@ import {
   Input,
   Button,
   Skeleton,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -34,7 +31,7 @@ import {
   AlertDialogTitle,
 } from '@object-ui/components';
 import {
-  Package, Search, Store, AlertCircle, CheckCircle2, Settings, Loader2, ChevronDown, Copy, Check,
+  Package, Search, Store, AlertCircle, CheckCircle2, Settings, Loader2,
 } from 'lucide-react';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
@@ -67,7 +64,9 @@ import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import { appRouteSegment, filterActiveApps } from '../../utils/index.js';
 import { waitForServedApp, type ServedApp } from './waitForServedApp.js';
 import { splitPackageSuffix } from './middleTruncate.js';
-import { useDependencyMissingText } from './dependencyMissing.js';
+import { useInstallRefusal, type InstallRefusal } from './installRefusal.js';
+import { InstallRefusalText, VersionUnfitBadge } from './InstallRefusalNote.js';
+import { ServerTextDisclosure } from './ServerTextDisclosure.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
 import { OpenAddressesNote } from './OpenAddressesNote.js';
@@ -76,7 +75,7 @@ import { packagesHref } from '../../views/metadata-admin/packageSource.js';
 import { MarketplaceNamespaceGate } from './MarketplaceNamespaceGate.js';
 import { MarketplaceFacetFilters } from './MarketplaceFacetFilters.js';
 import { CardLanguagesLine } from './MarketplaceLanguages.js';
-import { indexInstalls, updateTarget, type InstallIndex } from './installState.js';
+import { indexInstalls, offerOf, type InstallIndex } from './installState.js';
 import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
 import { ClosedSetsNote } from './ClosedSetsNote.js';
 import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
@@ -269,19 +268,10 @@ function toLoadFailure(e: unknown): LoadFailure {
  * The load failure's class line and its cause (#25891). An answer shows the
  * server's own words under its class line. An unreachable failure says so in
  * one plain line, and the raw transport text, written for a developer, sits
- * behind More, selectable and copyable, as `RefusalMessage` keeps a refusal's
- * detail (the same `refusalDetails` keys).
+ * behind More (`ServerTextDisclosure`).
  */
 function LoadFailureCause({ failure }: { failure: LoadFailure }) {
   const { t } = useObjectTranslation();
-  const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const id = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(id);
-  }, [copied]);
-
   // The server's own text, as a text child: it is server-supplied data, so it
   // never reaches `dangerouslySetInnerHTML`.
   if (!failure.unreachable) {
@@ -294,47 +284,13 @@ function LoadFailureCause({ failure }: { failure: LoadFailure }) {
       </>
     );
   }
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(failure.message);
-      setCopied(true);
-    } catch {
-      // Denied or unavailable: the text is on screen and selectable.
-    }
-  };
-
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="mt-1 min-w-0">
-      <span data-testid="marketplace-load-class">{t('marketplace.load.unreachable')}</span>{' '}
-      <CollapsibleTrigger
-        className="group inline-flex items-center gap-0.5 whitespace-nowrap text-xs font-medium underline underline-offset-2 opacity-80 hover:opacity-100"
-        data-testid="marketplace-load-more"
-      >
-        {open ? t('refusalDetails.less') : t('refusalDetails.more')}
-        <ChevronDown className="size-3 transition-transform group-data-[state=open]:rotate-180" aria-hidden="true" />
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="mt-2 flex items-start gap-1 rounded border border-destructive/30 bg-background/60 p-2">
-          <pre dir="auto"
-            data-testid="marketplace-load-cause"
-            className="min-w-0 flex-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs select-text"
-          >
-            {failure.message}
-          </pre>
-          <button
-            type="button"
-            onClick={() => { void copy(); }}
-            aria-label={copied ? t('refusalDetails.copied') : t('refusalDetails.copy')}
-            title={copied ? t('refusalDetails.copied') : t('refusalDetails.copy')}
-            className="shrink-0 rounded p-1 opacity-80 hover:bg-destructive/10 hover:opacity-100"
-            data-testid="marketplace-load-copy"
-          >
-            {copied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
-          </button>
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+    <ServerTextDisclosure
+      className="mt-1"
+      text={failure.message}
+      lead={<span data-testid="marketplace-load-class">{t('marketplace.load.unreachable')}</span>}
+      testIdPrefix="marketplace-load"
+    />
   );
 }
 
@@ -395,7 +351,7 @@ function MarketplacePageBody() {
   const { appName } = useParams();
   const { isAdmin, isResolved } = useWorkspaceAdminStatus();
   const { t, language } = useObjectTranslation();
-  const dependencyMissingText = useDependencyMissingText();
+  const installRefusal = useInstallRefusal();
   const protocolCheckSkippedText = useProtocolCheckSkippedText();
   const { appLabel } = useServedAppLabel();
   // The adapter `MetadataProvider` reads through: the deploy wait asks the
@@ -459,6 +415,8 @@ function MarketplacePageBody() {
   const [orgMsg, setOrgMsg] = useState<{
     ok: boolean;
     text: string;
+    // objectstack#47392 — a refused install, drawn in place of `text`.
+    refusal?: InstallRefusal;
     credentials?: { packageId: string; note?: string };
     // objectstack#30326 — the answer's `protocolCheckSkipped`, drawn.
     protocolNote?: string;
@@ -730,7 +688,7 @@ function MarketplacePageBody() {
       // this card can send: its findings are drawn in the confirm, whose
       // button installs again with them confirmed. A refusal listing none is
       // said in the console's words. A family the hosted route forwards no
-      // token for keeps the door's message.
+      // token for is said as any other refusal.
       const stopped = installConfirmRefusalOf(e);
       if (stopped && (local || hostedDoorConfirms(stopped.family))) {
         const door = local ? 'runtime' : 'controlPlane';
@@ -741,9 +699,9 @@ function MarketplacePageBody() {
         }
         return;
       }
-      // ADR-0141 D2 — a `DEPENDENCY_MISSING` refusal reads one line per unmet
-      // dependency, from its own facts; anything else keeps its message.
-      setOrgMsg({ ok: false, text: dependencyMissingText(e) ?? e?.message ?? String(e) });
+      // objectstack#47392 — said in the console's words by its code, the door's
+      // own text behind the disclosure.
+      setOrgMsg({ ok: false, text: '', refusal: installRefusal(e) });
     } finally {
       setOrgInstalling(null);
     }
@@ -921,8 +879,8 @@ function MarketplacePageBody() {
           </div>
           {orgDeployNote}
           {orgMsg && (
-            <div className={`whitespace-pre-wrap rounded-md border p-3 text-sm ${orgMsg.ok ? 'border-green-500/30 bg-green-500/5 text-green-700 dark:text-green-400' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}>
-              {orgMsg.text}
+            <div role="status" className={`whitespace-pre-wrap rounded-md border p-3 text-sm ${orgMsg.ok ? 'border-green-500/30 bg-green-500/5 text-green-700 dark:text-green-400' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}>
+              {orgMsg.refusal ? <InstallRefusalText refusal={orgMsg.refusal} /> : orgMsg.text}
               {orgMsg.protocolNote ? <ProtocolCheckSkippedNote text={orgMsg.protocolNote} /> : null}
               <ClosedSetsNote sets={orgMsg.closedSets} />
               <OpenAddressesNote source={orgMsg} />
@@ -1075,11 +1033,7 @@ function MarketplacePageBody() {
           {shown.map(({ it: pkg, taxonomy }) => {
             const primaryFunction = taxonomy.businessFunctions[0];
             const installEntry = installIndex.installed.get(pkg.manifest_id);
-            // The package page's update rule, for a loaded install only: a
-            // refused one reads "Not loaded", which Details explains.
-            const updateTo = installEntry && !installEntry.notLoaded
-              ? updateTarget(installEntry.version, pkg.latest_version?.version)
-              : null;
+            const { updateTo, unfit } = offerOf(installEntry, pkg.latest_version);
             const loc = localizePackage(pkg, language);
             return (
               <Card
@@ -1144,6 +1098,7 @@ function MarketplacePageBody() {
                         {t('marketplace.versionBadge', { version: pkg.latest_version.version })}
                       </Badge>
                     )}
+                    {unfit && <VersionUnfitBadge />}
                     {/* The primary business function — the first the
                         listing names — and Beta for a beta package. */}
                     {primaryFunction && (

@@ -23,7 +23,9 @@ import { render, screen, waitFor, fireEvent, cleanup, within } from '@testing-li
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
 import { builtInLocales } from '@object-ui/i18n/locales';
-import { attachCascadeDeleteObjects } from '@object-ui/core';
+import { attachCascadeDeleteObjects, attachClearedReferences } from '@object-ui/core';
+// Loaded here so that its first load is paid at collection, not inside a timed case.
+import '@objectstack/formula/eval-permissions';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -65,7 +67,7 @@ const RECORD_ID = 'rec-lead-1';
 
 type Pack = {
   detail: { delete: string; moreActions: string };
-  objectActions: { deleteConfirmQuestion: string; deleteCascade: string };
+  objectActions: Record<'deleteConfirmQuestion' | 'deleteCascade' | 'deleteClears' | 'deleteClearsEntryCounted' | 'deleteClearsCountNote', string>;
 };
 const EN = builtInLocales.en as unknown as Pack;
 const fill = (template: string, vars: Record<string, string>) =>
@@ -111,8 +113,7 @@ function makeDataSource(served: unknown) {
   } as any;
 }
 
-async function openDeleteConfirm(served: unknown): Promise<HTMLElement> {
-  const dataSource = makeDataSource(served);
+async function openDeleteConfirm(served: unknown, dataSource = makeDataSource(served)): Promise<HTMLElement> {
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
       <MemoryRouter initialEntries={[`/apps/crm/${OBJECT_NAME}/${RECORD_ID}`]}>
@@ -174,6 +175,26 @@ describe('record page Delete names the cascade objects (objectstack#28472)', () 
     expect(body(dialog)).toBe(
       `${EN.objectActions.deleteConfirmQuestion} ${fill(EN.objectActions.deleteCascade, { objects: 'Campaign Member' })}`,
     );
+  });
+
+  it('and the references it clears, with how many records hold them (objectstack#47369)', async () => {
+    const dataSource = makeDataSource([]);
+    const own = dataSource.getObjectSchema.getMockImplementation();
+    dataSource.getObjectSchema.mockImplementation(async (name: string) =>
+      name === OBJECT_NAME
+        ? attachClearedReferences(await own(name), [{ object: 'crm_contact', field: 'lead' }])
+        : name === 'crm_contact'
+          ? { name, label: 'Contact', fields: { lead: { type: 'lookup', reference: OBJECT_NAME, label: 'Company' } } }
+          : null);
+    dataSource.find.mockImplementation(async (name: string) =>
+      name === 'crm_contact' ? { data: [{ id: 'c1' }], total: 3, hasMore: true } : { data: [] });
+    const dialog = await openDeleteConfirm([], dataSource);
+    expect(body(dialog)).toBe(
+      `${EN.objectActions.deleteConfirmQuestion} ${fill(EN.objectActions.deleteClears, {
+        references: fill(EN.objectActions.deleteClearsEntryCounted, { object: 'Contact', field: 'Company', total: '3' }),
+      })} ${EN.objectActions.deleteClearsCountNote}`,
+    );
+    expect(dataSource.find).toHaveBeenCalledWith('crm_contact', expect.objectContaining({ $filter: { lead: RECORD_ID } }));
   });
 
   it('a served empty list adds nothing', async () => {

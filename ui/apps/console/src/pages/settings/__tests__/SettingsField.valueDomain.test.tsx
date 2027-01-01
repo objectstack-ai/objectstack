@@ -106,17 +106,17 @@ const LOCALIZATION_SELECTS: Specifier[] = [
 ];
 
 /** The partition, taken from the DATA — not from a list of key names. */
-const DECLARED = LOCALIZATION_SELECTS.filter((s) => s.valueDomain);
+const DECLARED = LOCALIZATION_SELECTS.filter((s) => s.valueDomain && s.valueDomain !== 'iana_time_zone');
+/** A domain the browser can list whole: every member is picked, none is typed (objectstack#47383). */
+const LISTED = LOCALIZATION_SELECTS.filter((s) => s.valueDomain === 'iana_time_zone');
 const UNDECLARED = LOCALIZATION_SELECTS.filter((s) => !s.valueDomain);
 
 /**
  * A legal member of each domain that is deliberately outside the curated
- * `options` — the card's own repro values for the first two, both accepted by
- * the server today. Keyed by DOMAIN, so a new key carrying a known domain needs
+ * `options` — accepted by the server today. Keyed by DOMAIN, so a new key carrying a known domain needs
  * no entry.
  */
 const OUTSIDE_THE_CURATED_LIST: Record<string, string> = {
-  iana_time_zone: 'Europe/Zurich',
   iso_4217_currency: 'CHF',
   iso_3166_alpha2: 'CH',
 };
@@ -142,7 +142,8 @@ describe('SettingsField — `select` follows the specifier\'s valueDomain declar
   it('the fixture actually carries both kinds', () => {
     expect(DECLARED.length).toBeGreaterThan(0);
     expect(UNDECLARED.length).toBeGreaterThan(0);
-    expect(DECLARED.length + UNDECLARED.length).toBe(LOCALIZATION_SELECTS.length);
+    expect(LISTED.length).toBeGreaterThan(0);
+    expect(DECLARED.length + LISTED.length + UNDECLARED.length).toBe(LOCALIZATION_SELECTS.length);
   });
 
   // ---- half 1: a declared domain accepts a value outside `options` ----------
@@ -173,6 +174,21 @@ describe('SettingsField — `select` follows the specifier\'s valueDomain declar
       // …and free text outside them is committed verbatim, not swallowed.
       fireEvent.change(input!, { target: { value: probe } });
       expect(onChange).toHaveBeenCalledWith(probe);
+    });
+  }
+
+  for (const spec of LISTED) {
+    it(`${spec.key} (${spec.valueDomain}) offers the whole domain, the curated options first`, async () => {
+      const { container, onChange } = renderField(spec);
+      expect(container.querySelector('input, datalist')).toBeNull();
+
+      fireEvent.click(screen.getByRole('combobox'));
+      const zones = (await screen.findAllByRole('option')).map((o) => o.getAttribute('data-value'));
+      expect(zones.slice(0, optionValues(spec).length)).toEqual(optionValues(spec));
+      expect(zones).toContain('Europe/Zurich');
+
+      fireEvent.click(screen.getByRole('option', { name: /Europe\/Zurich/ }));
+      expect(onChange).toHaveBeenCalledExactlyOnceWith('Europe/Zurich');
     });
   }
 
@@ -213,24 +229,31 @@ describe('SettingsField — `select` follows the specifier\'s valueDomain declar
     expect(container.querySelectorAll('input')).toHaveLength(DECLARED.length);
     expect(
       screen.getAllByRole('combobox').filter((el) => el.tagName === 'BUTTON'),
-    ).toHaveLength(UNDECLARED.length);
+    ).toHaveLength(UNDECLARED.length + LISTED.length);
   });
 
   // ---- the rejection the server sends still lands on the control ------------
 
+  it('a server rejection marks the time zone picker itself, not a wrapper', () => {
+    renderField(LISTED[0], { error: 'Choose a value from the list.' });
+    const trigger = screen.getByRole('combobox');
+    expect(trigger).toHaveAttribute('aria-invalid', 'true');
+    expect(trigger.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
+  });
+
   it('a server rejection marks the combobox itself, not a wrapper', () => {
     // The shape `service-settings` sends for an out-of-domain value: 400
     // SETTINGS_VALIDATION → details.fields[] → invalid_value with
-    // `constraint: { valueDomain: 'iana_time_zone' }`. SettingsView hands the
+    // `constraint: { valueDomain: 'iso_4217_currency' }`. SettingsView hands the
     // message down as `error`; what is pinned here is that the wrapper's
     // aria wiring reaches the new control.
     const { container } = renderField(DECLARED[0], {
-      error: "'Mars/Olympus' is not a recognized IANA time zone.",
+      error: "'XQQ' is not a recognized currency code.",
     });
 
     const input = container.querySelector('input')!;
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(input.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
-    expect(screen.getByRole('alert')).toHaveTextContent('not a recognized IANA time zone');
+    expect(screen.getByRole('alert')).toHaveTextContent('not a recognized currency code');
   });
 });

@@ -10,7 +10,7 @@
  * mark Low `default: true`, and the field declares no `defaultValue`. The
  * server accepts a submit that omits `priority` and stores `low`, but this page
  * opened the select empty and refused the submit on the client with
- * "Required: Priority". The create form had the same defect and was fixed in
+ * "Priority is required". The create form had the same defect and was fixed in
  * objectui#11914; this page now calls the SAME reading, `@object-ui/plugin-form`'s
  * `optionListDefault`, from `readPrefill`.
  *
@@ -92,7 +92,7 @@ async function submitUntouched(): Promise<Record<string, unknown> | null> {
   await screen.findByLabelText(/Subject/);
   await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
   await waitFor(() =>
-    expect(submits.length > 0 || screen.queryByText(/Required:/) !== null).toBe(true),
+    expect(submits.length > 0 || screen.queryByText(/is required$/) !== null).toBe(true),
   );
   return submits.length > 0 ? submits[0].body : null;
 }
@@ -196,7 +196,7 @@ describe('objectui#13049 — the public form seeds an option-list default', () =
     const body = await submitUntouched();
     expect(body).toBeNull();
     expect(submits).toHaveLength(0);
-    expect(screen.getAllByText(/Required: .*Priority/).length).toBeGreaterThan(0);
+    expect(screen.getByText('Priority is required')).toBeInTheDocument();
   });
 });
 

@@ -36,19 +36,21 @@ import { loadDisabledPackageIds } from './package-state-store.js';
 import { ensureDependentRulesUninstallGuard, readServedWithheldFieldReaders, servedWithheldFieldReadersMessage } from './domains/packages.js';
 import { asPackageStateStore, ensurePackageStateUninstallCleanup, PACKAGE_STATE_STORE_PLUGIN_NAME } from './package-state-host-store.js';
 import type { IFieldFileService, IMetadataService, IObjectQLEngine, II18nService } from '@objectstack/spec/contracts';
-import { FIELD_FILE_SERVICE } from '@objectstack/spec/contracts';
+import { FIELD_FILE_SERVICE, FLOW_SCRIPT_RUNNER_SERVICE } from '@objectstack/spec/contracts';
 import { normalizeFlowFunctionEntry, type NormalizedFlowFunction } from '@objectstack/spec/automation';
 import { readServiceSelfInfo } from '@objectstack/spec/api';
 import { SEED_WRITE_EXECUTION_CONTEXT } from '@objectstack/spec/kernel';
 import { applyProtection } from '@objectstack/spec/shared';
 import { QuickJSScriptRunner } from './sandbox/quickjs-runner.js';
 import { hookBodyRunnerFactory, actionBodyRunnerFactory } from './sandbox/body-runner.js';
+import { flowScriptRunnerFactory } from './sandbox/flow-script-runner.js';
 import { hookRefusalI18nReader } from './sandbox/hook-refusal-catalogue.js';
 import { bindAppArtifactHandlers, scheduleAppArtifactJobs } from './app-artifact-handlers.js';
 import { installedPluginIdOf } from './installed-plugin-identity.js';
 import { PullJobOrganizationMissingError, refusalOfInstalledPlugin } from './pull-job-organization.js';
 import { warnUnmountedDeclaredPlugins } from './artifact-declared-plugins.js';
 import { countServerTiming } from '@objectstack/observability';
+import { isDatasourceAddressed } from '@objectstack/service-datasource';
 
 /**
  * The write options every seed insert must use — the shared
@@ -252,6 +254,11 @@ export class AppPlugin implements Plugin {
      * hook on a seeded row reads the organization's time zone and language from
      * it, so the inline seed loads only after. Order-if-present: without it
      * every zone is UTC, as before.
+     *
+     * The datasource-admin plugin: its `start()` connects the datasources made
+     * in Setup. A seed of a package that names one as its `defaultDatasource`
+     * would otherwise load into the default database at every start, because
+     * nothing had answered for that name yet. Order-if-present.
      */
     optionalDependencies = [
         'com.objectstack.engine.objectql',
@@ -261,6 +268,7 @@ export class AppPlugin implements Plugin {
         'com.objectstack.auth.identity-objects',
         'com.objectstack.package-state-store',
         'com.objectstack.service.settings',
+        'com.objectstack.service-datasource-admin',
     ];
     /**
      * The one init-time service this plugin CANNOT degrade without: a
@@ -665,6 +673,8 @@ export class AppPlugin implements Plugin {
         // Same for the action runner — authored actions register in Phase 2's
         // authored-action re-sync and need the sandbox bridge in place (#2605).
         this.installDefaultActionBodyRunner(ctx);
+        // And the runner of the scripts that flow steps carry (#47329).
+        this.installFlowScriptRunner(ctx);
         // Feed per-hook execution time into the request-scoped perf collector
         // so the `Server-Timing` header can split "hook time" from "DB time".
         // Same boot point as the runners so it is in place before Phase 2 binds
@@ -1051,6 +1061,40 @@ export class AppPlugin implements Plugin {
     }
 
     /**
+     * Register the runner of the script a flow's `script` step carries in
+     * `config.body` (#47329) as a kernel service. The automation service has no
+     * sandbox of its own and asks for the runner at each step. The first of
+     * several AppPlugins on one kernel registers it.
+     *
+     * `OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1` keeps the scripts of flows written in
+     * the environment from running, like the two switches above. The runner is
+     * registered all the same, because it also runs the ones that an app's own
+     * code ships; it carries the switch as `runsAuthoredScripts`.
+     */
+    private installFlowScriptRunner(ctx: PluginContext): void {
+        try {
+            if (ctx.getService(FLOW_SCRIPT_RUNNER_SERVICE)) return;
+        } catch { /* the first AppPlugin of this kernel */ }
+        const runsAuthoredScripts = process.env.OS_DISABLE_AUTHORED_FLOW_SCRIPTS !== '1';
+        if (!runsAuthoredScripts) {
+            ctx.logger.info('[AppPlugin] OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1 — runtime-authored flow scripts will not execute');
+        }
+        let ql: IObjectQLEngine | undefined;
+        try {
+            ql = ctx.getService<IObjectQLEngine>('objectql');
+        } catch {
+            return; // no engine on this kernel — nothing to wire
+        }
+        if (!ql) return;
+        ctx.registerService(FLOW_SCRIPT_RUNNER_SERVICE, flowScriptRunnerFactory(new QuickJSScriptRunner(), {
+            ql,
+            logger: ctx.logger,
+            appId: 'runtime-authored',
+            getService: (name) => ctx.getService(name),
+        }, { runsAuthoredScripts }));
+    }
+
+    /**
      * Install an engine-wide {@link HookMetricsRecorder} that folds every
      * hook's execution time into the request-scoped `Server-Timing` collector
      * (the `hooks;dur=…;desc="N hooks"` span). This is the framework's ONLY
@@ -1144,6 +1188,12 @@ export class AppPlugin implements Plugin {
      *     mapping rule routes at least one registered object to is
      *     auto-connected at boot", fail-fast on a `declared-auto` failure).
      *
+     * A datasource that a registered package names as its `defaultDatasource` is
+     * connected here too, when `start()` would connect it: until it has an answer
+     * the engine routes the package to the default store, and the sync below would
+     * create its tables there. When that connect fails the start goes on, and the
+     * package's objects are refused from here on.
+     *
      * [#47189] The connect creates no table (`syncObjects: false`). The engine
      * plugin's own sync follows at once, reaches the same objects through the
      * same routing, and runs under the schema-migration lock: tables created
@@ -1178,7 +1228,7 @@ export class AppPlugin implements Plugin {
         appId: string,
     ): Promise<void> {
         if (this.datasourceMappingInstalled) return;
-        if (!this.installDatasourceMapping(ctx, ql, appId)) return;
+        this.installDatasourceMapping(ctx, ql, appId);
 
         const dsDefs = this.convertedCollection(ctx, 'datasources');
         const dsList: any[] = Array.isArray(dsDefs)
@@ -1210,12 +1260,20 @@ export class AppPlugin implements Plugin {
 
         const registered = ql.registry.getAllObjects() as Array<{ name?: string; datasource?: string }>;
         const mappedObjects = this.resolveMappedObjects(ql, registered);
-        const routedTo = dsList.filter(
-            (ds) => typeof ds?.name === 'string' && (mappedObjects[ds.name]?.length ?? 0) > 0,
-        );
+        // A package's `defaultDatasource` alone connects nothing (D2), so only one
+        // that `start()` would connect anyway is connected here.
+        const packageDefaults = new Set((ql.registry.getAllPackages?.() ?? []).map(
+            (entry) => (entry as { manifest?: { defaultDatasource?: unknown } } | undefined)?.manifest?.defaultDatasource,
+        ));
+        const declaredObjects = this.convertedCollection(ctx, 'objects');
+        const routedTo = dsList.filter((ds) => typeof ds?.name === 'string' && (
+            (mappedObjects[ds.name]?.length ?? 0) > 0
+            || (packageDefaults.has(ds.name) && isDatasourceAddressed(ds, {
+                objects: Array.isArray(declaredObjects) ? declaredObjects : [],
+            }))
+        ));
         if (routedTo.length === 0) return;
 
-        const declaredObjects = this.convertedCollection(ctx, 'objects');
         try {
             const results = await connection.connectDeclared({
                 datasources: routedTo,
@@ -1237,7 +1295,8 @@ export class AppPlugin implements Plugin {
             }
         } catch (err) {
             // Same verdict and the same line as `start()`'s connect: a
-            // datasource a mapping routes objects to has no fallback store.
+            // datasource a mapping routes objects to, or an object is bound
+            // to, has no fallback store.
             ctx.logger.error(
                 `[AppPlugin] declared-datasource auto-connect failed for app '${appId}': ${(err as Error)?.message ?? String(err)}`,
             );

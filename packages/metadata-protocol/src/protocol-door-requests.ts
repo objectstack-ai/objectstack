@@ -62,12 +62,24 @@ type SaveMetaItemRequest = {
      */
     packagelessCreateProvenance?: 'organization-ownership-ceremony',
     /**
-     * This save writes back an item the same step removed from another
-     * address (the package move-in), so it carries a definition over and
-     * creates none. Read by the held-name refusal (`protocol-held-name.ts`)
-     * and by the per-save announcement of a position, which stands down: the
-     * step runs in one transaction, and its door announces once after it. Every
-     * other judge still runs. Set by server code only; no HTTP door forwards it.
+     * This save carries over a body that is stored or packaged already, whoever
+     * wrote it: an install states it also when the file is the installer's own.
+     * Two uses:
+     *
+     *  - Any type: it writes back an item the same step removed from another
+     *    address (the package move-in), and creates none. Read by the held-name
+     *    refusal (`protocol-held-name.ts`) and by the per-save announcement of
+     *    a position, which stands down: the step runs in one transaction, and
+     *    its door announces once after it.
+     *  - An `object` or `object_extension` only (`carriedObjectBody`): a body
+     *    that is stored or packaged already, written by an install, a package
+     *    copy, a migration pass or the default-visibility write. Read by the
+     *    unique rule check (`uniqueOverDuplicatesFindings`), which is for an
+     *    author's own save: an install is not asked, whoever wrote the file,
+     *    and names the rules it leaves off (`uniqueRulesNotInForce`).
+     *
+     * Every other judge still runs. ⛔ Never derived from `force`. Set by
+     * server code only; no HTTP, SDK or MCP door forwards it.
      */
     carriesDefinitionOver?: true,
     /**

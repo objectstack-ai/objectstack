@@ -5,15 +5,13 @@ import type { TranslationData } from '@objectstack/spec/system';
 /**
  * Starter translations — Arabic (`ar`).
  *
- * AI-written from the English source. The tasks and notes entries of
- * the menu carry no label of their own, so they show the platform's
- * translations of `sys_task` and `sys_note`.
+ * AI-written from the English source.
  */
 export const ar: TranslationData = {
   packages: {
     'com.example.starter': {
-      name: 'البداية',
-      description: 'الشركات وجهات الاتصال ومقالات المساعدة، مع مهام المنصة وملاحظاتها في القائمة.',
+      name: 'نموذج: الشركات والمعرفة',
+      description: 'نموذج للاستكشاف والتعديل: الشركات وجهات الاتصال ومقالات المساعدة.',
     },
   },
   objects: {
@@ -110,8 +108,8 @@ export const ar: TranslationData = {
   },
   apps: {
     biz_app: {
-      label: 'البداية',
-      description: 'الشركات وجهات الاتصال ومقالات المساعدة، مع مهام المنصة وملاحظاتها في القائمة.',
+      label: 'نموذج: الشركات والمعرفة',
+      description: 'نموذج للاستكشاف والتعديل: الشركات وجهات الاتصال ومقالات المساعدة.',
     },
   },
   datasets: {
@@ -162,7 +160,10 @@ export const ar: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: 'أعضاء «البداية»', description: 'يعرض الشركات وجهات الاتصال ومقالات المساعدة وينشئها ويعدّلها.' },
-    biz_staff: { label: 'موظفو «البداية»', description: 'يعرض الشركات وجهات الاتصال ومقالات المساعدة ويصدّرها.' },
+    biz_member: { label: 'نموذج: الشركات والمعرفة (الأعضاء)', description: 'يعرض الشركات وجهات الاتصال ومقالات المساعدة وينشئها ويعدّلها.' },
+    biz_staff: { label: 'نموذج: الشركات والمعرفة (الموظفون)', description: 'يعرض الشركات وجهات الاتصال ومقالات المساعدة ويصدّرها.' },
+  },
+  knowledgeSources: {
+    biz_articles: { label: 'مقالات المساعدة', description: 'مقالات المساعدة المنشورة، مقطع واحد لكل قسم.' },
   },
 };

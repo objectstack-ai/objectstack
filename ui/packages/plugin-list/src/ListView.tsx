@@ -643,6 +643,17 @@ export interface ListViewProps {
    */
   conditionRowEnd?: React.ReactNode;
   /**
+   * objectstack#47492 — an action the host draws in the empty state, after the
+   * add-record action: the console's Search Terms page offers its Preview Terms
+   * there. Drawn only for a list that is empty without the reader's own search
+   * or filter. The host's node keeps its own gates; one that draws nothing
+   * leaves nothing. Absent ⇒ the empty state is exactly what it was.
+   *
+   * A HOST prop, never a schema key: a React node a host composes. What an
+   * author may write there is the view's `emptyState.link`.
+   */
+  emptyStateAction?: React.ReactNode;
+  /**
    * A host-drawn node beside each row's title in the grid (objectui#13330),
    * handed to `ObjectGrid`'s `rowAdornment`: the cell of the object's declared
    * name field when a column shows it, else the first shown column, and the
@@ -1137,6 +1148,12 @@ const NOT_IN_SPELLINGS = new Set(['nin', 'not_in', 'notIn', 'notin', 'not in']);
  * Normalize a single filter condition: convert `in`/not-in operators
  * into backend-compatible `or`/`and` of equality conditions.
  * E.g., ['status', 'in', ['a','b']] → ['or', ['status','=','a'], ['status','=','b']]
+ *
+ * An empty list is a condition like any other and stays as written: the server
+ * answers `in []` with no record and `not_in []` with every one
+ * (objectstack#46981). ⛔ Never dropped here: that listed every record. A choice
+ * a person emptied is left out where it is made (`UserFilters`, and
+ * `isFilterValueComplete` for the Filter panel), before it is a condition.
  */
 export function normalizeFilterCondition(condition: any[]): any[] {
   if (!Array.isArray(condition) || condition.length < 3) return condition;
@@ -1151,7 +1168,7 @@ export function normalizeFilterCondition(condition: any[]): any[] {
   }
 
   if (op === 'in' && Array.isArray(value)) {
-    if (value.length === 0) return [];
+    if (value.length === 0) return condition;
     if (value.length === 1) return [field, '=', value[0]];
     return ['or', ...value.map((v: any) => [field, '=', v])];
   }
@@ -1160,7 +1177,7 @@ export function normalizeFilterCondition(condition: any[]): any[] {
   // caller may still pass, since this function is part of plugin-list's public
   // surface. Accepting all of them keeps the expansion working either way.
   if (NOT_IN_SPELLINGS.has(op) && Array.isArray(value)) {
-    if (value.length === 0) return [];
+    if (value.length === 0) return condition;
     if (value.length === 1) return [field, '!=', value[0]];
     return ['and', ...value.map((v: any) => [field, '!=', v])];
   }
@@ -2805,6 +2822,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   fieldCreation,
   fieldEditing,
   conditionRowEnd,
+  emptyStateAction,
   rowAdornment,
   recordLinkAdornment,
   openReferencedRecord,
@@ -9973,6 +9991,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             // objectui#12270 — the authored `{ label, url }` link, followed
             // through the action runner by the one shared `EmptyStateLink`.
             link={schema.emptyState?.link}
+            hostAction={emptyStateAction}
             // What the view itself brings: its `filter`, the chips or the tab it
             // turns on, a saved view's own panel rows (objectstack#44879).
             // `hasUserQuery` below wins once the reader changes one of them.

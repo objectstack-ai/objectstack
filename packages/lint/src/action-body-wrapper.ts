@@ -43,10 +43,12 @@ export const ACTION_BODY_PARAMETERS = ['input', 'ctx'] as const;
  *
  * The source is placed after the opening brace on the expression's FIRST line,
  * so line N of the source is line N of the expression; a compile error's line
- * number therefore reads directly as a line of `body.source`.
+ * number therefore reads directly as a line of `body.source`. The closing brace
+ * has a line of its own, so a source that ends in a `//` comment does not
+ * comment it out.
  */
 export function actionBodyFunctionExpression(source: string): string {
-  return `(async (${ACTION_BODY_PARAMETERS.join(', ')}) => { ${source} })`;
+  return `(async (${ACTION_BODY_PARAMETERS.join(', ')}) => { ${source}\n})`;
 }
 
 /** The parameter a hook or job body's wrapper binds: the context. */
@@ -59,5 +61,5 @@ export const HOOK_BODY_PARAMETERS = ['ctx'] as const;
  * the source is line N of the expression.
  */
 export function hookBodyFunctionExpression(source: string): string {
-  return `(async (${HOOK_BODY_PARAMETERS.join(', ')}) => { ${source} })`;
+  return `(async (${HOOK_BODY_PARAMETERS.join(', ')}) => { ${source}\n})`;
 }

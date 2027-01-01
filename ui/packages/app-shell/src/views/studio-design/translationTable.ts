@@ -21,7 +21,9 @@
  * owner the platform gives every object, an app navigation entry for an
  * object the package does not declare) are walked too:
  * their labels ship in a few languages only, and under any other language an
- * administrator has to write them.
+ * administrator has to write them. Their rows are marked `referenced`
+ * ({@link referencedKeys}): they are not the package's own texts, so the count
+ * leaves them out and the table folds them away (objectstack#47375).
  *
  * Left out, and left to the item's JSON view: the registry-driven
  * `metadataForms` group (Studio's own form copy, the same for every package),
@@ -55,7 +57,9 @@ export const WALKED_TYPE_STACK_KEYS = {
   hook: 'hooks',
   position: 'positions',
   permission: 'permissions',
+  capability: 'capabilities',
   queue: 'queues',
+  knowledge_source: 'knowledgeSources',
   book: 'books',
   mapping: 'mappings',
 } as const;
@@ -84,6 +88,8 @@ export interface TranslationRow {
   /** What the language already serves at the key from elsewhere, if anything. */
   served?: string;
   status: TranslationRowStatus;
+  /** A text of a platform object the package points at, not one the package declares. */
+  referenced: boolean;
 }
 
 type Dict = Record<string, unknown>;
@@ -146,13 +152,15 @@ function sourceTextOf(entry: ExpectedEntry, locale: string): string {
 /**
  * One row per translatable entry, judged against the item's draft and the
  * language's served translations (`served`, `null` when not read or when the
- * server answered another language).
+ * server answered another language). `referenced` holds the keys that are a
+ * platform object's own ({@link referencedKeys}).
  */
 export function buildTranslationRows(
   entries: readonly ExpectedEntry[],
   draft: Dict,
   served: Dict | null,
   locale: string,
+  referenced: ReadonlySet<string> = new Set(),
 ): TranslationRow[] {
   return translatableEntries(entries).map((entry) => {
     const path = entry.path;
@@ -176,8 +184,29 @@ export function buildTranslationRows(
       value,
       ...(servedText ? { served: servedText } : inlineText ? { served: inlineText } : {}),
       status,
+      referenced: referenced.has(path.join('.')),
     };
   });
+}
+
+/**
+ * The keys of `entries` that come only from the platform objects in `names`.
+ * A key the packages declare on such an object themselves (`own`, the walk
+ * over the packages alone) is the package's: a view of theirs over Users.
+ */
+export function referencedKeys(
+  entries: readonly ExpectedEntry[],
+  own: readonly ExpectedEntry[],
+  names: readonly string[],
+): Set<string> {
+  const objects = new Set(names);
+  const declared = new Set(own.map((entry) => entry.path.join('.')));
+  return new Set(
+    entries
+      .filter(({ path }) => path[0] === 'objects' && objects.has(path[1] ?? ''))
+      .map(({ path }) => path.join('.'))
+      .filter((key) => !declared.has(key)),
+  );
 }
 
 /** How many rows are still untranslated, of how many. */
@@ -230,7 +259,12 @@ export interface DeclaredStackClient {
 }
 
 export interface DeclaredStackRead {
+  /** What the packages declare, and the platform objects they point at. */
   stack: Dict;
+  /** What the packages declare, alone. */
+  own: Dict;
+  /** The platform objects `stack` holds beside `own`. */
+  referenced: string[];
   /** The requests the read made: a list per type and package, a layered read per item. */
   requests: number;
 }
@@ -338,8 +372,9 @@ export async function readDeclaredStack(
     }),
     DECLARED_STACK_READ_CONCURRENCY,
   );
+  const own = stack.objects ? { ...stack, objects: [...(stack.objects as Dict[])] } : { ...stack };
   for (const doc of platformDocs) if (doc) ((stack.objects ??= []) as Dict[]).push(doc);
-  return { stack, requests: total };
+  return { stack, own, referenced: platform, requests: total };
 }
 
 /**

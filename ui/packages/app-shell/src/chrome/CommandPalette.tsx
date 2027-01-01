@@ -57,6 +57,7 @@ import {
   Workflow,
   Plus,
   BookOpen,
+  Trash2,
   type LucideIcon,
 } from 'lucide-react';
 import { useObjectLabel, usePredicateScope, useRecordSearch, type RecordSearchHit } from '@object-ui/react';
@@ -120,6 +121,8 @@ import { PaletteInputLine } from './PaletteInput.js';
 import { useTopRecordScope } from './recordScopes.js';
 import { navEntryAreaState, navEntryId, navEntryPath, useShownNavEntries, type ShownNavEntry } from '../hooks/useShownNavEntries.js';
 import { PaletteNavActionGroup, navActionName, usePaletteNavActionRunner } from './PaletteNavActions.js';
+import { recycleBinOfApp } from '../hooks/useRecycleBinLink.js';
+import { RECYCLE_BIN_REF } from '../views/setup/recycleBin.js';
 
 /** A recent row names its object by name (objectstack#29121). */
 const RECENT_ROW_LABELS: NavTargetLabelOptions = { byName: true };
@@ -727,6 +730,18 @@ function CommandPaletteBody(
       return { target, label, objectText };
     })
     .filter((row) => matches(row.label, row.objectText, row.target.objectName, NEW_RECORD_TERM));
+  // objectstack#47369 — the recycle bin, a Setup page no business app lists,
+  // found by its name from inside the app: opened on the object of the page on
+  // screen, for a caller who manages a bin there. Only once something is typed,
+  // and not where the app's own navigation lists the page.
+  const binObjectNames = [...new Set([...searchableObjectNames, ...objectsByName.keys()])];
+  const recycleBinLabel = t('objectActions.recycleBin', { defaultValue: 'Recycle bin' });
+  const recycleBin =
+    open && query !== '' && !inStudio && matches(recycleBinLabel, RECYCLE_BIN_TERM) &&
+    !navItems.some((item) => item.type === 'component' && item.componentRef === RECYCLE_BIN_REF)
+      ? recycleBinOfApp(perms, routeObjectName(location.pathname, binObjectNames), binObjectNames)
+      : undefined;
+  const recycleBinObject = recycleBin?.objectName ? objectsByName.get(recycleBin.objectName) : undefined;
   // "Create 'words' as OBJECT": the typed words seed the title field of the
   // page's own object (objectstack#39038). Not while the query finds an entry
   // of its own — a page action, a navigation entry, a report, an app, a
@@ -739,6 +754,7 @@ function CommandPaletteBody(
     pageItems.length > 0 ||
     reportItems.length > 0 ||
     addressItems.length > 0 ||
+    recycleBin !== undefined ||
     navActionItems.length > 0 ||
     appReports.length > 0 ||
     appItems.length > 0 ||
@@ -908,7 +924,7 @@ function CommandPaletteBody(
         )}
 
         {/* Pages */}
-        {(pageItems.length > 0 || addressItems.length > 0) && (
+        {(pageItems.length > 0 || addressItems.length > 0 || recycleBin) && (
           <CommandGroup heading={t('console.commandPalette.pages')}>
             {pageItems
               .map(item => (
@@ -940,6 +956,17 @@ function CommandPaletteBody(
                 </CommandItem>
               );
             })}
+            {recycleBin && (
+              <CommandItem value={`component ${RECYCLE_BIN_REF}`} onSelect={() => leaveTo(recycleBin.path)}>
+                <Trash2 className="me-2 h-4 w-4" />
+                <span>{recycleBinLabel}</span>
+                {recycleBinObject && (
+                  <span className="ms-auto truncate ps-2 text-xs text-muted-foreground">
+                    {servedObjectLabel(recycleBinObject, language, objectLabel, recycleBin.objectName)}
+                  </span>
+                )}
+              </CommandItem>
+            )}
           </CommandGroup>
         )}
 
@@ -1176,7 +1203,11 @@ function PaletteDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn('overflow-hidden p-0 shadow-lg', wide && PALETTE_WIDE_CLASS)} {...contentProps}>
+      <DialogContent
+        className={cn('overflow-hidden p-0 shadow-lg', wide && PALETTE_WIDE_CLASS)}
+        onOpenAutoFocus={focusAfterHeldKeys}
+        {...contentProps}
+      >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <DialogDescription className="sr-only">{description}</DialogDescription>
         <Command shouldFilter={false} value={value} onValueChange={onValueChange} className={PALETTE_COMMAND_CLASS}>
@@ -1185,6 +1216,20 @@ function PaletteDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * Focus for a palette that opens with a query: what was typed while it opened
+ * (objectstack#32627). The dialog's own focus selects the input's text, so the
+ * next key replaced it; here the caret goes after it. With an empty query the
+ * dialog's own focus stands.
+ */
+function focusAfterHeldKeys(event: Event) {
+  const input = (event.currentTarget as HTMLElement).querySelector('input');
+  if (!input?.value) return;
+  event.preventDefault();
+  input.focus({ preventScroll: true });
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 /**
@@ -1223,6 +1268,9 @@ function recordHitValue(hit: RecordSearchHit): string {
 
 /** A "New OBJECT" entry is also found by this word, in every language (objectstack#36286). */
 const NEW_RECORD_TERM = 'create new';
+
+/** The recycle bin is also found by this name, in every language (objectstack#47369). */
+const RECYCLE_BIN_TERM = 'recycle bin';
 
 /** The full-search command's value, matched beside its label (objectui#11812, objectstack#33061). */
 const FULL_SEARCH_VALUE = 'search all results full page';

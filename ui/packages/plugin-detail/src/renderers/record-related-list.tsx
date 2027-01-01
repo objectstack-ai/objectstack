@@ -471,7 +471,8 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
   const previewing = usePreviewMode();
   // objectstack#46763 — not where the reader may only read the parent record:
   // what the picker links, and what it unlinks, is that record's.
-  const add = handlers?.parentWritesWithheld ? undefined : schema.add;
+  const addWithheld = handlers?.parentWritesWithheld || handlers?.addWithheld;
+  const add = addWithheld ? undefined : schema.add;
   const removeFallbackCandidate =
     !previewing && !!objectName && !!add && !!ctx?.dataSource && !handlers?.onDelete;
   const { item: relatedObjectMeta, loading: relatedObjectMetaLoading } = useMetadataItem(
@@ -853,8 +854,8 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
                 }
               : undefined
           }
-          addWithheld={handlers?.parentWritesWithheld}
-          rowEditWithheld={handlers?.rowWritesWithheld}
+          addWithheld={addWithheld}
+          rowEditWithheld={handlers?.rowWritesWithheld || handlers?.rowEditWithheld}
           rowActions={rowActions}
           onRowAction={handlers?.onRowAction}
           toolbarActions={toolbarActions}

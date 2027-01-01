@@ -199,6 +199,7 @@ const STORE: Record<string, any[]> = {
     ai_context: [{ name: 'lead_brief', label: 'Lead brief', object: 'lead' }, { name: 'case_brief', label: 'Case brief', object: 'case' }],
     assignment_rule: [{ name: 'route_leads', label: 'Route leads', object: 'lead' }],
     data: [{ name: 'lead_rows', object: 'lead', records: [] }, { name: 'case_rows', object: 'case', records: [] }],
+    capability: [{ name: 'crm.export', label: 'Export customer data', scope: 'org' }],
     knowledge_source: [{ name: 'lead_notes', label: 'Lead notes', source: { kind: 'object', object: 'lead', content: ['notes'] } }],
     object_extension: [
         { name: 'lead_ext', extend: 'lead', fields: {} }, { name: 'case_ext', extend: 'case', fields: {} },
@@ -299,6 +300,10 @@ const BUNDLE: Record<string, any> = {
         books: { help_center: { label: '帮助中心', groups: { start: { label: '开始' } } } },
         // A named import mapping's label.
         mappings: { lead_feed: { label: '线索导入' } },
+        // [#47663] A capability's label; its dotted name is one key.
+        capabilities: { 'crm.export': { label: '导出客户数据' } },
+        // [#47437] A knowledge source's label.
+        knowledgeSources: { lead_notes: { label: '线索备注' } },
         // A form's label (ADR-0159).
         forms: { 'lead.web_intake': { label: '网页登记' } },
     },
@@ -658,7 +663,8 @@ const PARAM_AXIS = new Set(PARAM_PROBES.map((p) => p.param).filter((p): p is str
 const TYPE_CELLS: readonly string[] = [
     'app', 'apps', 'view', 'views', 'doc', 'docs', 'book', 'books', 'api', 'apis',
     'object', 'objects', 'dashboard', 'dashboards', 'page', 'action', 'dataset', 'picklist', 'flow',
-    'position', 'positions', 'permission', 'permissions', 'report', 'reports', 'mapping', 'mappings',
+    'position', 'positions', 'permission', 'permissions', 'capability', 'capabilities',
+    'report', 'reports', 'mapping', 'mappings',
     'form', 'forms',
     // [#39708] Every type the `?object=` filter is ruled for: bound to one
     // object (`META_LIST_OBJECT_BINDINGS`), [#40386] read by its items' own
@@ -1129,7 +1135,9 @@ const ITEM_CELLS: readonly string[] = [
     '/meta/page/home', '/meta/action/close_case', '/meta/dataset/pipeline', '/meta/picklist/industry', '/meta/flow/on_lead', '/meta/api/crm_served',
     '/meta/position/sales_rep', '/meta/permission/crm_sales_user', '/meta/report/opps_by_stage',
     '/meta/queue/intake', '/meta/queues/intake',
+    '/meta/capability/crm.export', '/meta/capabilities/crm.export',
     '/meta/mapping/lead_feed', '/meta/mappings/lead_feed',
+    '/meta/knowledge_source/lead_notes', '/meta/knowledge_sources/lead_notes',
     '/meta/form/lead.web_intake', '/meta/forms/lead.web_intake',
     // [#40942] Served without its `instructions` to a caller holding neither
     // `manage_metadata` nor `studio.access`.
@@ -1293,6 +1301,8 @@ describe('[#20408] the item read: the reference moves — each probe changes Res
         expect((await read('/meta/report/opps_by_stage', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('各阶段商机');
         expect((await read('/meta/book/help_center', {}, { 'accept-language': 'zh-CN' })).item?.groups?.[0]?.label).toBe('开始');
         expect((await read('/meta/mapping/lead_feed', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('线索导入');
+        expect((await read('/meta/capability/crm.export', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('导出客户数据');
+        expect((await read('/meta/knowledge_source/lead_notes', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('线索备注');
         expect((await read('/meta/form/lead.web_intake', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('网页登记');
         const zhDoc = await read('/meta/doc/crm_intro', { locale: 'zh-CN' });
         expect(zhDoc.item?.label).toBe('入门');

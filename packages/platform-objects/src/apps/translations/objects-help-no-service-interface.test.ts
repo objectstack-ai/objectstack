@@ -65,11 +65,6 @@ const MACHINE_NAME = /(?<![A-Za-z0-9])_?[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![A-Za-z0
 
 /** Field help that may name these values, because the reader types them or sees them in that field. */
 const KEPT_VALUES: Readonly<Record<string, readonly string[]>> = {
-  // The codes the Revoke Reason column shows, each beside its meaning.
-  'sys_session.revoke_reason': [
-    'idle_timeout', 'absolute_max', 'concurrent_cap', 'ip_not_allowed', 'user_revoked', 'organization_membership_ended',
-    'password_reset', 'admin_password_reset', 'dev_seed_retired', 'sso_provider_deleted', 'sso_sign_in_renewal',
-  ],
   // The protocol's own values, each beside its meaning.
   'sys_oauth_application.token_endpoint_auth_method': ['client_secret_basic', 'client_secret_post'],
   // Examples of a name an administrator types.

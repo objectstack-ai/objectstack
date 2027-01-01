@@ -105,8 +105,9 @@ function registerSearchTermObject(ctx: PluginContext, version: string): void {
     description: "Registers sys_search_term: the administrator's search words, one set for the deployment.",
     objects: [SysSearchTerm],
     navigationContributions: [
-      // After Knowledge Sync Status (priority 251, same group: Apps & AI).
-      { app: 'setup', group: 'group_apps_ai', priority: 252, items: [searchTermNavItem()] },
+      // [#47491] In the folded Integrations & Developer group, right after
+      // Public Forms (500); Knowledge Sync Status follows (511).
+      { app: 'setup', group: 'group_integrations_dev', priority: 510, items: [searchTermNavItem()] },
     ],
   });
 }

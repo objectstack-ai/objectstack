@@ -3,6 +3,7 @@
 import { Command, Flags } from '@oclif/core';
 import { emitJson, errorCodeFields, isExitSignal } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { previewedBoot } from '../../utils/previewed-boot.js';
 import { reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import { installedPackagesOf, verifiedRunIncomplete } from '../../utils/installed-packages-reading.js';
@@ -975,11 +976,10 @@ export default class MigrateDuplicates extends Command {
         composeHostStack: true,
         composeInstalledPackages: true,
         composeDeclaredDatasources: true,
-        deferSchemaDdl: true,
-        readOnlyProbe: true,
+        ...previewedBoot(false),
       });
     } catch (error: unknown) {
-      await emitJson({ error: 'boot_failed', detail: messageOf(error) }, 1, { compact: true });
+      await emitJson({ error: 'boot_failed', detail: messageOf(error), ...errorCodeFields(error) }, 1, { compact: true });
       return;
     }
 

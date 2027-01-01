@@ -104,6 +104,15 @@ describe('#20552 — a served definition withholds the hook secret', () => {
         expect(served.edges).toEqual(inboundFlow().edges);
     });
 
+    it('[#47329] GET /:name — the text of a script step is served to an author, and to nobody else', async () => {
+        const flow = inboundFlow('counts');
+        (flow.nodes as unknown[]).push({ id: 'count', type: 'script', label: 'Count', config: { body: { language: 'js', source: 'return 1;', capabilities: [] } } });
+        const { dispatcher } = makeDispatcher([flow]);
+        const stepFor = async (caller: any) => dataOf(await dispatcher.handleAutomation('/counts', 'GET', undefined, caller)).nodes.find((n: any) => n.id === 'count');
+        expect((await stepFor(MEMBER)).config).toEqual({ body: { language: 'js', capabilities: [] } });
+        expect((await stepFor(AUTHOR)).config.body.source).toBe('return 1;');
+    });
+
     // [#38174] `POST /` is retired: the first write of a name goes through `PUT /:name`.
     it('PUT /:name of a name the engine does not hold — the write answer withholds it; the engine is handed the body as written', async () => {
         const { dispatcher, spies } = makeDispatcher([]);

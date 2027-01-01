@@ -35,6 +35,7 @@ import type { CustomSharingModel } from '@objectstack/spec/data';
 import type { ProtocolHost } from './protocol-host.js';
 import { asObjectDefaultVisibilityWrite } from './protocol-object-default-visibility-judge.js';
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
+import { carriedObjectBody } from './protocol-write-face.js';
 import { storedPairRowDocument, unreadableStoredBodyReason } from './unreadable-pair-row-body.js';
 
 const OBJECT_EXTENSION_TYPE = 'object_extension';
@@ -169,9 +170,10 @@ export async function writeObjectDefaultVisibility(
         if (stored.draft.unreadable || !holds(stored.draft.body, value, basedOn)) {
             // `force`: the draft is carried over as its author left it. A live
             // field it lacks is its author's change, made when it was stored;
-            // this write changes the one key and drops no field.
+            // this write changes the one key and drops no field. A unique rule
+            // it declares is its author's too, here and in the published row.
             const draftWrite = asObjectDefaultVisibilityWrite({
-                ...address, mode: 'draft' as const, actor, item: withSharingModel(stored.draft.body, value, basedOn), force: true, ...pinned(stored.draft), ...noted,
+                ...address, mode: 'draft' as const, actor, item: withSharingModel(stored.draft.body, value, basedOn), force: true, ...carriedObjectBody(OBJECT_EXTENSION_TYPE), ...pinned(stored.draft), ...noted,
             });
             await this.saveMetaItem(draftWrite);
             outcome.draft = 'written';
@@ -185,7 +187,7 @@ export async function writeObjectDefaultVisibility(
             outcome.published = 'deleted';
         } else if (stored.active.unreadable || !holds(stored.active.body, value, basedOn)) {
             const publishedWrite = asObjectDefaultVisibilityWrite({
-                ...address, mode: 'publish' as const, actor, item: next, ...pinned(stored.active), ...noted,
+                ...address, mode: 'publish' as const, actor, item: next, ...carriedObjectBody(OBJECT_EXTENSION_TYPE), ...pinned(stored.active), ...noted,
             });
             await this.saveMetaItem(publishedWrite);
             outcome.published = 'written';

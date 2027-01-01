@@ -224,3 +224,32 @@ describe.each(SHAPES)('the %s shape: every write door still refuses it (#39282)'
         });
     });
 });
+
+describe('an approver with the retired `organization`: every write door refuses it, also over a stored flow that carries it', () => {
+    const body = {
+        name: NAME, label: 'Claim approval', type: 'autolaunched',
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start' },
+            { id: 'review', type: 'approval', label: 'Review', config: { approvers: [{ type: 'position', value: 'cfo', organization: '$root' }] } },
+            { id: 'done', type: 'end', label: 'Done' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'review' },
+            { id: 'e2', source: 'review', target: 'done', label: 'approve' },
+            { id: 'e3', source: 'review', target: 'done', label: 'reject' },
+        ],
+    };
+
+    describe.each(CANONICALIZERS)('with %s', (_c, services) => {
+        it.each(DOORS)('%s: 422 INVALID_METADATA at the approver, nothing written', async (_door, seeded, extra) => {
+            const { protocol, rows, engine } = makeProtocol(services());
+            if (seeded) await seedStoredFlow(engine, body);
+            const before = [...rows.values()].map((r) => ({ ...r }));
+            const err = await refusalOf((protocol as any).saveMetaItem({ type: 'flow', name: NAME, item: body, ...extra }));
+            expect({ code: err.code, status: err.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+            const issue = (err.issues ?? []).find((i) => i.path === 'nodes.1.config.approvers.0.organization');
+            expect(issue?.message, JSON.stringify(err.issues)).toContain('Delete `organization` from this approver');
+            expect([...rows.values()]).toEqual(before);
+        });
+    });
+});

@@ -94,6 +94,9 @@ export interface TemplateFieldDef {
   readonly?: unknown;
   system?: unknown;
   required?: unknown;
+  /** What the app says about the field. See {@link templateDescription}. */
+  description?: unknown;
+  inlineHelpText?: unknown;
   /** The parts a filled-in address must carry. */
   requiredParts?: unknown;
   defaultValue?: unknown;
@@ -506,6 +509,8 @@ export interface TemplateText {
   /** The note stating the soft-fail: the columns are the READ projection. */
   readProjectionNote: string;
   headings: readonly [string, string, string, string, string];
+  /** The heading of the column that shows what the app says about each field. */
+  descriptionHeading: string;
   required: string;
   optional: string;
   booleanWords: readonly [string, string];
@@ -576,6 +581,7 @@ const EN: TemplateText = {
   readProjectionNote: 'These columns are the fields you can read: this deployment cannot say which fields you can edit. '
     + 'A row that fills a field you can read but not edit is refused.',
   headings: ['Column', 'Field', 'Type', 'Required', 'How to fill it'],
+  descriptionHeading: 'Description',
   required: 'Yes',
   optional: 'No',
   booleanWords: ['yes', 'no'],
@@ -648,6 +654,7 @@ const ZH: TemplateText = {
   ],
   readProjectionNote: '这些列是你可读的字段:当前部署无法判断你可编辑哪些字段。填写了可读但不可编辑字段的行会被拒绝。',
   headings: ['列', '字段', '类型', '必填', '填写方式'],
+  descriptionHeading: '字段说明',
   required: '是',
   optional: '否',
   booleanWords: ['是', '否'],
@@ -723,6 +730,8 @@ export interface TemplateColumn {
   required: boolean;
   /** The "How to fill it" cell of the instructions sheet. */
   howToFill: string;
+  /** What the app says about the field, in the caller's language. Absent when it says nothing. */
+  description?: string;
   /** The example cell under the header. `undefined` leaves it blank. */
   example: string | number | undefined;
   /** The values a dropdown offers, for a closed single-valued domain. */
@@ -740,6 +749,25 @@ export interface DescribeTemplateOptions {
    * Absent when that import reads no names: the column then asks for a code.
    */
   unitName?: (code: string) => string | undefined;
+  /**
+   * The fields whose help text is shown, or `undefined` for every one: it is
+   * shown for a field the caller may read, as the object's own definition is.
+   */
+  describable?: ReadonlySet<string>;
+}
+
+/**
+ * What the app says about a field: the help line its form draws, by the form's
+ * own rule (`fieldHelpText` of `@object-ui/fields`): `inlineHelpText`, else
+ * `description`, an empty one reading as absent. It is also the one of the two
+ * a translation reaches: `translateObject` serves the bundle's `help` on
+ * `inlineHelpText` when the field authors one, and on `description` otherwise.
+ */
+function templateDescription(def: TemplateFieldDef): string | undefined {
+  for (const value of [def.inlineHelpText, def.description]) {
+    if (typeof value === 'string' && value.trim().length > 0) return value.trim();
+  }
+  return undefined;
 }
 
 function optionLabels(meta: ExportFieldMeta | undefined): string[] {
@@ -814,6 +842,7 @@ export function describeTemplateColumns(
       column.howToFill = text.unknownField;
       return column;
     }
+    if (!opts.describable || opts.describable.has(field)) column.description = templateDescription(def);
     const multi = isMultiValueField({ type, multiple: meta.multiple });
     const code = codeColumns.get(field);
 
@@ -928,7 +957,8 @@ export function columnLetter(index: number): string {
 
 /** Where the instructions sheet's field table starts, and where its dropdown lists start. */
 const INSTRUCTIONS_TABLE_HEADER_ROW = 4;
-const DROPDOWN_FIRST_COLUMN = 7;
+const DESCRIPTION_COLUMN = 6;
+const DROPDOWN_FIRST_COLUMN = 8;
 
 export interface BuildTemplateOptions {
   locale?: string;
@@ -986,6 +1016,8 @@ export async function buildImportTemplateWorkbook(
   notes.forEach((note, i) => { guide.getCell(i + 1, 1).value = note; });
   const headingRow = guide.getRow(INSTRUCTIONS_TABLE_HEADER_ROW);
   text.headings.forEach((h, i) => { headingRow.getCell(i + 1).value = h; });
+  const described = columns.some((c) => c.description !== undefined);
+  if (described) headingRow.getCell(DESCRIPTION_COLUMN).value = text.descriptionHeading;
   headingRow.font = { bold: true };
   columns.forEach((c, i) => {
     const row = guide.getRow(INSTRUCTIONS_TABLE_HEADER_ROW + 1 + i);
@@ -995,12 +1027,17 @@ export async function buildImportTemplateWorkbook(
     row.getCell(4).value = c.required ? text.required : text.optional;
     row.getCell(5).value = c.howToFill;
     row.getCell(5).alignment = { wrapText: true, vertical: 'top' };
+    if (c.description !== undefined) {
+      row.getCell(DESCRIPTION_COLUMN).value = c.description;
+      row.getCell(DESCRIPTION_COLUMN).alignment = { wrapText: true, vertical: 'top' };
+    }
   });
   guide.getColumn(1).width = 24;
   guide.getColumn(2).width = 24;
   guide.getColumn(3).width = 14;
   guide.getColumn(4).width = 10;
   guide.getColumn(5).width = 80;
+  if (described) guide.getColumn(DESCRIPTION_COLUMN).width = 50;
 
   // Dropdowns: each list in its own column of the instructions sheet, and a
   // list validation over the template column that references it.

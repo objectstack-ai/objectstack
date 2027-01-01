@@ -50,6 +50,27 @@ export const SysBusinessUnit = ObjectSchema.create({
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['name', 'kind', 'parent_business_unit_id', 'manager_user_id'],
 
+  // The tabs of the unit's record page. Any object may look up a unit, so
+  // undeclared, the lists follow registration order and an app's own records
+  // stand before the people. The lists an administrator opens a unit for come
+  // first, and `'*'` draws every other list after them. Each carries a title:
+  // the child units would otherwise be headed by the object's own label, the
+  // same words as the record they sit under, and two lists would read as the
+  // people of the unit. Both people lists stay. Members is every membership;
+  // the users are those whose primary unit this is
+  // (`sys_user.primary_business_unit_id`), and an ordinary member, who may read
+  // users but not memberships, sees the people of a unit in that list alone.
+  relatedLists: [
+    {
+      list: 'sys_business_unit_member',
+      label: 'Members',
+      columns: ['user_id', 'function_in_business_unit', 'is_primary', 'effective_from', 'effective_to'],
+    },
+    { list: 'sys_business_unit', label: 'Sub-units', columns: ['name', 'code', 'kind', 'manager_user_id', 'active'] },
+    { list: 'sys_user', label: 'Users with This Primary Unit', columns: ['name', 'email'] },
+    '*',
+  ],
+
   listViews: {
     // Org chart — the hierarchy view. Surfaces the self-referencing
     // `parent_business_unit_id` tree (ADR-0057 D2) as an indented, expand/
@@ -265,10 +286,10 @@ export const SysBusinessUnit = ObjectSchema.create({
     // The write-side twin: a write whose parent is the unit itself or a unit
     // below it is refused (`400 VALIDATION_FAILED` naming this field) by
     // plugin-sharing's `business-unit-parent-cycle-guard.ts`, the package that
-    // registers this object. The help names it. It judges each write against
-    // the tree that write reads, so it does not stop two concurrent writes in
-    // separate transactions that together close a loop, and its walk stops at
-    // a unit in another organization; loops stored before it are not repaired.
+    // registers this object. The help names it. Two changes of parent in one
+    // organization wait for each other where the database has row locks. Its
+    // walk stops at a unit in another organization; loops stored before it are
+    // not repaired.
     parent_business_unit_id: Field.lookup('sys_business_unit', {
       label: 'Parent Business Unit',
       required: false,

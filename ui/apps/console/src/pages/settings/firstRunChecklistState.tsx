@@ -2,7 +2,7 @@
 
 /**
  * The first-run checklist's reads, made ONCE for every place it is drawn
- * (objectstack#36739): the sidebar's 「Get started n/m」 pill in every app, and
+ * (objectstack#36739): the sidebar's 「Initial setup n/m」 pill in every app, and
  * Home's card (the no-apps empty state, and a phone's Home). Mounted by the
  * console's `ConsolePermissionsScope`, above `/home` and every app route, so
  * moving between apps keeps one answer and asks nothing again.
@@ -49,6 +49,10 @@
  *   out, done or not, and out of the progress (objectstack#41755). While that
  *   read is out the checklist is not handed out, and a read that fails leaves
  *   the row out as the others do;
+ * - whether a colleague holds a position (`readPositionsAssigned`): at most
+ *   two bounded requests, in every administrator's checklist. A plain
+ *   organization administrator may read the assignments; a session that may
+ *   not has the row left out, as a failed read does (objectstack#47491);
  * - each answer is stored with the identity it was read for (organization,
  *   user, capability set), so an answer read for another one is never drawn.
  *
@@ -75,6 +79,7 @@ import { dataChangeMatches, subscribeDataChanges } from '@object-ui/react';
 import { getSettingsNamespace } from './api';
 import type { ResolvedSettingValue, SettingsManifest } from './types';
 import { whenBootPainted } from '../../loadLocales';
+import { holdsStudioAccess } from '../../components/studioEntry';
 import {
   answersRecordKey,
   ASSISTANT_SOURCE_OBJECTS,
@@ -96,9 +101,11 @@ import {
   notShownRecordKey,
   offeredColleagueAction,
   organizationBasics,
+  POSITION_SOURCE_OBJECTS,
   readBrowserAnswers,
   readChecklistSettings,
   readColleagueActions,
+  readPositionsAssigned,
   stoodAsideRecordKey,
   wasAnsweredNotShown,
   wasDismissed,
@@ -110,6 +117,7 @@ import {
   type ChecklistSettingsState,
   type ColleagueAction,
   type OrganizationBasics,
+  type PositionsSource,
 } from './firstRunChecklistLogic';
 import {
   SELF_HOSTED_PROFILE,
@@ -117,6 +125,7 @@ import {
   checklistProfileFor,
   hasOwnApp,
   isProfileOptionalRow,
+  marketplacePath,
   ownApps,
   profileDrawsRow,
   readFirstRecordCreated,
@@ -145,11 +154,13 @@ export interface ChecklistReadings {
    * brings a colleague in.
    */
   colleagues?: { invited: boolean; action: ColleagueAction };
+  /** Assign positions: `undefined` while unread, or unreadable. */
+  positionsAssigned?: boolean;
   /** The built-in AI, as `readChecklistSettings` answers it. */
   ai?: ChecklistSettingsState['ai'];
   /** Connect an AI Assistant: `undefined` unless the page is served and the read answered. */
   assistant?: { path: string; connected: boolean };
-  /** Put your first app in: `undefined` while the launcher has not answered. */
+  /** Install or build your first app: `undefined` while the launcher has not answered. */
   firstApp?: boolean;
   /** Add your first record: `undefined` while unread, or unreadable. */
   firstRecord?: boolean;
@@ -168,6 +179,7 @@ export function checklistRows(readings: ChecklistReadings): ChecklistRowState[] 
     { id: 'organization_basics', done: readings.basics.done },
     { id: 'mail', done: readings.mail?.done },
     { id: 'invite', done: readings.colleagues?.invited },
+    { id: 'assign_positions', done: readings.positionsAssigned },
     { id: 'ai_provider', done: readings.ai?.done },
     { id: 'connect_assistant', done: readings.assistant?.connected },
   ];
@@ -189,6 +201,13 @@ export interface FirstRunChecklistData {
   organizationName: string;
   /** The Setup app's address, which most rows link into. */
   setupPath: string;
+  /**
+   * This administrator can open App Studio, and Setup's pages that ask the same
+   * capability, the Positions page among them (`holdsStudioAccess`).
+   */
+  opensStudio: boolean;
+  /** The app marketplace's address, when this administrator has one to open. */
+  marketplacePath?: string;
   /** The localization namespace, as the server last answered it. */
   localization: { manifest: SettingsManifest; values: Record<string, ResolvedSettingValue> };
   browser: BrowserAnswers;
@@ -232,7 +251,7 @@ export interface FirstRunChecklistEntry {
 type AskedParts = { [Part in ChecklistAnswerPart]?: number };
 
 /** The questions whose answer can turn back to "not done": every one but a created first record. */
-const UNDOABLE_PARTS: readonly ChecklistAnswerPart[] = ['settings', 'colleagues', 'assistant'];
+const UNDOABLE_PARTS: readonly ChecklistAnswerPart[] = ['settings', 'colleagues', 'positions', 'assistant'];
 const ALL_PARTS: readonly ChecklistAnswerPart[] = [...UNDOABLE_PARTS, 'firstRecord'];
 
 const NOTHING_ASKED: AskedParts = {};
@@ -285,7 +304,7 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   const { apps } = useMetadata();
   const dataSource = useAdapter();
   // The apps the launcher offers this user: the `/meta/app` list narrowed by
-  // the console's one `/me/apps` read. "Put your first app in" reads it.
+  // the console's one `/me/apps` read. The first-app row reads it.
   const launcher = useLauncherApps((apps ?? []) as Array<ChecklistApp & Record<string, unknown>>);
   // The browser's answers are read once: what the form offers does not change
   // under the administrator while they look at it.
@@ -363,6 +382,8 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   const [profile, setProfile] = useState<FirstRunChecklistProfile | null>(null);
   // The same answer's flags, which an action's own rules read; set with it.
   const [features, setFeatures] = useState<Record<string, unknown>>({});
+  // `assigned: null` is a read that failed: settled, and the row left out.
+  const [positions, setPositions] = useState<{ identity: string; assigned: boolean | null } | null>(null);
   // `created: null` is a read that failed: settled, and the row left out.
   const [firstRecord, setFirstRecord] = useState<{ key: string; created: boolean | null } | null>(null);
   // The identity whose readings have all answered once (see `settled` below).
@@ -489,6 +510,37 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
         features,
       })
     : undefined;
+
+  // Assign positions: asked for every administrator, whatever their membership
+  // role; the server answers who may read the assignments.
+  const askPositions = settings !== null;
+  useEffect(() => {
+    if (!askPositions || !identity || !orgId || !userId || !dataSource) return;
+    if (kept.positions && !asked.positions) return;
+    if (!painted) return;
+    let cancelled = false;
+    readPositionsAssigned(dataSource as unknown as PositionsSource, orgId, userId)
+      .then((assigned) => {
+        if (cancelled) return;
+        keep('positions', { assigned });
+        setPositions({ identity, assigned });
+      })
+      .catch(() => {
+        // Unreadable: the row is left out, or stays as an earlier read answered it.
+        if (cancelled) return;
+        setPositions((prev) =>
+          prev?.identity === identity ? prev : { identity, assigned: kept.positions?.assigned ?? null },
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+    // `identity` carries the organization and the user.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askPositions, identity, painted, asked.positions]);
+  const positionsRead =
+    positions && positions.identity === identity ? positions : askPositions && kept.positions ? kept.positions : null;
+
   const dismissed = recordKey !== null && (hiddenKey === recordKey || wasDismissed(deviceStorage(), recordKey));
 
   // Connect an AI Assistant: whether this administrator has connected one is
@@ -566,6 +618,7 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
       }
       const touches = (objects: readonly string[]) => objects.some((name) => dataChangeMatches(change, name));
       if (touches(COLLEAGUE_SOURCE_OBJECTS)) sourceWritten('colleagues');
+      if (touches(POSITION_SOURCE_OBJECTS)) sourceWritten('positions');
       if (touches(ASSISTANT_SOURCE_OBJECTS)) sourceWritten('assistant');
       if (watchedRecords && touches(watchedRecords.split(','))) sourceWritten('firstRecord');
     });
@@ -585,6 +638,7 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
     settings !== null &&
     profile !== null &&
     (colleaguesRead !== null || mayListInvitations === false) &&
+    positionsRead !== null &&
     (!assistantPath || assistant.state !== 'loading') &&
     !launcher.pending &&
     (!profile.addedRows.includes('first_record') || firstRecordKey === null || firstRecordRead !== null);
@@ -604,6 +658,7 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
       ...(colleaguesRead?.read && colleagueAction
         ? { colleagues: { invited: colleaguesRead.read.invited, action: colleagueAction } }
         : {}),
+      ...(typeof positionsRead?.assigned === 'boolean' ? { positionsAssigned: positionsRead.assigned } : {}),
       ...(settings.ai ? { ai: settings.ai } : {}),
       ...(assistantPath && assistant.state === 'ready'
         ? { assistant: { path: assistantPath, connected: assistant.connected } }
@@ -622,6 +677,8 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
       orgId,
       organizationName,
       setupPath: resolveSetupAppPath(apps),
+      opensStudio: holdsStudioAccess(systemPermissions),
+      marketplacePath: marketplacePath(apps as unknown as ChecklistApp[] | undefined, systemPermissions ?? []),
       localization: settings.localization,
       browser,
       readings,

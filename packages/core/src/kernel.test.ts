@@ -1001,7 +1001,7 @@ describe('ObjectKernel', () => {
                 await slowKernel.shutdown();
 
                 const errors = errorSpy.mock.calls.map((c) => String(c[0]));
-                expect(errors).toContain('Shutdown timed out — forcing exit');
+                expect(errors).toContain('Shutdown timed out waiting for a kernel:shutdown handler — forcing exit');
                 expect(exitSpy).toHaveBeenCalledWith(1);
                 expect(slowKernel.getState()).toBe('stopped');
             } finally {

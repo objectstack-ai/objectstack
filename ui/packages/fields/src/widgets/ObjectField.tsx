@@ -94,11 +94,10 @@ export function ObjectField({ value, onChange, field, readonly, error, inCell, .
    * A refused draft never becomes a form value — `onChange` is not called — so
    * react-hook-form still holds the last value that parsed, and a submit used
    * to save that stale value with the refusal still on screen. The control is
-   * therefore marked invalid through the browser's constraint validation, the
-   * channel the form renderer already relies on for native `min` / `max` /
-   * `minlength` (it sets no `noValidate`): the submit button's click is refused
-   * by the browser, which focuses this box and shows the same sentence. Nothing
-   * is sent while the text in the box cannot be parsed.
+   * therefore marked invalid through the browser's constraint validation. The
+   * form renderer sets `noValidate` and reads that mark itself when it is
+   * submitted: it refuses, focuses this box and leaves the sentence to the line
+   * below. Nothing is sent while the text in the box cannot be parsed.
    */
   useEffect(() => {
     textareaRef.current?.setCustomValidity(parseError ?? '');

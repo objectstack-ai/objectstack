@@ -5,15 +5,13 @@ import type { TranslationData } from '@objectstack/spec/system';
 /**
  * Starter translations — Brazilian Portuguese (`pt-BR`).
  *
- * AI-written from the English source. The tasks and notes entries of
- * the menu carry no label of their own, so they show the platform's
- * translations of `sys_task` and `sys_note`.
+ * AI-written from the English source.
  */
 export const ptBR: TranslationData = {
   packages: {
     'com.example.starter': {
-      name: 'Começo',
-      description: 'Empresas, contatos e artigos de ajuda, com as tarefas e notas da plataforma no menu.',
+      name: 'Exemplo: empresas e conhecimento',
+      description: 'Um exemplo para explorar e adaptar: empresas, contatos e artigos de ajuda.',
     },
   },
   objects: {
@@ -121,8 +119,8 @@ export const ptBR: TranslationData = {
   },
   apps: {
     biz_app: {
-      label: 'Começo',
-      description: 'Empresas, contatos e artigos de ajuda, com as tarefas e notas da plataforma no menu.',
+      label: 'Exemplo: empresas e conhecimento',
+      description: 'Um exemplo para explorar e adaptar: empresas, contatos e artigos de ajuda.',
     },
   },
   datasets: {
@@ -179,10 +177,13 @@ export const ptBR: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: 'Membros do Começo', description: 'Consulta, cria e edita empresas, contatos e artigos de ajuda.' },
+    biz_member: { label: 'Exemplo: empresas e conhecimento (membros)', description: 'Consulta, cria e edita empresas, contatos e artigos de ajuda.' },
     biz_staff: {
-      label: 'Equipe do Começo',
+      label: 'Exemplo: empresas e conhecimento (equipe)',
       description: 'Consulta e exporta empresas, contatos e artigos de ajuda.',
     },
+  },
+  knowledgeSources: {
+    biz_articles: { label: 'Artigos de ajuda', description: 'Os artigos de ajuda publicados, um trecho por seção.' },
   },
 };

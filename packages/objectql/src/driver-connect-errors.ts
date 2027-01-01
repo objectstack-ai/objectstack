@@ -9,6 +9,41 @@ export interface DriverConnectFailure {
 }
 
 /**
+ * What `init()` records: a failure, and whether the driver is the engine's
+ * default one. Kept off {@link DriverConnectFailure}, which is published.
+ */
+export interface BootDriverFailure extends DriverConnectFailure {
+  isDefault?: boolean;
+}
+
+/** Is the engine's default driver, the main database, among the failures? */
+export function includesDefaultDriver(failures: readonly BootDriverFailure[]): boolean {
+  return failures.some((f) => f.isDefault === true);
+}
+
+/**
+ * What to do when the main database is the one that did not connect. ⛔ It names
+ * no setting: `os start` and `os serve` do not start without that database
+ * (#47558). The datasource layer's sentence for `default` says the same
+ * (`connect-failure-remedy.ts` in `@objectstack/service-datasource`).
+ */
+export const DEFAULT_DRIVER_REMEDY =
+  `The main database is among them. Check that its server is running and can be reached from this ` +
+  `host, and that the address (e.g. OS_DATABASE_URL), the database name and the credentials are ` +
+  `right, then start again.`;
+
+/**
+ * What the DEGRADED BOOT banner says instead of "starting anyway" when the main
+ * database is the one that did not connect: whether that start finishes depends
+ * on the plugins the host mounts, and the one that stops it names itself and
+ * not the database.
+ */
+export const DEFAULT_DRIVER_DEGRADED_BOOT =
+  `so the start goes on without the main database. Only a host that mounts no plugin reading that ` +
+  `database can finish it: \`os start\` and \`os serve\` mount auth, which does, so they stop, and ` +
+  `a failure to read it reported after this line has this cause. `;
+
+/**
  * One driver's verdict from `ObjectQL.checkDriversHealth()` (framework#3756) —
  * whether it can serve a query right now, not whether it connected at boot.
  */
@@ -161,9 +196,11 @@ export class DriverConnectError extends Error {
       `${failures.length} of ${totalDrivers} data driver(s) failed to connect — refusing to boot.\n` +
       `${detail}\n` +
       `A driver that did not connect cannot serve queries, and the schema sync that runs right ` +
-      `after init would issue DDL against it. Fix the datasource configuration (e.g. ` +
-      `OS_DATABASE_URL), or set OS_ALLOW_DRIVER_CONNECT_FAILURE=1 to boot anyway and serve errors ` +
-      `until the datasource becomes reachable.`,
+      `after init would issue DDL against it. ` +
+      (includesDefaultDriver(failures)
+        ? DEFAULT_DRIVER_REMEDY
+        : `Fix the datasource configuration, or set OS_ALLOW_DRIVER_CONNECT_FAILURE=1 to boot ` +
+          `anyway and serve errors until the datasource becomes reachable.`),
     );
     this.name = 'DriverConnectError';
     if (failures[0]?.error instanceof Error) {
@@ -254,6 +291,12 @@ export const DATASOURCE_UNAVAILABLE_CODE = 'ERR_DATASOURCE_UNAVAILABLE' as const
  */
 export class DatasourceUnavailableError extends Error {
   readonly code = DATASOURCE_UNAVAILABLE_CODE;
+  /**
+   * [#47409] The status half of the ADR-0112 envelope. Without it only a door
+   * that knows this code by name answered `503`; every other one (both
+   * analytics doors among them) read an undeclared fault and answered `500`.
+   */
+  readonly status = 503;
 
   constructor(
     public readonly datasource: string,

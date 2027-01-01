@@ -82,7 +82,9 @@ const ONE_ENTRY: Record<string, { data: Record<string, unknown>; key: string; ro
     key: 'contract_reviewer',
     row: () => keys(2),
   },
+  capabilities: { data: { 'billing.refund': { label: 'Rembourser' } }, key: 'billing.refund', row: () => keys(1) },
   queues: { data: { legal_intake: { label: 'Réception juridique' } }, key: 'legal_intake', row: () => keys(1) },
+  knowledgeSources: { data: { crm_articles: { label: 'Articles d’aide' } }, key: 'crm_articles', row: () => keys(1) },
   books: {
     data: { crm_manual: { label: 'Manuel', groups: { start: { label: 'Démarrage' } } } },
     key: 'crm_manual',
@@ -109,7 +111,7 @@ function keys(n: number): string {
 }
 
 /** The groups headed by the name of the metadata type whose items they translate. */
-const TYPE_HEADED: Record<string, string> = { queues: 'queue' };
+const TYPE_HEADED: Record<string, string> = { capabilities: 'capability', queues: 'queue', knowledgeSources: 'knowledge_source' };
 
 function heading(group: string): string {
   if (TYPE_HEADED[group]) return translateMetadataType(TYPE_HEADED[group], LOCALE);

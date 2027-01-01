@@ -15,7 +15,8 @@
  *   names the reason on the page and in the toast, and takes back the draft the
  *   save wrote, so the refusal leaves no draft pending.
  * - An edit that cannot be sent yet holds the whole Save, naming what it needs.
- * - Removing a published field is confirmed at Save with its consequence;
+ * - Removing a published field is confirmed once, in the delete dialog; giving
+ *   it another type is confirmed at Save, both with the consequence;
  *   declined, nothing is sent.
  *
  * The client is a real `MetadataClient`; only its transport and its reads are
@@ -108,6 +109,7 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 
 import { toast } from 'sonner';
 import { DataPillar } from './StudioDesignSurface';
+import { confirmFieldRemoval } from './__tests__/confirmFieldRemoval';
 import { addFieldFromFormToolbar } from './__tests__/dataPillarAddField';
 import { createEmptyDataSource } from './__tests__/emptyDataSource';
 import { StudioSaveHarness, pressStudioCancel, pressStudioSave } from './__tests__/studioSaveHarness';
@@ -116,6 +118,10 @@ import { t, tFormat } from '../metadata-admin/i18n';
 // The source reaches a dynamic import of it: its first load is paid at collection (`check:test-source-alias`).
 import '@objectstack/lint';
 import '@object-ui/plugin-detail';
+// The source's dynamic imports, loaded at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const dataSource = createEmptyDataSource();
 registerBuiltinInspectors();
@@ -236,27 +242,40 @@ describe('Data pillar — Save and Cancel in the top bar, live at once (objectst
     expect(screen.getByTestId('studio-save')).toBeInTheDocument();
   });
 
-  it('removing a published field asks at Save, naming the consequence; declined, nothing is sent', async () => {
-    confirmSpy.mockReturnValue(false);
+  it('removing a published field is asked about once, in the delete dialog, which names its values; Save asks nothing more', async () => {
     await mountOnForm();
     fireEvent.click((await screen.findByText('Place')).closest('.cursor-grab') as HTMLElement);
     fireEvent.click(await screen.findByRole('button', { name: 'Remove “Place”' }));
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByTestId('field-remove-confirm-action'));
+    await waitFor(() => expect(screen.getByTestId('field-remove-confirm')).toHaveTextContent(t('designer.field.remove.losesData', 'en')));
+    await confirmFieldRemoval();
     await waitFor(() => expect(card('Place')).toBeNull());
     await waitPastTheOldAutosave();
     expect(writes.map(describeWrite), 'removing it from the page sends nothing').toEqual([]);
 
     await pressStudioSave();
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
-    const asked = String(confirmSpy.mock.calls[0][0]);
-    expect(asked).toContain(tFormat('engine.studio.save.confirmRemoveField', 'en', { field: 'Place' }));
+    await waitFor(() => expect(writes.map((w) => w.method)).toEqual(['PUT', 'POST']), { timeout: 4000 });
+    expect((writes[0].body?.fields as Array<{ name: string }>).map((f) => f.name)).toEqual(['title']);
+    expect(screen.queryByTestId('object-irreversible-confirm')).toBeNull();
+    expect(confirmSpy).not.toHaveBeenCalled();
+  });
+
+  it('a published field given another type is asked about in the page; declined, nothing is sent', async () => {
+    await mountOnForm();
+    fireEvent.click((await screen.findByText('Place')).closest('.cursor-grab') as HTMLElement);
+    fireEvent.click(within(await screen.findByTestId('data-field-inspector')).getByRole('combobox', { name: t('designer.field.type', 'en') }));
+    fireEvent.click(document.querySelector('[role="option"][data-field-type="number"]') as HTMLElement);
+
+    await pressStudioSave({ settle: false });
+    const asked = await screen.findByTestId('object-irreversible-confirm');
+    expect(asked).toHaveTextContent('The field “Place” changes from Text to Number');
+    fireEvent.click(within(asked).getByTestId('object-irreversible-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('object-irreversible-confirm')).toBeNull());
     expect(writes.map(describeWrite), 'declined: nothing sent').toEqual([]);
     expect(screen.getByTestId('studio-save')).toBeInTheDocument();
 
-    confirmSpy.mockReturnValue(true);
-    await pressStudioSave();
+    await pressStudioSave({ settle: false });
+    fireEvent.click(await screen.findByTestId('object-irreversible-go'));
     await waitFor(() => expect(writes.map((w) => w.method)).toEqual(['PUT', 'POST']), { timeout: 4000 });
-    expect((writes[0].body?.fields as Array<{ name: string }>).map((f) => f.name)).toEqual(['title']);
-    expect(t('engine.studio.save.confirmIrreversible', 'en')).not.toBe('engine.studio.save.confirmIrreversible');
+    expect(confirmSpy).not.toHaveBeenCalled();
   });
 });

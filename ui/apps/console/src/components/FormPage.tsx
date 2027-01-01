@@ -164,6 +164,8 @@ import {
 // {@link resolveFieldWidgetKey} and {@link FieldInput}.
 import {
   FIELD_WIDGET_LABELLING,
+  buildValidationRules,
+  fieldRuleRefusals,
   getLazyFieldWidget,
   mapFieldTypeToFormType,
   resolveFormWidgetType,
@@ -173,11 +175,14 @@ import {
   Empty,
   EmptyDescription,
   EmptyTitle,
+  FormErrorCount,
+  INVALID_INPUT_REPORTING_WIDGET_TYPES,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
   cn,
+  readControlRefusal,
 } from '@object-ui/components';
 import {
   useAppDesignMode,
@@ -2366,6 +2371,12 @@ interface FieldInputProps {
    * measured on the dialog host.
    */
   onUploadingChange?: (uploading: boolean) => void;
+  /**
+   * The widget's verdict on text it cannot read, `null` once it can. Such text
+   * is never a value, so without the report a box showing it would be sent as
+   * an empty one. Given to the widgets that report alone.
+   */
+  onInvalidInputChange?: (message: string | null) => void;
 }
 
 /**
@@ -2404,9 +2415,8 @@ function needsDependentValues(widgetKey: string): boolean {
  *    named `role="group"` of the host's own (the `form.tsx` shape);
  *  - required, on the STATE channel — `aria-required`, ⛔ never the native
  *    attribute. The widget contract refuses a `required` boolean by name so the
- *    asterisk keeps one author, and arming the browser's constraint bubble
- *    would put a second validator beside this page's own submit check (see
- *    {@link findSubmitRefusals});
+ *    asterisk keeps one author, and this page's own submit check judges an
+ *    empty row (see {@link findSubmitRefusals});
  *  - readonly as `disabled`: the control stays on screen, labelled and inert,
  *    which is what this page's rows have always done. A widget's `readonly`
  *    branch renders a replacement display that drops the host id, and the
@@ -2419,7 +2429,7 @@ function needsDependentValues(widgetKey: string): boolean {
  * The widget is lazy by construction, hence the boundary. The fallback is a
  * neutral, unannounced placeholder of the control's height.
  */
-function FieldInput({ field, state, value, onChange, refusal, values, onUploadingChange }: FieldInputProps) {
+function FieldInput({ field, state, value, onChange, refusal, values, onUploadingChange, onInvalidInputChange }: FieldInputProps) {
   // `getLazyFieldWidget` caches ONE lazy component per key, so this identity is
   // stable across renders of the same row — the component is looked up, not
   // created during render. The memo only keeps the lookup off the hot path;
@@ -2457,6 +2467,7 @@ function FieldInput({ field, state, value, onChange, refusal, values, onUploadin
       {...(labelling === 'group' ? { 'aria-labelledby': labelId } : null)}
       {...(needsDependentValues(widgetKey) ? { dependentValues: values } : null)}
       {...(isUploadWidget(widgetKey) ? { onUploadingChange } : null)}
+      {...(INVALID_INPUT_REPORTING_WIDGET_TYPES.has(widgetKey) ? { onInvalidInputChange } : null)}
     />
   );
 
@@ -2498,7 +2509,11 @@ function FieldInput({ field, state, value, onChange, refusal, values, onUploadin
  * section already keeps off screen cannot be shown by its own broken rule, and
  * there is no grant to refuse.
  *
- * ## `missing` — the rows that would submit EMPTY while required
+ * ## `judged` — the rows whose content the page checks
+ *
+ * On screen and not locked, in the order they are drawn: what a browser checks.
+ *
+ * ## `missing` — those of them that would submit EMPTY while required
  *
  * The page's own required check (objectui#10179).
  *
@@ -2518,20 +2533,68 @@ function findSubmitRefusals(
   previous: Record<string, unknown> | null | undefined,
   isCreateForm: boolean,
   predicateScope?: Record<string, unknown>,
-): { faultedVisibleWhen: RenderableField[]; missing: RenderableField[] } {
+): { faultedVisibleWhen: RenderableField[]; judged: RenderableField[]; missing: ReadonlySet<string> } {
   const faultedVisibleWhen: RenderableField[] = [];
-  const missing: RenderableField[] = [];
+  const judged: RenderableField[] = [];
+  const missing = new Set<string>();
   for (const sec of sections) {
     if (!isSectionVisible(sec, values, previous, predicateScope)) continue;
     for (const f of sec.fields) {
       const state = resolveRowState(f, values, previous, isCreateForm, predicateScope);
       if (state.faults.visibleWhen !== undefined) faultedVisibleWhen.push(f);
-      if (state.visible && state.required && !state.readonly && isMissingForRequired(values[f.name])) {
-        missing.push(f);
-      }
+      if (!state.visible || state.readonly) continue;
+      judged.push(f);
+      if (state.required && isMissingForRequired(values[f.name])) missing.add(f.name);
     }
   }
-  return { faultedVisibleWhen, missing };
+  return { faultedVisibleWhen, judged, missing };
+}
+
+/** What this page refuses a submit for: see `judgeRows` in {@link FormPage}. */
+interface PageRefusals {
+  faultedVisibleWhen: RenderableField[];
+  /** The other refused rows, in the order they are drawn. */
+  rows: RenderableField[];
+  /** Why, by row name. */
+  reasons: Record<string, string>;
+  /** The rows whose widget already says the reason itself. */
+  said: ReadonlySet<string>;
+  /** The refused box of the first row, when the browser refused one. */
+  firstBox?: HTMLElement;
+}
+
+/** The first sentence among a field's own rule functions, or undefined when they all pass. */
+async function firstRefusal(
+  checks: Record<string, (value: unknown) => true | string | Promise<true | string>> | undefined,
+  value: unknown,
+): Promise<string | undefined> {
+  for (const check of Object.values(checks ?? {})) {
+    const verdict = await check(value);
+    if (verdict !== true) return verdict;
+  }
+  return undefined;
+}
+
+/** The element this page draws row `name` in. */
+function rowElement(form: HTMLFormElement | null, name: string): HTMLElement | null {
+  return form?.querySelector<HTMLElement>(`[data-field="${CSS.escape(name)}"]`) ?? null;
+}
+
+/** A row to put the cursor in, and the box of it that is refused when it is known. */
+interface FocusAsk {
+  name: string;
+  control?: HTMLElement;
+}
+
+/** Scrolls the row into view and focuses the box that is refused, or the row's first. */
+function focusRow(form: HTMLFormElement | null, { name, control }: FocusAsk): void {
+  const row = rowElement(form, name);
+  if (!row) return;
+  row.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  const target = control?.isConnected ? control : row.querySelector<HTMLElement>(
+    'input:not([type="hidden"]), select, textarea, button, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]',
+  );
+  target?.focus({ preventScroll: true });
 }
 
 /**
@@ -2821,6 +2884,19 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
    * that row's mark ({@link answerRow}).
    */
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
+  /** The marked rows whose widget says the reason itself, beside its own box. */
+  const [saidByWidget, setSaidByWidget] = useState<ReadonlySet<string>>(() => new Set());
+  /** The last submit was refused: the count beside the buttons is about that attempt. */
+  const [refusedSubmit, setRefusedSubmit] = useState(false);
+  /** Text a widget shows and cannot read, by row, in the widget's words. */
+  const [unreadable, setUnreadable] = useState<Record<string, string>>({});
+  const formRef = useRef<HTMLFormElement>(null);
+  const judgingRef = useRef(false);
+  /** The row to put the cursor in once the tab or step it sits on is drawn. */
+  const [focusAsk, setFocusAsk] = useState<FocusAsk | null>(null);
+  useEffect(() => {
+    if (focusAsk) focusRow(formRef.current, focusAsk);
+  }, [focusAsk]);
   /** What the banner says now: `error`, less the rows answered since the refusal. */
   const rowRefusal = error && typeof error === 'object' && !Array.isArray(error) ? error : null;
   const rowsLeft = rowRefusal ? rowRefusal.rows.filter((name) => name in fieldErrors) : [];
@@ -2911,6 +2987,21 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
   const [redirect, setRedirect] = useState<
     { kind: 'pending'; path: string } | { kind: 'refused'; refusal: string } | null
   >(null);
+  /**
+   * What a finished submit left on this page is about the form it was made on:
+   * the closing message, a redirect still waiting for its delay, the values the
+   * message names, and how far its wizard had come. The next form starts
+   * without them (objectstack#47019). Keyed by {@link opened}, so the shell's
+   * own parameters end neither.
+   */
+  useEffect(() => {
+    setSubmitted(false);
+    setRedirect(null);
+    setThankYouFields(undefined);
+    setWizardStep(0);
+    setCompletedSteps(new Set());
+    setInvalidSteps(new Set());
+  }, [opened]);
 
   // Load spec on mount / when identifier or the record it targets changes.
   useEffect(() => {
@@ -2920,6 +3011,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     setNotFound(false);
     setPublicUnavailable(false);
     setFieldErrors({});
+    setRefusedSubmit(false);
     // A `?recordId=` we cannot make sense of never reaches a loader: it is an
     // edit intent this route cannot honour, and #4278 ruling point 2 says
     // refuse rather than degrade into the create path.
@@ -3067,20 +3159,83 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
   };
 
   /**
-   * Puts the client-side refusals — see `findSubmitRefusals` — on screen, and
-   * answers whether there were any. Both go out on the page's failure channel
-   * and the outcome toast id, so a retry that succeeds supersedes them exactly
-   * as it supersedes a refused write (objectui#7252). Each refused row is
-   * marked too (objectstack-ai/objectstack#27417), and a check that refuses
-   * nothing clears every mark.
+   * Every reason this page itself has to refuse the rows of `within`, one per
+   * row, in the record form's words and order: a rule of the field its value
+   * breaks, text the widget cannot read, what the browser refuses in the box,
+   * and last an empty required row. On an edit a value nobody changed is not
+   * judged, because the save leaves it out; required still is.
+   *
+   * `null` when another judgement is running, or the reader left this form
+   * while a rule was loading: the caller then does nothing.
+   */
+  const judgeRows = async (within: RenderableSection[]): Promise<PageRefusals | null> => {
+    if (!loaded || judgingRef.current) return null;
+    judgingRef.current = true;
+    const begunAt = movesRef.current;
+    try {
+      const { faultedVisibleWhen, judged, missing } = findSubmitRefusals(
+        within,
+        ruleValues,
+        loaded.record,
+        isCreateForm,
+        predicateScope,
+      );
+      const rows: RenderableField[] = [];
+      const reasons: Record<string, string> = {};
+      const said = new Set<string>();
+      let firstBox: HTMLElement | undefined;
+      // A faulted `visibleWhen` first (objectui#8069): nothing typed into the
+      // form can clear it, so the checks behind it would only ask for work that
+      // is refused anyway.
+      if (faultedVisibleWhen.length > 0) return { faultedVisibleWhen, rows, reasons, said };
+      const changed = loaded.record
+        ? changedEditValues(values, sections.flatMap((sec) => sec.fields), loaded.record)
+        : values;
+      for (const f of judged) {
+        const label = rowLabel(loaded.object, f);
+        const value = values[f.name];
+        const unchanged = !(f.name in changed);
+        const meta = widgetFieldOf(f);
+        const scale = f.type !== 'currency' && Number.isInteger(meta.scale) && Number(meta.scale) >= 0
+          ? Number(meta.scale)
+          : undefined;
+        const inBox = readControlRefusal(rowElement(formRef.current, f.name), formRef.current, {
+          t, field: label, scale, unchanged,
+        });
+        // `required` is the row's own verdict, below; never the static flag.
+        const rules = unchanged ? {} : buildValidationRules({ ...meta, required: false }) ?? {};
+        const reason =
+          fieldRuleRefusals(f.name, value, rules, label, t)[0]?.message
+          ?? unreadable[f.name]
+          ?? inBox?.message
+          ?? await firstRefusal(rules.validate, value)
+          ?? (missing.has(f.name) ? t('validation.required', { field: label }) : undefined);
+        if (reason === undefined) continue;
+        if (rows.length === 0) firstBox = inBox?.control;
+        rows.push(f);
+        reasons[f.name] = reason;
+        if (inBox?.saidByWidget && inBox.message === reason) said.add(f.name);
+      }
+      return movesRef.current === begunAt ? { faultedVisibleWhen, rows, reasons, said, firstBox } : null;
+    } finally {
+      judgingRef.current = false;
+    }
+  };
+
+  /**
+   * Puts this page's own refusals on screen and answers whether there were any.
+   * Each refused row says its reason under its own control and the count beside
+   * the buttons says how many there are, as in the record form; no banner or
+   * toast repeats them. A check that refuses nothing clears every mark.
+   *
+   * A faulted `visibleWhen` is the exception: nothing typed into the row
+   * answers it, so the banner and the toast name the row and the rule, and the
+   * row points at the banner.
    */
   const reportRefusals = (
     object: string,
-    { faultedVisibleWhen, missing }: ReturnType<typeof findSubmitRefusals>,
+    { faultedVisibleWhen, rows, reasons, said, firstBox }: PageRefusals,
   ): boolean => {
-    // A faulted `visibleWhen` first (objectui#8069): it names the field and
-    // the rule, and nothing typed into the form can clear it, so the required
-    // check behind it would only ask for work that is refused anyway.
     if (faultedVisibleWhen.length > 0) {
       const msg = t('form.visibleWhenFaulted', {
         fields: faultedVisibleWhen
@@ -3089,35 +3244,21 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
       });
       setError(msg);
       toast.error(msg, { id: outcomeToastId });
-      // Nothing typed into the row answers it, and the banner already names
-      // the row and the rule: the rows point at the banner.
       setFieldErrors(Object.fromEntries(faultedVisibleWhen.map((f) => [f.name, null])));
+      setRefusedSubmit(false);
       return true;
     }
-    // The client-side required refusal the native attribute used to give the
-    // hand-rolled controls (objectui#10179).
-    if (missing.length > 0) {
-      // One catalogue frame around the labels (objectui#11071), joined with
-      // the pack's own list separator: the colon, its spacing and the order of
-      // the words are the locale's, not a concatenation of English.
-      const rows = missing.map((f) => f.name);
-      const say = (left: string[]) => t('publicForm.requiredFields', {
-        fields: missing
-          .filter((f) => left.includes(f.name))
-          .map((f) => rowLabel(object, f))
-          .join(t('validation.formInvalidJoiner')),
-      });
-      setError({ rows, say });
-      toast.error(say(rows), { id: outcomeToastId });
-      // The record form's message for an empty required field, per row.
-      setFieldErrors(Object.fromEntries(missing.map((f) => [
-        f.name,
-        t('validation.required', { field: rowLabel(object, f) }),
-      ])));
-      return true;
+    setFieldErrors(reasons);
+    setSaidByWidget(said);
+    setRefusedSubmit(rows.length > 0);
+    if (rows.length === 0) return false;
+    // What an earlier attempt was answered no longer describes this one.
+    if (error) {
+      setError(null);
+      toast.dismiss(outcomeToastId);
     }
-    setFieldErrors({});
-    return false;
+    setFocusAsk({ name: rows[0].name, control: firstBox });
+    return true;
   };
 
   /**
@@ -3170,14 +3311,9 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
    * the final submit applies, and the next step opens only when none is
    * refused; nothing is written.
    */
-  const handleWizardNext = (object: string) => {
-    const refusals = findSubmitRefusals(
-      [sections[currentStep]],
-      ruleValues,
-      loaded?.record,
-      isCreateForm,
-      predicateScope,
-    );
+  const handleWizardNext = async (object: string) => {
+    const refusals = await judgeRows([sections[currentStep]]);
+    if (!refusals) return;
     const refused = reportRefusals(object, refusals);
     setInvalidSteps((prev) => {
       if (refused === prev.has(currentStep)) return prev;
@@ -3191,39 +3327,13 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     goToStep(currentStep + 1);
   };
 
-  /**
-   * A submit the browser blocks (objectstack-ai/objectstack#27496), such as a
-   * malformed `type="email"`, never reaches `handleSubmit`, so the banner kept
-   * an earlier attempt's text. It describes the current attempt instead: this
-   * page's own checks run again over the rows the submit would judge (nothing
-   * refused clears the banner), and each control the browser refused is marked
-   * with the browser's own message. `invalid` fires once per refused control,
-   * so the marks are re-read from the whole form each time.
-   */
-  const handleNativeInvalid = (e: FormEvent<HTMLFormElement>) => {
-    if (!loaded) return;
-    const refusals = findSubmitRefusals(
-      wizardView && !onLastStep ? [sections[currentStep]] : sections,
-      ruleValues,
-      loaded.record,
-      isCreateForm,
-      predicateScope,
-    );
-    if (!reportRefusals(loaded.object, refusals)) setError(null);
-    const native: Record<string, string> = {};
-    for (const el of Array.from(e.currentTarget.elements) as HTMLInputElement[]) {
-      if (el.name && el.validity && !el.validity.valid) native[el.name] = el.validationMessage;
-    }
-    setFieldErrors((prev) => ({ ...prev, ...native }));
-  };
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!loaded) return;
     // Before the last step of a wizard, a submit — the Next button, or Enter
     // in a field — is that step's Next.
     if (wizardView && !onLastStep) {
-      handleWizardNext(loaded.object);
+      await handleWizardNext(loaded.object);
       return;
     }
     // objectstack#46474 — an app in Design mode writes no record, and this form
@@ -3234,17 +3344,11 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
       toast.error(held, { id: outcomeToastId });
       return;
     }
-    const refusals = findSubmitRefusals(
-      sections,
-      ruleValues,
-      loaded.record,
-      isCreateForm,
-      predicateScope,
-    );
-    // On a tabbed form view the refused field may sit on a tab that is not
-    // open: the rows the message below names, the faulted rule's first.
+    const refusals = await judgeRows(sections);
+    if (!refusals) return;
+    // On a tabbed form view the refused field may sit on a tab that is not open.
     revealRefused(
-      refusals.faultedVisibleWhen.length > 0 ? refusals.faultedVisibleWhen : refusals.missing,
+      refusals.faultedVisibleWhen.length > 0 ? refusals.faultedVisibleWhen : refusals.rows,
     );
     if (reportRefusals(loaded.object, refusals)) return;
     setSubmitting(true);
@@ -3538,7 +3642,11 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
       setFieldErrors(Object.fromEntries(
         named.map((fe) => [fe.field, fe.message || t('form.submitFailed')]),
       ));
-      revealRefused(drawn.filter((f) => named.some((fe) => fe.field === f.name)));
+      setSaidByWidget(new Set());
+      setRefusedSubmit(named.length > 0);
+      const namedRows = drawn.filter((f) => named.some((fe) => fe.field === f.name));
+      revealRefused(namedRows);
+      if (namedRows[0]) setFocusAsk({ name: namedRows[0].name });
     } finally {
       setSubmitting(false);
     }
@@ -3606,6 +3714,16 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     );
   }
   if (!loaded) return null;
+
+  /** The rows on screen that say a reason: the count claims nothing it does not show. */
+  const errorCount = refusedSubmit
+    ? (wizardView ? [sections[currentStep]] : sections)
+        .filter((sec) => isSectionVisible(sec, ruleValues, loaded.record, predicateScope))
+        .flatMap((sec) => sec.fields)
+        .filter((f) => typeof (f.name in fieldErrors ? fieldErrors[f.name] : unreadable[f.name]) === 'string'
+          && resolveRowState(f, ruleValues, loaded.record, isCreateForm, predicateScope).visible)
+        .length
+    : 0;
 
   // A write this caller holds no grant for is refused BEFORE a field is drawn
   // (objectstack-ai/objectstack#29187). The server refuses it at Submit anyway,
@@ -3732,7 +3850,8 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           if (!state.visible) return null;
           // The row's refusal mark, if the last submit left one: its own text
           // under the control, or the banner that names it.
-          const mark = f.name in fieldErrors ? fieldErrors[f.name] : undefined;
+          // Text the widget cannot read is said as it is typed.
+          const mark = f.name in fieldErrors ? fieldErrors[f.name] : unreadable[f.name];
           const refusal = mark === undefined
             ? undefined
             : mark === null
@@ -3746,6 +3865,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           return (
           <div
             key={f.name}
+            data-field={f.name}
             // `layout: 'horizontal'` puts the label beside the control — see
             // HORIZONTAL_ROW_CLASS. `vertical` (and no layout) adds nothing.
             className={horizontalRows ? cn(spanClass, HORIZONTAL_ROW_CLASS) : spanClass}
@@ -3793,9 +3913,22 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
               onUploadingChange={(u) =>
                 setUploading((prev) => (prev[f.name] === u ? prev : { ...prev, [f.name]: u }))
               }
+              onInvalidInputChange={(message) => {
+                setUnreadable((prev) => {
+                  const next = { ...prev };
+                  if (message === null) delete next[f.name];
+                  else next[f.name] = message;
+                  return next;
+                });
+                // Made readable again without a change of value: no edit follows.
+                if (message === null && fieldErrors[f.name] === unreadable[f.name]) answerRow(f);
+              }}
             />
             {typeof mark === 'string' && (
-              <p id={errorIdOf(f.name)} className="mt-1 text-xs font-medium text-destructive">
+              <p
+                id={errorIdOf(f.name)}
+                className={saidByWidget.has(f.name) ? 'sr-only' : 'mt-1 text-xs font-medium text-destructive'}
+              >
                 {mark}
               </p>
             )}
@@ -4003,7 +4136,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           <p className="mt-1 text-sm text-muted-foreground">{loaded.form.description}</p>
         )}
       </header>
-      <form onSubmit={handleSubmit} onInvalidCapture={handleNativeInvalid} className="space-y-6">
+      <form ref={formRef} noValidate onSubmit={handleSubmit} className="space-y-6">
         {wizardView ? renderWizardSteps() : tabbedView ? renderTabbedSections() : sections.map((sec, i) => {
           // A section conditioned away is skipped IN PLACE rather than filtered
           // out of the list first (objectui#5627). The key here is the section's
@@ -4049,6 +4182,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
               {t('form.stepOf', { current: currentStep + 1, total: sections.length })}
             </span>
           )}
+          <FormErrorCount count={errorCount} />
           {mode === 'internal' && cancelButton.show && (
             <button
               type="button"

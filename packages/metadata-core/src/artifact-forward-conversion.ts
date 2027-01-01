@@ -135,6 +135,19 @@
  * reaches `packages[i].manifest` from the definition root itself, which runs
  * first; a body has no `manifest` key for it to read again.
  *
+ * Some entries read across packages from the definition root
+ * ({@link CROSS_PACKAGE_ENTRIES}: a child's layout keys move beside a parent a
+ * sister package defines, and a page's detail entry gets the column a child
+ * there declares), and each has to find every body as ALL the entries
+ * before it leave it, the others of them included: a former `relatedList:
+ * 'primary'` gives a parent a field group, whose list the page draws first,
+ * and the grid keys and the title land on that group, and the page reads the
+ * child's `inlineAmountField` before the grid keys move. Where the artifact
+ * carries several bodies, the one walk is therefore cut before each of them:
+ * a stretch runs over the root, then over every body, and only then does the
+ * next one start. The stretches are the registry's list, cut, so the root and
+ * each body meet every entry once and in the registry's order.
+ *
  * The window is the ARTIFACT's — decided once from the definition's own
  * `engines.protocol` — and a body's own `engines.protocol` is not read. The
  * floor stands in for when the artifact was built (see above), and one
@@ -196,8 +209,18 @@
  * refused. Over a 19 body there is no view form to move, so the replay is a
  * no-op. A form the move leaves in place (a disagreeing binding, a non-object
  * `data`, a key a `form` item cannot carry, a taken name) stays in `views[]`
- * and meets the strict parse — this door surfaces no TODO, and the loud
+ * and meets the strict parse — this door surfaces no TODO for it, and the loud
  * refusal is the right direction for a form the command could not move either.
+ *
+ * One TODO is surfaced, because no parse follows it: a page's detail entry that
+ * names a `totalField` and whose amount column is not proven
+ * (`master-detail-amount-field-defaulted`). A stack definition takes a page
+ * component's `properties` as an open record, so the parse of a definition
+ * accepts the entry, and the marketplace install door installs it (200); the
+ * form then saves no total, unless the parent's field group that places the
+ * lines names the column (`amountField`). The refusal stands where the
+ * component's own schema is applied, `os validate` among those doors. The result
+ * carries each such site (`unprovenTotals`), and the registration seam logs it.
  *
  * The translation tails of a deleted form. The companion moves a form's
  * `title` and `submitBehavior` tails only to a `forms[]` item; for a form the
@@ -372,6 +395,33 @@ export interface ArtifactForwardConversionResult<T> {
    * nothing.
    */
   replayedRetirements: ArtifactReplayedRetirement[];
+  /**
+   * The page entries that name a parent total (`totalField`) and no column to
+   * sum, where the definition does not prove which one it was
+   * (`master-detail-amount-field-defaulted`). Each is left as written, and the
+   * form then saves no total, unless the parent's field group that places the
+   * lines names a column (`amountField`): this list does not say whether one
+   * does. No door refuses it: the caller that logs the notices logs these too.
+   *
+   * ⛔ This one conversion and this one site only. Whatever else the replay
+   * leaves as written is still not surfaced here (see the module doc). Empty
+   * where the window did not open for the conversion.
+   */
+  unprovenTotals: ArtifactUnprovenTotal[];
+}
+
+/**
+ * A detail entry whose amount column the definition does not prove (its form
+ * may still sum the one the parent's field group names): a structural mirror of what this door keeps of `ConversionTodoNotice`
+ * (`@objectstack/spec`), for the declaration-surface reason on the import above.
+ */
+export interface ArtifactUnprovenTotal {
+  /** The conversion id that left it (`MetadataConversion.id`). */
+  conversionId: string;
+  /** The entry's `totalField`, located as a notice's `path` is. */
+  path: string;
+  /** Why the column is not proven, and what to write. */
+  reason: string;
 }
 
 /** One retirement the per-entry half of the window replayed (see `'converted-retired-after'`). */
@@ -605,7 +655,7 @@ export function applyArtifactForwardConversions<T>(
       : resolveInstalledSpecVersion();
 
   if (definition === null || typeof definition !== 'object' || Array.isArray(definition)) {
-    return { definition, verdict: 'not-an-object', authoredFloor: null, runtimeSpecVersion, notices: [], replayedRetirements: [] };
+    return { definition, verdict: 'not-an-object', authoredFloor: null, runtimeSpecVersion, notices: [], replayedRetirements: [], unprovenTotals: [] };
   }
 
   // WHERE the declared range is read from. A stack definition carries it on
@@ -625,7 +675,7 @@ export function applyArtifactForwardConversions<T>(
 
   const runtime = runtimeSpecVersion ? parseVersion(runtimeSpecVersion) : null;
   if (!runtime) {
-    return { definition, verdict: 'runtime-version-unknown', authoredFloor, runtimeSpecVersion, notices: [], replayedRetirements: [] };
+    return { definition, verdict: 'runtime-version-unknown', authoredFloor, runtimeSpecVersion, notices: [], replayedRetirements: [], unprovenTotals: [] };
   }
 
   let verdict: ArtifactForwardConversionVerdict;
@@ -638,7 +688,7 @@ export function applyArtifactForwardConversions<T>(
   } else {
     const perEntry = idsTheFloorPostdates(floor);
     if (perEntry === null) {
-      return { definition, verdict: 'authored-current', authoredFloor, runtimeSpecVersion, notices: [], replayedRetirements: [] };
+      return { definition, verdict: 'authored-current', authoredFloor, runtimeSpecVersion, notices: [], replayedRetirements: [], unprovenTotals: [] };
     }
     verdict = perEntry.majorStep.length > 0 ? 'converted-major-step' : 'converted-retired-after';
     replayedRetirements = perEntry.opened;
@@ -652,15 +702,20 @@ export function applyArtifactForwardConversions<T>(
   }
 
   const notices: ArtifactConversionNotice[] = [];
+  const unprovenTotals: ArtifactUnprovenTotal[] = [];
+  const report = (notice: ArtifactConversionNotice): void => {
+    notices.push(notice);
+    options.onNotice?.(notice);
+  };
   // ONE walk — the registry's whole chain, under the one window decided above —
   // run over every root this definition carries: its own collections first,
   // then each `packages[i].manifest` body (see "Reach" in the module doc). A
   // body's notice is located under its package, so a boot log names the body.
-  const replay = (root: Record<string, unknown>, at: string): Record<string, unknown> => {
+  const replay = (
+    root: Record<string, unknown>, at: string, sink: (notice: ArtifactConversionNotice) => void, held: readonly string[] = [],
+  ): Record<string, unknown> => {
     const surface = (n: ArtifactConversionNotice): void => {
-      const notice = at === '' ? n : locateUnder(n, at);
-      notices.push(notice);
-      options.onNotice?.(notice);
+      sink(at === '' ? n : locateUnder(n, at));
     };
     // What this root's replay of the form move deleted, and which form tails
     // its translation companion left behind: both read off the entries' own
@@ -669,20 +724,40 @@ export function applyArtifactForwardConversions<T>(
     const tailsLeftAt = new Set<string>();
     const converted = applyConversions(root, {
       includeRetired: true,
-      excludeConversionIds: holdsViewForms(root) ? excludeConversionIds : [...excludeConversionIds, FORM_MOVE_ID],
+      excludeConversionIds: [...excludeConversionIds, ...held, ...(holdsViewForms(root) ? [] : [FORM_MOVE_ID])],
       onNotice: (n) => {
         if (n.conversionId === FORM_MOVE_ID && n.to === REMOVED) deletedAt.push(n.path);
         surface(n);
       },
-      onTodo: (t) => {
-        if (t.conversionId === FORM_TAILS_ID) tailsLeftAt.add(t.path);
-      },
+      // A TODO sink also lists every refused shape, so only a stretch that has one of the two entries read here takes one.
+      ...(held.includes(FORM_TAILS_ID) && held.includes(AMOUNT_FIELD_ID) ? {} : {
+        onTodo: (t: { conversionId: string; path: string; reason: string }) => {
+          if (t.conversionId === FORM_TAILS_ID) tailsLeftAt.add(t.path);
+          // The entry's other TODO, a lone empty `amountField`, drew no total before either.
+          if (t.conversionId === AMOUNT_FIELD_ID && t.path.endsWith('.totalField')) {
+            unprovenTotals.push({ conversionId: t.conversionId, path: at === '' ? t.path : `${at}.${t.path}`, reason: t.reason });
+          }
+        },
+      }),
     });
     return deleteTailsOfDeletedForms(root, converted, deletedAt, tailsLeftAt, surface);
   };
-  const converted = replayPackageBodies(replay(definition as Record<string, unknown>, ''), replay) as T;
+  let converted = definition as Record<string, unknown>;
+  if (holdsSeveralBodies(converted)) {
+    // The notices keep their order, the definition's own first and then each
+    // body's, whichever stretch gave them.
+    const ofRoot: ArtifactConversionNotice[] = [];
+    const ofBody = (converted.packages as unknown[]).map((): ArtifactConversionNotice[] => []);
+    for (const held of HELD_BY_STRETCH) {
+      const root = replay(converted, '', (notice) => ofRoot.push(notice), held);
+      converted = replayPackageBodies(root, (body, at, i) => replay(body, at, (notice) => ofBody[i]!.push(notice), held));
+    }
+    [ofRoot, ...ofBody].flat().forEach(report);
+  } else {
+    converted = replayPackageBodies(replay(converted, '', report), (body, at) => replay(body, at, report));
+  }
 
-  return { definition: converted, verdict, authoredFloor, runtimeSpecVersion, notices, replayedRetirements };
+  return { definition: converted as T, verdict, authoredFloor, runtimeSpecVersion, notices, replayedRetirements, unprovenTotals };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -700,14 +775,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 function replayPackageBodies(
   definition: Record<string, unknown>,
-  replay: (root: Record<string, unknown>, at: string) => Record<string, unknown>,
+  replay: (root: Record<string, unknown>, at: string, index: number) => Record<string, unknown>,
 ): Record<string, unknown> {
   const packages = definition.packages;
   if (!Array.isArray(packages)) return definition;
   let touched = false;
   const next = packages.map((entry: unknown, i: number) => {
     if (!isRecord(entry) || !isRecord(entry.manifest)) return entry;
-    const body = replay(entry.manifest, `packages[${i}].manifest`);
+    const body = replay(entry.manifest, `packages[${i}].manifest`, i);
     if (body === entry.manifest) return entry;
     touched = true;
     return { ...entry, manifest: body };
@@ -729,6 +804,38 @@ function locateUnder(notice: ArtifactConversionNotice, at: string): ArtifactConv
     message: notice.message.replace(` at ${notice.path}: `, () => ` at ${path}: `),
   };
 }
+
+/** Does this definition carry more than one package body, so that an entry can read across them? */
+function holdsSeveralBodies(definition: Record<string, unknown>): boolean {
+  return Array.isArray(definition.packages)
+    && definition.packages.filter((entry: unknown) => isRecord(entry) && isRecord(entry.manifest)).length > 1;
+}
+
+/** The entry whose unproven sites the result carries ({@link ArtifactForwardConversionResult.unprovenTotals}). */
+const AMOUNT_FIELD_ID = 'master-detail-amount-field-defaulted';
+
+/** The entries that read across packages from the definition root (see "Reach"). */
+const CROSS_PACKAGE_ENTRIES: ReadonlySet<string> = new Set([
+  'field-related-list-placement-removed',
+  'field-related-list-columns-to-parent',
+  AMOUNT_FIELD_ID,
+  'field-inline-grid-keys-to-placing-group',
+  'field-title-keys-to-parent',
+]);
+
+/**
+ * The registry's list cut before each of {@link CROSS_PACKAGE_ENTRIES}, as the
+ * ids each stretch holds back: every entry is in exactly one stretch, so an
+ * entry the registry gains needs no line here.
+ */
+const HELD_BY_STRETCH: ReadonlyArray<readonly string[]> = (() => {
+  const stretches: string[][] = [[]];
+  for (const { id } of ALL_CONVERSIONS) {
+    if (CROSS_PACKAGE_ENTRIES.has(id)) stretches.push([]);
+    stretches[stretches.length - 1]!.push(id);
+  }
+  return stretches.map((own) => ALL_CONVERSIONS.map((c) => c.id).filter((id) => !own.includes(id)));
+})();
 
 /** The major-19 form move and its translation companion (ADR-0159 D7, D8). */
 const FORM_MOVE_ID = 'view-forms-to-form-items';

@@ -22,7 +22,10 @@
  *      successful write returned (objectui#10565; see `versionToSend`).
  *   2. On `409 CONCURRENT_UPDATE` a dialog offers **Keep editing** (stay in
  *      the form, draft intact) or **Overwrite** (retry re-keyed to the
- *      server's `currentVersion` — "I know it changed, mine wins").
+ *      server's `currentVersion` — "I know it changed, mine wins"). It names
+ *      the fields the other save changed, when the 409 carries the record
+ *      (objectstack#47371), and a host that can show the stored record again
+ *      passes `onLoadTheirs`, which adds **Load their version**.
  *
  * `saveBatchWithOcc` is the same guard for a host that saves a record with its
  * child rows as ONE cross-object batch (MasterDetailForm, LineItemsPanel, the
@@ -33,9 +36,8 @@
  *
  * Records without a string `updated_at` (older backends, objects without
  * timestamps) degrade gracefully: no token is sent and behaviour is unchanged.
- * The richer reload-and-compare resolution lives in the record page's inline
- * edit (`plugin-detail`'s ConcurrentUpdateDialog); a modal form has no server
- * rendering of its own to reload into, so it keeps the choice binary.
+ * The side-by-side comparison of values lives in the record page's inline
+ * edit (`plugin-detail`'s ConcurrentUpdateDialog).
  */
 
 import * as React from 'react';
@@ -50,10 +52,11 @@ import {
   cn,
 } from '@object-ui/components';
 import { AlertTriangle } from 'lucide-react';
-import { createSafeTranslation, useDisplayLocale } from '@object-ui/i18n';
+import { createSafeTranslation, useDisplayLocale, useSafeFieldLabel } from '@object-ui/i18n';
 import { declaredUserMessage } from '@object-ui/react';
 import { formatDateTime, runBatchTransaction, toDisplayDate } from '@object-ui/core';
 import type { BatchTransactionOperation, BatchTransactionOptions } from '@object-ui/types';
+import { isSameStoredValue, SERVER_OWNED_FIELD_NAMES } from './sanitize';
 
 // Localized strings for the conflict dialog. Falls back to English when no
 // i18n provider is mounted (createSafeTranslation handles that).
@@ -64,7 +67,10 @@ const useOccTranslation = createSafeTranslation(
       'This record was changed by someone else while you were editing. '
       + 'Overwriting will replace their changes with yours.',
     'form.conflictLatestVersion': 'Their save: {{time}}',
+    'form.conflictTheirChanges': 'They changed: {{fields}}',
+    'form.conflictLoadTheirs': 'Load their version',
     'form.conflictOverwrite': 'Overwrite',
+    'validation.formInvalidJoiner': ', ',
     'form.keepEditing': 'Keep editing',
   },
   'form.conflictTitle',
@@ -111,6 +117,40 @@ function conflictVersionOf(err: unknown): string | undefined {
   const e = err as { currentVersion?: unknown; details?: { currentVersion?: unknown } } | null;
   const v = e?.currentVersion ?? e?.details?.currentVersion;
   return typeof v === 'string' && v.length > 0 ? v : undefined;
+}
+
+/** The record a 409 CONCURRENT_UPDATE carries as it is stored now, in the places its version is read from. */
+function conflictRecordOf(err: unknown): Record<string, unknown> | undefined {
+  const e = err as { currentRecord?: unknown; details?: { currentRecord?: unknown } } | null;
+  const record = e?.currentRecord ?? e?.details?.currentRecord;
+  return record && typeof record === 'object' && !Array.isArray(record) ? (record as Record<string, unknown>) : undefined;
+}
+
+/** Field types whose value follows from other fields: their change is not something a person did. */
+const DERIVED_TYPES: ReadonlySet<string> = new Set(['formula', 'summary', 'autonumber']);
+
+/** A lookup's id, whether the read expanded it or not. */
+function lookupId(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(lookupId);
+  const id = value && typeof value === 'object' ? (value as { id?: unknown }).id : undefined;
+  return id ?? value;
+}
+
+/**
+ * The declared fields another save changed: those both records carry with
+ * different values. A field only one of them carries (withheld from this
+ * reader, or not read by the form) is not known to have changed.
+ */
+function fieldsChangedBetween(
+  read: Record<string, unknown>,
+  now: Record<string, unknown>,
+  defs: Record<string, { type?: string; hidden?: boolean } | undefined>,
+): string[] {
+  return Object.keys(defs).filter((name) => {
+    const def = defs[name];
+    if (!def || def.hidden || SERVER_OWNED_FIELD_NAMES.has(name) || DERIVED_TYPES.has(def.type ?? '')) return false;
+    return name in read && name in now && !isSameStoredValue(lookupId(read[name]), lookupId(now[name]));
+  });
 }
 
 /** The operation a refused batch names (`failedOperation.index`), when it names one. */
@@ -170,8 +210,9 @@ export type OccSaveOutcome =
   /** The write landed (guarded, or deliberately overwritten). */
   | { status: 'saved'; result: any }
   /**
-   * A conflict, and nothing was written: the user chose to keep editing, or
-   * the host had left the record by then and nobody was asked.
+   * A conflict, and nothing was written: the user chose to keep editing or to
+   * load the other version, or the host had left the record by then and nobody
+   * was asked.
    */
   | { status: 'cancelled' };
 
@@ -188,6 +229,12 @@ export interface OccSaveArgs {
    * `versionToSend`).
    */
   baseRecord?: unknown;
+  /**
+   * Drops the user's input and shows the record as it is stored now. Offered
+   * as **Load their version** in the conflict dialog; the save then ends as
+   * `cancelled`. A host that cannot do so leaves it out.
+   */
+  onLoadTheirs?: () => void;
 }
 
 export interface OccBatchArgs {
@@ -204,6 +251,12 @@ export interface OccBatchArgs {
   baseRecords: ReadonlyArray<unknown>;
   /** The save this batch is an attempt of, as `runBatchTransaction` takes it. */
   options?: BatchTransactionOptions;
+  /**
+   * Drops the user's input and shows the record as it is stored now. Offered
+   * as **Load their version** in the conflict dialog; the save then ends as
+   * `cancelled`. A host that cannot do so leaves it out.
+   */
+  onLoadTheirs?: () => void;
 }
 
 /** The batch committed, or it ended on a conflict as `cancelled` does in {@link OccSaveOutcome}. */
@@ -219,6 +272,8 @@ interface WrittenVersion {
   readVersion: string;
   /** `occVersionOf(result)`: the version that write returned. */
   version: string;
+  /** The record that write returned: what a later conflict is compared with. */
+  record: Record<string, unknown>;
 }
 
 /** One key per record, so a save to one record never carries another's version. */
@@ -267,6 +322,22 @@ interface ConflictState {
    * `DataApiValidationError`), and that reader is the one place that knows both.
    */
   userMessage?: string;
+  /** Labels of the fields the other save changed; empty when that is not known. */
+  theirChanges: string[];
+  /** Whether the host can load the other version. */
+  canLoadTheirs: boolean;
+}
+
+/** What the user chose in the dialog. */
+type ConflictChoice = 'overwrite' | 'theirs' | 'keep';
+
+/** The write a 409 refused, as the dialog describes it. */
+interface RefusedWrite {
+  dataSource: any;
+  objectName: string;
+  /** The record as the form last knew it. */
+  known: Record<string, unknown> | undefined;
+  onLoadTheirs?: () => void;
 }
 
 /**
@@ -310,16 +381,17 @@ export function useOccSave(subject?: string): {
 } {
   const { t } = useOccTranslation();
   const displayLocale = useDisplayLocale();
+  const { fieldLabel } = useSafeFieldLabel();
   const [conflict, setConflict] = React.useState<ConflictState | null>(null);
   // Resolver for the promise `saveWithOcc` awaits while the dialog is open.
-  const decisionRef = React.useRef<((overwrite: boolean) => void) | null>(null);
+  const decisionRef = React.useRef<((choice: ConflictChoice) => void) | null>(null);
   // Per record, the version this hook's last successful write returned
   // (objectui#10565). It lives exactly as long as the form that mounted this
   // hook; a remounted form reads the record again.
   const writtenRef = React.useRef(new Map<string, WrittenVersion>());
 
-  const settle = React.useCallback((overwrite: boolean) => {
-    decisionRef.current?.(overwrite);
+  const settle = React.useCallback((choice: ConflictChoice) => {
+    decisionRef.current?.(choice);
     decisionRef.current = null;
     setConflict(null);
   }, []);
@@ -331,15 +403,37 @@ export function useOccSave(subject?: string): {
   const movesRef = React.useRef(0);
   React.useEffect(() => () => {
     movesRef.current += 1;
-    settle(false);
+    settle('keep');
   }, [settle, subject]);
 
-  // Open the dialog for one 409 and wait for the user's choice. The refused
-  // write is the caller's; this only asks, and not about a subject the host
-  // has left since the save began (`begunAt`).
-  const askOverwrite = React.useCallback((err: unknown, begunAt: number): Promise<boolean> => {
-    if (movesRef.current !== begunAt) return Promise.resolve(false);
-    const currentVersion = conflictVersionOf(err);
+  // What the form last knew of a record: the read, under this hook's own last write to it.
+  const knownRecord = (key: string, read: unknown): Record<string, unknown> | undefined => {
+    if (!read || typeof read !== 'object') return undefined;
+    const written = writtenRef.current.get(key);
+    return written && written.readVersion === occVersionOf(read)
+      ? { ...(read as Record<string, unknown>), ...written.record }
+      : (read as Record<string, unknown>);
+  };
+
+  // Open the dialog for one 409 and wait for the user's choice: `true` is
+  // overwrite. The refused write is the caller's; this only asks, and not
+  // about a subject the host has left since the save began (`begunAt`).
+  const askOverwrite = React.useCallback(async (err: unknown, begunAt: number, refused?: RefusedWrite): Promise<boolean> => {
+    if (movesRef.current !== begunAt) return false;
+    const now = conflictRecordOf(err);
+    let theirChanges: string[] = [];
+    if (refused?.known && now) {
+      try {
+        const defs = (await refused.dataSource?.getObjectSchema?.(refused.objectName))?.fields;
+        if (defs && typeof defs === 'object' && !Array.isArray(defs)) {
+          theirChanges = fieldsChangedBetween(refused.known, now, defs)
+            .map((name) => fieldLabel(refused.objectName, name, defs[name]?.label || name));
+        }
+      } catch {
+        // Not known: the dialog asks without the names, and the choice stands.
+      }
+      if (movesRef.current !== begunAt) return false;
+    }
     // A 409 an author MARKED says something this dialog's canned copy
     // cannot — which record, which team, what to do next. It used to be
     // dropped here, so every conflict read identically no matter what the
@@ -347,14 +441,21 @@ export function useOccSave(subject?: string): {
     // Everything unmarked still answers `null`, so objectstack#3821's
     // protection is untouched.
     const marked = declaredUserMessage(err);
-    return new Promise<boolean>((resolve) => {
+    const choice = await new Promise<ConflictChoice>((resolve) => {
       decisionRef.current = resolve;
-      setConflict({ currentVersion, userMessage: marked ?? undefined });
+      setConflict({
+        currentVersion: conflictVersionOf(err),
+        userMessage: marked ?? undefined,
+        theirChanges,
+        canLoadTheirs: !!refused?.onLoadTheirs,
+      });
     });
-  }, []);
+    if (choice === 'theirs') refused?.onLoadTheirs?.();
+    return choice === 'overwrite';
+  }, [fieldLabel]);
 
   const saveWithOcc = React.useCallback(
-    async ({ dataSource, objectName, recordId, payload, baseRecord }: OccSaveArgs): Promise<OccSaveOutcome> => {
+    async ({ dataSource, objectName, recordId, payload, baseRecord, onLoadTheirs }: OccSaveArgs): Promise<OccSaveOutcome> => {
       const begunAt = movesRef.current;
       const key = recordKey(objectName, recordId);
       const readVersion = occVersionOf(baseRecord);
@@ -364,7 +465,7 @@ export function useOccSave(subject?: string): {
       // save falls back to the read's token rather than to an older write's.
       const remember = (result: unknown) => {
         const version = occVersionOf(result);
-        if (readVersion && version) writtenRef.current.set(key, { readVersion, version });
+        if (readVersion && version) writtenRef.current.set(key, { readVersion, version, record: result as Record<string, unknown> });
         else writtenRef.current.delete(key);
       };
       try {
@@ -375,7 +476,9 @@ export function useOccSave(subject?: string): {
         return { status: 'saved', result };
       } catch (err) {
         if (!isConcurrentUpdateError(err)) throw err;
-        const overwrite = await askOverwrite(err, begunAt);
+        const overwrite = await askOverwrite(err, begunAt, {
+          dataSource, objectName, known: knownRecord(key, baseRecord), onLoadTheirs,
+        });
         if (!overwrite) return { status: 'cancelled' };
         // Re-key against the version the 409 reported: "apply my payload on
         // top of the record I now know about". Without one, fall back to an
@@ -414,7 +517,7 @@ export function useOccSave(subject?: string): {
    * falls back to an unguarded write when the 409 names no version.
    */
   const saveBatchWithOcc = React.useCallback(
-    async ({ dataSource, operations, baseRecords, options }: OccBatchArgs): Promise<OccBatchOutcome> => {
+    async ({ dataSource, operations, baseRecords, options, onLoadTheirs }: OccBatchArgs): Promise<OccBatchOutcome> => {
       const begunAt = movesRef.current;
       const keyOf = (op: BatchTransactionOperation): string | undefined =>
         (op.action === 'update' || op.action === 'delete') && op.id != null ? recordKey(op.object, op.id) : undefined;
@@ -429,7 +532,7 @@ export function useOccSave(subject?: string): {
         if (!key) return;
         const version = operations[k].action === 'update' ? occVersionOf(echo) : undefined;
         const readVersion = readVersions[k];
-        if (readVersion && version) writtenRef.current.set(key, { readVersion, version });
+        if (readVersion && version) writtenRef.current.set(key, { readVersion, version, record: echo as Record<string, unknown> });
         else writtenRef.current.delete(key);
       };
       // Operations a non-atomic emulation already wrote (by index into
@@ -456,10 +559,17 @@ export function useOccSave(subject?: string): {
             remember(k, c.result);
           }
           if (!isConcurrentUpdateError(err)) throw err;
-          const overwrite = await askOverwrite(err, begunAt);
-          if (!overwrite) return { status: 'cancelled' };
           const index = failedOperationIndexOf(err);
           const failed = index !== undefined ? pending[index] : undefined;
+          const refused = failed !== undefined ? operations[failed] : undefined;
+          const refusedKey = refused && keyOf(refused);
+          const overwrite = await askOverwrite(err, begunAt, {
+            dataSource,
+            objectName: refused?.object ?? '',
+            known: failed !== undefined && refusedKey ? knownRecord(refusedKey, baseRecords[failed]) : undefined,
+            onLoadTheirs,
+          });
+          if (!overwrite) return { status: 'cancelled' };
           if (failed !== undefined) {
             // No version named: that operation goes unguarded; the user chose to win.
             versions[failed] = conflictVersionOf(err);
@@ -476,7 +586,7 @@ export function useOccSave(subject?: string): {
   const latestTime = formatVersionTime(conflict?.currentVersion, displayLocale);
 
   const conflictDialog = (
-    <AlertDialog open={!!conflict} onOpenChange={(open) => { if (!open) settle(false); }}>
+    <AlertDialog open={!!conflict} onOpenChange={(open) => { if (!open) settle('keep'); }}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
@@ -500,6 +610,11 @@ export function useOccSave(subject?: string): {
               </span>
             )}
             {t('form.conflictMessage')}
+            {conflict && conflict.theirChanges.length > 0 && (
+              <span className="mt-2 block text-foreground" data-testid="conflict-their-changes">
+                {t('form.conflictTheirChanges', { fields: conflict.theirChanges.join(t('validation.formInvalidJoiner')) })}
+              </span>
+            )}
             {latestTime && (
               <span className="mt-2 block text-xs text-muted-foreground">
                 {t('form.conflictLatestVersion', { time: latestTime })}
@@ -511,14 +626,23 @@ export function useOccSave(subject?: string): {
           <button
             type="button"
             className={cn(buttonVariants({ variant: 'outline' }))}
-            onClick={() => settle(false)}
+            onClick={() => settle('keep')}
           >
             {t('form.keepEditing')}
           </button>
+          {conflict?.canLoadTheirs && (
+            <button
+              type="button"
+              className={cn(buttonVariants({ variant: 'outline' }))}
+              onClick={() => settle('theirs')}
+            >
+              {t('form.conflictLoadTheirs')}
+            </button>
+          )}
           <button
             type="button"
             className={cn(buttonVariants({ variant: 'destructive' }))}
-            onClick={() => settle(true)}
+            onClick={() => settle('overwrite')}
           >
             {t('form.conflictOverwrite')}
           </button>

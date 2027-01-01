@@ -176,6 +176,7 @@ import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 import { DataPillar, type StudioBaseCustomization } from './StudioDesignSurface';
 import { ObjectExtensionSchema } from '@objectstack/spec/data';
+import { confirmFieldRemoval } from './__tests__/confirmFieldRemoval';
 import { StudioSaveHarness, pressStudioCancel, pressStudioSave } from './__tests__/studioSaveHarness';
 import { I18nProvider, createI18n } from '@object-ui/i18n';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
@@ -713,28 +714,23 @@ describe('the Field layout tab arranges an installed object into its pair (objec
  */
 describe('the extension\'s Save asks before a live field goes (objectstack#45312)', () => {
   const region = { type: 'text', label: 'Region' };
-  let asked: string[] = [];
-  let agree = true;
-
   beforeEach(() => {
-    asked = [];
-    agree = true;
-    vi.stubGlobal('confirm', (message?: string) => {
-      asked.push(String(message));
-      return agree;
-    });
     srv.publishedExt = { extend: OBJECT, fields: { region__c: region }, _packageId: PAIR };
     srv.served = mergedServed(srv.publishedExt);
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
+  const removes = (field: string) => tFormat('engine.studio.save.loses.removed', 'en', { field });
 
-  /** The question for these changes, exactly as the object's Save words it. */
-  const question = (...changes: string[]) =>
-    tFormat('engine.studio.save.confirmIrreversible', 'en', { changes: changes.join('\n') });
-  const removes = (field: string) => tFormat('engine.studio.save.confirmRemoveField', 'en', { field });
+  /** Press Save, answer its question, and return the changes it named. */
+  async function saveAnswering(go: boolean): Promise<string[]> {
+    await pressStudioSave({ settle: false });
+    const dialog = await screen.findByTestId('object-irreversible-confirm');
+    const asked = within(dialog).getAllByRole('listitem').map((li) => li.textContent ?? '');
+    await userEvent.click(within(dialog).getByTestId(go ? 'object-irreversible-go' : 'object-irreversible-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('object-irreversible-confirm')).toBeNull());
+    return asked;
+  }
+  const asksNothing = () => expect(screen.queryByTestId('object-irreversible-confirm')).toBeNull();
 
   async function openField(label: string): Promise<HTMLElement> {
     await waitFor(() => expect(cardOf(label)).toHaveLength(1), { timeout: 8000 });
@@ -746,53 +742,45 @@ describe('the extension\'s Save asks before a live field goes (objectstack#45312
     await openField(label);
     await userEvent.click(screen.getByTestId('field-more-menu'));
     await userEvent.click(await screen.findByTestId('field-remove'));
-    await userEvent.click(await screen.findByTestId('field-remove-confirm-action'));
+    await confirmFieldRemoval();
     await waitFor(() => expect(cardOf(label)).toHaveLength(0), { timeout: 8000 });
   }
 
-  it('a removed live field is named with its values; declined, nothing is sent and the edit stays; agreed, it is published', async () => {
-    agree = false;
+  it('a removed live field is asked about once, in the delete dialog, with its values; Save publishes it, forced', async () => {
     await renderBase();
     await openForm();
+    await openField('Region');
+    await userEvent.click(screen.getByTestId('field-more-menu'));
+    await userEvent.click(await screen.findByTestId('field-remove'));
+    await waitFor(() => expect(screen.getByTestId('field-remove-confirm')).toHaveTextContent(t('designer.field.remove.losesData', 'en')));
+    await userEvent.click(screen.getByTestId('field-remove-confirm-cancel'));
+    expect(cardOf('Region')).toHaveLength(1);
+
     await removeField('Region');
     await pressStudioSave();
-    expect(asked).toEqual([question(removes('Region'))]);
-    expect(ensure).not.toHaveBeenCalled();
-    expect(mockClient.save).not.toHaveBeenCalled();
-    expect(mockClient.publish).not.toHaveBeenCalled();
-    expect(cardOf('Region')).toHaveLength(0);
-    expect(screen.getByTestId('studio-save')).toBeInTheDocument();
-
-    agree = true;
-    await pressStudioSave();
+    asksNothing();
     await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(1), { timeout: 8000 });
-    expect(asked).toHaveLength(2);
     expect(extensionSaves().map(([, , body]) => body.fields ?? {})).toEqual([{}]);
     // objectstack#45355 — the door asks too: agreed to here, the save says so.
     expect(extensionSaves()[0]![3]).toMatchObject({ packageId: PAIR, force: true });
   });
 
   it('a live field given another type is asked about by its old and new type', async () => {
-    agree = false;
     await renderBase();
     await openForm();
     const inspector = await openField('Region');
     await userEvent.click(within(inspector).getByRole('combobox', { name: t('designer.field.type', 'en') }));
     await userEvent.click(document.querySelector('[role="option"][data-field-type="number"]') as HTMLElement);
-    await pressStudioSave();
-    expect(asked).toEqual([
-      question(
-        tFormat('engine.studio.save.confirmRetypeField', 'en', {
-          field: 'Region',
-          from: fieldTypeName('text', 'en'),
-          to: fieldTypeName('number', 'en'),
-        }),
-      ),
+    expect(await saveAnswering(false)).toEqual([
+      tFormat('engine.studio.save.loses.retyped', 'en', {
+        field: 'Region',
+        from: fieldTypeName('text', 'en'),
+        to: fieldTypeName('number', 'en'),
+      }),
     ]);
     expect(mockClient.save).not.toHaveBeenCalled();
 
-    agree = true;
-    await pressStudioSave();
+    await saveAnswering(true);
     await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(1), { timeout: 8000 });
     expect(extensionSaves().map(([, , , opts]) => opts)).toEqual([expect.objectContaining({ force: true })]);
   });
@@ -809,12 +797,12 @@ describe('the extension\'s Save asks before a live field goes (objectstack#45312
       fields: { region__c: { label: 'Region code' }, tier__c: { label: 'Tier' } },
       fieldPatches: { name: { label: 'Account Name (legal)' } },
     });
-    expect(asked).toEqual([]);
+    asksNothing();
     // objectstack#45355 — nothing was asked, so nothing is forced past the door.
     expect(extensionSaves()[0]![3]).not.toHaveProperty('force');
   });
 
-  it('a field added on this page and removed before any Save asks nothing; once saved, removing it asks', async () => {
+  it('a field added on this page and removed before any Save asks nothing; once saved, its delete dialog names its values', async () => {
     await renderBase();
     await openForm();
     await addFromFormToolbar('Tier');
@@ -822,24 +810,23 @@ describe('the extension\'s Save asks before a live field goes (objectstack#45312
     await userEvent.type(within(await openField('Region')).getByTestId('field-label-input'), ' code');
     await pressStudioSave();
     await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(1), { timeout: 8000 });
-    expect(asked).toEqual([]);
+    asksNothing();
 
     await addFromFormToolbar('Score');
     await pressStudioSave();
     await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(2), { timeout: 8000 });
-    await removeField('Score');
-    await pressStudioSave();
-    expect(asked).toEqual([question(removes('Score'))]);
+    await openField('Score');
+    await userEvent.click(screen.getByTestId('field-more-menu'));
+    await userEvent.click(await screen.findByTestId('field-remove'));
+    await waitFor(() => expect(screen.getByTestId('field-remove-confirm')).toHaveTextContent(t('designer.field.remove.losesData', 'en')));
   });
 
   it('a pending draft that already dropped the live field is asked about when a Save makes it live', async () => {
-    agree = false;
     srv.draftExt = { extend: OBJECT, fields: {} };
     await renderBase();
     await openForm();
     await addFromFormToolbar('Tier');
-    await pressStudioSave();
-    expect(asked).toEqual([question(removes('Region'))]);
+    expect(await saveAnswering(false)).toEqual([removes('Region')]);
     expect(mockClient.save).not.toHaveBeenCalled();
   });
 });

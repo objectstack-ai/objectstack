@@ -3,7 +3,11 @@
 import type { ConversionApplication, ConversionContext, MetadataConversion } from '../../types.js';
 import { mapCollection } from '../../walk.js';
 import { type Dict, isDict } from '../shared.js';
+import { inPackage, packageBodiesOf, readApp, withPackageBodies } from './app-packages.js';
 import { findPlacingGroup, groupAt, groupPath, withGroupAt, type GroupSite } from './field-inline-grid-keys-to-placing-group.js';
+import {
+  crossingSites, moveToPlacement, nameInApp, namingIndex, tabLessGroupOf, withoutKey,
+} from './field-related-list-columns-to-parent.js';
 
 /**
  * A relationship field's two layout titles move to the PARENT (protocol 19.1,
@@ -56,7 +60,9 @@ import { findPlacingGroup, groupAt, groupPath, withGroupAt, type GroupSite } fro
  *
  * A parent not in `objects[]` (another package's or the platform's object,
  * or a stored row read alone): a TODO in sources, deleted with a notice at
- * rest, as 2a's entry does. Stored rows read together convert as one batch
+ * rest, as 2a's entry does. The exception is an artifact's `packages[]`,
+ * where the parent can be in a sister package of the same app
+ * ({@link moveWithinApp}). Stored rows read together convert as one batch
  * (`STORED_BATCH_CONVERSIONS`), so a stored child's titles land on the stored
  * parent row; a stored translation row is converted beside the environment's
  * object rows.
@@ -175,6 +181,8 @@ function moveBundle(
   emit: (detail: ConversionApplication) => void,
   atRest: boolean,
   context?: ConversionContext,
+  /** Move the strings `outcomes` places and leave every other one to a later pass. */
+  placedOnly = false,
 ): Dict {
   if (!isDict(data.objects)) return data;
   let objects: Dict = data.objects;
@@ -192,6 +200,7 @@ function moveBundle(
         const value = fieldData[key];
         if (value === undefined) continue;
         const at = `${path}.objects.${child}.fields.${field}.${key}`;
+        if (placedOnly && !outcomes.has(outcomeKey(child, field, key))) continue;
         const outcome = outcomes.get(outcomeKey(child, field, key))
           ?? (atRest ? { kind: 'deleted' as const } : { kind: 'todo' as const });
         if (outcome.kind === 'todo' && outcome.auditParent !== undefined && key === 'relatedListTitle') {
@@ -264,6 +273,380 @@ function moveBundle(
   return objects === data.objects ? data : { ...data, objects };
 }
 
+/** Move the titles of one stack, and say in `outcomes` where each went. */
+function moveTitles(
+  stack: Dict,
+  emit: (detail: ConversionApplication) => void,
+  context: ConversionContext | undefined,
+  outcomes: Map<string, Outcome>,
+): Dict {
+  const atRest = context?.atRest === true;
+  const objects = Array.isArray(stack.objects) ? stack.objects : [];
+  const parentIndex = new Map<string, number>();
+  objects.forEach((o, i) => {
+    if (isDict(o) && typeof o.name === 'string' && !parentIndex.has(o.name)) parentIndex.set(o.name, i);
+  });
+  let next = stack;
+  for (const collection of ['objects', 'objectExtensions'] as const) {
+    const owners = next[collection];
+    if (!Array.isArray(owners)) continue;
+    for (let ownerIndex = 0; ownerIndex < owners.length; ownerIndex += 1) {
+      const owner = (next[collection] as unknown[])[ownerIndex];
+      if (!isDict(owner) || !isDict(owner.fields)) continue;
+      const child = collection === 'objects' ? owner.name : owner.extend;
+      if (typeof child !== 'string' || child.length === 0) continue;
+      const ownerPath = `${collection}[${ownerIndex}]`;
+      let fieldsChanged = false;
+      const nextFields: Dict = {};
+      for (const [name, def] of Object.entries(owner.fields)) {
+        const present = isDict(def) ? (['relatedListTitle', 'inlineTitle'] as const).filter((k) => k in def) : [];
+        if (!isDict(def) || present.length === 0) {
+          nextFields[name] = def;
+          continue;
+        }
+        const path = (key: Key) => `${ownerPath}.fields.${name}.${key}`;
+        const parent = typeof def.reference === 'string' ? def.reference : '';
+        const pIndex = parentIndex.get(parent);
+        if (RELATIONSHIP_TYPES.has(def.type) && pIndex === undefined && !atRest) {
+          for (const key of present) {
+            const audit = key === 'relatedListTitle' && AUDIT_FK_FIELDS.has(name);
+            outcomes.set(outcomeKey(child, name, key), audit ? { kind: 'todo', auditParent: parent } : { kind: 'todo' });
+            const declares = `The relationship '${child}.${name}' declares ${key} and its parent '${parent}' is not an `
+              + `object of this stack`;
+            context?.reportTodo?.({
+              path: path(key),
+              from: JSON.stringify(def[key]),
+              // An audit FK's title has no list to head, wherever its parent
+              // is defined: the TODO says to delete it and prescribes no entry.
+              reason: audit
+                ? `${declares}. Left as stored; delete the key: ${auditTitleReason(name, parent)}, and it has no effect.`
+                : `${declares}, so the parent cannot be edited here. Left as stored; delete the key, and write `
+                  + (key === 'relatedListTitle'
+                    ? `{ list: '${child}', label } on the relatedLists of '${parent}'`
+                    : `the label of the field group of '${parent}' whose relatedList names '${child}'`)
+                  + `, where '${parent}' is defined.`,
+            });
+          }
+          nextFields[name] = def;
+          continue;
+        }
+        const rest: Dict = { ...def };
+        for (const key of present) delete rest[key];
+        nextFields[name] = rest;
+        fieldsChanged = true;
+        const deleted = (key: Key, why: string) => {
+          outcomes.set(outcomeKey(child, name, key), { kind: 'deleted' });
+          emit({ from: JSON.stringify(def[key]), to: `(removed: ${why})`, path: path(key) });
+        };
+        if (!RELATIONSHIP_TYPES.has(def.type)) {
+          for (const key of present) deleted(key, 'not a relationship, the key titled nothing');
+          continue;
+        }
+        if (pIndex === undefined) {
+          for (const key of present) {
+            deleted(key, key === 'relatedListTitle'
+              ? (AUDIT_FK_FIELDS.has(name)
+                ? auditTitleReason(name, parent)
+                : `write { list: '${child}', label } on the relatedLists of '${parent}'`)
+              : `write the label of the field group of '${parent}' whose relatedList names '${child}.${name}'`);
+          }
+          continue;
+        }
+
+        for (const key of present) {
+          const value = def[key];
+          if (key === 'relatedListTitle') {
+            // [#42373 L2 S4] An audit FK draws no list, so its title has no
+            // entry to carry it: written anywhere, it would title a sibling's
+            // list (a bare entry) or name a list the stack refuses.
+            if (AUDIT_FK_FIELDS.has(name)) {
+              deleted(key, auditTitleReason(name, parent));
+              continue;
+            }
+            const parentObj = (next.objects as unknown[])[pIndex] as Dict;
+            // [#42373 item 1, L1-b] Bare versus `child.field` is decided by
+            // the lists the bare entry draws across the stack (the child
+            // object and its extensions), the same count the split below
+            // makes, so the trigger and the split agree: a child whose
+            // object holds one FK to the parent while an extension adds a
+            // second still gets one entry per relationship.
+            const list: string = childListsTo(next, child, parent, name).length > 1 ? `${child}.${name}` : child;
+            const lists = parentObj.relatedLists;
+            if (lists !== undefined && !Array.isArray(lists)) {
+              deleted(key, `'${parent}'.relatedLists is not a list this pass can edit; write { list: '${list}', label } there`);
+              continue;
+            }
+            const declared = Array.isArray(lists) ? [...lists] : undefined;
+            const at = declared ? entryIndexOf(declared, list, child, name) : -1;
+            let written: unknown[];
+            let writtenList = list;
+            // Set where the entry is placed just before a declared '*'.
+            let precedes = false;
+            if (!declared) {
+              written = [{ list, label: value }, REMAINDER];
+            } else if (at !== -1) {
+              const entry = declared[at];
+              if (isDict(entry) && entry.label !== undefined) {
+                deleted(key, `the relatedLists entry for '${String(entry.list)}' of '${parent}' declares its own label, which stands`);
+                continue;
+              }
+              const named: string = isDict(entry) ? String(entry.list) : String(entry);
+              if (named === child && list !== child) {
+                // [#42373 item 1] The bare child names every relationship the
+                // child holds to the parent, so a label on it titles them
+                // all: split it, in place, into one entry per relationship
+                // (field order, the order the bare entry drew them), and
+                // title only this one. A relationship named by its own entry
+                // elsewhere keeps that entry. A later title of a sibling FK
+                // finds its own split entry.
+                const own = (n: string) => declared.some((e) => e === n || (isDict(e) && e.list === n));
+                const split: unknown[] = childListsTo(next, child, parent, name)
+                  .map((field) => `${child}.${field}`)
+                  .filter((n) => n === list || !own(n))
+                  .map((n) => (n === list
+                    ? (isDict(entry) ? { ...entry, list: n, label: value } : { list: n, label: value })
+                    : (isDict(entry) ? { ...entry, list: n } : n)));
+                declared.splice(at, 1, ...split);
+              } else {
+                writtenList = named;
+                declared[at] = isDict(entry) ? { ...entry, label: value } : { list: entry, label: value };
+              }
+              written = declared;
+            } else if (declared.includes(REMAINDER)) {
+              declared.splice(declared.indexOf(REMAINDER), 0, { list, label: value });
+              written = declared;
+              precedes = true;
+            } else if (!atRest) {
+              outcomes.set(outcomeKey(child, name, key), { kind: 'todo' });
+              context?.reportTodo?.({
+                path: path(key),
+                from: JSON.stringify(value),
+                reason:
+                  `'${parent}' declares relatedLists without '${REMAINDER}' and names no entry for '${list}', so the `
+                  + `list has no tab there; an entry would add one. Where the list still draws (a table a field group `
+                  + `of '${parent}' places, or a list another package brings), it is headed by the child's plural `
+                  + `label once the key goes, and this title is lost. Left as stored; delete the key, and write `
+                  + `{ list: '${list}', label } on the relatedLists of '${parent}' where its tab should stand, if it `
+                  + `should have one.`,
+              });
+              nextFields[name] = { ...(nextFields[name] as Dict), [key]: value };
+              continue;
+            } else {
+              deleted(key, `'${parent}' declares relatedLists without '${REMAINDER}' and no entry for '${list}', so the list `
+                + `has no tab to title; where it still draws (a table a field group places, or a list another package `
+                + `brings), it is now headed by the child's plural label`);
+              continue;
+            }
+            next = withParent(next, pIndex, { ...parentObj, relatedLists: written });
+            outcomes.set(outcomeKey(child, name, key), { kind: 'list', parent, list: writtenList });
+            // [#42373 L2 S3] An entry before '*' draws ahead of every list
+            // '*' keeps (named-before, then unnamed): each insert says so.
+            const moved = !declared
+              ? ` (with '${REMAINDER}' after it: '${parent}' declared no relatedLists, so this list's tab now stands `
+                + `first and precedes the remaining lists, which '${REMAINDER}' keeps in their automatic order after it; `
+                + `to keep another order, name the lists that should precede it before '${writtenList}')`
+              : precedes
+                ? ` (inserted just before '${REMAINDER}': this list's tab now precedes the remaining lists, which `
+                  + `'${REMAINDER}' keeps in their automatic order after it, rather than drawing in its automatic place `
+                  + `among them; to keep another order, name the lists that should precede it before '${writtenList}')`
+                : '';
+            emit({
+              from: `${path(key)}: ${JSON.stringify(value)}`,
+              to: `label of the relatedLists entry '${writtenList}' of '${parent}'${moved}`,
+              path: `objects[${pIndex}].relatedLists`,
+            });
+            continue;
+          }
+          // inlineTitle
+          const site = findPlacingGroup(next, parent, pIndex, child, name);
+          if (!site) {
+            deleted(key, `no field group of '${parent}' places '${child}.${name}', so the title headed nothing`);
+            continue;
+          }
+          const group = groupAt(next, site);
+          const groupName = site.key ? `'${site.key}'` : `at ${groupPath(site)}`;
+          if (holdsFields(next, site, pIndex)) {
+            deleted(key, `the field group ${groupName} holds other fields, so its label ${JSON.stringify(group.label)} heads `
+              + `them and the table and stands`);
+            continue;
+          }
+          next = withGroupAt(next, site, { ...group, label: value });
+          if (site.key) {
+            outcomes.set(outcomeKey(child, name, key), {
+              kind: 'group', parent, group: site.key, relabeled: group.label !== value,
+            });
+          }
+          else outcomes.set(outcomeKey(child, name, key), { kind: 'deleted' });
+          emit({
+            from: `${path(key)}: ${JSON.stringify(value)}`,
+            to: `label of the field group ${groupName} (was ${JSON.stringify(group.label)})`,
+            path: `${groupPath(site)}.label`,
+          });
+        }
+      }
+      if (!fieldsChanged) continue;
+      const nextOwners = [...(next[collection] as unknown[])];
+      nextOwners[ownerIndex] = { ...((next[collection] as unknown[])[ownerIndex] as Dict), fields: nextFields };
+      next = { ...next, [collection]: nextOwners };
+    }
+  }
+  return next;
+}
+
+/** Move the bundle strings of one stack after the titles they translate. */
+function moveBundles(
+  stack: Dict,
+  emit: (detail: ConversionApplication) => void,
+  context: ConversionContext | undefined,
+  outcomes: ReadonlyMap<string, Outcome>,
+  placedOnly = false,
+): Dict {
+  const atRest = context?.atRest === true;
+  return mapCollection(stack, 'translations', (entry, path) => {
+    // Bare data/item shape: the groups sit at the entry's top level.
+    let out = moveBundle(entry, path, outcomes, emit, atRest, context, placedOnly);
+    // Bundle shape: locale code → data (a dict whose `objects` is a dict).
+    for (const [locale, data] of Object.entries(out)) {
+      if (locale === 'objects' || !isDict(data) || !isDict(data.objects)) continue;
+      const moved = moveBundle(data, `${path}.${locale}`, outcomes, emit, atRest, context, placedOnly);
+      if (moved === data) continue;
+      out = out === entry ? { ...entry } : out;
+      out[locale] = moved;
+    }
+    return out;
+  });
+}
+
+/**
+ * An app of several packages at rest: a title whose parent a SISTER package
+ * defines, and every string of the app's bundles. Runs on the definition root,
+ * after `field-related-list-columns-to-parent` has given a parent that declares
+ * no `relatedLists` the names a placement joins; each body's own pass converts
+ * the rest.
+ *
+ *  - `relatedListTitle` → the `label` of a list placement of the child
+ *    package's own extension of the parent. A `relatedLists` the parent
+ *    declares is never edited: an entry's own label stands. A table a group
+ *    places with no tab carries no title: deleted, as in one package.
+ *  - `inlineTitle` → the label of the group that places the child, where a
+ *    package of the app PLACES that group on the parent. A group the parent's
+ *    own package declares keeps the label it declares.
+ *  - The bundle strings follow, whichever package of the app holds them, also
+ *    for a title that moves inside one package while a sister holds its string.
+ */
+function moveWithinApp(stack: Dict, emit: (detail: ConversionApplication) => void, context: ConversionContext | undefined): Dict {
+  const before = packageBodiesOf(stack);
+  if (before.length === 0) return stack;
+  const after = [...before];
+  const app = readApp(before);
+  const outcomes = new Map<string, Outcome>();
+
+  // Placed groups and field keys only, so every index of `app` still holds for the lists below.
+  app.stack.objects.concat(app.stack.objectExtensions).forEach((owner, i) => {
+    const collection = i < app.stack.objects.length ? 'objects' : 'objectExtensions';
+    const ownerAt = collection === 'objects' ? i : i - app.stack.objects.length;
+    if (!isDict(owner) || !isDict(owner.fields)) return;
+    const child = collection === 'objects' ? owner.name : owner.extend;
+    if (typeof child !== 'string' || child.length === 0) return;
+    const { body, index } = app.where(collection, ownerAt);
+    for (const [field, def] of Object.entries(owner.fields)) {
+      if (!isDict(def) || !('inlineTitle' in def) || !RELATIONSHIP_TYPES.has(def.type)) continue;
+      if (!app.crosses(collection, ownerAt, def.reference)) continue;
+      const parent = def.reference as string;
+      const parentAt = app.indexOf(parent);
+      const from = `${collection}[${index}].fields.${field}.inlineTitle`;
+      const title = def.inlineTitle;
+      after[body] = withoutKey(after[body]!, collection, index, field, 'inlineTitle');
+      const deleted = (why: string) => {
+        outcomes.set(outcomeKey(child, field, 'inlineTitle'), { kind: 'deleted' });
+        inPackage(body, emit)({ from: JSON.stringify(title), to: `(removed: ${why})`, path: from });
+      };
+      const site = findPlacingGroup(app.stack as unknown as Dict, parent, parentAt, child, field);
+      if (!site) {
+        deleted(`no field group of '${parent}' places '${child}.${field}', so the title headed nothing`);
+        continue;
+      }
+      const home = app.where(site.collection, site.ownerIndex);
+      const local = { ...site, ownerIndex: home.index };
+      const group = groupAt(after[home.body]!, local);
+      const moved: Outcome = { kind: 'group', parent, group: site.key, relabeled: group.label !== title };
+      if (group.label === title) {
+        outcomes.set(outcomeKey(child, field, 'inlineTitle'), moved);
+        inPackage(body, emit)({ from: JSON.stringify(title), to: `(removed: the field group '${site.key}' already carries it as its label)`, path: from });
+        continue;
+      }
+      if (site.collection === 'objects') {
+        // The start log finds a title that is not kept by the words "; to keep this title, write " in `to`, here
+        // and below (`warnConvertedForward`, `engine-package-registration.ts` in `@objectstack/objectql`).
+        deleted(`the field group '${site.key}' declares the label ${JSON.stringify(group.label)} in the package that defines `
+          + `'${parent}', and it stands and heads the table; to keep this title, write it as that group's label there`);
+        continue;
+      }
+      if (holdsFields(app.stack as unknown as Dict, site, parentAt)) {
+        deleted(`the field group '${site.key}' holds other fields, so its label ${JSON.stringify(group.label)} heads them and the table and stands`);
+        continue;
+      }
+      after[home.body] = withGroupAt(after[home.body]!, local, { ...group, label: title });
+      outcomes.set(outcomeKey(child, field, 'inlineTitle'), moved);
+      // The start log finds a value left behind by this text: `from` is the site it left, a colon and a space,
+      // then the value (`warnLeftBehind`, `engine-package-registration.ts` in `@objectstack/objectql`).
+      inPackage(home.body, emit)({
+        from: `packages[${body}].manifest.${from}: ${JSON.stringify(title)}`,
+        to: `label of the field group '${site.key}' of '${parent}' (was ${JSON.stringify(group.label)})`,
+        path: `${groupPath(local)}.label`,
+      });
+    }
+  });
+
+  for (const { parent, site } of crossingSites(app, (l) => l.titled === true)) {
+    const { body, index } = app.where(site.collection, site.ownerIndex);
+    const owner = app.stack[site.collection][site.ownerIndex] as Dict;
+    const title = ((owner.fields as Dict)[site.field] as Dict).relatedListTitle;
+    const list = nameInApp(parent, site);
+    const key = outcomeKey(site.child, site.field, 'relatedListTitle');
+    const from = `${site.collection}[${index}].fields.${site.field}.relatedListTitle`;
+    const deleted = (why: string) => {
+      after[body] = withoutKey(after[body]!, site.collection, index, site.field, 'relatedListTitle');
+      outcomes.set(key, { kind: 'deleted' });
+      inPackage(body, emit)({ from: JSON.stringify(title), to: `(removed: ${why})`, path: from });
+    };
+    const entry = parent.lists[namingIndex(parent.lists, site.child, site.field)];
+    if (isDict(entry) && entry.label !== undefined) {
+      deleted(`the relatedLists entry for '${String(entry.list)}' of '${parent.name}' declares its own label, which stands`);
+      continue;
+    }
+    if (tabLessGroupOf(app, parent, site)) {
+      deleted(`'${parent.name}' declares relatedLists without '${REMAINDER}' and no entry for '${list}', so the table its field `
+        + `group places has no tab to title and is headed by the child's plural label; to keep this title, write { list: '${list}', `
+        + `label } on the relatedLists of '${parent.name}', which gives it a tab too`);
+      continue;
+    }
+    const notices: ConversionApplication[] = [];
+    after[body] = moveToPlacement(
+      after[body]!, site.collection, index, site.child, site.field, parent.name, title, (n) => notices.push(n), list, 'relatedListTitle',
+    );
+    // Reported on the field: a placement's own label stands. On the placement: the title went there.
+    const stands = notices.every((n) => n.path === from);
+    outcomes.set(key, stands ? { kind: 'deleted' } : { kind: 'list', parent: parent.name, list });
+    notices.forEach(inPackage(body, emit));
+  }
+
+  // Where each title went that its own body's pass moves, for a string another package holds.
+  const own = after.map((body) => {
+    const map = new Map<string, Outcome>();
+    if (body) moveTitles(body, () => {}, { atRest: true }, map);
+    return map;
+  });
+  const placed = new Map([outcomes, ...own].flatMap((map) => [...map])
+    .filter(([, outcome]) => outcome.kind === 'list' || outcome.kind === 'group'));
+  after.forEach((body, i) => {
+    if (!body || !Array.isArray(body.translations)) return;
+    const elsewhere = new Map([...placed].filter(([key]) => !own[i]!.has(key)));
+    if (elsewhere.size > 0) after[i] = moveBundles(body, inPackage(i, emit), context, elsewhere, true);
+  });
+  return withPackageBodies(stack, before, after);
+}
+
 const fieldTitleKeysToParent: MetadataConversion = {
   id: 'field-title-keys-to-parent',
   toMajor: 19,
@@ -281,233 +664,10 @@ const fieldTitleKeysToParent: MetadataConversion = {
     + 'the child where that group holds only the table (a group that holds other fields keeps its label); '
     + "the bundle strings move to objects.<parent>._relatedLists.<list>.label and ._sections.<group>.label; "
     + 'a title no parent entry or group can carry is deleted, and a parent outside the stack is a TODO in sources',
-  apply(stack, emit, context) {
-    const atRest = context?.atRest === true;
-    const objects = Array.isArray(stack.objects) ? stack.objects : [];
-    const parentIndex = new Map<string, number>();
-    objects.forEach((o, i) => {
-      if (isDict(o) && typeof o.name === 'string' && !parentIndex.has(o.name)) parentIndex.set(o.name, i);
-    });
+  apply(input, emit, context) {
     const outcomes = new Map<string, Outcome>();
-
-    let next = stack;
-    for (const collection of ['objects', 'objectExtensions'] as const) {
-      const owners = next[collection];
-      if (!Array.isArray(owners)) continue;
-      for (let ownerIndex = 0; ownerIndex < owners.length; ownerIndex += 1) {
-        const owner = (next[collection] as unknown[])[ownerIndex];
-        if (!isDict(owner) || !isDict(owner.fields)) continue;
-        const child = collection === 'objects' ? owner.name : owner.extend;
-        if (typeof child !== 'string' || child.length === 0) continue;
-        const ownerPath = `${collection}[${ownerIndex}]`;
-        let fieldsChanged = false;
-        const nextFields: Dict = {};
-        for (const [name, def] of Object.entries(owner.fields)) {
-          const present = isDict(def) ? (['relatedListTitle', 'inlineTitle'] as const).filter((k) => k in def) : [];
-          if (!isDict(def) || present.length === 0) {
-            nextFields[name] = def;
-            continue;
-          }
-          const path = (key: Key) => `${ownerPath}.fields.${name}.${key}`;
-          const parent = typeof def.reference === 'string' ? def.reference : '';
-          const pIndex = parentIndex.get(parent);
-          if (RELATIONSHIP_TYPES.has(def.type) && pIndex === undefined && !atRest) {
-            for (const key of present) {
-              const audit = key === 'relatedListTitle' && AUDIT_FK_FIELDS.has(name);
-              outcomes.set(outcomeKey(child, name, key), audit ? { kind: 'todo', auditParent: parent } : { kind: 'todo' });
-              const declares = `The relationship '${child}.${name}' declares ${key} and its parent '${parent}' is not an `
-                + `object of this stack`;
-              context?.reportTodo?.({
-                path: path(key),
-                from: JSON.stringify(def[key]),
-                // An audit FK's title has no list to head, wherever its parent
-                // is defined: the TODO says to delete it and prescribes no entry.
-                reason: audit
-                  ? `${declares}. Left as stored; delete the key: ${auditTitleReason(name, parent)}, and it has no effect.`
-                  : `${declares}, so the parent cannot be edited here. Left as stored; delete the key, and write `
-                    + (key === 'relatedListTitle'
-                      ? `{ list: '${child}', label } on the relatedLists of '${parent}'`
-                      : `the label of the field group of '${parent}' whose relatedList names '${child}'`)
-                    + `, where '${parent}' is defined.`,
-              });
-            }
-            nextFields[name] = def;
-            continue;
-          }
-          const rest: Dict = { ...def };
-          for (const key of present) delete rest[key];
-          nextFields[name] = rest;
-          fieldsChanged = true;
-          const deleted = (key: Key, why: string) => {
-            outcomes.set(outcomeKey(child, name, key), { kind: 'deleted' });
-            emit({ from: JSON.stringify(def[key]), to: `(removed: ${why})`, path: path(key) });
-          };
-          if (!RELATIONSHIP_TYPES.has(def.type)) {
-            for (const key of present) deleted(key, 'not a relationship, the key titled nothing');
-            continue;
-          }
-          if (pIndex === undefined) {
-            for (const key of present) {
-              deleted(key, key === 'relatedListTitle'
-                ? (AUDIT_FK_FIELDS.has(name)
-                  ? auditTitleReason(name, parent)
-                  : `write { list: '${child}', label } on the relatedLists of '${parent}'`)
-                : `write the label of the field group of '${parent}' whose relatedList names '${child}.${name}'`);
-            }
-            continue;
-          }
-
-          for (const key of present) {
-            const value = def[key];
-            if (key === 'relatedListTitle') {
-              // [#42373 L2 S4] An audit FK draws no list, so its title has no
-              // entry to carry it: written anywhere, it would title a sibling's
-              // list (a bare entry) or name a list the stack refuses.
-              if (AUDIT_FK_FIELDS.has(name)) {
-                deleted(key, auditTitleReason(name, parent));
-                continue;
-              }
-              const parentObj = (next.objects as unknown[])[pIndex] as Dict;
-              // [#42373 item 1, L1-b] Bare versus `child.field` is decided by
-              // the lists the bare entry draws across the stack (the child
-              // object and its extensions), the same count the split below
-              // makes, so the trigger and the split agree: a child whose
-              // object holds one FK to the parent while an extension adds a
-              // second still gets one entry per relationship.
-              const list: string = childListsTo(next, child, parent, name).length > 1 ? `${child}.${name}` : child;
-              const lists = parentObj.relatedLists;
-              if (lists !== undefined && !Array.isArray(lists)) {
-                deleted(key, `'${parent}'.relatedLists is not a list this pass can edit; write { list: '${list}', label } there`);
-                continue;
-              }
-              const declared = Array.isArray(lists) ? [...lists] : undefined;
-              const at = declared ? entryIndexOf(declared, list, child, name) : -1;
-              let written: unknown[];
-              let writtenList = list;
-              // Set where the entry is placed just before a declared '*'.
-              let precedes = false;
-              if (!declared) {
-                written = [{ list, label: value }, REMAINDER];
-              } else if (at !== -1) {
-                const entry = declared[at];
-                if (isDict(entry) && entry.label !== undefined) {
-                  deleted(key, `the relatedLists entry for '${String(entry.list)}' of '${parent}' declares its own label, which stands`);
-                  continue;
-                }
-                const named: string = isDict(entry) ? String(entry.list) : String(entry);
-                if (named === child && list !== child) {
-                  // [#42373 item 1] The bare child names every relationship the
-                  // child holds to the parent, so a label on it titles them
-                  // all: split it, in place, into one entry per relationship
-                  // (field order, the order the bare entry drew them), and
-                  // title only this one. A relationship named by its own entry
-                  // elsewhere keeps that entry. A later title of a sibling FK
-                  // finds its own split entry.
-                  const own = (n: string) => declared.some((e) => e === n || (isDict(e) && e.list === n));
-                  const split: unknown[] = childListsTo(next, child, parent, name)
-                    .map((field) => `${child}.${field}`)
-                    .filter((n) => n === list || !own(n))
-                    .map((n) => (n === list
-                      ? (isDict(entry) ? { ...entry, list: n, label: value } : { list: n, label: value })
-                      : (isDict(entry) ? { ...entry, list: n } : n)));
-                  declared.splice(at, 1, ...split);
-                } else {
-                  writtenList = named;
-                  declared[at] = isDict(entry) ? { ...entry, label: value } : { list: entry, label: value };
-                }
-                written = declared;
-              } else if (declared.includes(REMAINDER)) {
-                declared.splice(declared.indexOf(REMAINDER), 0, { list, label: value });
-                written = declared;
-                precedes = true;
-              } else if (!atRest) {
-                outcomes.set(outcomeKey(child, name, key), { kind: 'todo' });
-                context?.reportTodo?.({
-                  path: path(key),
-                  from: JSON.stringify(value),
-                  reason:
-                    `'${parent}' declares relatedLists without '${REMAINDER}' and names no entry for '${list}', so the `
-                    + `list has no tab there; an entry would add one. Where the list still draws (a table a field group `
-                    + `of '${parent}' places, or a list another package brings), it is headed by the child's plural `
-                    + `label once the key goes, and this title is lost. Left as stored; delete the key, and write `
-                    + `{ list: '${list}', label } on the relatedLists of '${parent}' where its tab should stand, if it `
-                    + `should have one.`,
-                });
-                nextFields[name] = { ...(nextFields[name] as Dict), [key]: value };
-                continue;
-              } else {
-                deleted(key, `'${parent}' declares relatedLists without '${REMAINDER}' and no entry for '${list}', so the list `
-                  + `has no tab to title; where it still draws (a table a field group places, or a list another package `
-                  + `brings), it is now headed by the child's plural label`);
-                continue;
-              }
-              next = withParent(next, pIndex, { ...parentObj, relatedLists: written });
-              outcomes.set(outcomeKey(child, name, key), { kind: 'list', parent, list: writtenList });
-              // [#42373 L2 S3] An entry before '*' draws ahead of every list
-              // '*' keeps (named-before, then unnamed): each insert says so.
-              const moved = !declared
-                ? ` (with '${REMAINDER}' after it: '${parent}' declared no relatedLists, so this list's tab now stands `
-                  + `first and precedes the remaining lists, which '${REMAINDER}' keeps in their automatic order after it; `
-                  + `to keep another order, name the lists that should precede it before '${writtenList}')`
-                : precedes
-                  ? ` (inserted just before '${REMAINDER}': this list's tab now precedes the remaining lists, which `
-                    + `'${REMAINDER}' keeps in their automatic order after it, rather than drawing in its automatic place `
-                    + `among them; to keep another order, name the lists that should precede it before '${writtenList}')`
-                  : '';
-              emit({
-                from: `${path(key)}: ${JSON.stringify(value)}`,
-                to: `label of the relatedLists entry '${writtenList}' of '${parent}'${moved}`,
-                path: `objects[${pIndex}].relatedLists`,
-              });
-              continue;
-            }
-            // inlineTitle
-            const site = findPlacingGroup(next, parent, pIndex, child, name);
-            if (!site) {
-              deleted(key, `no field group of '${parent}' places '${child}.${name}', so the title headed nothing`);
-              continue;
-            }
-            const group = groupAt(next, site);
-            const groupName = site.key ? `'${site.key}'` : `at ${groupPath(site)}`;
-            if (holdsFields(next, site, pIndex)) {
-              deleted(key, `the field group ${groupName} holds other fields, so its label ${JSON.stringify(group.label)} heads `
-                + `them and the table and stands`);
-              continue;
-            }
-            next = withGroupAt(next, site, { ...group, label: value });
-            if (site.key) {
-              outcomes.set(outcomeKey(child, name, key), {
-                kind: 'group', parent, group: site.key, relabeled: group.label !== value,
-              });
-            }
-            else outcomes.set(outcomeKey(child, name, key), { kind: 'deleted' });
-            emit({
-              from: `${path(key)}: ${JSON.stringify(value)}`,
-              to: `label of the field group ${groupName} (was ${JSON.stringify(group.label)})`,
-              path: `${groupPath(site)}.label`,
-            });
-          }
-        }
-        if (!fieldsChanged) continue;
-        const nextOwners = [...(next[collection] as unknown[])];
-        nextOwners[ownerIndex] = { ...((next[collection] as unknown[])[ownerIndex] as Dict), fields: nextFields };
-        next = { ...next, [collection]: nextOwners };
-      }
-    }
-
-    return mapCollection(next, 'translations', (entry, path) => {
-      // Bare data/item shape: the groups sit at the entry's top level.
-      let out = moveBundle(entry, path, outcomes, emit, atRest, context);
-      // Bundle shape: locale code → data (a dict whose `objects` is a dict).
-      for (const [locale, data] of Object.entries(out)) {
-        if (locale === 'objects' || !isDict(data) || !isDict(data.objects)) continue;
-        const moved = moveBundle(data, `${path}.${locale}`, outcomes, emit, atRest, context);
-        if (moved === data) continue;
-        out = out === entry ? { ...entry } : out;
-        out[locale] = moved;
-      }
-      return out;
-    });
+    const stack = context?.atRest === true ? moveWithinApp(input, emit, context) : input;
+    return moveBundles(moveTitles(stack, emit, context, outcomes), emit, context, outcomes);
   },
   fixture: {
     before: {

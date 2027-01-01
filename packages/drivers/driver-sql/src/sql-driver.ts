@@ -157,27 +157,19 @@ import {
   rollback,
   rollbackTransaction,
 } from './sql-driver-transactions.js';
-// [#25521 cut 6] The two in-place drift reconcilers of schema sync
-// (`applyDriftOpInPlace` and the SQLite table rebuild `rebuildSqliteTablePatched`);
-// the methods of the same names below hand each body the members it reads
-// (`SchemaSyncHost`). [#25521 cut 8] The index drift op and its failed-tighten
-// restore (`applyIndexDriftOp`, `restoreBareIndexAfterFailedTighten`) beside them.
-// [#25521 cut 9] The unique pre-flight and the declared-index sync too
-// (`applyNullSafeUniquePreflight`, `syncDeclaredIndexes`, `createNullSafeUniqueIndex`).
-// [#25521 cut 10] And the drift pipeline that drives them (`detectTableDrift`, `detectTableIndexDrift`,
-// `detectManagedDrift`, `planMediaColumnMove`, `reconcileAndWarnDrift`, `applyMigrationEntries`).
-// [#25521 cut 12] And the canonical-encoding convergence at init (the SQLite backfills, the MySQL widening).
-// [#25521 cut 17] And the data-lifecycle rotation's shard path, the builtin-column collision warning
-// (`warnBuiltinColumnCollisions`) and the DDL-free federated registration `registerExternalObject`.
-// [#25521 cut 18] And the deferred-DDL previews: the read-only plan of what the deferred schema sync would do.
-// [#25521 cut 19] And the declared column DEFAULT emission (`nowColumnDefault`, `applyDeclaredColumnDefault`).
+// [#25521 cuts 6, 8-10, 12, 17-19] Schema sync: the in-place drift reconcilers, the index drift op and its
+// failed-tighten restore, the unique pre-flight, the declared-index sync and the drift pipeline that drives them; the
+// canonical-encoding convergence at init; the rotation's shard path, the builtin-column collision warning and the
+// DDL-free federated registration; the deferred-DDL previews; the declared column DEFAULT emission. The methods of
+// the same names below hand each body the members it reads (`SchemaSyncHost`).
 import { applyDeclaredColumnDefault, applyDriftOpInPlace, applyIndexDriftOp, applyMigrationEntries, applyMigrationEntriesKeepingDeferral, applyNullSafeUniquePreflight, applyPublishedColumnChanges, backfillCanonicalBooleans, backfillCanonicalDatetimes, backfillCanonicalJsonEncoding, backfillCanonicalTimes, convergeJsonColumn, countNonTemporalTextRows, createNullSafeUniqueIndex, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS, detectManagedDrift, detectTableDrift, detectTableIndexDrift, ensureRotation, legacyMysqlTimeColumns, legacyMysqlTimestampColumns, nowColumnDefault, planMediaColumnMove, previewBooleanConvergence, previewDatetimeConvergence, previewDeferredSchemaWork, previewTimeConvergence, rebuildSqliteTablePatched, reconcileAndWarnDrift, registerExternalObject, relaxDeclaredNotNull, restoreBareIndexAfterFailedTighten, rotationColumnList, rotationShardKey, runWideningAlters, syncDeclaredIndexes, warnBuiltinColumnCollisions } from './sql-driver-schema-sync.js';
+import { upcomingUniqueConflicts, type UpcomingObject, type UpcomingUniqueConflict } from './upcoming-unique-conflicts.js';
 import type { ConcurrentIndexDeferral } from './pg-concurrent-index.js';
 // [#25521 cut 11] The autonumber sequence path (`getNextSequenceValue`, `fillAutoNumberFields`,
 // `issueAutonumbers`, `maxAutonumberCounter`, and the #5495 collision re-seed `collidingAutoNumberReservations`
 // and `resyncSequenceToDataMax`); the methods of the same names below hand each body the members it reads
 // (`AutonumberHost`).
-import { databaseMakesKey } from './sql-driver-database-key.js';
+import { databaseMakesKey, makeKeys } from './sql-driver-database-key.js';
 import { collidingAutoNumberReservations, fillAutoNumberFields, getNextSequenceValue, issueAutonumbers, maxAutonumberCounter, resyncSequenceToDataMax } from './sql-driver-autonumber.js';
 // [#25521 cut 13] The cross-field and now-anchored comparison compile (`applyCrossFieldComparison`,
 // `applyNowAnchorComparison`, and the operand builders `nowAnchorBaseExpr` and `crossFieldOffsetExpr`);
@@ -274,6 +266,7 @@ import { QueryPlanFacet } from './sql-driver-query-plan.js';
 import { SchemaSyncSectionFacet } from './sql-driver-schema-sync-section.js';
 // [#29520 codemod] Data-lifecycle rotation (ADR-0057 P2): the methods of the same names below hand the bodies what they read (`RotationHost`).
 import { RotationFacet } from './sql-driver-rotation.js';
+import { adoptRotationShards, type RotationDeclaringObject } from './sql-driver-rotation-adopt.js';
 import type { DeclaredValueShape } from './sql-driver-value-refusal.js';
 // [#29520 codemod] Deferred schema DDL (#3917): the methods of the same names below hand the bodies what they read (`DeferredDdlHost`).
 import { DeferredDdlFacet } from './sql-driver-deferred-ddl.js';
@@ -413,7 +406,7 @@ export class SqlDriver implements IDataDriver {
       // engine plans a nested-relation condition on a read verb as that leaf
       // here. Every dialect; `SqliteWasmDriver` and `TursoDriver` inherit it
       // (Turso's remote transport compiles the leaf with its own compiler).
-      readableIdsLeaf: true,
+      readableIdsLeaf: true, phoneDigitsMatch: true,
       // [ADR-0155 D4, ADR-0170 D3] One subquery per fixed-read leaf (`applyFilterCondition`)
       // on every dialect; same rows as the id list measured on SQLite, PostgreSQL, Oracle
       // (RAW(16), NUMBER) (O2: `fixed-read-leaf-key-type.ts`, `oracleUuidRawProjection`). Turso: its own.
@@ -3304,11 +3297,7 @@ export class SqlDriver implements IDataDriver {
   // Bulk & Batch Operations
   // ===================================
 
-  /**
-   * [#15267] Declared as `IDataDriver.bulkCreate()` declares it, pinned by
-   * `sql-driver-doors-declared-types.test.ts`: the inserted rows, each through
-   * `formatOutput()` for read-back parity with {@link create}.
-   */
+  /** [#15267] The inserted rows, each through `formatOutput()` as {@link create} reads back (`sql-driver-doors-declared-types.test.ts`). */
   bulkCreate(object: string, data: any[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).
     return BulkOperationsFacet.bulkCreate.call(bulkOperationsHost.of(this), object, data, options);
@@ -3317,6 +3306,11 @@ export class SqlDriver implements IDataDriver {
   /** [#44981] `IDataDriver.databaseMakesKey`, answered by the reading {@link create} acts on. */
   databaseMakesKey(object: string, options?: DriverOptions): Promise<boolean> {
     return databaseMakesKey(bulkOperationsHost.of(this), object, options);
+  }
+
+  /** [#47314] `IDataDriver.makeKeys`, from the same reading. */
+  makeKeys(object: string, count: number, options?: DriverOptions): Promise<string[] | undefined> {
+    return makeKeys(bulkOperationsHost.of(this), object, count, options);
   }
 
   /**
@@ -4308,8 +4302,8 @@ export class SqlDriver implements IDataDriver {
    * {@link ensureRotation} at boot with `dropExpired` false: a boot syncs its
    * schema before it is judged (the organization-ownership guard refuses after
    * the engine's sync), so a sync that dropped took a restored shard with the
-   * boot that refused to serve it. An expired shard stays in the read view
-   * until the first sweep of a served boot drops it here.
+   * boot that refused to serve it. An expired shard stays in the read view until the first sweep of a served boot drops
+   * it here, after moving what this boot wrote to it (`carryRowsOfExpiredWriteShard`).
    */
   rotateShards(
     objectDef: { name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[]; lifecycle?: any },
@@ -4317,6 +4311,14 @@ export class SqlDriver implements IDataDriver {
   ): Promise<{ object: string; current: string; shards: string[]; dropped: string[] }> {
     // [#29520 codemod] The body moved to `sql-driver-rotation.ts` (see `RotationHost`).
     return RotationFacet.rotateShards.call(rotationHost.of(this), objectDef, nowMs);
+  }
+
+  /**
+   * Learn the shards a rotation-managed object already has, WITHOUT DDL: the step a `skipSchemaSync` boot takes after
+   * {@link registerObjectMetadata}, in place of {@link ensureRotation}. See `sql-driver-rotation-adopt.ts`.
+   */
+  adoptRotationShards(objects: readonly RotationDeclaringObject[]): Promise<void> {
+    return adoptRotationShards.call(rotationHost.of(this), objects);
   }
 
   /**
@@ -4602,17 +4604,10 @@ export class SqlDriver implements IDataDriver {
    * registry empty, and value encoding silently degraded to whatever the
    * underlying client does with a bare JS value.
    *
-   * On Postgres that is not a cosmetic difference. `formatInput` stringifies a
-   * JSON field ONLY when the field is in `jsonFields`; with the registry empty
-   * the value reaches node-postgres, whose per-type defaults are:
-   *
-   *  - object -> JSON text (accidentally correct);
-   *  - array  -> a Postgres ARRAY LITERAL (`{…}`) -> `22P02 invalid input
-   *    syntax for type json` -> 500, **except `[]`, whose literal `{}` is
-   *    valid JSON**, so an empty array is accepted and silently stored as an
-   *    empty OBJECT — data corruption, not an error;
-   *  - bare string -> passed raw -> not valid JSON text -> 500 (a number
-   *    survives because `42` already is valid JSON).
+   * On Postgres that loses data. `formatInput` stringifies a JSON field ONLY
+   * when it is in `jsonFields`; otherwise an array reaches node-postgres, which
+   * sends an ARRAY LITERAL (`22P02`, a 500), **except `[]`, whose literal `{}`
+   * is valid JSON** and is stored as an empty OBJECT; a bare string is a 500.
    *
    * SQLite never showed it: `formatInput` ends with a bind-safety net that
    * stringifies any leftover object/array on that dialect, so the same empty
@@ -4625,11 +4620,8 @@ export class SqlDriver implements IDataDriver {
    * it affordable on exactly the cold-start-sensitive boots `skipSchemaSync`
    * exists to protect: it costs one pass over the object list, in memory.
    *
-   * It is the same ruling #7737 already made for FEDERATED objects (commit 199ec4712) —
-   * `OS_SKIP_SCHEMA_SYNC` is about DDL, and a binding that is DDL-free must
-   * not ride on it — extended to the managed ones.
-   *
-   * Idempotent: pure metadata assignment, safe to re-drive on every reload.
+   * It is the ruling of #7737 for FEDERATED objects (commit 199ec4712), a DDL-free binding does not ride on a flag about DDL,
+   * extended to the managed ones. Idempotent: pure metadata assignment, safe to re-drive on every reload.
    */
   registerObjectMetadata(
     objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[] }>,
@@ -5516,10 +5508,8 @@ export class SqlDriver implements IDataDriver {
   /**
    * Diff one table's expected index set against the physical one (#3728).
    *
-   * Kept separate from {@link diffManagedTable} because it needs a second
-   * introspection round-trip (indexes, not columns) and two inputs the column
-   * differ has no use for: the object's declared `indexes[]` and its tenant
-   * column.
+   * Separate from {@link diffManagedTable}: it needs a second round-trip, and
+   * the object's declared `indexes[]` and tenant column.
    *
    * [ADR-0131 D1] `tenantColumnNotNull` and {@link isTenantKeyCertified} are
    * the two witnesses that the tenant column holds no NULL here, which is what
@@ -5535,11 +5525,13 @@ export class SqlDriver implements IDataDriver {
     tenantColumnNotNull = false,
   ): Promise<ManagedDriftEntry[]> {
     // [#25521 cut 10] The body moved to `sql-driver-schema-sync.ts` (see `SchemaSyncHost`).
+    const readLogger = () => this.logger;
     const readRuntimeCreatedIndexes = () => this.runtimeCreatedIndexes;
     const host: ThisParameterType<typeof detectTableIndexDrift> = {
       applyNullSafeUniquePreflight: (...a) => this.applyNullSafeUniquePreflight(...a),
       introspectIndexes: (...a) => this.introspectIndexes(...a),
       isTenantKeyCertified: (...a) => this.isTenantKeyCertified(...a),
+      get logger() { return readLogger(); },
       resolveTenantField: (...a) => this.resolveTenantField(...a),
       get runtimeCreatedIndexes() { return readRuntimeCreatedIndexes(); },
     };
@@ -5644,6 +5636,14 @@ export class SqlDriver implements IDataDriver {
       get managedObjectIndexes() { return readManagedObjectIndexes(); },
     };
     return detectManagedDrift.call(host, objects);
+  }
+
+  /**
+   * The unique indexes of `rule` over a column the table does not have yet, and that the stored rows will break once
+   * the schema is synced to `object`. {@link detectManagedDrift} reads the table as it is and says nothing of them.
+   */
+  upcomingUniqueConflicts(rule: UpcomingObject & { name: string }, object: UpcomingObject): Promise<UpcomingUniqueConflict[]> {
+    return upcomingUniqueConflicts(this, rule, object);
   }
 
   /**
@@ -5767,8 +5767,8 @@ export class SqlDriver implements IDataDriver {
    * the `safe` column entries — a `date` column under a field now declared
    * `datetime` (`widen_date_to_datetime`), an integer column under a field that
    * holds decimals (`widen_integer_to_numeric`), a varchar narrower than a declared
-   * `maxLength` (`widen_varchar`), a stale column DEFAULT (`drop_column_default`,
-   * `set_column_default`) — and a NOT NULL column under a field that
+   * `maxLength` (`widen_varchar`, and `widen_text_to_longtext` for a MySQL `TEXT`), a stale
+   * column DEFAULT (`drop_column_default`, `set_column_default`) — and a NOT NULL column under a field that
    * declares `storage: { notNull: false }` in words (`relax_not_null`, which
    * stays `needs_confirm` for dev auto-reconcile, ADR-0113 D5: the publish of
    * that declaration is the deliberate relax). Index entries are left to the
@@ -9816,7 +9816,7 @@ export class SqlDriver implements IDataDriver {
       get readHost() { return crudHost.of(driver); },
     }));
     rotationHost.install((driver) => ({
-      assertSchemaMutable: (...a) => driver.assertSchemaMutable(...a),
+      aliasShardBookkeeping: (...a) => driver.aliasShardBookkeeping(...a), assertSchemaMutable: (...a) => driver.assertSchemaMutable(...a),
       get autoNumberFields() { return driver.autoNumberFields; },
       backfillCanonicalBooleans: (...a) => driver.backfillCanonicalBooleans(...a),
       backfillCanonicalDatetimes: (...a) => driver.backfillCanonicalDatetimes(...a),

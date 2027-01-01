@@ -19,7 +19,7 @@ import {
   type ObjectSchemaReadDelegate,
   type RecordOrganizationResolver,
 } from '@objectstack/metadata-core';
-import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
+import { isObjectAbsentError, keysetWalk, readerTextLocale } from '@objectstack/types';
 import type {
   IApprovalService,
   ApprovalRequestRow,
@@ -701,14 +701,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       approverIndexCap: ApprovalService.APPROVER_INDEX_CAP,
     });
     // The same system context and the one holders instance are handed over;
-    // the tenancy posture and the clock are asked through their slots on every
-    // call (the clock is assigned below).
+    // the clock is asked through its slot on every call (it is assigned below).
     this.resolver = new ApproverResolver({
       engine: opts.engine,
       logger: opts.logger,
       systemContext: SYSTEM_CTX,
       holders: this.holders,
-      tenancyPosture: () => this.tenancyPosture?.(),
       clock: () => this.clock,
     });
     // The automation slot is asked on every read, so an engine attached after
@@ -804,6 +802,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }, organizationId));
     SLOT_LABELS.set(this, {
       slotLabels: (slots) => this.display.slotLabels(slots),
+      actedAsLabels: (actions) => this.display.actedAsLabels(actions),
     });
     REQUEST_VISIBILITY.set(this, {
       visibleRequestIdsFor: async (context, target) => {
@@ -863,7 +862,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     return this.pendingApproverReads.forObject(object, context);
   }
 
-  /** Attach (or replace) the ADR-0105 D9 posture provider. */
+  /** Attach (or replace) the tenancy posture provider ({@link ApprovalServiceOptions.tenancyPosture}). */
   attachTenancyPosture(provider: () => string | undefined): void {
     this.tenancyPosture = provider;
   }
@@ -1025,7 +1024,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       service = undefined;
     }
     const locale = negotiatedReaderLocale(service, context?.locale);
-    return renderOperationMessage({ messageKey }, { locale, translate });
+    // [#47514] The reader's own platform language first, a related one the
+    // project declares where only that holds the override.
+    const ask = translate;
+    return renderOperationMessage({ messageKey }, {
+      locale,
+      translate: ask && ((key, loc, params) => ask(key, readerTextLocale(service, key, loc), params)),
+    });
   }
 
   /**
@@ -1163,9 +1168,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * middleware short-circuits before it reads any grant — so leaving the arrays
    * off changes nothing about what this write may do.
    *
-   * The organisation is the record's, for every actor: an approver drawn from
-   * another organisation's directory (ADR-0105 D9) included, which is the
-   * reading #24321 applies to a `runAs:'user'` flow's decider. On an
+   * The organisation is the record's, for every actor, which is the reading
+   * #24321 applies to a `runAs:'user'` flow's decider. On an
    * ExecutionContext `tenantId` is also the driver's scoping knob
    * (`buildDriverOptions`): under a walled posture it narrows this update to that
    * organisation's rows (and organisation-less ones), under `single` it scopes
@@ -4926,7 +4930,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           ? 'is a team of another organization' : undefined;
       }
       if (kind === 'position') {
-        if ((await this.holders.expandPositionUsers(value, organizationId, organizationId, subject)).length) return undefined;
+        if ((await this.holders.expandPositionUsers(value, organizationId, subject)).length) return undefined;
         return `is not a position anyone holds in ${subject.byCompany
           ? 'the company of this request\'s record or above it' : 'this request\'s organization'} (a position is named by its machine name)`;
       }
@@ -6609,27 +6613,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow }> {
     const actorId = await this.actors.resolveActor(input?.actorId, context);
-    const to = String(input?.to ?? '').trim();
+    // Replaced by the account's own spelling once the target is admitted; a
+    // refusal names it as the caller wrote it.
+    let to = String(input?.to ?? '').trim();
     if (!to) throw new Error('VALIDATION_FAILED: `to` (new approver) is required');
     const raw = await this.loadPendingRow(requestId, context);
 
     const pending = pendingSlateOf(raw);
     // The people this refuses are served to the picker beforehand, as
     // `viewer.reassign_refused_user_ids` (`reassignRefusedUserIdsOf`).
-    if (pending.includes(to)) {
-      // Beside the English `message` (unchanged byte for byte), the
-      // administrator's half in their language as the error's `userMessage`:
-      // the person by display name, never an id or an address, a position by
-      // its label.
-      const reader = this.display.readerLabels(context);
-      const position = addressedPosition(to);
-      const target = position !== undefined
-        ? { position: (await this.display.notePositionLabels([position], reader)).get(position) ?? position }
-        : { person: to.includes(':') ? undefined : (await this.display.resolveUserNames([to])).get(to) };
-      const err = new Error(`VALIDATION_FAILED: '${to}' is already a pending approver`) as Error & { userMessage?: string };
-      err.userMessage = reassignAlreadyPendingUserMessage(target, reader?.sentence);
-      throw err;
-    }
+    const refuseAlreadyPending = async (): Promise<void> => {
+      if (pending.includes(to)) throw await this.alreadyPendingRefusal(to, context);
+    };
+    await refuseAlreadyPending();
     const bySystem = context.isSystem === true;
     const isOverride = this.actors.isOverrideActor(context, raw.organization_id ?? null, pending);
     // The caller, resolved once: the slot test below and the own-slot test in
@@ -6652,8 +6648,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const from = String(input.from ?? slot ?? (replaced?.length === 1 ? replaced[0] : actorId)).trim();
     /** [#46497] The whole request changes hands, so the places nobody holds go with it. */
     let wholeRequest = replaced !== undefined;
-    let next: string[];
-    if (pending.includes(from)) {
+    const movesSlot = pending.includes(from);
+    if (movesSlot) {
       // Normal hand-off: the actor holds the slot being moved (or is a
       // system/admin caller acting on a real holder's slot).
       if (!bySystem && !isOverride && slot === undefined) {
@@ -6680,12 +6676,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           + `that slot moves only for its holder, an administrator, or the system`,
         );
       }
-      next = pending.map(a => (a === from ? to : a));
     } else if (isOverride) {
       // Admin rescue (#3424): the caller holds no slot — the slate is an
       // unstaffed-position literal or a set of departed approvers. Reassign the
       // whole request to a real approver so the normal decision flow can resume.
-      next = [to];
       wholeRequest = true;
     } else {
       throw new Error(`FORBIDDEN: '${from}' is not a pending approver on this request`);
@@ -6696,6 +6690,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.assertReassignTargetResolves(to, raw);
     await this.assertReassignTargetIsNotSubmitter(raw, to, viaOverride, context);
     await this.assertReassignTargetIsNotExcluded(raw, to, context);
+    // An email is stored in the spelling of the account it names, which every
+    // reader of the slot compares by exact text, and the slate may hold that
+    // account already.
+    to = await this.holders.storedSlotAddress(to);
+    await refuseAlreadyPending();
+    const next = movesSlot ? pending.map(a => (a === from ? to : a)) : [to];
     const now = this.clock.now().toISOString();
     // The tally counts against the open-time snapshot, so every slot this call
     // takes off the slate is the new approver's there too
@@ -6756,15 +6756,33 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
+   * The refusal of a reassign to somebody already on the slate. Beside the
+   * English `message`, the administrator's half in their language as the
+   * error's `userMessage`: the person by display name, never an id or an
+   * address, a position by its label.
+   */
+  private async alreadyPendingRefusal(to: string, context: ExecutionContext): Promise<Error> {
+    const reader = this.display.readerLabels(context);
+    const position = addressedPosition(to);
+    const target = position !== undefined
+      ? { position: (await this.display.notePositionLabels([position], reader)).get(position) ?? position }
+      : { person: to.includes(':') ? undefined : (await this.display.resolveUserNames([to])).get(to) };
+    const err = new Error(`VALIDATION_FAILED: '${to}' is already a pending approver`) as Error & { userMessage?: string };
+    err.userMessage = reassignAlreadyPendingUserMessage(target, reader?.sentence);
+    return err;
+  }
+
+  /**
    * Refuse a reassign target that resolves to no one (#25485): a slot nobody
    * can take strands the request, waiting on no one until an override actor
    * moves it again. `to` is a slot address in the spellings a slate holds, and
    * it resolves when:
    *
    *   - a user id or an email — a `sys_user` row carries it (`id`, or `email`
-   *     as stored: the spelling a default actor takes the slot under,
-   *     {@link actingAddresses}), and that user is a current member of the
-   *     request's organization: the screen every slate is built through
+   *     in any letter case; the slot then stores the account's own spelling,
+   *     the one a default actor takes it under, {@link actingAddresses}), and
+   *     that user is a current member of the request's organization: the
+   *     screen every slate is built through
    *     (`peopleOutsideOrganization`, `approval-service/current-members.ts`),
    *     which judges nobody for a request with no organization or in a
    *     deployment that keeps no memberships;
@@ -6834,7 +6852,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const position = addressedPosition(to);
     const holders = position !== undefined
       ? await this.holders.expandPositionUsers(
-        position, raw.organization_id ?? null, raw.organization_id ?? null, subjectOfRequest(raw),
+        position, raw.organization_id ?? null, subjectOfRequest(raw),
       )
       : [];
     const handsBack = position !== undefined
@@ -6908,7 +6926,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const org = raw.organization_id ?? null;
     if (position !== undefined) {
       const kept = [...excluded, ...(stepExcludesSubmitter(raw) ? await this.actors.submitterSlots(raw.submitter_id) : [])];
-      const holders = await this.holders.expandPositionUsers(position, org, org, subjectOfRequest(raw));
+      const holders = await this.holders.expandPositionUsers(position, org, subjectOfRequest(raw));
       if (!holders.length || !holders.every((holder) => slotsName(kept, holder))) return;
     } else if (!slotsName(excluded, to)) {
       return;
@@ -8996,7 +9014,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let literalTarget = false;
     if (escalateTo) {
       escalatees = withoutPlatformAdminAddress(await this.holders.expandPositionUsers(
-        escalateTo, raw.organization_id ?? null, raw.organization_id ?? null, subjectOfRequest(raw),
+        escalateTo, raw.organization_id ?? null, subjectOfRequest(raw),
       ));
       if (!escalatees.length) { escalatees = [escalateTo]; literalTarget = true; }
     }
@@ -9011,6 +9029,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       ? await this.holders.reassignTargetRefusal(escalateTo!, raw.organization_id ?? null, subjectOfRequest(raw))
       : undefined;
     if (unresolved !== undefined) escalatees = [];
+    // An email names its account in any letter case, and the slot stores the
+    // account's own spelling, as a reassign's does.
+    else if (action === 'reassign' && literalTarget) escalatees = [await this.holders.storedSlotAddress(escalateTo!)];
     // [#25573] A step that sets `excludeSubmitter: true` is never escalated
     // onto its submitter: they are left off the new slate (a position they
     // hold with others hands the slot to the others), and a target that is
@@ -10963,7 +10984,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * The text a reader reads on an approval action row, in the reader's
    * language: the ONE render both doors serve an action row by — the
    * approvals door's timeline ({@link listActions}) and [#37531] the generic
-   * data door (`action-locale-middleware.ts`: Setup's Approval Actions list,
+   * data door (`action-locale-middleware.ts`: Setup's Approval History list,
    * the action's record page, the export).
    *
    *  - `step_label`, where the row carries the column: the step's label from

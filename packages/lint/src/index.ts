@@ -425,7 +425,6 @@ export {
   APPROVAL_EXPRESSION_INVALID,
   APPROVAL_EXPRESSION_NO_EMPTY_POLICY,
   APPROVAL_DECISION_OUTPUTS_RESERVED,
-  APPROVAL_APPROVER_CROSS_ORG_UNSUPPORTED,
   APPROVAL_APPROVER_PLATFORM_ADMIN_AUTHORED,
   APPROVAL_EXCLUDE_FIELD_UNKNOWN,
   APPROVAL_EXCLUDE_FIELD_NOT_A_USER,
@@ -530,6 +529,7 @@ export type { SecurityFinding, SecuritySeverity } from './validate-security-post
 // names: in its handler (warning), or where it withholds the action (note).
 export {
   SECURITY_ACTION_HANDLER_READS_HIDDEN_FIELD,
+  SECURITY_ACTION_HANDLER_READS_UNMATCHED,
   SECURITY_ACTION_WITHHELD_BY_HIDDEN_FIELD,
 } from './validate-security-action-hidden-field.js';
 
@@ -1396,6 +1396,14 @@ export {
   JOB_BODY_DOES_NOT_COMPILE,
 } from './validate-hook-body-compiles.js';
 export type { HookBodyCompileFinding } from './validate-hook-body-compiles.js';
+
+// The script a flow's `script` step carries in `config.body` (#47329).
+export {
+  validateFlowScriptBodies,
+  FLOW_SCRIPT_BODY_DOES_NOT_COMPILE,
+  FLOW_SCRIPT_CAPABILITY_UNDECLARED,
+} from './validate-flow-script-bodies.js';
+export type { FlowScriptBodyFinding } from './validate-flow-script-bodies.js';
 
 // The same write-set question on the third surface — a flow `update_record`
 // node's structural `config.fields`. Shares the hook rule's field index and

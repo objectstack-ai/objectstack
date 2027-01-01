@@ -42,6 +42,7 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
     objectLabel: (o: any) => String(o?.label || o?.name || ''),
     objectPluralLabel: (o: any) => String(o?.label || o?.name || ''),
     dashboardLabel: (d: any) => String(d?.label || d?.name || ''),
+    pageLabel: (p: any) => String(p?.label || p?.name || ''),
   }),
 }));
 
@@ -208,6 +209,8 @@ import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
 import { WORKBENCH_HOME_BLOCK_TYPES, workbenchHomeBlock, workbenchHomeLayout } from '../workbenchHomeBlocks';
 import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES, CHAT_COMPOSER_MAX_FILE_SIZE } from '@object-ui/plugin-chatbot/core';
 import { DOCK_GRID_MAX_APPS, DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
+import { SidebarProvider } from '@object-ui/components';
+import { ShellPageActionsScope, ShellSidebarExpandFallback } from '../../../layout/ShellPageActions';
 import { ChatDockControlProvider, type ChatDockControl } from '../../../layout/chatDockControl';
 import { getAppComponent } from '../../../services/componentRegistry';
 import '../../../services/builtinComponents';
@@ -335,6 +338,38 @@ describe('WorkbenchHomePage', () => {
     expect(Array.from(screen.getByTestId('workbench-activity-line').children).map((n) => n.getAttribute('data-testid'))).toEqual([
       'home-activity',
     ]);
+  });
+
+  describe('「Recent」 lists no object and no list view: an app’s menu opens them in one click (objectstack#47340)', () => {
+    const at = Date.now();
+    const OBJECT = { id: 'object:account', type: 'object', name: 'account', href: '/apps/com.acme.crm/account', visitedAt: at };
+    const VIEW = { id: 'view:account:mine', type: 'view', object: 'account', name: 'mine', href: '/apps/com.acme.crm/account/view/mine', visitedAt: at };
+    const PAGE = { id: 'page:intro', type: 'page', name: 'intro', label: 'Intro', href: '/apps/com.acme.crm/page/intro', visitedAt: at };
+    const record = (i: number) => ({
+      id: `record:account:${i}`, type: 'record', label: `Record ${i}`, href: `/apps/com.acme.crm/account/record/${i}`, visitedAt: at,
+    });
+    const rowTypes = () => screen.getAllByTestId('home-recent-row').map((row) => row.getAttribute('data-recent-type'));
+
+    it.each([767, 1024])('%i px: a record, a dashboard and a page stay, the object and its view are left out', (width) => {
+      setViewportWidth(width);
+      recentFixture = [VIEW, record(1), OBJECT, SALES_DASHBOARD, PAGE];
+      render(<WorkbenchHomePage />);
+      expect(rowTypes()).toEqual(['record', 'dashboard', 'page']);
+    });
+
+    it('they are left out before the six are taken, so older records keep their place', () => {
+      setViewportWidth(767);
+      recentFixture = [...Array.from({ length: 6 }, (_, i) => ({ ...OBJECT, id: `object:o${i}`, name: `o${i}` })), record(1), record(2)];
+      render(<WorkbenchHomePage />);
+      expect(rowTypes()).toEqual(['record', 'record']);
+    });
+
+    it('with nothing else opened the section is not drawn, as before the first item (objectstack#46560)', () => {
+      setViewportWidth(1024);
+      recentFixture = [OBJECT, VIEW];
+      render(<WorkbenchHomePage />);
+      expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
+    });
   });
 
   it('Customize home ends the greeting line on a desktop, only for who may save a customization (objectstack#46560)', () => {
@@ -1324,5 +1359,46 @@ describe('WorkbenchHomePage: one task read feeds the column, the ask slot and th
     taskFind.mockResolvedValue({ data: [LATER], total: 1 });
     render(<WorkbenchHomePage />);
     await vi.waitFor(() => expect(screen.getByTestId('home-work-summary')).toHaveTextContent('«home.summary.tasks»'));
+  });
+});
+
+/**
+ * objectstack#47411 — with the sidebar collapsed (768 to 1024 px, or Ctrl+B at
+ * any wider window) the shell's corner button lay over the greeting. The home
+ * places the button itself, so the corner one is not drawn.
+ */
+describe('WorkbenchHomePage: the collapsed sidebar\'s button never lies over the page (objectstack#47411)', () => {
+  function renderCollapsed(open = false) {
+    return render(
+      <SidebarProvider open={open}>
+        <ShellPageActionsScope on={false} sidebarExpand>
+          <ShellSidebarExpandFallback />
+          <WorkbenchHomePage />
+        </ShellPageActionsScope>
+      </SidebarProvider>,
+    );
+  }
+
+  it.each([768, 1000, 1280])('at %i px the button starts the greeting\'s line, and the corner button is gone', (width) => {
+    setViewportWidth(width);
+    renderCollapsed();
+    const button = screen.getByTestId('shell-sidebar-expand');
+    expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(button.nextElementSibling).toContainElement(heading);
+  });
+
+  it('a page without the greeting gives the button the line above it', () => {
+    setViewportWidth(1280);
+    pagesFixture = [{ ...WORKBENCH_HOME_PAGE, regions: WORKBENCH_HOME_PAGE.regions.slice(1) }];
+    renderCollapsed();
+    expect(screen.getAllByTestId('shell-sidebar-expand')).toHaveLength(1);
+    expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
+  });
+
+  it('CONTROL: with the sidebar open there is no button', () => {
+    setViewportWidth(1280);
+    renderCollapsed(true);
+    expect(screen.queryByTestId('shell-sidebar-expand')).toBeNull();
   });
 });

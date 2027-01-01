@@ -99,6 +99,12 @@ async function mountAndFire(kind: Surface, decl: Record<string, unknown>, provid
     fireEvent.click(button);
     return button;
   }
+  return pressMenuMember();
+}
+
+/** Open the menu and press its member, which closes it (objectstack#46991); answer the trigger. */
+async function pressMenuMember() {
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   const trigger = screen.getByRole('button', { name: /more actions/i });
   fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
   const menu = await screen.findByRole('menu');
@@ -106,14 +112,13 @@ async function mountAndFire(kind: Surface, decl: Record<string, unknown>, provid
   return trigger;
 }
 
-/** Press the surface again: the button, or the menu member (the dropdown stays open, `onSelect` prevents its close). */
+/** Press the surface again: the button, or the member of the menu opened again. */
 async function pressAgain(kind: Surface) {
   if (kind !== 'action:menu') {
     fireEvent.click(screen.getByRole('button', { name: LABEL }));
     return;
   }
-  const menu = await screen.findByRole('menu');
-  fireEvent.click(within(menu).getByRole('menuitem', { name: LABEL }));
+  await pressMenuMember();
 }
 
 const isBusy = (face: HTMLElement) =>
@@ -212,7 +217,7 @@ describe('action:menu — the press guard does not reach the auto-trigger path',
       <ActionProvider handlers={{ script }} onResultDialog={resultDialog} onConfirm={async () => true} onToast={vi.fn()}>
         {surface('action:menu', {
           type: 'action:menu',
-          actions: [flagged('first_key', 'First key'), flagged('second_key', 'Second key'), declaration()],
+          actions: [flagged('first_key', 'First key'), flagged('second_key', 'Second key'), declaration({ resultDialog: { title: 'Key created', fields: [{ path: 'key' }] } })],
         })}
       </ActionProvider>,
     );
@@ -222,21 +227,17 @@ describe('action:menu — the press guard does not reach the auto-trigger path',
     expect(script.mock.calls.map((c) => c[0].name).sort()).toEqual(['first_key', 'second_key']);
 
     // Positive control for the guard: a press dispatches, a second press
-    // while that run is in flight does not.
-    fireEvent.pointerDown(screen.getByRole('button', { name: /more actions/i }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    const menu = await screen.findByRole('menu');
-    let answer!: (result: ActionResult) => void;
-    script.mockImplementation(() => new Promise<ActionResult>((resolve) => { answer = resolve; }));
-    fireEvent.click(within(menu).getByRole('menuitem', { name: LABEL }));
-    await waitFor(() => expect(script).toHaveBeenCalledTimes(3));
-    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: LABEL }));
+    // while that run is in flight (its result dialog open) does not.
+    await pressMenuMember();
+    await waitFor(() => expect(resultDialog).toHaveBeenCalledTimes(3));
+    expect(script).toHaveBeenCalledTimes(3);
+    await pressMenuMember();
     await act(async () => {});
     expect(script, 'a second press dispatched while the first was in flight').toHaveBeenCalledTimes(3);
 
     // Released once every run has settled: a press dispatches again.
-    script.mockImplementation(async () => ({ success: true }));
-    await act(async () => { answer({ success: true }); acks.forEach((a) => a()); });
-    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: LABEL }));
+    await act(async () => { acks.forEach((a) => a()); });
+    await pressMenuMember();
     await waitFor(() => expect(script).toHaveBeenCalledTimes(4));
   });
 });
@@ -376,13 +377,12 @@ describe('action:group — a member\'s face is drawn only while its request is o
       fireEvent.click(button);
       return button;
     }
-    // The menu stays open after a press (`onSelect` prevents its close), and
-    // while it is open the trigger is hidden from the accessibility tree.
-    const open = screen.queryByRole('menu');
-    const trigger = open ? null : screen.getByRole('button', { name: /actions/i });
-    if (trigger) fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    fireEvent.click(within(open ?? await screen.findByRole('menu')).getByRole('menuitem', { name: LABEL }));
-    return trigger as HTMLElement;
+    // A press closes the menu, so each press opens it first.
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    const trigger = screen.getByRole('button', { name: /actions/i });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: LABEL }));
+    return trigger;
   }
 
   it.each(MODES)('%s — not busy while the result dialog is open', async (mode) => {

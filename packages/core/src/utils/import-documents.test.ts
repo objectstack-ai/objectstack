@@ -128,6 +128,14 @@ describe('which rows are one document', () => {
 });
 
 describe('writing one document', () => {
+  it.each([[true, 'order-1'], [false, expect.stringMatching(/^[0-9a-f]{8}-/)]])('[#46593] an external object, its `id` required: %s. A document that owes its key gets none made up', async (required, id) => {
+    const declared = { name: 'order', external: { remoteName: 'orders' }, fields: { id: { type: 'text', required } } };
+    const done = await load([['A', '', '', 'p1', 1]], { p: { ...store.protocol, getMetaItem: async () => ({ item: declared }) } });
+    expect(codes(done)).toEqual(['created']);
+    // The store numbers a document that comes without an id.
+    expect(store.orders.map((o) => o.id)).toEqual([id]);
+  });
+
   it('[#45679] a stored document is not written its own key, and the dry run judges the same row', async () => {
     store.orders = [{ id: 'o1', no: 'A', note: 'old' }];
     const p = store.protocol;
@@ -238,6 +246,15 @@ describe('undo, progress and cancel', () => {
     });
     expect(announced).toEqual([store.orders.map((o) => o.id)]);
     expect(done.undoLog).toEqual({ created: store.orders.map((o) => o.id), updated: [] });
+  });
+
+  it('[#47314] a new document gets the id the driver makes, asked for once', async () => {
+    const asked: unknown[] = [];
+    const makeKeys = async ({ object, count }: Row) => { asked.push([object, count]); return Array.from({ length: count }, (_, i) => `key-${i}`); };
+    const done = await load([['A', '', '', 'p1', 1], ['B', '', '', 'p1', 1]], { p: { ...store.protocol, makeKeys } });
+    expect(asked).toEqual([['order', 2]]);
+    expect(store.orders.map((o) => o.id)).toEqual(['key-0', 'key-1']);
+    expect(done.documents).toMatchObject({ created: 2, failed: 0 });
   });
 
   it('the log is emptied, and stored so, before the first stored document changes; it returns when that document is refused', async () => {

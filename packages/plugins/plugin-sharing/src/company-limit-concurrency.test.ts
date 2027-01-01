@@ -2,8 +2,9 @@
 
 /**
  * [ADR-0117 D9] Two servers add a company to one organization at the same
- * moment: one of them does. On a real database per dialect; the PostgreSQL and
- * MySQL cases run where `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set.
+ * moment: one of them does. And two servers put two units under each other: one
+ * of them does. Both guards hold the organization (`organization-hold.ts`). On a
+ * real database per dialect; the PostgreSQL and MySQL cases run where `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -13,6 +14,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysBusinessUnit, SysOrganization } from '@objectstack/platform-objects/identity';
+import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
 import { bindCompanyLimitGuard, type CompanyLimitEngine } from './company-limit-guard.js';
 
 const BU = 'sys_business_unit';
@@ -61,7 +63,7 @@ async function spaceIn(database: Database): Promise<Record<string, unknown>> {
 }
 
 /** One server: its own engine and connections. `counted` runs when its guard has read the companies. */
-async function server(config: Record<string, unknown>, counted: () => Promise<void> = async () => {}, allowed = 1) {
+async function server(config: Record<string, unknown>, counted: () => Promise<void> = async () => {}, allowed = 1, walked?: (reads: string[]) => Promise<void>) {
   const driver = new SqlDriver(config as never);
   const engine = new ObjectQL({ logger: { debug() {}, info() {}, warn() {}, error() {} } } as never);
   engine.registerDriver(driver as never, true);
@@ -73,17 +75,21 @@ async function server(config: Record<string, unknown>, counted: () => Promise<vo
   }
   const requireTransaction = engine.canRequireTransaction(BU);
   expect(requireTransaction).toBe(true);
-  bindCompanyLimitGuard({
+  const host = (read: (object: string) => Promise<void>) => ({
     registerHook: engine.registerHook.bind(engine),
     unregisterHooksByPackage: engine.unregisterHooksByPackage.bind(engine),
     getDriverForObject: engine.getDriverForObject.bind(engine),
     getSchema: engine.getSchema.bind(engine),
     find: async (object: string, query: any, options: any) => {
       const rows = await engine.find(object, query, options);
-      if (object === BU) await counted();
+      reads.push(options?.lockRows === true ? `${object} held` : object);
+      await read(object);
       return rows;
     },
-  } as unknown as CompanyLimitEngine, {
+  }) as unknown as CompanyLimitEngine;
+  const reads: string[] = [];
+  if (walked) bindBusinessUnitParentCycleGuard(host(async (object) => { if (object === BU) await walked(reads); }), { requireTransaction });
+  bindCompanyLimitGuard(host(async (object) => { if (object === BU) await counted(); }), {
     gate: async () => (allowed === 1 ? undefined : { companiesAllowed: () => ({ allowed }) }), requireTransaction,
   });
   return engine;
@@ -140,5 +146,76 @@ describe.each(DATABASES)('two servers at the same moment on $id', (database) => 
     await one.insert('sys_organization', { id: ORG, name: ORG, slug: ORG }, { context: SYS });
     expect(await outcomeOf(one.insert(BU, company('acme'), { context: SYS }))).toBe('stored');
     expect(await outcomeOf(department!)).toBe('stored');
+  });
+});
+
+describe.each(DATABASES)('two units put under each other at the same moment on $id', (database) => {
+  const unit = (id: string) => ({ id, name: id, kind: 'department', organization_id: ORG });
+  const refusalOf = (write: Promise<unknown>) => write.then(() => 'stored', (error) => error);
+  const move = (engine: ObjectQL, id: string, parent: string) => refusalOf(
+    engine.update(BU, { id, parent_business_unit_id: parent }, { where: { id }, context: SYS }));
+
+  it.skipIf(!database.url)('the move that comes second is refused as the loop it would close', { timeout: 60_000 }, async () => {
+    const config = await spaceIn(database);
+    let second: Promise<unknown> | undefined;
+    let secondWalked = () => {};
+    const bothWalked = new Promise<void>((resolve) => { secondWalked = resolve; });
+    const two = await server(config, undefined, 1, async () => secondWalked());
+    // The first has read the tree. Now the second starts, and the first goes on once it has read the tree too, or
+    // has been waiting for it for a while.
+    const one = await server(config, undefined, 1, async () => {
+      second ??= move(two, 'b', 'a');
+      await Promise.race([bothWalked, new Promise((resolve) => { setTimeout(resolve, 1000); })]);
+    });
+    await one.insert('sys_organization', { id: ORG, name: ORG, slug: ORG }, { context: SYS });
+    await one.insert(BU, [unit('a'), unit('b')], { context: SYS });
+
+    const first = await move(one, 'a', 'b');
+    const refused = await second! as any;
+    const stored = (await one.find(BU, { where: {}, context: SYS })) as any[];
+    const tree = Object.fromEntries(stored.map((row) => [row.id, row.parent_business_unit_id ?? null]));
+
+    if (database.id === 'sqlite') {
+      // One writer and no row lock: the file itself turns one of them away.
+      expect([first, refused].filter((outcome) => outcome === 'stored')).toHaveLength(1);
+      expect(Object.values(tree).filter(Boolean)).toHaveLength(1);
+      return;
+    }
+    expect(first).toBe('stored');
+    expect(tree).toEqual({ a: 'b', b: null });
+    expect(refused).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'parent_business_unit_id', code: 'invalid_value' }] });
+    expect(refused.message).toContain("Business unit 'a' sits below 'b'");
+  });
+
+  it.skipIf(!database.url)('two moves that make no loop both land', { timeout: 60_000 }, async () => {
+    if (database.id === 'sqlite') return; // one writer for the whole file, as for any two writes
+    const config = await spaceIn(database);
+    let second: Promise<unknown> | undefined;
+    const two = await server(config, undefined, 1, async () => {});
+    const one = await server(config, undefined, 1, async () => {
+      second ??= move(two, 'b', 'a');
+      await new Promise((resolve) => { setTimeout(resolve, 200); });
+    });
+    await one.insert('sys_organization', { id: ORG, name: ORG, slug: ORG }, { context: SYS });
+    await one.insert(BU, [unit('a'), unit('b'), unit('top')], { context: SYS });
+    expect([await move(one, 'a', 'top'), await second]).toEqual(['stored', 'stored']);
+    const stored = (await one.find(BU, { where: {}, context: SYS })) as any[];
+    expect(Object.fromEntries(stored.map((row) => [row.id, row.parent_business_unit_id ?? null]))).toEqual({ a: 'top', b: 'a', top: null });
+  });
+
+  it.skipIf(!database.url)('the organization is held once for a move, and nothing is read for a write that leaves the parent alone', { timeout: 60_000 }, async () => {
+    const config = await spaceIn(database);
+    let reads: string[] = [];
+    const engine = await server(config, undefined, 1, async (all) => { reads = all; });
+    await engine.insert('sys_organization', { id: ORG, name: ORG, slug: ORG }, { context: SYS });
+    await engine.insert(BU, [unit('a'), unit('b')], { context: SYS });
+    expect(await move(engine, 'a', 'b')).toBe('stored');
+    // The hold, the walk, and the count of the companies, which finds the organization held.
+    expect(reads).toEqual(['sys_organization held', BU, BU]);
+
+    reads.length = 0;
+    await engine.update(BU, { id: 'a', name: 'Renamed' }, { where: { id: 'a' }, context: SYS });
+    await engine.update(BU, { id: 'a', name: 'Saved whole', parent_business_unit_id: 'b' }, { where: { id: 'a' }, context: SYS });
+    expect(reads).toEqual([]);
   });
 });

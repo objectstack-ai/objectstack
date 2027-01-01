@@ -105,11 +105,11 @@ export const zhCN: TranslationData = {
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in
         // `setup-nav-dead-key-tombstone.test.ts`.
-        nav_approval_requests: { label: '审批申请' },
+        nav_approval_requests: { label: '审批请求', keywords: ['审批申请'] },
         nav_approval_actions: { label: '审批历史' },
         // `审批委派` is sys_approval_delegation's object label, the page the entry
-        // opens (epic #39050); the former 「（外出）」 qualifier stays a search word.
-        nav_approval_delegations: { label: '审批委派', keywords: ['外出'] },
+        // opens (epic #39050); the former name stays a search word, shown as 「原名 …」.
+        nav_approval_delegations: { label: '审批委派', keywords: ['审批委派（外出）'] },
         nav_settings_localization: { label: '语言与区域', keywords: ['本地化'] },
         nav_exchange_rates: { label: '汇率' },
         nav_units_of_measure: { label: '计量单位' },
@@ -136,17 +136,18 @@ export const zhCN: TranslationData = {
         nav_notification_preferences: { label: '通知偏好' },
         nav_notification_templates: { label: '通知模板' },
 
-        nav_sessions: { label: '在线会话', keywords: ['会话'] },
+        nav_sessions: { label: '会话', keywords: ['在线会话'] },
         nav_audit_logs: { label: '审计日志' },
         nav_notifications: { label: '发送记录', keywords: ['通知'] },
         nav_notification_events: { label: '通知事件' },
 
         // Integrations — contributed at RUNTIME by the owning capability
         // plugins (ADR-0029 K2), so no static walk of SETUP_APP can see them.
-        // `Webhooks` stays the loanword deliberately: sys_webhook's own zh-CN
-        // object label is `Webhook` too, and this bundle is where that choice
-        // is now RECORDED rather than reached by falling back (#5750).
-        nav_webhooks: { label: 'Webhooks' },
+        // `Webhook` stays the loanword deliberately, spelled as sys_webhook's own
+        // zh-CN object label so the menu reads as the page it opens; this bundle
+        // is where that choice is RECORDED rather than reached by falling back
+        // (#5750).
+        nav_webhooks: { label: 'Webhook' },
         nav_http_deliveries: { label: 'HTTP 投递' },
         nav_datasources: { label: '数据源' },
         nav_connector_credentials: { label: '连接器凭据' },

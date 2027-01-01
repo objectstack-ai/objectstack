@@ -83,11 +83,11 @@ export const esES: TranslationData = {
         nav_organizations: { label: 'Organizaciones' },
         nav_invitations: { label: 'Invitaciones' },
 
-        nav_sharing_rules: { label: 'Reglas de Compartición' },
+        nav_sharing_rules: { label: 'Reglas de compartición' },
         nav_record_shares: { label: 'Detalle de uso compartido', keywords: ['Registros Compartidos'] },
         nav_queues: { label: 'Colas de trabajo', keywords: ['Colas'] },
-        nav_queue_members: { label: 'Miembros de Colas' },
-        nav_assignment_rules: { label: 'Reglas de Asignación' },
+        nav_queue_members: { label: 'Miembros de cola' },
+        nav_assignment_rules: { label: 'Reglas de asignación' },
         // Conditionally contributed by `@objectstack/plugin-auth` (only when an
         // external IdP is wired), so `check:app-nav-i18n` cannot see it — see
         // the rationale in `en.ts` (#6659). Wording matches this locale's
@@ -96,7 +96,7 @@ export const esES: TranslationData = {
         // Conditionally contributed by plugin-auth (only while SCIM is wired),
         // the same case as the entry above; see `en.ts` (#31123).
         nav_scim_credentials: { label: 'Credenciales SCIM' },
-        nav_api_keys: { label: 'Claves API' },
+        nav_api_keys: { label: 'Claves de API' },
         nav_access_overview: { label: 'Resumen de acceso' },
         nav_upgrade_notices: { label: 'Avisos de actualización' },
         nav_access_positions: { label: 'Puestos', keywords: ['Miembros de posiciones'] },
@@ -105,9 +105,9 @@ export const esES: TranslationData = {
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in
         // `setup-nav-dead-key-tombstone.test.ts`.
-        nav_approval_requests: { label: 'Solicitudes' },
-        nav_approval_actions: { label: 'Historial de Acciones' },
-        nav_approval_delegations: { label: 'Delegaciones (ausencia)' },
+        nav_approval_requests: { label: 'Solicitudes de aprobación', keywords: ['Solicitudes'] },
+        nav_approval_actions: { label: 'Historial de aprobaciones' },
+        nav_approval_delegations: { label: 'Delegaciones de aprobaciones', keywords: ['Delegaciones (ausencia)'] },
         nav_settings_localization: { label: 'Idioma y región', keywords: ['Localización'] },
         nav_exchange_rates: { label: 'Tipos de cambio' },
         nav_units_of_measure: { label: 'Unidades de medida' },
@@ -131,10 +131,10 @@ export const esES: TranslationData = {
         nav_job_runs: { label: 'Ejecuciones de tarea' },
         nav_settings_failing_jobs: { label: 'Tareas que fallan' },
         nav_public_forms: { label: 'Formularios públicos' },
-        nav_notification_preferences: { label: 'Preferencias de Notificación' },
-        nav_notification_templates: { label: 'Plantillas de Notificación' },
+        nav_notification_preferences: { label: 'Preferencias de notificación' },
+        nav_notification_templates: { label: 'Plantillas de notificación' },
 
-        nav_sessions: { label: 'Sesiones activas', keywords: ['Sesiones'] },
+        nav_sessions: { label: 'Sesiones', keywords: ['Sesiones activas'] },
         nav_audit_logs: { label: 'Registro de auditoría' },
         nav_notifications: { label: 'Registro de envíos', keywords: ['Notificaciones'] },
         nav_notification_events: { label: 'Eventos de notificación' },

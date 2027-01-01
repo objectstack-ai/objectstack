@@ -163,6 +163,8 @@ export function changesTo(before: Record<string, unknown>, after: Record<string,
       else out.push({ op: 'delete', path: [...path, key], before: was[key] });
     }
     const fresh = Object.keys(is).filter((key) => !Object.prototype.hasOwnProperty.call(was, key));
+    // Nothing of the literal stays, as in the `config` of a step that changed its type: it is emptied first, because a new key goes beside one that stays.
+    if (fresh.length > 0 && Object.keys(was).length > 0 && fresh.length === Object.keys(is).length) return;
     if (inOrder && Object.keys(was).length > 0) {
       // Placed in a round of its own, when each other key of the map is as it will be.
       if (out.length > known) return;
@@ -299,7 +301,7 @@ function withFolder({ ts }: SourceReader, text: string, folder: SyncedFolder): s
   return `${text.slice(0, afterImports)}\nimport * as ${folder} from './${folder}/index.js';${text.slice(afterImports, last.end)},\n  ${folder}: ${list}(${folder}),${text.slice(afterLast)}`;
 }
 
-const words = (name: string): string => name.split(/[_-]/).filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join('');
+const words = (name: string): string => name.split(/[._-]/).filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join('');
 
 const exportNameOf = (doc: Document): string => rowOf(doc.type).exportName(words(doc.name));
 

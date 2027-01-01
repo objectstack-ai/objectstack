@@ -362,6 +362,17 @@ describe('[#35399] owner_id follows the object\'s Change Owner switch (userActio
     }
   });
 
+  it('reads an unparsed external object whose owner_id copies the platform\'s column with other words as the author\'s', () => {
+    const copied = {
+      name: 'ext_supplier', external: { remoteName: 'supplier' },
+      fields: { owner_id: { ...OWNER_FIELD_DEF, label: 'Buyer', description: 'Who buys from this supplier.' } },
+    };
+    expect(ownerEntry({ ...copied, userActions: { transfer: false } })).toEqual(
+      { object: 'ext_supplier', field: 'owner_id', multiple: false, transferable: false, reason: 'transfer_off' },
+    );
+    expect(ownerEntry(copied)).toEqual({ object: 'ext_supplier', field: 'owner_id', multiple: false, transferable: true });
+  });
+
   it('counts the switched-off owner as not transferable, beside the transferable holdings', async () => {
     const summary = await countUserAssignedWork(fakeEngine(expenseSeed(), { configs: EXPENSE_CONFIGS }), 'u_gone', CALLER);
     expect(summary.objects).toEqual([

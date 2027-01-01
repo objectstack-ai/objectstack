@@ -461,7 +461,7 @@ describe('a reassignment on the record activity stream', () => {
       const moved = await rig.svc.reassign(requestId, { actorId: ADMIN, to: OTHER, comment: 'both left' }, asAdmin());
       expect(moved.request.pending_approvers).toEqual([OTHER]);
 
-      // The decision log, as Setup's Action History and its export read it:
+      // The decision log, as Setup's Approval History and its export read it:
       // each slot once, and nothing else tells the rows of the one call apart.
       const rows = await reassignRowsOf(rig, requestId);
       expect(rows.map((a) => a.reassign_from).sort()).toEqual([APPROVER, SECOND]);

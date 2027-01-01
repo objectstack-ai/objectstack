@@ -69,9 +69,12 @@ import type {
     AudienceCaller, Book, DocAudienceReader, ItemTranslationI18n, ResolvedBook, ResolveOptions, ResolverDoc, UnreachedBookDoc,
 } from '@objectstack/spec/system';
 import {
-    deploymentTranslateOptions, itemOwnerPackageId, itemTranslateOptions, preferredLocaleFromHeader, renderOperationMessage,
-    resolveBundleLocale,
+    deploymentTranslateOptions, itemOwnerPackageId, itemTranslateOptions,
+    preferredLocaleFromHeader, renderOperationMessage,
 } from '@objectstack/spec/system';
+import {
+    itemTranslationTable, readerLocale, readerTranslationTables, type ReaderI18n, type ReaderTranslationTables,
+} from '@objectstack/types';
 import { apiExposureDenialReason } from '@objectstack/spec/data';
 import { resolveObjectSortability } from '@objectstack/spec/api';
 import { canonicalMetaUrlType, unrecognisedMetaTypeRefusal } from '@objectstack/spec/shared';
@@ -109,6 +112,7 @@ import type { PackageAnswerForm } from './package-answer.js';
 import { listUnopenedBookDocs, meantForBook, warnUnopenedBookDocs, warnUnreachedBookDocs } from './book-unreached-docs.js';
 import type { UnopenedBookDoc } from './book-unreached-docs.js';
 import { metaRepresentationCaching } from './meta-representation-validator.js';
+import { withClearedReferences, type ClearedReferencesSources } from './meta-cleared-references.js';
 import { resolveNavDatasetAdmission, type NavDatasetAdmissionGate, type NavDatasetReads } from './meta-app-nav-dataset-admission.js';
 // [#23072] The recognition sentence and the arity rule's portable halves, for
 // the by-name doors' query decision ({@link metaItemQueryRefusal}).
@@ -2193,10 +2197,10 @@ export function createMetaItemReadGate(
         };
     }
 
-    if (metaType === 'action' || metaType === 'hook' || metaType === 'job') {
+    if (metaType === 'action' || metaType === 'hook' || metaType === 'job' || metaType === 'flow') {
         // Handler source is served to authors, by the test a skill's
         // `instructions` use ({@link mayReadSkillInstructions}); anyone else is
-        // served the action, the hook or the job without it
+        // served the action, the hook, the job or the flow without it
         // (`handler-source-read.ts`, `@objectstack/metadata-core`), on every
         // door and under both `arms`: a per-caller projection that refuses
         // nothing. Whether the caller is shown an action at all is the item
@@ -2465,9 +2469,9 @@ export function createMetaListReadGate(
         };
     }
 
-    if (metaType === 'action' || metaType === 'hook' || metaType === 'job') {
+    if (metaType === 'action' || metaType === 'hook' || metaType === 'job' || metaType === 'flow') {
         // The list face of the item gate's handler source arm: each action,
-        // hook or job without its handler's source for a caller who may not
+        // hook, job or flow without its handlers' source for a caller who may not
         // author metadata.
         return async (items) => {
             if (items.length === 0 || mayReadSkillInstructions(await sources.resolveCaller())) return items;
@@ -3852,25 +3856,46 @@ export const META_TRANSLATION_FAULT_WARNING =
  * mixes the locales that read with the fallback for the one that did not.
  */
 export function translationBundleOf(i18n: unknown, reportFault?: (warning: string) => void): any | undefined {
-    const service: any = i18n;
-    if (!service || typeof service.getLocales !== 'function' || typeof service.getTranslations !== 'function') {
-        return undefined;
-    }
-    const bundle: Record<string, any> = {};
+    return metaTranslationBundlesOf(i18n, undefined, reportFault)?.declared;
+}
+
+/**
+ * [#47374] {@link translationBundleOf}'s catalog, and the same one with the
+ * reader's PLATFORM language added (`readerTranslationTables`,
+ * `@objectstack/types`): read from the declared languages alone, a person who
+ * picked Arabic in a project that declares Chinese and English got the
+ * platform's menus in English. A fault is answered as
+ * {@link translationBundleOf} says.
+ */
+function metaTranslationBundlesOf(
+    i18n: unknown,
+    locale: string | undefined,
+    reportFault?: (warning: string) => void,
+): ReaderTranslationTables | undefined {
     try {
-        const locales: string[] = service.getLocales();
-        if (!locales.length) return undefined;
-        for (const locale of locales) {
-            const data = service.getTranslations(locale);
-            if (data && typeof data === 'object') bundle[locale] = data;
-        }
+        return readerTranslationTables(i18n as ReaderI18n, locale);
     } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         logWarn(`[meta] The translations could not be read (${reason}), so labels and descriptions are served untranslated.`);
         reportFault?.(META_TRANSLATION_FAULT_WARNING);
         return undefined;
     }
-    return Object.keys(bundle).length ? bundle : undefined;
+}
+
+/**
+ * [#47374] The catalog an item is translated from: the declared languages when
+ * the package that owns it declares `i18n`, else the reader's platform language
+ * too (`itemTranslationTable`, `@objectstack/types`). The owner is
+ * {@link metaItemTranslateOptions}'s, so an item's catalog and its options
+ * cannot come from different owners.
+ */
+function itemBundleOf(
+    i18n: unknown,
+    bundles: ReaderTranslationTables | undefined,
+    packagedBase: unknown,
+    item: unknown,
+): any | undefined {
+    return itemTranslationTable(i18n as ReaderI18n, bundles, itemOwnerPackageId(packagedBase, item));
 }
 
 /**
@@ -3887,7 +3912,7 @@ export function translationBundleOf(i18n: unknown, reportFault?: (warning: strin
  * ITEM's options are {@link metaItemTranslateOptions}.
  *
  * [#36466] `locale` is the request's tag NEGOTIATED against the locales the
- * service holds ({@link negotiatedTranslationLocale}), the tag the server-side
+ * service holds (`readerLocale`, `@objectstack/types`), the tag the server-side
  * readers hand the same translators (objectql's `negotiatedMessageLocale`,
  * plugin-approvals' `negotiatedReaderLocale`). Handed the raw tag, an `en-US`
  * request in a deployment authored in `en` that holds an `en` pack was not the
@@ -3895,7 +3920,7 @@ export function translationBundleOf(i18n: unknown, reportFault?: (warning: strin
  * where those readers name the same object `Account`.
  */
 export function metaTranslateOptions(i18n: unknown, locale: string): ResolveOptions {
-    return deploymentTranslateOptions(i18n as ItemTranslationI18n, negotiatedTranslationLocale(i18n, locale));
+    return deploymentTranslateOptions(i18n as ItemTranslationI18n, readerLocale(i18n as ReaderI18n, locale));
 }
 
 /**
@@ -3914,40 +3939,9 @@ export function metaItemTranslateOptions(
 ): ResolveOptions {
     return itemTranslateOptions(
         i18n as ItemTranslationI18n,
-        negotiatedTranslationLocale(i18n, locale),
+        readerLocale(i18n as ReaderI18n, locale),
         itemOwnerPackageId(packagedBase, item),
     );
-}
-
-/**
- * [#36466] The locale `service` can ANSWER in, for the tag the request asked
- * for: `resolveBundleLocale` (`@objectstack/spec/system`, the platform's one
- * locale ladder) over what `getLocales()` reports — the question objectql's
- * `negotiatedMessageLocale` and plugin-approvals' `negotiatedReaderLocale` ask,
- * over the same set. ⛔ No rule of its own: neither of those is reachable from
- * this package without a new export, so only the offered-set plumbing is
- * repeated here.
- *
- * The requested tag passes through untouched when there is nothing to
- * negotiate against (no service, no `getLocales`, a throwing, empty or
- * non-array answer, or no match), so a request for a locale the deployment
- * holds no pack for still walks the declared chain to the default locale.
- */
-function negotiatedTranslationLocale(service: any, requested: string): string {
-    if (!service || typeof service.getLocales !== 'function') return requested;
-    let available: unknown;
-    try {
-        available = service.getLocales();
-    } catch {
-        // `translationBundleOf` reports the same fault; the request's tag stands.
-        return requested;
-    }
-    if (!Array.isArray(available) || available.length === 0) return requested;
-    const offered: Record<string, true> = {};
-    for (const code of available) {
-        if (typeof code === 'string' && code.length > 0) offered[code] = true;
-    }
-    return resolveBundleLocale(offered, requested) ?? requested;
 }
 
 /**
@@ -4331,9 +4325,10 @@ export async function translateMetaTypesListing(
     const listing: any = payload;
     if (!listing || typeof listing !== 'object' || !Array.isArray(listing.entries)) return payload;
     const i18n = await sources.resolveI18nService();
-    const bundle = translationBundleOf(i18n, (warning) => sources.reportTranslationFault?.(warning));
-    if (!bundle) return payload;
     const locale = sources.requestLocale(i18n);
+    // The platform's own text: read in the reader's language, declared or not.
+    const bundle = metaTranslationBundlesOf(i18n, locale, (warning) => sources.reportTranslationFault?.(warning))?.platform;
+    if (!bundle) return payload;
     if (!locale) return payload;
     const {
         resolveMetadataTypeLabel,
@@ -4389,8 +4384,8 @@ export async function translateMetaList(
         : (raw && typeof raw === 'object' && Array.isArray(raw.items) ? raw.items : null);
     if (!arr) return items;
     const i18n = await sources.resolveI18nService();
-    const bundle = translationBundleOf(i18n, (warning) => sources.reportTranslationFault?.(warning));
     const locale = sources.requestLocale(i18n);
+    const bundles = metaTranslationBundlesOf(i18n, locale, (warning) => sources.reportTranslationFault?.(warning));
     if (!locale) return items;
     const { translateMetadataDocument } = await import('@objectstack/spec/system');
     // [#8284 · #20730] One protocol resolution for the whole page, for every
@@ -4414,7 +4409,7 @@ export async function translateMetaList(
                 ?? (await objectPairRelatedListsBundleOf(p, metaType, item, packagedBase, pairBundles));
         const patchBundles = p === undefined ? undefined : await patchTranslationBundlesOf(p, metaType, item?.name, packageBundles);
         const options = metaItemTranslateOptions(i18n, locale, packagedBase, item);
-        const out = translateMetadataDocument(metaType, item, bundle, {
+        const out = translateMetadataDocument(metaType, item, itemBundleOf(i18n, bundles, packagedBase, item), {
             ...options,
             packagedBase,
             ...(pairBundle !== undefined ? { pairBundle: pairBundle as any } : {}),
@@ -4470,8 +4465,8 @@ export async function translateMetaDocument(
     if (!document || typeof document !== 'object') return document;
     if (!(await isTranslatableMetaType(metaType))) return document;
     const i18n = await sources.resolveI18nService();
-    const bundle = translationBundleOf(i18n, (warning) => sources.reportTranslationFault?.(warning));
     const locale = sources.requestLocale(i18n);
+    const bundles = metaTranslationBundlesOf(i18n, locale, (warning) => sources.reportTranslationFault?.(warning));
     if (!locale) return document;
     if (metaType === 'view') {
         const { isAggregatedViewContainer } = await import('@objectstack/spec/ui');
@@ -4479,7 +4474,7 @@ export async function translateMetaDocument(
             return translateMetaViewContainer(
                 sources,
                 document as Record<string, unknown>,
-                bundle,
+                (packagedBase, view) => itemBundleOf(i18n, bundles, packagedBase, view),
                 (packagedBase, view) => metaItemTranslateOptions(i18n, locale, packagedBase, view),
             );
         }
@@ -4499,7 +4494,7 @@ export async function translateMetaDocument(
     // [#33952] Each patching package's own translations: a patched field slot's second rank.
     const patchBundles = p === undefined ? undefined : await patchTranslationBundlesOf(p, metaType, (document as any)?.name);
     const options = metaItemTranslateOptions(i18n, locale, packagedBase, document);
-    const translated = translateMetadataDocument(metaType, document as any, bundle, {
+    const translated = translateMetadataDocument(metaType, document as any, itemBundleOf(i18n, bundles, packagedBase, document), {
         ...options,
         packagedBase,
         ...(pairBundle !== undefined ? { pairBundle: pairBundle as any } : {}),
@@ -4556,7 +4551,7 @@ export async function translateMetaDocument(
 async function translateMetaViewContainer(
     sources: MetaListTranslationSources,
     container: Record<string, unknown>,
-    bundle: unknown,
+    bundleFor: (packagedBase: unknown, view: unknown) => unknown,
     optionsFor: (packagedBase: unknown, view: unknown) => ResolveOptions,
 ): Promise<Record<string, unknown>> {
     const object = deriveViewContainerObject(container);
@@ -4570,8 +4565,9 @@ async function translateMetaViewContainer(
     const translate = (view: Record<string, unknown>, baseName: unknown): Record<string, unknown> => {
         const packagedBase = packagedObjectBaseOf(protocol, 'view', baseName);
         // [#43800] An expanded view is owned by the package of its container.
-        return translateView(view as any, bundle as any, {
-            ...optionsFor(packagedBase, itemOwnerPackageId(view) === undefined ? container : view),
+        const owned = itemOwnerPackageId(view) === undefined ? container : view;
+        return translateView(view as any, bundleFor(packagedBase, owned) as any, {
+            ...optionsFor(packagedBase, owned),
             packagedBase,
         }) as unknown as Record<string, unknown>;
     };
@@ -5826,6 +5822,8 @@ export interface MetaItemAnswerSources extends MetaItemReadGateSources {
      * serves it ({@link projectMetaActionForCaller}).
      */
     resolveObjectMasker(): Promise<(objectName: string) => Promise<ObjectSchemaMaskPosture>>;
+    /** [#47369] The engine's own list of references a delete clears, UNFILTERED: only {@link withClearedReferences} reads it. Optional: a transport that supplies none serves no list. */
+    resolveClearedReferences?: ClearedReferencesSources['resolveClearedReferences'];
 }
 
 /** The request facts the item chain reads — no transport shape. */
@@ -5965,7 +5963,8 @@ export function createMetaItemAnswer(
         // 5. The body — translation, and `sortability` beside an object schema,
         //    over [#22250] the caller's runtime view of what step 4 serves.
         const runtime = await resolveObjectSchemaRuntimeView(visible, maskPosture);
-        const served = await sources.translateEnvelope(envelope ?? {}, visible, runtime.document);
+        const served = await withClearedReferences(sources, request, envelope,
+            await sources.translateEnvelope(envelope ?? {}, visible, runtime.document));
         // 6. [#27627] The validator of what is served — over `served`, never an earlier stage of it.
         return { kind: 'serve', envelope: served, ...metaRepresentationCaching(served, cacheControl) };
     };

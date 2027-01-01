@@ -15,33 +15,20 @@
  * An object's label in a language is the metadata route's answer
  * (`GET /meta/object`), and nothing here is a second way to get it:
  *
- *  - the bundle is every locale the `i18n` service holds, keyed by locale;
- *  - the options are the route's: the request's locale NEGOTIATED against
- *    those locales (`resolveBundleLocale`, the platform's one ladder), then
- *    what the package that owns the object declared (`itemTranslateOptions`,
- *    objectstack#43800);
+ *  - the bundle and the options are the route's, by the package that owns the
+ *    object (`readerTranslation`, `@objectstack/types`, objectstack#43800);
  *  - the translator is the spec's `translateObject`, handed the object's
  *    packaged declaration (`registry.getPackagedObjectBase`) so a renamed
  *    packaged object reads its rename, never the catalog's translation of its
  *    old label (ADR-0029 D9.2a).
- *
- * The same few lines of glue each server-side reader carries around that rule
- * (rest's `metaItemTranslateOptions`, objectql's `negotiatedMessageLocale`,
- * plugin-approvals' reader labels); none is reachable from this package without
- * a new export, so only the plumbing is repeated.
  *
  * Every read is feature-detected and survives a throw: with no service, no
  * locale, or a service that cannot hand its translations over, the authored
  * label stands — the sentence the page showed before.
  */
 
-import {
-  itemOwnerPackageId,
-  itemTranslateOptions,
-  resolveBundleLocale,
-  translateObject,
-  type TranslationBundle,
-} from '@objectstack/spec/system';
+import { itemOwnerPackageId, translateObject } from '@objectstack/spec/system';
+import { readerTranslation } from '@objectstack/types';
 
 /** An object's label in `locale`: the translated one, else `label` as authored. */
 export type CurrencyLockObjectLabel = (object: { name: string; label: string }, locale: string | undefined) => string;
@@ -64,20 +51,6 @@ interface RegistryLike {
 
 const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
-/** Every locale the service holds, keyed by locale; `undefined` when it holds none or cannot say. */
-function bundleOf(i18n: I18nLike): TranslationBundle | undefined {
-  if (typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return undefined;
-  const locales = i18n.getLocales();
-  if (!Array.isArray(locales)) return undefined;
-  const bundle: Record<string, unknown> = {};
-  for (const code of locales) {
-    if (!nonEmpty(code)) continue;
-    const data = i18n.getTranslations(code);
-    if (data && typeof data === 'object') bundle[code] = data;
-  }
-  return Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined;
-}
-
 /**
  * The lock's object-label reader over the `i18n` service and the object
  * registry, both read at each ask (the service registers after the settings
@@ -92,19 +65,17 @@ export function currencyLockObjectLabels(
     try {
       const i18n = readI18n() as I18nLike | undefined;
       if (!i18n || typeof i18n !== 'object') return object.label;
-      const bundle = bundleOf(i18n);
-      if (!bundle) return object.label;
+      const reader = readerTranslation(i18n, locale);
+      if (!reader) return object.label;
       const registry = readRegistry() as RegistryLike | undefined;
       const base =
         registry && typeof registry.getPackagedObjectBase === 'function'
           ? registry.getPackagedObjectBase(object.name)
           : undefined;
+      const { bundle, options } = reader.forItem(itemOwnerPackageId(base, registry?.getObject?.(object.name)));
+      if (!bundle) return object.label;
       const translated = translateObject({ name: object.name, label: object.label }, bundle, {
-        ...itemTranslateOptions(
-          i18n,
-          resolveBundleLocale(bundle as Record<string, unknown>, locale) ?? locale,
-          itemOwnerPackageId(base, registry?.getObject?.(object.name)),
-        ),
+        ...options,
         ...(base && typeof base === 'object' ? { packagedBase: base } : {}),
       }).label;
       return nonEmpty(translated) ? translated : object.label;

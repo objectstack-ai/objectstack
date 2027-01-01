@@ -204,3 +204,30 @@ describe('secretUnionReadView', () => {
     expect(view.getConfigs()).toBe(configs);
   });
 });
+
+// [#47324] The Turso REMOTE transport: the boot skipped the schema sync, so it measured no table.
+describe('absentTableReads: whereUnmeasured, over a boot that skipped the schema sync', () => {
+  const skipped = { tableAbsent: () => false, schemaSync: 'skipped' as const };
+  const refusal = (text: string) => Object.assign(new Error('The database refused to run this query'), { code: 'DATABASE_ERROR', cause: new Error(text) });
+  const noTable = () => Promise.reject(refusal('SQLITE_ERROR: no such table: sys_email'));
+
+  it('reads any missing table as no rows, and names it', async () => {
+    const reads = absentTableReads(skipped, undefined, { whereUnmeasured: true });
+    await expect(reads.rows('sys_email', noTable)).resolves.toEqual([]);
+    await expect(reads.rows('sys_audit_log', async () => ['row'])).resolves.toEqual(['row']);
+    expect(reads.line()).toContain('sys_email');
+  });
+
+  it('⛔ hands on every other refusal: a missing column, another object\'s table', async () => {
+    const reads = absentTableReads(skipped, undefined, { whereUnmeasured: true });
+    await expect(reads.rows('sys_email', () => Promise.reject(refusal('SQLITE_ERROR: no such column: body_text')))).rejects.toMatchObject({ code: 'DATABASE_ERROR' });
+    await expect(reads.rows('sys_audit_log', noTable)).rejects.toMatchObject({ code: 'DATABASE_ERROR' });
+  });
+
+  it.each([
+    ['it is not asked for', skipped, {}],
+    ['the boot measured its tables', { tableAbsent: () => false, schemaSync: 'deferred' as const }, { whereUnmeasured: true }],
+  ])('hands the refusal on where %s', async (_why, stack, options) => {
+    await expect(absentTableReads(stack, undefined, options).rows('sys_email', noTable)).rejects.toMatchObject({ code: 'DATABASE_ERROR' });
+  });
+});

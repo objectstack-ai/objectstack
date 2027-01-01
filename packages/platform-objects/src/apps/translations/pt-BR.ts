@@ -107,10 +107,11 @@ export const ptBR: TranslationData = {
         // Setup for the approvals app; its key is tombstoned in
         // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Solicitações de aprovação' },
-        nav_approval_actions: { label: 'Histórico de ações' },
-        // `Delegações de aprovação` matches sys_approval_delegation's object
-        // plural label; `(ausência)` renders the entry's own "(OOO)" qualifier.
-        nav_approval_delegations: { label: 'Delegações de aprovação (ausência)' },
+        nav_approval_actions: { label: 'Histórico de aprovações' },
+        // `Delegações de aprovação` is sys_approval_delegation's object
+        // plural label, the page the entry opens; the former name stays a
+        // search word.
+        nav_approval_delegations: { label: 'Delegações de aprovação', keywords: ['Delegações de aprovação (ausência)'] },
 
         // Each nav_settings_* entry reads as its hub card's title in
         // service-settings' pt-BR bundle (`setup-nav-hub-parity.test.ts`), so the
@@ -142,7 +143,7 @@ export const ptBR: TranslationData = {
         nav_notification_preferences: { label: 'Preferências de notificação' },
         nav_notification_templates: { label: 'Modelos de notificação' },
 
-        nav_sessions: { label: 'Sessões ativas', keywords: ['Sessões'] },
+        nav_sessions: { label: 'Sessões', keywords: ['Sessões ativas'] },
         nav_audit_logs: { label: 'Log de auditoria' },
         nav_notifications: { label: 'Registro de envios', keywords: ['Notificações'] },
         nav_notification_events: { label: 'Eventos de notificação' },

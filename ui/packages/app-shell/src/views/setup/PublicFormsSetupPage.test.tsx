@@ -11,7 +11,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 // First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
 import '@objectstack/spec/kernel';
 
@@ -82,6 +82,7 @@ vi.mock('../studio-design/packageSummaryRead.js', () => ({
 }));
 
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
+import { readSetupArrival } from '../studio-design/setupCounterpart';
 import { AFTER_SUBMIT_RECIPE_URL, PublicFormsSetupPage } from './PublicFormsSetupPage';
 
 const sharing = (enabled?: boolean) => ({
@@ -115,9 +116,16 @@ function served(systemPermissions: string[]): MePermissionsAuthenticatedResponse
   } as MePermissionsAuthenticatedResponse;
 }
 
-function host(systemPermissions: string[]) {
+/** Where the page is now, and the navigation's state. */
+function Where() {
+  const { pathname, state } = useLocation();
+  return <span data-testid="where">{JSON.stringify({ pathname, state })}</span>;
+}
+
+function host(systemPermissions: string[], address = '/') {
   return ({ children }: { children: ReactNode }) => (
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[address]}>
+      <Where />
       <MePermissionsProvider initialPermissions={served(systemPermissions)}>{children}</MePermissionsProvider>
     </MemoryRouter>
   );
@@ -159,8 +167,58 @@ describe('PublicFormsSetupPage', () => {
     expect(screen.getByTestId('public-form-switch-web_to_lead')).toBeDisabled();
   });
 
+  // objectstack#47393 — an empty list leads on: to Studio's forms for whoever may open Studio.
+  it('with no form: links to the forms in Studio for a reader who may open Studio', async () => {
+    render(<PublicFormsSetupPage />, { wrapper: host([...ADMIN, 'studio.access']) });
+    const empty = await screen.findByTestId('public-forms-empty');
+    expect(empty).toHaveTextContent('«publicFormsSetup.emptyBody»');
+    expect(within(empty).getByRole('link', { name: '«publicFormsSetup.emptyAction»' })).toHaveAttribute('href', '/studio/~all/metadata/form');
+  });
+
+  it('with no form: a reader who may not open Studio is told whom to ask, and gets no link', async () => {
+    render(<PublicFormsSetupPage />, { wrapper: host(ADMIN) });
+    const empty = await screen.findByTestId('public-forms-empty');
+    expect(empty).toHaveTextContent('«publicFormsSetup.emptyBodyNoStudio»');
+    expect(within(empty).queryByRole('link')).toBeNull();
+  });
+
   // objectstack#40303 — a form with no label or title is listed by its object's
   // label, never by its first section's heading.
+  it('links to Studio in the header and on each row for a reader who may open it (objectstack#47493)', async () => {
+    fake.items = [form(true), form(true, { name: 'loose', _packageId: undefined, sharing: { ...sharing(true), publicLink: 'loose' } })];
+    render(<PublicFormsSetupPage />, { wrapper: host([...ADMIN, 'studio.access']) });
+    await waitFor(() => expect(screen.getByTestId('public-form-design-web_to_lead')).toHaveAttribute('href', '/studio/crm/metadata/form/web_to_lead'));
+    expect(screen.getByTestId('public-forms-new-in-studio')).toHaveAttribute('href', '/studio/~all/metadata/form');
+    // A form that names no package has nowhere in Studio to open.
+    expect(screen.getByTestId('public-form-row-loose')).toBeInTheDocument();
+    expect(screen.queryByTestId('public-form-design-loose')).toBeNull();
+    expect(screen.queryByTestId('studio-return')).toBeNull();
+  });
+
+  it.each(['public-form-design-web_to_lead', 'public-forms-new-in-studio'])('%s tells Studio which page to come back to', async (link) => {
+    fake.items = [form(true)];
+    const page = '/apps/setup/component/forms/public-forms';
+    render(<PublicFormsSetupPage />, { wrapper: host([...ADMIN, 'studio.access'], page) });
+    fireEvent.click(await screen.findByTestId(link));
+    const now = JSON.parse(screen.getByTestId('where').textContent!);
+    expect(now.pathname).toMatch(/^\/studio\//);
+    expect(readSetupArrival(now.state)).toBe(page);
+  });
+
+  it('has no link to Studio for a reader who may not open it', async () => {
+    fake.items = [form(true)];
+    render(<PublicFormsSetupPage />, { wrapper: host(ADMIN, '/?studio=%2Fstudio%2Fcrm%2Fmetadata%2Fform') });
+    await screen.findByTestId('public-form-row-web_to_lead');
+    for (const id of ['public-form-design-web_to_lead', 'public-forms-new-in-studio', 'studio-return']) expect(screen.queryByTestId(id)).toBeNull();
+  });
+
+  it('goes back to the Studio page that opened it (objectstack#47493)', async () => {
+    fake.items = [form(true)];
+    const from = '/studio/crm/metadata/form/web_to_lead';
+    render(<PublicFormsSetupPage />, { wrapper: host([...ADMIN, 'studio.access'], `/?studio=${encodeURIComponent(from)}`) });
+    await waitFor(() => expect(screen.getByTestId('studio-return')).toHaveAttribute('data-target', from));
+  });
+
   it('names a form with no label or title by its object, not its first section', async () => {
     fake.items = [form(true, { label: undefined, title: undefined, sections: [{ name: 'about', label: 'About you', fields: [] }] })];
     fake.packages.set('crm', { writable: true, manifest: { id: 'crm' } });

@@ -326,9 +326,8 @@ const APPROVER_COLS_ZH: NonNullable<FlowFieldZh['cols']> = {
   organization: {
     label: '所属组织',
     help:
-      '到同一集团的另一个组织里找这个审批人,而不是请求所在的组织,例如由集团 CFO 审批某个工厂的采购单。留空则用请求所在的组织。' +
-      '要到别的组织找人时,填 `$root` 表示集团最顶层的组织(总部),填 `$parent` 表示请求所在组织的直接上级组织,' +
-      '或直接填写目标组织的标识(slug)。',
+      '这一项已停用:审批人只在请求所在的组织里查找。请清空它,再确认「类型」和「值」指向这个组织里的人。' +
+      '要让集团的人审批某家公司的请求,请把各公司建成同一个组织下的业务单元,再把集团的岗位填为审批人。',
   },
 };
 
@@ -493,15 +492,19 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
       help: '本步骤如何运行。“调用函数”会调用已注册的函数 —— 真正执行逻辑的路径。',
       opts: { invoke_function: '调用函数', email: '邮件', slack: 'Slack' },
     },
-    function: { label: '函数', help: '要调用的已注册函数 —— 经 defineStack({ functions }) 声明。优先于动作类型。' },
-    inputs: { label: '输入', help: '传给函数的值。每个值是字面量,或按流程变量求值的公式。' },
-    outputVariable: { label: '输出变量', help: '绑定函数返回值的流程变量,供后续步骤使用。' },
+    body: {
+      label: '脚本',
+      help: '在服务器沙箱中运行的 JavaScript。用 ctx.input 读取下面的“输入”,返回值就是本步骤的结果。脚本不读写记录:请用它前后的记录步骤来读写。',
+    },
+    function: { label: '函数', help: '不写脚本时使用:应用代码经 defineStack({ functions }) 注册的函数。一个步骤只能有脚本或函数其中之一。' },
+    inputs: { label: '输入', help: '脚本用 ctx.input 读取、或传给函数的值。每个值是字面量,或按流程变量求值的公式。' },
+    outputVariable: { label: '输出变量', help: '绑定返回值的流程变量,供后续步骤使用。' },
     template: { label: '模板', help: '消息模板 id。' },
     recipients: { label: '收件人', help: '每行一个收件人(用户 id、字段引用或地址)。' },
     variables: { label: '模板变量', help: '注入模板的值。' },
     script: {
       label: '代码(不执行)',
-      help: '内置运行时不执行内联脚本 —— 此节点为 no-op。请把逻辑移入已注册函数并使用“调用函数”。',
+      help: '已停用的旧写法,从未执行过。请把逻辑移到“脚本”,或移入已注册的函数。',
     },
     timeoutMs: { label: '超时(毫秒)' },
   },

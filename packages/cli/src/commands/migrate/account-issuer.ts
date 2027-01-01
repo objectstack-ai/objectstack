@@ -15,6 +15,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { previewedBoot } from '../../utils/previewed-boot.js';
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 
 /**
@@ -106,12 +107,11 @@ export default class MigrateAccountIssuer extends Command {
       stack = await bootSchemaStack({
         jsonOutput: flags.json,
         ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
-        deferSchemaDdl: true,
-        readOnlyProbe: true,
+        ...previewedBoot(false),
       });
     } catch (error: any) {
       if (flags.json) {
-        await emitJson({ error: 'boot_failed', detail: error?.message ?? String(error) }, 1, { compact: true });
+        await emitJson({ error: 'boot_failed', detail: error?.message ?? String(error), ...errorCodeFields(error) }, 1, { compact: true });
         return;
       }
       printError(error?.message ?? String(error));

@@ -1152,7 +1152,9 @@ const PER_APP_SETTINGS_PLATFORM_ONLY =
   + 'literal, so correct it there rather than filling the gap from an application. For an '
   + 'application\'s own copy use the groups this bundle does declare, in the order it '
   + "declares them — 'objects', 'picklists', 'apps', 'messages', 'globalActions', 'dashboards', "
-  + "'datasets', 'reports', 'pages', 'forms', 'flows', 'hooks', 'positions', 'permissions', 'queues', 'books', "
+  + "'datasets', 'reports', 'pages', 'forms', 'flows', 'hooks', 'positions', 'permissions', "
+  + "'capabilities', 'queues', "
+  + "'knowledgeSources', 'books', "
   + "'mappings', 'packages', 'metadataForms', 'settingsCommon'. "
   + "Note the last one: 'settingsCommon' IS "
   + 'on this face, so the Settings UI shell strings an application may translate (the source '
@@ -2604,6 +2606,31 @@ const appTranslationDataShape = () => ({
   })).optional().describe('Permission-set translations keyed by permission-set name'),
 
   /**
+   * Capability translations keyed by capability name
+   * (`CapabilityDeclaration.name`, `security/capabilities.ts`, the stack's
+   * `capabilities[]`).
+   *
+   *   capabilities.<name>.label        → the capability's own `label`
+   *   capabilities.<name>.description  → the capability's own `description`
+   *
+   * A capability is what an administrator switches on in a permission set, so
+   * its two strings are read beside the set's own. Overlaid by
+   * `translateCapability` (`i18n-resolver.ts`) on every served `capability`
+   * document (`GET /meta/capability`, the list every console surface that names
+   * a capability reads). The name may carry dots (`billing.refund`); it is one
+   * key. The platform's own capabilities are named by the console's locale
+   * packs, not by this group.
+   */
+  capabilities: z.record(z.string(), strictObject({
+    surface: 'this capability translation',
+    history: TRANSLATION_HISTORY,
+    aliases: { name: 'label', title: 'label' },
+  }, {
+    label: z.string().optional().describe("Translated capability label — overlays the capability's own `label`"),
+    description: z.string().optional().describe("Translated capability description — overlays the capability's own `description`"),
+  })).optional().describe('Capability translations keyed by capability name'),
+
+  /**
    * Ownership-queue translations keyed by queue name (`Queue.name`,
    * `security/queue.zod.ts`, the stack's `queues[]`).
    *
@@ -2625,6 +2652,27 @@ const appTranslationDataShape = () => ({
     label: z.string().optional().describe("Translated queue label — overlays the queue's own `label`"),
     description: z.string().optional().describe("Translated queue description — overlays the queue's own `description`"),
   })).optional().describe('Ownership-queue translations keyed by queue name'),
+
+  /**
+   * Knowledge-source translations keyed by source name (`KnowledgeSource.name`,
+   * `ai/knowledge-source.zod.ts`, the stack's `knowledgeSources[]`).
+   *
+   *   knowledgeSources.<name>.label        → the source's own `label`
+   *   knowledgeSources.<name>.description  → the source's own `description`
+   *
+   * Overlaid by `translateKnowledgeSource` (`i18n-resolver.ts`) on every served
+   * `knowledge_source` document (`GET /meta/knowledge_source`) and, by the
+   * knowledge service, on the source's name in Setup's sync-state list. What an
+   * AI client reads of a source (the `search_knowledge` tool) stays as authored.
+   */
+  knowledgeSources: z.record(z.string(), strictObject({
+    surface: 'this knowledge-source translation',
+    history: TRANSLATION_HISTORY,
+    aliases: { name: 'label', title: 'label' },
+  }, {
+    label: z.string().optional().describe("Translated knowledge-source label — overlays the source's own `label`"),
+    description: z.string().optional().describe("Translated knowledge-source description — overlays the source's own `description`"),
+  })).optional().describe('Knowledge-source translations keyed by source name'),
 
   /**
    * Doc-book translations keyed by book name (`Book.name`,
@@ -3013,7 +3061,7 @@ export const TranslationDataSchema = lazySchema(() => strictObject({
   // `settings`, and an alias prescribing a key the shape rejects is a
   // suggestion the author cannot take (the `alias-integrity` audit judges
   // exactly that). Both spellings are answered by `guidance` above instead.
-  aliases: { object: 'objects', fields: 'objects', app: 'apps', page: 'pages', form: 'forms', dashboard: 'dashboards', dataset: 'datasets', report: 'reports', picklist: 'picklists', flow: 'flows', hook: 'hooks', position: 'positions', permission: 'permissions', permissionSets: 'permissions', queue: 'queues', book: 'books', mapping: 'mappings', package: 'packages', message: 'messages', strings: 'messages', labels: 'messages', actions: 'globalActions' },
+  aliases: { object: 'objects', fields: 'objects', app: 'apps', page: 'pages', form: 'forms', dashboard: 'dashboards', dataset: 'datasets', report: 'reports', picklist: 'picklists', flow: 'flows', hook: 'hooks', position: 'positions', permission: 'permissions', permissionSets: 'permissions', capability: 'capabilities', queue: 'queues', knowledgeSource: 'knowledgeSources', book: 'books', mapping: 'mappings', package: 'packages', message: 'messages', strings: 'messages', labels: 'messages', actions: 'globalActions' },
   // `locale` lives on the ITEM, not on a bundle entry (the bundle keys ARE the
   // locales). Naming it keeps the suggestion useful for an author who moved a
   // `translation` item into a bundle and left the field behind.
@@ -3057,7 +3105,7 @@ export const PlatformTranslationDataSchema = lazySchema(() => strictObject({
   surface: 'this locale of the platform translation bundle',
   history: TRANSLATION_HISTORY,
   guidance: TRANSLATION_KEY_GUIDANCE,
-  aliases: { object: 'objects', fields: 'objects', app: 'apps', page: 'pages', form: 'forms', dashboard: 'dashboards', dataset: 'datasets', report: 'reports', picklist: 'picklists', flow: 'flows', hook: 'hooks', position: 'positions', permission: 'permissions', permissionSets: 'permissions', queue: 'queues', book: 'books', mapping: 'mappings', package: 'packages', setting: 'settings', message: 'messages', strings: 'messages', labels: 'messages', actions: 'globalActions' },
+  aliases: { object: 'objects', fields: 'objects', app: 'apps', page: 'pages', form: 'forms', dashboard: 'dashboards', dataset: 'datasets', report: 'reports', picklist: 'picklists', flow: 'flows', hook: 'hooks', position: 'positions', permission: 'permissions', permissionSets: 'permissions', capability: 'capabilities', queue: 'queues', knowledgeSource: 'knowledgeSources', book: 'books', mapping: 'mappings', package: 'packages', setting: 'settings', message: 'messages', strings: 'messages', labels: 'messages', actions: 'globalActions' },
   extraKeys: ['locale'],
 }, {
   ...appTranslationDataShape(),
@@ -3308,7 +3356,7 @@ export const TranslationItemSchema = lazySchema(() => strictObject({
   // this door no longer declares `settings`, and an alias prescribing a key
   // the shape rejects is a suggestion the author cannot take. Both spellings
   // are answered by `guidance` above instead.
-  aliases: { object: 'objects', app: 'apps', page: 'pages', form: 'forms', dataset: 'datasets', report: 'reports', picklist: 'picklists', flow: 'flows', hook: 'hooks', position: 'positions', permission: 'permissions', permissionSets: 'permissions', queue: 'queues', book: 'books', mapping: 'mappings', package: 'packages', message: 'messages', strings: 'messages', labels: 'messages', actions: 'globalActions', lang: 'locale', language: 'locale' },
+  aliases: { object: 'objects', app: 'apps', page: 'pages', form: 'forms', dataset: 'datasets', report: 'reports', picklist: 'picklists', flow: 'flows', hook: 'hooks', position: 'positions', permission: 'permissions', permissionSets: 'permissions', capability: 'capabilities', queue: 'queues', knowledgeSource: 'knowledgeSources', book: 'books', mapping: 'mappings', package: 'packages', message: 'messages', strings: 'messages', labels: 'messages', actions: 'globalActions', lang: 'locale', language: 'locale' },
 }, {
   ...appTranslationDataShape(),
   locale: LocaleSchema.describe('BCP-47 locale this item translates (e.g. "zh-CN")'),

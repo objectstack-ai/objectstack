@@ -107,10 +107,11 @@ export const ko: TranslationData = {
         // Setup for the approvals app; its key is tombstoned in
         // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: '승인 요청' },
-        nav_approval_actions: { label: '작업 기록' },
-        // `승인 위임` matches sys_approval_delegation's object plural label;
-        // `(부재)` renders the entry's own "(OOO)" qualifier.
-        nav_approval_delegations: { label: '승인 위임(부재)' },
+        nav_approval_actions: { label: '승인 기록' },
+        // `승인 위임` is sys_approval_delegation's object
+        // plural label, the page the entry opens; the former name stays a
+        // search word.
+        nav_approval_delegations: { label: '승인 위임', keywords: ['승인 위임(부재)'] },
 
         // Each nav_settings_* entry reads as its hub card's title in
         // service-settings' ko bundle (`setup-nav-hub-parity.test.ts`), so the
@@ -142,7 +143,7 @@ export const ko: TranslationData = {
         nav_notification_preferences: { label: '알림 기본 설정' },
         nav_notification_templates: { label: '알림 템플릿' },
 
-        nav_sessions: { label: '활성 세션', keywords: ['세션'] },
+        nav_sessions: { label: '세션', keywords: ['활성 세션'] },
         nav_audit_logs: { label: '감사 로그' },
         nav_notifications: { label: '발송 기록', keywords: ['알림'] },
         nav_notification_events: { label: '알림 이벤트' },

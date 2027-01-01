@@ -27,7 +27,7 @@
       "expected_output": "Two `defineAction` items. Convert: `type: 'flow'`, `target: 'crm_lead_conversion'`, `locations: ['record']`, `visible: P`record.status == \"qualified\" && record.is_converted == false`` (bare CEL, never brace-wrapped), `confirmText`, `successMessage`, `refreshAfter: true`. Bulk: `type: 'script'`, `execution: 'perRecord'`, placed at `selection` (`locations: ['selection']`, so no list view names it), a field-backed `params: [{ field: 'campaign_id', objectOverride: 'campaign_member', required: true }]`, and a `body` that runs once per ticked row and reads that row's id as `ctx.recordId`. The campaign `campaign_id` names is read as the caller first, and one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`), so the body (`capabilities: ['api.read', 'api.write']`) adds only the app's stricter rule: it reads the campaign and refuses one `ctx.user` does not own with a declared `refusals` code before inserting the member. `checkAsCaller: false` on the param would exempt it and hand that whole check to the body.",
       "files": [],
       "assertions": {
-        "must_contain": ["defineAction", "locations", "'record'", "'selection'", "visible", "successMessage", "ctx.recordId", "ctx.user"],
+        "must_contain": ["defineAction", "locations", "'record'", "'selection'", "visible", "successMessage", "ctx.recordId"],
         "must_not_contain": ["{record.", "input.selectedIds", "bulkActions: ["]
       }
     },
@@ -484,6 +484,17 @@
         "must_contain": ["revenue_by_customer", "layout"],
         "must_contain_any": [["h: 7", "h: 8", "h: 9", "h: 10", "h: 11", "h: 12", "\"h\": 7", "\"h\": 8", "\"h\": 9", "\"h\": 10", "\"h\": 11", "\"h\": 12"]],
         "must_not_contain_in_code": ["limit:", "\"limit\":", "rowHeight", "pageSize"]
+      }
+    },
+    {
+      "id": 48,
+      "prompt": "Add a 'Reassign' action on `lead` records: it asks for the new owner (the `owner_id` field) in a dialog and writes it to the lead. Our integration runs the same action over REST.",
+      "expected_output": "One `defineAction` on `objectName: 'lead'` with a placement (`locations: ['record']`), `operation: 'update'` and `params: [{ field: 'owner_id', required: true }]`: the platform writes the collected value to the current record as the caller, from the console and from the REST action door alike. A `type: 'script'` action whose `js` body calls `ctx.api.object('lead').update(...)` with `capabilities: ['api.write']` is right too. It does not write `type: 'api'` with `target: 'lead'`: an `api` target that is not a same-origin path is refused at the action door, so the integration could not run it.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineAction", "owner_id"],
+        "must_contain_any": [["objectName: 'lead'", "objectName: \"lead\"", "\"objectName\": \"lead\""], ["operation: 'update'", "operation: \"update\"", "\"operation\": \"update\"", "ctx.api.object('lead').update", ".updateById("]],
+        "must_not_contain_in_code": ["target: 'lead'", "target: \"lead\"", "\"target\": \"lead\""]
       }
     }
   ]

@@ -5,7 +5,7 @@
  * and the notes the platform writes on it in the READER's language, by the
  * render the approvals door's timeline is served by.
  *
- * Setup's Approval Actions list (`sys_approval_action`, views `recent`,
+ * Setup's Approval History list (`sys_approval_action`, views `recent`,
  * `by_actor`, `all_actions`) and the action's record page read the generic
  * data door. A zh-CN reader is served there: the step's label from the app's
  * pack; the system notes the platform stores as data (here the submitter
@@ -108,7 +108,7 @@ const cancelledEn = (record: string) =>
   `Auto-cancelled: the ${OBJECT} record '${record}' this request is about was deleted`;
 const cancelledZh = (record: string) => `已自动取消：本申请所针对的客户记录「${record}」已被删除`;
 
-/** Setup's Approval Actions list as the console grid reads it: the `recent` view's columns, nothing else. */
+/** Setup's Approval History list as the console grid reads it: the `recent` view's columns, nothing else. */
 const RECENT_SELECT = 'created_at,record_id,request_id,step_label,action,actor_id,acted_as_label,via_override,comment';
 /** A projection that selects the two texts and none of the columns they are picked by. */
 const TEXTS_ONLY_SELECT = 'step_label,comment';

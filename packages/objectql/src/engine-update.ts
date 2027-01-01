@@ -95,7 +95,7 @@ import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, 
 import { storedRowBlanks } from './declared-fields.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
-import { writeMatchedRows } from './predicate-write-rows.js';
+import { holdingLinks, writeMatchedRows } from './predicate-write-rows.js';
 import { holdReferencesFirst, referenceCheckOfUpdate, writeHoldingReferences } from './reference-row-lock.js';
 import { copyPayload, storedAnswer, storedMatchedRow, storedPreImage } from './hook-stored-row.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
@@ -107,7 +107,7 @@ import {
   computeStoredExpressions, declaredDatetimeLowering, foldEngineOptionAliases, formulaValuesFor, hydrateWriteFormulas,
   lowerWhereFilterArray, masterIdOf, planFormulaProjection, planStoredExpressions, rejectUnknownEngineOptions,
   storedExpressionsReading,
-  replacedStoredExpressionFields, settleBulkStoredExpressions, shouldSkipStateMachine, staticReadonlyStoredView,
+  replacedStoredExpressionFields, servedAsStored, settleBulkStoredExpressions, shouldSkipStateMachine, staticReadonlyStoredView,
   stripComputedWriteFields, undeclaredWriteFieldErrors, updateStaticReadonlySubject, writeFailureLogMeta,
   callerInputRefusalLogMeta,
 } from './engine-top-level.js';
@@ -2030,11 +2030,13 @@ export class UpdateFacet {
                }
                // [#46080][#46864] The judgement put off above, on the value stored and still ahead of the strict
                // verdict. As on the predicate branch: on a copy in the stored list form, and not where the row
-               // holds the value already, unless the caller sent one.
+               // holds the value already, unless the caller sent one. [#46958] A list is compared by its
+               // members, and one value an earlier release stored bare counts as the list it stands for.
                if (computedNames.size > 0) {
                  const stored = hookContext.input.data as Record<string, unknown>;
+                 const held = inStoredMultiValueShape(priorRecord ?? {});
                  judgeValues(inStoredMultiValueShape(stored), (name) => computedNames.has(name)
-                   && (Object.prototype.hasOwnProperty.call(suppliedValues, name) || !Object.is(stored[name], priorRecord?.[name])));
+                   && (Object.prototype.hasOwnProperty.call(suppliedValues, name) || !servedAsStored(stored[name], held[name])));
                }
                emitDrop(replaced, 'stored_expression');
                assertNoStrictDrops();
@@ -2204,6 +2206,19 @@ export class UpdateFacet {
                    }, (driverOptions) => writeNotingParents({
                      driver, schema: updateSchema, keys: summaryKeysOf(columns), payload: columns, read: priorRecord && parentsAtWrite.length === 0 ? [storedPreImage(hookContext, priorRecord)] : [],
                      target: { object, where: { id: hookContext.input.id } } as QueryAST, driverOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
+                     // [#46847] It may name the parent the row had and so move it back. One update that compares
+                     // is as many statements as a plain one where the driver locks rows.
+                     ...(!increment && driver.supports?.lockRows === true && typeof driver.updateMany === 'function' && summaryKeysOf(columns).some((key) => key in columns) && {
+                       every: true,
+                       compare: summaryKeysOf(columns).some((key) => key in (precondition ?? {})) ? undefined : async (links: Readonly<Record<string, unknown>>) => {
+                         try {
+                           return await this.updateByIdExpecting(driver, object, hookContext.input.id, columns, { ...links, ...precondition }, driverOptions);
+                         } catch (error) {
+                           if ((error as { code?: unknown } | null)?.code === CONCURRENT_UPDATE_CODE) return undefined;
+                           throw error;
+                         }
+                       },
+                     }),
                    }, async (_target, driverOptions) => increment
                      ? await (guard!.by === 'compare'
                        ? writeIncrement(driver, object, hookContext.input.id as string, increment, columns, expectingInputsAsRead(precondition, storedExpressionPlan, columns, lockedRow!, updateSchema), driverOptions, lockedRow!)
@@ -2865,16 +2880,14 @@ export class UpdateFacet {
                // own row-scoped AST and driver options; the memoized matched-row
                // read serves instead when a consumer above already made it. An
                // object no roll-up aggregates reads nothing here. [#44309] Nor does
-               // a payload that can move none of them.
+               // a payload that can move none of them. [#46847] With no such memo they are
+               // read right at the write, under its lock (`writeNotingParents`), and never here.
                if (!noOpUpdate) summaryKeys = summaryKeysOf(hookContext.input.data);
                if (summaryKeys.length > 0) {
                    // [#44539] The rows are the ones the hooks were handed: their keys as
                    // stored, in objects no hook holds.
-                   const previous = priorRowsRead
-                     ? summaryKeyRows(((await readPriorRows()) ?? []).map(storedMatchedRow), summaryKeys)
-                     : (((await driver.find(object, { ...ast, fields: summaryKeys }, driverOptions)) ?? []) as Record<string, unknown>[]);
-                   const payload = hookContext.input.data as Record<string, unknown>;
-                   summaryRows = { previous, next: previous.map((row) => ({ ...row, ...payload })) };
+                   const previous = priorRowsRead ? summaryKeyRows(((await readPriorRows()) ?? []).map(storedMatchedRow), summaryKeys) : [];
+                   summaryRows = { previous, next: [] };
                }
                // [#27495] The handles the matched rows hold in the secret columns
                // this payload moves, read BEFORE the statement replaces them:
@@ -2910,13 +2923,22 @@ export class UpdateFacet {
                      }, (driverOptions) => writeMatchedRows({
                        driver, object, schema: updateSchema, ast, driverOptions,
                        matched: bulkPerRowRows, settled: fresh?.rows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, matchedOnly,
+                       noting: { keys: summaryKeys, noted: parentsAtWrite },
                        write: (reach, reachOptions) => writeNotingParents({
                          driver, schema: updateSchema, keys: summaryKeys, payload: hookContext.input.data as Record<string, unknown>, read: fresh ? [] : summaryRows?.previous ?? [],
                          target: reach, driverOptions: reachOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
+                         // [#46847] The count names no row. `updateEach` runs this on a stand-in, which holds the row and takes one write.
+                         every: !fresh,
+                         unmatched: 0,
+                         ...(bulkPerRowRows?.length === 1 && driver === this.facade['getDriver'](object) && {
+                           compare: async (links: Readonly<Record<string, unknown>>) =>
+                             await driver.updateMany!(object, holdingLinks(reach, links), hookContext.input.data as Record<string, unknown>, reachOptions) || undefined,
+                         }),
                        }, (target, options) => driver.updateMany!(object, target, hookContext.input.data as Record<string, unknown>, options)),
                      }));
                      result = outcome.result;
                      bulkPerRowRows = outcome.written;
+                     if (summaryRows) summaryRows.next = [...summaryRows.previous, ...parentsAtWrite].map((row) => ({ ...row, ...hookContext.input.data as Record<string, unknown> }));
                    }
                } catch (driverError) {
                    throw envelopeDriverWriteRefusal(driverError, object, this.getSchema(object), 'update', updateMsgCtx);

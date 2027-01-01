@@ -207,6 +207,19 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'asks whether the object is external before it holds the declared `required` of `id`, the key and never an injected column; it judges the row a create sends and reads no row',
   },
+  // [#47219] Which fields a refused company key holds, found by the index name the store states.
+  'duplicate-record-error.ts#declaredCompanyKey :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: "answers nothing for an external object, whose indexes the platform does not name; it judges the declarations and reads no row",
+  },
+  'duplicate-record-error.ts#declaredCompanyKey :: owning_company_id': {
+    disposition: 'not-a-read',
+    why: "leaves the company out of a declared key's own fields, after an external object has been let go; it reads no row",
+  },
+  'duplicate-record-error.ts#declaredCompanyKey :: resolveTenantFieldName()': {
+    disposition: 'not-a-read',
+    why: "builds the index name of a declared key and leaves the organization out of the key's own fields, after an external object has been let go; it reads no row",
+  },
   // [#46908] A roll-up over an external object is recomputed after every line of a hook's loop.
   'summary-hook-scope.ts#mayRefuseToCompute :: isFederatedObject()': {
     disposition: 'not-a-read',
@@ -786,6 +799,10 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'keeps the lock off a remote table when a row is read again; it reads and names no injected column',
   },
+  'engine-delete-and-aggregate.ts#delete :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'says whether the rows a delete walks from are held, so their links are not read again; it reads and names no injected column',
+  },
   'summary-moved-parent.ts#writeNotingParents :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'keeps the lock off a remote table when the parents of a moved row are read again; it reads and names no injected column',
@@ -864,6 +881,10 @@ const READERS: Record<string, Row> = {
   'assignment-rules.ts#carriesQueueColumn :: resolveInjectedColumnProvenance()': {
     disposition: 'excludes',
     why: 'an object whose queue column is unprovisioned (federated) evaluates no assignment rule',
+  },
+  'assignment-rules.ts#emptyColumns :: owning_company_id': {
+    disposition: 'not-a-read',
+    why: 'names a column a condition may not read as empty, only where `carriesOwningCompany` answers, which is never on a federated object',
   },
   'assignment-rules.ts#leastLoaded :: organization_id': {
     disposition: 'excludes',

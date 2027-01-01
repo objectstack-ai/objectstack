@@ -32,7 +32,7 @@ export interface TemplateInfo {
 export const TEMPLATES: Record<string, TemplateInfo> = {
   starter: {
     label: 'Starter app (recommended)',
-    description: 'Companies, contacts and help articles, with tasks and notes from the platform in the menu — ready to extend',
+    description: 'Sample companies, contacts and help articles, with an overview dashboard — ready to extend',
     source: { kind: 'bundled', dir: 'blank' },
     starterApp: true,
   },

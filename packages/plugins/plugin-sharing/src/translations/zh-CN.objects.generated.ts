@@ -18,7 +18,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "共享明细",
     pluralLabel: "共享明细",
-    description: "共享给所有者以外人员的记录，每条授权一行。",
+    description: "哪些记录共享给了所有者以外的人，每条授权一行。只能查看：有人共享记录，或共享规则生效时自动产生。",
     fields: {
       id: {
         label: "共享 ID"
@@ -89,7 +89,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_shares: {
-        label: "全部"
+        label: "全部",
+        emptyState: {
+          title: "还没有共享出去的记录",
+          message: "有人共享记录，或共享规则生效后，这里会自动出现。想知道一条记录共享给了谁、是怎么共享的，来这里查。"
+        }
       },
       granted_to_me: {
         label: "授予我的"
@@ -399,7 +403,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       criteria: {
         label: "条件",
-        help: "该规则接收哪些新记录；留空则接收所有未被前面规则接收的新记录。写成针对记录的表达式，例如 record.priority == \"high\"。"
+        help: "该规则接收哪些新记录；留空则接收所有未被前面规则接收的新记录。也可以写成针对记录的表达式，例如 record.priority == \"high\"。"
       },
       sort_order: {
         label: "顺序",
@@ -427,7 +431,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       load: {
         label: "未完成工作",
-        help: "选择“负载最少”时必填：哪些记录算作成员的未完成工作，写成针对记录的表达式，例如 record.status != \"closed\"。"
+        help: "选择“负载最少”时必填：哪些记录算作成员的未完成工作。也可以写成针对记录的表达式，例如 record.status != \"closed\"。"
       },
       active: {
         label: "启用",

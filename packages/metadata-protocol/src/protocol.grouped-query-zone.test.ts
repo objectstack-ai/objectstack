@@ -83,6 +83,28 @@ describe('[#47142] findData: a grouped query with orderBy', () => {
         expect(aggregate.mock.calls[0]![2][ORDER_CUT]).not.toHaveProperty('declinable');
     });
 
+    it('[#47409] `limit: 0` is a limit: no group, and the count of every group — ordered or not', async () => {
+        const served = vi.fn(async (_object: string, _query: any, options?: any) => {
+            options[ORDER_CUT].outcome = { kind: 'served', totalGroups: 3 };
+            return [{ closed_at: null, n: 2 }];
+        });
+        for (const asked of [{ ...query, limit: 0 }, { ...whole, limit: 0 }]) {
+            expect(await door(served).findData({ object: 'deal', query: asked } as never))
+                .toEqual({ object: 'deal', records: [], total: 3, hasMore: true });
+        }
+        // The count rides on a row of the cut, so one is read for it, never the whole set.
+        expect(served.mock.calls.map((c) => c[2][ORDER_CUT].limit)).toEqual([1, 1]);
+
+        // An engine that declines the order reads every group; none is served here either.
+        const declined = async (_object: string, _query: any, options?: any) => {
+            if (!options) return [{ closed_at: null, n: 2 }, { closed_at: 'x', n: 1 }];
+            options[ORDER_CUT].declined = { reason: 'no statement orders them' };
+            return [];
+        };
+        expect(await door(declined).findData({ object: 'deal', query: { ...whole, limit: 0 } } as never))
+            .toEqual({ object: 'deal', records: [], total: 2, hasMore: true });
+    });
+
     // With a `limit` this control moved: the first page now takes the group keys' order, above.
     it('CONTROL — no orderBy, limit or offset: the engine is handed no read option', async () => {
         const aggregate = vi.fn(async () => [{ closed_at: null, n: 2 }, { closed_at: 'x', n: 1 }]);

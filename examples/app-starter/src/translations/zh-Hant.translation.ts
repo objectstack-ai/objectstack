@@ -5,13 +5,11 @@ import type { TranslationData } from '@objectstack/spec/system';
 /**
  * Starter translations — Traditional Chinese (`zh-Hant`).
  *
- * AI-written from the English source. Derived from the `zh-Hans` bundle. The tasks and notes entries of
- * the menu carry no label of their own, so they show the platform's
- * translations of `sys_task` and `sys_note`.
+ * AI-written from the English source. Derived from the `zh-Hans` bundle.
  */
 export const zhHant: TranslationData = {
   packages: {
-    'com.example.starter': { name: '入門應用', description: '公司、聯絡人與知識文章，選單中附帶平台的任務和備註。' },
+    'com.example.starter': { name: '範例：客戶與知識庫', description: '可以照著修改的範例：公司、聯絡人與知識文章。' },
   },
   objects: {
     biz_company: {
@@ -106,7 +104,7 @@ export const zhHant: TranslationData = {
     },
   },
   apps: {
-    biz_app: { label: '入門應用', description: '公司、聯絡人與知識文章，選單中附帶平台的任務和備註。' },
+    biz_app: { label: '範例：客戶與知識庫', description: '可以照著修改的範例：公司、聯絡人與知識文章。' },
   },
   datasets: {
     biz_company_metrics: {
@@ -147,7 +145,10 @@ export const zhHant: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: '入門應用成員', description: '查看、新建並編輯公司、聯絡人與知識文章。' },
-    biz_staff: { label: '入門應用員工', description: '查看並匯出公司、聯絡人與知識文章。' },
+    biz_member: { label: '範例：客戶與知識庫（成員）', description: '查看、新建並編輯公司、聯絡人與知識文章。' },
+    biz_staff: { label: '範例：客戶與知識庫（員工）', description: '查看並匯出公司、聯絡人與知識文章。' },
+  },
+  knowledgeSources: {
+    biz_articles: { label: '知識文章', description: '已發布的知識文章，每一節是一個段落。' },
   },
 };
