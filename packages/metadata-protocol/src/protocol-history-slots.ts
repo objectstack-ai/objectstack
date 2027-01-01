@@ -79,6 +79,19 @@
  * family (the bare rollback) keep their own refusal, which names the remedy,
  * and the read naming `P` is unchanged.
  *
+ * [#46255, ADR-0150 D3, ruling 8270032146] The history and the diff naming no
+ * package (`enabledHolder: true`) answer for the one ENABLED holder of a name
+ * a disabled package holds too, as the by-name read does
+ * ({@link slotBesideHiddenRows}): the rows a disabled package hides
+ * (`protocol-hidden-rows.ts`) are left out, and the one slot that remains is
+ * addressed, or the slot of the one enabled package that ships the item where
+ * none remains (an empty log until it stores a row). Not as its sole slot: the
+ * disabled package's row is still stored, so a version attributed to no
+ * package is not guessed onto the enabled holder. With two enabled holders, or
+ * an enabled one's row beside the package-less row, nothing picks one and the
+ * refusal stands, counting every stored holder as before. The rollback never
+ * asks this: it keeps its `409`.
+ *
  * A version belongs to a slot by its history row's attribution
  * (`historyRowAttribution`, `@objectstack/metadata`). A version attributed to
  * no package (recorded before `sys_metadata_history.package_id` was written
@@ -128,14 +141,17 @@ import {
     type PackageScopedRefusal,
     type PackageScopedResolvableType,
 } from '@objectstack/core';
-import { isPackageScopedType } from '@objectstack/metadata-core';
+import { isPackageScopedType, pairsOf } from '@objectstack/metadata-core';
 import { PACKAGE_ADDRESSED_HISTORY_META_TYPES, PACKAGE_SLOTTED_METADATA_TYPES } from '@objectstack/spec/api';
 import { isCustomizationPackage } from '@objectstack/spec/kernel';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { FIND_DISABLED_PACKAGE, hiddenHolderOf, holdersPhrase, type HiddenHolderOf } from './protocol-hidden-rows.js';
+import {
+    FIND_DISABLED_PACKAGE, enabledHoldersOf, hiddenHolderOf, holdersPhrase, shipperBesideHiddenRows, withoutHiddenRows,
+    type HiddenHolderOf,
+} from './protocol-hidden-rows.js';
 import { memberOption } from './protocol-bundle-members.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { HistoryVersionOwner } from './sys-metadata-repository.js';
@@ -391,6 +407,47 @@ function slotOfOverriddenItem(item: OverriddenItem, packageId: string | null): H
 }
 
 /**
+ * [#46255, ADR-0150 D3] The slot the history and the diff naming no package
+ * address where a disabled package's rows of the name are stored and exactly
+ * one enabled package holds it: that holder's, as the by-name read answers it.
+ * `slots` are {@link rowSlotsOf}'s, every stored one.
+ *
+ * `undefined` where no stored row is hidden (no disabled package, or every
+ * holder disabled) and where what remains is not one holder's: the caller then
+ * judges `slots` as it does without this.
+ */
+async function slotBesideHiddenRows(
+    host: Parameters<typeof historySlotOf>[0],
+    type: string,
+    name: string,
+    member: string | undefined,
+    slots: ReadonlyArray<string | null>,
+): Promise<HistorySlot | undefined> {
+    const counted = await withoutHiddenRows(host, type, name, member);
+    if (counted === host) return undefined;
+    const remaining = await rowSlotsOf(counted, type, name, member);
+    if (remaining.length === slots.length) return undefined;
+    const addressed = (packageId: string | null, held: boolean, overrides?: string): HistorySlot => ({
+        owner: { packageId, sole: false, ...(overrides !== undefined ? { overrides } : {}) }, addressed: true, held,
+    });
+    if (remaining.length === 0) {
+        const shipper = await shipperBesideHiddenRows(host, type, name, member);
+        return shipper === null ? undefined : addressed(shipper, false);
+    }
+    const bound = remaining.filter((slot): slot is string => slot !== null);
+    const hidden = hiddenHolderOf(host.engine, type, name, slots);
+    const known = [...new Set([...(hidden ? enabledHoldersOf(host.engine, type, name, hidden) : []), ...bound])];
+    const installed = installedManifestsOfEngine(host.engine);
+    // A customization pair's row is its base's item, not a second holder's.
+    const holders = known.filter((id) => !known.some((other) => other !== id && pairsOf(other, installed).includes(id)));
+    if (holders.length > 1) return undefined;
+    if (remaining.length === 1) return addressed(remaining[0] ?? null, true);
+    const item = await overriddenItemOf(counted, type, name, member, remaining);
+    return item === undefined ? undefined
+        : addressed(item.served, true, item.served === item.pair ? item.base : undefined);
+}
+
+/**
  * The row slot a history or rollback request of `(type, name)` addresses —
  * see the module header. `type` is the canonical type key and `member` the
  * resolved bundle member.
@@ -419,7 +476,8 @@ function slotOfOverriddenItem(item: OverriddenItem, packageId: string | null): H
  *   any refusal below.
  * @throws {PackageScopedNameRefusedError} `ambiguous-in-environment` for a
  *   bare request of a name two or more row slots hold (other than a row-held
- *   base's or a declared override's, above), or, for a type stored per `(package, name)`, the bare
+ *   base's or a declared override's, above, and, for the history and the diff,
+ *   one enabled holder's beside a disabled package's), or, for a type stored per `(package, name)`, the bare
  *   plain read's own refusal; `not-held-by-qualifier` for a package that neither
  *   holds a row of the name nor ships it, while any slot holds one (the
  *   package-less row included, which such a package never addresses).
@@ -438,6 +496,12 @@ export async function historySlotOf(
          * the diff.
          */
         read?: boolean;
+        /**
+         * [#46255] The door is the history or the diff: named bare, a name
+         * one enabled package holds beside a disabled one is that holder's.
+         * Omitted by the rollback, which refuses such a name.
+         */
+        enabledHolder?: boolean;
     },
 ): Promise<HistorySlot | undefined> {
     const { type, name, member, packageId } = request;
@@ -447,6 +511,10 @@ export async function historySlotOf(
     const item = await overriddenItemOf(host, type, name, member, slots);
     if (packageId === undefined) {
         if (request.read === true) refuseDisabledHoldersOnlyRead(host, type, name, member, slots);
+        if (request.enabledHolder === true) {
+            const beside = await slotBesideHiddenRows(host, type, name, member, slots);
+            if (beside !== undefined) return beside;
+        }
         if (item !== undefined) return slotOfOverriddenItem(item, item.served);
         if (slots.length > 1) {
             const base = await packagelessRowHeldBaseAddress(host, type, name, member);
