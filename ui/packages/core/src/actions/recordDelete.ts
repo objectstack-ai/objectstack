@@ -195,7 +195,7 @@ export interface RecordDeleteToastAction {
  * and the one that opens the recycle bin), or a restore's second line.
  */
 export interface RecordDeleteToastData {
-  /** The fields a restore brought back empty (objectstack#47088). */
+  /** The fields a restore brought back without a deleted record (objectstack#47088). */
   description?: string;
   action?: RecordDeleteToastAction;
   /** Sonner's second button; pressing it closes the toast, as Undo does. */
@@ -284,9 +284,9 @@ function recycledText(
 }
 
 /**
- * The sentence naming the fields a restore brought back empty because the
- * record each of them named is gone (objectstack#47088), or `undefined` when
- * the restore's answer names none. A field several rows lost is named once.
+ * The sentence naming the fields a restore brought back without a deleted
+ * record (objectstack#47088), or `undefined` when the restore's answer names
+ * none. A field several rows lost is named once.
  */
 function emptiedText(t: Translate, report: unknown, labels: RecycleBinRefusalLabels = {}): string | undefined {
   const emptied = (report as { emptied?: unknown } | null | undefined)?.emptied;
@@ -542,7 +542,7 @@ export const recordDelete = Object.freeze({
    * Undo a delete: restore the entry it wrote (a restore, never a create),
    * refresh, and report. A refused restore toasts its reason in the user's
    * language ({@link recycleBinRestoreRefusalText}); a failure with no known
-   * code keeps the server's message. A restore that brought fields back empty
+   * code keeps the server's message. A restore that took deleted records out of fields
    * says which ({@link emptiedText}). Resolves whether the record came back.
    */
   async undo(

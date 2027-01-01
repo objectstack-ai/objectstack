@@ -458,7 +458,7 @@ const READERS: Record<string, Row> = {
   // [#47088] A restore empties an optional link whose record is gone, never the organization column.
   'recycle-bin/restore-gone-references.ts#emptyGoneReferences :: resolveTenantFieldName()': {
     disposition: 'not-a-read',
-    why: 'names the tenant column in order to pass it by; no value of it is read, and a federated object has no such column to pass',
+    why: 'names the tenant column in order to pass it by; no value of it is read, on a federated object either',
   },
   // [ADR-0120, note of 2026-12-27] …and a per-company value to the row's own company.
   'recycle-bin/restore.ts#<module> :: owning_company_id': {

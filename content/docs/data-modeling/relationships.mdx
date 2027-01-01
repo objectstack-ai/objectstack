@@ -156,6 +156,8 @@ required one comes back as it was while one of its records is left, and refuses 
 the restore lists the fields that lost a record under `emptied`, and the Console names them in its message.
 It names the fields you may see. If the other
 record is in the recycle bin too, restoring it fills the link again, unless somebody changed the field since.
+A record that was deleted as a line of another one is looked for in 2,000 entries of the recycle bin at most, so in a
+larger bin its link can stay empty.
 The lookup of an amount's [`rateFrom`](/docs/data-modeling/currency#reversals-and-corrections) is not emptied:
 it comes back as it was, and a write that converts the amount is refused until you clear or correct it.
 
