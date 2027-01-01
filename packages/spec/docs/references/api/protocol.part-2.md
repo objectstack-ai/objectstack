@@ -38,7 +38,7 @@
 | **entries** | `{ type: string; name: string; diagnostics: object }[]` | ✅ | One entry per item that failed validation (after filters). |
 | **total** | `number` | ✅ | Number of entries in this answer. |
 | **scannedTypes** | `number` | ✅ | How many metadata types the sweep visited. |
-| **scannedItems** | `number` | ✅ | How many items the sweep visited. |
+| **scannedItems** | `number` | ✅ | How many items the sweep visited. In a sweep scoped to one package this includes items of other packages it extends or overrides, which `stats` does not count. |
 | **stats** | `Record<string, { count: number; locked: number; packages: string[] }>` | ✅ | Per-type aggregate stats, keyed by metadata type — computed in the same sweep so a directory page renders tile counts and a package filter in one round-trip. |
 
 ### Nested Shape: `GetMetaDiagnosticsResponse.entries[number]`
@@ -53,8 +53,8 @@
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **count** | `number` | ✅ | Items of this type present. |
-| **locked** | `number` | ✅ | Items of this type currently lock-protected. |
+| **count** | `number` | ✅ | Items of this type present. In a sweep scoped to one package, only the items that package owns: an item of another package it extends or overrides is not counted. |
+| **locked** | `number` | ✅ | The items in `count` that are currently lock-protected. |
 | **packages** | `string[]` | ✅ | Packages contributing items of this type. |
 
 
