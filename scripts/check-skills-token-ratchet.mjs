@@ -1193,7 +1193,7 @@ export const CEILINGS = new Map([
   // `rules/field-types.md` § Choosing a type says which) and is cut to one clause; § Access
   // depth gains only the link to `rules/security.md`, where the rule that a depth is read post
   // by post lives. 8999 -> 8987 bytes, inside the 9 KB entry budget, pinned AT the measurement.
-  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8969 / 4)
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8967 / 4)
   // 2242 -> 2241 (#46004): LOWERED. The record hooks row also routes to `references/batch-hooks.md`
   // (row below). PAID IN FULL: "never `NOT NULL`" leaves trap 1, which links to where
   // `rules/field-types.md` says it, and three words of emphasis leave the first checks.
