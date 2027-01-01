@@ -42,7 +42,8 @@ const engineOver = (rows: Array<Record<string, unknown>>) => vi.fn<Aggregate>(as
   }
   return [...groups.values()];
 });
-const readerOver = (aggregate: Aggregate, warn = vi.fn()) => createReferenceValueReader({
+type Warn = (message: string) => void;
+const readerOver = (aggregate: Aggregate, warn: Warn = () => {}) => createReferenceValueReader({
   objectOf: (name) => ({ nameField: 'name', fields: FIELDS[name] as never }),
   assertScopeRunnable: () => {},
   aggregate,
@@ -56,10 +57,10 @@ describe('[#47764] answerReferenceValues', () => {
     entries,
     mayTell = async () => true,
     serves = () => true,
-    warn = vi.fn(),
+    warn,
   }: {
     aggregate?: Aggregate; entries?: NotAnOptionRequest['entries']; mayTell?: (path: string) => Promise<boolean>;
-    serves?: (target: string) => boolean; warn?: ReturnType<typeof vi.fn>;
+    serves?: (target: string) => boolean; warn?: Warn;
   } = {}) => {
     const request: NotAnOptionRequest = { filter, locale: 'en', entries };
     const deps = withServedLabelTargets({
@@ -144,7 +145,7 @@ describe('[#47764] answerReferenceValues', () => {
 });
 
 describe('[#47764] createReferenceValueReader: the name is an offer, never the judgement', () => {
-  const read = (aggregate: Aggregate, target: string, values: string[], scope?: Record<string, unknown>, warn?: ReturnType<typeof vi.fn>) =>
+  const read = (aggregate: Aggregate, target: string, values: string[], scope?: Record<string, unknown>, warn?: Warn) =>
     readerOver(aggregate, warn)(target, values, scope, undefined);
 
   it('a name read that is refused or fails offers no id, and only the failure is logged', async () => {

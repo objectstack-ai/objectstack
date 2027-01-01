@@ -337,6 +337,9 @@ export async function answerFilterOptionLabels(
  * are none of their field's options (`filterValuesNotAnOption`,
  * `@objectstack/core`), the options in `locale`. The slot stays unset where no
  * query ran against the live source, or the options could not be read.
+ *
+ * [#47764] The same slot takes the reference fields compared with a value that
+ * is no record the caller can read, after these (`filter-reference-values.ts`).
  */
 export interface NotAnOptionRequest {
   readonly filter: unknown;
