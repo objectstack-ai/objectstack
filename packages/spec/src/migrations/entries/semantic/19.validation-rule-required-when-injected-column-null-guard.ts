@@ -13,7 +13,7 @@ export const entry: SemanticMigration = {
     'data.Object validations[] (every predicate a rule carries, nested conditional branches included, on an object or '
     + 'an objectExtensions entry) and the requiredWhen of a field an object declares: an ordering or arithmetic operator applied, with no '
     + '!= null guard, to an injected system column the object does not declare itself (organization_id, owner_id, '
-    + 'created_by, updated_by, owning_business_unit_id, queue, and on a synced object the five _sync_ provenance '
+    + 'created_by, updated_by, queue, and on a synced object the five _sync_ provenance '
     + 'columns). Refused as expression-invalid by os validate / lint / '
     + 'compile / build, by the runtime publish gate on an object write and on an object_extension write (a rule the '
     + 'extension adds, judged against its target\'s injected columns), and by the MCP validate_expression tool at a '
