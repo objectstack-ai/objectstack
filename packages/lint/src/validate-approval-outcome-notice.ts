@@ -23,7 +23,19 @@
  *     platform leaves the outcome to that later step
  *     (`ApprovalNotifier.notifyDecisionOutcome`), whose own setting then says
  *     who tells it. So in a chain of two the first step's `approve` is not
- *     reported and its `reject` is.
+ *     reported and its `reject` is, unless the run can pass the second step by:
+ *       - a gateway leads past it, or the one way on to it has a condition
+ *         (`traverseNext` takes no edge then, and the run ends);
+ *       - it approves by itself when it finds nobody (`onEmptyApprovers:
+ *         'auto_approve'`): no request is opened, and the run goes on down its
+ *         `approve` edge;
+ *       - it is in a called flow that can itself be passed in one of these ways.
+ *
+ * Where it cannot be told whether the run passes a later approval by, nothing is
+ * reported: several ways on that all carry a condition and no default (their
+ * conditions may cover every case), a condition on a recall, which is no
+ * outcome, an empty list a `map` step walks, and a step that approves by itself
+ * where one of its approvers is named by user.
  *
  * ── What can tell people ────────────────────────────────────────────────────
  *
@@ -41,6 +53,8 @@
  * flow has no start of its own (a record change, a schedule, an API call), the
  * two readings go on in each caller this stack holds, behind the calling step.
  * A caller that is not in view cannot be read; the hint says what to do then.
+ * One caller that tells is enough, and a flow that is called is read through its
+ * callers alone, also where a person can start it by hand.
  *
  * ── Advisory ────────────────────────────────────────────────────────────────
  *
@@ -48,7 +62,7 @@
  * record write starts, so the rule warns and never refuses.
  */
 
-import { APPROVAL_BRANCH_LABELS, APPROVAL_NODE_TYPE, APPROVAL_REVISE_NODE_TYPE, resolveFlowTriggerKind } from '@objectstack/spec/automation';
+import { APPROVAL_BRANCH_LABELS, APPROVAL_NODE_TYPE, APPROVAL_REVISE_NODE_TYPE, canonicalApproverType, resolveFlowTriggerKind } from '@objectstack/spec/automation';
 import type { UserTextParams } from './finding-user-text.js';
 import { flowDisplayLabel, flowNodeLabel, walkFlowNodes, type AnyRec } from './flow-walk.js';
 import { packagesOf, recordsOf } from './object-graph.js';
@@ -169,14 +183,19 @@ class FlowsInView {
     });
   }
 
-  /** Whether one of `nodes` is an approval, or calls a flow that holds one. */
-  private approves(nodes: readonly AnyRec[], seen: Set<string> = new Set()): boolean {
-    return nodes.some((node) => {
-      if (node.type === APPROVAL_NODE_TYPE) return true;
-      const called = calledName(node);
-      if (!called || seen.has(called)) return false;
-      seen.add(called);
-      return this.approves(recordsOf(this.byName.get(called)?.nodes).flatMap(withRegions), seen);
+  /**
+   * Whether the run can go on past a step without opening an approval. An
+   * approval in a region is refused where the flow is parsed.
+   */
+  private canPass(node: AnyRec, open: ReadonlySet<AnyRec>): boolean {
+    return withRegions(node).every((step) => {
+      if (step.type === APPROVAL_NODE_TYPE) return approvesByItself(step);
+      const called = calledName(step);
+      const flow = called ? this.byName.get(called) : undefined;
+      if (!flow) return true;
+      if (open.has(flow)) return false;
+      const ending = this.endingWays(flow, true, false, new Set([...open, flow]));
+      return recordsOf(flow.nodes).some((n) => n.type === 'start' && ending.from(n, this.outsOf(flow, n)));
     });
   }
 
@@ -199,37 +218,88 @@ class FlowsInView {
     });
   }
 
-  /**
-   * Reading 2: whether a run that takes `edges` out of `from` can end without
-   * opening an approval. An edge without a condition is always taken, so each
-   * of those must; of the edges that are a choice, one is enough.
-   */
+  /** Whether a later approval, in this flow or one it calls, stands behind `edges`. */
+  reachesAnApproval(flow: AnyRec, from: AnyRec, edges: readonly AnyRec[]): boolean {
+    const { nodes, outs } = this.graphOf(flow);
+    const seen = new Set<unknown>([from]);
+    const queue = edges.map((e) => String(e.target));
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      const node = nodes.get(id);
+      if (!node || seen.has(node)) continue;
+      seen.add(node);
+      if (this.approves(withRegions(node))) return true;
+      queue.push(...(outs.get(id) ?? []).map((e) => String(e.target)));
+    }
+    return false;
+  }
+
+  /** Whether one of `nodes` is an approval, or calls a flow that holds one. */
+  private approves(nodes: readonly AnyRec[], seen: Set<string> = new Set()): boolean {
+    return nodes.some((node) => {
+      if (node.type === APPROVAL_NODE_TYPE) return true;
+      const called = calledName(node);
+      if (!called || seen.has(called)) return false;
+      seen.add(called);
+      return this.approves(recordsOf(this.byName.get(called)?.nodes).flatMap(withRegions), seen);
+    });
+  }
+
+  /** Reading 2: whether a run that takes `edges` out of `from` can end without opening an approval. */
   canEndUnopened(flow: AnyRec, from: AnyRec, edges: readonly AnyRec[], open: ReadonlySet<AnyRec> = new Set()): boolean {
     if (open.has(flow)) return false;
-    const { nodes } = this.graphOf(flow);
     const within = new Set([...open, flow]);
     const callers = this.callersOf(flow);
     const over = callers.length === 0
       || callers.some((site) => this.canEndUnopened(site.flow, site.top, this.outsOf(site.flow, site.top), within));
+    return this.endingWays(flow, over, callers.length === 0, within).from(from, edges);
+  }
+
+  /**
+   * Reading 2 within one flow, whose own end ends the run where `over`. An
+   * `end` that refuses fails the step of a calling flow, so it counts where
+   * `refused` says so.
+   */
+  private endingWays(flow: AnyRec, over: boolean, refused: boolean, open: ReadonlySet<AnyRec>): { from: (node: AnyRec, edges: readonly AnyRec[]) => boolean } {
     const ending = new Set<string>();
-    const ends = (node: AnyRec, all: readonly AnyRec[]): boolean => {
+    // An edge without a condition is always taken, so each of those must lead
+    // to an end; of the edges that are a choice, one is enough.
+    const from = (node: AnyRec, all: readonly AnyRec[]): boolean => {
       // A `fault` edge is the way of a step that failed, not one the flow goes.
       const taken = all.filter((e) => e.type !== 'fault');
-      if (taken.length === 0) return over;
+      if (taken.length === 0) return isRec(node.config) && node.config.outcome === 'refused' && node.type === 'end' ? refused : over;
       const always = ONE_BRANCH_NODE_TYPES.has(node.type) ? [] : taken.filter((e) => !e.condition && e.isDefault !== true);
       const endsAt = (e: AnyRec): boolean => ending.has(String(e.target));
-      return always.length > 0 ? always.every(endsAt) : taken.some(endsAt);
+      if (always.length > 0) return always.every(endsAt);
+      // The one way on, and its condition does not hold: the run ends here.
+      if (over && taken.length === 1 && taken[0]!.condition && !readsARecall(taken[0]!.condition)) return true;
+      return taken.some(endsAt);
     };
+    const passable = [...this.graphOf(flow).nodes].filter(([, node]) => this.canPass(node, open));
     // Grown until nothing is added, so a loop back does not count as an end.
     for (let size = -1; size !== ending.size;) {
       size = ending.size;
-      for (const [id, node] of nodes) {
-        if (!ending.has(id) && !this.approves(withRegions(node)) && ends(node, this.outsOf(flow, node))) ending.add(id);
+      for (const [id, node] of passable) {
+        const outs = this.outsOf(flow, node);
+        const ways = node.type === APPROVAL_NODE_TYPE ? edgesOfDecision(outs, 'approve') : outs;
+        if (!ending.has(id) && ways !== null && from(node, ways)) ending.add(id);
       }
     }
-    return ends(from, edges);
+    return { from };
   }
 }
+
+/** Approver types that always name somebody, as far as a flow shows. */
+const NAMED_APPROVER_TYPES: ReadonlySet<string> = new Set(['user', 'platform_admin']);
+
+/** Whether an approval step can approve with nobody deciding: its policy says so, and no approver is named outright. */
+function approvesByItself(node: AnyRec): boolean {
+  const config = isRec(node.config) ? node.config : {};
+  return config.onEmptyApprovers === 'auto_approve'
+    && !recordsOf(config.approvers).some((a) => typeof a.type === 'string' && NAMED_APPROVER_TYPES.has(canonicalApproverType(a.type)));
+}
+
+/** Whether a condition asks for a recall, which takes the `reject` edge and is no outcome. */
+const readsARecall = (condition: unknown): boolean => /["']recall["']/.test(typeof condition === 'string' ? condition : isRec(condition) ? String(condition.source) : '');
 
 /** The edges a decision takes, or `null` where no edge carries its label and another does (`flow-approval-decision-unrouted`). */
 function edgesOfDecision(outs: readonly AnyRec[], outcome: Outcome): readonly AnyRec[] | null {
@@ -271,6 +341,8 @@ export function validateApprovalOutcomeNotice(stack: AnyRec): ApprovalOutcomeNot
       const setting = told ? onlyOn(told) : 'platform';
       const callable = resolveFlowTriggerKind(flow) === undefined && view.callersOf(flow).length === 0;
       for (const outcome of untold) {
+        // Past a later approval the outcome is that step's, so a notice right behind the edge could come too early.
+        const later = view.reachesAnApproval(flow, node, edgesOfDecision(view.outsOf(flow, node), outcome) ?? []);
         const ended = outcome === 'approve' ? 'approved' : 'rejected';
         findings.push({
           severity: 'warning',
@@ -280,9 +352,10 @@ export function validateApprovalOutcomeNotice(stack: AnyRec): ApprovalOutcomeNot
           message:
             `approval "${label}" leaves it to this flow to tell the submitter that the request was ${ended} ` +
             `(\`outcomeNotice: '${String(notice)}'\`), but no \`notify\` step can be reached from its \`${outcome}\` ` +
-            `edge, and the platform sends nothing for that outcome, so the submitter is not told`,
+            `edge, and the platform sends nothing for that outcome, so the submitter is not told` +
+            (later ? ' where the run ends without opening a later approval' : ''),
           hint:
-            `Add a \`notify\` step to the submitter after the \`${outcome}\` edge, or set ` +
+            `Add a \`notify\` step to the submitter ${later ? 'where the run ends without a later approval' : `after the \`${outcome}\` edge`}, or set ` +
             `\`outcomeNotice: '${setting}'\` so that the platform tells them` +
             (callable ? '. Leave it as it is only if a flow that calls this one tells them' : ''),
           userTextParams: { flow: flowDisplayLabel(flow, flowIndex), node: label, outcome },

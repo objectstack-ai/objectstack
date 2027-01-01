@@ -1130,7 +1130,8 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
    * - **No run checks that the flow sends something.** The platform's notice
    *   is off for the outcome this names, also when the flow's own notice fails
    *   or is never reached. `flow-approval-outcome-untold` (`@objectstack/lint`)
-   *   warns the author where no step behind that edge can tell anybody.
+   *   warns the author where no step behind that edge can tell anybody and the
+   *   run can end there without opening a later approval.
    * - **Not {@link ApprovalEscalation.notifySubmitter}**, which is about a
    *   missed deadline and also covers the escalation's own automatic decision.
    *

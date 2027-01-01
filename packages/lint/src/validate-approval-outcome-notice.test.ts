@@ -134,6 +134,55 @@ describe('a chain of two approvals', () => {
     expect(untold(chain('flow_on_approve', undefined, [log], [['first', 'log', 'approve'], ['log', 'end']]))).toEqual([]);
   });
 
+  /** Two approvals, the first left to the flow on approve, with the way on to the second as given. */
+  const second = (over: AnyRec = {}, toSecond: AnyRec = {}): AnyRec => {
+    const step = approval('second');
+    return flowOf([approval('first', 'flow_on_approve'), { ...step, config: { ...(step.config as AnyRec), ...over } }], [
+      ['start', 'first'], ['first', 'second', { label: 'approve', ...toSecond }], ['first', 'end', 'reject'],
+      ['second', 'end', 'approve'], ['second', 'end', 'reject'],
+    ]);
+  };
+
+  it('a second step that approves by itself when it finds nobody opens no request', () => {
+    expect(untold(second({ onEmptyApprovers: 'auto_approve' }))).toEqual(['first approve']);
+    for (const onEmptyApprovers of ['admin_rescue', 'fail', 'fallback']) expect(untold(second({ onEmptyApprovers }))).toEqual([]);
+    // A named user is somebody.
+    expect(untold(second({ onEmptyApprovers: 'auto_approve', approvers: [{ type: 'user', value: 'u1' }] }))).toEqual([]);
+    // Its `approve` edge may still lead to an approval that opens, or to a notice.
+    const on = (last: AnyRec): AnyRec => {
+      const flow = second({ onEmptyApprovers: 'auto_approve' });
+      return { ...flow, nodes: [...(flow.nodes as AnyRec[]), last], edges: [...edges([
+        ['start', 'first'], ['first', 'second', 'approve'], ['first', 'end', 'reject'], ['second', String(last.id), 'approve'], ['second', 'end', 'reject'],
+      ]), { id: 'last', source: last.id, target: 'end' }] };
+    };
+    expect(untold(on(approval('third')))).toEqual([]);
+    expect(untold(on(tell()))).toEqual([]);
+    expect(untold(on(node('set', 'assignment')))).toEqual(['first approve']);
+  });
+
+  it('a condition on the one way on to the second step can end the run at the first', () => {
+    expect(untold(second({}, { condition: 'record.amount > 100' }))).toEqual(['first approve']);
+    expect(untold(second({}, { condition: { dialect: 'cel', source: 'record.amount > 100' } }))).toEqual(['first approve']);
+    // A recall is no outcome.
+    expect(untold(second({}, { condition: 'vars.first.decision != "recall"' }))).toEqual([]);
+    // The gate may also stand between the two.
+    const gated = (extra: readonly AnyRec[], ways: readonly Way[]): AnyRec => flowOf([approval('first', 'flow_on_approve'), node('gate', 'decision'), approval('second'), ...extra], [
+      ['start', 'first'], ['first', 'gate', 'approve'], ['first', 'end', 'reject'],
+      ['gate', 'second', { condition: 'record.amount > 100' }], ['second', 'end', 'approve'], ['second', 'end', 'reject'], ...ways,
+    ]);
+    expect(untold(gated([], []))).toEqual(['first approve']);
+    // Two conditions may cover every case, and a default does.
+    expect(untold(gated([approval('small')], [['gate', 'small', { condition: 'record.amount <= 100' }]]))).toEqual([]);
+    expect(untold(gated([approval('small')], [['gate', 'small', { isDefault: true }]]))).toEqual([]);
+  });
+
+  it('the finding says that the outcome is untold only where no later approval opens', () => {
+    const one = (flow: AnyRec) => validateApprovalOutcomeNotice({ flows: [flow] })[0]!;
+    expect(one(second({ onEmptyApprovers: 'auto_approve' })).message).toContain('without opening a later approval');
+    expect(one(second({ onEmptyApprovers: 'auto_approve' })).severity).toBe('warning');
+    expect(one(oneStep('flow_on_approve', null, null)).message).not.toContain('later approval');
+  });
+
   it('both rejections may share one notice', () => {
     const shared = flowOf([approval('first', 'flow_on_reject'), approval('second', 'flow_on_reject'), tell()], [
       ['start', 'first'], ['first', 'second', 'approve'], ['first', 'tell', 'reject'],
@@ -190,8 +239,27 @@ describe('a called flow', () => {
     expect(untold(oneStep('flow_on_reject', null, call('called')), { name: 'called' })).toEqual([]);
   });
 
+  /** A called flow with one approval, reached over `toSecond`. */
+  const approving = (over: AnyRec = {}, toSecond: AnyRec = {}, more: readonly Way[] = []): AnyRec => {
+    const step = approval('second');
+    return flowOf([{ ...step, config: { ...(step.config as AnyRec), ...over } }, node('gate', 'decision')],
+      [['start', 'gate'], ['gate', 'second', toSecond], ['second', 'end', 'approve'], ['second', 'end', 'reject'], ...more], { name: 'called' }, {});
+  };
+
   it('that holds an approval opens the next step', () => {
-    expect(untold(oneStep('flow_on_approve', call('called'), null), called(approval('second')))).toEqual([]);
+    for (const type of ['subflow', 'map']) expect(untold(oneStep('flow_on_approve', call('called', type), null), approving())).toEqual([]);
+  });
+
+  it('whose approval can be passed by ends the approval at the calling step', () => {
+    const parent = oneStep('flow_on_approve', call('called'), null);
+    expect(untold(parent, approving({}, { condition: 'record.big' }))).toEqual(['review approve']);
+    expect(untold(parent, approving({}, { condition: 'record.big' }, [['gate', 'end', { isDefault: true }]]))).toEqual(['review approve']);
+    expect(untold(parent, approving({ onEmptyApprovers: 'auto_approve' }))).toEqual(['review approve']);
+    // The caller opens one of its own afterwards.
+    const then = flowOf([approval('first', 'flow_on_approve'), call('called'), approval('last')], [
+      ['start', 'first'], ['first', 'call', 'approve'], ['first', 'end', 'reject'], ['call', 'last'], ['last', 'end', 'approve'], ['last', 'end', 'reject'],
+    ]);
+    expect(untold(then, approving({ onEmptyApprovers: 'auto_approve' }))).toEqual([]);
   });
 
   it('is read from the package that holds it', () => {
