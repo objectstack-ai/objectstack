@@ -753,9 +753,9 @@ four cases:
 - **The first `isDefault` set of the app being served needs no acceptance.** It is in force from
   the first start. Declare the lock after your app's own default set if an administrator should
   decide.
-- **Under the `group` and `isolated` postures the host can accept it in configuration**, by naming
+- **Under the `isolated` posture the host can accept it in configuration**, by naming
   the set in the security plugin's `acceptedDefaultPermissionSets` option. The option is read only
-  under these two postures; under `single` a server that sets it refuses to start.
+  under that posture; under `single` a server that sets it refuses to start.
 
 A write that carries a field locked by a permission set is refused whole, with a `403` that names
 the field: nothing in it is saved.

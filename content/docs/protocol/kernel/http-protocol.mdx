@@ -856,9 +856,16 @@ entry, the restore answers `400 VALIDATION_FAILED` with one `reference_not_found
 `details.fields`. The message names the record and the field. When the missing record is itself in
 the recycle bin, the message says so and `constraint.recycleBinEntryId` names its entry: restore
 that one first. `value`, the missing record's id, is left out for a caller who may not query the
-field. A multi-valued field is refused when none of its records is left. An optional lookup is not
-checked: the record comes back with the value it had. When the store that holds the missing record is
-not available, the restore answers that fault, as a create does, and can be sent again.
+field. A multi-valued field is refused when none of its records is left. When the store that
+holds the missing record is not available, the restore answers that fault, as a create does, and can be
+sent again.
+
+An optional `lookup` or `tree` field whose record is gone does not refuse the restore. It comes back
+empty; a multi-valued one loses only the records that are gone. The answer lists each field that lost a
+record in `emptied`, as `{ object, id, field }`, also a multi-valued one that still holds others; the key
+is absent when there is none. A field you may not query is left out. The lookup of an amount's
+[`rateFrom`](/docs/data-modeling/currency#reversals-and-corrections) comes back as it was. When the store that holds the missing record is not available,
+the link comes back as it was, unchecked.
 
 A parent loop is a `400` too. When the object, or an object of the
 entry's rows, has a `tree` field and the restore would leave a record below itself, it answers

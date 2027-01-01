@@ -261,8 +261,7 @@ export async function readDeclaredDefaultOfArtifact(
   resolved: { readonly url: string; readonly source: string },
   artifactPath: string | undefined,
 ): Promise<DeclaredDefault | undefined> {
-  if (resolved.source !== 'unified-default' && resolved.source !== 'legacy-file') return undefined;
-  if (!artifactPath || /^https?:\/\//i.test(artifactPath)) return undefined;
+  if (!isDefaultFile(resolved) || !artifactPath || /^https?:\/\//i.test(artifactPath)) return undefined;
   let bundle: any;
   try {
     const parsed = JSON.parse(readFileSync(artifactPath, 'utf8'));
@@ -273,6 +272,16 @@ export async function readDeclaredDefaultOfArtifact(
   } catch {
     return undefined; // absent or malformed: the boot's own loader says so
   }
+  return readDeclaredDefaultOfBundle(resolved, bundle);
+}
+
+/** Did the resolution end at the project's default file, because nobody named a database? */
+export function isDefaultFile(resolved: { readonly source: string }): boolean {
+  return resolved.source === 'unified-default' || resolved.source === 'legacy-file';
+}
+
+/** The same reading, of collections already resolved (`resolveArtifactCollections`): an artifact's, or a config's. */
+export function readDeclaredDefaultOfBundle(resolved: { readonly url: string }, bundle: any): DeclaredDefault | undefined {
   const rules = (Array.isArray(bundle?.datasourceMapping) ? bundle.datasourceMapping : [])
     .filter((rule: any) => typeof rule?.datasource === 'string')
     .sort((a: any, b: any) => (a.priority ?? 1000) - (b.priority ?? 1000));
@@ -293,8 +302,13 @@ export async function readDeclaredDefaultOfArtifact(
   };
 }
 
-/** A driver as the ready banner names it: `client` is a class for the wasm driver, never printed. */
+/**
+ * A driver as the ready banner names it: `client` is a class for the wasm driver, never printed.
+ * The Turso driver extends the SQL one and inherits its SQLite `client`, which a remote database
+ * never uses: it is named as `resolveStorageDefinition` names it.
+ */
 export function describeDriverLabel(driver: any): string {
+  if (driver?.name === 'com.objectstack.driver.turso') return 'TursoDriver(libsql)';
   const client: unknown = driver?.config?.client;
   return typeof client === 'string' ? `SqlDriver(${client})` : (driver?.constructor?.name ?? driver?.name ?? 'Driver');
 }

@@ -74,11 +74,18 @@ interface Registration {
    * Absent, every other path drops them, and this one keeps them.
    */
   readonly keeps?: (url: URL) => boolean;
+  /**
+   * Another tab of the same item drops these edits too: they live in the open
+   * tab, not in the item's page ({@link confirmUnsavedTabSwitch}). Absent, the
+   * page keeps them from tab to tab and a tab switch asks nothing.
+   */
+  readonly heldByTab?: boolean;
 }
 
 /** How a registration is made: see {@link Registration.keeps}. */
 export interface UnsavedEditsOptions {
   readonly keeps?: (url: URL) => boolean;
+  readonly heldByTab?: boolean;
 }
 
 /** In registration order: the last one is the page shown most recently. */
@@ -200,7 +207,7 @@ function uninstall(): void {
  * first. Prefer {@link useRegisterUnsavedEdits} in a component.
  */
 export function registerUnsavedEdits(message: string, options?: UnsavedEditsOptions): () => void {
-  const registration: Registration = { message, keeps: options?.keeps };
+  const registration: Registration = { message, keeps: options?.keeps, heldByTab: options?.heldByTab };
   if (registrations.size === 0) install();
   registrations.add(registration);
   let released = false;
@@ -215,10 +222,11 @@ export function registerUnsavedEdits(message: string, options?: UnsavedEditsOpti
 /**
  * Register the calling page's unsaved edits for as long as it is mounted and
  * `dirty`. Call it beside the state that holds the edits, with the question
- * the page asks before they are dropped, already translated.
+ * the page asks before they are dropped, already translated. `heldByTab`: a
+ * switch to another tab of the same item drops them as well.
  */
-export function useRegisterUnsavedEdits(dirty: boolean, message: string): void {
-  useEffect(() => (dirty ? registerUnsavedEdits(message) : undefined), [dirty, message]);
+export function useRegisterUnsavedEdits(dirty: boolean, message: string, heldByTab = false): void {
+  useEffect(() => (dirty ? registerUnsavedEdits(message, { heldByTab }) : undefined), [dirty, message, heldByTab]);
 }
 
 /**
@@ -250,6 +258,17 @@ export function confirmUnsavedLeave(go: () => unknown, href?: string): void {
     return;
   }
   if (window.confirm(message)) leaveAsAgreed(go);
+}
+
+/**
+ * {@link confirmUnsavedLeave} for a switch to another tab of the same item: it
+ * asks only about edits the open tab holds itself
+ * ({@link UnsavedEditsOptions.heldByTab}). On Cancel the tab stays.
+ */
+export function confirmUnsavedTabSwitch(go: () => unknown): void {
+  let message: string | undefined;
+  for (const registration of registrations) if (registration.heldByTab) message = registration.message;
+  if (message === undefined || window.confirm(message)) go();
 }
 
 /**

@@ -58,9 +58,10 @@ export function useServices(api: SyncApi, packageId: string, open: boolean): { s
     if (!open) return;
     let stale = false;
     const scoped = async () => {
-      const [listed, lint] = await Promise.all([fetchListedPackageManifests(), import('@objectstack/lint')]);
+      const [listed, walk] = await Promise.all([fetchListedPackageManifests(), import('@objectstack/metadata-core')]);
       const askedFor = listed.has(packageId) ? packageId : customizationBasePackageId(packageId) ?? packageId;
-      const closure = lint.resolvePackageClosure(askedFor, (id) => listed.get(id));
+      // The server's own walk: an App's customization package also reaches the packages the App brings.
+      const closure = walk.packageDependencyClosure(askedFor, { getPackage: (id) => listed.get(id), getAllPackages: () => [...listed.values()] });
       // The mapping's own reach: a customization package still to be made depends on its base, and holds no connector.
       return { askedFor, scope: closure && askedFor !== packageId ? { packageId, dependencies: [closure.packageId, ...closure.dependencies] } : closure };
     };
