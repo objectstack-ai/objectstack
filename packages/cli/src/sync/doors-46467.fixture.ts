@@ -83,7 +83,7 @@ export class Doors {
     if (!seeded) return undefined;
     if (path === '/auth/sign-in/email') {
       const token = `session-${seeded.keys.size + 1}`;
-      if (body.password !== seeded.password || !headers.get('Origin')) return { status: 401, body: { code: 'INVALID_EMAIL_OR_PASSWORD', message: 'Invalid email or password' } };
+      if (body.password !== seeded.password || !headers.get('Origin')) return { status: 401, body: { message: 'Invalid email or password' } };
       seeded.keys.add(token);
       return { status: 200, body: { token } };
     }

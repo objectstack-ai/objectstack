@@ -218,7 +218,7 @@ describe('a server of this machine', () => {
 
   it.each([
     ['ended', () => rmSync(state())],
-    ['was killed', () => runs(PORT, spawnSync(process.execPath, ['-e', '']).pid)],
+    ['was killed', () => runs(PORT, spawnSync(process.execPath, ['-e', ''], { env: {} }).pid)],
   ])('is not looked for at its old address when it %s: another project may have that', async (_, ended) => {
     runs(PORT);
     await push();
