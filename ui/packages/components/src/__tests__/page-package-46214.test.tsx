@@ -21,6 +21,8 @@ import { CAP_REACT_PAGES, ComponentRegistry, enableCapability } from '@object-ui
 import { AdapterCtx, SchemaRenderer, SchemaRendererProvider, SchemaRendererContext } from '@object-ui/react';
 import type { ApiFetch } from '@object-ui/react';
 import type { BaseSchema, DataSource, PageDocumentNode } from '@object-ui/types';
+// The react page's runtime, loaded here so no test waits for it.
+import '@object-ui/react-runtime';
 import '../renderers';
 
 declare module '@object-ui/types' {
