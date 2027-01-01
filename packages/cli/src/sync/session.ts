@@ -8,6 +8,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { Args, Flags } from '@oclif/core';
+import ts from 'typescript';
 import { isSameControlPlane } from '../utils/active-environment.js';
 import { DEFAULT_RUNTIME_INSTALL_URL } from '../utils/runtime-target.js';
 import { askYesNo, canAskOnTerminal } from '../utils/terminal-confirm.js';
@@ -223,8 +224,22 @@ export function syncablePackages(projectRoot: string): string[] {
   const dir = join(projectRoot, 'packages');
   return (existsSync(dir) ? readdirSync(dir) : []).filter((name) => {
     const index = join(dir, name, PACKAGE_INDEX_FILE);
-    return existsSync(index) && /^\s*syncable:\s*true\b/m.test(readFileSync(index, 'utf8'));
+    return existsSync(index) && declaresSyncable(readFileSync(index, 'utf8'));
   });
+}
+
+/**
+ * Whether an `index.ts` holds the key `syncable: true`, however it is laid out.
+ * It is read off the syntax tree, so the words in a comment or a string do not
+ * count, and a file that is broken elsewhere still counts: the check of the
+ * package then says what is wrong with it.
+ */
+function declaresSyncable(text: string): boolean {
+  if (!text.includes('syncable')) return false;
+  const declares = (node: ts.Node): boolean => (ts.isPropertyAssignment(node)
+    && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && node.name.text === 'syncable' && node.initializer.kind === ts.SyntaxKind.TrueKeyword)
+    || (ts.forEachChild(node, declares) ?? false);
+  return declares(ts.createSourceFile(PACKAGE_INDEX_FILE, text, ts.ScriptTarget.Latest));
 }
 
 /** The objects of the project's syncable packages, for `os generate types`. What cannot be read is left out: `os push` says why. */
