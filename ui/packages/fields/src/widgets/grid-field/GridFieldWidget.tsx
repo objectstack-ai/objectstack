@@ -18,7 +18,7 @@ import {
   TooltipTrigger,
 } from '@object-ui/components';
 import { Plus, Trash2, SlidersHorizontal, Maximize2, Copy, GripVertical, Info } from 'lucide-react';
-import { formatDate, formatDateTime, getDisplayTimeZone, isOptionWithdrawn, resolveFieldRuleState, subscribeDisplayTimeZone, toDisplayDate, type FieldRulePredicate } from '@object-ui/core';
+import { formatDate, formatDateTime, getDisplayTimeZone, isOptionWithdrawn, nullLabelOf, resolveFieldRuleState, subscribeDisplayTimeZone, toDisplayDate, type FieldRulePredicate } from '@object-ui/core';
 import { useDisplayLocale, useLocalization, formatDisplayNumber } from '@object-ui/i18n';
 import { currencySymbol } from '../../currency.js';
 import { LookupField } from '../LookupField.js';
@@ -478,6 +478,16 @@ function cellDisplayText(c: GridColumn, value: any, locale: string, fileText: Ce
   }
   if (Array.isArray(value)) return value.join(', ');
   return String(value);
+}
+
+/**
+ * The word a stored line's `null` reads in a cell that is not typed in: the
+ * child field's `nullLabel`, which the host carries onto the column in memory
+ * as it does `numberField` (objectstack#46047). `undefined` on a line not saved
+ * yet: nobody has said its value is empty.
+ */
+function cellNullWord(c: GridColumn, row: Row): string | undefined {
+  return rowHasId(row) ? nullLabelOf(row[c.name], c) : undefined;
 }
 
 /** What a copied line starts without: the options removed from the field since, which a new line may not hold (objectstack#45521). */
@@ -1592,7 +1602,7 @@ function GridFieldBody({
 
   // ── Read-only / view rendering ────────────────────────────────────────────
   if (readonly) {
-    const cellText = (c: GridColumn, row: Row) => displayText(c, row[c.name], displayLocale, currencyOf(c, row));
+    const cellText = (c: GridColumn, row: Row) => cellNullWord(c, row) ?? displayText(c, row[c.name], displayLocale, currencyOf(c, row));
     // On a print page a heading and a short value stay in one piece while the
     // table fits its frame (objectstack#44908, `gridPaper.ts`).
     const paper = onPaper
@@ -2048,7 +2058,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
         // Muted exactly when the text is the em dash an empty cell reads as,
         // a stored empty list included (objectstack#36552).
         <span className={cn('px-2 text-sm text-foreground', isNumeric(c.type) && 'tabular-nums', isEmptyCell(val) && 'text-muted-foreground')}>
-          {displayText(c, val, displayLocale, currencyOf(c, row))}
+          {cellNullWord(c, row) ?? displayText(c, val, displayLocale, currencyOf(c, row))}
         </span>
       );
     }
@@ -2060,7 +2070,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
           title={t('fields.grid.computed', { defaultValue: 'Computed' })}
           data-computed={c.name}
         >
-          {displayText(c, val, displayLocale, currencyOf(c, row))}
+          {cellNullWord(c, row) ?? displayText(c, val, displayLocale, currencyOf(c, row))}
         </span>
       );
     }
@@ -2280,7 +2290,10 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
     }
     // The editable currency cell shows the SAME symbol its display face does
     // (objectui#10355) — `currencyAdornment`, never a default `¥`.
-    const adornment = c.type === 'currency' ? currencyAdornment(c, currencyOf(c, row), displayLocale) : '';
+    // A locked amount nobody set reads its word in the box, without a
+    // currency sign beside it. A cell that takes typing stays blank.
+    const nullWord = locked && isNumeric(c.type) ? cellNullWord(c, row) : undefined;
+    const adornment = c.type === 'currency' && nullWord === undefined ? currencyAdornment(c, currencyOf(c, row), displayLocale) : '';
     // A `date` or `datetime` cell holding a value written on a day that does
     // not exist (objectui#10474, objectui#10567): its control can paint that
     // only blank — the `date` control sanitises the verbatim day
@@ -2354,6 +2367,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
             // `time` reads and writes `HH:mm[:ss]`, the stored shape, both ways;
             // the date types read through their adapters above (objectui#3566).
             value={typed}
+            placeholder={nullWord}
             onChange={(e) => act.setCell(rowIdx, c, c.type === 'number' ? gridNumberStored(c, e.target.value) : e.target.value)}
             disabled={locked}
           />
