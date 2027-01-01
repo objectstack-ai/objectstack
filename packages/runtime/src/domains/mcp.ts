@@ -61,6 +61,7 @@ import { resolveOpenAuthoringInjection } from './mcp-authoring.js';
 import { createPackageDocMembers, packageDocsReadGate, type PackageDocsProtocol } from './mcp-package-docs.js';
 // [#42678] `list_actions`' ask for the edit right a declarative update needs.
 import { createActionEditGate } from './mcp-action-edit-gate.js';
+import { mcpOrganizationCurrency } from '../mcp-organization-currency.js';
 // [#28715] The engine's own reading of "this field declares options" (its
 // `label()` map is built from it), never a second spelling here.
 import { declaresOptions } from '@objectstack/formula';
@@ -1477,6 +1478,9 @@ export function buildMcpBridge(
                 (obj: string) => refuseUnjudgeableObject(obj, 'get'));
             return res?.record ?? res ?? null;
         },
+        // [#47750] The organization's default currency, beside the amounts the
+        // two read tools answer.
+        organizationCurrency: () => mcpOrganizationCurrency(deps, context),
         aggregate: async (object: string, o: any) => {
             // NOTE: `driver` (the raw per-env db driver) is deliberately NOT
             // passed — callData's aggregate branch resolves the ObjectQL
@@ -2111,6 +2115,8 @@ export interface McpDatasetToolsService {
         /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale, [#45539] with its select options in it. */
         readFieldLabel?: (object: string, field: string, context: unknown) => Promise<{ authored?: unknown; translated?: unknown; options?: ReadonlyArray<{ value?: unknown; label?: unknown }> } | undefined>;
         maxQueryLimit?: number;
+        /** [#47750] The organization's default currency: `null` when none is set, `undefined` when not known. */
+        organizationCurrency?: (context: unknown) => Promise<string | null | undefined>;
     }): {
         readonly definitions: ReadonlyArray<{ name: string; description: string }>;
         listDatasets(input: unknown, context?: unknown): Promise<any>;
@@ -2266,6 +2272,8 @@ function fieldOfObject(def: any, field: string): { label?: unknown; options?: an
  * - The narrowing probe is the bridge's own `diagnoseDelegation` read, asked
  *   of this request's security service, so `query_dataset` states a narrowing
  *   exactly where `query_records` does.
+ * - [#47750] `organizationCurrency` is the reading the bridge's own member
+ *   gives the object tools, so both say one thing of an unset currency.
  * - `maxRows` is the tool layer's page cap; the executor holds
  *   `selection.limit` to it.
  * - [ADR-0149 D3, note of 2026-12-01] `readFieldLabel` is the bridge's own
@@ -2313,6 +2321,7 @@ function datasetToolMembers(
             loadDatasets,
             translationLocale,
             diagnoseDelegation,
+            organizationCurrency: () => mcpOrganizationCurrency(deps, context),
             ...(readFieldLabel ? { readFieldLabel } : {}),
             ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}),
         });
