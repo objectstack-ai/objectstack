@@ -60,6 +60,20 @@ describe('a text value with the NUL character', () => {
     const refused = { code: 'VALIDATION_FAILED', fields: [{ field: 'name', code: 'invalid_format' }] };
     await expect(engine.insert('nul_note', { name: `a${NUL}b` })).rejects.toMatchObject(refused);
     await expect(engine.update('nul_note', { id: 'r1', name: `a${NUL}b` })).rejects.toMatchObject(refused);
+    await expect(engine.insert('nul_note', { name: `a${NUL}b` }, { context: { userId: 'u1' } } as never)).rejects.toMatchObject(refused);
     expect(written).toEqual([]);
+
+    // The platform's own record (a job's error, a mail's body) is not lost over the character.
+    const system = { context: { isSystem: true } } as never;
+    await engine.insert('nul_note', { name: `a${NUL}b` }, system);
+    await engine.update('nul_note', { id: 'r1', name: `c${NUL}d` }, system);
+    expect(written).toMatchObject([{ name: `a${NUL}b` }, { name: `c${NUL}d` }]);
+
+    // A flow or hook that runs elevated for a person writes in that context too: not judged.
+    await engine.insert('nul_note', { name: `e${NUL}f` }, { context: { isSystem: true, userId: 'u1' } } as never);
+    expect(written).toHaveLength(3);
+    // The same flow running as the person is.
+    await expect(engine.insert('nul_note', { name: `e${NUL}f` }, { context: { isSystem: false, userId: 'u1' } } as never)).rejects.toMatchObject(refused);
+    expect(written).toHaveLength(3);
   });
 });
