@@ -813,6 +813,8 @@ export class ProtocolWriteGatesFacet {
     static async recordOptimisticConflictAudit(host: Pick<ProtocolHost, 'optimisticConflictAuditEntry' | 'recordMetadataAudit'>, args: {
             type: string;
             name: string;
+            /** [#44363] {@link MetadataAuditEntry.packageId}: omitted or `undefined`, not known. */
+            packageId?: string | null;
             operation: 'save' | 'publish' | 'rollback' | 'delete';
             actor?: string;
             source: string;
@@ -933,6 +935,8 @@ export class ProtocolWriteGatesFacet {
     static optimisticConflictAuditEntry(args: {
             type: string;
             name: string;
+            /** [#44363] {@link MetadataAuditEntry.packageId}: omitted or `undefined`, not known. */
+            packageId?: string | null;
             operation: 'save' | 'publish' | 'rollback' | 'delete';
             actor?: string;
             source: string;
@@ -944,6 +948,7 @@ export class ProtocolWriteGatesFacet {
             type: args.type,
             name: args.name,
             organizationId: null,
+            ...(args.packageId !== undefined ? { packageId: args.packageId } : {}),
             operation: args.operation,
             outcome: 'denied',
             // adr0112-ok: D6b — persisted audit column, its own vocabulary

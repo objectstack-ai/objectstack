@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Setup → Notifications → Delivery Log answers "did the approver get the
+ * Setup → Audit & Data → Delivery Log answers "did the approver get the
  * email?" (#39439, item 5).
  *
  * The entry used to open `sys_notification`'s `recent` list: one row per
@@ -111,7 +111,7 @@ describe('Setup → Delivery Log opens the delivery list', () => {
   it('keeps its label, group and gate', () => {
     expect(deliveryLogEntry()).toMatchObject({
       label: 'Delivery Log',
-      group: 'group_notifications',
+      group: 'group_audit_data',
       requiredPermissions: ['manage_platform_settings'],
     });
   });

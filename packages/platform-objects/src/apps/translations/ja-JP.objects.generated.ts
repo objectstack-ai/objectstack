@@ -5081,6 +5081,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "シードキー",
         help: "初期データの 1 行を識別する値。照合に使った項目とその値を JSON で示します。例：`[[\"name\",\"Acme\"]]`。"
       },
+      record_id: {
+        label: "レコード ID",
+        help: "シードデータが作成したレコード。同じキーのレコードがすでにあった場合と、この情報を記録する前に投入された場合は空です。"
+      },
       organization_id: {
         label: "組織",
         help: "シード行を投入した組織。組織を削除すると、その行も削除されます。"

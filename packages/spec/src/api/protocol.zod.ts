@@ -2879,6 +2879,7 @@ export const DeleteMetaItemResponseSchema = lazySchema(() => z.object({
  * member for member — a declared-surface catch-up, not a new capability
  * (the maintainer-ruled pattern of commit cccbe51bf, 2026-08-22 option B, carried one door
  * over): the verb and every member here already ship and are enforced.
+ * `packageId` (#44363) is a new one, declared with the implementation that reads it.
  *
  * `environmentId` is deliberately NOT declared — the transport-level
  * multi-kernel routing key is OUT of protocol request shapes by the
@@ -2894,6 +2895,22 @@ export const AuditMetaItemRequestSchema = lazySchema(() => z.object({
     'Maximum events to return, newest first. The implementation clamps to '
     + '[1, 500] and defaults to 100 — out-of-range values are clamped, never '
     + 'refused.',
+  ),
+  packageId: z.string().optional().describe(
+    'Optional package ID (`?package=` on the REST door): for a type the history '
+    + 'door addresses by package, the holder whose rows to return. A package that '
+    + 'ships the item and its `.custom` customization package name one item: either '
+    + 'id returns the rows of both, before the customization is published and after '
+    + 'it is removed too (then not where two packages that share one customization '
+    + 'package ship the name). A `.custom` package that ships the name in its own code '
+    + 'is a separate item. On any other type it is refused 400, and a package that '
+    + 'neither holds the name (a draft of it included) nor ships it 409 '
+    + '`not-held-by-qualifier` while a published item of the name is stored. '
+    + '`limit` counts these rows. A row that names no package is returned while one '
+    + 'holder has the name; with more than one, or none left, it is left out and '
+    + 'counted in `omittedWithoutPackage`. Rows recorded as the environment\'s own '
+    + 'are returned to a package that ships the name while the item stored without '
+    + 'a package is what a read naming it serves. Absent, every row of the name is returned.',
   ),
 }));
 
@@ -2956,6 +2973,11 @@ export const AuditMetaItemResponseSchema = lazySchema(() => z.object({
     'Recent protection-audit events for the item, newest first. See the '
     + 'schema-level note for what an empty array means — and what it never '
     + 'means.',
+  ),
+  omittedWithoutPackage: z.number().int().nonnegative().optional().describe(
+    'Present when the request named a package: how many rows of the name that name '
+    + 'no package (the environment\'s own included) this answer left out, because '
+    + 'nothing says they are this package\'s. `0` when none was left out.',
   ),
 }));
 

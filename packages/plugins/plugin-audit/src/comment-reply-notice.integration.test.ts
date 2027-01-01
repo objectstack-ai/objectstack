@@ -88,8 +88,8 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-/** `appLocale`: the app's declared `i18n.defaultLocale`, which nobody overrode: the organization's language. */
-async function boot(appLocale = 'en'): Promise<Rig> {
+/** `appLocale`: the app's declared `i18n.defaultLocale`, which nobody overrode: the organization's language. `recordName`: the title every recipient may see of the record. */
+async function boot(appLocale = 'en', recordName?: string): Promise<Rig> {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(IN_WINDOW);
 
@@ -182,7 +182,10 @@ async function boot(appLocale = 'en'): Promise<Rig> {
     getI18n: () => i18n as any,
     // The organization's language, as AuditPlugin answers it: nobody's own.
     getLocale: async () => appLocale,
-    admitMentionRecipients: async ({ mentions }) => [...mentions],
+    admitMentionRecipients: async ({ mentions, named }) => {
+      if (recordName) for (const uid of mentions) named?.onName(uid, recordName);
+      return [...mentions];
+    },
     getConsoleUrl: (path) => `${ORIGIN}/_console${path}`,
   });
 
@@ -264,6 +267,18 @@ describe('a reply notifies the thread\'s starter and earlier repliers', () => {
     };
     expect(Object.fromEntries(inbox.map((r) => [r.user_id, r.title]))).toEqual(titles);
     expect(Object.fromEntries(rig.sent.map((m) => [String(m.to).split('@')[0], m.subject]))).toEqual(titles);
+  });
+
+  it('[#47999] a reply title that names the record is in the recipient\'s language whole', async () => {
+    rig = await boot('zh-CN', 'Launch plan');
+    const root = await say(rig.engine, KEN);
+    await say(rig.engine, ALICE, { parentId: root });
+
+    await drained(rig.engine);
+    const title = 'Aliceさんがあなたのコメントに返信しました：Launch plan';
+    const inbox = (await rig.engine.find('sys_inbox_message', { where: { topic: 'collab.reply', user_id: KEN }, context: SYSTEM })) as any[];
+    expect(inbox.map((r) => r.title)).toEqual([title]);
+    expect(rig.sent.map((m) => m.subject)).toEqual([title]);
   });
 
   it('Alice comments, Bob replies: Alice gets one inbox notice and one e-mail that open the record; Bob gets nothing', async () => {
