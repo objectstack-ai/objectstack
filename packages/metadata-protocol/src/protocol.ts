@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { type TouchedActionsReader } from './action-lock-object.js';
 import { formTypeWriteRefusal } from './protocol-form-writes.js';
 import { readInFormRequest, readUnreadableFormBodies } from './protocol-form-reads.js';
 import type {
@@ -7454,6 +7455,14 @@ export class ObjectStackProtocolImplementation implements
      * when a shipping package's own artifact declares no lock, or none ships
      * the name ({@link resolveItemLockLazily}).
      *
+     * ## [#44622] Of two actions one package ships under a name, the touched one
+     *
+     * `touched` answers which actions the write touches
+     * (`action-lock-object.ts`), and the artifact limb then reads their locks
+     * alone. It is asked only when the actions of the name are locked
+     * differently; without it, or when it can name no action, the lock of any
+     * of them binds, as before.
+     *
      * `'none'` is a VERDICT, not a default: both callers turn it into
      * "allow". So it is returned only when the absence of a lock was
      * actually established. When the overlay row cannot be read this
@@ -7524,6 +7533,7 @@ export class ObjectStackProtocolImplementation implements
         type: string,
         name: string,
         packageId?: string,
+        touched?: TouchedActionsReader,
     ): Promise<{
         lock: MetadataLock;
         lockReason: string | undefined;
@@ -7533,8 +7543,9 @@ export class ObjectStackProtocolImplementation implements
         const host: ThisParameterType<typeof getEffectiveLock> = {
             artifactLockLayerAt: (...a) => this.artifactLockLayerAt(...a),
             readLockGateOverlayLayer: (...a) => this.readLockGateOverlayLayer(...a),
+            rethrowUnlessMetadataStoreUnprovisioned: (...a) => this.rethrowUnlessMetadataStoreUnprovisioned(...a),
         };
-        return getEffectiveLock.call(host, type, name, packageId);
+        return getEffectiveLock.call(host, type, name, packageId, touched);
     }
 
     /**
@@ -7661,6 +7672,8 @@ export class ObjectStackProtocolImplementation implements
         actor?: string;
         source?: string;
         requestId?: string;
+        /** [#44622] See {@link getEffectiveLock}. */
+        touched?: TouchedActionsReader;
     }): Promise<{ err: Error; audit: MetadataAuditEntry } | null> {
         // [#25467 cut 5] The body moved to `protocol-lock-version-gates.ts` (see `LockVersionGateHost`).
         const host: ThisParameterType<typeof lockWriteRefusal> = {
@@ -7690,6 +7703,8 @@ export class ObjectStackProtocolImplementation implements
         actor?: string;
         source?: string;
         requestId?: string;
+        /** [#44622] See {@link getEffectiveLock}. */
+        touched?: TouchedActionsReader;
     }): Promise<Error | null> {
         // [#25467 cut 5] The body moved to `protocol-lock-version-gates.ts` (see `LockVersionGateHost`).
         const host: ThisParameterType<typeof assertLockAllowsWrite> = {
@@ -7718,6 +7733,8 @@ export class ObjectStackProtocolImplementation implements
         actor?: string;
         source?: string;
         requestId?: string;
+        /** [#44622] See {@link getEffectiveLock}. */
+        touched?: TouchedActionsReader;
     }): Promise<Error | null> {
         // [#25467 cut 5] The body moved to `protocol-lock-version-gates.ts` (see `LockVersionGateHost`).
         const host: ThisParameterType<typeof assertLockAllowsDelete> = {

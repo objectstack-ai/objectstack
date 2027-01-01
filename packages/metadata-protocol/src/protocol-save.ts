@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { touchedBySave } from './action-lock-object.js';
 import { storedBatchPassPendingRefusal, storedKeysAwaitingBatchPass, storedObjectRowsBatch, withStoredBatch } from './stored-object-rows-batch.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, formAddressClashRefusal, packagelessListOverFormRefusal, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
@@ -848,6 +849,7 @@ export class ProtocolSaveFacet {
                 operation: 'save',
                 ...(request.actor ? { actor: request.actor } : {}),
                 source: writeSource,
+                touched: touchedBySave(request.type, request.item, request.mode, held.rows),
             });
             if (lockErr) throw lockErr;
         }
