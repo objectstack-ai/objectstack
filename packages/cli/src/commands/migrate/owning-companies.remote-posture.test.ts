@@ -235,8 +235,10 @@ it.each(['files-to-references', 'value-shapes'])('%s --apply, refused over what 
 it.each(['files-to-references', 'value-shapes'])('%s --apply, refused over an app its boot could not read, says that the boot may have created tables only where it may', async (name) => {
   const command = await commandOf(name);
   const notRead = [{ id: 'app.os46134', version: '1.0.0', file: '/ledger/app.os46134.json', reason: 'unreadable_file', message: 'not JSON' }];
-  for (const [schemaSync, mayHave] of [['skipped', false], ['deferred', true]] as const) {
-    const stack = stackWith(schemaSync, { objects: OBJECTS });
+  // A skipped sync is the primary's: work that a declared datasource beside it held back was run.
+  const beside = [{ kind: 'create_table', table: 'os46134_beside' }];
+  for (const [schemaSync, pendingSchemaWork, mayHave] of [['skipped', [], false], ['skipped', beside, true], ['deferred', [], true]] as const) {
+    const stack = { ...stackWith(schemaSync, { objects: OBJECTS }), pendingSchemaWork };
     boot.mockImplementation(async () => ({ ...stack, composition: { ...NO_COMPOSITION, installedPackages: { reading: { ledger: '/ledger', read: [], notRead } } } }));
     const { payload } = await run(['--json', '--apply', '--yes'], command);
     expect(payload).toMatchObject({ error: 'installed_packages_not_read' });
@@ -263,7 +265,7 @@ it('--apply over a sealed object: the note leaves room for the tables that run b
   const ofTheSealedRun = printed.indexOf('this run brings the tables of os46134_log and of the amendments up to date before its first rewrite');
   expect(own).toBeGreaterThan(-1);
   expect(ofTheSealedRun).toBeGreaterThan(own);
-  expect(reading.REWRITE_SKIPPED_SCHEMA_SYNC_NOTE).toContain('Only an --apply that rewrites rows of a sealed object brings the tables it writes up to date first');
+  expect(reading.REWRITE_SKIPPED_SCHEMA_SYNC_NOTE).toContain('Only an --apply that rewrites rows of a sealed object first brings the table of that object and the one of the amendments up to date');
 }, CASE_TIMEOUT_MS);
 
 describe('every command that boots through rewritingBoot', () => {

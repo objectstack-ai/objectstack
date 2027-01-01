@@ -25,6 +25,8 @@ import {
   printInstalledPackages,
   flushBeforeWriting,
   refuseWithoutAppObjects,
+  type BootedSchema,
+  mayHaveCreatedTables,
   REWRITE_SKIPPED_SCHEMA_SYNC_NOTE,
   rewritingBoot,
   skippedSchemaSyncField,
@@ -186,19 +188,19 @@ export default class MigrateValueShapes extends Command {
     // twice: before the writing boot, when nothing was written, and after it,
     // when its schema flush may have created missing tables and columns.
     type Composition = Awaited<ReturnType<typeof compositionBeforeWriting>>;
-    const refusal = (composition: Composition, beforeWriting: boolean, booted: { schemaSync?: string } = {}) =>
+    const refusal = (composition: Composition, beforeWriting: boolean, booted: BootedSchema = {}) =>
       apply && !narrowed
         ? verifiedRunRefusal(composition, 'their tables cannot be scanned, and the flag would vouch for them.',
             describeUnloadableHostConfig(composition, { noDdlExecuted: beforeWriting }),
             beforeWriting
               ? 'Nothing was written.'
               : 'No flag was recorded, and no table was scanned'
-                + (booted.schemaSync === 'skipped' ? '.' : '; the boot before this check may have created missing tables and columns.'))
+                + (mayHaveCreatedTables(booted) ? '; the boot before this check may have created missing tables and columns.' : '.'))
         : null;
     const refuse = async (
       refused: { error: string; message: string },
       composition: Composition,
-      booted: { schemaSync?: string } = {},
+      booted: BootedSchema = {},
     ): Promise<void> => {
       if (flags.json) {
         await emitJson({ ...refused, ...skippedSchemaSyncField(booted), installedPackages: installedPackagesOf(composition) }, 0, { compact: true });

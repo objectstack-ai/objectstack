@@ -819,8 +819,9 @@ export function rewritingBoot(apply: boolean): {
  * What the start of a run booted by {@link rewritingBoot} did NOT do, a dry run's
  * and an `--apply` run's alike, when the primary's transport cannot hold DDL back (the
  * Turso REMOTE transport): its boot skipped schema sync
- * (`SchemaStack.schemaSync` `'skipped'`), so no table or column was created or
- * looked for, and {@link flushBeforeWriting} had none to run. The one exception
+ * (`SchemaStack.schemaSync` `'skipped'`), so no table or column of that database
+ * was created or looked for. {@link flushBeforeWriting} runs only what a declared
+ * datasource beside it held back. The one exception
  * comes later and says so itself: an `--apply` that rewrites rows of a sealed
  * object first brings those tables and the one of the amendments up to date
  * (`skippedSyncOfSealedRewrite`). Printed
@@ -832,15 +833,30 @@ export function rewritingBoot(apply: boolean): {
  */
 export const REWRITE_SKIPPED_SCHEMA_SYNC_NOTE =
   'Schema sync was SKIPPED: this database\'s transport (the Turso REMOTE transport) cannot hold schema DDL back, '
-  + 'so the start of this run created no table or column, and lists none that is missing. Only an --apply that '
-  + 'rewrites rows of a sealed object brings the tables it writes up to date first, and says so. If the database lacks one that '
-  + 'this release declares, this run ends with an error, or its answer about that table is not to be relied on. On '
+  + 'so the start of this run created no table or column in this database, and lists none of it that is missing. Only an '
+  + '--apply that rewrites rows of a sealed object first brings the table of that object and the one of the amendments up '
+  + 'to date, and says so. If the database lacks one that this release declares, this run ends with an error, or its answer about that table is not to be relied on. On '
   + 'this transport the serving boot (os serve / os start) creates it: start the deployment on this release, then '
   + 'run this command, first without --apply.';
 
 /** `{ schemaSync: 'skipped' }` for a boot that skipped schema sync, else nothing ({@link REWRITE_SKIPPED_SCHEMA_SYNC_NOTE}). */
 export function skippedSchemaSyncField(stack: { schemaSync?: string }): { schemaSync?: 'skipped' } {
   return stack.schemaSync === 'skipped' ? { schemaSync: 'skipped' } : {};
+}
+
+/** What a refusal after an `--apply` boot reads of its stack. */
+export interface BootedSchema {
+  schemaSync?: string;
+  pendingSchemaWork?: readonly unknown[];
+}
+
+/**
+ * Whether the start of an `--apply` run may have created tables or columns
+ * ({@link flushBeforeWriting}). A skipped sync concerns the primary alone: a
+ * declared datasource beside it holds its DDL back, and that is run.
+ */
+export function mayHaveCreatedTables(booted: BootedSchema): boolean {
+  return booted.schemaSync !== 'skipped' || (booted.pendingSchemaWork?.length ?? 0) > 0;
 }
 
 /**
