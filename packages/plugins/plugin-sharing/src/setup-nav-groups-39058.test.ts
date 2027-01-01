@@ -56,10 +56,11 @@ function mergedGroup(contributions: AnyRec[], groupId: string): string[] {
 }
 
 describe('#39058 — plugin-sharing names its new Setup groups', () => {
-  it('splits its entries across Access & Sharing and Routing & Approvals, with no retired-group-id diagnostic', async () => {
+  it('splits its entries across Access & Sharing, Audit & Data and Routing & Approvals, with no retired-group-id diagnostic', async () => {
     const contributions = setupContributions(await manifestsRegisteredBy(new SharingServicePlugin()));
     expect(contributions.map((c) => [c.group, c.priority, c.items.map((i: AnyRec) => i.id)])).toEqual([
-      ['group_access_sharing', 200, ['nav_sharing_rules', 'nav_record_shares']],
+      ['group_access_sharing', 200, ['nav_sharing_rules']],
+      ['group_audit_data', 310, ['nav_record_shares']],
       ['group_routing_approvals', 200, ['nav_assignment_rules', 'nav_queues', 'nav_queue_members']],
     ]);
     expect(checkNavContributionGroupRenames([SETUP_APP as any], contributions as any)).toEqual([]);
@@ -72,13 +73,25 @@ describe('#39058 — plugin-sharing names its new Setup groups', () => {
 
   it('serves the sharing entries after Access Overview, Positions and Permission Sets, and the routing entries in Routing & Approvals', async () => {
     const contributions = setupContributions(await manifestsRegisteredBy(new SharingServicePlugin()));
-    expect(mergedGroup(contributions, 'group_access_sharing')).toEqual(['nav_access_overview', 'nav_upgrade_notices', 'nav_access_positions', 'nav_access_permission_sets', 'nav_sharing_rules', 'nav_record_shares']);
+    expect(mergedGroup(contributions, 'group_access_sharing')).toEqual(['nav_access_overview', 'nav_upgrade_notices', 'nav_access_positions', 'nav_access_permission_sets', 'nav_sharing_rules']);
     expect(mergedGroup(contributions, 'group_routing_approvals')).toEqual(['nav_assignment_rules', 'nav_queues', 'nav_queue_members']);
     // Routing & Approvals keeps the gate the retired Approvals group carried,
     // and each routing entry declares the same gate itself: who sees them
     // does not change by the move out of the ungated Access group.
     const routing = (SETUP_APP.navigation as AnyRec[]).find((n) => n.id === 'group_routing_approvals');
     expect(routing?.requiredPermissions).toEqual(['manage_platform_settings']);
-    for (const item of contributions[1].items) expect(item.requiredPermissions).toEqual(['manage_platform_settings']);
+    for (const item of contributions[2].items) expect(item.requiredPermissions).toEqual(['manage_platform_settings']);
+  });
+
+  it('serves Sharing Details with the logs in Audit & Data, before Delivery Log, behind its own gate (#47926)', async () => {
+    const contributions = setupContributions(await manifestsRegisteredBy(new SharingServicePlugin()));
+    expect(mergedGroup(contributions, 'group_audit_data')).toEqual(['nav_recycle_bin', 'nav_job_runs', 'nav_record_shares', 'nav_notifications', 'nav_notification_events']);
+    // Neither slot gates it, so the entry's gate is the whole of its audience,
+    // before the move and after it.
+    for (const id of ['group_access_sharing', 'group_audit_data']) {
+      expect((SETUP_APP.navigation as AnyRec[]).find((n) => n.id === id)?.requiredPermissions).toBeUndefined();
+    }
+    const entry = contributions.flatMap((c) => c.items as AnyRec[]).find((i) => i.id === 'nav_record_shares');
+    expect(entry?.requiredPermissions).toEqual(['manage_platform_settings']);
   });
 });

@@ -14,7 +14,10 @@
  * - `readRowById`, the by-id row read every provenance and pre-image gate
  *   shares, whose `null` means absent and only absent (#7505).
  *
- * A MOVE, not a redesign. Each function below is the body of the
+ * `isMalformedId` ([#47118]) is no moved body: it was written here later, and its
+ * docblock is its contract. The rest of this header speaks of the moved ones.
+ *
+ * A MOVE, not a redesign. Each moved function below is the body of the
  * `SecurityPlugin` method of the same name as it stood, re-indented one level
  * and otherwise unedited: the same exclusions, the same engine dispatch
  * verdicts, the same read under the caller's context with the same cap and
@@ -77,6 +80,8 @@ import {
   unreadableUnderCallerRead,
 } from './security-plugin.js';
 import { askedByAWrite, recordNotFoundError, withoutOperationPrivateKeys } from '@objectstack/core';
+import { StandardErrorCode } from '@objectstack/spec/api';
+import { declaredHttpStatus } from '@objectstack/types';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import {
   resolveEngineDeleteDispatch,
@@ -218,6 +223,41 @@ export async function refusalOfUnreadableRow(
     ? recordNotFoundError(opCtx.object, id as string | number, opCtx.context)
     : refusal;
 }
+
+/**
+ * [#47118] Whether the caller's own by-id read was refused (`refusal`) over an id
+ * that no record of the object can have, such as `abc` for a uuid key. The write
+ * is then answered that refusal, as a read of the id is.
+ *
+ * The refusal alone does not say whether the id or a row-level policy is at
+ * fault, and a policy's stays the record-level 403 ([#40773]). So the id is asked
+ * once more by itself, as the platform, where the write runs. Only whether that
+ * read is refused is used, never a row: it follows from the id and the key's
+ * type, so it is the same whether a record exists or not. A store fault
+ * propagates as raised (#7505).
+ *
+ * Inside an open transaction on PostgreSQL that can be a 500: the server refuses
+ * a malformed uuid after the statement was sent, which ends the transaction, and
+ * with it this second read. Nothing is written.
+ */
+export async function isMalformedId(
+  this: Pick<AddressedWritesHost, 'ql'>,
+  opCtx: any,
+  id: unknown,
+  refusal: unknown,
+): Promise<boolean> {
+  if (!isInvalidFilter(refusal)) return false;
+  const transaction = opCtx.context?.transaction;
+  const alone = await readUnlessRefused(() => this.ql.findOne(opCtx.object, {
+    where: { id },
+    fields: ['id'],
+    context: { isSystem: true, ...(transaction !== undefined ? { transaction } : {}) },
+  }));
+  return alone.refused && isInvalidFilter(alone.error);
+}
+
+const isInvalidFilter = (error: unknown): boolean =>
+  (error as { code?: unknown } | null | undefined)?.code === StandardErrorCode.enum.INVALID_FILTER && declaredHttpStatus(error) === 400;
 
 /** The body of `SecurityPlugin#readRowById`; the method's docblock there is its contract. */
 export async function readRowById(

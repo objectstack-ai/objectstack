@@ -86,7 +86,7 @@ export const NotificationDelivery = ObjectSchema.create({
     nameField: 'display_title', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
     highlightFields: ['notification_id', 'recipient_user_id', 'recipient_address', 'channel', 'status', 'attempts'],
 
-    // [#39439 item 5] What Setup → Notifications → Delivery Log opens
+    // [#39439 item 5] What Setup → Audit & Data → Delivery Log opens
     // (`nav_notifications`, `@objectstack/platform-objects`): one row per send,
     // naming who it was for (the person, and the address it went to), the
     // channel, the outcome and when — what "did the approver get the email?"
@@ -245,7 +245,7 @@ export const NotificationDelivery = ObjectSchema.create({
         attempts: Field.number({ label: 'Attempts', defaultValue: 0 }),
         partition_key: Field.number({ label: 'Partition Key', defaultValue: 0 }),
 
-        claimed_by: Field.text({ label: 'Claimed By', description: 'Node id while in_flight' }),
+        claimed_by: Field.text({ label: 'Claimed By', description: 'ID of the server node that is sending this delivery now. Empty at all other times.' }),
         claimed_at: Field.number({ label: 'Claimed At (ms)' }),
         next_attempt_at: Field.number({ label: 'Next Attempt At (ms)' }),
         last_attempted_at: Field.number({ label: 'Last Attempted At (ms)' }),

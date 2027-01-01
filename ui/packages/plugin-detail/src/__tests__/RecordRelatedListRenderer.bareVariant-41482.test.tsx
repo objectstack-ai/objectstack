@@ -100,7 +100,7 @@ describe('record:related_list.variant inside a page:card (objectstack#41482)', (
 
   it('bare and empty: no card and no empty fill', async () => {
     const { container } = mount({ variant: 'bare' }, async () => []);
-    await screen.findByText(/no related records/i);
+    await screen.findByText(/no records you can see/i);
     const list = parts(container);
     expectBare(list);
     expect(list.root).not.toHaveClass('bg-muted/10');

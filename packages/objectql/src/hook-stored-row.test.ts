@@ -12,7 +12,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { HookContext } from '@objectstack/spec/data';
 import { ObjectQL } from './engine.js';
-import { keepPredicateRow, keepPreImages, keepStoredHookRow, storedHookRow } from './hook-stored-row.js';
+import { keepPredicateRow, keepPreImages, keepStoredHookRow, renewPreImage, storedHookRow } from './hook-stored-row.js';
 
 const ctx = (members: Record<string, unknown>): HookContext => ({ object: 'o', input: {}, ...members }) as unknown as HookContext;
 
@@ -121,6 +121,22 @@ describe('[#44439] storedHookRow', () => {
     Object.assign(context, { result: { id: '2' }, previous: { id: '2', n: 1 } });
     keepStoredHookRow('afterUpdate', context);
     expect(storedHookRow(context)).toEqual({ result: { id: '2' }, previous: { id: '2', n: 1 } });
+  });
+
+  it('[#47837] the row an update read again is the pre-image of its after phase, whatever a hook did to the first', () => {
+    const context = ctx({ previous: { id: '1', status: 'draft' } });
+    keepStoredHookRow('beforeUpdate', context);
+    const again = { id: '1', status: 'submitted', tags: ['a'] };
+    renewPreImage(context, again);
+    Object.assign(context, { previous: again, result: { id: '1' } });
+    again.tags.push('EDITED');
+    keepStoredHookRow('afterUpdate', context);
+    expect(storedHookRow(context).previous).toEqual({ id: '1', status: 'submitted', tags: ['a'] });
+    // Where no handler ran before the write, the after phase keeps `ctx.previous` itself.
+    const unheard = ctx({ previous: { id: '2' }, result: { id: '2' } });
+    renewPreImage(unheard, { id: 'not kept' });
+    keepStoredHookRow('afterUpdate', unheard);
+    expect(storedHookRow(unheard).previous).toEqual({ id: '2' });
   });
 
   it('a predicate write\'s row: composed over the kept pre-image, temporal values in the stored form', () => {

@@ -367,7 +367,9 @@ describe('query_dataset output', () => {
     const options = [{ value: 'closed_won', label: 'Closed Won' }];
     const noted = {
       ...answer,
-      notAnOption: [{ field: 'stage', values: [known] }, { field: 'account.tier', values: [{ value: 7 }], options, truncated: true }],
+      notAnOption: [{ field: 'stage', values: [known] }, { field: 'account.tier', values: [{ value: 7 }], options, truncated: true },
+        // [#47764] A reference field names its target, or, where the caller may not read it, nothing but the value.
+        { field: 'owner', values: [known], reference: 'sys_user' }, { field: 'vault', values: [{ value: 'x' }] }],
       ifNotAnOption: 'a sentence the executor wrote',
     };
     expect(QueryDatasetOutputSchema.parse(noted)).toEqual(noted);

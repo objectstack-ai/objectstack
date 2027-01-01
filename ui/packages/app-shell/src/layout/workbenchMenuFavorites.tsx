@@ -58,6 +58,7 @@ import { CONTENT_KIND_ICON } from './contentItemTile.js';
 import { navPinOwner, type FavoriteOwnerApp } from './favoriteOwner.js';
 import { AllFavoritesEntry, SIDEBAR_FAVORITE_ROWS, type AllFavoritesEntryProps, type NavFavoriteFace } from './sidebarContentFavorites.js';
 import { SidebarItemMenu, sidebarItemDesignPath } from './SidebarItemMenu.js';
+import { declaredSelectorIds } from '../views/navUnknownName.js';
 import { SortableFavoriteRows, type FavoriteRowDragProps } from './SortableFavoriteRows.js';
 import { WorkbenchRecentTile } from './workbenchRecentRow.js';
 
@@ -139,6 +140,8 @@ type NavPinState =
   | 'listed'
   /** It works in its own app's menu alone. */
   | 'ownApp'
+  /** Its entry names a value that does not exist, so it opens nothing: not listed until the entry is corrected. */
+  | 'unknownName'
   /** Its entry is gone, or not shown to this member. */
   | 'gone'
   /** Its app can no longer be opened. */
@@ -257,6 +260,9 @@ function WorkbenchFavoriteRows({
   };
   const faces = new Map(read.map((pin) => [pin.favorite.id, faceOf(pin)]));
 
+  // objectstack#47788 — kept in the store, and listed again once the entry is corrected.
+  const unopenable = new Set(read.filter((pin) => pin.state === 'unknownName').map((pin) => pin.favorite.id));
+
   // One row per entry: a pin stored before pins recorded their app, and one
   // stored since, may be of the same one. Removing the row removes both.
   const entryKey = (pin: ReadNavPin) => `${apps.indexOf(pin.app!)}\n${pin.favorite.navId}`;
@@ -288,7 +294,7 @@ function WorkbenchFavoriteRows({
         ? rows.map((row) => <SidebarMenuItem key={row.id}>{renderRow(row)}</SidebarMenuItem>)
         : rows.length > 0 && <SortableFavoriteRows items={rows} onReorder={onReorder} renderRow={renderRow} />}
       <AllFavoritesEntry
-        favorites={favorites}
+        favorites={favorites.filter((favorite) => !unopenable.has(favorite.id))}
         apps={apps.filter(isSwitchedOn)}
         face={face}
         navFace={(favorite) => faces.get(favorite.id)}
@@ -372,7 +378,11 @@ function useReadNavPins({
     const entry = place[place.length - 1];
     const own = app === workbench;
     if (entry.type === 'action') return at(own ? 'listed' : 'ownApp', place);
-    const { href, external } = resolveHref(entry, `/apps/${appAddressSegment(apps, app)}`, templateContext);
+    const { href, external, unknownName } = resolveHref(entry, `/apps/${appAddressSegment(apps, app)}`, {
+      ...templateContext,
+      contextSelectorIds: declaredSelectorIds(app),
+    });
+    if (unknownName !== undefined) return at('unknownName', place);
     if (href === '#' || (!own && navRecordIdReadsData(entry))) return at('ownApp', place);
     return at('listed', place, { href, external });
   });

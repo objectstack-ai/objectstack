@@ -149,7 +149,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       type: {
         label: "Tipo",
-        help: "Clase de actividad. Las opciones declaradas son el conjunto INTEGRADO en la plataforma de un vocabulario abierto, no una enumeración cerrada: los autores de metadatos pueden aportar sus propios valores (vía autorizada: `activityMilestones[].type`, ADR-0052 §5b.2), y un valor no declarado se guarda tal cual en lugar de rechazarse. Los consumidores deben mostrar un valor desconocido en lugar de suponer que esta lista es exhaustiva: el vocabulario es abierto por decisión, no una carencia pendiente de aplicar.",
+        help: "La clase de actividad. Las opciones son las clases integradas; las aplicaciones pueden añadir las suyas, que se guardan tal cual.",
         options: {
           created: "Creado",
           updated: "Actualizado",
@@ -219,7 +219,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       milestone_key: {
         label: "Clave de hito",
-        help: "Para un hito de actividad disparado, una clave ordenada y separada por comas de todos los campos que la declaración activityMilestones del objeto vigilaba al dispararse; NULL para cualquier otra fila. La plataforma la marca al escribir y nunca se sirve: la regla de lectura la compara con la declaración actual."
+        help: "Solo en una actividad de hito: los campos que el hito vigilaba al dispararse, en una única lista ordenada. Vacío en todas las demás actividades. La plataforma lo rellena para decidir quién puede leer la actividad y nunca lo devuelve."
       }
     },
     _views: {
@@ -238,7 +238,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_comment: {
     label: "Comentario",
     pluralLabel: "Comentarios",
-    description: "Comentarios en hilo adjuntos a registros mediante thread_id.",
+    description: "Comentarios en los registros, agrupados en hilos.",
     fields: {
       id: {
         label: "ID de comentario"
@@ -320,7 +320,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       comment_id: {
         label: "Comentario",
-        help: "El ID del sys_comment al que pertenece esta reacción. La reacción se puede leer exactamente cuando se puede leer ese comentario."
+        help: "El comentario al que pertenece esta reacción. Solo quien puede leer ese comentario puede leer la reacción."
       },
       emoji: {
         label: "Emoji",

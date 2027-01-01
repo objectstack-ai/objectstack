@@ -1047,7 +1047,11 @@ export const CEILINGS = new Map([
   // measurement. The file is inside the 9 KB router target (decision record 6943107981,
   // S3 = A), measured at 8994 bytes.
   //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8974 / 4)
-  ['skills/objectstack-automation/SKILL.md', 2244],
+  // 2244 -> 2243 (#47163): the `readonly` bullet says that no update stores a roll-up, `runAs: 'system'`
+  // included. PAID IN FULL BY DELETION, same file: the two examples of a rerun in the `dedupKey`
+  // bullet, whose "one send per key" says what they illustrate. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8969 / 4)
+  ['skills/objectstack-automation/SKILL.md', 2243],
   // 13783 -> 13892 (2026-08-31 app-repo-principles raise, see the block above).
   // The invariant-vs-transition-gate choice, placed in the field-conditional-rule
   // bullet list where the tool is actually picked. Both wrong picks are silent:
@@ -1873,7 +1877,11 @@ export const CEILINGS = new Map([
   // of the sandbox table), and "(mutable)" twice in the Can-modify row (the row's own label).
   // 42350 -> 42350 bytes; the row stays AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42350 / 4)
-  ['skills/objectstack-data/references/data-hooks.md', 10588],
+  // 10588 -> 10532 (#47836): LOWERED. The sentences on how MongoDB answers a hook's transaction,
+  // an increment and a failed statement go: 19.2 removes that driver.
+  // 42352 -> 42127 bytes.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42127 / 4)
+  ['skills/objectstack-data/references/data-hooks.md', 10532],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   // 908 -> 1052 (#46674): one paragraph says what a database the operator names (the two
   // flags, the three variables, `os dev --fresh`) does to a stack that declares its own: it
@@ -1898,7 +1906,14 @@ export const CEILINGS = new Map([
   // in the Writes heading (its one line says both switches). 4206 -> 4381 bytes (+175), the
   // measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/datasources.md) / 4) == ceil(4381 / 4)
-  ['skills/objectstack-data/rules/datasources.md', 1096],
+  // 1096 -> 1121 (#47032): § Federated (external) objects says that the mapped `id` is declared
+  // `required: true` where neither the database nor a uuid makes the key, and the example does so.
+  // Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). PAID DOWN FIRST: "Objects route to one via their
+  // `datasource` field" (the example and § Auto-connect say it) and "not a hint". The measured
+  // remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/datasources.md) / 4) == ceil(4484 / 4)
+  ['skills/objectstack-data/rules/datasources.md', 1121],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187
   // (the two `tree` rows) and PR #16369 (the ASCII decision tree deleted)
   // both merged. Lowering to the landed count is the ratchet's ordinary
@@ -2089,7 +2104,10 @@ export const CEILINGS = new Map([
   // measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(20196 / 4)
   ['skills/objectstack-data/rules/field-types.md', 5049],
-  ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
+  // 2495 -> 2482 (#47836): LOWERED. The sentence on MongoDB and `unique: 'company'` goes.
+  // 9980 -> 9927 bytes.
+  //   ceil($(wc -c < skills/objectstack-data/rules/indexing.md) / 4) == ceil(9927 / 4)
+  ['skills/objectstack-data/rules/indexing.md', 2482], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
   // `class: 'record'` + retention example (home: the Lifecycle Classes `record` row,
@@ -2240,7 +2258,13 @@ export const CEILINGS = new Map([
   // that says it. 17862 -> 18909 bytes, the measured remainder, pinned
   // AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(18909 / 4)
-  ['skills/objectstack-data/rules/relationships.md', 4728],
+  // 4728 -> 4784 (#47163): § Roll-up Summaries says that no hook or flow update changes the stored
+  // total, and that a changed total is a field of its own. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). PAID DOWN FIRST, same section: the two word pairs that
+  // restate a function's own name ("total" / "sum", "average"). The measured remainder, pinned AT
+  // the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(19135 / 4)
+  ['skills/objectstack-data/rules/relationships.md', 4784],
   // NEW FILE (#14296 item 1 = A, condition (b)): the entry's Security & Access
   // Control block moved here whole. Pinned at its landed count — no headroom,
   // because a split that arrives with budget is a raise wearing a new path.
@@ -2656,7 +2680,11 @@ export const CEILINGS = new Map([
   ['skills/objectstack-platform/rules/service-registry.md', 1808], // -523 to the measurement (was 2331)
 
   // objectstack-query
-  ['skills/objectstack-query/rules/aggregation.md', 2182], // -11 to the measurement (was 2357), then -164 (was 2346)
+  // 2182 -> 2164 (#47836): LOWERED. The clause on how MongoDB and the in-memory driver
+  // compute `count_distinct` goes, and MongoDB's `$dateToString` in the bucketing line.
+  // 8727 -> 8654 bytes.
+  //   ceil($(wc -c < skills/objectstack-query/rules/aggregation.md) / 4) == ceil(8654 / 4)
+  ['skills/objectstack-query/rules/aggregation.md', 2164], // -11 to the measurement (was 2357), then -164 (was 2346)
   // 2149 -> 2482: the now-anchored comparand `{ $now: true, addDays }` — the
   // shape, the one example (overdue by each record's own grace days, the
   // offset column holding negative days), where it is accepted (the six scalar
@@ -2694,7 +2722,11 @@ export const CEILINGS = new Map([
   // drops its "(SKILL.md, Logical Operators)" parenthesis. No teaching moved in or out:
   // 10382 -> 10361 bytes (-21); the ceiling follows the file down to the measurement.
   //   ceil($(wc -c < skills/objectstack-query/rules/filters.md) / 4) == ceil(10361 / 4)
-  ['skills/objectstack-query/rules/filters.md', 2591],
+  // 2591 -> 2569 (#47836): LOWERED. `$like` / `$ilike` and relation filters no longer say how
+  // MongoDB and the in-memory driver answer them.
+  // 10361 -> 10276 bytes.
+  //   ceil($(wc -c < skills/objectstack-query/rules/filters.md) / 4) == ceil(10276 / 4)
+  ['skills/objectstack-query/rules/filters.md', 2569],
   // 1137 -> 1174 (#44474): § Keyset pagination says a sort by a single-value `select` / `radio`
   // field follows the declared option order while `$gt` / `$lt` compare the stored code, so that
   // sort is paged by offset, and that a multi-value field sorts by what it stores: the long form
@@ -3040,7 +3072,13 @@ export const CEILINGS = new Map([
   // folds into the new one, and words of the `rows`, `order` and `seriesBy` sentences. 25256 -> 25736
   // bytes, the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(25736 / 4)
-  ['skills/objectstack-ui/rules/dashboards.md', 6434],
+  // 6434 -> 6516 (#46886): § Report Configuration teaches `hideSubtotals`, with an example. Raise path the
+  // standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). PAID DOWN FIRST, same section:
+  // the two sentences on what a `joined` report sets per block fold into one, which names the new key
+  // too. The measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(26063 / 4)
+  ['skills/objectstack-ui/rules/dashboards.md', 6516],
   // 3011 -> 3141 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +132 tokens,
   // of which the row's 2 tokens of headroom absorb 2; the CEILING moves 130.

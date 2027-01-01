@@ -88,3 +88,48 @@ describe('flow-decider-write-ungranted in an app of several packages (#45294)', 
     expect(lint(config)).toEqual([]);
   });
 });
+
+describe('flow-decider-write-ungranted where two packages hold a set of one name (#45788)', () => {
+  const EDIT = { ...MEMBER, allowEdit: true };
+  const FINANCE = 'com.example.finance45788';
+  const body = (id: string, over: Record<string, unknown>, dependencies: string[] = []) => defineStack({
+    manifest: {
+      id, namespace: 'co', name: id.split('.').pop()!, version: '1.0.0', type: 'module',
+      dependencies: Object.fromEntries(dependencies.map((dependency) => [dependency, '^1.0.0'])),
+    },
+    ...over,
+  } as never, { strict: false }) as Stack;
+  /** The package of the position, its own finance set when it holds one, and everybody's set. */
+  const app = (own: Record<string, unknown> | null, dependencies: string[] = []) => body('com.example.core45294', {
+    permissions: [grant('co_member', { co_request: MEMBER }, true), ...(own ? [grant('co_finance_set', { co_request: own })] : [])],
+    positions: [{ name: 'co_finance', label: 'Finance', permissionSets: ['co_finance_set'] }],
+  }, dependencies);
+  const holder = (id: string, finance: Record<string, unknown>) => body(id, { permissions: [grant('co_finance_set', { co_request: finance })] });
+  const WARNED = [expect.stringContaining('position "co_finance"')];
+
+  it.each([
+    ['the position\'s own set may edit', EDIT, READ, []],
+    ['only the other package\'s set may edit', READ, EDIT, WARNED],
+  ])('%s, whichever package comes first', (_which, own, other, expected) => {
+    for (const stacks of [[app(own), holder('com.example.other45788', other)], [holder('com.example.other45788', other), app(own)]]) {
+      const config = compose(...stacks, flowStack());
+      expect(verdicts(config)).toEqual({ whole: expected, perPackage: [] });
+      expect(lint(config).map((issue) => issue.message)).toEqual(expected);
+    }
+  });
+
+  it.each([
+    ['may edit', EDIT, READ, []],
+    ['may not edit', READ, EDIT, WARNED],
+  ])('reads the set of the one package the position\'s package depends on, which %s', (_which, needed, other, expected) => {
+    const config = compose(holder(FINANCE, needed), app(null, [FINANCE]), holder('com.example.other45788', other), flowStack());
+    expect(verdicts(config).whole).toEqual(expected);
+  });
+
+  it('is silent where a run refuses the name: two holders, neither one the position\'s package depends on', () => {
+    const config = compose(holder(FINANCE, READ), app(null), holder('com.example.other45788', READ), flowStack());
+    expect(verdicts(config).whole).toEqual([]);
+    // CONTROL: with one holder the same position is judged.
+    expect(verdicts(compose(holder(FINANCE, READ), app(null), flowStack())).whole).toEqual(WARNED);
+  });
+});

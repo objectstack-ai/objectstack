@@ -767,7 +767,6 @@ export default {
   "packages/plugin-grid/src/__tests__/ownRowDeleteDoor-40996.test.tsx": ["89b710d424"],
   "packages/plugin-grid/src/__tests__/rowColorProjection-12393.test.tsx": ["88cb7f34bc"],
   "packages/plugin-grid/src/__tests__/rowRecordCrudVerdict.test.tsx": ["475c24de30","475c24de30"],
-  "packages/plugin-grid/src/__tests__/serverGroupedVerdictProbe-32627.test.tsx": ["2d964f5423","475c24de30"],
   "packages/plugin-grid/src/__tests__/serverSorting.test.tsx": ["cc501dc96f"],
   "packages/plugin-grid/src/hooks/useRecordCrudVerdicts.afterAction-13341.test.tsx": ["6460a11b20","6460a11b20"],
   "packages/plugin-grid/src/hooks/useRecordCrudVerdicts.invalidation.test.tsx": ["f1ae024c37"],

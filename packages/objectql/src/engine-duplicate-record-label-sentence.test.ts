@@ -467,7 +467,7 @@ describe('the duplicate refusal speaks the writer\'s locale, and names a declare
       engine.setI18nService(weeklyI18n() as any);
       await engine.init();
 
-      const failure = await refusalOf(() => write(engine, { context: { locale: 'de-DE' } }));
+      const failure = await refusalOf(() => write(engine, { context: { locale: 'it-IT' } }));
 
       expect(mapDataError(failure, 'crm_weekly_cost').body.error).toBe(EN_NAMED);
     });

@@ -122,8 +122,9 @@ describe('PlatformObjectsPlugin: platform-infrastructure object registration (#4
   // a removed seed row come back or be edited into one.
   it('sys_seed_landed_key is organization-owned, durable and has no data API', () => {
     expect(SysSeedLandedKey.name).toBe('sys_seed_landed_key');
-    expect(Object.keys(SysSeedLandedKey.fields).sort()).toEqual(['created_at', 'id', 'object_name', 'organization_id', 'seed_key']);
+    expect(Object.keys(SysSeedLandedKey.fields).sort()).toEqual(['created_at', 'id', 'object_name', 'organization_id', 'record_id', 'seed_key']);
     expect(SysSeedLandedKey.fields.organization_id).toMatchObject({ type: 'lookup', reference: 'sys_organization', deleteBehavior: 'cascade' });
+    expect(SysSeedLandedKey.fields.record_id).toMatchObject({ type: 'text', required: false, readonly: true });
     expect((SysSeedLandedKey as { lifecycle?: unknown }).lifecycle).toBeUndefined();
     expect(SysSeedLandedKey.enable).toMatchObject({ apiEnabled: false, apiMethods: [] });
   });

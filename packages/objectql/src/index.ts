@@ -460,6 +460,10 @@ export type { OpenUnit } from './unit-detach.js';
 // whether that is possible now: read by plugin-sharing's grant writer and by a
 // flow's `create_record` over a list.
 export { canRunInSavepoint, inSeparateTransaction, openCommitGroup, runInSavepoint } from './open-transaction.js';
+// The roll-up totals one write causes, and work for when they are all stored: read by
+// plugin-sharing's rule hooks.
+export { openRollUps } from './callers-write.js';
+export type { OpenRollUps } from './callers-write.js';
 export type { OpenTransactionKind } from './open-transaction.js';
 export type { HookRunAs, HookRunAsRef, RunAsDerivableApi } from './hook-run-as.js';
 // Boot guard: thrown by `ObjectQL.init()` when a registered driver's connect()

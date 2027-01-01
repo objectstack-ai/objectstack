@@ -100,6 +100,11 @@ export {
 } from './validate-dataset-member-vocabulary.js';
 export type { DatasetMemberVocabularyFinding } from './validate-dataset-member-vocabulary.js';
 
+// [#46940] A report, widget or chart that groups a balance measure in a way its
+// query is refused for.
+export { validateBalanceSplits, BALANCE_MEASURE_SPLIT_REFUSED } from './validate-balance-splits.js';
+export type { BalanceSplitFinding } from './validate-balance-splits.js';
+
 export { validateStackExpressions, fieldRuleRootIssue, FIELD_RULE_BOUND_ROOTS } from './validate-expressions.js';
 export type { ExprIssue } from './validate-expressions.js';
 // [#32872] The gate's verdict on one validation rule, formula field or
@@ -1440,6 +1445,11 @@ export type { FlowReadSortFinding, FlowReadSortSeverity } from './validate-flow-
 // system, which names no object for it, or reads it at more places than are followed.
 export { validateFlowCalledInputs, FLOW_CALLED_INPUT_OBJECT_MISSING, FLOW_CALLED_INPUT_NOT_FOLLOWED } from './validate-flow-called-inputs.js';
 export type { FlowCalledInputFinding } from './validate-flow-called-inputs.js';
+
+// An approval step that leaves it to its flow to tell the submitter the outcome
+// (`outcomeNotice`), and no step behind that edge can tell anybody.
+export { validateApprovalOutcomeNotice, FLOW_APPROVAL_OUTCOME_UNTOLD } from './validate-approval-outcome-notice.js';
+export type { ApprovalOutcomeNoticeFinding } from './validate-approval-outcome-notice.js';
 
 // A `notify` node's email-field recipient (`{ emailField }`) against the
 // trigger object's declared fields: the field must exist and be `email`-typed.

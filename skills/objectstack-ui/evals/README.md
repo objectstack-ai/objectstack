@@ -36,7 +36,8 @@ view / page / dashboard / report metadata.
 - `report-period-export.json` — a non-`joined` report's `dateRange` (one
   `type: 'date'` dataset dimension) and `exportOptions` (csv / xlsx under the
   base object's `allowExport` permission), and the reader's record pickers over
-  dataset dimensions (`userFilters`).
+  dataset dimensions (`userFilters`), and a summary with one line per group
+  (`hideSubtotals`).
 - `views-apps-actions-pages.json` — `defineView` containers, `App.create`
   navigation, `defineAction` surfaces, record / interface pages, package
   docs, the New and Edit form built from the object (field groups,

@@ -83,7 +83,7 @@ description — data (objects), automation (flows), access (permissions), and in
 - Object schema definitions (what is a "Customer"?)
 - Field types and validation rules
 - Query language (filtering, sorting, aggregation)
-- Database drivers (Postgres, MongoDB, SQLite)
+- Database drivers (Postgres, MySQL, SQLite)
 
 **Key Principle:** ObjectQL knows **nothing** about users, permissions, or UI. It only cares about data structure and queries.
 
@@ -358,7 +358,7 @@ if (!validation.success) {
 
 ```typescript
 // ObjectQL compiles the request into a database operation
-const driver = ObjectQL.getDriver(); // Postgres, MongoDB, etc.
+const driver = ObjectQL.getDriver(); // Postgres, MySQL, etc.
 const result = await driver.insert('customer', {
   name: 'Acme Corp',
   industry: 'technology',
@@ -513,7 +513,7 @@ Same Metadata Definitions
           ↓
 ┌─────────┼─────────┐
 ObjectQL: │         │
-Postgres  │    MongoDB
+Postgres  │    MySQL
           │
 Kernel:   │
 Node.js   │    Python

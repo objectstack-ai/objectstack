@@ -1604,7 +1604,7 @@ const pt = {
     related: "Relacionados",
     relatedRecords: "{{count}} registros",
     relatedRecordOne: "{{count}} registro",
-    noRelatedRecords: "Nenhum registro relacionado encontrado",
+    noRelatedRecords: "Nenhum registro que você possa ver",
     loading: "Carregando…",
     copyToClipboard: "Copiar para área de transferência",
     copied: "Copiado!",
@@ -4604,7 +4604,7 @@ const pt = {
     yourApps: "As suas aplicações",
     showMoreApps: "Mais",
     showLess: "Mostrar menos",
-    continueEmpty: "Os itens que abrir aparecerão aqui.",
+    continueEmpty: "Os registros que abrir aparecerão aqui.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -6513,7 +6513,7 @@ const pt = {
     alreadySubmitted: 'Seu envio anterior foi concluído. O fluxo avançou para esta etapa.',
     noLongerWaiting: 'Esta etapa pode já ter sido processada. Feche esta caixa de diálogo e verifique o registro antes de tentar novamente.',
     answerNotUsed: 'O fluxo continuou, mas o que você informou aqui não foi usado.',
-    recordsNotCreated: 'Registros não criados: {{refused}} de {{total}}',
+    recordsNotCreated: 'Registros não criados ({{object}}): {{refused}} de {{total}}',
     firstRefusedRecord: 'O primeiro: {{reason}}',
     savedRecordHidden: 'Seu registro foi salvo, mas você não tem acesso a ele, por isso o fluxo não pode continuar. Entre em contato com o administrador.',
     invalidScreenInput: 'Alguns valores desta etapa não foram aceitos. Verifique-os e tente novamente.',
