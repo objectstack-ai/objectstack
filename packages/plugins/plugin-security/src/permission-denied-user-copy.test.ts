@@ -266,7 +266,7 @@ describe('#7414 — the 403 an end user reads', () => {
   });
 
   it('falls back to en for a locale-less context and an uncarried locale', async () => {
-    for (const locale of [undefined, 'de-DE']) {
+    for (const locale of [undefined, 'it-IT']) {
       const denial = await denyDelete(locale);
       expect(denial.message, `locale=${String(locale)}`)
         .toBe(BUILTIN_OPERATION_MESSAGES.en.permission_denied);
@@ -277,11 +277,11 @@ describe('#7414 — the 403 an end user reads', () => {
   // default, else `en`. `locale` folds the two (the request wins), so the
   // workspace default rides the context on its own as `workspaceLocale`.
   it('[#32656] a request language with no text falls back to the workspace default, then to en', async () => {
-    const workspace = await denyDelete('de-DE', undefined, 'zh-CN');
+    const workspace = await denyDelete('it-IT', undefined, 'zh-CN');
     expect(workspace.message).toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].permission_denied);
     const request = await denyDelete('ja-JP', undefined, 'zh-CN');
     expect(request.message, 'the request language wins when it has text').toBe(BUILTIN_OPERATION_MESSAGES['ja-JP'].permission_denied);
-    const floor = await denyDelete('de-DE', undefined, 'de-DE');
+    const floor = await denyDelete('it-IT', undefined, 'it-IT');
     expect(floor.message).toBe(BUILTIN_OPERATION_MESSAGES.en.permission_denied);
   });
 

@@ -5085,6 +5085,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "種子鍵",
         help: "用來識別一筆初始資料：比對時所用的欄位和值，JSON 格式，例如 `[[\"name\",\"Acme\"]]`。"
       },
+      record_id: {
+        label: "記錄 ID",
+        help: "種子資料建立的那筆記錄。如果同名的記錄原本就在，或者記錄是在開始保存此資訊之前寫入的，則為空。"
+      },
       organization_id: {
         label: "組織",
         help: "種子列寫入的組織。刪除該組織會同時刪除其列。"

@@ -76,5 +76,7 @@ describe('#39058 — plugin-webhooks names its new Setup group', () => {
     expect(ids.indexOf('nav_http_deliveries')).toBe(ids.indexOf('nav_webhooks') + 1);
     expect(ids.indexOf('nav_public_forms')).toBeGreaterThan(ids.indexOf('nav_http_deliveries'));
     expect(ids.indexOf('nav_oauth_apps')).toBeGreaterThanOrEqual(0);
+    // The slot carries no gate (#47926): each entry states its own.
+    for (const item of contributions[0].items) expect(item.requiredPermissions).toEqual(['manage_platform_settings']);
   });
 });

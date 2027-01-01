@@ -29,7 +29,7 @@ export const PAGE_OBJECT_OUTSIDE_CLOSURE_EXPLANATION: RuleExplanation = {
   paragraphs: [
     'A page written into a package is judged against that package\'s closure, never the whole deployment: the ' +
       'package\'s own objects, the objects of the packages its manifest declares in `dependencies`, platform ' +
-      'objects, and objects saved at run time that carry no package. The declared `dependencies` bound what the ' +
+      'objects, and objects published at run time that carry no package. The declared `dependencies` bound what the ' +
       'package MAY reference, so a block on any other object is refused (`422`), whether the object belongs to a ' +
       'package the manifest never declared or exists nowhere. It is the verdict a list view, a form, a flow trigger ' +
       'and a dataset get for the same reference. A customization package (`<base>.custom`) reaches what its app ' +
@@ -50,8 +50,9 @@ export const PAGE_OBJECT_UNKNOWN_EXPLANATION: RuleExplanation = {
   covers: 'when a page\'s object counts as missing',
   paragraphs: [
     'A page saved with no package named is judged against every object the deployment serves: every installed ' +
-      'package\'s, enabled or not, the platform\'s, and the objects saved at run time. A block bound to an object ' +
-      'missing from that set shows nothing, so the save is refused (`422`).',
+      'package\'s, enabled or not, the platform\'s, and the objects published at run time. An object that is still a ' +
+      'draft is not among them, unless the same publish carries it. A block bound to an object missing from that ' +
+      'set shows nothing, so the save is refused (`422`).',
     LEFT_OUT_WHEN_ABSENT,
     PAGE_BINDING_SCOPE,
     '`os validate`, `os build` and `os lint` see one stack. An object that neither the stack, its `packages[]` nor ' +
@@ -59,7 +60,7 @@ export const PAGE_OBJECT_UNKNOWN_EXPLANATION: RuleExplanation = {
       'not count, when the manifest declares a dependency the command did not load, or the config loads a plugin of ' +
       'your own: that package may define the object. A platform-prefixed name (`sys_…`) no known package registers is ' +
       'a warning, because a third-party package may register it. A stack that declares no object at all is not judged.',
-    'To fix it, bind the block to an object that exists, or save the object before you publish the page (a "Publish ' +
+    'To fix it, bind the block to an object that exists, or publish the object before the page (a "Publish ' +
       'all" that carries both publishes both). When the name is a typo, the `fix:` line names the nearest object.',
   ],
 };

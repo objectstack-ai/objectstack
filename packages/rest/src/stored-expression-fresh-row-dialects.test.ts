@@ -73,6 +73,8 @@ for (const cell of CELLS) {
       /** The update running in this scope waits at its gate; every other one passes. */
       const held = new AsyncLocalStorage<ReturnType<typeof gate>>();
       const reads: string[] = [];
+      const LISTENER = `${PACKAGE}.listener`;
+      const listen = () => engine.registerHook('afterUpdate', async (ctx: any) => { await onAfter?.(ctx); }, { object: LINE, packageId: LISTENER });
 
       const dropTable = async () => {
         if (cell.id !== 'sqlite') await driver.execute(`drop table if exists ${LINE}`).catch(() => {});
@@ -97,7 +99,7 @@ for (const cell of CELLS) {
         await engine.syncSchemas();
         await installDefaultOrganization(engine);
         engine.registerHook('beforeUpdate', async () => { await held.getStore()?.pass(); }, { object: LINE, packageId: PACKAGE });
-        engine.registerHook('afterUpdate', async (ctx: any) => { await onAfter?.(ctx); }, { object: LINE, packageId: PACKAGE });
+        listen();
         (driver as any).knex.on('query', (q: { sql: string }) => { if (/^\s*select/i.test(q.sql)) reads.push(q.sql); });
 
         const noop = () => {};
@@ -188,10 +190,17 @@ for (const cell of CELLS) {
         expect(await stored()).toEqual([97, 100, -3]);
       });
 
-      it('an update that touches no input reads no more than before, one that does reads once more', async () => {
+      it('an update that touches no input and that no after hook hears of reads no more than before, any other once more', async () => {
         const count = async (data: Data) => { reads.length = 0; await doors.engine!(data); return reads.length; };
-        const plain = await count({ title: 'Nut' });
-        expect(plain).toBe(2);
+        engine.unregisterHooksByPackage(LISTENER);
+        let plain: number;
+        try {
+          plain = await count({ title: 'Nut' });
+          expect(plain).toBe(2);
+          expect(await count({ counted: 91 })).toBe(plain + 1);
+        } finally { listen(); }
+        // [#47837] An after hook is handed the row as it is right before the statement: the same read, never a second one.
+        expect(await count({ title: 'Bolt' })).toBe(plain + 1);
         expect(await count({ counted: 90 })).toBe(plain + 1);
       });
     },

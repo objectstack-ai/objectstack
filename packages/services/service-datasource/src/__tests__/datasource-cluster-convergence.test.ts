@@ -40,13 +40,14 @@ import {
   assertEngineUpdateDispatch,
 } from '@objectstack/metadata-core';
 import type { IDataDriver, IPubSub } from '@objectstack/spec/contracts';
-// The plugin under test loads the SQL driver lazily, inside a function body;
+// The plugin under test loads these drivers lazily, inside a function body;
 // pay that first load here, during collection, not inside a clocked case
 // (`pnpm check:test-source-alias`, "The source reach"). The memory driver
 // it also loads lazily resolves to source through this package's vitest
 // alias instead: a module binding of it would be a new arrival in
 // `pnpm check:driver-memory-census`.
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { DatasourceAdminServicePlugin } from '../datasource-admin-plugin.js';
 import {
   DatasourceAdminService,
@@ -179,6 +180,8 @@ async function makeReplica(
   const drivers = new Map<string, FakeDriver>();
   const defs = new Map<string, { name: string; schemaMode?: string; external?: unknown }>();
   const evicted: string[] = [];
+  /** What the engine refuses instead of routing past it (a package's default datasource). */
+  const unavailable = new Set<string>();
 
   const engine = {
     // ── the sys_metadata slice (`DataEngineLike`): over the SHARED rows ──
@@ -224,8 +227,8 @@ async function makeReplica(
     registerDatasourceDef: (def: { name: string; schemaMode?: string; external?: unknown }) => {
       defs.set(def.name, def);
     },
-    markDatasourceUnavailable: () => {},
-    clearDatasourceUnavailable: () => {},
+    markDatasourceUnavailable: ({ name }: { name: string }) => void unavailable.add(name),
+    clearDatasourceUnavailable: (name: string) => void unavailable.delete(name),
   };
 
   // This replica's OWN in-memory metadata registry — per-replica state on
@@ -267,7 +270,7 @@ async function makeReplica(
   await plugin.init(ctx);
   await startAndConnect(plugin, ctx);
 
-  return { service: service!, drivers, defs, evicted, factory, registry, logger, plugin, ctx };
+  return { service: service!, drivers, defs, evicted, unavailable, factory, registry, logger, plugin, ctx };
 }
 
 /** Both replicas over one store, joined (or not) by the bus. */
@@ -399,6 +402,24 @@ describe('[#13805] ⭐ two-arm: the peer’s driver registry converges because o
     await c.writer.service.updateDatasource('analytics', { active: true });
     await vi.waitFor(() => expect(c.peer.drivers.has('analytics')).toBe(true));
     expect(c.peer.drivers.get('analytics')!.builtFrom.config).toMatchObject({ filename: '/tmp/old.db' });
+  });
+});
+
+describe('[#47676] a datasource switched off on one replica is refused on every one', () => {
+  it('the peer refuses it, lets go when it is switched on, and again when a switched-off one is deleted', async () => {
+    const c = await makeCluster({ seed: [seeded] });
+    const refused = () => [c.writer, c.peer].map((replica) => replica.unavailable.has('analytics'));
+    expect(refused()).toEqual([false, false]);
+
+    await c.writer.service.updateDatasource('analytics', { active: false });
+    await vi.waitFor(() => expect(refused()).toEqual([true, true]));
+    await c.writer.service.updateDatasource('analytics', { active: true });
+    await vi.waitFor(() => expect(refused()).toEqual([false, false]));
+
+    await c.writer.service.updateDatasource('analytics', { active: false });
+    await vi.waitFor(() => expect(refused()).toEqual([true, true]));
+    await c.writer.service.removeDatasource('analytics');
+    await vi.waitFor(() => expect(refused()).toEqual([false, false]));
   });
 });
 
@@ -730,6 +751,21 @@ describe('resyncDatasourceMutationPubSub() — signals lost in a cluster outage 
     await c.peer.service.resyncDatasourceMutationPubSub();
     expect(c.peer.drivers.has('analytics')).toBe(false);
     expect(c.peer.evicted).toContain('analytics');
+  });
+
+  it('[#47676] a DELETE of a switched-off one whose signal was lost: the peer stops refusing the name on the resync', async () => {
+    const c = await makeCluster({ seed: [seeded] });
+    await c.writer.service.updateDatasource('analytics', { active: false });
+    await vi.waitFor(() => expect(c.peer.unavailable.has('analytics')).toBe(true));
+    const outage = lossy(c);
+    outage.down = true;
+    await c.writer.service.removeDatasource('analytics');
+    outage.down = false;
+    await settle();
+    expect(c.peer.unavailable.has('analytics')).toBe(true);
+
+    await c.peer.service.resyncDatasourceMutationPubSub();
+    expect(c.peer.unavailable.has('analytics')).toBe(false);
   });
 
   it('a CREATE whose signal was lost: the peer is pool-less, then builds it from its own read on the resync', async () => {

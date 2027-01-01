@@ -70,15 +70,13 @@ describe('#39058 — service-messaging names its new Setup groups', () => {
         .map((d) => d.renamedTo),
     ).toEqual(['group_company']);
     // The epic's table: Notification Templates, Email Channel, SMS Channel,
-    // Notification Preferences, Delivery Log; then Notification Events, the
-    // event list Delivery Log no longer opens (#39439).
+    // Notification Preferences. Delivery Log and Notification Events sit with
+    // the other logs in Audit & Data (#47926).
     expect(mergedGroup(contributions, 'group_notifications')).toEqual([
       'nav_notification_templates',
       'nav_settings_mail',
       'nav_settings_sms',
       'nav_notification_preferences',
-      'nav_notifications',
-      'nav_notification_events',
     ]);
   });
 

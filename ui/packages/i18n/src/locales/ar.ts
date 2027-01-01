@@ -1697,7 +1697,7 @@ const ar = {
     related: "ذات صلة",
     relatedRecords: "{{count}} سجلات",
     relatedRecordOne: "{{count}} سجل",
-    noRelatedRecords: "لا توجد سجلات ذات صلة",
+    noRelatedRecords: "لا توجد سجلات يمكنك رؤيتها",
     loading: "جارٍ التحميل…",
     copyToClipboard: "نسخ إلى الحافظة",
     copied: "تم النسخ!",
@@ -4916,7 +4916,7 @@ const ar = {
     yourApps: "تطبيقاتك",
     showMoreApps: "المزيد",
     showLess: "عرض أقل",
-    continueEmpty: "ستظهر هنا العناصر التي تفتحها.",
+    continueEmpty: "ستظهر هنا السجلات التي تفتحها.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -7073,7 +7073,7 @@ const ar = {
     alreadySubmitted: 'تم إرسال الخطوة السابقة بنجاح. انتقل التدفق إلى هذه الخطوة.',
     noLongerWaiting: 'ربما تمت معالجة هذه الخطوة بالفعل. أغلق مربع الحوار وتحقق من السجل قبل المحاولة مرة أخرى.',
     answerNotUsed: 'تابع التدفق عمله، لكن ما أدخلته هنا لم يُستخدم.',
-    recordsNotCreated: 'السجلات التي لم تُنشأ: {{refused}} من {{total}}',
+    recordsNotCreated: 'السجلات التي لم تُنشأ ({{object}}): {{refused}} من {{total}}',
     firstRefusedRecord: 'الأول: {{reason}}',
     savedRecordHidden: 'تم حفظ السجل، لكن ليس لديك حق الوصول إليه، لذلك لا يمكن متابعة التدفق. تواصل مع المسؤول.',
     invalidScreenInput: 'لم تُقبل بعض القيم في هذه الخطوة. راجعها ثم حاول مرة أخرى.',

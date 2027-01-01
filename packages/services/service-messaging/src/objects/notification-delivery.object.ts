@@ -86,7 +86,7 @@ export const NotificationDelivery = ObjectSchema.create({
     nameField: 'display_title', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
     highlightFields: ['title', 'notification_id', 'recipient_user_id', 'recipient_address', 'channel', 'status', 'attempts'],
 
-    // [#39439 item 5] What Setup → Notifications → Delivery Log opens
+    // [#39439 item 5] What Setup → Audit & Data → Delivery Log opens
     // (`nav_notifications`, `@objectstack/platform-objects`): one row per send,
     // naming who it was for (the person, and the address it went to), the
     // channel, which notification it was (its title: several notifications can

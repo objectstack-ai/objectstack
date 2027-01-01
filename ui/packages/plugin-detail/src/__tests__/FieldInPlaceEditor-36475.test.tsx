@@ -16,7 +16,7 @@
  */
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DetailViewSection } from '@object-ui/types';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@object-ui/components';
 import { InlineEditProvider, RecordContextProvider, useInlineEdit } from '@object-ui/react';
@@ -370,6 +370,24 @@ describe('the editor is as wide as the value only where it takes the value’s p
     expect(classesOf(editor)).toContain('min-w-[min(28rem,var(--radix-popper-available-width))]');
     expect(classesOf(editor)).not.toContain('min-w-48');
     expect(editor.querySelectorAll('[data-required-marker]')).toHaveLength(2);
+  });
+
+  it('Enter on the country of a changed address opens the country list and saves nothing', async () => {
+    const { dataSource } = setup();
+    fireEvent.click(screen.getByText(/1 Harbour Road/));
+    await waitFor(() => expect(editorOf('site')).not.toBeNull());
+    const part = (name: RegExp) => within(editorOf('site')!).getByLabelText(name);
+    fireEvent.change(part(/^City/), { target: { value: 'Porto' } });
+    // A browser clicks the button on an Enter nobody prevented.
+    if (fireEvent.keyDown(part(/^Country/), { key: 'Enter' })) fireEvent.click(part(/^Country/));
+    fireEvent.click(await screen.findByRole('option', { name: /Portugal/ }));
+    expect(dataSource.update).not.toHaveBeenCalled();
+    // Any other part still saves on Enter.
+    fireEvent.keyDown(part(/^City/), { key: 'Enter' });
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    expect(dataSource.update.mock.calls[0][2]).toEqual({
+      site: { street: '1 Harbour Road', city: 'Porto', country: 'Portugal', countryCode: 'PT' },
+    });
   });
 });
 

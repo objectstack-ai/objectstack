@@ -514,6 +514,56 @@ export function writeValueRefusal(
   return undefined;
 }
 
+/** One amount of an `increment`: the field it changes and by how much. */
+export interface IncrementAmount {
+  readonly field: string;
+  readonly by: number;
+}
+
+/** What an amount of an `increment` ran into: a column of whole numbers, or the end of the column's range. */
+const AMOUNT_REASONS = {
+  whole: (): Reason => ({ code: 'invalid_number', says: 'can only change by a whole number: its column stores whole numbers.' }),
+  range: outOfRange,
+};
+
+/**
+ * The same answer for an amount that `incrementById` refuses. `named` is false
+ * when one of several fields was refused and the database does not say which.
+ */
+export function incrementAmountRefusal(
+  object: string,
+  amounts: readonly IncrementAmount[],
+  why: keyof typeof AMOUNT_REASONS,
+  { named = true, cause }: { named?: boolean; cause?: unknown } = {},
+): Error {
+  const { code, says } = AMOUNT_REASONS[why](amounts.map(({ by }) => by));
+  const fields: RefusedField[] = named ? amounts.map(({ field }) => ({ field, code, message: `${field} ${says}` })) : [];
+  const err = validationFailure(named ? fields.map(({ message }) => message).join(' ') : `A value of this '${object}' record ${says}`, fields);
+  return withCause(Object.assign(err, { status: VALIDATION_FAILED_STATUS, object }), cause);
+}
+
+/**
+ * PostgreSQL's refusal of a SUM that does not fit its column. It names neither
+ * column nor parameter, since no bound value was at fault: `integer out of
+ * range`, or `numeric field overflow`. A field is named when only one could be
+ * meant. An error with a context (`where`) is a trigger's or a parameter's.
+ */
+export function pgSumRefusal(
+  object: string,
+  amounts: readonly IncrementAmount[],
+  storesWholeNumbers: (field: string) => boolean,
+  error: unknown,
+): Error | undefined {
+  const e = error as DialectError | null | undefined;
+  if (e?.code !== '22003' || typeof e.message !== 'string' || e.where !== undefined) return undefined;
+  const whole = /(?:smallint|integer|bigint) out of range\s*$/.test(e.message);
+  if (!whole && !/numeric field overflow\s*$/.test(e.message)) return undefined;
+  const alike = amounts.filter(({ field }) => storesWholeNumbers(field) === whole);
+  // An external column may be of another type than its field is declared.
+  const meant = alike.length > 0 ? alike : amounts;
+  return incrementAmountRefusal(object, meant, 'range', { named: meant.length === 1, cause: error });
+}
+
 /** Await a write `statement`, answering {@link writeValueRefusal} for a value the database refused. */
 export async function orValueRefusal<T>(
   host: ValueRefusalHost,
