@@ -236,6 +236,8 @@ describe('os user set-password', () => {
       const result = await run([EMAIL, '--password-stdin', '--database-url', `file:${dbFile}`], `${NEW_PASSWORD}\n`);
       expect(result.exitCode, result.out).toBe(0);
       expect(result.out).toContain('1 linked sign-in account(s) unlinked');
+      // The operator is told what either record means for a directory sync.
+      expect(result.out).toMatch(key ? /does not create this person again/ : /its id could not be recorded/);
       return withDb(async (ql) => {
         const count = async (identifier: unknown) => (await ql.find('sys_verification', { where: { identifier } }, SYSTEM)).length;
         return {

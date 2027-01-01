@@ -15,8 +15,8 @@
  * administrator's, both password resets, the vendor's user deletion (which
  * deletes the bindings before the person) and a cascade all delete the row
  * through the engine, so none of them can forget it. The operator's reset
- * (`os user set-password`) does so in a process that mounts no auth plugin: the
- * command registers the hook itself. The record is written before the row goes,
+ * (`os user set-password`) does so in a process that mounts no auth plugin, so
+ * `setOperatorPassword` registers the hook for the time it runs. The record is written before the row goes,
  * in whatever unit of work the deletion runs in: a record the store refuses
  * refuses the deletion, and a deletion that is rolled back takes its record with
  * it. Where no unit of work is open and the delete then fails, the record stands
@@ -42,7 +42,8 @@
  * Where the id cannot be digested at all (no crypto provider, or one that does
  * not answer), the binding goes all the same: a reset or an unlink may be what
  * cuts a stranger off, and is not refused for the sake of a later sync. It
- * leaves one record under no key, with that same effect.
+ * leaves one record under no key, with that same effect (ADR-0166 D8 rule 11,
+ * the note of 2027-01-01).
  *
  * ## What ends it
  *
@@ -169,7 +170,7 @@ async function rememberId(engine: RememberedIdEngine, providerId: string, accoun
   } catch (error) {
     identifier = `${providerPrefix(providerId)}${NO_KEY}:`;
     logger?.warn(
-      '[auth] a sign-in method was removed and its id could not be recorded, because there is no key to digest it with. A directory sync of this provider creates nobody until a platform administrator drops its records. Hand the data engine a crypto provider with `engine.setCryptoProvider(provider)`.',
+      '[auth] a sign-in method was removed and its id could not be recorded: the data engine has no crypto provider, or the one it has did not answer. A directory sync of this provider creates nobody until a platform administrator drops its records.',
       { providerId, error: (error as Error)?.message ?? String(error) },
     );
   }
@@ -231,11 +232,14 @@ export interface RememberedIdHookOptions {
   logger?: { warn(message: string, meta?: Record<string, unknown>): void };
 }
 
+/** The engine these hooks are registered on. */
+export interface RememberedIdHost extends RememberedIdEngine {
+  registerHook(event: string, handler: (ctx: unknown) => Promise<void>, options?: { object?: string; packageId?: string }): void;
+}
+
 /** Register the record and its end on an ObjectQL engine. */
 export function registerRememberedIds(
-  engine: RememberedIdEngine & {
-    registerHook(event: string, handler: (ctx: unknown) => Promise<void>, options?: { object?: string; packageId?: string }): void;
-  },
+  engine: RememberedIdHost,
   opts: RememberedIdHookOptions,
 ): void {
   const bindingOf = (row: unknown): { providerId: string; accountId: string } | undefined => {

@@ -1364,8 +1364,10 @@ sync ships with the platform. What an administrator sees of it:
   it. The record holds no id, only a digest made with the crypto provider of the data engine, which
   `os serve` supplies; a host that composes the kernel in code calls
   `engine.setCryptoProvider(provider)`. A link is removed without a key too. The sync then creates
-  nobody for that provider until a platform administrator drops its records, and so it does after
-  the key was replaced.
+  nobody for that provider, and so it does after the key was replaced, and after
+  `os user set-password` ran where it did not find the server's key. To go on, the server has to
+  have a crypto provider, and a platform administrator drops the provider's records. That forgets
+  every id removed before, so look at the next list for people who were removed on purpose.
 - **One source creates people.** The door creates nobody while SCIM is switched on and one of its
   credentials is in force, or while another provider creates accounts on first sign-in, and no SCIM credential can be minted
   while a sync is on (`409 RESOURCE_CONFLICT`).

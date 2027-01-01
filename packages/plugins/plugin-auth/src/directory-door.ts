@@ -183,7 +183,12 @@ interface Target {
 }
 
 export interface DirectoryDoor {
-  /** Whether a run may start for this provider, every reason it may not otherwise. */
+  /**
+   * Whether a run may start for this provider, every reason it may not otherwise.
+   * It does not ask whether the removed ids can be read: where they cannot,
+   * nobody is created, and {@link removedIds} says why, while the rest of a run
+   * goes on. It writes the row the acts take turns on, where that is missing.
+   */
   readiness(providerId: string): Promise<{ ready: true } | { ready: false; reasons: readonly DirectoryRefused[] }>;
   /** Everyone bound to the provider. */
   boundPeople(providerId: string): Promise<{ ok: true; people: readonly BoundDirectoryPerson[] } | DirectoryRefused>;
@@ -209,7 +214,11 @@ export interface DirectoryDoor {
   releaseId(input: Target & { by: DirectoryActor }): Promise<{ ok: true; complete: boolean } | DirectoryRefused>;
   /** A platform administrator allows an id whose binding was removed here. */
   allowRemovedId(input: Target & { by: DirectoryActor }): Promise<{ ok: true } | DirectoryRefused>;
-  /** A platform administrator drops every removed id of one provider, one with no entry here any more included. */
+  /**
+   * A platform administrator drops every removed id of one provider, one with no
+   * entry here any more included. It forgets all of them, those under today's key
+   * too, so the next list of people has to be confirmed.
+   */
   dropRemovedIds(input: { providerId: string; by: DirectoryActor }): Promise<{ ok: true } | DirectoryRefused>;
   /**
    * Say that this provider has a sync, and how to ask whether it is on. While
@@ -374,12 +383,16 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
     }
   };
 
+  const assertUnitOfWork = (engine: DoorEngine): void => {
+    if (typeof engine.transaction !== 'function' || engine.canRequireTransaction?.(USER) !== true || engine.canRequireTransaction(ACCOUNT) !== true) {
+      refuse('no_unit_of_work', 'The store cannot write a person and their sign-in method as one unit of work.');
+    }
+  };
+
   /** Several rows as one write, or a refusal where the store cannot. */
   const unit = async <T>(engine: DoorEngine, work: () => Promise<T>): Promise<T> => {
-    if (typeof engine.transaction !== 'function' || engine.canRequireTransaction?.(USER) !== true || engine.canRequireTransaction(ACCOUNT) !== true) {
-      return refuse('no_unit_of_work', 'The store cannot write a person and their sign-in method as one unit of work.');
-    }
-    return engine.transaction(() => work(), undefined, { require: true });
+    assertUnitOfWork(engine);
+    return engine.transaction!(() => work(), undefined, { require: true });
   };
 
   const isPlatformAdministrator = async (engine: DoorEngine, userId: string): Promise<boolean> =>
@@ -467,11 +480,14 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
    * ceiling), and two at once could each rely on what the other takes away.
    *
    * The turn is a row of its own, so nobody's account is held for another's
-   * sake. It is named by its id and held before anything else is read, so that
-   * what an act reads is never older than its turn, whatever the isolation of
-   * the unit of work.
+   * sake. It is named by its id and held before this door reads anything else.
+   * Every unit of work of the engine is opened at read committed
+   * (`begin-unit.ts` in objectql), so what an act reads after that is as it
+   * stands once its turn has come.
    */
   const turn = async <T>(engine: DoorEngine, work: () => Promise<T>): Promise<T> => {
+    // First, so that a store without one is refused with nothing written.
+    assertUnitOfWork(engine);
     const held = (options: Record<string, unknown> = {}) =>
       reading('The turn of this door', () => find(engine, VERIFICATION, { where: { id: TURN_ID }, fields: ['id'], limit: 1 }, options));
     if ((await held()).length === 0) {

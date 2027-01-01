@@ -75,7 +75,7 @@ export default class UserSetPassword extends Command {
     printHeader('User · set password');
     printStep('Booting…');
 
-    const { createIdentityObjectsPlugin, findAccountByEmail, operatorPasswordRefusal, registerRememberedIds, setOperatorPassword } =
+    const { createIdentityObjectsPlugin, findAccountByEmail, operatorPasswordRefusal, setOperatorPassword } =
       await import('@objectstack/plugin-auth');
 
     let stack;
@@ -111,11 +111,12 @@ export default class UserSetPassword extends Command {
           // Each link the reset removes leaves a keyed record, so that a
           // directory sync does not create the person again (ADR-0166 D8 rule
           // 5). With a key the server does not use, or none, the record stops
-          // that sync's creations until an administrator has looked.
+          // that sync's creations until an administrator has looked. It is the
+          // local key only: a reset may be what lets the operator back in, so
+          // it does not wait for a plugin that holds the server's key.
           const { resolveExistingDataKey } = await import('../../utils/one-shot-settings.js');
           const { provider } = await resolveExistingDataKey();
           if (provider) engine.setCryptoProvider(provider);
-          registerRememberedIds(engine, { packageId: 'com.objectstack.cli.set-password' });
           const outcome = await setOperatorPassword(engine, { email: args.email, password: given.password }, {
             logger: { warn: (message: string) => printWarning(message) },
           });
@@ -132,6 +133,13 @@ export default class UserSetPassword extends Command {
                 + `${outcome.calendarLinksDeleted} calendar link(s) deleted; `
                 + 'the account signs in with the new password.',
             );
+            if (outcome.signInAccountsUnlinked > 0 && provider) {
+              printInfo(
+                'A directory sync does not create this person again. Where the server uses another data key than this '
+                  + 'command found (one set only for the server, or a plugin that holds it), such a sync creates nobody '
+                  + 'for the unlinked providers until a platform administrator drops their records.',
+              );
+            }
             if (outcome.sessionsEnded > 0) {
               printWarning(
                 'A server that is running may go on accepting an ended session: about a minute for one in use, and '

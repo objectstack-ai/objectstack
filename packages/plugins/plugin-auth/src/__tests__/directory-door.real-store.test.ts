@@ -27,6 +27,7 @@ import '@objectstack/core/egress';
 import { AuthManager } from '../auth-manager.js';
 import { registerDirectoryBanHistory } from '../directory-ban-history.js';
 import type { DirectoryActor, DirectoryDoor, DirectoryRefusal } from '../directory-door.js';
+import { setOperatorPassword } from '../operator-password-reset.js';
 import { registerRememberedIds } from '../directory-remembered-ids.js';
 import { SIGN_IN_METHOD_HELD } from '../directory-hold.js';
 import { resetCloudManagedForTesting } from '@objectstack/core';
@@ -366,6 +367,7 @@ describe('where the door does not run (rules 2, 7, 12)', () => {
     const before = await counts(s.knex);
     await expectRefused(s.door.createPerson(person('m-1')), 'no_unit_of_work');
     expect(await counts(s.knex)).toEqual(before);
+    expect(await s.knex('sys_verification').where({ id: 'directory-door-turn' })).toEqual([]);
   });
 
   it('on a store that can lock no row, which readiness says before a run starts', async () => {
@@ -525,12 +527,16 @@ describe('every removal leaves the record', () => {
 
   it('the operator\'s reset, in a process that reads no sign-in configuration', async () => {
     const s = await boot();
-    for (const id of ['m-1', 'm-2']) await created(s, id);
+    const email = 'member@acme.example.test';
+    const member = await signUp(s.manager, s.knex, email);
+    await bind(s, member.id, 'by-operator');
     s.engine.unregisterHooksByPackage('test.removed-ids');
-    registerRememberedIds(s.engine as never, { packageId: 'test.operator' });
-    await s.engine.delete('sys_account', { where: { provider_id: CORP, account_id: 'm-1' }, multi: true, context: { isSystem: true } } as never);
-    await expectRefused(s.door.createPerson(person('m-1')), 'remembered');
+    expect(await setOperatorPassword(s.engine as never, { email, password: 'another-long-password' })).toMatchObject({ outcome: 'set', signInAccountsUnlinked: 1 });
+    await expectRefused(s.door.createPerson(person('by-operator')), 'remembered');
     expect(await s.door.createPerson(person('m-3'))).toMatchObject({ ok: true, created: true });
+    // Its hook stood for the reset alone.
+    await s.engine.delete('sys_account', { where: { provider_id: CORP, account_id: 'm-3' }, multi: true, context: { isSystem: true } } as never);
+    expect((await s.door.removedIds(CORP, ['by-operator', 'm-3']) as any).removed.size).toBe(1);
   });
 
   it('a person\'s own password reset', async () => {
