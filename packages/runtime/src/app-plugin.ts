@@ -19,6 +19,7 @@ import {
 import {
     applyArtifactForwardConversions,
     assertProtocolCompat,
+    describePlatformUnmetAtStart,
     type ArtifactForwardConversionResult,
 } from '@objectstack/metadata-core';
 import { OBJECTQL_DRIVERS_READY_HOOK } from '@objectstack/objectql';
@@ -719,6 +720,9 @@ export class AppPlugin implements Plugin {
         for (const body of unnamedStackBodies.length > 0 ? unnamedStackBodies : [sys]) {
             assertProtocolCompat(body, undefined, (m) => ctx.logger.warn(`[AppPlugin] ${m}`));
         }
+        // `engines.platform` is enforced at an install; a start only says so.
+        const platformUnmet = describePlatformUnmetAtStart(this.bundle, appId);
+        if (platformUnmet !== undefined) ctx.logger.warn(`[AppPlugin] ${platformUnmet}`);
 
         ctx.logger.info('Registering App Service', {
             appId,
