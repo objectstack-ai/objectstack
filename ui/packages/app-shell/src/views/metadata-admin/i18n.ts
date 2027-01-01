@@ -748,11 +748,11 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
   },
   // The engine-published `approval_reassign` descriptor's fields.
   approval_reassign: {
-    to: { label: '新审批人', help: '由谁接手审批：用户 ID、邮箱或 position:岗位名称。也可以用公式从记录中取值，例如 record.approver。' },
-    from: { label: '原审批人', help: '把谁的审批交出去。只有一个人在等待审批时可以不填；有多个人时必须填写。可以直接填写，也可以用公式，例如 previous.approver。' },
-    objectName: { label: '对象', help: '下面那条记录所属的对象。不填时使用流程所在的对象。' },
-    recordId: { label: '记录', help: '要改派哪条记录的审批，可以直接填写，也可以用公式。不填时使用启动流程的记录。' },
-    comment: { label: '备注', help: '写入审批历史的说明，可以直接填写，也可以用公式。' },
+    to: { label: '新审批人', help: '用户 ID、邮箱或 position:岗位名称，也可用公式，例如 record.approver。' },
+    from: { label: '原审批人', help: '把谁的审批交出去，可用公式。只有一个人在等待时可不填。' },
+    objectName: { label: '对象', help: '记录所属的对象。不填时使用流程所在的对象。' },
+    recordId: { label: '记录', help: '改派哪条记录的审批，可用公式。不填时使用启动流程的记录。' },
+    comment: { label: '备注', help: '写入审批历史，可用公式。' },
   },
   boundary_event: {
     'boundaryConfig.attachedToNodeId': { label: '附加到', help: '此边界事件所监视的宿主节点。' },
