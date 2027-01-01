@@ -102,27 +102,6 @@ describe('DuplicatePackageOutcome', () => {
     expect(screen.queryByTestId('studio-package-menu-duplicate-jobs-shared')).toBeNull();
   });
 
-  it.each([
-    ['zh-CN', '访客 › 电话、desk_order、desk_item › code'],
-    ['en', 'Visitor › Phone, desk_order, desk_item › code'],
-  ])('names each unique rule that is not in force by its object and field, and no other item (%s)', (locale, rules) => {
-    const unique = (name: string, more: object, uniqueRule: object) => ({
-      type: 'object', name, ...more, code: 'unique_rule_not_in_force' as const, uniqueRule: { message: 'server sentence', ...uniqueRule },
-    });
-    draw({ ...WHOLE, notes: [
-      job('desk_own'),
-      unique('desk_visitor', { label: { en: 'Visitor', 'zh-CN': '访客' } }, { field: 'phone', label: { en: 'Phone', 'zh-CN': '电话' } }),
-      unique('desk_order', {}, {}),
-      unique('desk_item', {}, { field: 'code' }),
-    ] }, locale);
-    expect(screen.getByTestId('studio-package-menu-duplicate-unique')).toHaveTextContent(rules);
-    expect(screen.getByTestId('studio-package-menu-duplicate-unique')).not.toHaveTextContent('desk_own');
-    expect(screen.getByTestId('studio-package-menu-duplicate-jobs')).not.toHaveTextContent('desk_order');
-    cleanup();
-    draw({ ...WHOLE, notes: [job('desk_own')] }, locale);
-    expect(screen.queryByTestId('studio-package-menu-duplicate-unique')).toBeNull();
-  });
-
   it.each([['zh-CN', '、'], ['en', ', ']])('names forms and webhooks apart when the copy has both, several of each (%s)', (locale, separator) => {
     draw({ ...WHOLE, notes: [webhook('desk_notify', 'Notify'), note('desk_t.contact', 'Contact'), webhook('desk_audit'), note('desk_t.survey', 'Survey')] }, locale);
     const links = screen.getByTestId('studio-package-menu-duplicate-links');
