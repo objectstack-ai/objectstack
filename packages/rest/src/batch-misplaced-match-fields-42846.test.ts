@@ -53,6 +53,10 @@ async function boot() {
   rest.registerRoutes();
   const route = rest.getRoutes().find((r: any) => r.method === 'POST' && r.path === '/api/v1/data/:object/batch');
   expect(route, 'POST /api/v1/data/:object/batch').toBeDefined();
+  const protocol = new ObjectStackProtocolImplementation(engine as any) as any;
+  /** The same request from a caller in process, who has had no request schema. */
+  const inProcess = async (body: unknown) => protocol.batchData({ object: INVOICE.name, request: body, context: { userId: 'test-user' } })
+    .then(() => ({ status: 200 }), (e: any) => ({ status: e.status, code: e.code, error: e.message }));
   const batch = async (body: unknown) => {
     const res: any = {
       write: () => true, end: noop, header: () => res,
@@ -63,10 +67,13 @@ async function boot() {
     return { status: res._status ?? 200, body: res._json };
   };
   const stored = async () => (await engine.find(INVOICE.name, {})) as Array<Record<string, any>>;
-  return { batch, stored };
+  return { batch, inProcess, stored };
 }
 
 type Body = Record<string, any>;
+
+/** An answer of the route as an in-process caller would read it: status, code, sentence. */
+const said = ({ status, body }: { status: number; body: any }) => ({ status, code: body.code, error: body.error });
 
 /** The two repairs the sentence can name, each done to the body as the sentence says it. */
 const without = (body: Body): Body => {
@@ -105,7 +112,7 @@ const MISPLACED: Array<[label: string, place: string, remedy: keyof typeof REPAI
 
 describe('[#42846] POST /data/:object/batch refuses a matchFields it would not read', () => {
   it.each(MISPLACED)('%s: 400, naming the place, nothing is written, and the remedy it names is accepted', async (_label, place, remedy, sentBody) => {
-    const { batch, stored } = await boot();
+    const { batch, inProcess, stored } = await boot();
     expect((await batch({ operation: 'create', records: [{ data: { erp_ref: 'KEPT' } }] })).status).toBe(200);
     const before = await stored();
     expect(before).toHaveLength(1);
@@ -118,12 +125,35 @@ describe('[#42846] POST /data/:object/batch refuses a matchFields it would not r
       expect(answer.body.error).toContain(place);
       // Which repair is named is the caller's way out, so it is pinned; its wording is not.
       expect(answer.body.error).toMatch(new RegExp(`: ${remedy} it\\b`));
+      // [#47192] The request schema refuses it over HTTP, the protocol in process: one answer.
+      expect(said(answer)).toEqual(await inProcess(body));
     }
     expect(await stored()).toEqual(before);
 
     const repaired = await batch(REPAIR[remedy](body));
     expect(repaired.status).toBe(200);
     expect(repaired.body).toMatchObject({ succeeded: body.records.length, failed: 0 });
+  });
+
+  // [#47192] A second fault does not change who answers, unless it is a fault of
+  // the request's shape, which a caller in process is not asked about.
+  it.each<[string, Body]>([
+    ['the key on the request of a create', { operation: 'create', matchFields: ['erp_ref'], records: [{ data: {} }] }],
+    ['a row with an id beside the key', { operation: 'upsert', matchFields: ['erp_ref'], records: [{ id: 'x', data: {} }] }],
+    ['a stray atomic', { operation: 'upsert', atomic: true, records: [{ data: {} }] }],
+    ['more rows than a batch may have', { operation: 'upsert', records: Array.from({ length: 1001 }, () => ({ data: {} })) }],
+  ])('with %s as well: the same answer over HTTP and in process', async (_label, body) => {
+    const { batch, inProcess } = await boot();
+    const sent = { ...body, options: { matchFields: ['erp_ref'] } };
+    const answer = await batch(sent);
+    expect(said(answer)).toMatchObject({ status: 400, code: 'INVALID_REQUEST', error: expect.stringContaining('options.matchFields') });
+    expect(said(answer)).toEqual(await inProcess(sent));
+  });
+
+  it('a body of the wrong shape stays VALIDATION_FAILED, naming the shape', async () => {
+    const { batch } = await boot();
+    const answer = await batch({ operation: 'updat', records: [], options: { matchFields: ['erp_ref'] } });
+    expect(answer).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED', fields: [{ field: 'operation' }] } });
   });
 
   it('on the request itself it is read as before: the same request twice is one record', async () => {

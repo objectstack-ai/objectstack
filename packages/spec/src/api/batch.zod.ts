@@ -158,6 +158,59 @@ export const MatchFieldsSchema = lazySchema(() => z.union([
 export type MatchFields = z.input<typeof MatchFieldsSchema>;
 
 /**
+ * [#47192] The refusal of a `matchFields` written inside `options` or on a row
+ * of `records`, where no door reads it: the place, as an issue path, and the
+ * sentence with the one repair that gets the request past this refusal. An
+ * upsert without a `matchFields` of its own moves the key to the request; any
+ * other request deletes the stray one. `undefined` when neither place carries
+ * the key. The first place found is the one named, `options` before the rows.
+ *
+ * One rule for both that refuse it, so they cannot give two answers:
+ * {@link BatchUpdateRequestSchema}'s refinement and, for a caller in process,
+ * the protocol's `batchData`. Both answer `400 INVALID_REQUEST`.
+ *
+ * It reads the request as sent and assumes nothing of its shape: a caller in
+ * process has had no schema before it.
+ */
+export function misplacedMatchFieldsRefusal(
+  request: { operation?: unknown; matchFields?: unknown; records?: unknown; options?: unknown },
+): { path: Array<string | number>; message: string } | undefined {
+  const carries = (holder: unknown): boolean =>
+    typeof holder === 'object' && holder !== null && (holder as { matchFields?: unknown }).matchFields !== undefined;
+  const row = Array.isArray(request.records) ? request.records.findIndex(carries) : -1;
+  const inOptions = carries(request.options);
+  if (!inOptions && row < 0) return undefined;
+  const place = inOptions ? 'options.matchFields' : `records[${row}].matchFields`;
+  const remedy = request.operation !== 'upsert'
+    ? `delete it, as matchFields applies to operation 'upsert' only, not '${String(request.operation)}'.`
+    : request.matchFields !== undefined
+      ? 'delete it, as this request already has a matchFields beside `operation` and `records`.'
+      : 'move it to the request itself, beside `operation` and `records`, as in '
+        + '{ "operation": "upsert", "matchFields": ["erp_ref"], "records": [...] }.';
+  return {
+    path: inOptions ? ['options', 'matchFields'] : ['records', row, 'matchFields'],
+    message: `${place} is not read there, so nothing was written: ${remedy}`,
+  };
+}
+
+/**
+ * [#47192] `matchFields` in a place that does not read it, declared so that it
+ * is not stripped before {@link misplacedMatchFieldsRefusal} can judge it. No
+ * value is accepted: the type is `never` and so is the published JSON Schema
+ * (`not: {}`). The parse lets the value through to the request's refinement,
+ * because the repair depends on the rest of the request, which a field does
+ * not see; a `z.never()` here would answer first, with one text for every case.
+ */
+const misplacedMatchFields = (place: string) => (z.unknown().optional() as unknown as z.ZodOptional<z.ZodNever>)
+  .meta({
+    not: {},
+    description: `Not accepted ${place}: \`matchFields\` is read beside \`operation\` and \`records\` only. Any value here `
+      + 'is refused with `400 INVALID_REQUEST` before any row, whatever the operation, and nothing is written. An upsert '
+      + 'without a `matchFields` beside `operation` and `records` moves it there; any other operation, or an upsert that '
+      + 'already has it there, deletes it here.',
+  });
+
+/**
  * Batch Update Request Schema
  * Request payload for batch update operations
  * 
@@ -194,8 +247,13 @@ export const BatchUpdateRequestSchema = lazySchema(() => z.object({
   // `packages/spec/src/api/rest-server.zod.ts`, which names `batch` among the
   // embedder-only sub-objects, and the per-key REACHABILITY row in
   // `packages/spec/liveness/batch_endpoints.json`.
-  records: z.array(BatchRecordSchema).describe('Array of records to process (server caps the count — see batch.maxBatchSize)'),
-  options: BatchOptionsSchema.optional().describe('Batch operation options'),
+  // [#47192] `matchFields` is declared on a row and in `options` of THIS request
+  // alone, to be refused there: `BatchOptionsSchema` is also the options of
+  // `updateMany` and `deleteMany`, which have no such key anywhere.
+  records: z.array(BatchRecordSchema.extend({ matchFields: misplacedMatchFields('on a row') }))
+    .describe('Array of records to process (server caps the count — see batch.maxBatchSize)'),
+  options: BatchOptionsSchema.extend({ matchFields: misplacedMatchFields('inside `options`') })
+    .optional().describe('Batch operation options'),
   // [#41614, ruling 7777750322] The import's key, the import's shape and the
   // import's matching rule (`@objectstack/core` `match-key.ts`, shared by both
   // doors): an upsert that names its records by field values instead of ids.
@@ -224,10 +282,18 @@ export const BatchUpdateRequestSchema = lazySchema(() => z.object({
     + 'declared unique on the object (a unique field, or exactly the fields of a unique index), or the '
     + 'request is refused with `400 INVALID_REQUEST` before any row; the import does not require this. Only within '
     + 'the caller\'s organization. A key naming a field that holds a list or a structured value is refused '
-    + 'with `400 INVALID_REQUEST` before any row. Refused with any other `operation`, and on a row that '
-    + 'also carries `id`. Absent: upsert matches by `id`, as before.',
+    + 'with `400 INVALID_REQUEST` before any row. Refused with any other `operation`, on a row that '
+    + 'also carries `id`, and when it is written inside `options` or on a row. Absent: upsert matches by `id`, as before.',
   ),
 }).superRefine((body, ctx) => {
+  // [#47192] First and alone, as the protocol judges it: a request with a stray
+  // key gets the one answer the protocol gives. `params.code` is the code of
+  // that answer, for the door that turns this issue into it.
+  const misplaced = misplacedMatchFieldsRefusal(body);
+  if (misplaced !== undefined) {
+    ctx.addIssue({ code: 'custom', ...misplaced, params: { code: 'INVALID_REQUEST' } });
+    return;
+  }
   // [#41614] Declared ≠ enforced, the other way round: a key the door would
   // ignore is refused rather than silently dropped. Same checks the protocol
   // makes for an in-process caller (`protocol-batch-upsert-match.ts`).
