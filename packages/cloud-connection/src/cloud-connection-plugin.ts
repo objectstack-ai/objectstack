@@ -47,10 +47,8 @@
  *
  * One rule for the capability: the entry, the page and the doors refuse the
  * same callers. The rule is `manage_platform_settings`
- * ({@link CLOUD_CONNECTION_CAPABILITY}), the Integrations group's own gate
- * (`requiredPermissions` on `group_integrations` in
- * `@objectstack/platform-objects`, `apps/setup.app.ts`), which this plugin's nav
- * entry also declares on itself (`cloud-connection-ui.ts`). The three doors
+ * ({@link CLOUD_CONNECTION_CAPABILITY}), which this plugin's nav entry declares
+ * on itself (`cloud-connection-ui.ts`). The three doors
  * that change the connection — `bind/start`, `bind/poll` and `unbind` — refuse
  * exactly who that entry refuses: a signed-in caller who does not hold it gets
  * `403 PERMISSION_DENIED` naming the capability, before any control-plane
