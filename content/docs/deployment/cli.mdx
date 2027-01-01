@@ -3752,6 +3752,7 @@ os g action escalate --object customer --flow customer_changed_flow  # Name the 
 os g object task -d lib/                      # Override target directory
 os g object task --dry-run                    # Preview without writing
 os g object task --package com.acme.leave     # Write into a syncable package
+os g package com.acme.leave --object request  # Start a syncable package: a manifest, an object, its list view and an app
 ```
 
 **Available types:**
@@ -3769,6 +3770,9 @@ os g object task --package com.acme.leave     # Write into a syncable package
 | `permission` | `src/security/` | `NAME.permission.ts` | `permissions` | Permission set: what a signed-in user may do with an object |
 | `dataset` | `src/datasets/` | `NAME.dataset.ts` | `datasets` | Analytics dataset: the dimensions and measures dashboard widgets bind to |
 | `form` | `src/forms/` | `NAME.form.ts` | `forms` | Data-entry form that creates a record of one object; its name is `OBJECT.NAME`, and its public link is off until you switch `sharing` on. With `--notify`, also `src/flows/NAME_notify.flow.ts` (collected as `flows`) |
+
+`os g package ID` writes no metadata item but a whole new package: see
+[Syncable packages](/docs/deployment/syncable-packages#start-a-package).
 
 <Callout type="info" title="Why generated files carry a type infix">
 Every scaffold is written as `NAME.TYPE.ts`, and the infix is read from the
