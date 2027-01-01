@@ -10,8 +10,9 @@
  * `parent`, the header record as the form holds it. No line stands behind the
  * question, so `record` is unbound there, and so is every other root. A
  * predicate the grid cannot evaluate counts as unknown and the column stays in
- * view, so a wrong one is silent: the column is simply always there. This is
- * where the author hears it instead.
+ * view, so a wrong one is silent. Beside a part the grid does evaluate (`&&`,
+ * `||`) it answers where that part decides, so the sentences speak of the read
+ * and not of the predicate. This is where the author hears it instead.
  *
  * The header is the object the field group sits on, or the one the page block
  * binds, so its fields are known here and an unknown name is refused, as is a
@@ -57,7 +58,8 @@ function unboundReads(source: string, bound: readonly string[]): { scope: string
 /** Whether the condition gives its own variable the header's name, so `parent.x` need not be a header field. */
 const REBINDS_HEADER = /\(\s*parent\s*,/;
 
-const CONSEQUENCE = 'The grid cannot evaluate the predicate, so the column would always show.';
+/** What the grid does with such a read. Another part of the predicate may still hide the column. */
+const CONSEQUENCE = 'The grid cannot evaluate that read, so it never hides the column.';
 
 /** The refusal for `source`, or `null` when it reads what the grid can answer. */
 export function gridColumnVisibleWhenIssue(source: string, header: GridColumnHeader): string | null {

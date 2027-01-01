@@ -51,7 +51,7 @@ export interface PageGridColumnConditionFinding {
 }
 
 const HINT = {
-  visibleWhen: 'Read only fields of the header record, as `parent.<field>`, or remove `visibleWhen`',
+  visibleWhen: 'Read only fields of the header record, as `parent.<field>`',
   readonlyWhen: 'Read only the line (`record.<field>`) and the header (`parent.<field>`)',
   requiredWhen: 'Read only the line (`record.<field>`) and the header (`parent.<field>`)',
 } as const;

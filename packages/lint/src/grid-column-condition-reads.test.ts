@@ -63,15 +63,22 @@ describe('#46538 — formColumns[].visibleWhen', () => {
     expect(found.map((f) => [f.where, f.severity, f.source])).toEqual([[WHERE, 'error', source]]);
     expect(found[0]!.message).toContain(names);
     expect(found[0]!.message).toContain(remedy);
-    expect(found[0]!.message).toContain('the column would always show');
+    expect(found[0]!.message).toContain('it never hides the column');
   });
 
   it('does not read a name the condition binds itself', () => {
     expect(onObject("[true].exists(item, item == parent.has_shelves)")).toEqual([]);
     expect(onObject('cel.bind(record, parent.has_shelves, record == true)')).toEqual([]);
     expect(onObject('[{"qty": 1}].exists(parent, parent.qty == 1)')).toEqual([]);
+    // The header's fields are then not judged at all, so a wrong one passes.
+    expect(onObject('[{"qty": 1}].exists(parent, parent.qty == 1) && parent.no_such_field')).toEqual([]);
     expect(onObject("['a'].exists(user, user == 'a') && user.id == 'u1'").map((f) => f.message))
       .toEqual([expect.stringContaining('reads `user`')]);
+  });
+
+  it('refuses an unbound read beside one the grid answers', () => {
+    expect(onObject("parent.has_shelves == true && current_user.id == 'u1'").map((f) => f.message))
+      .toEqual([expect.stringContaining('reads `current_user`')]);
   });
 
   it('leaves a source that does not parse to the syntax check, reported once', () => {
