@@ -412,6 +412,58 @@ describe('files-to-references in a project, over what it does not examine', () =
       writeFileSync(process.env.OS_ARTIFACT_PATH!, compiled);
     }
   }, CASE_TIMEOUT_MS);
+
+  describe('an object the run has nothing to miss of, and a flag that an earlier run had verified', () => {
+    const title = { name: 'title', label: 'Title', type: 'text' };
+    const withFields = (app: ReturnType<typeof inOwnDatasource>, extra: object, more: object = {}) => (
+      { ...app, objects: app.objects.map((object) => ({ ...object, fields: { title, ...extra }, ...more })) });
+    /** A datasource whose schema the remote owns, up and reachable: these boots never connect one. */
+    const federated = (extra: object) => {
+      const app = inOwnDatasource('object', true);
+      return withFields({ ...app, datasources: app.datasources.map((ds) => ({ ...ds, schemaMode: 'external', external: {} })) },
+        extra, { external: { remoteName: 'remote_rows' } });
+    };
+    const verifiedBefore = async () => {
+      await sql(db, 'DELETE FROM fri_doc');
+      expect((await run('--apply', '--yes', '--json')).exitCode).toBe(0);
+      expect(await flagRows()).toEqual(verified);
+    };
+
+    it.each([
+      ['in an external datasource, only text', () => federated({})],
+      ['in an external datasource, with a file field', () => federated({ scan: { name: 'scan', label: 'Scan', type: 'image' } })],
+      ['in a datasource that is down, only text', () => withFields(inOwnDatasource('object', false), {})],
+      ['in a package default datasource that is down, only text', () => withFields(inOwnDatasource('default', false), {})],
+    ])('%s: the run passes, and the flag stays', async (_case, manifest) => {
+      await verifiedBefore();
+      install({ loads: true, manifest: manifest() });
+      const dry = await run('--json');
+      expect(dry.payload).toMatchObject({ gatePassed: true, incomplete: null });
+      expect(dry.exitCode).toBe(0);
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: null });
+      expect(applied.payload).not.toHaveProperty('objectsOutOfReach');
+      expect(applied.exitCode).toBe(0);
+      expect(await flagRows()).toEqual(verified);
+    }, CASE_TIMEOUT_MS);
+  });
+
+  // The server connects such a datasource at its start; no `os migrate` boot does.
+  it('an object in a datasource made in Setup closes the gate, and the answer says why', async () => {
+    await sql(db, 'DELETE FROM fri_doc');
+    const store = async (type: string, name: string, body: object) => sql(db, 'INSERT INTO sys_metadata (id, name, type, state, metadata) '
+      + `VALUES ('${type}_${name}', '${name}', '${type}', 'active', '${JSON.stringify(body)}')`);
+    await store('datasource', 'made_ds', { name: 'made_ds', label: 'Made', driver: 'sqlite', origin: 'runtime', config: { filename: join('.objectstack', 'data', `made-${cases}.db`) } });
+    await store('object', 'studio_far', { name: 'studio_far', label: 'Far', datasource: 'made_ds', fields: { scan: { name: 'scan', label: 'Scan', type: 'image' } } });
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ gatePassed: false, objectsOutOfReach: [{ object: 'studio_far', datasource: 'made_ds' }] });
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual(notVerified);
+    const human = await run();
+    expect(human.exitCode).toBe(1);
+    expect(human.printed).toContain("Made in Setup: 'made_ds'. This command does not connect a datasource made in Setup, even when its database is up");
+    expect(human.printed).not.toContain('reachable from where this runs');
+  }, CASE_TIMEOUT_MS);
 });
 
 describe('files-to-references in a directory with neither a config nor a compiled artifact', () => {

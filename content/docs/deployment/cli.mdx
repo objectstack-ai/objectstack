@@ -1756,9 +1756,24 @@ pass:
 | What the run did not see | The flag | Exit |
 |---|---|---|
 | In a project, a table that holds rows and that nothing declares. An app since uninstalled may have left it | recorded; the run names the table | `0` |
-| An object whose datasource cannot be connected, also in a project: an installed app's, or your own | recorded as **not** verified | `1` |
+| An object whose datasource cannot be connected and that has a field the command checks, also in a project: an installed app's, or your own | recorded as **not** verified | `1` |
 | Without a project, beside an object made in Studio: a table that nothing declares, an app this release cannot load, or an app's datasource that cannot be connected | recorded as **not** verified | `1` |
 
+- Which objects count in the second row, each command asks for itself:
+  `files-to-references` checks file fields, and `value-shapes` checks reference
+  fields (a lookup, for example) and structured fields (a location, for example).
+  An object without such a field has nothing to check, so it changes no answer.
+- **An external datasource** (`schemaMode` other than `managed`) is not examined.
+  No `os migrate` command connects one, because the remote owns its data. Its
+  objects are not named and do not stop `files-to-references`. `value-shapes`
+  still fails over an external object with a field it checks, as an object it
+  cannot read. Where `--apply` is refused over an app's own datasource (without a
+  project and without an object made in Studio), it is refused over an external one
+  too.
+- **A datasource made in Setup** is connected by the server when it starts, never
+  by these commands, even when its database is up. While it holds an object that
+  the command checks, the second row applies, the message says so, and no verified
+  run can be recorded.
 - In the last two rows the run does the rest, leaves that data out and reads no
   other database in its place. `gatePassed` is `false`, no media column is moved,
   and a flag that an earlier run had verified is closed until a run passes again.

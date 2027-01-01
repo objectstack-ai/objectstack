@@ -149,7 +149,9 @@ const STORES_NOTHING = { upload: async (): Promise<void> => {} } as unknown as I
  * run and exits 1. An install record that cannot be read at all is refused there too.
  *
  * [#46275] With a project, an object whose datasource cannot be connected closes
- * the gate in the same way: it is left out, named, and never read elsewhere. A
+ * the gate in the same way, where it has a file field: it is left out, named, and
+ * never read elsewhere. An object of an external datasource is not examined and
+ * does not close the gate: no `os migrate` boot connects one. A
  * table that holds rows and that nothing declares is named, and the run is
  * recorded: an app since uninstalled may have left it.
  */
@@ -335,7 +337,11 @@ export default class MigrateFilesToReferences extends Command {
         ...composed,
         extraPlugins: await buildDataMigrationPlugins({ storage: true }),
         ...rewritingBoot(apply),
-      }), apply)));
+      }), apply), async (engine) => {
+        // The check's own choice of objects, asked with no row.
+        const { verifyFileReferences } = await import('@objectstack/service-storage');
+        return (await verifyFileReferences({ getObject: (name: string) => engine.getObject(name), getConfigs: () => engine.getConfigs(), find: async () => [] })).scannedObjects;
+      }));
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }

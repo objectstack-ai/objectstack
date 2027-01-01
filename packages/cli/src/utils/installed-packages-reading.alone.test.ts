@@ -164,6 +164,17 @@ describe('the answers of a boot with a project', () => {
     });
   });
 
+  it('over a datasource made in Setup: no advice to make it reachable', () => {
+    const made = { ...FAR, object: 'crm_made', datasource: 'made' };
+    const setup = "Made in Setup: 'made'. This command does not connect a datasource made in Setup, even when its database is up";
+    const alone = dataInUseUnseen(over({ outOfReach: [made], madeInSetup: ['made'] }));
+    expect(alone).toContain(setup);
+    expect(alone).not.toContain('reachable from where this runs');
+    expect(alone).not.toContain('run this again');
+    const both = dataInUseUnseen(over({ outOfReach: [FAR, made], madeInSetup: ['made'] }));
+    expect(both).toContain(`Make each other datasource named here reachable from where this runs. Then run this again. ${setup}`);
+  });
+
   it('over an app that could not be read: refused, as before', () => {
     expect(refusal(over({}, [UNREAD]))?.error).toBe('installed_packages_not_read');
     expect(dataInUseUnseen(over({ outOfReach: [FAR] }, [UNREAD]))).toBeNull();
@@ -174,18 +185,20 @@ describe('withUnexaminedNamed', () => {
   const stack = (composition: object, service: object = { registry: { getAllObjects: () => [] } }) => (
     { composition: composition as never as { installedAppsAlone?: { outOfReach: unknown; unread: unknown } }, driver: {}, kernel: { getService: () => service }, shutdown: async () => {} });
 
+  const all = async () => ['own_near', 'own_far', 'own_bound', 'own_text', 'own_remote'];
+
   it('measures a boot with a project, and one with neither a project nor an app', async () => {
     for (const composition of [reading([APP]), { ...NO_PROJECT, ...reading([]) }]) {
-      expect((await withUnexaminedNamed(stack(composition) as never) as ReturnType<typeof stack>).composition.installedAppsAlone).toMatchObject({ unread: expect.any(String) });
+      expect((await withUnexaminedNamed(stack(composition) as never, all) as ReturnType<typeof stack>).composition.installedAppsAlone).toMatchObject({ unread: expect.any(String) });
     }
   });
 
   it('asks nothing where the host config could not be loaded, or where the boot has measured', async () => {
     const unloadable = stack({ ...reading([APP]), hostConfigPath: '/p/objectstack.config.ts', hostConfigLoaded: false });
-    await withUnexaminedNamed(unloadable as never);
+    await withUnexaminedNamed(unloadable as never, all);
     expect(unloadable.composition.installedAppsAlone).toBeUndefined();
     const measured = stack({ ...reading([APP]), installedAppsAlone: ALONE });
-    await withUnexaminedNamed(measured as never);
+    await withUnexaminedNamed(measured as never, all);
     expect(measured.composition.installedAppsAlone).toBe(ALONE);
   });
 
@@ -196,8 +209,29 @@ describe('withUnexaminedNamed', () => {
       getDriverForObject: (name: string) => (name === 'own_far' ? undefined : {}),
     };
     const booted = stack(reading([]), service);
-    await withUnexaminedNamed(booted as never);
+    await withUnexaminedNamed(booted as never, all);
     expect(booted.composition.installedAppsAlone?.outOfReach).toEqual([{ object: 'own_far', package: 'com.example.own', datasource: 'far' }]);
+  });
+
+  it('leaves out an object the command checks nothing of, and a federated one, where the run is not refused', async () => {
+    const own = { own_far: {}, own_text: {}, own_remote: { external: { remoteName: 'remote' } } } as Record<string, object>;
+    const service = {
+      registry: {
+        getAllObjects: () => Object.entries(own).map(([name, body]) => ({ name, ...body })),
+        getObject: (name: string) => own[name], getObjectOwner: () => ({ packageId: 'com.example.own' }),
+      },
+      resolveEffectiveDatasource: () => 'far', getDriverForObject: () => undefined,
+    };
+    const named = async (composition: object, covered: string[]) =>
+      ((await withUnexaminedNamed(stack(composition, service) as never, async () => covered) as ReturnType<typeof stack>)
+        .composition.installedAppsAlone?.outOfReach as ObjectOutOfReach[]).map(({ object }) => object);
+    expect(await named(reading([]), ['own_far', 'own_remote'])).toEqual(['own_far']);
+    // Beside an object made in Studio the run is not refused either.
+    Object.assign(service.registry, { getObjectContributors: () => [{ ownership: 'own', definition: { _provenance: 'org' } }] });
+    expect(await named({ ...NO_PROJECT, ...reading([APP]) }, ['own_far', 'own_remote'])).toEqual(['own_far']);
+    Object.assign(service.registry, { getObjectContributors: () => [] });
+    // The installed apps alone: --apply is refused over each, so the dry run names each.
+    expect(await named({ ...NO_PROJECT, ...reading([APP]) }, ['own_far', 'own_remote'])).toEqual(['own_far', 'own_remote', 'own_text']);
   });
 });
 

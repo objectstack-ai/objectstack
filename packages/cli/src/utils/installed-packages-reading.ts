@@ -65,7 +65,7 @@
  */
 
 import chalk from 'chalk';
-import { resolveStackCollection } from '@objectstack/core';
+import { isFederatedObject, resolveStackCollection } from '@objectstack/core';
 import type { InstalledPackageNotRead, InstalledPackagesReading } from '@objectstack/cloud-connection';
 import { customizationBasePackageId } from '@objectstack/spec/kernel';
 import { printInfo, printWarning } from './format.js';
@@ -356,7 +356,7 @@ export function printInstalledPackages(composition: ReadComposition, missing: st
   if (composition.installedAppsAlone === undefined) return;
   if (!hasProject(composition)) printInfo(`${NO_PROJECT_HERE}, so this run covers ${coveredAlone(composition)} alone.`);
   const unreached = objectsUnreached(composition);
-  if (unreached !== null) printWarning(`This answer is INCOMPLETE: ${unreached}. ${REACH_THE_DATASOURCES}`);
+  if (unreached !== null) printWarning(`This answer is INCOMPLETE: ${unreached}. ${reachTheDatasources(composition)}`);
   const outside = tablesOutside(composition);
   if (outside !== null) printWarning(`This answer is INCOMPLETE: ${outside}. ${waysOut(composition)}`);
 }
@@ -390,6 +390,8 @@ export interface InstalledAppsAlone {
   readonly brokenRecords: readonly string[];
   /** The objects kept in a datasource this boot could not connect ({@link unreachedDatasource}): none was examined. */
   readonly outOfReach: readonly ObjectOutOfReach[];
+  /** Those of their datasources that were made in Setup: no `os migrate` boot connects one, reachable or not. */
+  readonly madeInSetup?: readonly string[];
 }
 
 /** One object whose datasource could not be connected, and the package it is of. */
@@ -467,6 +469,14 @@ interface MeasuredBoot {
  * Not where the host config could not be loaded: what the project declares is
  * not known then, and the answer says that instead.
  *
+ * `covered` answers the objects the command checks, and is the command's own
+ * walk asked with no row: an object without a field it checks is passed over
+ * when its datasource is up, so nothing was missed when it is down. A federated
+ * object is left out as well. Its schema and its rows are the remote's, and this
+ * boot never tries to connect its datasource, so it is not one that could not be
+ * connected. A run that is refused over such an object ({@link verifiedRunRefusal},
+ * the installed apps alone) still is, so nothing is left out there.
+ *
  * Reads only: the catalog once, and at most one row of each table that nothing
  * declares. No declared table is read, so the size of the database does not count.
  */
@@ -475,11 +485,20 @@ export async function withUnexaminedNamed<S extends {
   readonly driver?: unknown;
   readonly kernel: { getService(name: string): unknown };
   shutdown(): Promise<void>;
-}>(stack: S): Promise<S> {
+}>(stack: S, covered: (engine: any) => Promise<readonly string[]>): Promise<S> {
   const { composition } = stack;
-  if (composition.installedAppsAlone !== undefined || (composition.hostConfigPath && composition.hostConfigLoaded === false)) return stack;
+  if (composition.hostConfigPath && composition.hostConfigLoaded === false) return stack;
   try {
-    composition.installedAppsAlone = await measureUnexamined({ composition, driver: stack.driver, kernel: stack.kernel });
+    const measured = composition.installedAppsAlone ?? await measureUnexamined({ composition, driver: stack.driver, kernel: stack.kernel });
+    composition.installedAppsAlone = measured;
+    if (measured.outOfReach.length > 0 && (hasProject(composition) || measured.studioObjects)) {
+      const engine = stack.kernel.getService('objectql') as { registry?: { getObject?: (name: string) => unknown } };
+      const checked = new Set(await covered(engine));
+      composition.installedAppsAlone = {
+        ...measured,
+        outOfReach: measured.outOfReach.filter(({ object }) => checked.has(object) && !isFederatedObject(engine.registry?.getObject?.(object))),
+      };
+    }
   } catch (error) {
     await stack.shutdown();
     throw error;
@@ -506,6 +525,29 @@ function unreachedDatasource(kernel: MeasuredBoot['kernel'], objectName: string)
   return { package: typeof owner === 'string' ? owner : 'an unknown package', datasource };
 }
 
+/**
+ * Those of `datasources` that were made in Setup. Such a datasource lives in a
+ * `sys_metadata` row alone, and only the server connects it, at its start
+ * (`DatasourceAdminServicePlugin`): a boot here has no verdict on its connection.
+ * A row that cannot be read names none.
+ */
+async function datasourcesMadeInSetup(kernel: MeasuredBoot['kernel'], datasources: readonly string[]): Promise<string[]> {
+  const service = <T>(name: string): T | undefined => {
+    try { return kernel.getService(name) as T; } catch { return undefined; }
+  };
+  const connection = service<{ getConnectionState?: (name: string) => unknown }>('datasource-connection');
+  const untried = [...new Set(datasources)].filter((name) => connection?.getConnectionState?.(name) === undefined);
+  if (untried.length === 0) return [];
+  try {
+    const rows = await service<{ find?: (object: string, options: object) => Promise<Array<{ name?: unknown }>> }>('objectql')
+      ?.find?.('sys_metadata', { where: { type: 'datasource', state: 'active' }, fields: ['name'], context: { isSystem: true } });
+    const stored = new Set((rows ?? []).map(({ name }) => name));
+    return untried.filter((name) => stored.has(name)).sort();
+  } catch {
+    return [];
+  }
+}
+
 /** What a boot leaves unexamined ({@link InstalledAppsAlone}). */
 async function measureUnexamined({ composition, driver, kernel }: MeasuredBoot): Promise<InstalledAppsAlone> {
   const registry = (kernel.getService('objectql') as {
@@ -523,7 +565,8 @@ async function measureUnexamined({ composition, driver, kernel }: MeasuredBoot):
     const unavailable = typeof name === 'string' ? unreachedDatasource(kernel, name) : null;
     return unavailable === null ? [] : [{ object: name as string, ...unavailable }];
   }).sort((a, b) => (a.object < b.object ? -1 : 1));
-  const unread = (why: string): InstalledAppsAlone => ({ undeclared: [], unread: why, studioObjects, brokenRecords, outOfReach });
+  const madeInSetup = outOfReach.length === 0 ? [] : await datasourcesMadeInSetup(kernel, outOfReach.map(({ datasource }) => datasource));
+  const unread = (why: string): InstalledAppsAlone => ({ undeclared: [], unread: why, studioObjects, brokenRecords, outOfReach, madeInSetup });
   const { buildKnownTableNames, readManagedTableNames, resolvePlannedDriverExec, rotationBaseOf } = await import('./unmanaged-tables.js');
   const { dialectOfDriver } = await import('@objectstack/metadata-core');
   const { hasPlatformObjectPrefix } = await import('@objectstack/spec/system');
@@ -545,7 +588,7 @@ async function measureUnexamined({ composition, driver, kernel }: MeasuredBoot):
       const quoted = dialect === 'mysql' ? `\`${table.replaceAll('`', '``')}\`` : `"${table.replaceAll('"', '""')}"`;
       if (normalizeRows(await exec(`SELECT 1 AS found FROM ${quoted} LIMIT 1`, [])).length > 0) undeclared.add(base);
     }
-    return { undeclared: [...undeclared].sort(), unread: null, studioObjects, brokenRecords, outOfReach };
+    return { undeclared: [...undeclared].sort(), unread: null, studioObjects, brokenRecords, outOfReach, madeInSetup };
   } catch (error) {
     return unread(error instanceof Error ? error.message : String(error));
   }
@@ -629,7 +672,7 @@ export function verifiedRunRefusal(
       + `${untouched} ${wayOut} A run narrowed with --object is not refused: it records nothing.`,
   });
   const unreached = objectsUnreached(composition);
-  if (unreached !== null) return refuse(INSTALLED_PACKAGES_NOT_READ, unreached, `${REACH_THE_DATASOURCES} Then run this again.`);
+  if (unreached !== null) return refuse(INSTALLED_PACKAGES_NOT_READ, unreached, reachTheDatasources(composition, ' Then run this again.'));
   const outside = tablesOutside(composition);
   return outside === null ? null : refuse(TABLES_NOT_DECLARED, outside, waysOut(composition));
 }
@@ -731,7 +774,8 @@ function coveredAlone(composition: ReadComposition): string {
  * [#46275] The data in use that a verified run did not see, as a sentence that
  * says so and what to do, or `null` when there is none: the run does the rest,
  * its gate does not pass, and it ends with a failure. An object whose datasource
- * could not be connected is such data. Without a project so is an app that could
+ * could not be connected is such data, where the command checks a field of it
+ * and the remote does not own its schema ({@link withUnexaminedNamed}). Without a project so is an app that could
  * not be read and a table that nothing declares: that may be a project's own
  * data, seen from a wrong directory. With a project such a table is a leftover
  * ({@link verifiedRunRecordedOver}).
@@ -752,10 +796,11 @@ export function dataInUseUnseen(composition: ReadComposition): string | null {
   if (gaps.length === 0) return null;
   const next = [
     ...(notRead.length > 0 ? ['Install a version of each package that this release loads.'] : []),
-    ...(unreached === null ? [] : [REACH_THE_DATASOURCES]),
     ...(outside === null ? [] : [waysOut(composition)]),
+    // Last: what it says of a datasource made in Setup is no step to take before the next run.
+    ...(unreached === null ? ['Then run this again.'] : [reachTheDatasources(composition, ' Then run this again.')]),
   ];
-  return `${gaps.join(', and ')}. They were NOT examined, so this is no verified run. ${next.join(' ')} Then run this again.`;
+  return `${gaps.join(', and ')}. They were NOT examined, so this is no verified run. ${next.join(' ')}`;
 }
 
 /**
@@ -779,8 +824,19 @@ export function unexaminedFields({ installedAppsAlone: alone }: ReadComposition)
   };
 }
 
-/** What an operator does about {@link InstalledAppsAlone.outOfReach}. */
-const REACH_THE_DATASOURCES = 'Make each datasource named here reachable from where this runs.';
+/**
+ * What an operator does about {@link InstalledAppsAlone.outOfReach}, and `then`.
+ * About a datasource made in Setup there is nothing to do: no boot here connects one.
+ */
+function reachTheDatasources({ installedAppsAlone: alone }: ReadComposition, then = ''): string {
+  const inSetup = new Set((alone?.madeInSetup ?? []).filter((name) => alone!.outOfReach.some(({ datasource }) => datasource === name)));
+  const reach = (which: string): string => `Make each ${which}datasource named here reachable from where this runs.${then}`;
+  if (inSetup.size === 0) return reach('');
+  const named = [...inSetup].map((name) => `'${name}'`).join(', ');
+  const setup = `Made in Setup: ${named}. This command does not connect a datasource made in Setup, even when its database is up, so no `
+    + 'verified run can be recorded while one holds data to check.';
+  return alone!.outOfReach.every(({ datasource }) => inSetup.has(datasource)) ? setup : `${reach('other ')} ${setup}`;
+}
 
 /**
  * The objects of {@link InstalledAppsAlone.outOfReach}, as an answer names them,

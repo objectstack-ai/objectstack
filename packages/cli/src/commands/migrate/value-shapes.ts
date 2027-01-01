@@ -83,7 +83,9 @@ async function confirm(question: string): Promise<boolean> {
  * run and exits 1. An install record that cannot be read at all is refused there too.
  *
  * [#46275] With a project, an object whose datasource cannot be connected closes
- * the gate in the same way: it is left out, named, and never read elsewhere. A
+ * the gate in the same way, where it has a field this scan covers: it is left out,
+ * named, and never read elsewhere. An object of an external datasource is not
+ * examined and does not close the gate that way: no `os migrate` boot connects one. A
  * table that holds rows and that nothing declares is named, and the run is
  * recorded: an app since uninstalled may have left it.
  *
@@ -246,7 +248,12 @@ export default class MigrateValueShapes extends Command {
         ...composed,
         extraPlugins: await buildDataMigrationPlugins(),
         ...rewritingBoot(apply),
-      }), apply));
+      }), apply), async (engine) => {
+        // The scan's own choice of objects, asked with no row.
+        const { scanValueShapes } = await import('@objectstack/objectql');
+        const noRows = { getObject: (name: string) => engine.getObject(name), getConfigs: () => engine.getConfigs(), find: async () => [] };
+        return (await scanValueShapes(noRows, { info: () => {}, warn: () => {} })).scannedObjects;
+      });
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
