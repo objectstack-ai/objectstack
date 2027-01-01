@@ -1483,7 +1483,7 @@ async function holdsNoDuplicates(
 
 /** Drop what a failed build left under the name, build the index, and attach a plain UNIQUE as the constraint. */
 async function buildOnSession(
-  this: Pick<SchemaSyncHost, 'knex' | 'logger'>,
+  this: Pick<SchemaSyncHost, 'knex' | 'logDurabilityFailure' | 'logger'>,
   spec: ConcurrentIndexSpec,
   run: (sql: string, bindings?: readonly unknown[]) => Promise<unknown>,
 ): Promise<'built' | 'not-built'> {
@@ -1500,13 +1500,15 @@ async function buildOnSession(
       return 'not-built';
     }
     if (!isManagedIndexName(spec.table, { name: spec.name, columns: [...spec.columns], unique: spec.unique })) {
-      // Not a name this driver gives, so not this driver's to drop.
-      // It stays INVALID: `IF NOT EXISTS` would skip it, and a UNIQUE one
-      // cannot be made the constraint below.
-      this.logger.warn(
+      // Not a name this driver gives, so not this driver's to drop. It stays
+      // INVALID: `IF NOT EXISTS` would skip it, and a UNIQUE one cannot be made
+      // the constraint below. The sync goes on, so this is the durability channel.
+      this.logDurabilityFailure(
         `[sql-driver] index '${spec.name}' on "${spec.table}" exists but is INVALID, and its name is not one ` +
-          `this driver manages, so it is left in place. Drop it ("DROP INDEX CONCURRENTLY") for the next sync ` +
-          `to build it.`,
+          `this driver manages, so it is left in place.` +
+          (spec.unique ? ' The uniqueness it declares is NOT enforced, and the object keeps working as if it were.' : '') +
+          ` Drop it ("DROP INDEX CONCURRENTLY") for the next sync to build it.`,
+        { tableName: spec.table, index: spec.name, unique: spec.unique },
       );
       return 'not-built';
     }

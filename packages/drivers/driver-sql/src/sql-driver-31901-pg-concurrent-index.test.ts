@@ -396,6 +396,7 @@ function declarePostgresPins(cell: DialectCell): void {
           // Neither the apply nor a start fails on it, and neither calls it built.
           expect((await driver.applyMigrationEntries(entries)).applied).toEqual([]);
           await driver.initObjects([objectOf(JOB, [declared]) as any]);
+          expect(logged(log.error)).toContain(`index '${declared.name}' on "${JOB}" exists but is INVALID`);
           expect(await indexState(declared.name)).toEqual({ valid: false });
 
           await other.raw('drop index ??', [declared.name]);

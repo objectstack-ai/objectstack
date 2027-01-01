@@ -153,8 +153,8 @@ function describeLeftIndex(d: ManagedDriftEntry, op: Extract<DriftOp, { type: 'c
     return;
   }
   // The build drops an INVALID index only under a name this driver gives.
-  d.applyLimit = `its name is not one ObjectStack generates, so the INVALID index is yours to drop first`;
+  d.applyLimit = 'its name is not one ObjectStack generates, so the INVALID index is left for you to drop first';
   d.message =
-    `${finding}. Its name is not one ObjectStack generates, so it is not dropped for you: run ` +
-    `DROP INDEX CONCURRENTLY "${op.indexName.replace(/"/g, '""')}"; and then "os migrate apply" to build it.`;
+    `${finding}. "os migrate apply" does not build it while the INVALID one is there, because its name is not one ` +
+    `ObjectStack generates: run DROP INDEX CONCURRENTLY "${op.indexName.replace(/"/g, '""')}"; first, then "os migrate apply".`;
 }
