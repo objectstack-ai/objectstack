@@ -19,6 +19,7 @@ import {
   inclusiveCalendarDayWindow,
   resolveAnalyticsDateRangeString,
   resolveFilterTokens,
+  temporalStorageForm,
   wallClockToUtcMs,
   zonedDateStartToUtcMs,
   type BucketGranularity,
@@ -35,7 +36,7 @@ import { axisBoundsStatedByFilter, cubeMemberColumn, narrowDayWindow, type AxisB
 import { emptyNotAdded, notAddedMeasures, type NotAddedReason, type NotAddedReasonOf } from './totals-not-added.js';
 import { blankUncomparedBuckets, type ComparedAxis } from './compare-counterpart.js';
 import { measureFilterKey, withMeasureFilterInWhere } from './measure-filter-in-where.js';
-import { balanceAxesOf, balanceQueryOf, withBalanceApplied, type BalanceReadRequest } from './balance-measure.js';
+import { balanceAxesOf, balanceQueryOf, withBalanceApplied, type BalanceRead, type BalanceReadRequest } from './balance-measure.js';
 import {
   balancePeriodDays, blankUndatedBalances, fillBalances, type BalanceAxis, type BalanceBuckets, type BucketCalendar,
 } from './balance-buckets.js';
@@ -1265,16 +1266,25 @@ function calendarDayOfBound(bound: string, timezone: string): string | undefined
  * `timezone` — the {@link TimeBucketFillPlan} window. A preset goes through the
  * one lowering `compareTo` uses ({@link lowerDatasetCompareDateRange}, then
  * {@link inclusiveCalendarDayWindow}), so a preset's window is the one the
- * query path filtered by; an explicit pair is read bound by bound.
+ * query path filtered by; an explicit pair is read bound by bound. On a `date`
+ * column (`dateColumn`) a bound is the day it is written on, as the query reads it.
  */
-function timeBucketFillWindow(dateRange: unknown, timezone: string): [string, string] | undefined {
+function timeBucketFillWindow(dateRange: unknown, timezone: string, dateColumn = false): [string, string] | undefined {
   if (!Array.isArray(dateRange)) {
     return inclusiveCalendarDayWindow(lowerDatasetCompareDateRange(dateRange as string, timezone), timezone);
   }
   const [start, end] = explicitDateRangeWindow(dateRange);
-  const first = calendarDayOfBound(start, timezone);
-  const last = calendarDayOfBound(end, timezone);
+  const dayOf = (bound: string) =>
+    calendarDayOfBound(dateColumn ? String(temporalStorageForm(bound, 'date')) : bound, timezone);
+  const first = dayOf(start);
+  const last = dayOf(end);
   return first != null && last != null ? [first, last] : undefined;
+}
+
+/** The bounds of a balance over a `date` column, each as the day it is written on: the day its query compares with. */
+function boundsAsWrittenDays(read: BalanceRead): BalanceRead {
+  const day = <T extends { value: unknown }>(bound: T): T => ({ ...bound, value: temporalStorageForm(bound.value, 'date') });
+  return { ...read, lower: read.lower.map(day), upper: read.upper.map(day) };
 }
 
 /**
@@ -1297,8 +1307,9 @@ function inclusiveDayBounds(dateRange: string | readonly unknown[], timezone: st
 export interface ComparisonReadRequest {
   /**
    * [#46033] Set by the caller: whether a dimension's column stores days
-   * (`date`), which decides what a bound written as an instant names
-   * ({@link comparedWindow}). Omit for a host that cannot name the type.
+   * (`date`), which decides what a bound written as an instant names: for the
+   * compared window ({@link comparedWindow}), and for the buckets a period owes a
+   * line, with or without a `compareTo`. Omit for a host that cannot name the type.
    */
   isDateColumn?: (dimension: string) => boolean;
   /**
@@ -1550,6 +1561,7 @@ export class DatasetExecutor {
       buckets,
       notAdded,
       lines,
+      isDateColumn: comparison?.isDateColumn,
     });
 
     // compareTo — run the SAME pass over the shifted window and attach.
@@ -1574,7 +1586,7 @@ export class DatasetExecutor {
     // [#26893] Empty time buckets — the rows a `GROUP BY` never emitted for a
     // bucket no row fell in. Before the empty-group fill below, which gives
     // the invented rows' measure cells their value.
-    const bucketFill = perBucket ? undefined : this.timeBucketFillPlan(compiled, selection, dimensions, order, context);
+    const bucketFill = perBucket ? undefined : this.timeBucketFillPlan(compiled, selection, dimensions, order, context, comparison?.isDateColumn);
     if (bucketFill) fillEmptyTimeBuckets(result.rows, bucketFill);
     // [query_dataset totalGroups] Handed on only for a grid this pass did not
     // grow: an invented bucket is a group the statement never counted.
@@ -1732,9 +1744,11 @@ export class DatasetExecutor {
        */
       notAdded?: ReadonlyMap<string, NotAddedReason>;
       lines?: LinesOfTotals;
+      /** {@link ComparisonReadRequest.isDateColumn}, for the period of a balance per bucket. */
+      isDateColumn?: ComparisonReadRequest['isDateColumn'];
     },
   ): Promise<AnalyticsResult> {
-    const { measures, dimensions, baseFilter, window, groupCount, wholeness, context, balances, suffix = '', buckets, notAdded, lines } = opts;
+    const { measures, dimensions, baseFilter, window, groupCount, wholeness, context, balances, suffix = '', buckets, notAdded, lines, isDateColumn } = opts;
     const asked = (of: string[]) => (notAdded?.size ? of.filter((m) => !notAdded.has(m)) : of);
     // Every query of this pass goes through here.
     const read = async (query: AnalyticsQuery): Promise<AnalyticsResult> => {
@@ -1880,7 +1894,7 @@ export class DatasetExecutor {
         before = (await read(own ? withMeasureFilterInWhere(query, of) : query)).rows;
       }
       if (buckets) {
-        buckets.of ??= { axis, period: balancePeriodDays(opening.read, timezone), columns: [] };
+        buckets.of ??= { axis, period: balancePeriodDays(isDateColumn?.(axis.dimension) ? boundsAsWrittenDays(opening.read) : opening.read, timezone), columns: [] };
         for (const m of of) buckets.of.columns.push({ name: `${m}${suffix}`, at: compiled.balances[m].at, measure: m, openings: before });
       }
       if (balances) {
@@ -1978,7 +1992,8 @@ export class DatasetExecutor {
    * series does. Every other guard holds for `compareTo` as for a plain series.
    *
    * The window is the axis's own `timeDimensions[].dateRange`, read in the
-   * zone {@link buildQuery} resolves the query in, less what `runtimeFilter`
+   * zone {@link buildQuery} resolves the query in (on a `date` column, the days
+   * its bounds are written on), less what `runtimeFilter`
    * excludes on the same column. With no `dateRange`, each bound the
    * `runtimeFilter` states there is an edge (#44736, `filter-axis-bounds.ts`):
    * `{ $gte: '{12_months_ago}' }` fills from that month to the first one
@@ -1992,6 +2007,7 @@ export class DatasetExecutor {
     dimensions: string[],
     order: Record<string, 'asc' | 'desc'> | undefined,
     context?: ExecutionContext,
+    isDateColumn?: ComparisonReadRequest['isDateColumn'],
   ): TimeBucketFillPlan | undefined {
     if (selection.limit != null || selection.offset != null) return undefined;
     if (Object.keys(order ?? {}).some((key) => !dimensions.includes(key))) return undefined;
@@ -2003,8 +2019,9 @@ export class DatasetExecutor {
     const [{ axis, granularity }] = bucketed;
     const td = (selection.timeDimensions ?? []).find((t) => t.dimension === axis && t.dateRange != null);
     const timezone = selection.timezone ?? context?.timezone ?? 'UTC';
-    const stated = axisBoundsStatedByFilter(selection.runtimeFilter, compiled.cube, axis, timezone);
-    const window = td ? timeBucketFillWindow(td.dateRange, timezone) : undefined;
+    const dateColumn = isDateColumn?.(axis);
+    const stated = axisBoundsStatedByFilter(selection.runtimeFilter, compiled.cube, axis, timezone, dateColumn);
+    const window = td ? timeBucketFillWindow(td.dateRange, timezone, dateColumn) : undefined;
     return { axis, granularity, dimensions, stated, window: window && narrowDayWindow(window, stated) };
   }
 
@@ -2213,7 +2230,7 @@ export class DatasetExecutor {
     const sub = await this.runMeasurePass(
       compiled,
       { ...selection, timeDimensions: shiftedTd },
-      { measures, dimensions, baseFilter, wholeness, context, balances, suffix: '__compare', buckets, notAdded, lines },
+      { measures, dimensions, baseFilter, wholeness, context, balances, suffix: '__compare', buckets, notAdded, lines, isDateColumn: comparison?.isDateColumn },
     );
 
     // #6007 — when the anchor is ALSO a grid dimension, the comparison rows key

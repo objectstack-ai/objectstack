@@ -6,7 +6,7 @@
   section placed before it here. This comment is not copied.
 -->
 
-An ObjectStack environment that starts with companies, the people at them
+An ObjectStack project that starts with companies, the people at them
 and help articles — the platform's Starter app, a sample as source you own.
 
 ## What this project starts with
@@ -116,7 +116,7 @@ coding agent is the intended path.
 
 ## Layout
 
-- `objectstack.config.ts` — environment manifest (objects, API, plugins), and
+- `objectstack.config.ts` — project manifest (objects, API, plugins), and
   the wiring for every directory below
 - `src/objects/` — object definitions (one file per object): companies,
   contacts and articles, described [above](#what-this-project-starts-with)

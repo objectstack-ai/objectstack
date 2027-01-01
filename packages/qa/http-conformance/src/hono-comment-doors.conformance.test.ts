@@ -208,9 +208,12 @@ async function selfHostedDoor() {
     return { ...booted, send: (path: string, init?: RequestInit) => fetch(`${base}${path}`, init) };
 }
 
+/** Both doors echo the caller's request id, so a comparison of their headers sends one. */
+const REQUEST_ID = { 'x-request-id': 'conformance' };
+
 const as = (userId: string | undefined, init: RequestInit = {}): RequestInit => ({
     ...init,
-    headers: { 'content-type': 'application/json', ...(userId ? { [SIGNED_IN_AS]: userId } : {}) },
+    headers: { 'content-type': 'application/json', ...REQUEST_ID, ...(userId ? { [SIGNED_IN_AS]: userId } : {}) },
 });
 
 /** Headers a transport adds or drops on its own, independent of the route. */

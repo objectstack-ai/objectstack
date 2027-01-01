@@ -183,11 +183,15 @@ async function hostedDoor(opts: { webhooks?: boolean; guardable?: boolean } = {}
     return { ...booted, send: (init: RequestInit, path = PATH) => app.request(`http://tenant.example${path}`, init) };
 }
 
+/** Both doors echo the caller's request id, so a comparison of their headers sends one. */
+const REQUEST_ID = { 'x-request-id': 'conformance' };
+
 /** A test-send `POST`. `auth` is `user@org`; a string body is sent as it is. */
 const testSend = (body: unknown, auth: string | null = `u_1@${ORG_A}`): RequestInit => ({
     method: 'POST',
     headers: {
         'Content-Type': 'application/json',
+        ...REQUEST_ID,
         ...(auth ? { Authorization: `Bearer ${auth}` } : {}),
     },
     body: typeof body === 'string' ? body : JSON.stringify(body),
