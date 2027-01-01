@@ -946,14 +946,16 @@ export async function loadMatchScope(
 
 /**
  * [#46593] Whether a row of `objectName` must bring its own id: an external
- * object that declares `id` required. An import then makes none up, so the
+ * object that declares `id` required, and not `readonly`, which is the platform's
+ * to write (the validator's `callerOwesId` reads it the same way). An import then makes none up, so the
  * engine refuses a row without one by the field's name. A declaration that
  * cannot be read is a "no", as before.
  */
 export async function importRowOwesId(p: Pick<ImportProtocolLike, 'getMetaItem'>, objectName: string): Promise<boolean> {
   try {
-    const item = ((await p.getMetaItem?.({ type: 'object', name: objectName })) as { item?: { fields?: { id?: { required?: unknown } } } } | undefined)?.item;
-    return item?.fields?.id?.required === true && isFederatedObject(item);
+    const item = ((await p.getMetaItem?.({ type: 'object', name: objectName })) as { item?: { fields?: { id?: { required?: unknown; readonly?: unknown } } } } | undefined)?.item;
+    const id = item?.fields?.id;
+    return id?.required === true && id.readonly !== true && isFederatedObject(item);
   } catch {
     return false;
   }

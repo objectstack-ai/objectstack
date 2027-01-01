@@ -190,6 +190,7 @@ describe('[#46593] rows that owe their key', () => {
 
   it.each<[string, unknown]>([
     ['an external object that does not require it', { ...owing, fields: { ...owing.fields, id: { type: 'text' } } }],
+    ['an external object whose id the platform writes, as the validator reads it', { ...owing, fields: { ...owing.fields, id: { type: 'text', required: true, readonly: true } } }],
     ['a managed object, whatever it declares', { ...owing, external: undefined }],
     ['an object that cannot be read', undefined],
   ])('%s: the row gets an id of ours, as before', async (_, item) => {
