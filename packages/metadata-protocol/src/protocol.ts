@@ -9829,7 +9829,7 @@ export class ObjectStackProtocolImplementation implements
     }
 
     /** Docblock and body: {@link ProtocolHistoryAndPublishFacet.promoteDraftForPublish} in `protocol-history-and-publish.ts` [#29985 codemod]. */
-    private async promoteDraftForPublish(request: {
+    private async promoteDraftForPublish(request: import('./protocol-publish-unique-rules.js').PromotionUniqueFindings & {
         type: string; name: string; actor?: string; message?: string;
         /**
          * [#8907] ADR-0048 — the package binding of the draft being promoted,
@@ -9891,8 +9891,6 @@ export class ObjectStackProtocolImplementation implements
         registryQuestion: RegistryQuestion;
         /** [#32396] Judge every refusal, write nothing: the answer then carries no `result`. */
         judgeOnly?: boolean;
-        /** What the draft's new unique rules break, when a package publish asked already (`protocol-publish-unique-rules.ts`). */
-        uniqueFindings?: import('./protocol-publish-unique-rules.js').UniqueFindings;
     }): Promise<{
         singularType: string;
         /**

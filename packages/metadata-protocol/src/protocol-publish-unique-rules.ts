@@ -29,6 +29,12 @@ import { extendedObjectChange, uniqueOverDuplicatesFindings } from './protocol-w
 /** What {@link uniqueOverDuplicatesFindings} answers. */
 export type UniqueFindings = Awaited<ReturnType<typeof uniqueOverDuplicatesFindings>>;
 
+/** The promotion request's field for them (`ObjectStackProtocolImplementation#promoteDraftForPublish`), kept here so the facade stays at its line ceiling. */
+export interface PromotionUniqueFindings {
+    /** What the draft's new unique rules break, when a package publish asked already. */
+    uniqueFindings?: UniqueFindings;
+}
+
 type Host = Pick<ProtocolHost, 'engine' | 'foldObjectExtendersFromRegistry' | 'isSealedManagedItem' | 'readMetaItem'>;
 
 /** A draft as a promotion would make it live: its canonical type, its body and the package it goes into. */
