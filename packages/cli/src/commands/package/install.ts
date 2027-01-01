@@ -79,6 +79,7 @@ import { resolve as resolvePath } from 'node:path';
 import { Args, Command, Flags } from '@oclif/core';
 import { INSTALL_MODES, customizationBasePackageId, type InstallMode } from '@objectstack/spec/kernel';
 import { printHeader, printKV, printSuccess, printWarning, printError, printInfo, printStep, isExitSignal } from '../../utils/format.js';
+import { withoutRepeatedActions } from '../../utils/artifact-actions.js';
 import { DEFAULT_RUNTIME_INSTALL_URL, runtimeInstallTarget } from '../../utils/runtime-target.js';
 import {
   readSchemaUpgradeRefusal,
@@ -411,7 +412,8 @@ export default class PackageInstall extends Command {
         const manifest = artifact?.manifest && typeof artifact.manifest === 'object'
           ? { ...artifact, id: artifact.manifest.id ?? artifact.id, version: artifact.manifest.version ?? artifact.version }
           : artifact;
-        body = { manifest };
+        // [#47976] Each bound action once: the runtime puts it on its object.
+        body = { manifest: withoutRepeatedActions(manifest) };
         label = String(manifest.id ?? manifest.name ?? artifactPath);
         printSuccess(`Loaded artifact (${(raw.length / 1024).toFixed(1)} KB) — air-gapped inline install`);
       } else {
