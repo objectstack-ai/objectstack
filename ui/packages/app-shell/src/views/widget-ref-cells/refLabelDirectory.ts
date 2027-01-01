@@ -80,7 +80,8 @@
  *
  * A catalog name that was not found is asked again by the next cell that
  * mounts with it, since it may have been created meanwhile. Every other answer
- * lives for the data source's lifetime, which is the page session: a
+ * (a sharing rule called deleted, too: {@link LabelBook.askSharingRule} asks
+ * once) lives for the data source's lifetime, which is the page session: a
  * display label, not a decision input, so an item renamed mid-session reading
  * its old label until reload is the right trade (the same one
  * `useApproverDirectory` makes). Keyed by the data source object, so two hosts,
