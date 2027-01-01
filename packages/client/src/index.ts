@@ -325,6 +325,8 @@ export interface UserWorkTransferReport {
   updated: number;
   failed: number;
   remaining: number;
+  /** `sys_approval_request` where the approvals could not be read; `remaining` then leaves them out. */
+  unreadable?: string[];
 }
 
 /**
@@ -7747,8 +7749,10 @@ export class ObjectStackClient {
           /**
            * Hand up to 500 of `userId`'s records to the active user `toUserId`
            * (optionally only on `objects`), and answer what moved, what failed
-           * and how many remain; call again until `remaining` is 0. An approval
-           * request moves by the approvals service's reassign, under its rules.
+           * and how many remain. Call again until `remaining` is 0 or a call
+           * moves nothing (`updated` is 0): what is refused stays, and needs
+           * another `toUserId`. An approval request moves by the approvals
+           * service's reassign, under its rules.
            * A banned or unknown `toUserId` is refused before anything moves.
            */
           transfer: async (

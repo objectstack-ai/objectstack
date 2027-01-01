@@ -159,6 +159,7 @@ describe('[#47939] the approval requests waiting on the user', () => {
     return {
       countRequests: vi.fn(async () => waiting.size),
       listRequests: vi.fn(async () => [...waiting].map((id) => ({ id, pending_approvers: ['u_gone'] }))),
+      getRequest: vi.fn(async (id: string) => ({ id, status: 'pending', pending_approvers: waiting.has(id) ? ['u_gone'] : [] })),
       reassign: vi.fn(async (id: string) => {
         if (refusals[id]) throw refusals[id];
         waiting.delete(id);

@@ -89,7 +89,8 @@
  * At most {@link USER_ASSIGNED_WORK_FIELD_CAP} (object, field) pairs are
  * counted, and the answer says `truncated` past that. One transfer call moves
  * at most {@link USER_WORK_TRANSFER_ROW_CAP} rows and answers how many still
- * name the user (`remaining`), so a caller repeats it until that is zero. The
+ * name the user (`remaining`), so a caller repeats it until that is zero or a
+ * call moves nothing: what is refused stays, and stays in `remaining`. The
  * ban itself neither waits for nor depends on any of this: a ban can be urgent.
  */
 
@@ -335,6 +336,11 @@ export interface UserWorkTransferReport {
   failed: number;
   /** Records the caller can read that still hold the user in a transferable field. */
   remaining: number;
+  /**
+   * `sys_approval_request` where the approvals could not be read or counted,
+   * so neither the outcome nor `remaining` answers for them. Absent otherwise.
+   */
+  unreadable?: string[];
 }
 
 /**
@@ -442,6 +448,7 @@ export async function transferUserAssignedWork(
   let updated = 0;
   let failed = 0;
   let remaining = 0;
+  const unreadable: string[] = [];
   if (options.approvals && (!only || only.has(PENDING_APPROVAL_OBJECT))) {
     const outcome: UserWorkTransferOutcome = {
       object: PENDING_APPROVAL_OBJECT, field: PENDING_APPROVAL_FIELD, updated: 0, failed: 0, failures: [],
@@ -460,8 +467,9 @@ export async function transferUserAssignedWork(
         remaining += await countPendingApprovals(engine, approvals, fromUserId, context);
       }
     } catch {
-      // As for an object the caller cannot read: what moved above is reported,
-      // and the count answer names the approvals in `unreadable`.
+      // What moved above is reported, and the approvals are named as unread:
+      // `remaining` says nothing about them.
+      unreadable.push(PENDING_APPROVAL_OBJECT);
     }
     if (outcome.updated > 0 || outcome.failed > 0) objects.push(outcome);
     updated += outcome.updated;
@@ -498,5 +506,5 @@ export async function transferUserAssignedWork(
     updated += outcome.updated;
     failed += outcome.failed;
   }
-  return { fromUserId, toUserId, objects, updated, failed, remaining };
+  return { fromUserId, toUserId, objects, updated, failed, remaining, ...(unreadable.length > 0 ? { unreadable } : {}) };
 }

@@ -11,11 +11,18 @@
  * - **counted** as the caller sees it: the service's own count, filtered to the
  *   addresses a request can name the user under (their id, and the email of
  *   their account). A request addressed to a position waits on whoever holds
- *   the position, so it is not this person's;
+ *   the position, so it is not this person's. The service reads the caller's
+ *   OWN id as every address they act under, their positions included, so for
+ *   the caller the rows are read and only those that name them are kept;
  * - **handed over** by the service's `reassign`, one request at a time, as the
  *   caller. Every rule of the Reassign action applies, its audit row and its
  *   notification included, and a request it refuses is reported with its
- *   reason like any row of the hand-over.
+ *   reason like any row of the hand-over. Only a slot the request still holds
+ *   is ever named: for an administrator, `reassign` answers a `from` that is
+ *   not waiting by replacing everybody who is.
+ *
+ * A refused request stays and spends the cap of one call like any refused
+ * row, ahead of the records; `objects` leaves the approvals out.
  */
 
 import type { IApprovalService } from '@objectstack/spec/contracts';
@@ -30,7 +37,7 @@ export const PENDING_APPROVAL_FIELD = 'pending_approvers';
 const PAGE_ROWS = 200;
 
 /** The part of the approvals service this reads and writes through. */
-export type UserApprovalsSource = Pick<IApprovalService, 'countRequests' | 'listRequests' | 'reassign'>;
+export type UserApprovalsSource = Pick<IApprovalService, 'countRequests' | 'listRequests' | 'getRequest' | 'reassign'>;
 
 /** The one engine method asked here: the user's own row, for their email. */
 interface UserReader {
@@ -53,6 +60,35 @@ async function approverAddressesOf(engine: UserReader, userId: string, context: 
   }
 }
 
+/** A pending request that names the person, and the address it names them under. */
+interface WaitingSlot {
+  id: string;
+  slot: string;
+}
+
+const callerIdOf = (context: unknown): string => String((context as { userId?: unknown } | undefined)?.userId ?? '');
+
+/** The address of `addresses` the request waits on, if it waits on one. */
+function slotHeld(row: { pending_approvers?: string[] | null } | null | undefined, addresses: string[]): string | undefined {
+  return addresses.find((address) => row?.pending_approvers?.includes(address));
+}
+
+/** Up to `cap` of the pending requests that name one of `addresses`, of those the caller may see. */
+async function waitingSlots(approvals: UserApprovalsSource, addresses: string[], context: unknown, cap: number): Promise<WaitingSlot[]> {
+  const waiting: WaitingSlot[] = [];
+  for (let offset = 0; waiting.length < cap; offset += PAGE_ROWS) {
+    const page = await approvals.listRequests(
+      { status: 'pending', approverId: addresses, limit: PAGE_ROWS, offset }, context as any,
+    );
+    for (const row of page) {
+      const slot = slotHeld(row, addresses);
+      if (slot !== undefined && waiting.length < cap) waiting.push({ id: row.id, slot });
+    }
+    if (page.length < PAGE_ROWS) break;
+  }
+  return waiting;
+}
+
 /** How many pending requests wait on `userId`, of those the caller may see. */
 export async function countPendingApprovals(
   engine: UserReader,
@@ -60,14 +96,16 @@ export async function countPendingApprovals(
   userId: string,
   context: unknown,
 ): Promise<number> {
-  const approverId = await approverAddressesOf(engine, userId, context);
-  return approvals.countRequests({ status: 'pending', approverId }, context as any);
+  const addresses = await approverAddressesOf(engine, userId, context);
+  if (userId === callerIdOf(context)) return (await waitingSlots(approvals, addresses, context, Infinity)).length;
+  return approvals.countRequests({ status: 'pending', approverId: addresses }, context as any);
 }
 
 /**
  * Reassign up to `cap` of the pending requests that wait on `fromUserId` to
  * `toUserId`, as the caller. `onFailed` is told of each request the service
- * refused. Answers how many were tried and how many moved.
+ * refused. Answers how many were tried and how many moved; a request that
+ * stopped waiting on the person before its turn is neither moved nor failed.
  */
 export async function reassignPendingApprovals(
   engine: UserReader,
@@ -78,22 +116,18 @@ export async function reassignPendingApprovals(
   cap: number,
   onFailed: (requestId: string, err: unknown) => void,
 ): Promise<{ tried: number; moved: number }> {
-  const approverId = await approverAddressesOf(engine, fromUserId, context);
+  const addresses = await approverAddressesOf(engine, fromUserId, context);
   // Read whole before anything moves: a moved request leaves the list, and
   // would shift the pages behind it.
-  const waiting: Array<{ id: string; slot: string }> = [];
-  while (waiting.length < cap) {
-    const limit = Math.min(PAGE_ROWS, cap - waiting.length);
-    const page = await approvals.listRequests({ status: 'pending', approverId, limit, offset: waiting.length }, context as any);
-    for (const row of page) {
-      waiting.push({ id: row.id, slot: approverId.find((address) => row.pending_approvers?.includes(address)) ?? fromUserId });
-    }
-    if (page.length < limit) break;
-  }
-  const actorId = String((context as { userId?: unknown } | undefined)?.userId ?? '');
+  const waiting = await waitingSlots(approvals, addresses, context, cap);
+  const actorId = callerIdOf(context);
   let moved = 0;
   for (const { id, slot } of waiting) {
     try {
+      // Read again at its turn: a decision, an escalation or another hand-over
+      // may have taken the slot while the ones before it moved.
+      const now = await approvals.getRequest(id, context as any);
+      if (now?.status !== 'pending' || slotHeld(now, [slot]) === undefined) continue;
       await approvals.reassign(id, { actorId, from: slot, to: toUserId }, context as any);
       moved += 1;
     } catch (err) {

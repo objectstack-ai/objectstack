@@ -58,7 +58,7 @@ describe('[#47939] the approvals waiting on a banned user, handed over in the ba
     ]) engine.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
     await engine.syncSchemas();
     await relaxTenantColumns(engine, ['sys_user', 'crm_deal']);
-    for (const id of ['u_admin', 'u_gone', 'u_next', 'u_sub']) {
+    for (const id of ['u_admin', 'u_chief', 'u_gone', 'u_next', 'u_sub']) {
       await engine.insert('sys_user', { id, name: id, email: `${id}@example.com` }, { context: SYSTEM } as any);
       await engine.insert('sys_member', { id: `m_${id}`, user_id: id, organization_id: ORG, role: 'member' }, { context: SYSTEM } as any);
     }
@@ -89,5 +89,21 @@ describe('[#47939] the approvals waiting on a banned user, handed over in the ba
 
     const [moved]: any[] = await engine.find('sys_approval_action', { where: { request_id: byId, action: 'reassign' }, context: SYSTEM });
     expect(moved).toMatchObject({ actor_id: 'u_admin', reassign_from: 'u_gone', reassign_to: 'u_next' });
+  });
+
+  it('of the caller themselves, takes only what names them: a request on a position they hold is neither counted nor moved', async () => {
+    const LEAD = { ...as('u_chief', ['organization_admin']), positions: ['lead'] };
+    const named = await open('D5', 'u_sub', 'u_chief');
+    const shared = await open('D6', 'u_sub', 'u_gone');
+    await engine.update('sys_approval_request', { id: shared, pending_approvers: 'position:lead,u_gone' }, { context: SYSTEM });
+    await svc.rebuildApproverIndex();
+    // The service's own "waiting on me" holds both.
+    expect(await svc.countRequests({ status: 'pending', approverId: 'u_chief' }, LEAD)).toBe(2);
+
+    const summary = await countUserAssignedWork(engine as any, 'u_chief', LEAD, { approvals });
+    expect(summary.objects).toMatchObject([{ object: 'sys_approval_request', count: 1 }]);
+    const report = await transferUserAssignedWork(engine as any, 'u_chief', 'u_next', LEAD, { approvals });
+    expect(report).toMatchObject({ updated: 1, failed: 0, remaining: 0 });
+    expect([await slateOf(named), await slateOf(shared)]).toEqual([['u_next'], ['position:lead', 'u_gone']]);
   });
 });

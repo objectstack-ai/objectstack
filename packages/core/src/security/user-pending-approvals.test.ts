@@ -38,9 +38,12 @@ function service(slates: Record<string, string[]>, refused: string[] = []) {
     },
     listRequests: async (filter: any) => waitingOn(filter.approverId)
       .slice(filter.offset, filter.offset + filter.limit).map((id) => ({ id, pending_approvers: slates[id] })),
+    getRequest: async (id: string) => ({ id, status: 'pending', pending_approvers: slates[id] }),
     reassign: async (id: string, input: any, context: unknown) => {
       calls.push(['reassign', id, input, context]);
       if (refused.includes(id)) throw new Error('VALIDATION_FAILED: it names the submitter');
+      // As the service does for an administrator: a `from` nobody waits under replaces everyone.
+      if (!slates[id].includes(input.from)) slates[id] = [input.to];
       slates[id] = slates[id].map((slot) => (slot === input.from ? input.to : slot));
       return { request: {} };
     },
@@ -65,6 +68,8 @@ describe('[#47939] the approval requests waiting on a banned user', () => {
   it('a service that cannot answer is named, never counted as none; a deployment without one names nothing', async () => {
     const broken = await countUserAssignedWork(engine(), 'u_gone', CALLER, { approvals: async () => { throw new Error('down'); } });
     expect([broken.objects, broken.unreadable]).toEqual([[], ['sys_approval_request']]);
+    const unmoved = await transferUserAssignedWork(engine(), 'u_gone', 'u_next', CALLER, { approvals: async () => { throw new Error('down'); } });
+    expect(unmoved).toMatchObject({ updated: 0, failed: 0, remaining: 0, unreadable: ['sys_approval_request'] });
     const absent = await countUserAssignedWork(engine(), 'u_gone', CALLER, { approvals: async () => undefined });
     expect([absent.objects, absent.unreadable]).toEqual([[], []]);
   });
@@ -82,6 +87,19 @@ describe('[#47939] the approval requests waiting on a banned user', () => {
       ['reassign', 'r1', { actorId: 'u_admin', from: 'u_gone', to: 'u_next' }, CALLER],
       ['reassign', 'r2', { actorId: 'u_admin', from: 'gone@example.com', to: 'u_next' }, CALLER],
     ]);
+  });
+
+  it('a request that left the person before its turn is passed over, whoever it waits on now', async () => {
+    const { source, slates } = service({ r1: ['u_gone'], r2: ['u_gone', 'u_other'] });
+    const reassign = source.reassign;
+    source.reassign = async (id, input, context) => {
+      const done = await reassign(id, input, context);
+      slates.r2 = ['u_deputy', 'u_other'];
+      return done;
+    };
+    const report = await transferUserAssignedWork(engine(), 'u_gone', 'u_next', CALLER, { approvals: async () => source });
+    expect(report).toMatchObject({ updated: 1, failed: 0, remaining: 0 });
+    expect(slates).toEqual({ r1: ['u_next'], r2: ['u_deputy', 'u_other'] });
   });
 
   it('count toward the cap of one call, page by page, and follow the `objects` filter', async () => {
