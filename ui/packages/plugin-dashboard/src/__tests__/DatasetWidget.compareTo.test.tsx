@@ -255,9 +255,37 @@ describe('DatasetWidget — two windows that do not meet (objectstack#47076)', (
       />,
     );
     await waitFor(() => expect(src.queryDataset).toHaveBeenCalled());
-    expect(selectionOf(src).runtimeFilter).toEqual({ close_date: { $gte: expect.stringMatching(/^\d{4}-/), $lte: expect.stringMatching(/^\d{4}-/) } });
+    // As written: the server tells it from two days typed the wrong way round (objectstack#47078).
+    expect(selectionOf(src).runtimeFilter).toEqual(filter);
     expect(selectionOf(src)).not.toHaveProperty('timeDimensions');
     expect(selectionOf(src)).not.toHaveProperty('compareTo');
+  });
+
+  describe('on the 1st of a month (objectstack#47078)', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 1, 12) }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each([['no comparison', {}], ['compareTo', { compareTo: { kind: 'previousPeriod' } }]])(
+      'sends "the start of this month to yesterday" as written, with %s', async (_name, extra) => {
+        const src = makeSource(oneRow);
+        const filter = { close_date: { $gte: '{current_month_start}', $lte: '{yesterday}' } };
+        render(<DatasetWidget dataSource={src} widget={{ type: 'metric', dataset: 'sales', values: ['revenue'], filter, ...extra }} />);
+        await waitFor(() => expect(src.queryDataset).toHaveBeenCalled());
+        expect(selectionOf(src).runtimeFilter).toEqual(filter);
+        expect(selectionOf(src)).not.toHaveProperty('timeDimensions');
+        expect(selectionOf(src)).not.toHaveProperty('compareTo');
+      },
+    );
+  });
+
+  it('sends an empty period of date macros as written without a comparison too, and a typed one as typed (objectstack#47078)', async () => {
+    for (const close_date of [{ $gte: '{tomorrow}', $lte: '{yesterday}' }, { $gte: '2026-03-31', $lte: '2026-03-01' }]) {
+      const src = makeSource(oneRow);
+      const filter = { $and: [{ stage: 'won' }, { close_date }] };
+      render(<DatasetWidget dataSource={src} widget={{ type: 'metric', dataset: 'sales', values: ['revenue'], filter }} />);
+      await waitFor(() => expect(src.queryDataset).toHaveBeenCalled());
+      expect(selectionOf(src).runtimeFilter).toEqual(filter);
+    }
   });
 });
 

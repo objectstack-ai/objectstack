@@ -19,12 +19,19 @@
  *   - `{date-macro}` tokens are read as days before a face sees them, and a
  *     window written with them is empty on some days by nature: "the start of
  *     this month to yesterday" on the 1st. That period holds nothing, and its
- *     answer says so. A pair with a token in it is not judged.
+ *     answer says so. [#47272] Two macros are refused only when they are the
+ *     wrong way round on EVERY day, as "today to seven days ago" is. A macro
+ *     beside a day somebody typed is not judged: it was, or will be, in order
+ *     on other days.
  *   - The service composes windows of its own: the shifted window of a
  *     comparison, a balance's drill bound beside a far day.
+ *
+ * [#47078] The bounds of a balance's period in `runtimeFilter` are judged by the
+ * same rule: `assertBalancePeriodInOrder`, `balance-measure.ts`.
  */
 
-import { analyticsDateRangeUnrecognizedError, utcInstantMs } from '@objectstack/core';
+import { analyticsDateRangeUnrecognizedError, resolveFilterToken, utcInstantMs } from '@objectstack/core';
+import { DATE_MACRO_WRAPPED_RE, isDateMacroToken } from '@objectstack/spec/data';
 
 /** A bare day, as opposed to an instant. Asked only of a text `utcInstantMs` reads. */
 const BARE_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -55,23 +62,84 @@ function isReversed(start: string, end: string): boolean {
   return fromDay ? from - EARLIEST_DAY_START_MS > to : from >= to + DAY_MS + LATEST_DAY_START_MS;
 }
 
+/** Every weekday has met every day of the year, leap days included, after this many days. */
+const CALENDAR_CYCLE_DAYS = 28 * 365 + 7;
+
+/** The name inside a `{date-macro}`, or `undefined` for any other text. */
+function dateMacroOf(text: string): string | undefined {
+  const name = DATE_MACRO_WRAPPED_RE.exec(text)?.[1];
+  return name !== undefined && isDateMacroToken(name) ? name : undefined;
+}
+
+/** Whether two macros, read at `now`, are the wrong way round. */
+function isReversedAt(start: string, end: string, now: Date): boolean {
+  try {
+    return isReversed(String(resolveFilterToken(start, { now })), String(resolveFilterToken(end, { now })));
+  } catch {
+    // An offset past every date there is: left to the refusal of the macro itself.
+    return false;
+  }
+}
+
+/** The pairs walked so far, by their text: the walk takes tens of milliseconds and a pair's answer does not change. */
+const reversedEveryDay = new Map<string, boolean>();
+/** A caller may write any number of pairs (`{1_days_ago}`, `{2_days_ago}`, ...). */
+const REMEMBERED_PAIRS = 500;
+
 /**
- * Refuse a request one of whose explicit windows is the wrong way round. An
- * array that is no pair of texts is left to `explicitDateRangeWindow`.
+ * Whether two macros are the wrong way round today and on every day of the
+ * calendar cycle that follows. A pair in order today is answered at once.
+ *
+ * An instant (`{now}`, `{2_hours_ago}`) moves through its day while a day
+ * macro beside it stands still, so the first and the last moment of each day
+ * are asked.
+ */
+function isReversedEveryDay(start: string, end: string): boolean {
+  const now = new Date();
+  if (!isReversedAt(start, end, now)) return false;
+  const pair = `${start} ${end}`;
+  const known = reversedEveryDay.get(pair);
+  if (known !== undefined) return known;
+  const today = Math.floor(now.getTime() / DAY_MS) * DAY_MS;
+  let always = true;
+  for (let day = 0; always && day < CALENDAR_CYCLE_DAYS; day++) {
+    const first = today + day * DAY_MS;
+    always = isReversedAt(start, end, new Date(first)) && isReversedAt(start, end, new Date(first + DAY_MS - 1));
+  }
+  if (reversedEveryDay.size >= REMEMBERED_PAIRS) reversedEveryDay.clear();
+  reversedEveryDay.set(pair, always);
+  return always;
+}
+
+/**
+ * Refuse the window from `start` to `end`, as the caller wrote them, when it is
+ * the wrong way round. A bound that is no text is not judged.
  *
  * @throws `400 ANALYTICS_DATE_RANGE_UNRECOGNIZED`, the envelope of every
  *   `dateRange` that is not a window.
+ */
+export function assertWindowInOrder(start: unknown, end: unknown): void {
+  if (typeof start !== 'string' || typeof end !== 'string') return;
+  const fromMacro = dateMacroOf(start);
+  const toMacro = dateMacroOf(end);
+  const reversed = fromMacro !== undefined && toMacro !== undefined
+    ? isReversedEveryDay(fromMacro, toMacro)
+    : isReversed(start, end);
+  if (!reversed) return;
+  const err = analyticsDateRangeUnrecognizedError([start, end]);
+  err.message = `The date range is the wrong way round: it starts on ${start} and ends on ${end}. `
+    + 'Put the earlier date first. For a single day, use that day as both the start and the end.';
+  throw err;
+}
+
+/**
+ * {@link assertWindowInOrder} for each explicit window of a request. An array
+ * that is no pair is left to `explicitDateRangeWindow`.
  */
 export function assertDateRangesInOrder(timeDimensions: readonly { dateRange?: unknown }[] | undefined): void {
   if (!Array.isArray(timeDimensions)) return;
   for (const entry of timeDimensions as readonly ({ dateRange?: unknown } | null | undefined)[]) {
     const range = entry?.dateRange;
-    if (!Array.isArray(range) || range.length !== 2) continue;
-    const [start, end] = range as unknown[];
-    if (typeof start !== 'string' || typeof end !== 'string' || !isReversed(start, end)) continue;
-    const err = analyticsDateRangeUnrecognizedError(range);
-    err.message = `The date range is the wrong way round: it starts on ${start} and ends on ${end}. `
-      + 'Put the earlier date first. For a single day, use that day as both the start and the end.';
-    throw err;
+    if (Array.isArray(range) && range.length === 2) assertWindowInOrder(range[0], range[1]);
   }
 }

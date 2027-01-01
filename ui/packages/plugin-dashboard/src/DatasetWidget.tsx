@@ -99,6 +99,7 @@ import {
   type DatasetResultField,
   type DatasetBalanceRanges,
   type DatasetDrillRange,
+  withEmptyMacroPeriodsAsWritten,
 } from '@object-ui/core';
 import { cn, Skeleton, ChartSkeleton, GridSkeleton, RefreshIndicator } from '@object-ui/components';
 import { builtinAggregateLabels, useSafeFieldLabel, useSafeTranslate, useDisplayLocale } from '@object-ui/i18n';
@@ -1114,7 +1115,9 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   const compareToSig = JSON.stringify(compareTo ?? null);
   const { windows: compareWindows, rest: selectionFilter } = useMemo(
     () => {
-      if (!compareTo) return { windows: [] as DatasetTimeWindow[], rest: runtimeFilter };
+      // Written macros, so the server can tell a period that is empty today from
+      // two days typed the wrong way round (objectstack#47078).
+      if (!compareTo) return { windows: [] as DatasetTimeWindow[], rest: withEmptyMacroPeriodsAsWritten(runtimeFilter, rawFilter) };
       const extracted = extractDateWindows(runtimeFilter);
       const map = JSON.parse(windowKeyMapSig) as Record<string, string>;
       return {
@@ -1125,7 +1128,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     // `compareTo` is rebuilt each render when it is renamed, so its value is
     // what keys this memo, never its identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [compareToSig, runtimeFilter, windowKeyMapSig],
+    [compareToSig, runtimeFilter, rawFilter, windowKeyMapSig],
   );
 
   // `signature` is the query an `ok` answer was read for, and `refreshing` marks
