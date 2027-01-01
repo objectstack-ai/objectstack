@@ -90,8 +90,9 @@ on its own first list. An object that has no list of its own keeps the generated
 To make your list the default of another package's object, name the object on the container
 and write the list as `list` in your app's source, with no `data` of its own:
 `defineView({ object: 'sys_email', list: { type: 'grid', columns: ['subject'] } })`. The
-object then opens on your list, and its other lists, "All records" included, stay available. A container saved in a running environment never names the default of an object that
-another package ships, with or without `list`.
+object then opens on your list, and its other lists, "All records" included, stay available.
+A container saved in a running environment never names the default of an object that another
+package ships, with or without `list`.
 
 <Callout type="warn">
   **Do not author a flat view object** — `{ name: 'all_tasks', label: 'All
