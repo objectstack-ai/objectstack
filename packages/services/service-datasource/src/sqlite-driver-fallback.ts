@@ -186,7 +186,7 @@ export class SqliteEngineUnavailableError extends Error {
       `Cannot open the SQLite database "${args.filename}": neither build of SQLite can be loaded, and no other store is opened in its place.\n` +
         `  better-sqlite3 (native): ${nativeReason}\n` +
         `  @objectstack/driver-sqlite-wasm: ${loadFailureReason(args.wasmError)}\n` +
-        `Repair either one, then start again:\n` +
+        `Repair either one (with -g where the CLI is installed globally), then start again:\n` +
         `  ${nativeRepairCommand(nativeReason)}\n` +
         `  ${SQLITE_WASM_DRIVER_INSTALL_COMMAND}`,
     );

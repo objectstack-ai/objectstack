@@ -28,13 +28,18 @@ import '@objectstack/account';
 import '@objectstack/workbench';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
+import { ObjectQLPlugin } from '@objectstack/objectql';
+import { DefaultDatasourcePlugin } from '@objectstack/runtime';
 import { DevPlugin } from './dev-plugin';
 
+/** What the organizations stand-in does at its `init()`, where a test needs more than its service. */
+const organizations = vi.hoisted(() => ({ onInit: undefined as undefined | ((ctx: any) => void) }));
 vi.mock('@objectstack/organizations', () => ({
   OrganizationsPlugin: class {
     name = 'com.objectstack.plugin.organizations';
     version = '1.0.0';
     async init(ctx: { registerService(name: string, service: unknown): void }) {
+      organizations.onInit?.(ctx);
       ctx.registerService('org-scoping', { supportedPostures: ['isolated'] });
     }
   },
@@ -50,9 +55,12 @@ const SYSTEM = { isSystem: true, positions: [], permissions: [] };
 const services = { server: false, rest: false, dispatcher: false, storage: false, realtime: false, setup: false };
 
 let kernel: ObjectKernel | undefined;
-async function boot(): Promise<any> {
+let devPlugin: DevPlugin;
+async function boot(options: Record<string, unknown> = {}, before: unknown[] = []): Promise<any> {
   kernel = new ObjectKernel({ logger: { level: 'silent' } } as never);
-  await kernel.use(new DevPlugin({ seedAdminUser: false, services, stack }) as never);
+  for (const plugin of before) await kernel.use(plugin as never);
+  devPlugin = new DevPlugin({ seedAdminUser: false, services, stack, ...options });
+  await kernel.use(devPlugin as never);
   await kernel.bootstrap();
   return kernel.getServiceAsync('objectql');
 }
@@ -68,6 +76,7 @@ beforeEach(() => {
 afterEach(async () => {
   await kernel?.shutdown().catch(() => {});
   kernel = undefined;
+  organizations.onInit = undefined;
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
@@ -100,6 +109,54 @@ describe('DevPlugin stores records in an in-memory SQLite', () => {
     const driver = first.getDriverForObject('notes_note');
     await firstKernel.shutdown();
     await expect(driver.execute('select 1')).rejects.toThrow();
+  }, 60_000);
+
+  it('a boot refused after the database opened closes it', async () => {
+    vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
+    let driver: any;
+    organizations.onInit = (ctx) => {
+      const engine = ctx.getService('data');
+      driver = engine.getDriverByName(engine.getDefaultDriverName());
+      throw new Error('no licence');
+    };
+    await expect(boot()).rejects.toThrow('no licence');
+    expect(driver).toBeDefined();
+    await expect(driver.execute('select 1')).rejects.toThrow();
+  }, 60_000);
+
+  it('an engine that comes with extraPlugins gets the database too', async () => {
+    // Auth and security read the engine at their own `init()`, so this
+    // composition exists only without them.
+    const ql = await boot({
+      services: { ...services, objectql: false, auth: false, security: false },
+      extraPlugins: [new ObjectQLPlugin()],
+    });
+    const driver = ql.getDriverByName(ql.getDefaultDriverName());
+    expect(await driver.execute('select 1 as one')).toBeDefined();
+  }, 60_000);
+
+  it('with no engine at all it says that no database was opened', async () => {
+    const lines: string[] = [];
+    const log = (message: string) => { lines.push(message); };
+    const ctx = {
+      logger: { debug: log, info: log, warn: log, error: log },
+      getService: () => { throw new Error('not registered'); },
+      registerService: () => {},
+      hook: () => {},
+    };
+    const off = Object.fromEntries(['objectql', 'auth', 'security', 'i18n', 'sharing'].map((name) => [name, false]));
+    await new DevPlugin({ seedAdminUser: false, services: { ...services, ...off } }).init(ctx as never);
+    expect(lines.join('\n')).toContain('DevPlugin opened no database');
+    expect(lines.join('\n')).not.toContain('Database enabled');
+  }, 60_000);
+
+  it('an engine that already has a database keeps it, and DevPlugin does not close it', async () => {
+    const host = new DefaultDatasourcePlugin({ driver: 'sqlite', config: { filename: ':memory:' } }, { dev: true });
+    const ql = await boot({ services: { ...services, objectql: false } }, [new ObjectQLPlugin(), host]);
+    const driver = ql.getDriverForObject('notes_note');
+    await devPlugin.destroy();
+    expect(await driver.execute('select 1 as one')).toBeDefined();
+    expect(ql.getDefaultDriverName()).toBe(driver.name);
   }, 60_000);
 
   it('runs on wasm SQLite when the native build cannot load, and refuses to start when neither can', async () => {

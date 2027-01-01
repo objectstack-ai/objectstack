@@ -478,12 +478,20 @@ export class DevPlugin implements Plugin {
   name = 'com.objectstack.plugin.dev';
   type = 'standard' as const;
   version = '1.0.0';
+  /**
+   * An engine the host mounts itself is initialised first, so that `init()`
+   * sees whether it already has a database. Optional: this stack brings its own
+   * engine unless `services.objectql` is off.
+   */
+  optionalDependencies = ['com.objectstack.engine.objectql'];
 
   private options: Required<
     Pick<DevPluginOptions, 'port' | 'seedAdminUser' | 'authSecret' | 'verbose'>
   > & DevPluginOptions;
 
   private childPlugins: Plugin[] = [];
+  /** The child that opened this stack's database; unset where the host brought its own. */
+  private databasePlugin?: Plugin;
 
   /**
    * The SecurityPlugin this stack composed while its AuthPlugin was mounted —
@@ -562,17 +570,16 @@ export class DevPlugin implements Plugin {
     //    its default datasource: the native build, wasm SQLite where that cannot
     //    load, and a refusal naming the repair where neither can. It is gone when
     //    the process exits. The plugin connects in its `init()` and closes the
-    //    connection in its `destroy()`.
-    let databasePlugin: Plugin | undefined;
+    //    connection in its `destroy()`. Whether it connected is read in the init
+    //    loop below (`initDatabase`), which is where it is reported.
     if (enabled('driver')) {
       try {
         const { DefaultDatasourcePlugin } = await import('@objectstack/runtime');
-        databasePlugin = new DefaultDatasourcePlugin(
+        this.databasePlugin = new DefaultDatasourcePlugin(
           { driver: 'sqlite', config: { filename: ':memory:' } },
           { dev: true },
         );
-        this.childPlugins.push(databasePlugin);
-        ctx.logger.info('  ✔ Database enabled (SQLite, in memory)');
+        this.childPlugins.push(this.databasePlugin);
       } catch (err) {
         reportOptionalLoadFailure(ctx, err, {
           packages: ['@objectstack/runtime'],
@@ -1032,10 +1039,67 @@ export class DevPlugin implements Plugin {
       this.childPlugins.push(...this.options.extraPlugins);
     }
 
-    // Init all child plugins
-    for (const plugin of this.childPlugins) {
+    // Init all child plugins. When one failure refuses the boot, the children
+    // already initialised are closed here: the kernel does not destroy a plugin
+    // whose `init()` threw, and the database child holds an open connection.
+    const initialised: Plugin[] = [];
+    try {
+      await this.initChildren(ctx, organizationsPlugin, initialised);
+    } catch (err) {
+      this.childPlugins = initialised;
+      await this.destroy();
+      throw err;
+    }
+
+    // ── No stub registration (ADR-0115 D1) ──────────────────────────────
+    // The stub table that used to fill every remaining slot is retired. A
+    // slot no child plugin filled stays EMPTY — the honest production
+    // semantic: routes answer 404/501, discovery reports `unavailable`, and
+    // in-process consumers handle absence exactly as they already must in
+    // production. To use a capability locally, install its real service.
+
+    // The security slots deserve one loud line when nothing is enforcing
+    // (#4126) — but that question cannot be answered HERE. It is asked in
+    // `start()` instead; see `warnIfNothingIsEnforcingSecurity` below for why
+    // the phase, and not just the service name, is load-bearing.
+
+    ctx.logger.info(`DevPlugin initialized ${this.childPlugins.length} plugin(s)`);
+  }
+
+  /**
+   * Initialises the children in order and records each that succeeded. Most
+   * failures are logged and the stack goes on without that child; the ones that
+   * may not be lived without are thrown.
+   */
+  private async initChildren(
+    ctx: PluginContext,
+    organizationsPlugin: Plugin | undefined,
+    initialised: Plugin[],
+  ): Promise<void> {
+    const queue = [...this.childPlugins];
+    let databaseDeferred = false;
+    for (const plugin of queue) {
       try {
-        await plugin.init(ctx);
+        if (plugin === this.databasePlugin) {
+          const outcome = await this.initDatabase(ctx);
+          // An engine that comes with `extraPlugins` is initialised last.
+          if (outcome === 'no-engine' && !databaseDeferred) {
+            databaseDeferred = true;
+            queue.push(plugin);
+            continue;
+          }
+          if (outcome !== 'initialised') {
+            if (outcome === 'no-engine') {
+              ctx.logger.warn('  ✘ No data engine in this stack — DevPlugin opened no database');
+            }
+            this.childPlugins = this.childPlugins.filter((child) => child !== plugin);
+            this.databasePlugin = undefined;
+            continue;
+          }
+        } else {
+          await plugin.init(ctx);
+        }
+        initialised.push(plugin);
       } catch (err: any) {
         // [#5301] One child's init failure is NOT best-effort: the
         // organizations plugin declining here means the organization wall a
@@ -1063,24 +1127,40 @@ export class DevPlugin implements Plugin {
           throw securityPluginRefusal('failed to initialize', err);
         }
         // [#47612] No database, no stack: the failure names its own repair.
-        if (databasePlugin !== undefined && plugin === databasePlugin) throw err;
+        if (plugin === this.databasePlugin) throw err;
         ctx.logger.error(`Failed to init child plugin ${plugin.name}: ${err.message}`);
       }
     }
+  }
 
-    // ── No stub registration (ADR-0115 D1) ──────────────────────────────
-    // The stub table that used to fill every remaining slot is retired. A
-    // slot no child plugin filled stays EMPTY — the honest production
-    // semantic: routes answer 404/501, discovery reports `unavailable`, and
-    // in-process consumers handle absence exactly as they already must in
-    // production. To use a capability locally, install its real service.
-
-    // The security slots deserve one loud line when nothing is enforcing
-    // (#4126) — but that question cannot be answered HERE. It is asked in
-    // `start()` instead; see `warnIfNothingIsEnforcingSecurity` below for why
-    // the phase, and not just the service name, is load-bearing.
-
-    ctx.logger.info(`DevPlugin initialized ${this.childPlugins.length} plugin(s)`);
+  /**
+   * Opens this stack's database, and says so only where it is open.
+   *
+   *  - `no-engine`: nothing to connect it to yet.
+   *  - `host-owned`: the engine came with a default database. It stays the
+   *    host's to close, so the child is not initialised: its `destroy()` would
+   *    disconnect whatever `default` the engine holds.
+   */
+  private async initDatabase(ctx: PluginContext): Promise<'initialised' | 'no-engine' | 'host-owned'> {
+    const defaultDriver = (): { engine: boolean; name?: string } => {
+      try {
+        const engine = ctx.getService<{ getDefaultDriverName?(): string | undefined }>('data');
+        return { engine: engine != null, name: engine?.getDefaultDriverName?.() };
+      } catch {
+        return { engine: false };
+      }
+    };
+    const before = defaultDriver();
+    if (!before.engine) return 'no-engine';
+    if (before.name) {
+      ctx.logger.info(`  ✔ Database: the engine already has one (${before.name}), DevPlugin opens none`);
+      return 'host-owned';
+    }
+    await this.databasePlugin!.init(ctx);
+    // Nothing is registered where OS_ALLOW_DRIVER_CONNECT_FAILURE let the boot
+    // go on; the connection service has said so in a banner of its own.
+    if (defaultDriver().name) ctx.logger.info('  ✔ Database enabled (SQLite, in memory)');
+    return 'initialised';
   }
 
   /**
@@ -1212,10 +1292,15 @@ export class DevPlugin implements Plugin {
   /**
    * Destroy Phase
    *
-   * Cleans up all child plugins in reverse order.
+   * Cleans up all child plugins in reverse order, the database last: another
+   * child may still write while it stops. The kernel keeps the same rule for
+   * its own plugins (`teardown-order.ts` in `@objectstack/core`).
    */
   async destroy(): Promise<void> {
-    for (const plugin of [...this.childPlugins].reverse()) {
+    const database = this.databasePlugin;
+    const order = this.childPlugins.filter((child) => child !== database).reverse();
+    if (database !== undefined && this.childPlugins.includes(database)) order.push(database);
+    for (const plugin of order) {
       if (plugin.destroy) {
         try {
           await plugin.destroy();
