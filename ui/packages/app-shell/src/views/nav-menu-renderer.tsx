@@ -84,9 +84,11 @@
  *  2. **App-level context selectors.** `UnifiedSidebar` passes `contextValues` from
  *     `useAppContextSelectors` into the template context, because it also
  *     RENDERS those selectors. This block passes only `currentUserId` /
- *     `currentOrgId`; an entry referencing `{some_selector}` therefore falls
- *     back to the unscoped URL, which is `applyNavTemplate`'s documented answer
- *     for an unresolved variable, not a new failure mode.
+ *     `currentOrgId`, and which selectors the app declares; an entry
+ *     referencing `{some_selector}` therefore falls back to the unscoped URL,
+ *     which is `applyNavTemplate`'s documented answer for a variable without a
+ *     value, and one naming no declared selector is greyed as in the sidebar
+ *     (objectstack#47788).
  *
  * `action` items DO render here: `useNavActionDispatch` is wired, so
  * `hasActionHandler` is true and framework#4509's "renders but dead-clicks"
@@ -122,7 +124,7 @@ import { useMetadata } from '@object-ui/react';
 import { useAuth } from '@object-ui/auth';
 import { usePermissions } from '@object-ui/permissions';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { Badge, NeutralIconTile, ObjectIconTile, Separator, cn } from '@object-ui/components';
+import { Badge, NeutralIconTile, ObjectIconTile, Separator, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, cn } from '@object-ui/components';
 import {
   hasVisibleNavigationItems,
   resolveActiveNavItem,
@@ -145,6 +147,7 @@ import { getIcon } from '../utils/getIcon.js';
 import { matchAppBySegment } from '../utils/index.js';
 import { appAddressSegment, navigationOnAppAddress } from '../utils/appRoute.js';
 import { appRequiredObjectNames, readObjectPresence } from '../console/appObjectScope.js';
+import { declaredSelectorIds, describeUnknownNavName } from './navUnknownName.js';
 
 /** Keep the designer's own data attributes on the wrapper, drop the rest. */
 const splitDesigner = (props: Record<string, any>) => {
@@ -180,6 +183,7 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
   const { appName } = useParams();
   const { currentAppName } = useNavigationContext();
   const { pathname, search } = useLocation();
+  const menuId = React.useId();
   const { user, activeOrganization } = useAuth();
   // The same resolver `UnifiedSidebar` hands `NavigationRenderer`: an entry with
   // no `label` shows its target's current label (objectui#9868).
@@ -312,8 +316,8 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
   const basePath = activeApp ? `/apps/${appAddressSegment(apps, activeApp)}` : '';
 
   const templateContext: NavTemplateContext = useMemo(
-    () => ({ currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null, entryData }),
-    [user?.id, activeOrganization?.id, entryData],
+    () => ({ currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null, contextSelectorIds: declaredSelectorIds(activeApp), entryData }),
+    [user?.id, activeOrganization?.id, activeApp, entryData],
   );
 
   const activeId = useMemo(
@@ -404,7 +408,34 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
         );
       }
 
-      const { href, external } = resolveHref(item, basePath, templateContext);
+      const { href, external, unknownName } = resolveHref(item, basePath, templateContext);
+      if (unknownName !== undefined) {
+        const reason = describeUnknownNavName(unknownName);
+        const reasonId = `${menuId}-${item.id}`;
+        return (
+          <li key={item.id}>
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-disabled="true"
+                    aria-describedby={reasonId}
+                    className={cn(ROW, 'cursor-not-allowed text-start opacity-50 hover:bg-transparent hover:text-foreground/80')}
+                  >
+                    {body}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-xs max-md:hidden">{reason}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+            {/* A phone has no hover: the reason stands under the entry there. */}
+            <p id={reasonId} className="px-2 pb-1.5 text-xs text-muted-foreground md:sr-only">
+              {reason}
+            </p>
+          </li>
+        );
+      }
       return (
         <li key={item.id}>
           {external ? (
