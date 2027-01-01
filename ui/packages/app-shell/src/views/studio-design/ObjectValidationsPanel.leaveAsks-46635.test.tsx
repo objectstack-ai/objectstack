@@ -14,6 +14,8 @@
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@object-ui/core';
+import '@object-ui/plugin-editor';
+import '@objectstack/spec/kernel';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
