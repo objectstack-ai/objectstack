@@ -12,6 +12,20 @@
 
 import { describe, it, expect } from 'vitest';
 import { describeRegisteredDriver } from './serve.js';
+// `serve.ts` loads these inside function bodies. Loading them here pays the
+// transform during collection, not inside a case's clocked window.
+import '@objectstack/metadata-protocol';
+import '@objectstack/metadata';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/service-datasource';
+import '@objectstack/rest';
+import '@objectstack/service-settings';
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/spec/migrations';
 
 /** A kernel whose `getService` throws for anything not registered, like the real one. */
 function fakeKernel(services: Record<string, unknown>) {
