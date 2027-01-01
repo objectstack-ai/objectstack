@@ -56,6 +56,9 @@ export * from './assembled-views.zod';
 export * from './dashboard.zod';
 export * from './report.zod';
 export * from './dataset.zod';
+// [#46940] Whether a grid may split a balance measure by its columns: the one
+// judgement of the dataset executor, which refuses, and the authoring rule, which warns.
+export * from './balance-split';
 export { reportForm } from './report.metadata-form';
 export { viewForm } from './view.metadata-form';
 export { appForm } from './app.metadata-form';
