@@ -34,7 +34,7 @@ export const SETUP_GO_LIVE_DOC: Doc = {
 
 Each step is used by the one after it.
 
-1. **Company and region.** Fill in **Setup → Users & Organization → Company
+1. **Company and region.** Fill in **Setup → Company Settings → Company
    Information**, then **Setup → Company Settings → Language & Region**. The
    default timezone there decides what "today" means in formulas, how reports
    group dates, and how dates and times are shown, so set it before people

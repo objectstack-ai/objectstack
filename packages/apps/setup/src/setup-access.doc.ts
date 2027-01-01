@@ -54,8 +54,8 @@ also follow its parent record. *Own company* is for a group with several
 companies: the people of the company a record belongs to. With one company it
 means everyone. From there access is only widened:
 
-- **Sharing rules** and **sharing details** (**Setup → Access & Sharing →
-  Sharing Rules** and **Sharing Details**) give more people *read*, or *read and
+- **Sharing rules** (**Setup → Access & Sharing → Sharing Rules**) and **sharing
+  details** (**Setup → Audit & Data → Sharing Details**) give more people *read*, or *read and
   edit*. They never give delete or change of owner.
 - **View All** and **Modify All** on a permission set skip the ownership and
   sharing checks for that object.
