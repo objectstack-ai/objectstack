@@ -7,6 +7,7 @@
  * and a `null` in a NOT NULL one as 0, and every door reported success: the row
  * was linked to a record that nobody chose. A NOT NULL lookup with no default that
  * a new row left out was 0 as well. All are refused now, in either mode.
+ * [#47313] So is one longer than its text column, which MySQL cut.
  *
  * The live block runs in the "Temporal Conformance (live PG + MySQL)" job.
  */
@@ -14,7 +15,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { notNullViolationSite } from '@objectstack/types';
 import { SqlDriver } from './sql-driver.js';
-import { changesMissing, mysqlStoredRange, outsideRange, storesNullAsZero } from './sql-driver-mysql-stored-key.js';
+import { changesMissing, isCut, mysqlStoredRange, mysqlTextLength, outsideRange, storesNullAsZero } from './sql-driver-mysql-stored-key.js';
 import { LIVE_CELL_TIMEOUT_MS, MYSQL_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os45981_orders';
@@ -41,6 +42,12 @@ const COLUMNS = [
   ['exact', 'decimal(5,0)', [[123_456, 'max_value'], ['1e5', 'max_value'], ['-100000', 'min_value']], ['99999', '-99999']],
   ['scaled', 'decimal(5,2)', [['1000', 'max_value'], [999.996, 'max_value']], ['999.99', -999.99]],
   ['floating', 'double(5,0)', [[123_456, 'max_value']], [99_999]],
+  // [#47313] Characters where the type counts them, bytes where it counts those.
+  ['code', 'char(4)', [['abcdef', 'max_length'], [123_456, 'max_length'], [123_456n, 'max_length'], ['\u{1F600}'.repeat(5), 'max_length']], ['abcd', 'abc', '\u{1F600}'.repeat(4), 1234]],
+  ['name_key', 'varchar(5)', [['\u00e9'.repeat(6), 'max_length']], ['\u00e9'.repeat(5), '']],
+  ['raw_key', 'varbinary(4)', [['abcde', 'max_length'], ['\u00e9'.repeat(3), 'max_length'], ['abcd ', 'max_length']], ['\u00e9'.repeat(2)]],
+  ['long_key', 'tinytext', [['x'.repeat(256), 'max_length'], ['\u00e9'.repeat(128), 'max_length']], ['x'.repeat(255)]],
+  ['latin_key', 'tinytext character set latin1', [['x'.repeat(256), 'max_length']], ['\u00e9'.repeat(255)]],
 ] as const;
 
 declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => {
@@ -77,7 +84,7 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
         } as never);
         (driver as unknown as { logger: unknown }).logger = SILENT;
         await drop();
-        const required = "must int not null default 5, must_text varchar(20) not null default 'x', must_uuid binary(16) not null default 'x'";
+        const required = "must int not null default 5, must_text varchar(20) not null default 'x', must_uuid binary(16) not null default 'x', several varchar(13), several_json json";
         await run(`create table ${T} (id varchar(20) primary key, title varchar(20), hits int not null default 1, quantity int, ` +
           `${COLUMNS.map(([name, type]) => `${name} ${type}`).join(', ')}, ${required})`);
         await run(`create table ${FILLED} (id varchar(20) primary key, parent int not null)`);
@@ -96,6 +103,7 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
         const fields = {
           id: { type: 'text' }, title: { type: 'text' }, hits: { type: 'number' }, quantity: { type: 'number' },
           ...Object.fromEntries(COLUMNS.map(([name]) => [name, lookup])), owner: lookup, must_text: lookup, must_uuid: lookup,
+          several: { ...lookup, multiple: true }, several_json: { ...lookup, multiple: true },
         };
         driver.registerExternalObject({ name: T, external: { remoteName: T, columnMap: { must: 'owner' } }, fields } as never);
         driver.registerExternalObject({ name: FILLED, external: { remoteName: FILLED }, fields: { id: { type: 'text' }, parent: lookup } } as never);
@@ -140,6 +148,17 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
               expect(String((await rows()).find((row) => row.id === id)?.[field]), `${door} ${field} ${value}`).toBe(String(value));
             }
           }
+        }
+      });
+
+      it('[#47313] a lookup of several ids is as long as its text of JSON', async () => {
+        const before = await reset().then(() => rows());
+        for (const [door, call] of doors({ several: ['abc', 'defg'] })) await expect(call(), door).rejects.toMatchObject(refusing('several', 'max_length'));
+        expect(await rows()).toEqual(before);
+        for (const [door, call] of doors({ several: ['abc', 'def'], several_json: ['abc'.repeat(9)] })) {
+          await reset();
+          await call();
+          expect((await rows()).filter((row) => row.several === '["abc","def"]').length, door).toBe(1);
         }
       });
 
@@ -278,6 +297,67 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
   }
 });
 
+// [#47313] MySQL stores a text in a binary column in the bytes of the connection's character set.
+declareDialectCell(MYSQL_CELL, 'a text in a binary column', (cell) => {
+  const BYTES = 'os47313_bytes';
+  const E = '\u00e9';
+  const HAN = '\u4e2d';
+  for (const mode of ['', 'STRICT_TRANS_TABLES']) {
+    // How the character set is chosen, the longest text that four bytes hold, and what is one longer.
+    for (const [label, charset, names, held, longer] of [
+      ['as it is', undefined, undefined, E.repeat(2), E.repeat(3)],
+      ['charset latin1', 'latin1', undefined, E.repeat(4), E.repeat(5)],
+      ['set names latin1', undefined, 'latin1', E.repeat(4), E.repeat(5)],
+      ['charset gbk', 'gbk', undefined, HAN.repeat(2), HAN.repeat(5)],
+    ] as const) {
+      it(`${cell.label}, sql_mode '${mode}', connection ${label}: what fits is stored whole, and what does not is refused`, { timeout: LIVE_CELL_TIMEOUT_MS }, async () => {
+        const { connection, ...config } = cell.config() as { connection: string };
+        const url = new URL(connection);
+        if (charset) url.searchParams.set('charset', charset);
+        const session = [`set session sql_mode = '${mode}'`, ...(names ? [`set names ${names}`] : [])];
+        const driver = new SqlDriver({
+          ...config, connection: url.toString(), schemaMode: 'external',
+          pool: {
+            min: 0, max: 1,
+            afterCreate: (conn: { query: (sql: string, done: (err: unknown) => void) => void }, done: (err: unknown, conn: unknown) => void) => {
+              const next = (at: number): void => { if (at === session.length) done(null, conn); else conn.query(session[at]!, (err) => (err ? done(err, conn) : next(at + 1))); };
+              next(0);
+            },
+          },
+        } as never);
+        (driver as unknown as { logger: unknown }).logger = SILENT;
+        const run = (sql: string) => driver.getKnex().raw(sql);
+        // As MySQL holds them, in the set the connection speaks.
+        const stored = async (column: string) => {
+          const [rows] = (await run(`select convert(${column} using ${charset ?? names ?? 'utf8mb4'}) as text from ${BYTES} order by title`)) as unknown as [Array<{ text: string }>];
+          return rows.map(({ text }) => text);
+        };
+        try {
+          await run(`drop table if exists ${BYTES}`);
+          await run(`create table ${BYTES} (id varbinary(4) primary key, title varchar(20), parent varbinary(4), small tinyblob)`);
+          const lookup = { type: 'lookup', reference: BYTES };
+          driver.registerExternalObject({
+            name: BYTES, external: { remoteName: BYTES }, fields: { id: { type: 'text' }, title: { type: 'text' }, parent: lookup, small: lookup },
+          } as never);
+          await driver.create(BYTES, { id: 'a', title: '1', parent: held }, BYPASS);
+          // Stored whole. Over a set other than UTF-8 the driver cannot read such a key back, which is not judged here.
+          await driver.create(BYTES, { id: held, title: '2', parent: 'abcd' }, BYPASS).catch((err: unknown) => expect(err).not.toMatchObject({ status: 400 }));
+          await driver.update(BYTES, 'a', { small: held }, BYPASS);
+          const before = [await stored('id'), await stored('parent'), await stored('small')];
+          expect(before).toEqual([['a', held], [held, 'abcd'], [held, null]]);
+          await expect(driver.create(BYTES, { id: longer, title: '3' }, BYPASS)).rejects.toMatchObject(refusing('id', 'max_length'));
+          await expect(driver.create(BYTES, { id: 'b', title: '3', parent: longer }, BYPASS)).rejects.toMatchObject(refusing('parent', 'max_length'));
+          await expect(driver.update(BYTES, 'a', { parent: longer }, BYPASS)).rejects.toMatchObject(refusing('parent', 'max_length'));
+          expect([await stored('id'), await stored('parent'), await stored('small')]).toEqual(before);
+        } finally {
+          await run(`drop table if exists ${BYTES}`);
+          await driver.disconnect();
+        }
+      });
+    }
+  }
+});
+
 describe('the rule, with no server', () => {
   it('reads the range from the column type', () => {
     for (const [type, least, most, scale] of [
@@ -310,6 +390,35 @@ describe('the rule, with no server', () => {
     expect(outsideRange('9'.repeat(200_000), range)).toBe('max_value');
     expect(outsideRange(`${'0'.repeat(200_000)}7`, range)).toBeUndefined();
     expect(outsideRange(`1.${'0'.repeat(200_000)}x`, range)).toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it('[#47313] judges a text by the length its column counts', () => {
+    const cut = (type: string, most: number | string | null, charset: string | null, value: unknown, json = false, spoken: string | null = 'utf8mb4') => {
+      const length = mysqlTextLength(type, most, charset, spoken);
+      return length && isCut(value, length, json);
+    };
+    for (const [type, most, charset, value, json, expected] of [
+      ['varchar', '3', 'utf8mb4', '\u{1F600}'.repeat(3), false, false], ['varchar', 3, 'utf8mb4', '\u{1F600}'.repeat(4), false, true],
+      ['varchar', 3, 'utf8mb4', 'abc  ', false, false], ['varbinary', 3, null, 'abc ', false, true], ['blob', 3, null, '\u00e9\u00e9', false, true],
+      ['text', 3, 'utf8mb3', '\u00e9\u00e9', false, true], ['text', 3, 'latin1', '\u00e9\u00e9', false, false], ['text', 3, undefined, 'abcd', false, true],
+      ['char', 3, 'utf8mb4', 1234, false, true], ['char', 3, 'utf8mb4', null, false, false], ['char', 3, 'utf8mb4', undefined, true, false],
+      ['char', 3, 'utf8mb4', ['a'], false, false], ['char', 4, 'utf8mb4', ['a'], true, true], ['char', 5, 'utf8mb4', ['a'], true, false],
+      // No length, or no text: left to the server.
+      ['varchar', null, 'utf8mb4', 'abcd', false, undefined], ['enum', 3, 'utf8mb4', 'abcd', false, undefined], ['json', null, null, 'abcd', true, undefined],
+    ] as const) {
+      expect(cut(type, most, charset as string | null, value, json), `${type}(${most}) ${charset} ${JSON.stringify(value)}`).toBe(expected);
+    }
+    // Bytes in a binary column are those of the connection, and a `text` has its own.
+    for (const [type, charset, spoken, fits] of [
+      ['varbinary', null, 'utf8mb4', 1], ['blob', null, 'utf8mb3', 1], ['varbinary', null, 'latin1', 3], ['binary', null, 'latin1', 3],
+      ['blob', null, 'latin1', 3], ['varbinary', null, null, 3], ['text', 'utf8mb4', 'latin1', 1], ['varchar', 'utf8mb4', 'latin1', 3],
+    ] as const) {
+      const judged = [1, 2, 3, 4].filter((count) => !cut(type, 3, charset, '\u00e9'.repeat(count), false, spoken));
+      expect(Math.max(...judged), `${type} ${charset} over ${spoken}`).toBe(fits);
+    }
+    const started = performance.now();
+    expect(cut('varchar', 3, 'utf8mb4', `${' '.repeat(200_000)}x`)).toBe(true);
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 

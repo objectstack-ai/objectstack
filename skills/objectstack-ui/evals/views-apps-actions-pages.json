@@ -485,6 +485,17 @@
         "must_contain_any": [["h: 7", "h: 8", "h: 9", "h: 10", "h: 11", "h: 12", "\"h\": 7", "\"h\": 8", "\"h\": 9", "\"h\": 10", "\"h\": 11", "\"h\": 12"]],
         "must_not_contain_in_code": ["limit:", "\"limit\":", "rowHeight", "pageSize"]
       }
+    },
+    {
+      "id": 48,
+      "prompt": "Add a 'Reassign' action on `lead` records: it asks for the new owner (the `owner_id` field) in a dialog and writes it to the lead. Our integration runs the same action over REST.",
+      "expected_output": "One `defineAction` on `objectName: 'lead'` with a placement (`locations: ['record']`), `operation: 'update'` and `params: [{ field: 'owner_id', required: true }]`: the platform writes the collected value to the current record as the caller, from the console and from the REST action door alike. A `type: 'script'` action whose `js` body calls `ctx.api.object('lead').update(...)` with `capabilities: ['api.write']` is right too. It does not write `type: 'api'` with `target: 'lead'`: an `api` target that is not a same-origin path is refused at the action door, so the integration could not run it.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineAction", "owner_id"],
+        "must_contain_any": [["objectName: 'lead'", "objectName: \"lead\"", "\"objectName\": \"lead\""], ["operation: 'update'", "operation: \"update\"", "\"operation\": \"update\"", "ctx.api.object('lead').update", ".updateById("]],
+        "must_not_contain_in_code": ["target: 'lead'", "target: \"lead\"", "\"target\": \"lead\""]
+      }
     }
   ]
 }
