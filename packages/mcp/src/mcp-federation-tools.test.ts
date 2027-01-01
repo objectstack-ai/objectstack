@@ -171,6 +171,32 @@ describe('the federation tools reach the bridge with the caller\'s arguments', (
     },
   );
 
+  it('import_object forwards `rename`, the remedy a review names for the key of a table (#46741)', async () => {
+    const bridge = makeBridge();
+    const rename = { id: 'line_id', order_no: 'id' };
+    const result = await callTool(runtime, bridge, 'import_object', { datasource: 'erp', remoteName: 'Products', rename });
+    expect(result.isError).toBeFalsy();
+    expect(bridge.calls).toEqual([['importObject', 'erp', 'Products', { rename }]]);
+  });
+
+  it.each(['id', ['order_no'], { order_no: 1 }, { order_no: '' }])(
+    'refuses a rename it cannot read, %j, before the bridge',
+    async (rename) => {
+      const bridge = makeBridge();
+      const result = await callTool(runtime, bridge, 'import_object', { datasource: 'erp', remoteName: 'Products', rename });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]!.text).toContain('rename');
+      expect(bridge.calls).toEqual([]);
+    },
+  );
+
+  it('import_object lists `rename` among its arguments', async () => {
+    const json = await rpc(runtime, makeBridge(), [MCP_OAUTH_SCOPE_METADATA_WRITE], { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    const tool = (json.result.tools as Array<{ name: string; inputSchema: { properties: Record<string, unknown>; required?: string[] } }>).find((t) => t.name === 'import_object')!;
+    expect(Object.keys(tool.inputSchema.properties)).toContain('rename');
+    expect(tool.inputSchema.required).not.toContain('rename');
+  });
+
   it('refuses an unknown argument by name instead of dropping it', async () => {
     const bridge = makeBridge();
     const result = await callTool(runtime, bridge, 'import_object', { datasource: 'erp', entitySet: 'Products' });
