@@ -12,7 +12,8 @@
  * `external-bit-text-45994.test.ts` pins that on a live PostgreSQL and MySQL.
  */
 
-import '@objectstack/driver-sql'; // its first load is paid here, not inside a clocked case
+import '@objectstack/driver-sql'; // the first load of each is paid here, not inside a clocked case
+import '@objectstack/driver-sqlite-wasm';
 import { describe, expect, it } from 'vitest';
 import type { IntrospectedColumn, IntrospectedSchema } from '@objectstack/spec/contracts';
 import { ExternalDatasourceService } from '../external-datasource-service.js';

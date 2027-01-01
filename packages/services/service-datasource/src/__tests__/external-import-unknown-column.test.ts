@@ -16,6 +16,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { SqlDriver } from '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm'; // its first load is paid here, not inside a clocked case
 import { ExternalDatasourceService } from '../external-datasource-service.js';
 
 const DS = 'erp_db';
