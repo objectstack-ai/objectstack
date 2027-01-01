@@ -23,6 +23,11 @@ import { pickSentenceLocale } from './sentence-locale.js';
  * Reads nothing itself. Each caller hands in the definition of a field as ITS
  * caller is served it, so a field that caller is not served is not judged, and
  * neither it nor its options are named.
+ *
+ * [#47764] A reference field is in the same case: the filter compares a
+ * record's id, and the caller sees its name. {@link referenceValuesCompared}
+ * answers which values to look for; the caller looks, as ITS caller, and hands
+ * the entries to {@link notAnOptionMembers}.
  */
 
 /** The slice of a served field definition the comparison reads. */
@@ -44,6 +49,8 @@ const LOGICAL: ReadonlySet<string> = new Set(['$and', '$or', '$not']);
 const WHOLE_VALUE: ReadonlySet<string> = new Set(['$eq', '$ne', '$in', '$nin']);
 /** The operators that ask whether a stored LIST holds a value; on a single value they look for text. */
 const LIST_MEMBER: ReadonlySet<string> = new Set(['$contains', '$notContains']);
+/** The operators a reference field is judged for besides {@link WHOLE_VALUE}: on an id, each looks for a piece of one. */
+const TEXT_PIECE: ReadonlySet<string> = new Set([...LIST_MEMBER, '$icontains', '$startsWith', '$endsWith']);
 
 /**
  * The entries for `filters`, one per field in the order first named, or `[]`.
@@ -60,25 +67,18 @@ export function filterValuesNotAnOption(
   fieldOf: (name: string) => FilterFieldDefinition | null | undefined,
 ): NotAnOption[] {
   const found = new Map<string, { options: readonly Option[]; values: Map<SentValue, string | undefined> }>();
-  const walk = (node: unknown): void => {
-    if (Array.isArray(node)) return node.forEach(walk);
-    if (!isRecord(node)) return;
-    for (const [key, comparand] of Object.entries(node)) {
-      if (LOGICAL.has(key)) walk(comparand);
-      if (key.startsWith('$')) continue;
-      const field = fieldOf(key);
-      const options = optionsOf(field);
-      if (options.length === 0) continue;
-      const storesList = isMultiValueField({ type: String(field?.type), multiple: field?.multiple === true });
-      for (const value of comparedValues(comparand, storesList)) {
-        if (options.some((o) => o.value === String(value))) continue;
-        const entry = found.get(key) ?? { options, values: new Map() };
-        found.set(key, entry);
-        entry.values.set(value, optionNamedBy(String(value), options));
-      }
+  forEachCondition(filters, (key, comparand) => {
+    const field = fieldOf(key);
+    const options = optionsOf(field);
+    if (options.length === 0) return;
+    const storesList = isMultiValueField({ type: String(field?.type), multiple: field?.multiple === true });
+    for (const value of comparedValues(comparand, storesList ? LIST_MEMBER : undefined)) {
+      if (options.some((o) => o.value === String(value))) continue;
+      const entry = found.get(key) ?? { options, values: new Map() };
+      found.set(key, entry);
+      entry.values.set(value, optionNamedBy(String(value), options));
     }
-  };
-  filters.forEach(walk);
+  });
 
   return [...found].map(([field, { options, values }]) => ({
     field,
@@ -93,6 +93,27 @@ export function filterValuesNotAnOption(
   }));
 }
 
+/**
+ * [#47764] The values `filters` compare each reference field with, by the key
+ * the filter spells, in the order first named. Judged as
+ * {@link filterValuesNotAnOption} judges, and {@link TEXT_PIECE} on every
+ * reference field: a piece of a name looked for in an id finds nothing either.
+ * A condition nested on the related record (`{ owner: { name: … } }`) compares
+ * that record's own field, so it is not read.
+ */
+export function referenceValuesCompared(
+  filters: readonly unknown[],
+  isReference: (name: string) => boolean,
+): Map<string, SentValue[]> {
+  const found = new Map<string, SentValue[]>();
+  forEachCondition(filters, (key, comparand) => {
+    if (!isReference(key)) return;
+    const values = [...new Set([...(found.get(key) ?? []), ...comparedValues(comparand, TEXT_PIECE)])];
+    if (values.length > 0) found.set(key, values);
+  });
+  return found;
+}
+
 /** The two members an answer carries, or none of them: with nothing to say the answer is what it was. */
 export interface NotAnOptionMembers {
   notAnOption?: NotAnOption[];
@@ -101,15 +122,31 @@ export interface NotAnOptionMembers {
 
 /**
  * `entries` as an answer carries them: `notAnOption`, and `ifNotAnOption`, what
- * to do about it in the first language of `locales` it is written in. `{}` for
- * no entries, so a spread adds nothing.
+ * to do about it in the first language of `locales` it is written in: a
+ * sentence for the choice fields among them, one for the reference fields, or
+ * both. `{}` for no entries, so a spread adds nothing.
  */
 export function notAnOptionMembers(
   entries: readonly NotAnOption[] | undefined,
   locales: readonly (string | undefined)[],
 ): NotAnOptionMembers {
   if (entries === undefined || entries.length === 0) return {};
-  return { notAnOption: [...entries], ifNotAnOption: SENTENCE[pickSentenceLocale(locales, SENTENCE_LOCALES)] };
+  const locale = pickSentenceLocale(locales, SENTENCE_LOCALES);
+  const sentences = [
+    ...(entries.some((entry) => !isReferenceEntry(entry)) ? [SENTENCE[locale]] : []),
+    ...(entries.some(isReferenceEntry) ? [REFERENCE_SENTENCE[locale]] : []),
+  ];
+  return { notAnOption: [...entries], ifNotAnOption: sentences.join(locale === 'en' ? ' ' : '') };
+}
+
+/**
+ * Whether `entry` is a reference field's. It names its target (`reference`)
+ * wherever the caller may read that object; where not, no value of it carries a
+ * `storedValue`, and a choice field's entry then lists `options`.
+ */
+function isReferenceEntry(entry: NotAnOption): boolean {
+  return entry.reference !== undefined
+    || (entry.options === undefined && entry.values.some(({ storedValue }) => storedValue === undefined));
 }
 
 /** The languages {@link SENTENCE} is written in; `en` is the floor. */
@@ -141,15 +178,56 @@ const SENTENCE: Readonly<Record<(typeof SENTENCE_LOCALES)[number], string>> = {
     + 'その値を意図していたのであれば、この結果は有効です。',
 };
 
+/**
+ * [#47764] The same for a reference field. It says what the caller can read,
+ * never what exists: a record hidden from them and no record at all read alike,
+ * and a row may hold the id of either.
+ */
+const REFERENCE_SENTENCE: Readonly<Record<(typeof SENTENCE_LOCALES)[number], string>> = {
+  en:
+    'A field in notAnOption that refers to a record stores the id of that record, and you can read no record with the value sent as its id. '
+    + 'A filter compares the id, never the name. Where storedValue is given, the value sent is the name of the one record with that id: '
+    + 'call again with storedValue before you answer or act. Otherwise find the record by its name in the object that reference names and '
+    + 'filter by its id, or ask the user. Stored rows may hold the id of a record you cannot read: if that id is the value you meant, this answer stands.',
+  'zh-Hans':
+    'notAnOption 中引用记录的字段存储的是该记录的 id，而您可读取的记录中没有以所发的值为 id 的记录。筛选比较的是 id，不是名称。'
+    + '给出 storedValue 时，所发的值是该 id 对应的唯一一条记录的名称：请先改用 storedValue 重新调用，再回答或操作。'
+    + '否则请在 reference 所指的对象中按名称查找该记录，再用它的 id 筛选，或询问用户。已有记录可能保存着您无权读取的记录的 id：'
+    + '如果要查的正是这个 id，本次结果有效。',
+  'zh-Hant':
+    'notAnOption 中參照記錄的欄位儲存的是該記錄的 id，而您可讀取的記錄中沒有以所送的值為 id 的記錄。篩選比較的是 id，不是名稱。'
+    + '給出 storedValue 時，所送的值是該 id 對應的唯一一筆記錄的名稱：請先改用 storedValue 重新呼叫，再回答或操作。'
+    + '否則請在 reference 所指的物件中按名稱尋找該記錄，再用它的 id 篩選，或詢問使用者。既有記錄可能保存著您無權讀取的記錄的 id：'
+    + '如果要查的正是這個 id，本次結果有效。',
+  ja:
+    'notAnOption のうちレコードを参照するフィールドが保存しているのは、そのレコードの id です。送信した値を id とするレコードは、あなたが読み取れる範囲にありません。'
+    + 'フィルターが比較するのは id で、名前ではありません。storedValue がある場合、送信した値はその id を持つただ 1 件のレコードの名前です：'
+    + '回答や操作の前に、storedValue を使って呼び出し直してください。ない場合は reference が示すオブジェクトでレコードを名前で探し、その id で絞り込むか、'
+    + 'ユーザーに確認してください。既存のレコードには、あなたが読み取れないレコードの id が残っていることがあります：その id を意図していたのであれば、この結果は有効です。',
+};
+
+/** Calls `visit` for each field condition in `filters`, through `$and` / `$or` / `$not`. */
+function forEachCondition(filters: readonly unknown[], visit: (key: string, comparand: unknown) => void): void {
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!isRecord(node)) return;
+    for (const [key, comparand] of Object.entries(node)) {
+      if (LOGICAL.has(key)) walk(comparand);
+      if (!key.startsWith('$')) visit(key, comparand);
+    }
+  };
+  filters.forEach(walk);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date);
 }
 
-/** The scalars one condition compares a stored value with, less those that name no value. */
-function comparedValues(comparand: unknown, storesList: boolean): SentValue[] {
+/** The scalars one condition compares a stored value with ({@link WHOLE_VALUE} and `also`), less those that name no value. */
+function comparedValues(comparand: unknown, also?: ReadonlySet<string>): SentValue[] {
   const compared = isRecord(comparand)
     ? Object.entries(comparand).flatMap(([op, value]) => (
-      WHOLE_VALUE.has(op) || (storesList && LIST_MEMBER.has(op)) ? value : []
+      WHOLE_VALUE.has(op) || also?.has(op) ? value : []
     ))
     : [comparand].flat();
   return compared.filter((value): value is SentValue => (
