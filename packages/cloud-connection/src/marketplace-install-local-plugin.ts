@@ -379,6 +379,7 @@ import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
 import { closedSetAdvisories, logClosedSets, withClosedSets, type InstallClosedSetAdvisory } from './marketplace-install-local-closed-sets.js';
+import { captureInstallFlowAddresses } from './marketplace-install-flow-addresses.js';
 import { bodyDeclarations, copiedDeclarations, itemDeclarations, uniqueRuleAdvisories } from './marketplace-install-unique-rules.js';
 import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
@@ -4599,6 +4600,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         try { storedExpressionEngine = ctx.getService('objectql'); } catch { /* no data engine: nothing to fill */ }
         const storedExpressionCaptures = captureInstallStoredExpressions(storedExpressionEngine, converted);
 
+        // 2h. [#44414] Which flows answer at their bare address before the register.
+        const endedFlowAddresses = captureInstallFlowAddresses(ctx, c, manifestId);
+
         this.installProgress.mark(c, 'register');
         // 3. Hot-register FIRST so a malformed inline manifest fails the
         //    install loudly rather than persisting a broken record that
@@ -4842,6 +4846,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // A hot load that failed synced no schema: nothing was built, so there is nothing to name.
             ...(hotLoadError === undefined ? await uniqueRuleAdvisories(ctx, manifestId, bodyDeclarations(converted)) : []),
             ...await this.warnAgentsWithoutAiService(ctx, manifestId, converted),
+            ...endedFlowAddresses(),
         ];
 
         // 8. [ADR-0090 D5] The package's `isDefault` permission sets still
@@ -7462,6 +7467,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // 5. Every item, through the save door. A refusal here came after a
         //    clean check: two items of the body conflict, something changed in
         //    between, or the store failed. What was written is put back.
+        const endedFlowAddresses = captureInstallFlowAddresses(ctx, c, manifestId);
         const written: Array<{ type: string; name: string }> = [];
         const emptied = new Map<string, string | undefined>();
         const planned = plannedObjectsOf(items);
@@ -7532,7 +7538,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         );
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'into its writable pair', withheldMaps));
         await this.warnAgentsWithoutAiService(ctx, manifestId, manifest);
-        const advisories = await uniqueRuleAdvisories(ctx, manifestId, itemDeclarations(items));
+        const advisories = [...await uniqueRuleAdvisories(ctx, manifestId, itemDeclarations(items)), ...endedFlowAddresses()];
         return c.json({
             success: true,
             data: {
