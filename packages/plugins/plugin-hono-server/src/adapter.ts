@@ -891,7 +891,9 @@ export class HonoHttpServer implements IHttpServer {
 
     /** `IHttpServer.configureRequestId`: the id's header name and generator, for every route. */
     configureRequestId(options: RequestIdOptions): void {
-        this.requestIds.configure(options);
+        if (!this.requestIds.configure(options)) {
+            this.logger.warn('The configured request id header is not a valid header name; X-Request-Id is used instead', { header: options.header });
+        }
     }
 
     /**
@@ -2271,7 +2273,7 @@ export class HonoHttpServer implements IHttpServer {
         if (!outgoing) return answer;
         if (!(answer instanceof Promise)) return this.noteAnswer(answer, outgoing);
         return new Promise<Response>((resolve, reject) => {
-            this.windowRefusals.set(outgoing, () => resolve(drainWindowRefusal()));
+            this.windowRefusals.set(outgoing, () => resolve(this.requestIds.stamp(request, drainWindowRefusal())));
             answer.then(
                 (response) => {
                     this.windowRefusals.delete(outgoing);

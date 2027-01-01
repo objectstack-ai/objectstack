@@ -609,7 +609,7 @@ When the batch is not atomic and some records fail, each failing entry carries a
 |:---|:---|:---|
 | `Authorization` | Yes | `Bearer <access_token>` |
 | `Content-Type` | Yes | `application/json` |
-| `X-Request-Id` | No | Client-generated request ID for tracing: up to 128 characters of `A-Za-z0-9._:-`; any other value is replaced |
+| `X-Request-Id` | No | Client-generated request ID for tracing: up to 200 characters of `A-Za-z0-9._:-`; any other value is replaced |
 | `X-Environment-Id` | No | Targets a specific environment/project on unscoped routes |
 | `If-Match` | No | Optimistic-concurrency token for `PATCH` / `DELETE` (the `updated_at` you last read). Omit for an unguarded write; the empty entity-tag `""` is refused `400`, not treated as omitted. |
 | `Accept-Language` | No | Locale for translated labels (e.g., `en-US`) |

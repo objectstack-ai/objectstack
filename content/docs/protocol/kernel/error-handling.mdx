@@ -1383,7 +1383,7 @@ Content-Type: application/json
 ```
 
 ⚠️ An inbound id is **validated** before it is echoed: a value that is empty, longer than
-128 characters or outside the accepted character set is discarded and a fresh `req_<hex>` is minted instead.
+200 characters or outside the accepted character set is discarded and a fresh `req_<hex>` is minted instead.
 Do not assume the id you sent is the id that was logged — read it back off the response.
 
 ```javascript

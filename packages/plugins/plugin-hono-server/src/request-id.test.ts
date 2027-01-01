@@ -5,6 +5,7 @@
  * the answer's header, whoever registered the route and whoever answered.
  */
 
+import { request } from 'node:http';
 import { describe, it, expect, afterEach } from 'vitest';
 import { HonoHttpServer } from './adapter';
 
@@ -42,14 +43,13 @@ describe('HonoHttpServer request ids', () => {
         expect(seen).toEqual(['caller-1', 'caller-1', 'made-1', 'made-1']);
     });
 
-    it('accepts 128 characters, and replaces a longer id whole instead of cutting it', async () => {
+    it('accepts 200 characters, and replaces a longer id whole instead of cutting it', async () => {
         const base = await boot((server) => server.get('/r', async (_req, res) => { res.json({}); }));
         const answered = async (id: string) =>
             (await fetch(`${base}/r`, { headers: { 'X-Request-Id': id } })).headers.get('x-request-id');
 
-        expect(await answered('a'.repeat(128))).toBe('a'.repeat(128));
-        expect(await answered('a'.repeat(129))).toMatch(MINTED);
-        expect(await answered('a'.repeat(200))).toMatch(MINTED);
+        for (const length of [128, 129, 200]) expect(await answered('a'.repeat(length))).toBe('a'.repeat(length));
+        expect(await answered('a'.repeat(201))).toMatch(MINTED);
         expect(await answered('has space')).toMatch(MINTED);
     });
 
@@ -70,6 +70,24 @@ describe('HonoHttpServer request ids', () => {
         }
     });
 
+    it('covers the 503 that shutdown gives a request whose body never finished arriving', async () => {
+        const server = new HonoHttpServer(0, undefined, 200);
+        server.getRawApp().post('/upload', async (c: any) => c.text(await c.req.text()));
+        server.setLogger({ debug() {}, info() {}, warn() {}, error() {}, fatal() {} } as never);
+        await server.listen(0);
+        const arrived = new Promise<[number | undefined, unknown]>((resolve, reject) => {
+            const sent = request({
+                port: server.getPort(), host: '127.0.0.1', path: '/upload', method: 'POST',
+                headers: { 'content-type': 'application/json', 'content-length': 100, 'x-request-id': 'upload-1' },
+            }, (res) => { res.resume(); resolve([res.statusCode, res.headers['x-request-id']]); });
+            sent.on('error', reject);
+            sent.write('{"a":');
+        });
+        await new Promise((r) => setTimeout(r, 100));
+        await server.close();
+        expect(await arrived).toEqual([503, 'upload-1']);
+    });
+
     it('sends the id on the configured header, and keeps an option that is left out', async () => {
         const base = await boot((server) => {
             server.get('/r', async (_req, res) => { res.json({}); });
@@ -79,5 +97,32 @@ describe('HonoHttpServer request ids', () => {
         const res = await fetch(`${base}/r`);
         expect(res.headers.get('x-trace')).toBe('fixed');
         expect(res.headers.get('x-request-id')).toBeNull();
+    });
+
+    it('takes a generated id as it is, and answers without the header when no header can carry it', async () => {
+        const seen: unknown[] = [];
+        let next = '';
+        const base = await boot((server) => {
+            server.get('/r', async (req, res) => { seen.push(req.requestId); res.json({}); });
+            server.configureRequestId({ generate: () => next });
+        });
+        for (const [id, sent] of [['two words', 'two words'], ['g'.repeat(300), 'g'.repeat(300)], ['two\nlines', null]] as const) {
+            next = id;
+            const res = await fetch(`${base}/r`);
+            expect([res.status, res.headers.get('x-request-id'), seen.pop()]).toEqual([200, sent, id]);
+        }
+    });
+
+    it.each(['', 'X Request Id'])('falls back to X-Request-Id for the header name %j, which could not be written, and says so once', async (header) => {
+        const warned: string[] = [];
+        const base = await boot((server) => {
+            server.get('/r', async (_req, res) => { res.json({}); });
+            server.setLogger({ debug() {}, info() {}, warn: (m: string) => { warned.push(m); }, error() {}, fatal() {} } as never);
+            server.configureRequestId({ header, generate: () => 'fixed' });
+        });
+        const res = await fetch(`${base}/r`);
+        expect(res.status).toBe(200);
+        expect(warned.filter((m) => m.includes('request id header'))).toHaveLength(1);
+        expect(res.headers.get('x-request-id')).toBe('fixed');
     });
 });

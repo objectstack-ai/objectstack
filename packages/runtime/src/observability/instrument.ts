@@ -109,10 +109,7 @@ export function instrumentRouteHandler(
     return async (req: any, res: any) => {
         // The transport's id when it made one (`IHttpRequest.requestId`): one
         // request has one id. Otherwise this wrapper is the maker.
-        const requestId: string =
-            typeof req?.requestId === 'string' && req.requestId
-                ? req.requestId
-                : resolveRequestId(req?.headers, generateRequestId);
+        const requestId: string = req?.requestId ?? resolveRequestId(req?.headers, generateRequestId);
         try {
             (req as any).requestId = requestId;
         } catch {

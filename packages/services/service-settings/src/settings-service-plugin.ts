@@ -954,6 +954,11 @@ export class SettingsServicePlugin implements Plugin {
   }
 }
 
+/** The audit row keeps a valid request id of up to 128 characters, or none. */
+function recordedRequestId(id: unknown): string | null {
+  return typeof id === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(id) ? id : null;
+}
+
 /** The settings audit trail's tenant and user rungs (organization NOT NULL). */
 export const SETTING_AUDIT_OBJECT = 'sys_setting_audit';
 
@@ -1040,7 +1045,7 @@ export function buildSettingAuditWriter(
           old_hash: entry.oldHash ?? null,
           new_hash: entry.newHash ?? null,
           encrypted: !!entry.encrypted,
-          request_id: entry.requestId ?? null,
+          request_id: recordedRequestId(entry.requestId),
           reason: entry.reason ?? null,
           created_at: new Date().toISOString(),
         };

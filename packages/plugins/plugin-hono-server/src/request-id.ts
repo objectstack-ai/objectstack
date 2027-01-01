@@ -22,10 +22,29 @@ import type { RequestIdOptions } from '@objectstack/spec/contracts';
 const DEFAULT_REQUEST_ID_HEADER = 'X-Request-Id';
 
 export interface RequestIds {
-    /** {@link IHttpServer.configureRequestId}. */
-    configure(options: RequestIdOptions): void;
+    /**
+     * {@link IHttpServer.configureRequestId}. Answers `false` when `header` is
+     * no valid header name: the id is then sent on `X-Request-Id`, because a
+     * name that cannot be written would fail every request.
+     */
+    configure(options: RequestIdOptions): boolean;
     /** The id of the request `c` serves. */
     of(c: Context): string | undefined;
+    /** Put the id of `request` on an answer made outside the app. */
+    stamp(request: Request, response: Response): Response;
+}
+
+/**
+ * Whether the pair can be sent at all. A host's generator may return a value
+ * no header can carry: its request is then answered without one, not failed.
+ */
+function isHeader(name: string, value: string): boolean {
+    try {
+        new Headers().set(name, value);
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 export function installRequestId(app: Hono): RequestIds {
@@ -36,17 +55,19 @@ export function installRequestId(app: Hono): RequestIds {
     app.use('*', async (c, next) => {
         const id = resolveRequestId({ 'x-request-id': c.req.header('x-request-id') }, generate);
         ids.set(c, id);
+        ids.set(c.req.raw, id);
         try {
             // On the request too, so one that passes a second lane (an app
             // mounted inside another, which may hand it a rebuilt `Request`)
             // finds this id there and keeps it.
             c.req.raw.headers.set('x-request-id', id);
         } catch {
-            // A runtime whose request headers are immutable: a mounted app
-            // that gets no id from the caller then makes its own, and the
-            // outer lane's is the one answered.
+            // A runtime whose request headers are immutable, or an id no
+            // header can carry: a mounted app that gets no id from the caller
+            // then makes its own, and the outer lane's is the one answered.
         }
         await next();
+        if (!isHeader(header, id)) return;
         try {
             // In place, so the answer is not rebuilt for one header.
             c.res.headers.set(header, id);
@@ -59,9 +80,17 @@ export function installRequestId(app: Hono): RequestIds {
 
     return {
         configure(options) {
-            if (options.header !== undefined) header = options.header;
             if (options.generate !== undefined) generate = options.generate;
+            if (options.header === undefined) return true;
+            const valid = isHeader(options.header, 'x');
+            header = valid ? options.header : DEFAULT_REQUEST_ID_HEADER;
+            return valid;
         },
         of: (c) => ids.get(c),
+        stamp(request, response) {
+            const id = ids.get(request);
+            if (id !== undefined && isHeader(header, id)) response.headers.set(header, id);
+            return response;
+        },
     };
 }

@@ -23,7 +23,8 @@ routes got one.
   data APIs, raw mounts, refusals and 404s included), and a handler or a
   middleware reads it as `req.requestId`. An app built with `createHonoApp`
   (`@objectstack/hono`) answers `X-Request-Id` by the same rule, always on that
-  header. A request that passes both keeps one id.
+  header. A request that passes both keeps one id, except on a runtime whose
+  request headers cannot be written, where the outer one's id is answered.
 - Both settings audits record that id, and so does the log line of a settings
   route that fails with a 5xx.
 - `IHttpRequest.requestId` and `IHttpServer.configureRequestId` are new and
@@ -32,9 +33,13 @@ routes got one.
 - `observability.requestIdHeader` and `observability.generateRequestId` now
   apply to every route of the main server, not only to the dispatcher's.
 
-**An id of 129 to 200 characters is now replaced.** A caller's `X-Request-Id`
-used to be accepted up to 200 characters; the limit is now 128, the width of
-the columns that store it. A longer one is replaced whole by a new id, never
-cut, so read the id back from the response header. What a custom
-`generateRequestId` returns is held to the same rule (128 characters of
-`A-Za-z0-9._:-`), and a value outside it, or a throw, gives way to the default.
+Which ids are accepted does not change: a caller's `X-Request-Id` up to 200
+characters, and what a custom `generateRequestId` returns. In
+`sys_setting_audit` and `sys_platform_setting_audit` the audit row keeps a
+valid request id of up to 128 characters, or none.
+
+A handler that reads the `x-request-id` request header now finds the id of the
+request there, also when the caller sent none or an invalid one. A
+`generateRequestId` that throws no longer fails the request, and a
+`requestIdHeader` that is no valid header name falls back to `X-Request-Id` and
+is logged once at the start.

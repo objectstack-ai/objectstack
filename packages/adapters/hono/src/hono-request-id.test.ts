@@ -66,7 +66,7 @@ describe('createHonoApp request ids', () => {
     await server.listen(0);
 
     // With a body: the outer lane's body limit hands on a rebuilt `Request`.
-    for (const sent of [undefined, 'caller-2', 'a'.repeat(200)]) {
+    for (const sent of [undefined, 'caller-2', 'a'.repeat(201)]) {
       const res = await fetch(`http://127.0.0.1:${server.getPort()}/api/v1/data/task`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(sent ? { 'X-Request-Id': sent } : {}) },

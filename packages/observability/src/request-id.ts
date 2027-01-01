@@ -9,13 +9,8 @@
  * the runtime dispatcher, which makes one only on a transport that did not.
  */
 
-/**
- * The longest id accepted. An id is stored as well as echoed (`request_id` on
- * `sys_setting_audit` and `sys_platform_setting_audit` holds 128 characters),
- * and a value longer than its column refuses the whole audit row. So an id is
- * accepted only when it fits everywhere it is stored.
- */
-const MAX_REQUEST_ID_LENGTH = 128;
+/** The longest id accepted from a caller. */
+const MAX_REQUEST_ID_LENGTH = 200;
 
 /**
  * Allowed characters in a request id: alphanumerics plus `-_.:`.
@@ -23,14 +18,6 @@ const MAX_REQUEST_ID_LENGTH = 128;
  * with header serialization or log parsing.
  */
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]+$/;
-
-/** `value` as an id, or `undefined` when it is not one. Never shortened. */
-function asRequestId(value: unknown): string | undefined {
-    if (typeof value !== 'string') return undefined;
-    const trimmed = value.trim();
-    if (!trimmed || trimmed.length > MAX_REQUEST_ID_LENGTH) return undefined;
-    return REQUEST_ID_PATTERN.test(trimmed) ? trimmed : undefined;
-}
 
 /**
  * Extract a request id from incoming headers, validating shape. If
@@ -43,7 +30,12 @@ export function extractRequestId(headers: unknown): string | undefined {
     if (!headers || typeof headers !== 'object') return undefined;
     for (const [k, v] of Object.entries(headers as Record<string, unknown>)) {
         if (k.toLowerCase() !== 'x-request-id') continue;
-        return asRequestId(Array.isArray(v) ? v[0] : v);
+        const raw = Array.isArray(v) ? v[0] : v;
+        if (typeof raw !== 'string') return undefined;
+        const trimmed = raw.trim();
+        if (!trimmed || trimmed.length > MAX_REQUEST_ID_LENGTH) return undefined;
+        if (!REQUEST_ID_PATTERN.test(trimmed)) return undefined;
+        return trimmed;
     }
     return undefined;
 }
@@ -71,10 +63,9 @@ export function generateRequestId(): string {
 /**
  * Return the incoming request id if valid, otherwise mint one.
  *
- * A host's own `generate` is held to the same rule as a caller's id: a value
- * that is not a valid id, or a generator that throws, gives way to
- * {@link generateRequestId}, so a generator can neither fail a request nor
- * hand on an id that does not fit where it is stored.
+ * What a host's own `generate` returns is taken as it is. One that throws, or
+ * returns nothing, gives way to {@link generateRequestId}: the transport calls
+ * it for every request, so it must not be able to fail them all.
  */
 export function resolveRequestId(
     headers: unknown,
@@ -82,11 +73,9 @@ export function resolveRequestId(
 ): string {
     const incoming = extractRequestId(headers);
     if (incoming !== undefined) return incoming;
-    let made: string | undefined;
     try {
-        made = asRequestId(generate());
+        return generate() ?? generateRequestId();
     } catch {
-        made = undefined;
+        return generateRequestId();
     }
-    return made ?? generateRequestId();
 }

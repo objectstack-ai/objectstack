@@ -103,22 +103,36 @@ export interface IHttpRequest {
      * response header, so a handler that logs or stores it records what the
      * caller can quote.
      *
+     * A caller's id is valid with 1 to 200 characters of `A-Za-z0-9._:-`;
+     * another value is replaced whole, never cut. What a host's own generator
+     * returns is taken as it is. The settings audit row keeps a valid request
+     * id of up to 128 characters, or none.
+     *
      * A transport that provides it sets it on EVERY request it builds, and is
-     * the only maker: a consumer that finds it reads it and makes no second
-     * one. It correlates, it does not identify: a caller can choose it, so
+     * then the only maker: a consumer that finds it reads it and makes no
+     * second one. It correlates, it does not identify: a caller can choose it, so
      * never authorize or de-duplicate by it.
      *
      * Optional because not every transport makes one. Where it is absent,
-     * record none rather than inventing one.
+     * record none rather than inventing one. The one exception is the runtime
+     * dispatcher, which then makes an id for each request to its own routes
+     * and sets it here.
      */
     requestId?: string;
 }
 
 /** How a transport names and makes request ids: {@link IHttpServer.configureRequestId}. */
 export interface RequestIdOptions {
-    /** Response header the id is sent on. Default `X-Request-Id`. */
+    /**
+     * Response header the id is sent on. Default `X-Request-Id`. A value that
+     * is no valid header name falls back to the default: it must not fail a
+     * request.
+     */
     header?: string;
-    /** Makes an id for a request that brought no valid one. */
+    /**
+     * Makes an id for a request that brought no valid one. Its value is taken
+     * as it is; a throw gives way to the transport's own generator.
+     */
     generate?: () => string;
 }
 

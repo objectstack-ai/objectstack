@@ -153,9 +153,10 @@ A host behind its own reverse proxy still declares that proxy with `server.trust
 ## Request id
 
 Every request has one id, by the main server's rule: the caller's `X-Request-Id` when it
-is valid (128 characters at most, `A-Za-z0-9._:-`), otherwise a minted `req_<hex>`. Every
+is valid (200 characters at most, `A-Za-z0-9._:-`), otherwise a minted `req_<hex>`. Every
 answer carries it in `X-Request-Id`, and an app mounted inside another keeps the id the
-outer one gave. The header name is fixed on this app: the dispatcher plugin's
+outer one gave (on a runtime whose request headers cannot be written, the outer one's is
+answered). The header name is fixed on this app: the dispatcher plugin's
 `observability` options do not reach it. A host with an id of its own sets it as
 `x-request-id` on the request before this app handles it.
 

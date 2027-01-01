@@ -105,9 +105,8 @@ export interface DispatcherPluginConfig {
      *   - `generateRequestId`: customize the format of minted request
      *     ids (default: `req_<uuid>` via `crypto.randomUUID`). The
      *     incoming `X-Request-Id` header is honored when present and
-     *     well-formed, regardless of this setting. A generated value that
-     *     is not a valid id (128 characters at most, `A-Za-z0-9._:-`) gives
-     *     way to the default.
+     *     well-formed, regardless of this setting. Where the generator
+     *     throws, the default is used.
      *
      *   - `requestIdHeader`: response header name to echo the id back
      *     on. Defaults to `X-Request-Id`.
