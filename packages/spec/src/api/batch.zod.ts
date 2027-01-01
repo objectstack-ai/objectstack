@@ -169,8 +169,8 @@ export type MatchFields = z.input<typeof MatchFieldsSchema>;
  * {@link BatchUpdateRequestSchema}'s refinement and, for a caller in process,
  * the protocol's `batchData`. Both answer `400 INVALID_REQUEST`.
  *
- * It reads the request as sent and assumes nothing of its shape: a caller in
- * process has had no schema before it.
+ * It reads the request as sent and assumes nothing of what its keys hold: a
+ * caller in process has had no schema before it.
  */
 export function misplacedMatchFieldsRefusal(
   request: { operation?: unknown; matchFields?: unknown; records?: unknown; options?: unknown },

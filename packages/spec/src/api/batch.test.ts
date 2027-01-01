@@ -486,6 +486,12 @@ describe('[#47192] BatchUpdateRequestSchema refuses a matchFields it would not r
     expect(parsed.error.issues[0]?.message).toMatch(new RegExp(`: ${remedy} it\\b`));
   });
 
+  it('a retired key beside it is a fault of shape, and is the one named', () => {
+    const parsed = BatchUpdateRequestSchema.safeParse({ operation: 'upsert', records: [row], options: { ...stray, validateOnly: true } });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) expect(parsed.error.issues.map((issue) => issue.path)).toEqual([['options', 'validateOnly']]);
+  });
+
   it('a row\'s own data may hold a field of that name, and another undeclared key is still stripped', () => {
     const parsed = BatchUpdateRequestSchema.safeParse({
       operation: 'upsert', records: [{ data: { matchFields: 'x' }, note: 1 }], options: { note: 1 },

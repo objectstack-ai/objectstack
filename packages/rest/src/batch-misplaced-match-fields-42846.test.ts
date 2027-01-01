@@ -57,13 +57,13 @@ async function boot() {
   /** The same request from a caller in process, who has had no request schema. */
   const inProcess = async (body: unknown) => protocol.batchData({ object: INVOICE.name, request: body, context: { userId: 'test-user' } })
     .then(() => ({ status: 200 }), (e: any) => ({ status: e.status, code: e.code, error: e.message }));
-  const batch = async (body: unknown) => {
+  const batch = async (body: unknown, object: string = INVOICE.name) => {
     const res: any = {
       write: () => true, end: noop, header: () => res,
       status: (code: number) => { res._status = code; return res; },
       json: (json: any) => { res._json = json; return res; },
     };
-    await route!.handler({ method: 'POST', params: { object: INVOICE.name }, query: {}, headers: {}, body } as any, res);
+    await route!.handler({ method: 'POST', params: { object }, query: {}, headers: {}, body } as any, res);
     return { status: res._status ?? 200, body: res._json };
   };
   const stored = async () => (await engine.find(INVOICE.name, {})) as Array<Record<string, any>>;
@@ -141,6 +141,8 @@ describe('[#42846] POST /data/:object/batch refuses a matchFields it would not r
     ['the key on the request of a create', { operation: 'create', matchFields: ['erp_ref'], records: [{ data: {} }] }],
     ['a row with an id beside the key', { operation: 'upsert', matchFields: ['erp_ref'], records: [{ id: 'x', data: {} }] }],
     ['a stray atomic', { operation: 'upsert', atomic: true, records: [{ data: {} }] }],
+    ['an empty key on the request', { operation: 'upsert', matchFields: [], records: [{ data: {} }] }],
+    ['an empty expectedVersion', { operation: 'upsert', records: [{ data: {}, expectedVersion: '' }] }],
     ['more rows than a batch may have', { operation: 'upsert', records: Array.from({ length: 1001 }, () => ({ data: {} })) }],
   ])('with %s as well: the same answer over HTTP and in process', async (_label, body) => {
     const { batch, inProcess } = await boot();
@@ -148,6 +150,13 @@ describe('[#42846] POST /data/:object/batch refuses a matchFields it would not r
     const answer = await batch(sent);
     expect(said(answer)).toMatchObject({ status: 400, code: 'INVALID_REQUEST', error: expect.stringContaining('options.matchFields') });
     expect(said(answer)).toEqual(await inProcess(sent));
+  });
+
+  it('on an object that is not registered the schema answers first, as it does for every refusal of its own', async () => {
+    const { batch } = await boot();
+    const sent = { operation: 'upsert', records: [{ data: {} }] };
+    expect(await batch(sent, 'mm_absent')).toMatchObject({ status: 404, body: { code: 'OBJECT_NOT_FOUND' } });
+    expect(await batch({ ...sent, options: { matchFields: ['erp_ref'] } }, 'mm_absent')).toMatchObject({ status: 400, body: { code: 'INVALID_REQUEST' } });
   });
 
   it('a body of the wrong shape stays VALIDATION_FAILED, naming the shape', async () => {
