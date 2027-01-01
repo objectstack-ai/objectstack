@@ -8,7 +8,7 @@ feat(plugin-security)!: an app's automation adds rows only to an append-only obj
 
 Clause-②: yes (narrowing)
 Metadata-protocol: semantic
-Skills-docs: follow-up owed
+Skills-docs: follow-up #47653
 
 <!-- adr-0087: registered app-automation-append-only-insert-refused -->
 
