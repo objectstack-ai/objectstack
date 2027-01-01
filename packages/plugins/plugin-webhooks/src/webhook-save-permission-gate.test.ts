@@ -169,6 +169,12 @@ describe('which saves are asked', () => {
         expect((await stored()).filter((r) => r.active)).toHaveLength(1);
     });
 
+    it('an update by id that stores the row it was judged on is asked once', async () => {
+        const { asked, as, update } = await withStoredRow();
+        await update({ url: 'https://receiver.example/other' }, as('u_all'));
+        expect(asked.map((q) => q.object)).toEqual(['contact']);
+    });
+
     it('an update is judged as the row it leaves: a new address, and a new object', async () => {
         const { as, stored, update } = await withStoredRow({ object_name: 'invoice' });
         const some = as('u_some', NO_RECORDS);
