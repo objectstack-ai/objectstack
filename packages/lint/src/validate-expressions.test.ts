@@ -4436,9 +4436,9 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
   },
   {
     // [#46538] One `formColumns[]` entry: whether the column is in the grid,
-    // and its `name` for the location.
+    // its `name` for the location, and [#46579] its two cell rules.
     receiver: 'gridColumn',
-    expected: ['name', 'visibleWhen'],
+    expected: ['name', 'readonlyWhen', 'requiredWhen', 'visibleWhen'],
     declaredBy: 'InlineGridColumnSchema',
     keys: () => shapeKeysOf(InlineGridColumnSchema),
   },

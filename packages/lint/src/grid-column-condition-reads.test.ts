@@ -93,3 +93,32 @@ describe('#46538 — formColumns[].visibleWhen', () => {
     expect(saved('parent.has_shelves == true')).toEqual([]);
   });
 });
+
+describe('#46579 — formColumns[].readonlyWhen and .requiredWhen', () => {
+  const withRule = (slot: string, source: string) => validateStackExpressions({
+    objects: [{
+      ...RECEIPT,
+      fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'wms_receipt_line', formColumns: [{ name: 'shelf', [slot]: source }] }],
+    }, LINE],
+  });
+
+  it.each([
+    ['readonlyWhen', "data.shelf != ''", 'reads `data`', 'never be locked'],
+    ['readonlyWhen', "previous.shelf != ''", 'reads `previous`', 'never be locked'],
+    ['requiredWhen', "current_user.id != ''", 'reads `current_user`', 'never be marked as required'],
+    ['requiredWhen', "shelf != ''", 'the bare name `shelf`', 'never be marked as required'],
+  ])('refuses %s: %s, and names both roots to write', (slot, source, names, consequence) => {
+    const found = withRule(slot, source);
+    expect(found.map((f) => [f.where, f.severity, f.source]))
+      .toEqual([[`object 'wms_receipt' · field group 'lines' · column 'shelf' ${slot}`, 'error', source]]);
+    for (const part of [names, consequence, '`record.<field>`', '`parent.<field>`']) expect(found[0]!.message).toContain(part);
+  });
+
+  it.each(['readonlyWhen', 'requiredWhen'])('%s reads the line and the header', (slot) => {
+    expect(withRule(slot, "record.shelf != '' && parent.has_shelves == true")).toEqual([]);
+  });
+
+  it.each(['readonlyWhen', 'requiredWhen'])('leaves a %s that does not parse to the syntax check, reported once', (slot) => {
+    expect(withRule(slot, 'record.shelf ==')).toHaveLength(1);
+  });
+});
