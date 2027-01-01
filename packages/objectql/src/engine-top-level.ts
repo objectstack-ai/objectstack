@@ -28,7 +28,7 @@ import { judgeCollectionItemOwnerStamp, isCustomizationPackage } from '@objectst
 import { permissionExtensionsInstallRefusal } from './permission-extension-install-refusal.js';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { FlowFunctionEffect } from '@objectstack/spec/automation';
-import { filterTokenContextFrom, resolveFilterTokens } from '@objectstack/core';
+import { filterTokenContextFrom, multiValueStorageForm, resolveFilterTokens } from '@objectstack/core';
 import type { IDataDriver } from '@objectstack/core';
 import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
 import { judgePermissionSetOwnerBinding } from '@objectstack/spec/security';
@@ -1481,6 +1481,12 @@ export interface FormulaPlanEntry {
   stored?: true;
   /** [#46822] Set on a stored entry that is a `currency` field: the currency its value is rounded to. */
   currency?: StoredCurrencySource;
+  /**
+   * [#46958] Set on a stored entry whose field holds a list (`isMultiValueField`):
+   * one computed value is put in a list (`multiValueStorageForm`), as one a person
+   * sends is, so every pass, every rule and the column see the one form.
+   */
+  list?: true;
 }
 
 /**
@@ -3199,7 +3205,8 @@ function applyFormulaPlan(
         ? { ok: false as const, error: { kind: 'runtime' as const, message: UNPARSEABLE_DATE_FAULT } }
         : evaluated;
       if (r.ok) {
-        rec[fp.name] = fp.currency && rounding ? rounding(fp, rec, r.value) : roundFormulaValue(r.value, fp.scale);
+        const value = fp.currency && rounding ? rounding(fp, rec, r.value) : roundFormulaValue(r.value, fp.scale);
+        rec[fp.name] = fp.list ? multiValueStorageForm(value) : value;
         continue;
       }
       // [#22019] The answer stays `null` — a formula that cannot be computed
@@ -3425,7 +3432,10 @@ function planStoredExpressions(schema: any): FormulaPlanEntry[] {
   const plan: FormulaPlanEntry[] = [];
   for (const [name, def] of Object.entries(fields as Record<string, any>)) {
     if (def && typeof def === 'object' && def.type !== 'formula' && def.expression) {
-      plan.push({ ...formulaPlanEntry(name, def, fields), stored: true, currency: storedCurrencySourceOf(def, fields) });
+      plan.push({
+        ...formulaPlanEntry(name, def, fields), stored: true, currency: storedCurrencySourceOf(def, fields),
+        ...(isMultiValueField(def) ? { list: true as const } : {}),
+      });
     }
   }
   return inReadOrder(plan);
@@ -3669,10 +3679,10 @@ function settleBulkStoredExpressions(
   const refused: FieldValidationError[] = [];
   for (const entry of plan) {
     delete out[entry.name];
-    const moved = after.some((values, i) => !Object.is(values[entry.name], before[i]?.[entry.name]));
+    const moved = after.some((values, i) => !servedAsStored(values[entry.name], before[i]?.[entry.name]));
     if (!moved) continue;
     const first = after[0]?.[entry.name];
-    if (after.every((values) => Object.is(values[entry.name], first))) {
+    if (after.every((values) => servedAsStored(values[entry.name], first))) {
       out[entry.name] = first;
       continue;
     }
@@ -3692,7 +3702,8 @@ function settleBulkStoredExpressions(
  * [#24619] Write a by-id update's computed values onto its patch: a key the
  * caller (or a hook) sent is overwritten, and a key the patch does not carry
  * is added only when the computed value differs from the stored one — a patch
- * that moves none of the expression's inputs writes nothing extra.
+ * that moves none of the expression's inputs writes nothing extra. [#46958] A
+ * list is compared by its members ({@link servedAsStored}): each pass makes a new one.
  */
 function applyStoredExpressionsToPatch(
   patch: Record<string, unknown>,
@@ -3700,7 +3711,7 @@ function applyStoredExpressionsToPatch(
   prior: Record<string, unknown> | null | undefined,
 ): void {
   for (const [name, value] of Object.entries(computed)) {
-    if (Object.prototype.hasOwnProperty.call(patch, name) || !Object.is(prior?.[name], value)) patch[name] = value;
+    if (Object.prototype.hasOwnProperty.call(patch, name) || !servedAsStored(prior?.[name], value)) patch[name] = value;
   }
 }
 
@@ -3724,8 +3735,9 @@ function applyStoredExpressionsToPatch(
  *    console grid's consistent save — is told nothing, because nothing it
  *    sent was replaced.
  *
- * `Object.is`, the comparison the compute passes themselves use: the caller's
- * values were normalized (blank and numeric strings) before the snapshot.
+ * {@link servedAsStored}, the comparison the compute passes themselves use: the
+ * caller's values were normalized (blank and numeric strings) before the snapshot.
+ * [#46958] One value sent for a list field is compared as the list it is stored as.
  */
 function replacedStoredExpressionFields(
   plan: readonly FormulaPlanEntry[],
@@ -3735,10 +3747,11 @@ function replacedStoredExpressionFields(
 ): string[] {
   if (!supplied || !present) return [];
   const replaced: string[] = [];
-  for (const { name } of plan) {
+  for (const { name, list } of plan) {
     if (!Object.prototype.hasOwnProperty.call(supplied, name)) continue;
     if (!Object.prototype.hasOwnProperty.call(present, name)) continue;
-    if (stored.some((row) => !Object.is(row?.[name], supplied[name]))) replaced.push(name);
+    const sent = list ? multiValueStorageForm(supplied[name]) : supplied[name];
+    if (stored.some((row) => !servedAsStored(row?.[name], sent))) replaced.push(name);
   }
   return replaced;
 }

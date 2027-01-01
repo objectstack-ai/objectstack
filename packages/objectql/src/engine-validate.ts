@@ -43,6 +43,7 @@
  */
 
 import { withOperationTimezone } from './context-timezone.js';
+import { multiValueStorageForm } from '@objectstack/core';
 import { RAW_FILE_VALUES_CONTEXT_KEY } from '@objectstack/spec/data';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -689,6 +690,11 @@ export async function validate(
   // and nothing below runs or is read for it. Where a hook may still fill an
   // input, a fault is not the write's answer, so it is not reported.
   const storedExpressionPlan = planStoredExpressions(schemaForValidation);
+  // [#46958] One value an earlier release stored bare in a list field counts as
+  // the list it stands for, as the update's judgement of the field counts it.
+  for (const { name } of storedExpressionPlan.filter((entry) => entry.list)) {
+    for (const stored of storedRows) if (stored && name in stored) stored[name] = multiValueStorageForm(stored[name]);
+  }
   const faultSink = appMayFill || !mayWrite ? undefined : this.facade['formulaFaultSink'](object);
   const { replaced: expressionReplacedPerRow, refusals: conversionRefusals } = storedExpressionPlan.length === 0 ? { replaced: [], refusals: [] } : await computePreviewedExpressions(this, storedExpressionPlan, {
     object, schema: schemaForValidation, mode, context: options?.context, mayWrite, permissionResolution,
