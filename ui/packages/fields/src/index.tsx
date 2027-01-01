@@ -3621,6 +3621,9 @@ const WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set([
   'sharing-rule-ref',
   'setting-ref',
   'job-ref',
+  'notification-topic',
+  'notification-channel',
+  'approval-note',
   'filter-condition',
   'position-ref',
   'permission-ref',
@@ -4414,6 +4417,11 @@ registerFieldRenderer('setting-ref', TextCellRenderer);
 // The name a job is scheduled under: the host's face names a platform job in the
 // reader's language (objectstack#45905).
 registerFieldRenderer('job-ref', TextCellRenderer);
+// A notification's topic and channel, and the note of an approval action: the
+// host's faces name what each stores, in the reader's language.
+registerFieldRenderer('notification-topic', TextCellRenderer);
+registerFieldRenderer('notification-channel', TextCellRenderer);
+registerFieldRenderer('approval-note', TextCellRenderer);
 // The registry-name keys draw their label in this package: the reader is the
 // edit widget's own `listMetadataItems` catalog, one shared read per data
 // source and type, which `check:eager-closure` weighs with the rest of it.

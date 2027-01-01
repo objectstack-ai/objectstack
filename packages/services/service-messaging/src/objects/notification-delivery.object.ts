@@ -207,8 +207,14 @@ export const NotificationDelivery = ObjectSchema.create({
             // sys_device_code.status), so a future channel id is never refused
             // by the column.
             maxLength: 64,
+            // Drawn as the channel's name in the reader's language.
+            widget: 'notification-channel',
         }),
-        topic: Field.text({ label: 'Topic', searchable: true }),
+        topic: Field.text({ label: 'Topic', searchable: true,
+            // Drawn as the topic's name in the reader's language; the stored
+            // topic stays what a filter and a search take.
+            widget: 'notification-topic',
+        }),
 
         // P3b-2 digest: when the recipient's preference batches this channel
         // (`digest: daily|weekly`), the row enqueues deferred to the next window

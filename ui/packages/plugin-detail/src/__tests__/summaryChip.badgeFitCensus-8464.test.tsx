@@ -174,6 +174,11 @@ const CENSUS: ReadonlyArray<readonly [type: string, text: string, verdict: Verdi
   // A job's stored name (`job-ref`, objectstack#45905): an object value names
   // no job, so it draws the coerced name.
   ['job-ref', 'Acme Corp', 'fit'],
+  // A notification's topic and channel, and an approval action's note: an
+  // object value names none of them, so each draws the coerced name.
+  ['notification-topic', 'Acme Corp', 'fit'],
+  ['notification-channel', 'Acme Corp', 'fit'],
+  ['approval-note', 'Acme Corp', 'fit'],
   // The sharing-rule object picker's key (objectstack#31217): `object-ref`'s
   // default text face, the coerced name.
   ['shareable-object-ref', 'Acme Corp', 'fit'],

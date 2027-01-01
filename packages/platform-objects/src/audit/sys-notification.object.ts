@@ -168,6 +168,9 @@ export const SysNotification = ObjectSchema.create({
       searchable: true,
       description: 'Notification topic, e.g. task.assigned, collab.mention',
       group: 'Event',
+      // Drawn as the topic's name in the reader's language; the stored topic
+      // stays what a filter and a search take.
+      widget: 'notification-topic',
     }),
 
     payload: Field.json({

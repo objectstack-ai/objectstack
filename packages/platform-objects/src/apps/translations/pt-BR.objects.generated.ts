@@ -5406,7 +5406,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Fonte",
-        help: "A fonte como os chamadores a nomeiam: NAMESPACE-NAME para a fonte de um pacote; caso contrário, o nome simples."
+        help: "O nome da fonte: é ele que se informa onde uma fonte de conhecimento é pedida, por exemplo em um termo de pesquisa."
       },
       source_label: {
         label: "Nome da fonte",
@@ -5560,7 +5560,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Fonte de conhecimento",
-        help: "A única fonte de conhecimento à qual o termo se aplica, como quem a chama a nomeia: NAMESPACE-NAME para a fonte de um pacote, o nome simples caso contrário. Vazio: todas as fontes de conhecimento da implantação."
+        help: "A única fonte de conhecimento à qual o termo se aplica, pelo nome mostrado no campo “Fonte” de Estado de sincronização de conhecimento. Vazio: todas as fontes de conhecimento da implantação."
       },
       enabled: {
         label: "Habilitado",
@@ -5590,7 +5590,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Fonte de conhecimento",
-            helpText: "NAMESPACE-NAME para a fonte de um pacote; caso contrário, o nome simples. Informada, seus próprios termos de pesquisa se aplicam e os trechos de cada termo são contados nela."
+            helpText: "O nome mostrado no campo “Fonte” de Estado de sincronização de conhecimento. Se informado, os termos de pesquisa próprios dessa fonte se aplicam e os trechos de cada termo são contados nela."
           }
         },
         resultDialog: {

@@ -5406,7 +5406,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Source",
-        help: "La source telle que les appelants la nomment : NAMESPACE-NAME pour la source d'un paquet, le nom seul sinon."
+        help: "Le nom de la source : c’est lui qu’il faut saisir là où une source de connaissances est demandée, par exemple dans un terme de recherche."
       },
       source_label: {
         label: "Nom de la source",
@@ -5560,7 +5560,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Source de connaissances",
-        help: "L’unique source de connaissances à laquelle le terme s’applique, telle que ses appelants la nomment : NAMESPACE-NAME pour la source d’un paquet, le nom seul sinon. Vide : toutes les sources de connaissances du déploiement."
+        help: "L’unique source de connaissances à laquelle le terme s’applique, sous le nom affiché dans le champ « Source » de État de synchronisation des connaissances. Vide : toutes les sources de connaissances du déploiement."
       },
       enabled: {
         label: "Activé",
@@ -5590,7 +5590,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Source de connaissances",
-            helpText: "NAMESPACE-NAME pour la source d'un paquet, le nom seul sinon. Indiquée, ses propres termes de recherche s'appliquent et les passages de chaque terme y sont comptés."
+            helpText: "Le nom affiché dans le champ « Source » de État de synchronisation des connaissances. S’il est indiqué, les termes de recherche propres à cette source s’appliquent et les passages de chaque terme y sont comptés."
           }
         },
         resultDialog: {

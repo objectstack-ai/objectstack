@@ -168,7 +168,7 @@ export const SysSearchTerm = ObjectSchema.create({
       required: false,
       maxLength: 255,
       description:
-        "The one knowledge source the term applies to, as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise. " +
+        "The one knowledge source the term applies to, by the name shown in the Source field of Knowledge Sync State. " +
         'Empty: every knowledge source of the deployment.',
       group: 'Term',
     }),
@@ -258,7 +258,7 @@ export const SysSearchTerm = ObjectSchema.create({
           label: 'Knowledge Source',
           required: false,
           helpText:
-            "NAMESPACE-NAME for a package's source, the bare name otherwise. Named, its own search terms apply and each term's passages are counted there.",
+            "The name shown in the Source field of Knowledge Sync State. When set, that source's own search terms apply and each term's passages are counted there.",
         },
       ],
       resultDialog: {

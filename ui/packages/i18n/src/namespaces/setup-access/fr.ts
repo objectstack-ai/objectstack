@@ -1271,6 +1271,16 @@ const fr = {
       approvals: "Les flux d’approbation se conçoivent dans App Studio.",
       assignmentRule: "Les règles d’attribution fournies par les applications se conçoivent dans App Studio.",
     },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "personne inconnue",
+      unknownTarget: "une personne ou un poste inconnu",
+      handOver: "Réattribuer à {{to}}",
+      notify: "Prévenir les approbateurs",
+      notifyWith: "Prévenir les approbateurs et {{to}}",
+      autoApprove: "Approuver automatiquement",
+      autoReject: "Rejeter automatiquement",
+    },
   },
 };
 

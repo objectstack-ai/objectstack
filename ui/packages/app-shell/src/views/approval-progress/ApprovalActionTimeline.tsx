@@ -36,6 +36,7 @@ import type { ApprovalActionAttachmentLite, ApprovalActionLite } from '../../hoo
 import { isViaOverrideRow } from '../../utils/approvalOverride.js';
 import { isSystemNote } from '../../utils/approvalSystemNote.js';
 import { formatIdentity } from '../../utils/approverIdentity.js';
+import { parseOooSubstituteNote } from './approvalNotes.js';
 import { useApproverDirectory, type ApproverDirectory } from '../../hooks/useApproverDirectory.js';
 
 /** Timeline dot color per action kind — same palette as the Approval Center. */
@@ -125,34 +126,6 @@ export function isRefusedRestore(a: Pick<ApprovalActionLite, 'action' | 'comment
  */
 export function isUnchangedRestore(a: Pick<ApprovalActionLite, 'action' | 'comment' | 'restore_unchanged'>): boolean {
   return a.action === 'restore' && !isRefusedRestore(a) && a.restore_unchanged === true;
-}
-
-/** The two people and the reason an `ooo_substitute` row's stored note names. */
-export interface OooSubstituteNote {
-  /** The out-of-office approver's user id. */
-  from: string;
-  /** The substitute's user id. */
-  to: string;
-  /** The reason the server recorded, or `null` when it wrote none. */
-  reason: string | null;
-}
-
-/**
- * The stored note of an `ooo_substitute` row, read back into its parts.
- *
- * The approvals service writes that row's `comment` as the two user ids and,
- * when it has one, the reason: `FROM → TO` or `FROM → TO — REASON`. It keeps
- * the ids on purpose (the row is an audit trail of identities), so naming the
- * people is the reader's job. A note of any other shape, or on any other
- * kind, is `null`: the timeline then shows it as written.
- */
-export function parseOooSubstituteNote(
-  a: Pick<ApprovalActionLite, 'action' | 'comment'>,
-): OooSubstituteNote | null {
-  if (a.action !== 'ooo_substitute' || typeof a.comment !== 'string') return null;
-  const m = /^(\S+) \u2192 (\S+)(?: \u2014 ([\s\S]*\S[\s\S]*))?$/u.exec(a.comment.trim());
-  if (!m) return null;
-  return { from: m[1], to: m[2], reason: m[3]?.trim() || null };
 }
 
 /** The directory reference a user id is looked up by (`useApproverDirectory`). */

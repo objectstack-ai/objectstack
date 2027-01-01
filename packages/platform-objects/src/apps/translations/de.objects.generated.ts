@@ -5406,7 +5406,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Quelle",
-        help: "Die Quelle, wie Aufrufer sie nennen: NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name."
+        help: "Der Name der Quelle. Geben Sie ihn dort ein, wo nach einer Wissensquelle gefragt wird, etwa bei einem Suchbegriff."
       },
       source_label: {
         label: "Quellenname",
@@ -5560,7 +5560,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Wissensquelle",
-        help: "Die eine Wissensquelle, für die der Begriff gilt, so benannt wie von ihren Aufrufern: NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name. Leer: alle Wissensquellen der Bereitstellung."
+        help: "Die eine Wissensquelle, für die der Begriff gilt, mit dem Namen, den das Feld „Quelle“ im Wissens-Synchronisierungsstatus zeigt. Leer: alle Wissensquellen der Bereitstellung."
       },
       enabled: {
         label: "Aktiviert",
@@ -5590,7 +5590,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Wissensquelle",
-            helpText: "NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name. Angegeben, gelten ihre eigenen Suchbegriffe, und die Passagen jedes Begriffs werden dort gezählt."
+            helpText: "Der Name, den das Feld „Quelle“ im Wissens-Synchronisierungsstatus zeigt. Angegeben, gelten die eigenen Suchbegriffe dieser Quelle, und die Passagen jedes Begriffs werden dort gezählt."
           }
         },
         resultDialog: {
