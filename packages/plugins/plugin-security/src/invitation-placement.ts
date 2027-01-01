@@ -49,6 +49,7 @@
 
 import { isGrantExpired, resolveUserAuthzGrants } from '@objectstack/core';
 import { PermissionDeniedError } from './errors.js';
+import { assertInvitedPositionsInCatalog } from './position-catalog-refusal.js';
 
 const SYSTEM_CTX = { isSystem: true } as const;
 
@@ -69,6 +70,10 @@ export interface InvitationPlacementService {
    * actor may not place into this unit / with these positions, or may not
    * assign them without a unit, and for every actor when the unit does not exist, is switched off, or belongs to an
    * organization other than the invitation's.
+   *
+   * [#47127] Past that, throws `VALIDATION_FAILED` (400) when a position names
+   * nothing in the security catalog, as the direct assignment does. Judged here
+   * only: a stored invitation whose position is gone is still accepted.
    */
   assertIssuable(args: {
     intent: InvitationPlacementIntent;
@@ -279,6 +284,8 @@ export function createInvitationPlacementService(
         await assertAssignable(intent, organizationId, context);
       }
       if (intent.businessUnitId) await invitableUnit(intent.businessUnitId, organizationId ?? null);
+      // Last: an issuer who may not place at all learns nothing of the catalog.
+      await assertInvitedPositionsInCatalog({ ql, logger }, intent.positions, context);
     },
 
     async apply({ intent, userId, organizationId, grantedBy }) {
