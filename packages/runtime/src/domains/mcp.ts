@@ -42,7 +42,7 @@ import {
 // the environment's metadata asks, read through this transport's one posture read.
 import { packageResolutionClosure, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 import { isPlatformPackage } from '../platform-package.js';
-import { carryAdmittedSession, shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, userTextLocalesOf, resolveCallerIdentity, resolveLocalizationContext, type CallerIdentity } from '@objectstack/core';
+import { carryAdmittedSession, shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, userTextLocalesOf, resolveCallerIdentity, type CallerIdentity } from '@objectstack/core';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { buildApiError } from '../error-envelope.js';
 import * as actionExec from '../action-execution.js';
@@ -61,6 +61,7 @@ import { resolveOpenAuthoringInjection } from './mcp-authoring.js';
 import { createPackageDocMembers, packageDocsReadGate, type PackageDocsProtocol } from './mcp-package-docs.js';
 // [#42678] `list_actions`' ask for the edit right a declarative update needs.
 import { createActionEditGate } from './mcp-action-edit-gate.js';
+import { mcpOrganizationCurrency } from './mcp-organization-currency.js';
 // [#28715] The engine's own reading of "this field declares options" (its
 // `label()` map is built from it), never a second spelling here.
 import { declaresOptions } from '@objectstack/formula';
@@ -1298,28 +1299,6 @@ export function buildMcpBridge(
         };
     };
 
-    /**
-     * [#47750] The default currency of this caller's organization, for an
-     * amount that has none of its own: the request's `ExecutionContext.currency`,
-     * the one the analytics columns carry. Absent there, it may be unset or it
-     * may not have been read, so the same reading is asked again (it is
-     * memoized) and answers which: `null` for none set, `undefined` for a read
-     * that failed. Every signed-in caller is told it already
-     * (`GET /auth/me/localization`), so no `setup.access` is asked.
-     */
-    const organizationCurrency = async (): Promise<string | null | undefined> => {
-        if (ec?.currency) return ec.currency;
-        if (!ec?.userId) return undefined;
-        const service = (name: string) => deps.resolveService(context, name, envId).catch(() => undefined);
-        const localization = await resolveLocalizationContext({
-            ql: (await deps.getObjectQL(context, envId).catch(() => undefined)) ?? await service('objectql'),
-            settings: await service('settings'),
-            organizationId: ec.tenantId,
-            userId: ec.userId,
-        });
-        return localization.currency ?? (localization.readFailed ? undefined : null);
-    };
-
     const bridge = {
         listObjects: () => listObjectSummaries(),
         /**
@@ -1499,6 +1478,9 @@ export function buildMcpBridge(
                 (obj: string) => refuseUnjudgeableObject(obj, 'get'));
             return res?.record ?? res ?? null;
         },
+        // [#47750] The organization's default currency, beside the amounts the
+        // two read tools answer.
+        organizationCurrency: () => mcpOrganizationCurrency(deps, context),
         aggregate: async (object: string, o: any) => {
             // NOTE: `driver` (the raw per-env db driver) is deliberately NOT
             // passed — callData's aggregate branch resolves the ObjectQL
@@ -1560,7 +1542,6 @@ export function buildMcpBridge(
         // compose (`ifNotRecorded`): this request's, as the dataset tools'
         // `nextStep` reads it on this door (`userTextLocalesOf`).
         userTextLocales: async (): Promise<readonly string[]> => userTextLocalesOf(ec),
-        organizationCurrency,
         // [#38363] `get_current_user`: the caller's own identity facts, through
         // the one resolver ({@link resolveCallerIdentity}), every read by id
         // AS this request's caller through {@link callData} — the data API's
@@ -1936,7 +1917,7 @@ export function buildMcpBridge(
         // [ADR-0149 D2] The dataset seam (`list_datasets` / `query_dataset`),
         // carried only where the analytics service serves its executor.
         ...(seams.datasetTools
-            ? datasetToolMembers(seams.datasetTools, getProtocol, ec, deps, context, organizationCurrency, datasetFieldLabelRead)
+            ? datasetToolMembers(seams.datasetTools, getProtocol, ec, deps, context, datasetFieldLabelRead)
             : {}),
         // [#35442] The docs seam (`search_package_docs` / `read_package_doc`),
         // carried only where the protocol serves the `/meta` list read. Every
@@ -2291,8 +2272,8 @@ function fieldOfObject(def: any, field: string): { label?: unknown; options?: an
  * - The narrowing probe is the bridge's own `diagnoseDelegation` read, asked
  *   of this request's security service, so `query_dataset` states a narrowing
  *   exactly where `query_records` does.
- * - [#47750] `organizationCurrency` is the bridge's own member, so the dataset
- *   and the object tools say one thing about an organization with no currency.
+ * - [#47750] `organizationCurrency` is the reading the bridge's own member
+ *   gives the object tools, so both say one thing of an unset currency.
  * - `maxRows` is the tool layer's page cap; the executor holds
  *   `selection.limit` to it.
  * - [ADR-0149 D3, note of 2026-12-01] `readFieldLabel` is the bridge's own
@@ -2306,7 +2287,6 @@ function datasetToolMembers(
     ec: unknown,
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
-    organizationCurrency: () => Promise<string | null | undefined>,
     readFieldLabel?: NonNullable<Parameters<McpDatasetToolsService['datasetTools']>[0]['readFieldLabel']>,
 ) {
     const envId = context.environmentId;
@@ -2341,7 +2321,7 @@ function datasetToolMembers(
             loadDatasets,
             translationLocale,
             diagnoseDelegation,
-            organizationCurrency,
+            organizationCurrency: () => mcpOrganizationCurrency(deps, context),
             ...(readFieldLabel ? { readFieldLabel } : {}),
             ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}),
         });
