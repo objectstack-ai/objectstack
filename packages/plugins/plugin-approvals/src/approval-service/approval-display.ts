@@ -30,7 +30,7 @@
 // late-bound slots, asked on every read
 // through the getters the host hands in, never kept from construction.
 
-import { accountIdsByAddress, resolveReadableParentIds, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
+import { accountIdsByAddress, recordTitleAsServed, resolveReadableParentIds, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
 import type { ApprovalRequestRow, SecurityContext } from '@objectstack/spec/contracts';
 import { canServeApiOperation, referenceTargetOf } from '@objectstack/spec/data';
 import type { EnableLike } from '@objectstack/spec/data';
@@ -49,7 +49,6 @@ import {
   redactHeldReadings,
   redactSnapshot,
   resolveReadableSnapshotFields,
-  servedUnder,
   type FieldVisibilitySource,
   type SnapshotFieldAnswer,
 } from '../payload-redaction.js';
@@ -283,11 +282,7 @@ export class ApprovalDisplay {
   }
 
   static pickTitle(rec: any, displayField?: string): string | undefined {
-    for (const f of ApprovalDisplay.titleCandidates(displayField)) {
-      const v = rec?.[f];
-      if (v != null && String(v).trim() && f !== 'id') return String(v);
-    }
-    return undefined;
+    return recordTitleAsServed(rec, displayField, UNNARROWED);
   }
 
   /**
@@ -480,15 +475,15 @@ export class ApprovalDisplay {
 
   /**
    * The title of `rec` as served to a reader whose field answer is `answer`:
-   * picked from the record as {@link servedUnder} serves it (narrowed to the
-   * answer's fields; whole when no field-visibility source is installed; no
-   * title at all when the answer is `withheld`). Shared by
+   * `@objectstack/core`'s `recordTitleAsServed`, the one rule every notice
+   * names a record by (narrowed to the answer's fields; whole when no
+   * field-visibility source is installed; no title at all when the answer is
+   * `withheld`). Shared by
    * {@link titlesAsServed} and a notification's per-recipient name
    * ({@link subjectNamesFor}).
    */
   static titleAsServed(rec: any, displayField: string | undefined, answer: SnapshotFieldAnswer): string | undefined {
-    const asServed = servedUnder(rec, answer);
-    return asServed === undefined ? undefined : ApprovalDisplay.pickTitle(asServed, displayField);
+    return recordTitleAsServed(rec, displayField, answer);
   }
 
   /**

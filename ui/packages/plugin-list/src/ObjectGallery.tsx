@@ -8,7 +8,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useContext } from 'react';
 import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope, useRelatedRecordActions, RelatedRecordActionsProvider, type RowRecordLinkOf } from '@object-ui/react';
-import { ComponentRegistry, buildExpandFields, compareByOptionOrder, getSortValue, optionRanksOf, singleChoiceOptions, getRecordDisplayName, groupingLevelEmptyLabel, groupingLevelLabel, referencedRecordTitle, resolveNameField, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, declaresQuantityUnit, declaresUnitCode, withObjectUnitCode, type SchemaLike } from '@object-ui/core';
+import { ComponentRegistry, buildExpandFields, compareByOptionOrder, getSortValue, optionRanksOf, singleChoiceOptions, getRecordDisplayName, groupingLevelEmptyLabel, groupingLevelLabel, referencedRecordTitle, resolveNameField, isEmptyValue, nullLabelOf, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, declaresQuantityUnit, declaresUnitCode, withObjectUnitCode, type SchemaLike } from '@object-ui/core';
 import { Button, cn, Card, CardContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, NavigationOverlay, WithheldFieldsNotice } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource, GalleryConfig, ObjectGallerySchema, QueryParams } from '@object-ui/types';
@@ -436,6 +436,8 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         // tests as the RelatedList builder.
         if (def.currencyConfig) enriched.currencyConfig = def.currencyConfig;
         if (def.returnType) enriched.returnType = def.returnType;
+        // The author's word for a `null` value, drawn by the cell (objectstack#46047).
+        if (def.nullLabel) enriched.nullLabel = def.nullLabel;
         // A quantity's unit, or the unit code field's own declaration
         // (ADR-0158). Without it a card read `H87` where the table reads the
         // unit's name.
@@ -901,8 +903,13 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                     // a card that omits every other valueless field. ⛔ Do NOT
                     // trim — `'   '` is deliberately a value on this surface;
                     // only `record:details` and `RelatedList` extend that far.
-                    if (isEmptyValue(value)) return null;
+                    //
+                    // objectstack#46047 — a `null` whose field carries a
+                    // `nullLabel` is not valueless to the reader: its row stays
+                    // and the cell draws the word.
                     const enriched = buildEnrichedField(field);
+                    const nullWord = nullLabelOf(value, enriched);
+                    if (isEmptyValue(value) && nullWord === undefined) return null;
                     const rendererType = resolveCellRendererType(enriched as any) || enriched.type || 'text';
                     const CellRenderer = getCellRenderer(rendererType);
                     // Auto-prepend a muted label for low-semantic field types
@@ -925,7 +932,8 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                         : rendererType;
                     const showLabel =
                         fieldLabel != null &&
-                        LOW_SEMANTIC_RENDERER_TYPES.has(valueFace);
+                        // "Unlimited" alone does not say what is unlimited.
+                        (nullWord !== undefined || LOW_SEMANTIC_RENDERER_TYPES.has(valueFace));
                     return (
                         <div
                             key={field}

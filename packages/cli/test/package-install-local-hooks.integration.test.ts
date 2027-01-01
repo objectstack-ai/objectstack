@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 150 — spawns the real producer once per single-cause fixture: two `os start` boots of the tsx source entry on one home (the hot installs, then the rehydrate of an entry an earlier build wrote) and five `os package install` runs, one per package under test; slowest CI reading 117.1 s (run 38332198724, the card's window; 114.4 s in hourly full battery run 40290659753) x 1.25, rounded up
+// test-budget: 150 — spawns the real producer once per single-cause fixture: two `os start` boots of the tsx source entry on one home (the hot installs, then the rehydrate of an entry an earlier build wrote) and six `os package install` runs, one per package under test; slowest CI reading 117.1 s (run 38332198724, the card's window; 114.4 s in hourly full battery run 40290659753) x 1.25, rounded up
 
 /**
  * #21585 — install-local refuses the code it cannot run: a hook with no `body`,
@@ -23,12 +23,12 @@
  * home:
  *
  *   1. INSTALL — a package whose hook has no `body` (naming the host's function)
- *      is REFUSED, with its code and remedy, and nothing of it is installed; the
- *      two off-spec job bodies are refused the same way; the body-hook control
+ *      is REFUSED, with its code and remedy, and nothing of it is installed; so is
+ *      one with a hook whose `body` does not bind; the two off-spec job bodies are refused the same way; the body-hook control
  *      installs and fires; a valid body job installs and runs; the host's own
  *      handler hook fires (the `--artifact` boot is unchanged);
  *   2. RESTART — a ledger entry an earlier build wrote, carrying the same hook
- *      with no `body` beside a body hook, rehydrates: its object answers, its
+ *      with no `body` and one whose `body` has no source beside a body hook, rehydrates: its object answers, its
  *      body hook fires, its hook with no `body` runs nothing and is warned by
  *      name.
  *
@@ -147,6 +147,20 @@ const HANDLER_ARTIFACT = {
   hooks: [handlerHook(HANDLER_HOOK, HANDLER_TASK), bodyHook('handler_hooks_body', HANDLER_TASK)],
 };
 
+const NO_SOURCE_APP_ID = 'com.example.nosourcehooks';
+const NO_SOURCE_TASK = 'no_source_task';
+const NO_SOURCE_HOOK = 'no_source_stamp';
+/** A hook as an export holds it for someone who may not read its code: a `body` with no `source`. */
+function noSourceHook(name: string, object: string) {
+  return { ...bodyHook(name, object), body: { language: 'js' } };
+}
+/** The refused package: a hook whose `body` does not bind, beside one that does. */
+const NO_SOURCE_ARTIFACT = {
+  manifest: { id: NO_SOURCE_APP_ID, namespace: 'no_source', version: '0.1.0', type: 'app', name: 'No Source Hooks' },
+  objects: [taskObject(NO_SOURCE_TASK)],
+  hooks: [noSourceHook(NO_SOURCE_HOOK, NO_SOURCE_TASK), bodyHook('no_source_good', NO_SOURCE_TASK)],
+};
+
 const BODY_APP_ID = 'com.example.bodyhooks';
 const BODY_TASK = 'body_hooks_task';
 /** The control: its one hook carries a `body`. */
@@ -180,10 +194,11 @@ const GOOD_ARTIFACT = {
   jobs: [bodyJob(GOOD_JOB, HOST_TICK)],
 };
 
-/** The entry an EARLIER build wrote for a package carrying a hook with no `body`, flattened as the install route persists it. */
+/** The entry an EARLIER build wrote for a package carrying a hook with no `body` and one whose `body` does not bind, flattened as the install route persists it. */
 const LEGACY_APP_ID = 'com.example.legacyhooks';
 const LEGACY_TASK = 'legacy_hooks_task';
 const LEGACY_HOOK = 'legacy_hooks_by_name';
+const LEGACY_NO_SOURCE_HOOK = 'legacy_hooks_no_source';
 const LEGACY_ENTRY = {
   packageId: LEGACY_APP_ID,
   versionId: 'local',
@@ -196,7 +211,7 @@ const LEGACY_ENTRY = {
     type: 'app',
     name: 'Legacy Hooks',
     objects: [taskObject(LEGACY_TASK)],
-    hooks: [handlerHook(LEGACY_HOOK, LEGACY_TASK), bodyHook('legacy_hooks_body', LEGACY_TASK)],
+    hooks: [handlerHook(LEGACY_HOOK, LEGACY_TASK), noSourceHook(LEGACY_NO_SOURCE_HOOK, LEGACY_TASK), bodyHook('legacy_hooks_body', LEGACY_TASK)],
   },
   installedAt: '2026-01-01T00:00:00.000Z',
   installedBy: 'admin',
@@ -353,6 +368,7 @@ async function awaitRuns(live: LiveStart, token: string, object: string, job: st
 interface InstallRun { exit: number | null; output: string }
 const readings: {
   handlerInstall?: InstallRun;
+  noSourceInstall?: InstallRun;
   bodyInstall?: InstallRun;
   exprInstall?: InstallRun;
   limitInstall?: InstallRun;
@@ -375,12 +391,14 @@ beforeAll(async () => {
   };
   const apps = {
     handler: join(root, 'handler-app'),
+    noSource: join(root, 'no-source-app'),
     body: join(root, 'body-app'),
     expr: join(root, 'expr-app'),
     limit: join(root, 'limit-app'),
     good: join(root, 'good-app'),
   };
   write(apps.handler, HANDLER_ARTIFACT);
+  write(apps.noSource, NO_SOURCE_ARTIFACT);
   write(apps.body, BODY_ARTIFACT);
   write(apps.expr, EXPR_ARTIFACT);
   write(apps.limit, LIMIT_ARTIFACT);
@@ -399,6 +417,7 @@ beforeAll(async () => {
   const first = await bootStart(runtimeDir, home, ['--artifact', hostArtifact]);
   const token = await authenticate(first);
   readings.handlerInstall = await packageInstall(apps.handler, first);
+  readings.noSourceInstall = await packageInstall(apps.noSource, first);
   readings.bodyInstall = await packageInstall(apps.body, first);
   readings.exprInstall = await packageInstall(apps.expr, first);
   readings.limitInstall = await packageInstall(apps.limit, first);
@@ -422,7 +441,7 @@ beforeAll(async () => {
   readings.legacyInsert = await http(second, 'POST', `/api/v1/data/${LEGACY_TASK}`, token2, { name: 'legacy' });
   readings.output.restart = second.output();
   await stopGroup(second.child);
-}, 2 * BOOT_TIMEOUT_MS + 6 * 120_000 + RUN_WAIT_MS);
+}, 2 * BOOT_TIMEOUT_MS + 7 * 120_000 + RUN_WAIT_MS);
 
 afterAll(async () => {
   for (const child of groups) await stopGroup(child);
@@ -443,6 +462,15 @@ describe('#21585: install-local refuses a hook with no body', () => {
     const listing = readings.installed!;
     expect(listing.status, JSON.stringify(listing.body)).toBe(200);
     expect(JSON.stringify(listing.body), 'a refused package must leave nothing in the ledger').not.toContain(HANDLER_APP_ID);
+  });
+
+  it('a package with a hook whose body has no source is REFUSED by the hook\'s name, and nothing of it is installed', () => {
+    const { exit, output } = readings.noSourceInstall!;
+    expect(exit, `${output}${transcript('install')}`).not.toBe(0);
+    expect(output).toContain('VALIDATION_ERROR');
+    expect(output).toContain(NO_SOURCE_HOOK);
+    expect(output).toContain('body.source');
+    expect(JSON.stringify(readings.installed!.body)).not.toContain(NO_SOURCE_APP_ID);
   });
 
   it('control: the body-hook package installs (exit 0), and its hook fires on insert', () => {
