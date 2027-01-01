@@ -661,6 +661,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
                 label: t('console.objectView.allRecords'),
                 type: 'grid',
             }),
+            onlyAddedListsOf: (objectDef as any)._onlyAddedLists ? objectDef.name : undefined,
         });
         // The reader's own views, after the object's (objectstack#29635). A
         // row id never carries a `.`, so it never names a package view; one
