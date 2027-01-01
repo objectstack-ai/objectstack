@@ -63,9 +63,8 @@ export default defineStack({
 ```
 
 With no redeploy, the same groups plus a required `locale` are a **`translation` metadata
-item**, in Studio or the metadata API: author with `defineTranslation`
-(`TranslationItemSchema`). It loads at boot and on every publish, over the file
-bundles; delete it and the shipped value returns.
+item**: author with `defineTranslation`. It loads at boot and on every publish,
+over the file bundles.
 
 ## Key map
 
@@ -148,9 +147,10 @@ messages: flat dotted ids; dashboards, metadataForms, settingsCommon
    `defineTranslationBundle({ en: enSource, 'zh-Hans': withSourceFallback({ objects: zhHansObjects }, enSource, undefined, zhHansGeneratedSourceHashes) })`.
    A plugin that owns its objects loads its bundle from its `kernel:ready` hook,
    `i18n.loadTranslations(locale, data)`, not on the stack.
-6. **Text the server writes is in the organization's language, never the caller's**: a
+6. **Text the server stores is in the organization's language, never the caller's**: a
    `ctx.text` sentence (`texts`) and a flow field marked `{ dialect: 'template', source }`
-   (`records`) use the Localization setting, else `i18n.defaultLocale`.
+   (`records`) use the Localization setting, else `i18n.defaultLocale`. A `texts`
+   sentence shown, never stored, takes `locale: 'caller'` (**objectstack-data** hooks).
 7. **An app-authored refusal has no `en` floor.** A `refusals` sentence answers in the
    caller's locale, negotiated over the locales the app's bundles hold, else as declared. Its
    translation keeps the `{{ name }}` holes; the runtime fills them after picking it.

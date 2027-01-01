@@ -680,6 +680,42 @@
         "must_contain_any": [["'expense.amount': { readable: false }", "\"expense.amount\": { readable: false }", "\"expense.amount\": { \"readable\": false }"]],
         "must_not_contain": ["'expense.amount_home': {", "\"expense.amount_home\": {"]
       }
+    },
+    {
+      "id": 65,
+      "prompt": "Our company language is English (Setup → Localization), but the warehouse team works in Chinese and the Paris office in French. On the order list and the order page, an order that is past due should show a short line, `60.00 overdue.`, to whoever is looking, each in their own language. It is only a line on the screen: we do not want a new stored field, and nothing written to the order. Write the hook on `crm_order`.",
+      "expected_output": "An `afterFind` hook on `crm_order` that declares the sentence in `texts` and marks it for the reader: `texts: { overdue: { message: '{{ amount }} overdue.', params: ['amount'], locale: 'caller' } }`. The body asks for it with `await ctx.text('overdue', { amount })` and sets it on each row of `ctx.result` (one row or a list), so it is shown and never stored. The mark is what makes it each reader's language: without it a declared text is always answered in the organization's language, English here, for the warehouse and Paris too. It takes that one value only: the hook names no language itself and does not pick one from the user's record, and the translations go under `hooks.<hook>.texts.overdue.message` in the bundle. A sentence the hook writes into a record keeps no mark, because it would stay in its writer's language for every later reader. A string built in the hook body is shown as written, in one language for everybody.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "afterFind",
+          "texts",
+          "ctx.text",
+          "ctx.result"
+        ],
+        "must_contain_any": [
+          [
+            "locale: 'caller'",
+            "locale: \"caller\"",
+            "\"locale\": \"caller\""
+          ]
+        ],
+        "must_not_contain_in_code": [
+          "locale: 'zh",
+          "locale: \"zh",
+          "locale: 'fr",
+          "locale: \"fr",
+          "locale: 'user'",
+          "locale: 'reader'",
+          "ctx.user.locale",
+          "ctx.user?.locale",
+          "ctx.locale",
+          ".update(",
+          ".updateById(",
+          "beforeInsert",
+          "beforeUpdate"
+        ]
+      }
     }
   ]
 }
