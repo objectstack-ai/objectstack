@@ -7,7 +7,7 @@
  * Real subjects: `RouteFader` over the real design-mode controller, at a held
  * address. happy-dom lays nothing out, so the box's sizes are given; and it sends
  * an event where it is told, so each is sent where a browser sends it over an
- * inert page: to the element around the page.
+ * inert page: to an element around the page.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -107,6 +107,13 @@ it('a wheel over a held page scrolls the box under it, then the one around it, t
   expect(pressed).not.toHaveBeenCalled();
 });
 
+it('a wheel over the part of a tall page that runs past its slot scrolls the box under it', () => {
+  const { inner } = mount();
+  enter();
+  expect(wheel(screen.getByTestId('slot').parentElement!, 250, 150)).toBe(true);
+  expect(inner.scrollTop).toBe(150);
+});
+
 it('a wheel over something that lies on the page does not scroll the page', () => {
   const { outer, inner } = mount();
   enter();
@@ -147,6 +154,16 @@ it('scroll keys move the page\'s main box, or the one pointed at, and press noth
   expect([inner.scrollTop, outer.scrollTop]).toEqual([40, 0]);
   expect(key('Enter')).toBe(false);
   expect(pressed).not.toHaveBeenCalled();
+});
+
+it('a scroll key on a page taller than its place is left to the inset', () => {
+  const { outer } = mount();
+  enter();
+  const page = outer.parentElement!;
+  Object.defineProperty(page, 'scrollHeight', { value: 2000 });
+  Object.defineProperty(page, 'clientHeight', { value: 500 });
+  expect(key('PageDown')).toBe(false);
+  expect(outer.scrollTop).toBe(0);
 });
 
 it('a key pressed while something outside the page has the focus stays there', () => {

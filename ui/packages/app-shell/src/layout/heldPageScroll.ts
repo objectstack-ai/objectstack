@@ -5,10 +5,10 @@
  * can still be scrolled where it scrolls inside a box of its own.
  *
  * The hold stays what it is: the page is `inert`, so no press, key, drop or
- * focus reaches it, and the browser gives a wheel or a touch over it to the
- * element around it. That element listens here, looks up by position which
- * scrolling box of the page lies under the pointer, and moves that box's
- * scroll offset. Nothing else of the page is touched and no event is handed on
+ * focus reaches it, and the browser gives a wheel or a touch over it to an
+ * element around it. What arrives there is heard here: the scrolling box of the
+ * page that lies under the pointer is looked up by position, and its scroll
+ * offset is moved. Nothing else of the page is touched and no event is handed on
  * to it. Where no box of the page can move that way the gesture is left alone,
  * and the inset scrolls as it does for any page.
  */
@@ -66,8 +66,13 @@ function boxesAt(page: HTMLElement, x: number, y: number): Element[] {
   return [];
 }
 
-/** The page's largest box that scrolls up and down, with the ones around it. */
+/**
+ * The page's largest box that scrolls up and down, with the ones around it.
+ * None on a page taller than its place: the inset scrolls that one, and a box
+ * on it is a detail that may not even be in view.
+ */
 function mainBoxes(page: HTMLElement): Element[] {
+  if (page.scrollHeight - page.clientHeight > 1) return [];
   let main: Element | null = null;
   let size = 0;
   for (const el of page.querySelectorAll('*')) {
@@ -118,16 +123,20 @@ function keyStep(event: KeyboardEvent, box: Element): [dx: number, dy: number] |
   }
 }
 
-/** Scrolls the boxes of the inert `page` from `around`, its parent; returns the undo. */
-function scrollHeldPage(page: HTMLElement, around: HTMLElement): () => void {
+/** Lets the boxes of the inert `page` be scrolled from outside it; returns the undo. */
+function scrollHeldPage(page: HTMLElement): () => void {
   // The boxes the reader last pointed at: a key moves these, as in a live page.
   let pointed: Element[] = [];
   let touch: { id: number; x: number; y: number; ours: boolean | null } | null = null;
 
-  // A pointer over the inert page lands on `around` itself. Over anything that
+  // A pointer over the inert page lands on what the page stands in: the route
+  // slot, or the inset where a tall page runs past its slot. Over anything that
   // lies on the page (a panel, a menu) it lands there, and is not ours.
+  const around = (target: EventTarget | null) =>
+    target instanceof Node && target !== page && target.contains(page);
+
   const onWheel = (event: WheelEvent) => {
-    if (event.target !== around || event.defaultPrevented || event.ctrlKey) return;
+    if (!around(event.target) || event.defaultPrevented || event.ctrlKey) return;
     pointed = boxesAt(page, event.clientX, event.clientY);
     const inner = pointed[0];
     if (!inner) return;
@@ -139,13 +148,13 @@ function scrollHeldPage(page: HTMLElement, around: HTMLElement): () => void {
   };
 
   const onPointerDown = (event: PointerEvent) => {
-    if (event.target === around) pointed = boxesAt(page, event.clientX, event.clientY);
+    if (around(event.target)) pointed = boxesAt(page, event.clientX, event.clientY);
   };
 
   const onTouchStart = (event: TouchEvent) => {
     const finger = event.touches[0];
     touch = null;
-    if (event.touches.length !== 1 || !finger || finger.target !== around) return;
+    if (event.touches.length !== 1 || !finger || !around(finger.target)) return;
     pointed = boxesAt(page, finger.clientX, finger.clientY);
     touch = { id: finger.identifier, x: finger.clientX, y: finger.clientY, ours: null };
   };
@@ -167,7 +176,7 @@ function scrollHeldPage(page: HTMLElement, around: HTMLElement): () => void {
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     const focus = document.activeElement;
-    if (focus && focus !== document.body && focus !== around) return;
+    if (focus && !around(focus)) return;
     const last = pointed.filter((box) => page.contains(box));
     const boxes = last.length > 0 ? last : mainBoxes(page);
     const step = boxes[0] && keyStep(event, boxes[0]);
@@ -176,12 +185,12 @@ function scrollHeldPage(page: HTMLElement, around: HTMLElement): () => void {
 
   const stop = new AbortController();
   const { signal } = stop;
-  around.addEventListener('wheel', onWheel, { passive: false, signal });
-  around.addEventListener('pointerdown', onPointerDown, { signal });
-  around.addEventListener('touchstart', onTouchStart, { passive: true, signal });
-  around.addEventListener('touchmove', onTouchMove, { passive: false, signal });
-  around.addEventListener('touchend', onTouchEnd, { signal });
-  around.addEventListener('touchcancel', onTouchEnd, { signal });
+  document.addEventListener('wheel', onWheel, { passive: false, signal });
+  document.addEventListener('pointerdown', onPointerDown, { signal });
+  document.addEventListener('touchstart', onTouchStart, { passive: true, signal });
+  document.addEventListener('touchmove', onTouchMove, { passive: false, signal });
+  document.addEventListener('touchend', onTouchEnd, { signal });
+  document.addEventListener('touchcancel', onTouchEnd, { signal });
   window.addEventListener('keydown', onKeyDown, { signal });
   return () => stop.abort();
 }
@@ -190,7 +199,6 @@ function scrollHeldPage(page: HTMLElement, around: HTMLElement): () => void {
 export function useHeldPageScroll(ref: React.RefObject<HTMLElement | null>, held: boolean): void {
   React.useEffect(() => {
     const page = ref.current;
-    const around = page?.parentElement;
-    return held && page && around ? scrollHeldPage(page, around) : undefined;
+    return held && page ? scrollHeldPage(page) : undefined;
   }, [ref, held]);
 }
