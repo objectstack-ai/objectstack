@@ -11,6 +11,7 @@
  */
 
 import { pluralToSingular } from '@objectstack/spec/shared';
+import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
 import { ASSEMBLED_VIEW_ITEMS_KEY } from '@objectstack/spec/ui';
 import { itemKey, type StoredItem, type StoredItems } from './documents.js';
 import type { HistoryEntry } from './live-versions.js';
@@ -51,7 +52,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typ
 const READS = 6;
 
 /** What `work` makes of each element, {@link READS} at a time. */
-async function each<T, R>(list: readonly T[], work: (element: T) => Promise<R>): Promise<R[]> {
+export async function each<T, R>(list: readonly T[], work: (element: T) => Promise<R>): Promise<R[]> {
   const done: R[] = [];
   for (let i = 0; i < list.length; i += READS) done.push(...await Promise.all(list.slice(i, i + READS).map(work)));
   return done;
@@ -61,7 +62,7 @@ async function each<T, R>(list: readonly T[], work: (element: T) => Promise<R>):
 const PAGE = 200;
 /** The names or ids in one filter: an address has a longest length. */
 const ASKED = 50;
-/** The pages that are read of one history. */
+/** The pages that are read of one history, and of the recycle bin. */
 const PAGES = 10;
 
 /** A body without what a read adds to it. */
@@ -338,9 +339,10 @@ export class SyncServer {
   }
 
   /**
-   * Whether an object holds no record, in its recycle bin neither, so that no
-   * change of it can lose any. Resolves false unless that is certain: this key
-   * has to see every record there is, whoever owns it.
+   * Whether an object holds no record, so that no change of it can lose any:
+   * no live one, and none that can still be restored. Resolves false unless
+   * that is certain: this key has to see every record there is, whoever owns
+   * it, and every entry of the recycle bin that may hold one.
    */
   async hasNoRecords(object: string): Promise<boolean> {
     try {
@@ -348,13 +350,42 @@ export class SyncServer {
       const seesAll = (Array.isArray(layers) ? layers : []).some((layer) => isRecord(layer) && layer.layer === 'vama_bypass' && layer.verdict === 'widens');
       if (allowed !== true || readFilter !== null || !seesAll) return false;
       const { total } = await this.request('GET', `/data/${encodeURIComponent(object)}?select=id&limit=1`);
-      if (total !== 0) return false;
-      const { entries } = await this.request('GET', `/data/${encodeURIComponent(object)}/recycle-bin?limit=1`);
-      return Array.isArray(entries) && entries.length === 0;
+      return total === 0 && await this.restoresNone(object);
     } catch (error) {
       if (error instanceof SyncRequestError && error.saidNo) return false;
       throw error;
     }
+  }
+
+  /**
+   * Whether no entry of the recycle bin brings back a record of an object. One
+   * that was deleted with another, as a line is with its document, is in the
+   * entry of that other one, so the entries of every object are looked through.
+   * That list leaves out, without a word, what this key is not shown. So it is
+   * asked for the bin of each object whose deletion takes these records along,
+   * which is refused when it is not shown.
+   */
+  private async restoresNone(object: string): Promise<boolean> {
+    const { features } = await this.request('GET', '/auth/config');
+    // Where organizations are kept apart, a key is shown the entries of one.
+    if (!isRecord(features) || features.tenancyPosture !== 'single') return false;
+    const takers = [object];
+    for (const name of takers) {
+      if (!hasPlatformObjectPrefix(name)) await this.request('GET', `/data/${encodeURIComponent(name)}/recycle-bin?limit=1`);
+      const { item } = await this.request('GET', `/meta/object/${encodeURIComponent(name)}`);
+      if (!isRecord(item) || !isRecord(item.fields)) return false;
+      for (const field of Object.values(item.fields).filter(isRecord)) {
+        const takes = typeof field.reference === 'string' && (field.type === 'master_detail' || field.deleteBehavior === 'cascade');
+        if (takes && !takers.includes(String(field.reference))) takers.push(String(field.reference));
+      }
+    }
+    const readable = (entry: unknown): entry is { rows: unknown[] } => isRecord(entry) && Array.isArray(entry.rows) && entry.rows.length === entry.recordCount;
+    for (let page = 0; page < PAGES; page += 1) {
+      const { entries, hasMore } = await this.request('GET', `/data/recycle-bin?limit=${PAGE}&offset=${page * PAGE}`);
+      if (!Array.isArray(entries) || !entries.every((entry) => readable(entry) && !entry.rows.some((row) => !isRecord(row) || row.object === object))) return false;
+      if (hasMore === false) return true;
+    }
+    return false;
   }
 
   /**
