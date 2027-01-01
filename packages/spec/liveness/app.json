@@ -227,7 +227,7 @@
           "status": "live",
           "verifiedAt": "2026-08-01",
           "evidence": "ui/packages/layout/src/NavigationRenderer.tsx (:416-418 at objectui @940ba24)",
-          "note": "serialized as filter[<field>]=<value> params onto the bare /data surface (objectui ADR-0055); exclusivity with recordId/viewName is parse-rejected (objectNavTargetExclusivity)."
+          "note": "serialized as filter[<field>]=<value> params onto the bare /data surface (objectui ADR-0055); exclusivity with recordId/viewName is parse-rejected (objectNavTargetExclusivity). `{data}` in a value is refused at parse (navItemFiltersParamsReadNoData): nothing fills it there."
         },
         "runAction": {
           "status": "live",
@@ -293,7 +293,7 @@
           "status": "live",
           "verifiedAt": "2026-08-01",
           "evidence": "ui/packages/app-shell/src/layout/ContextSelectors.tsx (:199 at objectui @940ba24)",
-          "note": "also the nav template-variable name ({<id>} substitution into recordId/params). `data` is refused at parse: `{data}` is the value a navigation entry's own `dataSource` selects."
+          "note": "also the nav template-variable name ({<id>} substitution into recordId/params). `data` is refused at parse: `{data}` is the value a navigation entry's own `dataSource` selects. `current_user_id` and `current_org_id` are refused too: the session fills them first."
         },
         "label": {
           "status": "live",

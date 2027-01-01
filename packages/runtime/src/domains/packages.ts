@@ -100,6 +100,7 @@ import { declaredDependencyIds, userTextLocalesOf } from '@objectstack/core';
 // dependencies: the order a boot hydrates them in is the order the
 // whole-deployment export lists them in.
 import { orderHydrationBatch } from '@objectstack/core';
+import { withUniqueRuleNotes } from '@objectstack/metadata-protocol';
 // [#9960] The uninstall seam's DECLARED shapes, from the same producer and for
 // the same reason as the predicate above: this door reached `deletePackage`
 // through `protocol` and routinely sent two keys — `organizationId`
@@ -4625,7 +4626,9 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     ...(typeof body?.targetNamespace === 'string' ? { targetNamespace: body.targetNamespace } : {}),
                     ...(actor !== undefined ? { actor } : {}),
                 });
-                return { handled: true, response: deps.success(result) };
+                // A unique rule the records under the copy already break is
+                // stored and not kept by the database: named, as an install names it.
+                return { handled: true, response: deps.success(await withUniqueRuleNotes(qlService, result)) };
             } catch (e: any) {
                 // The copy is minted with the source's `engines`: the same
                 // answer as the install door above, `details` included.

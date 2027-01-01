@@ -59,7 +59,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_file: {
     label: "ملف النظام",
     pluralLabel: "ملفات النظام",
-    description: "البيانات الوصفية لملفات خدمة التخزين (ربط fileId ↔ key)",
+    description: "الملفات التي تحتفظ بها خدمة التخزين: معلومات كل ملف ومكان حفظ محتواه.",
     fields: {
       id: {
         label: "معرّف الملف"

@@ -29,6 +29,7 @@ import {
   Lock,
   RefreshCw,
   ArrowRight,
+  Loader2,
 } from "lucide-react"
 import {
   cn,
@@ -1424,7 +1425,11 @@ export function GanttView({
   // The reschedule a drag asks to confirm: each task to push as it was when the
   // dialog opened, and the edits that caused it. `landed` is an edited task as
   // it was first drawn after the edit was handed on: what the person made of it.
+  // `drag` is the commit of those edits; while it is `unanswered` nobody knows
+  // which of the bars moved, so nothing can be confirmed yet.
   const [pendingConflict, setPendingConflict] = React.useState<{
+    drag: Promise<ReadonlySet<GanttTask>>;
+    unanswered: boolean;
     base: GanttTask[];
     updates: Array<{ task: GanttTask; changes: { start: Date; end: Date } }>;
     applied: Array<{ task: GanttTask; changes: { start?: Date; end?: Date }; landed?: GanttTask }>;
@@ -1445,24 +1450,22 @@ export function GanttView({
     });
   }, [tasks]);
 
-  // Hand one history step to the host. Answered `false`, it changed nothing:
-  // the record holds what somebody else wrote, or its old value. The step
-  // leaves the history, and so do the steps before it that wrote one of the same
-  // fields, or the next Undo would write over that value.
+  // Hand one edit to the host, and say whether it was written: a host that
+  // fails has not. Answered `false`, it changed nothing: the record holds what
+  // somebody else wrote, or its old value. Its step then leaves the history, and
+  // so do the steps before it that wrote one of the same fields, or the next
+  // Undo would write over that value. An edit that cannot be undone has no step.
   const sendStep = React.useCallback(
-    (item: HistoryItem, task: GanttTask, changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>>) => {
-      if (!onTaskUpdate) return;
+    (
+      item: HistoryItem | undefined,
+      task: GanttTask,
+      changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>>,
+    ): Promise<boolean> => {
+      if (!onTaskUpdate) return Promise.resolve(false);
       handedOnRef.current.add(task);
-      void Promise.resolve(onTaskUpdate(task, changes)).then((answer) => {
-        if (answer !== false) return;
-        setPendingConflict((open) => {
-          if (!open?.applied.some((u) => u.task === task)) return open;
-          // A bar that did not move pushes nothing: what is left to ask about
-          // is what the other bars of the same drag push.
-          const applied = open.applied.filter((u) => u.task !== task);
-          const updates = conflictsOf(open.base, applied);
-          return updates.length ? { ...open, updates, applied } : null;
-        });
+      const answered = Promise.resolve(onTaskUpdate(task, changes));
+      void answered.then((answer) => {
+        if (answer !== false || !item) return;
         const sameFields = (other: HistoryItem) =>
           other.taskId === item.taskId && Object.keys(other.after).some((k) => k in item.after);
         const without = (stack: HistoryItem[][], drops: (index: number) => boolean) =>
@@ -1474,20 +1477,24 @@ export function GanttView({
         redoStackRef.current = without(redoStackRef.current, () => true);
         setHistoryVersion((v) => v + 1);
       });
+      return answered.then((answer) => answer !== false, () => false);
     },
-    [onTaskUpdate, conflictsOf],
+    [onTaskUpdate],
   );
 
+  // Resolves, once the host has answered every edit, to the tasks it wrote.
   const commitTaskUpdates = React.useCallback(
-    (updates: Array<{ task: GanttTask; changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>> }>) => {
-      if (!onTaskUpdate) return;
+    (
+      updates: Array<{ task: GanttTask; changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>> }>,
+    ): Promise<ReadonlySet<GanttTask>> => {
+      if (!onTaskUpdate) return Promise.resolve(new Set<GanttTask>());
       // Central belt: a locked (view-only) row is never committed, whatever the
       // path — group shift, conflict reschedule, or a future caller.
       const candidates = updates.filter((u) => !u.task.locked);
       // The host veto (onBeforeTaskUpdate) may be async, so the whole commit
       // is — callers stay fire-and-forget. A veto (false return or a throw)
       // drops that task's update; the rest of the batch still applies.
-      void (async () => {
+      return (async () => {
         let approved = candidates;
         if (onBeforeTaskUpdate) {
           const kept: typeof candidates = [];
@@ -1504,6 +1511,7 @@ export function GanttView({
           approved = kept;
         }
         const batch: HistoryItem[] = [];
+        const answers: Promise<boolean>[] = [];
         for (const { task, changes } of approved) {
           const before: Partial<GanttTask> = {};
           const after: Partial<GanttTask> = {};
@@ -1525,9 +1533,9 @@ export function GanttView({
           if (dirty && Object.keys(restorable).length > 0) {
             const item: HistoryItem = { taskId: String(task.id), before: restorable, after };
             batch.push(item);
-            sendStep(item, task, changes);
+            answers.push(sendStep(item, task, changes));
           } else {
-            void onTaskUpdate(task, changes);
+            answers.push(sendStep(undefined, task, changes));
           }
         }
         if (batch.length) {
@@ -1535,6 +1543,8 @@ export function GanttView({
           redoStackRef.current = [];
           setHistoryVersion((v) => v + 1);
         }
+        const written = await Promise.all(answers);
+        return new Set(approved.filter((_, i) => written[i]).map((u) => u.task));
       })();
     },
     [onTaskUpdate, onBeforeTaskUpdate, sendStep],
@@ -1547,17 +1557,35 @@ export function GanttView({
   // task), computeProjectReschedule returns a non-empty change set that differs
   // from what the drag itself applied — that delta is the conflict we surface.
   const maybeFlagConflict = React.useCallback(
-    (applied: Array<{ task: GanttTask; changes: { start?: Date; end?: Date } }>) => {
+    (
+      applied: Array<{ task: GanttTask; changes: { start?: Date; end?: Date } }>,
+      drag: Promise<ReadonlySet<GanttTask>>,
+    ) => {
       if (!rescheduleOnConflict) return;
       const base = tasksRef.current;
       const updates = conflictsOf(base, applied);
-      if (updates.length) setPendingConflict({ base, updates, applied });
+      if (!updates.length) return;
+      setPendingConflict({ drag, unanswered: true, base, updates, applied });
+      const settle = (written: ReadonlySet<GanttTask>) =>
+        setPendingConflict((open) => {
+          if (open?.drag !== drag) return open;
+          // A bar that did not move pushes nothing: what is left to ask about
+          // is what the other bars of the same drag push.
+          const moved = open.applied.filter((u) => written.has(u.task));
+          if (moved.length === open.applied.length) return { ...open, unanswered: false };
+          const left = conflictsOf(open.base, moved);
+          return left.length ? { ...open, unanswered: false, updates: left, applied: moved } : null;
+        });
+      void drag.then(settle, (error: unknown) => {
+        settle(new Set());
+        throw error;
+      });
     },
     [rescheduleOnConflict, conflictsOf],
   );
 
   const applyReschedule = React.useCallback(() => {
-    if (!pendingConflict) return;
+    if (!pendingConflict || pendingConflict.unanswered) return;
     // Written on what the person saw, also where the chart has read a newer
     // task behind the dialog. A bar the drag itself moved was seen where the
     // drag put it: the task read since stands for that while it is still there,
@@ -1573,7 +1601,7 @@ export function GanttView({
         now.end.getTime() === (moved.changes.end ?? moved.task.end).getTime();
       return [{ task: stillThere ? now : moved.landed ?? moved.task, changes }];
     });
-    if (updates.length) commitTaskUpdates(updates);
+    if (updates.length) void commitTaskUpdates(updates);
     setPendingConflict(null);
   }, [pendingConflict, commitTaskUpdates]);
 
@@ -1583,7 +1611,7 @@ export function GanttView({
       for (const item of batch) {
         const task = tasksRef.current.find((tk) => String(tk.id) === item.taskId);
         if (task) {
-          sendStep(item, task, (dir === 'undo' ? item.before : item.after) as Partial<
+          void sendStep(item, task, (dir === 'undo' ? item.before : item.after) as Partial<
             Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>
           >);
         }
@@ -1661,12 +1689,10 @@ export function GanttView({
                 }),
               }))
               .filter((u) => Object.keys(u.changes).length > 0);
-            commitTaskUpdates(shifted);
-            maybeFlagConflict(shifted);
+            maybeFlagConflict(shifted, commitTaskUpdates(shifted));
           } else {
             const applied = [{ task, changes: { start, end } }];
-            commitTaskUpdates(applied);
-            maybeFlagConflict(applied);
+            maybeFlagConflict(applied, commitTaskUpdates(applied));
           }
         }
         suppressNextClickRef.current = true;
@@ -1738,7 +1764,7 @@ export function GanttView({
       const cur = progressDragRef.current;
       if (!cur) return;
       if (cur.value !== cur.originProgress) {
-        if (onTaskUpdate) commitTaskUpdates([{ task: cur.task, changes: { progress: cur.value } }]);
+        if (onTaskUpdate) void commitTaskUpdates([{ task: cur.task, changes: { progress: cur.value } }]);
         suppressNextClickRef.current = true;
         window.setTimeout(() => { suppressNextClickRef.current = false; }, 0);
       }
@@ -3404,7 +3430,7 @@ export function GanttView({
   const applyAutoSchedule = React.useCallback(() => {
     if (!pendingAutoSchedule) return;
     const updates = pendingAutoSchedule.updates.filter(({ task }) => tasks.some((tk) => String(tk.id) === String(task.id)));
-    if (updates.length) commitTaskUpdates(updates);
+    if (updates.length) void commitTaskUpdates(updates);
     setPendingAutoSchedule(null);
   }, [pendingAutoSchedule, tasks, commitTaskUpdates]);
 
@@ -4158,7 +4184,7 @@ export function GanttView({
                           const opened = editedTask ?? task;
                           const seeds = rowEditorSeeds(opened);
                           const edited = (key: string) => editValues[key] !== seeds[key];
-                          commitTaskUpdates([{
+                          void commitTaskUpdates([{
                             task: opened,
                             changes: {
                               ...(edited('title') ? { title: editValues.title } : {}),
@@ -5632,7 +5658,7 @@ export function GanttView({
       {/* Drag conflict → auto-reschedule confirmation (Group 2). A centered
           modal lists how many tasks would shift and offers to auto-reschedule
           (`gantt.conflict.confirm`) or keep the manual placement
-          (`gantt.conflict.cancel`). */}
+          (`gantt.conflict.cancel`). The first waits for the answer to the drag. */}
       {pendingConflict && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30"
@@ -5652,7 +5678,10 @@ export function GanttView({
             <div className="text-sm text-muted-foreground mb-3">
               {t('gantt.conflict.body', { count: pendingConflict.updates.length })}
             </div>
-            <div className="flex justify-end gap-2">
+            <div className="flex items-center justify-end gap-2">
+              {pendingConflict.unanswered && (
+                <Loader2 className="mr-auto h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />
+              )}
               <button
                 type="button"
                 className="px-3 py-1.5 text-sm rounded-md border hover:bg-accent outline-none"
@@ -5663,8 +5692,10 @@ export function GanttView({
               </button>
               <button
                 type="button"
-                className="px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground hover:opacity-90 outline-none"
+                className="px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground hover:opacity-90 outline-none disabled:opacity-50 disabled:cursor-not-allowed"
                 data-testid="gantt-conflict-confirm"
+                disabled={pendingConflict.unanswered}
+                aria-busy={pendingConflict.unanswered}
                 onClick={applyReschedule}
               >
                 {t('gantt.conflict.confirm')}

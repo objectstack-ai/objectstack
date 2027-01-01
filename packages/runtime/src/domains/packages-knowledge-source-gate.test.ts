@@ -58,7 +58,7 @@ function make(holding: Holding = {}, knowledge?: unknown) {
         revertCommit: vi.fn().mockResolvedValue({ success: true }),
         rollbackToPackageCommit: vi.fn().mockResolvedValue({ success: true }),
         moveIntoPackage: vi.fn().mockResolvedValue({ outcome: 'moved', targetPackageId: 'pkg-a', moved: [], refused: [] }),
-        duplicatePackage: vi.fn().mockResolvedValue({ package: { id: 'pkg-b' } }),
+        duplicatePackage: vi.fn().mockResolvedValue({ success: true, copiedCount: 0, failedCount: 0, targetPackageId: 'pkg-b', copied: [], failed: [] }),
         ensureCustomizationPackage: vi.fn().mockResolvedValue({ basePackageId: 'pkg-a', packageId: 'pkg-a.custom', namespace: 'pkg_custom', dependencyRange: '^1', created: true, writable: true }),
         updatePackage: vi.fn().mockResolvedValue({ package: { manifest: { id: 'com.example.pkg-a' } } }),
         deletePackage: vi.fn().mockResolvedValue({ deletedCount: 1 }),

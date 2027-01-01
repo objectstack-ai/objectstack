@@ -378,15 +378,18 @@ function dottedTableNameError(
 }
 
 /**
- * [#42847] The refusal for a draft or an import whose `includeColumns` names a
- * column the remote table does not have. The name was ignored, so the object
- * was saved without the column, or with no fields.
+ * [#42847] The refusal for a draft or an import whose `includeColumns`, or
+ * ([#45994]) whose `rename`, names a column the remote table does not have. The
+ * name was ignored, so the object was saved without the column, or without the
+ * field name that was asked for.
  */
 function unknownColumnsError(
   datasource: string,
   remoteName: string,
   columns: readonly string[],
   door: FederationDoor,
+  /** The option that names them. */
+  option: 'includeColumns' | 'rename',
 ): Error {
   const code = door === 'import' ? 'EXTERNAL_IMPORT_ERROR' : 'EXTERNAL_DATASOURCE_ERROR';
   const err = new Error(
@@ -398,7 +401,7 @@ function unknownColumnsError(
   return withRefusalDetails(
     err,
     'column_not_found',
-    `Every name in includeColumns must be a column of the remote table, in the same upper and lower case.`,
+    `Every column named in '${option}' must be a column of the remote table, in the same upper and lower case.`,
     { columns: [...columns] },
   );
 }
@@ -1495,7 +1498,9 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
 
     const include = opts.includeColumns ? new Set(opts.includeColumns) : undefined;
     const unknown = [...(include ?? [])].filter((name) => !table.columns.some((col) => col.name === name));
-    if (unknown.length > 0) throw unknownColumnsError(datasource, remoteName, unknown, door);
+    if (unknown.length > 0) throw unknownColumnsError(datasource, remoteName, unknown, door, 'includeColumns');
+    const unnamed = Object.keys(opts.rename ?? {}).filter((name) => !table.columns.some((col) => col.name === name));
+    if (unnamed.length > 0) throw unknownColumnsError(datasource, remoteName, unnamed, door, 'rename');
     const exclude = opts.excludeColumns ? new Set(opts.excludeColumns) : new Set<string>();
     const pkOverride = opts.primaryKey ? new Set(opts.primaryKey) : undefined;
 
@@ -1578,8 +1583,19 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
         });
       }
       const suggested = suggestFieldTypeForSqlType(col.type, dialect);
-      const fieldType: FieldType = suggested ?? 'text';
-      if (!suggested) {
+      // [#45994] An object drafted while a column of several bits was still a yes/no
+      // keeps that field: an import of the table again must not change its type.
+      const heldType = (refreshed?.fields?.[fieldName] as { type?: FieldType } | undefined)?.type;
+      const keepsYesNo =
+        (heldType === 'boolean' || heldType === 'toggle') && suggested === 'text' && isCompatible(col.type, heldType, dialect) === 'lossy';
+      const fieldType: FieldType = keepsYesNo ? heldType : (suggested ?? 'text');
+      if (keepsYesNo) {
+        review.push({
+          column: col.name,
+          remoteType: col.type,
+          note: `this column holds more than one bit, and the object has it as '${heldType}' — to read and filter its bits, change the field's type to 'text'`,
+        });
+      } else if (!suggested) {
         review.push({
           column: col.name,
           remoteType: col.type,
