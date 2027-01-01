@@ -812,9 +812,11 @@ the API. Nobody types them, and a value sent for one is replaced.
 
 - The parts are `street`, `city`, `state`, `postalCode`, `country`, `countryCode`
   and `formatted`. Group by `countryCode`, which is one value per country.
-  `country` is a name, and may be spelled in several ways.
+  `country` is a name, and may be spelled in several ways. `os validate` and the
+  save of the object refuse any other name, and suggest the right one.
 - A `.?` read needs an `.orValue(...)` after it. Without one every save
-  of a record is refused, also when the part is filled in.
+  of a record would be refused, also when the part is filled in, so `os validate`
+  and the save of the object refuse the expression.
 - `trim` keeps `Paris` and ` Paris` in one group. A city that was cleared is an
   empty text, and `isBlank` keeps it in one group with the addresses that have no
   city. People type the city, so two spellings of one city stay two groups.

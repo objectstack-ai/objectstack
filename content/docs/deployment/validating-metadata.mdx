@@ -826,6 +826,18 @@ the same entry patches away is accepted. Both are judged on the target as it wil
 clash the entry creates is charged: not one the target already carried, nor
 what is left of one after the entry took a field out of it.
 
+**A read of one part of an address** is judged with the object's other
+expressions (`expression-invalid`). A part an address does not have
+(`record.billing_address.zip`, `country_code`) is refused wherever an expression
+reads the record: a field's `expression` and its `visibleWhen`, `readonlyWhen`
+and `requiredWhen`, a validation rule, an action, a sharing rule, a hook or flow
+condition. The finding lists the parts and suggests the nearest one. A field's
+`expression` that ends on an optional read, `record.billing_address.?city`, is
+refused too: it answers a wrapper and not the text, so the save would fail also
+when the city is filled in. Close it with a default:
+`record.billing_address.?city.orValue(null)`. Not judged: an address on a linked
+record, and a `defaultValue`.
+
 **Declared enforcement that cannot run** is two rows for the mirror-image
 reason. That heading covers four rule ids, and
 the split is drawn by **which collection carries the declaration each one

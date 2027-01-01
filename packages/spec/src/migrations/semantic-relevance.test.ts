@@ -76,6 +76,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:action-locations-page-parts-retired': ['actions', 'objects', 'pages'],
   '19:action-param-lookup-filter-ref-unknown-refused': ['actions', 'objects'],
   '19:action-target-browser-time-zone-misspelling-refused': ['actions', 'objects', 'pages'],
+  '19:address-part-read-refused': ['objects', 'objectExtensions', 'actions', 'hooks', 'sharingRules', 'flows'],
   '19:agent-access-permissions-retired': ['agents'],
   '19:agent-model-provider-retired': ['agents'],
   '19:app-automation-append-only-insert-refused': ['flows', 'hooks', 'actions', 'jobs', 'objects'],
