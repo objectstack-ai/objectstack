@@ -4259,7 +4259,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           ? (await expandFallback(declared, {})).filter((slot) => !slot.includes(':'))
           : [];
         standInsFrom = found.length ? 'fallback' : 'administrators';
-        const people = found.length ? found : (await expandAdministrators()).administratorSlate;
+        // [#47665] On a step left to the approvers it names, an administrator it names decides their own place and fills no other.
+        const people = found.length ? found : (await expandAdministrators()).administratorSlate
+          .filter((slot) => input.config.namedApproversOnly !== true || !approvers.includes(slot));
         if (!people.length) standInsFrom = 'no_one';
         fillPlaces(places, open, people);
         standIns = people.filter((slot) => !approvers.includes(slot));
@@ -6770,14 +6772,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // account already.
     to = await this.holders.storedSlotAddress(to);
     await refuseAlreadyPending();
+    // `to` is on the slate already only to hand on a place of their own.
     const next = handedOn ? [...pending.filter((a) => a !== to && !handedOn.includes(a)), to]
-      : movesSlot ? pending.map(a => (a === from ? to : a)) : [to];
+      : movesSlot ? pending.filter((a) => a !== to || a === from).map(a => (a === from ? to : a)) : [to];
     const now = this.clock.now().toISOString();
     // The tally counts against the open-time snapshot, so every slot this call
     // takes off the slate is the new approver's there too
     // (`approval-service/approver-groups.ts`).
     // Whoever gets it decides it, somebody who was on the slate to hand it on too. The others there for that still decide nothing.
-    const settled = handedOn && withReceiverDeciding(raw.node_config_json, to);
+    const keepsPlace = wholeRequest || (handedOn ? handedOn.includes(to) : from === to);
+    const settled = withReceiverDeciding(raw.node_config_json, to, keepsPlace);
     const configPatch = {
       ...(settled !== undefined ? { node_config_json: settled } : {}),
       ...handedOnSnapshot(

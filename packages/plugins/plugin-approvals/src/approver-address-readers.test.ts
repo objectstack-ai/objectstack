@@ -174,6 +174,10 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: '[#47665] the slate that is left once those slots are handed on',
   },
+  'approval-service.ts · reassign · pending.filter((a) => a !== to || a === from)': {
+    role: 'slot-vs-slot',
+    why: '[#47665] the receiver\'s slot, on the slate only to hand on, gives way to the one they are handed',
+  },
   'approval-service.ts · slotsHandedOn · pending.includes(from)': {
     role: 'slot-vs-slot',
     why: '[#47665] is the slot the call names on the slate; who may move it is asked before',

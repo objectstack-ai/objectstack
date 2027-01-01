@@ -35,6 +35,7 @@ import { approvalMessageKey } from '../approval-notification-text.js';
 import { addressedPosition, isPlatformAdminAddress } from '../approver-address.js';
 import { enMessages, type ApprovalMessageId } from '../translations/messages.js';
 import { holdsNoMembership, peopleOutsideOrganization, type CurrentMembersDeps } from './current-members.js';
+import { giveUpPlaces, type SlotSnapshot } from './approver-groups.js';
 import { excludedUserIdsOf } from './excluded-users.js';
 import { parseJson } from './parse-json.js';
 import { holdersOfAddresses, isEmailAddress } from './person-address.js';
@@ -83,11 +84,17 @@ export function decidingSlateOf(raw: StoredRequest): string[] {
 /**
  * The stored config snapshot `json` once `to` is handed a place: they decide
  * it. Everybody else who is on the slate to hand the request on stays so.
+ *
+ * One person is on the slate either to decide or to hand on, never both. So
+ * where `to` was there to hand on a place that is not among those handed over
+ * (`keepsPlace` false), that place is left to the others who stand in for it,
+ * or open until somebody is handed it.
  */
-export function withReceiverDeciding(json: unknown, to: string): string | undefined {
+export function withReceiverDeciding(json: unknown, to: string, keepsPlace: boolean): string | undefined {
   const snapshot = parseJson<Record<string, unknown> | null>(json, null);
   const handingOn = snapshot?.[HANDING_ON_SNAPSHOT_KEY];
   if (!Array.isArray(handingOn) || !handingOn.includes(to)) return undefined;
+  if (!keepsPlace) giveUpPlaces(snapshot as SlotSnapshot, to);
   return JSON.stringify({ ...snapshot, [HANDING_ON_SNAPSHOT_KEY]: handingOn.filter((slot) => slot !== to) });
 }
 

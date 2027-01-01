@@ -910,7 +910,7 @@ describe('the steps pending when the second company starts to count', () => {
       expect(await canHandOn(rig, request.id)).toBe(true);
     });
 
-    it.each(['per_group', 'quorum'])('⭐ on a %s step, an administrator who stood in for a part and is named by the step now decides it', async (behavior) => {
+    it.each(['per_group', 'quorum'])('⭐ on a %s step, an administrator who stood in for a part and is named by the step now decides what it names them for, and nothing else', async (behavior) => {
       const rig = await withHook(ONE, { mgr: [['m_a', 'deptA']] });
       await rig.deal('d1', 'coB');
       await rig.engine.update('crm_deal', { id: 'd1', owner: 'u_named' }, SYS);
@@ -929,8 +929,54 @@ describe('the steps pending when the second company starts to count', () => {
       // Messaging drops a notice whose key it has sent: the second is its own.
       expect(new Set(rig.emits.filter((e) => e.audience.includes('u_boss')).map((e) => e.dedupKey)).size).toBe(2);
       expect(await rig.actions(request.id, 'approve')).toEqual([]);
-      await approve();
+      expect((await approve()).request.status).toBe('pending');
       expect(await rig.actions(request.id, 'approve')).toHaveLength(1);
+      if (behavior === 'per_group') expect((await rig.stored(request.id)).cfg.__approverGroups).toEqual({ u_boss: ['line'] });
+      // What is left is nobody's: an administrator hands it to somebody, who decides it.
+      expect((await rig.stored(request.id)).slate).toEqual([]);
+      expect(await canHandOn(rig, request.id)).toBe(true);
+      await rig.svc.reassign(request.id, { actorId: 'u_boss', to: 'u_hand' } as any, boss);
+      await expect(approve()).rejects.toThrow(/^FORBIDDEN/);
+      expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_hand'))).request.status).toBe('approved');
+    });
+
+    it('⭐ …and a second administrator goes on standing in for the other part', async () => {
+      const rig = await withHook(ONE, { mgr: [['m_a', 'deptA']] });
+      await rig.post('unrelated', 'm_c', 'coB');
+      await rig.insert('sys_user_permission_set', { user_id: 'm_c', permission_set: 'organization_admin' });
+      await rig.deal('d1', 'coB');
+      await rig.engine.update('crm_deal', { id: 'd1', owner: 'u_named' }, SYS);
+      const request = await rig.open('d1', 'coB', [...POSITION('mgr', 'line'), { type: 'user', value: 'u_named', group: 'legal' }], {
+        ...NAMED, behavior: 'per_group', excludeUsersInFields: ['owner'],
+      });
+      expect([...request.pending_approvers].sort()).toEqual(['m_a', 'm_c', 'u_boss']);
+      await rig.post('mgr', 'u_boss', 'coB');
+      await makeSecond(rig);
+      const now = await rig.stored(request.id);
+      expect(now.slate).toEqual(['m_c', 'u_boss']);
+      expect(now.cfg).toMatchObject({ __approverGroups: { u_boss: ['line'], m_c: ['legal'] }, __handingOn: ['m_c'], __standIns: ['m_c'] });
+      expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, boss)).finalized).toBe(false);
+      const second = { ...as('m_c'), permissions: ['organization_admin'] };
+      await expect(rig.svc.decide(request.id, { decision: 'approve' } as any, second)).rejects.toThrow(/^FORBIDDEN/);
+      await rig.svc.reassign(request.id, { actorId: 'm_c', to: 'u_hand' } as any, second);
+      expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_hand'))).request.status).toBe('approved');
+    });
+
+    it('⭐ a part the look-up empties is not filled by an administrator who decides another', async () => {
+      const rig = await withHook(ONE, { mgr: [['m_a', 'deptA'], ['m_b', 'coB']] });
+      await rig.deal('d1', 'coB');
+      await rig.engine.update('crm_deal', { id: 'd1', owner: 'm_b' }, SYS);
+      const request = await rig.open('d1', 'coB', [...POSITION('mgr', 'line'), { type: 'user', value: 'u_boss', group: 'legal' }], {
+        ...NAMED, behavior: 'per_group', excludeUsersInFields: ['owner'],
+      });
+      expect([...request.pending_approvers].sort()).toEqual(['m_a', 'u_boss']);
+      await makeSecond(rig);
+      const now = await rig.stored(request.id);
+      expect(now.slate).toEqual(['u_boss']);
+      expect(now.cfg.__approverGroups).toEqual({ u_boss: ['legal'] });
+      expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, boss)).finalized).toBe(false);
+      await rig.svc.reassign(request.id, { actorId: 'u_boss', to: 'u_hand' } as any, boss);
+      expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_hand'))).request.status).toBe('approved');
     });
 
     it('⭐ one the look-up leaves with nobody goes to the administrators to hand on, and not to decide', async () => {

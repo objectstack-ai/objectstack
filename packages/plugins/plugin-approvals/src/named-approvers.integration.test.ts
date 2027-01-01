@@ -375,6 +375,54 @@ describe('namedApproversOnly and standbyApprovers on an approval step', () => {
       expect((await rowOf(id)).status).toBe('approved');
     });
 
+    describe('somebody with a place of their own and one to hand on', () => {
+      const PARTS = { ...NAMED, behavior: 'per_group', excludeUsersInFields: ['engineer'] };
+      const groupsOf = async (id: string) => JSON.parse((await rowOf(id)).node_config_json).__approverGroups;
+
+      it('an administrator the step names fills no other part as it opens', async () => {
+        const { id, pending_approvers } = await open([user('u_admin', 'legal'), user('u_eng', 'tech')], PARTS);
+        expect(pending_approvers).toEqual(['u_admin']);
+        expect(await viewerOf(id, admin)).toMatchObject({ can_act: true, can_override_reassign: false });
+        await decide(id, 'u_admin', 'approve', ADMIN);
+        expect(await rowOf(id)).toMatchObject({ status: 'pending' });
+        expect(await viewerOf(id, admin)).toMatchObject({ can_act: false, can_override_reassign: true });
+        await reassign(id, 'u_admin', 'u_zoe', ADMIN);
+        await decide(id, 'u_zoe', 'approve');
+        expect((await rowOf(id)).status).toBe('approved');
+      });
+
+      it('with the option off they fill it, as before', async () => {
+        const { id } = await open([user('u_admin', 'legal'), user('u_eng', 'tech')], { ...PARTS, namedApproversOnly: false });
+        await decide(id, 'u_admin', 'approve', ADMIN);
+        expect((await rowOf(id)).status).toBe('approved');
+      });
+
+      it.each([
+        ['an administrator', (id: string) => svc.reassign(id, { actorId: 'u_admin', from: 'u_ann', to: 'u_ben' } as any, admin)],
+        ['the system', (id: string) => svc.reassign(id, { actorId: 'u_ann', from: 'u_ann', to: 'u_ben' } as any, SYSTEM)],
+      ])('handed a leaver\'s place by %s, one who stands in for another decides the one they were handed', async (_who, move) => {
+        await engine.insert('sys_user_permission_set', { id: 'ups_two', user_id: 'u_ben', permission_set: 'organization_admin', organization_id: ORG }, { context: SYSTEM } as any);
+        const ban = (banned: boolean) => engine.update('sys_user', { id: 'u_ann', banned }, { context: SYSTEM } as any);
+        try {
+          const { id, pending_approvers } = await open([user('u_ann', 'legal'), user('u_eng', 'tech')], PARTS);
+          expect([...pending_approvers].sort()).toEqual(['u_admin', 'u_ann', 'u_ben']);
+          await ban(true);
+          await move(id);
+          expect((await rowOf(id)).pending_approvers.split(',').sort()).toEqual(['u_admin', 'u_ben']);
+          expect(await groupsOf(id)).toEqual({ u_admin: ['tech'], u_ben: ['legal'] });
+          await decide(id, 'u_ben', 'approve', ADMIN);
+          expect(await rowOf(id)).toMatchObject({ status: 'pending', pending_approvers: 'u_admin' });
+          expect((await refused(decide(id, 'u_admin', 'approve', ADMIN))).message).toMatch(FORBIDDEN);
+          await reassign(id, 'u_admin', 'u_zoe', ADMIN);
+          await decide(id, 'u_zoe', 'approve');
+          expect((await rowOf(id)).status).toBe('approved');
+        } finally {
+          await ban(false);
+          await engine.delete('sys_user_permission_set', { where: { id: 'ups_two' }, context: SYSTEM } as any);
+        }
+      });
+    });
+
     it('an emailed link decides only for a slot that decides', async () => {
       const { id } = await open([user('u_ann')], NAMED);
       const { approve } = await svc.issueActionTokens(id, 'u_ann');

@@ -1212,7 +1212,10 @@ What to know before you turn it on:
   to somebody who decides it. A stand-by approver of the step can still decide it,
   and then there is nothing to hand on. Choose `fallback` to name who decides
   instead, or `fail` to stop the flow. Where administrators stand in for only part
-  of a step that asks several approvals, they hand on that part.
+  of a step that asks several approvals, they hand on that part. An administrator
+  the step itself names decides the place they are named for and stands in for no
+  other: a part nobody else can stand in for waits until the others have answered,
+  and is then handed to somebody with *Reassign*.
 - **If the platform cannot find out whether somebody is left**, because reading the
   accounts fails, the reassignment is answered `409 INVALID_STATE` and can be sent
   again.

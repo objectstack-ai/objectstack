@@ -447,7 +447,11 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
       fresh[slot] = [...new Set([...(fresh[slot] ?? []), ...(open.keeps[slot] ?? []), ...(others.groups[slot] ?? [])])];
     }
   }
-  let replaced = [...open.slots];
+  // [#47665] An administrator who stood in for a place and is named for one now decides the one they are named for: the other
+  // is filled again below. On such a step one person never holds a place to decide and one to hand on.
+  const namedNow = handingOn.filter((slot) => slot in fresh);
+  for (const slot of namedNow) standIns.delete(slot);
+  let replaced = [...open.slots, ...namedNow];
   let next = [...new Set([...pending.filter((slot) => !open.slots.has(slot) || slot in fresh), ...Object.keys(fresh)])];
 
   /** The request's snapshot with the new slots in the place of those looked up. */
@@ -542,6 +546,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   }
 
   const nodeConfig = withNewSlots();
+  if (namedNow.length) nodeConfig[STAND_INS_SNAPSHOT_KEY] = [...standIns];
   /** Administrators of a step left to the approvers it names: they hand it on, and do not decide it. One the step names now decides it. */
   const toHandOn = new Set<string>(handingOn.filter((slot) => !(slot in fresh)));
   if (insteadFrom === 'administrators') for (const slot of Object.keys(fresh)) toHandOn.add(slot);
@@ -550,7 +555,9 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     const open = openPlacesOf(nodeConfig);
     if (open) {
       const others = replacedByOthers && !shortOnFallback ? undefined : await slateInstead(shortOnFallback);
-      const instead = others ? others.slate.filter((slot) => !slot.includes(':')) : Object.keys(fresh);
+      const decides = (slot: string): boolean => cfg.namedApproversOnly === true && next.includes(slot) && !toHandOn.has(slot);
+      const instead = others
+        ? others.slate.filter((slot) => !slot.includes(':') && !(others.from === 'administrators' && decides(slot))) : Object.keys(fresh);
       if (others?.from === 'administrators') for (const slot of instead) if (!next.includes(slot)) toHandOn.add(slot);
       // Somebody who approved already gives no second approval for the same place.
       const people = instead.filter((slot) => !approved.has(slot));

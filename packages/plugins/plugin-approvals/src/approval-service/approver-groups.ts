@@ -133,6 +133,11 @@ function handOnSlots(
   return true;
 }
 
+/** Leave the places `holder` is asked to decide to nobody, in place: a place is then held by the others in its group, or open. */
+export function giveUpPlaces(snapshot: SlotSnapshot, holder: string): void {
+  takeOut(snapshot, openEntriesOf(snapshot, holder));
+}
+
 /**
  * What a hand-over writes on the request beside its new slate: the stored
  * node-config snapshot with the slots of `leavers` moved to `to`
