@@ -86,7 +86,7 @@ import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hi
 import { bareRemovalTakesEnvironmentRow, closedEnvironmentRowRemedy, environmentRowServedAt, isEnvironmentRowRemoval, isOwnRowRemoval, removeEnvironmentRowServedAt } from './protocol-environment-row-removal.js';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, historyRowAttribution, isPlatformRecordRow } from '@objectstack/metadata';
-import { sealedOverlayRowOf, type SealedOverlayRow } from './protocol-sealed-overlay-report.js';
+import { sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
@@ -1329,8 +1329,9 @@ export class ProtocolDiffDeleteLoadFacet {
                     type: request.type,
                     name: request.name,
                     organizationId: null,
-                    // [#44363] The package of the row this delete removed.
-                    packageId,
+                    // [#44363] The package of the row this delete removed; an
+                    // empty string names none, so it is not known.
+                    ...(packageId !== '' ? { packageId } : {}),
                     operation: 'delete',
                     outcome: 'allowed',
                     code: 'ok',
@@ -1460,7 +1461,7 @@ export class ProtocolDiffDeleteLoadFacet {
                             expectedParent: err.expectedParent,
                             actualHead: err.actualHead,
                         }),
-                        ...(resolvedPackageId !== undefined ? { packageId: resolvedPackageId } : {}),
+                        ...(resolvedPackageId !== undefined && resolvedPackageId !== '' ? { packageId: resolvedPackageId } : {}),
                     });
                     throw conflict;
                 }
@@ -1674,7 +1675,7 @@ export class ProtocolDiffDeleteLoadFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#loadMetaFromDb`; the method's docblock there is its contract. */
-    static async loadMetaFromDb(host: Pick<ProtocolHost, 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureOverlayMembersBackfilled' | 'environmentId' | 'findEnvironmentRows' | 'hydrateOverlayIntoRegistry' | 'isArtifactBacked' | 'isHostCodeDatasource' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isUnservedSealedOverlay' | 'originGatedRemovalRefusal' | 'overlayPackageMismatchError' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'registryAllowsOverlay' | 'reportPageRequiresAbsentAtLoad' | 'reportSealedOverlayRows' | 'resolveSduiManifest' | 'shippedArtifactsOf' | 'storeHydratedIntoRegistry'>): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; retiredFieldNotice?: () => string | undefined }> {
+    static async loadMetaFromDb(host: Pick<ProtocolHost, 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureOverlayMembersBackfilled' | 'environmentId' | 'findEnvironmentRows' | 'hydrateOverlayIntoRegistry' | 'isArtifactBacked' | 'isHostCodeDatasource' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isUnservedSealedOverlay' | 'originGatedRemovalRefusal' | 'overlayPackageMismatchError' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'registryAllowsOverlay' | 'reportPageRequiresAbsentAtLoad' | 'reportSealedOverlayRows' | 'resolveSduiManifest' | 'shippedArtifactsOf' | 'storeHydratedIntoRegistry'>, options: { holdSealedOverlayReport?: boolean } = {}): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; retiredFieldNotice?: () => string | undefined; sealedOverlayReport?: () => void }> {
         let loaded = 0;
         let errors = 0;
         let invalid = 0;
@@ -1682,6 +1683,7 @@ export class ProtocolDiffDeleteLoadFacet {
         const namingRetired: any[] = [];
         /** #5897 — see the TSDoc: set only on the non-benign outer-catch branch. */
         let storeUnavailable = false;
+        let sealedOverlayReport: (() => void) | undefined;
         // [#23298] From here on the registry takes this kernel's stored rows,
         // so a write registers its live body as this load registers each row
         // ({@link registryTakesStoredRows}). Set on the call, not on the read's
@@ -1732,13 +1734,51 @@ export class ProtocolDiffDeleteLoadFacet {
             const sduiManifest = (records as Array<{ type?: unknown }>).some(
                 (r) => pluralToSingular(String(r.type)) === 'page',
             ) ? host.resolveSduiManifest() : undefined;
-            /** [ADR-0131 D6] Overlays of sealed managed content, reported. */
-            const sealedOverlays: SealedOverlayRow[] = [];
+            /** [ADR-0131 D6] The stored rows that read as overlays of sealed managed content here, for the report. */
+            const sealedOverlays: any[] = [];
+            /**
+             * Does a read serve this stored row of a shipped name all the same?
+             * Asked twice of a row: here, and when the report is made.
+             *
+             * [#28771, ADR-0146 D2] It does when the served-override rule serves
+             * it: the shipping package's declared `.custom` override IS served
+             * (and, for a flow, armed), so a line saying "no read serves them …
+             * delete the stored row" would prescribe deleting the live
+             * customization. The one predicate, on the row's `package_id`
+             * column. The census only: what this loop loads is unchanged.
+             *
+             * [ADR-0150 D4, #32552, #33131] Judged as the reads judge it
+             * (`declinesStoredRow`): against every package that ships the name
+             * ({@link someShipperOf}), so a second holder's served override is
+             * not named for deletion, for a flow, an action and the six sealed
+             * types alike ({@link servesSealedOverrideRow}). Any other type
+             * keeps the name's first-registered shipper.
+             *
+             * [#34402 ruling A, ADR-0150 D2] It does when the row is a package's
+             * OWN item of the name ({@link isOwnPackageItemRow}): it overlays
+             * nothing a package ships, and the reads serve it at its own
+             * package's address. That verdict reads the row's package in the
+             * registry. [#45525] A package made at run time comes back from
+             * `sys_packages` only after this load, so a "no" given here is not
+             * final: {@link ObjectStackProtocolImplementation.loadMetaFromDb}.
+             */
+            const servedByItsPackage = (record: any): boolean => {
+                const type = pluralToSingular(record.type);
+                const name = String(record.name);
+                if (isOwnPackageItemRow(host.engine, type, name, record)) return true;
+                const servedOverrideOf = (base: string | undefined) => isServedOverrideRowOf(
+                    record as ServedOverrideRow, base, installedManifestsOfEngine(host.engine),
+                );
+                const perShipperType = ['flow', 'action'].includes(canonicalMetaType(type)) || servesSealedOverrideRow(type);
+                return perShipperType
+                    ? someShipperOf(host, type, name, servedOverrideOf)
+                    : servedOverrideOf(host.packagedArtifactOwner({ type, name }));
+            };
             for (const record of records) {
                 /** [#39401] Why the current schema refuses this row, when it is an `object_extension` row. */
                 let extensionRefusals: readonly StoredObjectExtensionRefusal[] = [];
-                /** [#32692] This row's census entry, held until the hydration says whether its own package's slot took it. */
-                let ownSlotCensus: SealedOverlayRow | undefined;
+                /** [#32692] This row, held from the census until the hydration says whether its own package's slot took it. */
+                let ownSlotCensus: any;
                 try {
                     // Normalize DB type to singular (DB may store legacy plural forms)
                     const normalizedType = pluralToSingular(record.type);
@@ -1748,53 +1788,26 @@ export class ProtocolDiffDeleteLoadFacet {
                         // datasource-admin boot restore's warning, which
                         // carries its own remedy — not here as well.
                         //
-                        // [#28771, ADR-0146 D2] …nor a row the served-override
-                        // rule serves: the shipping package's declared `.custom`
-                        // override IS served (and, for a flow, armed), so a line
-                        // saying "no read serves them … delete the stored row"
-                        // would prescribe deleting the live customization. The
-                        // one predicate, on the row's `package_id` column. The
-                        // census only: what this loop loads is unchanged.
-                        //
-                        // [ADR-0150 D4, #32552, #33131] …judged as the reads
-                        // judge it (`declinesStoredRow`): against every package
-                        // that ships the name ({@link someShipperOf}), so a
-                        // second holder's served override is not named for
-                        // deletion, for a flow, an action and the six sealed
-                        // types alike ({@link servesSealedOverrideRow}). Any
-                        // other type keeps the name's first-registered shipper.
-                        const servedOverrideOf = (base: string | undefined) => isServedOverrideRowOf(
-                            record as ServedOverrideRow, base, installedManifestsOfEngine(host.engine),
-                        );
-                        const recordName = String(record.name);
-                        const perShipperType = ['flow', 'action'].includes(canonicalMetaType(normalizedType))
-                            || servesSealedOverrideRow(normalizedType);
                         // [#37013] …nor the platform's own record: a package-less
                         // row whose body carries the platform's mark, which the
                         // metadata service keeps beside the shipping package's
                         // item in a slot of its own. It overlays nothing, so a
                         // line prescribing its deletion would name the wrong row.
-                        // [#34402 ruling A, ADR-0150 D2] …nor a package's OWN
-                        // item of the name ({@link isOwnPackageItemRow}): it
-                        // overlays nothing a package ships, and the reads serve
-                        // it at its own package's address.
+                        // …nor a row its own package or an override serves: see
+                        // `servedByItsPackage` above.
+                        const recordName = String(record.name);
                         if (
                             !host.isHostCodeDatasource(normalizedType, recordName)
                             && !isPlatformRecordRow(record)
-                            && !isOwnPackageItemRow(host.engine, normalizedType, recordName, record)
-                            && !(perShipperType
-                                ? someShipperOf(host, normalizedType, recordName, servedOverrideOf)
-                                : servedOverrideOf(host.packagedArtifactOwner({ type: normalizedType, name: recordName })))
+                            && !servedByItsPackage(record)
                         ) {
-                            // [ADR-0146 D3] Beside one enabled holder, the row names that holder's pair.
-                            const censusRow = sealedOverlayRowOf(host, normalizedType, recordName);
                             // [#32692] …unless the row is bound to an enabled holder of the
                             // name on a type whose rows take their package's overlay slot:
                             // that package's reads serve it once the hydration below
                             // registers it, so "no read serves them" would be false.
                             // Named only when the registry does not take it.
-                            if (servedInOwnPackageSlot(host, normalizedType, recordName, record.package_id)) ownSlotCensus = censusRow;
-                            else sealedOverlays.push(censusRow);
+                            if (servedInOwnPackageSlot(host, normalizedType, recordName, record.package_id)) ownSlotCensus = record;
+                            else sealedOverlays.push(record);
                         }
                         if (normalizedType === 'object') continue;
                     }
@@ -2070,7 +2083,14 @@ export class ProtocolDiffDeleteLoadFacet {
             // sealed overlays above. (A legacy organization-scoped row cannot
             // be here: since C7b the column is gone, and a database still
             // holding one is refused at boot until the v18 ceremony has run.)
-            host.reportSealedOverlayRows(sealedOverlays);
+            // [#45525] A caller that holds the report makes it once its boot has
+            // registered every package, and the rows are judged again then.
+            // [ADR-0146 D3] Beside one enabled holder, a row names that holder's pair.
+            const report = () => host.reportSealedOverlayRows(sealedOverlays
+                .filter((record) => !servedByItsPackage(record))
+                .map((record) => sealedOverlayRowOf(host, pluralToSingular(record.type), String(record.name))));
+            if (options.holdSealedOverlayReport !== true) report();
+            else if (sealedOverlays.length > 0) sealedOverlayReport = report;
         } catch (e: unknown) {
             // #5841 — the ONE benign reason this whole read can fail is
             // `sys_metadata` not being provisioned yet: on a first boot, before
@@ -2113,7 +2133,8 @@ export class ProtocolDiffDeleteLoadFacet {
                 );
             }
         }
-        if (namingRetired.length === 0) return { loaded, errors, invalid, storeUnavailable };
+        const held = sealedOverlayReport === undefined ? {} : { sealedOverlayReport };
+        if (namingRetired.length === 0) return { loaded, errors, invalid, storeUnavailable, ...held };
         // There only when a row's text names a field the platform no longer adds.
         // Answers the one line to log about the row rules, views and flows whose
         // object does not have the field, or `undefined` when every object does.
@@ -2128,7 +2149,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 },
                 record.metadata, host.engine.registry,
             )));
-        return { loaded, errors, invalid, storeUnavailable, retiredFieldNotice };
+        return { loaded, errors, invalid, storeUnavailable, retiredFieldNotice, ...held };
     }
 
     /** The body of `ObjectStackProtocolImplementation#findReferencesToMeta`; the method's docblock there is its contract. */

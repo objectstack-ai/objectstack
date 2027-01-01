@@ -174,6 +174,19 @@ const LIST_DATASETS_DESCRIPTION =
   + `the words are in different cases it reports the first of ${DATASET_NEXT_STEP_PRECEDENCE.join(', ')}, so a word `
   + 'matching only a dimension never outranks a measure match.';
 
+/**
+ * [#47771] What a question about the asker's own records needs, where a client
+ * reads how to fill `selection.runtimeFilter`. The placeholder matches a field
+ * that holds a user: on a base field, a dimension or, nested, a field of a
+ * related record. On a lookup to another object (an employee) it matches no
+ * row and answers 0, so the sentence says which field and where to find it.
+ */
+const DATASET_OWN_RECORDS_SENTENCE =
+  'You may read other people\'s records too: for "my" or "me", filter `selection.runtimeFilter` on the field that '
+  + 'holds the person as a user, {"person":"{current_user_id}"}, or {"employee":{"user":"{current_user_id}"}} through '
+  + 'a related record. describe_object on the dataset\'s `object` shows its fields; with no such field use the object '
+  + 'query tools, never the unfiltered figure.';
+
 const QUERY_DATASET_DESCRIPTION =
   'Run a selection (measures, optional dimensions, filter, time window, order, limit) against one saved business '
   + 'dataset, by the name `list_datasets` lists, under the caller\'s permissions. Measures and dimensions are the '
@@ -181,7 +194,8 @@ const QUERY_DATASET_DESCRIPTION =
   + 'INVALID_FIELD, naming the members you may use. Answers the rows plus '
   + '`provenance` naming the dataset and the measures used — render the answer\'s source from `provenance` '
   + '(e.g. 「指标：营收（数据集：销售分析）」); `sourceLine` is that source already written in the caller\'s language, '
-  + 'so cite it as given. Explain a number with its measure\'s description. A dataset that '
+  + 'so cite it as given. Explain a number with its measure\'s description. '
+  + DATASET_OWN_RECORDS_SENTENCE + ' A dataset that '
   + 'does not exist and one this caller may not query both answer NOT_FOUND. Rows are capped; `truncated` says '
   + 'more existed.';
 
@@ -275,6 +289,14 @@ export interface DatasetToolsDeps {
    */
   readonly translationLocale?: (context: ExecutionContext | undefined) => Promise<string | undefined>;
   /**
+   * [#47780] Read the texts of `query_dataset`'s rows and columns (option
+   * labels and the order a label sort gives, standard unit names, headers, the
+   * no-value label) in the answer's locale ({@link translationLocale}) too. For
+   * a host whose answer may be in another language than the context names: the
+   * HTTP MCP door. Absent, they are read in the context's locale.
+   */
+  readonly rowsInAnswerLocale?: boolean;
+  /**
    * [ADR-0149 D3, amendment note of 2026-12-01] The label of `field` on
    * `object`, read where `describe_object` reads it for this caller: the
    * authored label (`authored`) and the translation-bundle label resolved for
@@ -299,6 +321,15 @@ export interface DatasetToolsDeps {
   } | undefined>;
   /** `query_dataset`'s row cap — the bridge's `maxQueryLimit`. Default {@link DATASET_TOOL_DEFAULT_MAX_ROWS}. */
   readonly maxQueryLimit?: number;
+  /**
+   * [#47750] The organization's default currency (`localization.currency`):
+   * its code, `null` when the organization has set none, `undefined` when that
+   * could not be read. Asked only for a measure that is an amount in it and
+   * whose column carries no `currency`, so `sourceLine` can say that none is
+   * set. Optional: absent, answering `undefined` or throwing, the line says
+   * nothing about that measure's currency.
+   */
+  readonly organizationCurrency?: (context: ExecutionContext | undefined) => Promise<string | null | undefined>;
   /**
    * The bridge's ADR-0090 D10 probe for the dataset's base object. Optional:
    * without it the answer carries no narrowing statement, as `query_records`
@@ -613,6 +644,33 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     }
   }
 
+  /**
+   * [#47750] The currency of each selected measure that is an amount, as its
+   * result column carries it, for `sourceLine` to state: a client that reads
+   * nothing but the line then names it too. `null` for an amount in the
+   * organization's default currency when none is set. A measure that is no
+   * amount, one whose currency is each row's (`currencyField`) and one whose
+   * currency is not known have no entry.
+   */
+  async function measureCurrencies(
+    service: AnalyticsService,
+    dataset: Dataset,
+    selection: DatasetSelection,
+    answer: AnalyticsResult,
+    context: ExecutionContext | undefined,
+  ): Promise<Map<string, string | null>> {
+    const named = new Map<string, string | null>(
+      (answer.fields ?? []).flatMap((f) => (f.currency ? [[f.name, f.currency] as const] : [])),
+    );
+    const unnamed = service.measuresInOrganizationCurrency(dataset, selection).filter((name) => !named.has(name));
+    if (unnamed.length === 0) return named;
+    const organization = await Promise.resolve()
+      .then(() => deps.organizationCurrency?.(context))
+      .catch(() => undefined);
+    if (organization !== undefined) for (const name of unnamed) named.set(name, organization);
+    return named;
+  }
+
   async function listDatasets(input: unknown, context?: ExecutionContext): Promise<ListDatasetsOutput> {
     const service = wiredService(deps.analytics);
     const parsed = ListDatasetsInputSchema.safeParse(input ?? {});
@@ -819,9 +877,13 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
       fields: [...new Set(filterFieldNames(raw.selection.runtimeFilter))].filter((name) => fieldLabels.has(name) || !dimensionFields.has(name)),
       locale,
     };
-    // [#45413] The filter's values that are none of their field's options, noted on the answer.
+    // [#45413, #47764] The filter's values that are none of their field's options, or no
+    // record this caller can read, noted on the answer.
     const notAnOption: NotAnOptionRequest = { filter: raw.selection.runtimeFilter, locale };
-    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, { groupCount, rowRestriction, filterOptionLabels, notAnOption });
+    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, {
+      groupCount, rowRestriction, filterOptionLabels, notAnOption,
+      ...(deps.rowsInAnswerLocale && locale !== undefined ? { labelLocale: locale } : {}),
+    });
     const totalGroups = groupCount.outcome?.groupCount;
 
     const rows = Array.isArray(answer.rows) ? answer.rows : [];
@@ -867,7 +929,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
       rows: served,
       provenance,
       // [ADR-0149 M1 note] The same source as one line, from `provenance`.
-      sourceLine: composeDatasetSourceLine(provenance, sentence),
+      sourceLine: composeDatasetSourceLine(provenance, sentence, await measureCurrencies(service, dataset, raw.selection, answer, context)),
       ...notAnOptionMembers(notAnOption.entries, sentence),
       rowCount: served.length,
       truncated,

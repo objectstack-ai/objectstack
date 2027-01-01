@@ -49,6 +49,8 @@ export interface SourceProposal {
    * read. The key itself where it is a whole number.
    */
   steadyColumn: string | null;
+  /** The columns that only together tell one record from another, where the source is refused for it. */
+  jointKey?: readonly string[];
   /** The column that says a record was deleted at the source, as proposed or picked; read through {@link deletedColumnOf}. */
   deletedColumn: string | null;
 }
@@ -140,8 +142,11 @@ function fieldNames(columns: SourceColumn[]): string[] {
   });
 }
 
-/** What the wizard proposes for a table. A key of several columns is no key here: the person chooses one. */
-export function proposeSource(columns: SourceColumn[], primaryKey: readonly string[]): SourceProposal {
+/**
+ * What the wizard proposes for a table. A key of several columns is no key here: the person chooses one of a database's
+ * columns, and a plugin driver's table (`refuseJointKey`) is refused for it.
+ */
+export function proposeSource(columns: SourceColumn[], primaryKey: readonly string[], refuseJointKey = false): SourceProposal {
   const changes = columns.filter(canBeChange);
   const names = fieldNames(columns);
   const byName = (english: string[], han: string[], from: SourceColumn[]) => [
@@ -152,6 +157,7 @@ export function proposeSource(columns: SourceColumn[], primaryKey: readonly stri
   return {
     fields: columns.map((c, i) => ({ ...c, field: names[i], include: true })),
     keyColumn: key?.column ?? null,
+    ...(refuseJointKey && primaryKey.length > 1 ? { jointKey: primaryKey } : {}),
     // By name only: a sole date may say when a record was made, and a sync cut on it never copies a change.
     changeColumn: byName(CHANGE_NAMES, CHANGE_NAMES_HAN, changes),
     full: changes.length === 0,
@@ -257,8 +263,8 @@ export const deletedChoices = (p: SourceProposal): FieldChoice[] =>
 export const deletedColumnOf = (p: SourceProposal): string | null =>
   deletedChoices(p).find((c) => c.column === p.deletedColumn)?.column ?? null;
 
-/** Whether the table has what a sync needs: a possible key, and a possible column to cut the reads on. */
-export const canSync = (p: SourceProposal): boolean => p.fields.some(canBeKey) && p.fields.some(canBeSteady);
+/** Whether the table has what a sync needs: a possible key of one column, and a possible column to cut the reads on. */
+export const canSync = (p: SourceProposal): boolean => !p.jointKey && p.fields.some(canBeKey) && p.fields.some(canBeSteady);
 
 export type Cadence = 'quarter' | 'hour' | 'day';
 const CRON: Record<Cadence, string> = { quarter: '*/15 * * * *', hour: '0 * * * *', day: '0 2 * * *' };

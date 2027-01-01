@@ -62,6 +62,7 @@
  * stored value they started from.
  */
 
+import { decimalTotal } from '@objectstack/core';
 import type { SummaryAggregateEngine, SummaryDescriptor } from './summary-aggregate.js';
 import { SUMMARY_GROUPED_AGGREGATE_CHUNK, summaryEmptySetValue } from './summary-aggregate.js';
 import { ROLLUP_AGGREGATE_OPTION } from './record-currency-aggregate-door.js';
@@ -78,7 +79,8 @@ import { homeAmountOutputs, homeAmountsTouched, planHomeAmounts } from './home-a
 /** One parent's delta from the batch's admitted rows, for one descriptor. */
 interface ParentDelta {
   count: number;
-  sum: number;
+  /** [#47904] Added as the recompute adds: `0.7` and `0.1` are `0.8`. */
+  sum: ReturnType<typeof decimalTotal>;
   min: number | undefined;
   max: number | undefined;
 }
@@ -222,10 +224,10 @@ export function createBatchSummaryAccumulator(
       }
       let byParent = deltas.get(desc);
       if (!byParent) deltas.set(desc, (byParent = new Map()));
-      const delta = byParent.get(parentId) ?? { count: 0, sum: 0, min: undefined, max: undefined };
+      const delta = byParent.get(parentId) ?? { count: 0, sum: decimalTotal(), min: undefined, max: undefined };
       delta.count += 1;
       if (value !== undefined) {
-        delta.sum += value;
+        delta.sum.add(value);
         delta.min = delta.min === undefined ? value : Math.min(delta.min, value);
         delta.max = delta.max === undefined ? value : Math.max(delta.max, value);
       }
@@ -251,7 +253,7 @@ export function createBatchSummaryAccumulator(
     if (base !== null && (typeof base !== 'number' || !Number.isFinite(base))) return undefined;
     switch (desc.fn) {
       case 'count': return (base ?? 0) + delta.count;
-      case 'sum': return (base ?? 0) + delta.sum;
+      case 'sum': return decimalTotal([base ?? 0, delta.sum.sum()]).sum();
       case 'min': return delta.min === undefined ? (base ?? undefined) : base === null ? delta.min : Math.min(base, delta.min);
       case 'max': return delta.max === undefined ? (base ?? undefined) : base === null ? delta.max : Math.max(base, delta.max);
       default: return undefined;
@@ -743,7 +745,7 @@ interface Contribution { parentId: string; value: number | undefined }
  * stored (count / sum / avg) the bag starts empty and goes negative as rows
  * leave; `values` (min / max only) never does.
  */
-interface Bag { count: number; sum: number; nonNull: number; values: Map<number, number> }
+interface Bag { count: number; sum: ReturnType<typeof decimalTotal>; nonNull: number; values: Map<number, number> }
 
 /**
  * The fold for one predicate update, or `undefined` when no roll-up is folded
@@ -801,10 +803,10 @@ export function createPredicateUpdateSummaryFold(
     if (!c) return;
     let byParent = bags.get(desc);
     if (!byParent) bags.set(desc, (byParent = new Map()));
-    const bag = byParent.get(c.parentId) ?? { count: 0, sum: 0, nonNull: 0, values: new Map<number, number>() };
+    const bag = byParent.get(c.parentId) ?? { count: 0, sum: decimalTotal(), nonNull: 0, values: new Map<number, number>() };
     bag.count += sign;
     if (c.value !== undefined) {
-      bag.sum += sign * c.value;
+      bag.sum.add(sign * c.value);
       bag.nonNull += sign;
       if (baseHoldsMatched(desc.fn)) { byParent.set(c.parentId, bag); return; }
       const left = (bag.values.get(c.value) ?? 0) + sign;
@@ -828,12 +830,12 @@ export function createPredicateUpdateSummaryFold(
     };
     switch (desc.fn) {
       case 'count': return base.count + (bag?.count ?? 0);
-      case 'sum': return base.sum + (bag?.sum ?? 0);
+      case 'sum': return decimalTotal([base.sum, bag?.sum.sum() ?? 0]).sum();
       case 'min': return extreme(Math.min, base.min);
       case 'max': return extreme(Math.max, base.max);
       case 'avg': {
         const n = base.nonNull + (bag?.nonNull ?? 0);
-        return n === 0 ? summaryEmptySetValue('avg') : (base.sum + (bag?.sum ?? 0)) / n;
+        return n === 0 ? summaryEmptySetValue('avg') : decimalTotal([base.sum, bag?.sum.sum() ?? 0]).average(n);
       }
       default: return undefined;
     }

@@ -67,8 +67,14 @@
  * installed app that is its customization package, whose own translations
  * come first (ADR-0146 D2). An entry added with a name typed outside the
  * source language is stored without one, and its name is its translation;
- * the source language names it when someone sets it there. The translation
+ * the source language names it when someone sets it there. A link, a group and
+ * the AI inquiry page have nothing else to show by then, so they store the
+ * typed name too (`splitLabelEdits`, objectstack#47838). The translation
  * is written before the menu, and alone when it is all the save holds.
+ * Where a package that can be written stores the source language's
+ * translation of an entry (an app installed as an editable copy,
+ * objectstack#47973), a name typed in that language changes the stored label
+ * and that translation together.
  *
  * Published before the menu, the translation of an added entry names an entry
  * no menu holds yet, and the server answers with an advisory saying so. The
@@ -95,6 +101,7 @@
 import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { draftReceiptVersion, isDraftVersionConflict, publishedPinOf, type DraftPin, loadDraftPinSchemas, type DraftPinSchemas } from '../views/metadata-admin/draftVersionGuard.js';
+import { planTranslationItems, storedTextAt, translationItemsIn } from '../views/metadata-admin/translationItemWrite.js';
 import { overrideDraftBody } from '../views/studio-design/customizeOverride.js';
 import {
   ensureCustomizationPackage,
@@ -141,6 +148,8 @@ export interface AppMenuSaveDoors {
    */
   readonly readLocales?: () => Promise<DeploymentLocales | null>;
   readonly client: {
+    /** The items of a type a package holds: which translation item holds a name is asked here (objectstack#47973). */
+    list: (type: string, options: { packageId: string }) => Promise<unknown[]>;
     layered: (type: string, name: string, options: { packageId?: string }) => Promise<unknown>;
     save: (type: string, name: string, body: unknown, options: Record<string, unknown>) => Promise<unknown>;
     publish: (
@@ -374,14 +383,16 @@ export async function prepareAppMenuSave(
   if (areas && served.some((area) => !storedById.has(String(area.id)))) throw new Error(texts.areasMoved ?? texts.notListed);
   if (input.labels) {
     const language = labelLanguageOf(input.labels.language, doors.readLocales ? await doors.readLocales() : null);
-    const parts = splitLabelEdits(served, navigation, storedById, language, input.labels.language);
+    // objectstack#47973 — a package that can be written may store its source language too (an app
+    // installed as an editable copy does): there the label and that translation are one text.
+    const held = language.source && listed.writable ? await translationItemsIn(doors.client, packageId, language.locale) : [];
+    const both = (id: string): boolean => {
+      const entry = storedById.get(id);
+      return typeof entry?.id === 'string' && typeof entry.label === 'string' && storedTextAt(held, menuLabelPath(appName, entry.id)) !== undefined;
+    };
+    const parts = splitLabelEdits(served, navigation, storedById, language, input.labels.language, both);
     navigation = parts.navigation;
     translated = parts.labels;
-    if (areas) {
-      // An area must have a name of its own, so a new one keeps the name typed as its stored label too.
-      const typed = new Map(input.navigation.map((area) => [area.id, area.label]));
-      navigation = navigation.map((area) => (area.label === undefined ? { ...area, label: typed.get(area.id) } : area));
-    }
     if (translated.size > 0) translation = { name: menuTranslationName(appName, language.locale), locale: language.locale, labels: {} };
   }
   // A translation is keyed by the entry's id, so an entry stored without one is given one.
@@ -558,6 +569,33 @@ export function menuTranslationName(appName: string, locale: string): string {
  * refused publish discards the draft.
  */
 async function writeMenuTranslation(
+  appName: string,
+  target: string,
+  write: MenuTranslationWrite,
+  texts: Pick<AppMenuSaveTexts, 'pendingDraft' | 'publishedMoved' | 'translationPendingDraft'>,
+  doors: Pick<AppMenuSaveDoors, 'client'>,
+): Promise<void> {
+  // objectstack#47973 — each label to the item that holds it now: an app
+  // installed as an editable copy keeps its menu's in one item of the whole language.
+  const labels = Object.entries(write.labels).map(([id, text]) => ({ id, text, path: menuLabelPath(appName, id) }));
+  for (const item of await planTranslationItems(doors.client, target, write, labels)) {
+    await writeMenuLabels(
+      appName,
+      target,
+      { name: item.name, locale: item.locale, labels: Object.fromEntries(item.texts.map(({ id, text }) => [id, text])) },
+      texts,
+      doors,
+    );
+  }
+}
+
+/** Where a translation item holds the label of the menu entry `id`. */
+function menuLabelPath(appName: string, id: string): readonly string[] {
+  return ['apps', appName, 'navigation', id, 'label'];
+}
+
+/** {@link writeMenuTranslation} for the labels one item holds. */
+async function writeMenuLabels(
   appName: string,
   target: string,
   write: MenuTranslationWrite,

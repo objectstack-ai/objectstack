@@ -1436,6 +1436,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.auditCount': 'events',
   'engine.edit.auditEmptyTitle': 'No audit events yet',
   'engine.edit.auditEmptyDescription': 'No save, publish, rollback, delete or reset attempts have been recorded for this item. Once someone tries to change it (allowed or denied), the attempt will appear here.',
+  'engine.edit.auditPackageEmptyTitle': 'No record names this package',
+  'engine.edit.auditPackageEmptyDescription': 'The records that are not shown may be about this item, but they do not say so.',
+  'engine.edit.auditOmittedOne': '{count} more record is not shown: it does not say which package it belongs to.',
+  'engine.edit.auditOmittedOther': '{count} more records are not shown: they do not say which package they belong to.',
   // …and the FAILED read (objectui#5169). The empty copy above is a POSITIVE
   // CLAIM about the record — true for a read that completed and found nothing,
   // a lie for one that never completed — and it used to render next to the
@@ -5091,8 +5095,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.list.extensionDoor.objectLink': 'View objects',
   'engine.list.extensionDoor.picklist': 'To extend a shared picklist, open the picklist and use “{action}”.',
   'engine.list.extensionDoor.picklistLink': 'View picklists',
-  'engine.list.readOnlyHint':
-    'This type is read-only — instances are defined by code artifacts in packages.',
+  // A type nothing can be made of at runtime, then a list that only this package or this reader cannot add to.
+  'engine.list.comesWithAppsHint': "These come with apps and can't be created here.",
+  'engine.list.readOnlyHint': "You can view this list here, but you can't add to it.",
   // objectui#7611 — the environment scope (Setup catalog). See `catalog-scope.ts`.
   'engine.catalog.col.active': 'Active',
   'engine.catalog.status.all': 'All',
@@ -6176,7 +6181,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.create': 'Create and start syncing',
   'engine.studio.sync.creating': 'Creating…',
   'engine.studio.sync.source': 'Source',
-  'engine.studio.sync.noSource': 'No external database or web service is connected yet.',
+  'engine.studio.sync.noSource': 'No external database, system or web service is connected yet.',
   'engine.studio.sync.connect': 'Connect a database',
   'engine.studio.sync.table': 'Table',
   'engine.studio.sync.search': 'Search tables',
@@ -6227,6 +6232,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.readyFull': 'Ready: nothing in this table says when a record changed, so each sync reads the whole table.',
   'engine.studio.sync.pickNext': 'Next, check which columns the sync goes by.',
   'engine.studio.sync.cannot': 'This table has no column the sync could go by: it needs a whole number or a date in every record. It cannot be synced yet; you can show it as an external table instead.',
+  'engine.studio.sync.jointKey': 'This table needs several columns together to tell one record from another: {columns}. A sync goes by one column, so this table cannot be synced yet; you can show it as an external table instead.',
+  'engine.studio.sync.unread': 'The tables of {label} could not be read, so nothing can be synced from it now. Ask a developer to check how it is connected. The answer was: {message}',
   'engine.studio.sync.choose': 'Choose a column',
   'engine.studio.sync.change': 'Shows when it changed',
   'engine.studio.sync.changeHint': 'Each sync reads only records changed since the last one. A record where this is empty or before 1900 is not copied.',
@@ -6271,9 +6278,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.reason.unavailable': 'The sync could not start because the server could not record it. Try again in a moment.',
   'engine.studio.sync.reason.disabled': 'This sync is switched off.',
   'engine.studio.sync.databases': 'Databases',
+  'engine.studio.sync.systems': 'Other systems',
   'engine.studio.sync.services': 'Web services',
   'engine.studio.sync.chooseSource': 'Choose where the data comes from',
-  'engine.studio.sync.sourceHint': 'A developer connects a web service in a package first. It then appears here.',
+  'engine.studio.sync.sourceHint': 'A developer connects a web service, or a system such as an ERP, in a package first. It then appears here.',
   'engine.studio.sync.address': 'Address to read',
   'engine.studio.sync.addressHint': 'The part after the service\'s web address, such as /orders',
   'engine.studio.sync.operation': 'What to read',

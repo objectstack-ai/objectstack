@@ -983,13 +983,13 @@ export class SharingServicePlugin implements Plugin {
       // ADR-0029 D7 — contribute the sharing and routing entries into the
       // Setup app. This plugin owns these objects (K2).
       //
-      // [#39058, epic #39050 rows 2 and 4] Two slots, each named directly: the
+      // [#39058, epic #39050 rows 2 and 4] Three slots, each named directly: the
       // retired `group_access_control` id would put all five entries in Access
       // & Sharing through `renamedFrom`, with a warning, and the epic's table
       // splits them.
-      //   - Access & Sharing (`group_access_sharing`, 200): Sharing Rules and
-      //     Record Shares, after plugin-security's Position Members and
-      //     Permission Set Grants (150).
+      //   - Access & Sharing (`group_access_sharing`, 200): Sharing Rules, after
+      //     platform-objects' Positions and Permission Sets (100).
+      //   - Audit & Data (`group_audit_data`, 310): Sharing Details (#47926).
       //   - Routing & Approvals (`group_routing_approvals`, 200): Assignment
       //     Rules, then the work queues, after plugin-approvals' entries
       //     (100). That group carries `manage_platform_settings`, which each
@@ -1009,6 +1009,17 @@ export class SharingServicePlugin implements Plugin {
           priority: 200,
           items: [
             { id: 'nav_sharing_rules', type: 'object', label: 'Sharing Rules', objectName: 'sys_sharing_rule', icon: 'share-2', requiresObject: 'sys_sharing_rule', requiredPermissions: ['manage_platform_settings'] },
+          ],
+        },
+        {
+          // [#47926] Who was given which record: a log opened when access went
+          // wrong, so it sits with the other logs, after Failing Jobs
+          // (`@objectstack/service-job`, 300) and before Delivery Log
+          // (platform-objects, 320). That slot carries no gate; the entry does.
+          app: 'setup',
+          group: 'group_audit_data',
+          priority: 310,
+          items: [
             { id: 'nav_record_shares', type: 'object', label: 'Sharing Details', keywords: ['Record Shares'], objectName: 'sys_record_share', viewName: 'all_shares', icon: 'link', requiresObject: 'sys_record_share', requiredPermissions: ['manage_platform_settings'] },
           ],
         },
@@ -1108,11 +1119,15 @@ export class SharingServicePlugin implements Plugin {
     await this.declaredSource?.stop();
     this.mutationsUnheard?.();
     this.otherObjectsRuleHooks?.stop();
+    // `DbJobAdapter.disarmHere`: a `cancel` switches the job off for the other servers too.
+    const takeOff = async (jobs: (IJobService & { disarmHere?(name: string): Promise<void> }) | undefined, name: string) => {
+      try { await (jobs?.disarmHere?.(name) ?? jobs?.cancel?.(name)); } catch { /* the job service is already gone */ }
+    };
     // The pass over passed dates likewise: it ends before its next person, and
     // leaves its watermark where the next boot's run starts.
-    try { await this.passedDatesJobs?.cancel?.(PASSED_DATES_JOB_NAME); } catch { /* the job service is already gone */ }
+    await takeOff(this.passedDatesJobs, PASSED_DATES_JOB_NAME);
     await this.passedDates?.idle();
-    try { await this.unitRowUpkeepJobs?.cancel?.(UNIT_ROW_UPKEEP_JOB_NAME); } catch { /* as above */ }
+    await takeOff(this.unitRowUpkeepJobs, UNIT_ROW_UPKEEP_JOB_NAME);
     await this.unitRowUpkeep?.idle();
     await this.declaredRuleBackfill;
   }

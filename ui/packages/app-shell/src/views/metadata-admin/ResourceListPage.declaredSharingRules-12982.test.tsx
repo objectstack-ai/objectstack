@@ -105,7 +105,9 @@ const PERMISSION_SETS: Record<string, unknown>[] = [
 
 /** Stable singleton — the page's load effect keys on the client identity. */
 const CLIENT = {
-  list: async (type: string) =>
+  // The object cells read the catalog with its drafts (`objectNameCell.tsx`).
+  withPreviewDrafts: () => CLIENT,
+  list: async (type: string): Promise<Record<string, unknown>[]> =>
     type === 'sharing_rule' ? DECLARED : type === 'permission' ? PERMISSION_SETS : [],
 };
 
@@ -176,6 +178,9 @@ const requests: Array<{ url: string; method: string; body?: string }> = [];
 // Imported AFTER the mocks so the page picks them up.
 import { MetadataResourceListPage } from './ResourceListPage';
 import { registerBuiltinAnchors } from './anchors';
+import { MetadataCtx, SchemaRendererProvider } from '@object-ui/react';
+import './sharedWithCell';
+import '../widget-ref-cells/WidgetRefCellFaces';
 import { t, tFormat } from './i18n';
 // The page loads these on demand; paying the first load here keeps it out of a case's clock.
 import '@objectstack/formula/eval-permissions';
@@ -223,6 +228,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The console's data source, as far as the rule cells read it: the words of `sys_sharing_rule` (objectstack#47960). */
+const WITHIN = "Only within the record's company";
+const RULE_OBJECT = {
+  name: 'sys_sharing_rule',
+  fields: {
+    recipient_type: { type: 'select', options: [{ value: 'position', label: 'Position' }] },
+    within_record_company: { type: 'boolean', label: WITHIN },
+  },
+};
+const SCHEMAS = { getObjectSchema: async (object: string) => (object === RULE_OBJECT.name ? RULE_OBJECT : null) };
+const STORE = { ensureType: async (type: string) => (type === 'object' ? [RULE_OBJECT] : []) };
+
 function Where() {
   const location = useLocation();
   return <div data-testid="where">{`${location.pathname}${location.search}`}</div>;
@@ -231,10 +248,14 @@ function Where() {
 function mount(type = 'sharing_rule', search = '?scope=environment') {
   return render(
     <MemoryRouter initialEntries={[`/apps/setup/metadata/${type}${search}`]}>
-      <Routes>
-        <Route path="/apps/:appName/metadata/:type" element={<MetadataResourceListPage />} />
-        <Route path="*" element={<Where />} />
-      </Routes>
+      <MetadataCtx.Provider value={STORE as never}>
+        <SchemaRendererProvider dataSource={SCHEMAS as never}>
+          <Routes>
+            <Route path="/apps/:appName/metadata/:type" element={<MetadataResourceListPage />} />
+            <Route path="*" element={<Where />} />
+          </Routes>
+        </SchemaRendererProvider>
+      </MetadataCtx.Provider>
     </MemoryRouter>,
   );
 }
@@ -369,13 +390,12 @@ describe('Clone: a new-named organization rule pre-filled from the declaration',
     ]);
   });
 
-  const WITHIN = "only within the record's company";
   // objectstack#46271: a copy without the option shares with more people than its original.
   it("keeps the option that shares a record only within its company, on both ways to the copy", async () => {
     projections = { [KEY]: { ...KEY_ACCOUNT_PROJECTION, within_record_company: true } };
     const dialog = await openClone(KEY);
     await waitFor(() => expect(within(dialog).getByTestId('sharing-rule-clone-criteria')).toHaveTextContent('Northwind'));
-    expect(dialog).toHaveTextContent(`position: manager (${WITHIN})`);
+    await waitFor(() => expect(dialog).toHaveTextContent(`Positionmanager${WITHIN}`));
     fireEvent.click(within(dialog).getByRole('button', { name: t('engine.sharingRule.clone.confirm', ADMIN_LOCALE) }));
     await screen.findByTestId('sharing-rule-clone-created');
     expect(created[0]?.record).toMatchObject({ recipient_type: 'position', within_record_company: true });
@@ -383,7 +403,9 @@ describe('Clone: a new-named organization rule pre-filled from the declaration',
 
     // A rule without it: the summary says no word of it.
     projections = { [KEY]: KEY_ACCOUNT_PROJECTION };
-    expect(await openClone(KEY)).not.toHaveTextContent(WITHIN);
+    const plain = await openClone(KEY);
+    await waitFor(() => expect(plain).toHaveTextContent('Positionmanager'));
+    expect(plain).not.toHaveTextContent(WITHIN);
     cleanup();
 
     // Switched off, no projection is served: the declaration has the option, the New form's address carries it.
@@ -394,7 +416,7 @@ describe('Clone: a new-named organization rule pre-filled from the declaration',
     try {
       const second = await openClone(KEY);
       await within(second).findByTestId('sharing-rule-clone-no-criteria');
-      expect(second).toHaveTextContent(`position: manager (${WITHIN})`);
+      await waitFor(() => expect(second).toHaveTextContent(`Positionmanager${WITHIN}`));
       fireEvent.click(within(second).getByRole('button', { name: t('engine.sharingRule.clone.continueInForm', ADMIN_LOCALE) }));
       const where = await screen.findByTestId('where');
       expect(new URL(`http://x${where.textContent}`).searchParams.get('within_record_company')).toBe('true');

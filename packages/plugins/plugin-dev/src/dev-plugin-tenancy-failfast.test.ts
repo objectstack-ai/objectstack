@@ -43,7 +43,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // package produces, so the graceful-degradation branches run for real with zero
 // module resolution on the hot path. `@objectstack/organizations` is
 // deliberately NOT listed: it really does fail to resolve from here, and that
-// real failure is the signal this file reads.
+// real failure is the signal this file reads — once, while the file is collected.
 vi.mock('@objectstack/objectql', () => { throw Object.assign(new Error("Cannot find package '@objectstack/objectql'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/runtime', () => { throw Object.assign(new Error("Cannot find package '@objectstack/runtime'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/service-i18n', () => { throw Object.assign(new Error("Cannot find package '@objectstack/service-i18n'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
@@ -100,6 +100,10 @@ const init = async (env: { posture?: string; legacy?: string; degraded?: string 
   return { ctx, lines };
 };
 
+const ORGANIZATIONS = '@objectstack/organizations';
+const loadFailure = (): Promise<unknown> =>
+  import(/* @vite-ignore */ ORGANIZATIONS).then(() => undefined, (err: unknown) => err);
+
 beforeEach(() => {
   delete process.env.OS_TENANCY_POSTURE;
   delete process.env.OS_MULTI_ORG_ENABLED;
@@ -118,10 +122,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('#5301 — stage 1 (package ABSENT): D5 fail-fast unless the operator opted in', () => {
+describe('#5301 — stage 1 (package ABSENT): D5 fail-fast unless the operator opted in', async () => {
+  // #46720 — the real failure is read HERE, while vitest collects the file and no
+  // case's clock runs. A failed import is never cached: each one asks vitest's main
+  // process again, and that process answers only between the transforms it runs for
+  // the other test files. Measured with the main process kept busy: 0.5 to 1.5 s per
+  // ask, and one case below asked eleven times.
+  //
+  // So the real chain runs once, unmocked: `realStart` is a whole refused start and
+  // `realFailure` the import error itself, both asserted in the first case. Every
+  // case gets that same error from a mock, which asks nobody. ⛔ Keep this order:
+  // `realStart` above `vi.doMock`, and an import below it, which makes vitest
+  // register the mock now instead of inside the first case. ⛔ Not a `beforeAll`:
+  // a hook has a clock too. Not module-level `await` either: this package compiles
+  // as CommonJS, and tsc refuses it there.
+  process.env.NODE_ENV = 'development';
+  const realStart: unknown = await init({ posture: 'isolated' }).catch((err: unknown) => err);
+  const realFailure = await loadFailure();
+  vi.doMock(ORGANIZATIONS, () => { throw realFailure; });
+  await loadFailure();
+
   it('walled posture + absent enterprise package + no hatch → REFUSES to init', async () => {
     // THE regression. This exact configuration used to emit one warning and
     // boot on, serving traffic with the organization wall inactive.
+    //
+    // First the start made during collection, where nothing stood in for the package.
+    expect(realFailure).toMatchObject({ code: 'ERR_MODULE_NOT_FOUND' });
+    expect(realStart).toBeInstanceOf(Error);
+    expect((realStart as Error).message).toMatch(/ADR-0093 D5/);
+    // The loader's own words: a start that met a mock would report vitest's instead.
+    expect((realStart as Error).message).toContain(`cause: Cannot find package '${ORGANIZATIONS}'`);
     await expect(init({ posture: 'isolated' })).rejects.toThrow(/ADR-0093 D5/);
   });
 

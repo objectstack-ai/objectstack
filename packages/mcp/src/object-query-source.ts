@@ -2,6 +2,7 @@
 
 import { pickSentenceLocale } from '@objectstack/core';
 import { ObjectQuerySourceSchema, type ObjectQuerySource } from '@objectstack/spec/ai';
+import type { StatedAmounts } from './amount-currencies.js';
 
 /**
  * [#35138, ADR-0149 M1] The `source` block the object read tools answer
@@ -28,6 +29,9 @@ import { ObjectQuerySourceSchema, type ObjectQuerySource } from '@objectstack/sp
  * caller's served definition shows that field (the view the read ran under);
  * any other name is the caller's own string, so the line names nothing the
  * caller cannot see. Nothing is read for it but that served definition.
+ * [#47750] The currency of its amounts is the tool's own answer
+ * (`amount-currencies.ts`), which the line states for a client that reads
+ * nothing else.
  *
  * ## `scope`
  *
@@ -66,7 +70,11 @@ interface SourceCopy {
   readonly end: string;
   readonly object: (label: string, name: string) => string;
   readonly measure: (fn: AggregationFn, field: string | undefined) => string;
+  /** One measure with the currency of its amounts; `null`: the organization has set none. */
+  readonly measureCurrency: (measure: string, currency: string | null) => string;
   readonly measureFilter: (measure: string, filter: string) => string;
+  /** The currency of a page's amounts, all of them when no `fields` are named. */
+  readonly amounts: (currency: string | null, fields: string | undefined) => string;
   readonly granular: (field: string, granularity: Granularity) => string;
   readonly groupedBy: (keys: string) => string;
   readonly filter: (json: string) => string;
@@ -76,6 +84,13 @@ interface SourceCopy {
   readonly latestPer: (by: string, orderedBy: string) => string;
   readonly related: (paths: string) => string;
   readonly records: (n: number) => string;
+  /**
+   * Whose records the figures cover. [#47771] What the caller may see is not
+   * what is their own (a manager sees their team's records), and the words say
+   * so: read as "your own records", they gave "my" questions everybody's sum.
+   * The dataset tools' `sourceRestricted` (`dataset-next-step.ts`,
+   * `@objectstack/service-analytics`) is the same text in each language.
+   */
   readonly scope: string;
 }
 
@@ -97,7 +112,9 @@ const SOURCE_COPY: Readonly<Record<SourceLocale, SourceCopy>> = {
         case 'count_distinct': return `distinct count of ${field}`;
       }
     },
+    measureCurrency: (m, c) => `${m} (${c ?? 'default currency not set'})`,
     measureFilter: (m, f) => `${m} (filter ${f})`,
+    amounts: (c, fields) => `${c === null ? 'default currency not set' : `amounts in ${c}`}${fields ? ` (${fields})` : ''}`,
     granular: (field, g) => `${field} (${g})`,
     groupedBy: (keys) => `grouped by ${keys}`,
     filter: (json) => `filter ${json}`,
@@ -107,7 +124,7 @@ const SOURCE_COPY: Readonly<Record<SourceLocale, SourceCopy>> = {
     latestPer: (by, orderedBy) => `one record per ${by}, the first by ${orderedBy}`,
     related: (paths) => `with related ${paths}`,
     records: (n) => (n === 1 ? '1 record' : `${n} records`),
-    scope: 'only records visible to you',
+    scope: 'only records you may see, which can be other people\'s too',
   },
   'zh-Hans': {
     lead: '来源：',
@@ -126,7 +143,9 @@ const SOURCE_COPY: Readonly<Record<SourceLocale, SourceCopy>> = {
         case 'count_distinct': return `${field} 去重计数`;
       }
     },
+    measureCurrency: (m, c) => `${m}（${c ?? '未设置默认货币'}）`,
     measureFilter: (m, f) => `${m}（筛选条件 ${f}）`,
+    amounts: (c, fields) => `${c === null ? '未设置默认货币' : `金额币种 ${c}`}${fields ? `（${fields}）` : ''}`,
     granular: (field, g) => `${field}（${({ day: '日', week: '周', month: '月', quarter: '季度', year: '年' } as const)[g]}）`,
     groupedBy: (keys) => `按${keys}分组`,
     filter: (json) => `筛选条件 ${json}`,
@@ -136,7 +155,7 @@ const SOURCE_COPY: Readonly<Record<SourceLocale, SourceCopy>> = {
     latestPer: (by, orderedBy) => `每个${by}一条，按${orderedBy}取第一条`,
     related: (paths) => `关联 ${paths}`,
     records: (n) => `共 ${n} 条记录`,
-    scope: '仅含你可见的记录',
+    scope: '仅含你有权查看的记录，可能包括他人的',
   },
   'zh-Hant': {
     lead: '來源：',
@@ -155,7 +174,9 @@ const SOURCE_COPY: Readonly<Record<SourceLocale, SourceCopy>> = {
         case 'count_distinct': return `${field} 不重複計數`;
       }
     },
+    measureCurrency: (m, c) => `${m}（${c ?? '未設定預設貨幣'}）`,
     measureFilter: (m, f) => `${m}（篩選條件 ${f}）`,
+    amounts: (c, fields) => `${c === null ? '未設定預設貨幣' : `金額幣別 ${c}`}${fields ? `（${fields}）` : ''}`,
     granular: (field, g) => `${field}（${({ day: '日', week: '週', month: '月', quarter: '季', year: '年' } as const)[g]}）`,
     groupedBy: (keys) => `按${keys}分組`,
     filter: (json) => `篩選條件 ${json}`,
@@ -165,7 +186,7 @@ const SOURCE_COPY: Readonly<Record<SourceLocale, SourceCopy>> = {
     latestPer: (by, orderedBy) => `每個${by}一筆，按${orderedBy}取第一筆`,
     related: (paths) => `關聯 ${paths}`,
     records: (n) => `共 ${n} 筆記錄`,
-    scope: '僅含你可見的記錄',
+    scope: '僅含你有權檢視的記錄，可能包括他人的',
   },
   ja: {
     lead: '出典：',
@@ -184,7 +205,9 @@ const SOURCE_COPY: Readonly<Record<SourceLocale, SourceCopy>> = {
         case 'count_distinct': return `${field} の異なる値の数`;
       }
     },
+    measureCurrency: (m, c) => `${m}（${c ?? '既定の通貨は未設定'}）`,
     measureFilter: (m, f) => `${m}（条件 ${f}）`,
+    amounts: (c, fields) => `${c === null ? '既定の通貨は未設定' : `金額の通貨 ${c}`}${fields ? `（${fields}）` : ''}`,
     granular: (field, g) => `${field}（${({ day: '日', week: '週', month: '月', quarter: '四半期', year: '年' } as const)[g]}）`,
     groupedBy: (keys) => `${keys}ごとに集計`,
     filter: (json) => `条件 ${json}`,
@@ -194,7 +217,7 @@ const SOURCE_COPY: Readonly<Record<SourceLocale, SourceCopy>> = {
     latestPer: (by, orderedBy) => `${by}ごとに1件（${orderedBy}の先頭）`,
     related: (paths) => `関連 ${paths}`,
     records: (n) => `${n} 件のレコード`,
-    scope: 'あなたが閲覧できるレコードのみ',
+    scope: 'あなたが閲覧できるレコードのみ（他の人のレコードを含む場合あり）',
   },
 };
 
@@ -217,6 +240,10 @@ export interface ExecutedObjectRead {
   where?: Record<string, unknown>;
   groupBy?: readonly ExecutedGroupKey[];
   aggregations?: readonly ExecutedAggregation[];
+  /** [#47750] The currency of each amount among {@link aggregations}, by alias (`aggregateCurrencies`). */
+  currencies?: Readonly<Record<string, string | null>>;
+  /** [#47750] The currency of the amounts on a page of records (`pageCurrencies`). */
+  amounts?: readonly StatedAmounts[];
   /** The caller's own `orderBy`; an order the tool supplies itself is not the caller's and is not stated. */
   orderBy?: ReadonlyArray<{ field: string; order: 'asc' | 'desc' }>;
   /** The row or group cut the read took. Stated only beside {@link orderBy}, as the schema has it. */
@@ -333,9 +360,15 @@ export function composeObjectQuerySource(
   ];
   if (aggregations.length > 0) {
     parts.push(join(aggregations.map((a) => {
-      const measure = copy.measure(a.function, a.field !== undefined && a.field !== '' ? named(a.field) : undefined);
+      const plain = copy.measure(a.function, a.field !== undefined && a.field !== '' ? named(a.field) : undefined);
+      const measure = read.currencies !== undefined && Object.prototype.hasOwnProperty.call(read.currencies, a.alias)
+        ? copy.measureCurrency(plain, read.currencies[a.alias])
+        : plain;
       return a.filter !== undefined ? copy.measureFilter(measure, filterText(a.filter)) : measure;
     })));
+  }
+  for (const { currency, fields } of read.amounts ?? []) {
+    parts.push(copy.amounts(currency, fields && join(fields.map(named))));
   }
   if (groupBy.length > 0) {
     parts.push(copy.groupedBy(join(groupBy.map((g) => (

@@ -641,7 +641,8 @@ const es = {
       notAllowed: "Para abrir el resumen de acceso se necesita el permiso {{capability}}.",
       explain: {
         title: "Comprobar si alguien tiene acceso",
-        person: "Elija una persona…", object: "Elija un objeto…", operation: "Operación", record: "Registro (opcional)",
+        person: "Elija una persona…", object: "Elija un objeto…", operation: "Operación", record: "ID del registro (opcional)",
+        pickRecord: "Elegir un registro", recordId: "ID del registro", enterRecord: "Pulse Intro para comprobar este registro.", clearRecord: "Quitar el registro",
         op: { read: "Ver", create: "Crear", update: "Editar", delete: "Eliminar", export: "Exportar" },
         verb: { read: "ver", create: "crear", update: "editar", delete: "eliminar", export: "exportar" },
         pick: "Elija una persona y un objeto para ver si tiene acceso.",
@@ -1233,6 +1234,10 @@ const es = {
         celBraces: "Esta expresión no se puede evaluar. Si las llaves deben hacer referencia a un campo, quítelas y escriba {{ref}}. El motivo: {{detail}}",
         celListCompare: "«{{reference}}» contiene varios valores, así que compararlo con un solo valor mediante {{operator}} siempre da {{answer}}. Escriba {{rewrite}}.",
         celInvalid: "Esta expresión no se puede evaluar: algo falta, sobra, está fuera de lugar o no encaja con los valores de al lado. El motivo: {{detail}}",
+        celOptionalRead: "«{{reference}}» es una lectura opcional que puede no dar ningún valor, así que {{operator}} no se le puede aplicar directamente.",
+        celOptionalNullTest: "Escriba {{nullTest}}.",
+        celOptionalGuard: "Puede comprobar antes si hay un valor: {{guarded}}. Ponga la expresión original entre los paréntesis y cambie en ella {{reference}} por {{plain}}.",
+        celOptionalDefault: "Puede darle un valor predeterminado: {{defaulted}}. Solo se usa cuando no hay valor, no cuando el campo contiene null.",
       },
     },
     sharingRule: {
@@ -1264,6 +1269,16 @@ const es = {
     studioCounterpart: {
       approvals: "Los flujos de aprobación se diseñan en App Studio.",
       assignmentRule: "Las reglas de asignación que incluyen las aplicaciones se diseñan en App Studio.",
+    },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "una persona desconocida",
+      unknownTarget: "una persona o un puesto desconocidos",
+      handOver: "Reasignar a {{to}}",
+      notify: "Avisar a los aprobadores",
+      notifyWith: "Avisar a los aprobadores y a {{to}}",
+      autoApprove: "Aprobar automáticamente",
+      autoReject: "Rechazar automáticamente",
     },
   },
 };

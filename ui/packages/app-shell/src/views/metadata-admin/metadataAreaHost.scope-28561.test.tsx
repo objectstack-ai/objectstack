@@ -79,6 +79,8 @@ vi.mock('../studio-design/packageSummaryRead', async (importOriginal) => ({
     { id: OTHER, name: 'HR', writable: true, namespace: null },
     { id: PROJECT, name: 'CRM', writable: true, namespace: null },
   ],
+  // objectstack#47802 — the directory asks whether its package has a `.custom` pair: none does here.
+  fetchListedPackageSummaries: async () => new Map(),
 }));
 
 vi.mock('./useMetadata', async (importOriginal) => ({

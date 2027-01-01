@@ -59,8 +59,12 @@ const CAROL = 'u_carol';
 const DAVE = 'u_dave';
 /** A mentioned person who reads in Simplified Chinese (`sys_user.locale`). */
 const MEI = 'u_mei';
-/** Each rig user's `sys_user.locale`, which the writer's title and the e-mail template both follow. */
-const LOCALES: Record<string, string> = { [ALICE]: 'en', [CAROL]: 'en', [DAVE]: 'en', [MEI]: 'zh-CN' };
+/** A person who reads in Japanese. */
+const KEN = 'u_ken';
+/** A person who chose no language. */
+const NIA = 'u_nia';
+/** Each rig user's `sys_user.locale`, which the title and the e-mail template both follow; NIA has none. */
+const LOCALES: Record<string, string> = { [ALICE]: 'en', [CAROL]: 'en', [DAVE]: 'en', [MEI]: 'zh-CN', [KEN]: 'ja-JP' };
 /** A moment in the middle of a window, so a burst within a minute stays in it. */
 const WINDOW_START = Math.ceil(Date.UTC(2026, 10, 17, 9, 0) / MENTION_EMAIL_WINDOW_MS) * MENTION_EMAIL_WINDOW_MS;
 const IN_WINDOW = WINDOW_START + 3 * 60_000;
@@ -80,7 +84,8 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-async function boot(): Promise<Rig> {
+/** `appLocale`: the app's declared `i18n.defaultLocale`, which nobody overrode: the organization's language. `recordName`: the title every recipient may see of the record. */
+async function boot(appLocale = 'en', recordName?: string): Promise<Rig> {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(IN_WINDOW);
 
@@ -117,7 +122,11 @@ async function boot(): Promise<Rig> {
   const sent: Array<Record<string, any>> = [];
   const logger: any = { info: () => {}, debug: () => {}, warn: () => {}, error: () => {} };
   logger.child = () => logger;
+  const i18n = createMemoryI18n();
+  for (const [locale, data] of Object.entries(AuditTranslations)) i18n.loadTranslations(locale, data as Record<string, unknown>);
+  i18n.setDefaultLocale?.(appLocale);
   const services: Record<string, unknown> = {
+    i18n,
     objectql: engine,
     data: engine,
     manifest: { register: (m: any) => { for (const def of m.objects ?? []) register(def); } },
@@ -144,21 +153,23 @@ async function boot(): Promise<Rig> {
   // What AuditPlugin registers at kernel:ready.
   messaging.registerBuiltinTemplates(MENTION_EMAIL_TEMPLATES);
 
-  const i18n = createMemoryI18n();
-  for (const [locale, data] of Object.entries(AuditTranslations)) i18n.loadTranslations(locale, data as Record<string, unknown>);
   installAuditWriters(engine as any, HARNESS_PACKAGE, {
     getMessaging: () => messaging,
     getI18n: () => i18n as any,
-    getLocale: async (_tenantId, userId) => (userId ? LOCALES[userId] : undefined) ?? 'en',
-    admitMentionRecipients: async ({ mentions }) => [...mentions],
+    // The organization's language, as AuditPlugin answers it: nobody's own.
+    getLocale: async () => appLocale,
+    admitMentionRecipients: async ({ mentions, named }) => {
+      if (recordName) for (const uid of mentions) named?.onName(uid, recordName);
+      return [...mentions];
+    },
     getConsoleUrl: (path) => `${ORIGIN}/_console${path}`,
   });
 
-  for (const [id, name] of [[ALICE, 'Alice'], [CAROL, 'Carol'], [DAVE, 'Dave'], [MEI, 'Mei']]) {
+  for (const [id, name] of [[ALICE, 'Alice'], [CAROL, 'Carol'], [DAVE, 'Dave'], [MEI, 'Mei'], [KEN, 'Ken'], [NIA, 'Nia']]) {
     await engine.insert('sys_user', { id, name, email: `${id}@example.com`, locale: LOCALES[id] }, { context: SYSTEM });
   }
   // An in-app message reaches members of its own organization only.
-  await installMemberships(engine as any, [ALICE, CAROL, DAVE, MEI]);
+  await installMemberships(engine as any, [ALICE, CAROL, DAVE, MEI, KEN, NIA]);
   await engine.insert(TASK, { id: 't1', title: 'Launch plan' }, { context: SYSTEM });
 
   return {
@@ -171,12 +182,12 @@ async function boot(): Promise<Rig> {
 
 let seq = 0;
 /** Alice writes a top-level comment mentioning `mentions`; its id. */
-async function mention(engine: ObjectQL, mentions: string[], body = `note ${++seq}`): Promise<string> {
+async function mention(engine: ObjectQL, mentions: string[], body = `note ${++seq}`, authorName: string | null = 'Alice'): Promise<string> {
   const row: any = await engine.insert('sys_comment', {
     thread_id: `${TASK}:t1`,
     body,
     author_id: ALICE,
-    author_name: 'Alice',
+    author_name: authorName,
     organization_id: DEFAULT_ORGANIZATION_ID,
     mentions: JSON.stringify(mentions),
   }, { context: SYSTEM });
@@ -226,6 +237,42 @@ describe('an @mention reaches the mentioned person by e-mail as well as the inbo
     expect(rig.sent).toHaveLength(1);
     expect(rig.sent[0]).toMatchObject({ to: `${MEI}@example.com`, subject: 'Alice 提到了你' });
     expect(readText(rig.sent[0])).toBe(`请看一下发布计划\n\n查看评论：${ORIGIN}/_console/${TASK}/t1?comments=${id}`);
+  });
+
+  it('[#47999] people named in one comment each read the title in their own language, inbox and e-mail', async () => {
+    rig = await boot('zh-CN');
+    await mention(rig.engine, [CAROL, KEN, NIA]);
+
+    await drained(rig.engine);
+    const inbox = (await rig.engine.find('sys_inbox_message', { where: { topic: 'collab.mention' }, context: SYSTEM })) as any[];
+    const titles = {
+      [CAROL]: 'Alice mentioned you',
+      [KEN]: 'Aliceさんがあなたをメンションしました',
+      // Chose none: the organization's language.
+      [NIA]: 'Alice 提到了你',
+    };
+    expect(Object.fromEntries(inbox.map((r) => [r.user_id, r.title]))).toEqual(titles);
+    expect(Object.fromEntries(rig.sent.map((m) => [String(m.to).split('@')[0], m.subject]))).toEqual(titles);
+  });
+
+  it('[#47999] a title that names the record is in the recipient\'s language whole, with and without an author name', async () => {
+    rig = await boot('zh-CN', 'Launch plan');
+    await mention(rig.engine, [CAROL, KEN, NIA]);
+    await mention(rig.engine, [KEN], 'second', null);
+
+    await drained(rig.engine);
+    const inbox = (await rig.engine.find('sys_inbox_message', { where: { topic: 'collab.mention' }, context: SYSTEM })) as any[];
+    expect(inbox.map((r) => [r.user_id, r.title]).sort()).toEqual([
+      [CAROL, 'Alice mentioned you: Launch plan'],
+      [KEN, 'Aliceさんがあなたをメンションしました：Launch plan'],
+      [KEN, 'あなたがメンションされました：Launch plan'],
+      [NIA, 'Alice 提到了你：Launch plan'],
+    ].sort());
+    expect(rig.sent.map((m) => m.subject).sort()).toEqual([
+      'Alice mentioned you: Launch plan',
+      'Alice 提到了你：Launch plan',
+      'Aliceさんがあなたをメンションしました：Launch plan',
+    ].sort());
   });
 
   it('muted: a person whose collab.mention e-mail preference is off gets the inbox notice only', async () => {

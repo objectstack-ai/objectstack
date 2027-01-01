@@ -6,6 +6,37 @@
 
 ---
 
+## GetFieldLabelsResponse
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **object** | `string` | ✅ | Object name |
+| **locale** | `string` | ✅ | Locale code |
+| **labels** | `Record<string, { label: string; help?: string; options?: Record<string, string> }>` | ✅ | Field labels keyed by field name |
+
+### Nested Shape: `GetFieldLabelsResponse.labels[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | ✅ | Translated field label |
+| **help** | `string` | optional | Translated help text |
+| **options** | `Record<string, string>` | optional | Translated option labels |
+
+
+---
+
+## GetLocalesRequest
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+
+
+---
+
 ## GetLocalesResponse
 
 ### Properties
@@ -38,7 +69,7 @@
 | **entries** | `{ type: string; name: string; diagnostics: object }[]` | ✅ | One entry per item that failed validation (after filters). |
 | **total** | `number` | ✅ | Number of entries in this answer. |
 | **scannedTypes** | `number` | ✅ | How many metadata types the sweep visited. |
-| **scannedItems** | `number` | ✅ | How many items the sweep visited. |
+| **scannedItems** | `number` | ✅ | How many items the sweep visited. In a sweep scoped to one package this includes items of other packages it extends or overrides, which `stats` does not count. |
 | **stats** | `Record<string, { count: number; locked: number; packages: string[] }>` | ✅ | Per-type aggregate stats, keyed by metadata type — computed in the same sweep so a directory page renders tile counts and a package filter in one round-trip. |
 
 ### Nested Shape: `GetMetaDiagnosticsResponse.entries[number]`
@@ -53,9 +84,9 @@
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **count** | `number` | ✅ | Items of this type present. |
-| **locked** | `number` | ✅ | Items of this type currently lock-protected. |
-| **packages** | `string[]` | ✅ | Packages contributing items of this type. |
+| **count** | `number` | ✅ | Items of this type present. In a sweep scoped to one package, only the items that package owns: an item of another package it extends or overrides is not counted. |
+| **locked** | `number` | ✅ | The items in `count` that are currently lock-protected. |
+| **packages** | `string[]` | ✅ | Packages contributing items of this type. In a sweep scoped to one package this also names the owner of each item that package extends or overrides, although `count` leaves those items out. |
 
 
 ---

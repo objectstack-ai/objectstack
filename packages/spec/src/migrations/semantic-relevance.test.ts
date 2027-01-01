@@ -78,6 +78,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:action-target-browser-time-zone-misspelling-refused': ['actions', 'objects', 'pages'],
   '19:agent-access-permissions-retired': ['agents'],
   '19:agent-model-provider-retired': ['agents'],
+  '19:app-automation-append-only-insert-refused': ['flows', 'hooks', 'actions', 'jobs', 'objects'],
   '19:app-context-selector-id-data-reserved': ['apps'],
   '19:app-context-selector-id-session-variable-reserved': ['apps'],
   '19:app-skill-text-over-cap-refused': ['skills'],
@@ -97,6 +98,9 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:book-audience-two-gates-and-catch-all-claim-refused': ['books'],
   '19:book-include-question-mark-refused': ['books'],
   '19:book-public-reaches-own-docs-or-names': ['books'],
+  '19:formula-computed-date-subtraction-refused': ['objects', 'objectExtensions'],
+  '19:cel-decimal-beside-text-refused':
+    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:cel-equality-ahead-of-a-mismatch-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:cel-list-equality-refused':
@@ -241,6 +245,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:object-extension-placing-group-not-body-refused': ['objectExtensions'],
   '19:object-extension-rule-stops-sign-up-refused': ['objectExtensions'],
   '19:object-extension-stops-sign-up-refused': ['objectExtensions'],
+  '19:option-label-four-more-positions-refused': ['objects', 'pages'],
   '19:page-block-sort-judged-by-data-object': ['pages'],
   '19:page-tree-tab-and-edit-form-link-unknown-refused': ['pages'],
   '19:react-chart-dataset-binding-unknown-refused': ['pages'],

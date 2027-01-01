@@ -61,6 +61,9 @@ export function readFolder(dir: string): FolderFiles | null {
   return files.size > 0 ? files : null;
 }
 
+export const sameFolder = (a: FolderFiles | null, b: FolderFiles | null): boolean =>
+  a?.size === b?.size && [...a ?? []].every(([rel, text]) => b!.get(rel) === text);
+
 /**
  * The folder read by the rules of the synced form. The findings are complete
  * enough to repair the folder from, and a source with a finding is not synced.
@@ -132,10 +135,28 @@ export function readPackageSource(reader: SourceReader, id: string, files: Folde
   return { manifest, docs, findings };
 }
 
+/** The document that one file defines, or nothing when it cannot be read. */
+export function documentIn(reader: SourceReader, file: string, text: string): SourceDocument | undefined {
+  const row = SYNCED_TYPES.find(({ folder }) => file.startsWith(`${folder}/`));
+  const read = row && new SourceFileReader(reader, file, text).definition(row.type);
+  return read && asDocument(row!.type, file.slice(row!.folder.length + 1, -row!.ending.length), read, file, []);
+}
+
+/** The manifest that a text of `index.ts` declares, or nothing when it cannot be read. */
+export function manifestIn(reader: SourceReader, text: string): Record<string, unknown> | undefined {
+  return new SourceFileReader(reader, PACKAGE_INDEX_FILE, text).index()?.manifest.value;
+}
+
 /** `the list views of 'ticket'`: a document in a sentence. */
 export function describeDocument(doc: Pick<Document, 'type' | 'name'>): string {
   return rowOf(doc.type).describe(doc.name);
 }
+
+/** Which document a {@link documentKey} is the key of. */
+export const documentOfKey = (key: string): Pick<Document, 'type' | 'name'> => ({ type: key.slice(0, key.indexOf('/')) as SyncedType, name: key.slice(key.indexOf('/') + 1) });
+
+/** {@link describeDocument} for its key. */
+export const describeKey = (key: string): string => describeDocument(documentOfKey(key));
 
 function asDocument(type: SyncedType, stem: string, read: ReadValue & { exportName: string }, file: string, findings: Finding[]): SourceDocument | undefined {
   const refuse = (message: string, path: string[] = []): undefined => void findings.push({ file, line: read.lineOf(path), message });

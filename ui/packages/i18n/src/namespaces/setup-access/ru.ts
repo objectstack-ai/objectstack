@@ -659,7 +659,8 @@ const ru = {
       notAllowed: "Чтобы открыть обзор доступа, нужно разрешение {{capability}}.",
       explain: {
         title: "Проверить, есть ли у человека доступ",
-        person: "Выберите человека…", object: "Выберите объект…", operation: "Операция", record: "Запись (необязательно)",
+        person: "Выберите человека…", object: "Выберите объект…", operation: "Операция", record: "ID записи (необязательно)",
+        pickRecord: "Выбрать запись", recordId: "ID записи", enterRecord: "Нажмите Enter, чтобы проверить эту запись.", clearRecord: "Очистить запись",
         op: { read: "Просмотр", create: "Создание", update: "Редактирование", delete: "Удаление", export: "Экспорт" },
         verb: { read: "просматривать", create: "создавать", update: "редактировать", delete: "удалять", export: "экспортировать" },
         pick: "Выберите человека и объект, чтобы узнать, есть ли доступ.",
@@ -1268,6 +1269,10 @@ const ru = {
         celBraces: "Это выражение нельзя вычислить. Если фигурные скобки должны указывать на поле, уберите их и напишите {{ref}}. Причина: {{detail}}",
         celListCompare: "«{{reference}}» содержит несколько значений, поэтому сравнение с одним значением через {{operator}} всегда даёт {{answer}}. Напишите {{rewrite}}.",
         celInvalid: "Это выражение нельзя вычислить: чего-то не хватает, что-то лишнее, стоит не на месте или не подходит к соседним значениям. Причина: {{detail}}",
+        celOptionalRead: "«{{reference}}» — необязательное чтение: значения может не быть, поэтому {{operator}} нельзя применить к нему напрямую.",
+        celOptionalNullTest: "Напишите {{nullTest}}.",
+        celOptionalGuard: "Можно сначала проверить, есть ли значение: {{guarded}}. Поместите исходное выражение в скобки и замените в нём {{reference}} на {{plain}}.",
+        celOptionalDefault: "Можно задать значение по умолчанию: {{defaulted}}. Оно используется, только когда значения нет, но не когда в поле хранится null.",
       },
     },
     sharingRule: {
@@ -1299,6 +1304,16 @@ const ru = {
     studioCounterpart: {
       approvals: "Потоки согласования проектируются в App Studio.",
       assignmentRule: "Правила назначения из приложений проектируются в App Studio.",
+    },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "(неизвестный пользователь)",
+      unknownTarget: "неизвестный пользователь или должность",
+      handOver: "Передать: {{to}}",
+      notify: "Уведомить согласующих",
+      notifyWith: "Уведомить согласующих и получателя: {{to}}",
+      autoApprove: "Согласовать автоматически",
+      autoReject: "Отклонить автоматически",
     },
   },
 };

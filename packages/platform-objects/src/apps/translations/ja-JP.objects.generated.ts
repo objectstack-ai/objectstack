@@ -3464,6 +3464,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "トピック",
         help: "通知トピック（例: task.assigned、collab.mention）"
       },
+      title: {
+        label: "タイトル",
+        help: "通知が送信されたときのタイトルです。タイトルなしで送信された通知はトピックを表示します。"
+      },
       payload: {
         label: "ペイロード",
         help: "チャネルに渡されるテンプレート入力（title/body/url/actor/source など）"
@@ -5081,6 +5085,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "シードキー",
         help: "初期データの 1 行を識別する値。照合に使った項目とその値を JSON で示します。例：`[[\"name\",\"Acme\"]]`。"
       },
+      record_id: {
+        label: "レコード ID",
+        help: "シードデータが作成したレコード。同じキーのレコードがすでにあった場合と、この情報を記録する前に投入された場合は空です。"
+      },
       organization_id: {
         label: "組織",
         help: "シード行を投入した組織。組織を削除すると、その行も削除されます。"
@@ -5406,7 +5414,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "ソース",
-        help: "呼び出し側が使うソース名:パッケージのソースは NAMESPACE-NAME、それ以外は名前そのもの。"
+        help: "ソースの名前。検索語など、ナレッジソースの入力を求められる場所ではこの名前を入力します。"
       },
       source_label: {
         label: "ソース名",
@@ -5560,7 +5568,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "ナレッジソース",
-        help: "この語を適用する 1 つのナレッジソース。呼び出し側が使う名前で指定します：パッケージのソースは NAMESPACE-NAME、それ以外は名前のみ。空の場合：デプロイメントのすべてのナレッジソース。"
+        help: "この語を適用する 1 つのナレッジソース。「ナレッジ同期状況」の「ソース」に表示される名前で指定します。空の場合：デプロイメントのすべてのナレッジソース。"
       },
       enabled: {
         label: "有効",
@@ -5590,7 +5598,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "ナレッジソース",
-            helpText: "パッケージのソースは NAMESPACE-NAME、それ以外は名前のみ。指定すると、そのソース独自の検索語が適用され、各語に一致するパッセージ数がそこで数えられます。"
+            helpText: "「ナレッジ同期状況」の「ソース」に表示される名前を入力します。指定すると、そのソース独自の検索語が適用され、各語に一致するパッセージ数がそこで数えられます。"
           }
         },
         resultDialog: {

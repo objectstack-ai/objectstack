@@ -3014,6 +3014,7 @@ describe('audit writers — the writer reads the session key the engine emits (#
       {
         mentions: ['user-2', 'user-3'], threadId: 'crm_lead:l-1', actorId: 'user-1', organizationId: 'org-1', commentId: 'c-1',
         onWithheld: expect.any(Function),
+        named: { object: 'crm_lead', recordId: 'l-1', onName: expect.any(Function) },
       },
     ]);
     expect(emits.filter((e) => (e.topic === 'collab.mention' && !e.channels)).map((e) => e.audience)).toEqual([['user-2']]);

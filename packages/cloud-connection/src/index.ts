@@ -84,6 +84,10 @@ export type {
 export { deleteSampleRows } from './marketplace-install-local-purge.js';
 export type { DeleteSampleRowsInput, KeptSampleRows, SamplePurgeOutcome } from './marketplace-install-local-purge.js';
 export type { RowRef, SeedRowGuardEngine } from './marketplace-install-local-purge-guard.js';
+// [#48056] Whether the seed created a row, or somebody else did: the one rule,
+// for a host whose own cleanup starts from row ids and must ask it first.
+export { readSampleOrigins } from './marketplace-install-local-sample-origin.js';
+export type { SampleCandidate, SampleOrigin, SampleOriginEngine } from './marketplace-install-local-sample-origin.js';
 // [#43415] Which addresses an app opens to callers who are not signed in, as
 // this runtime serves them: a host that installs packages without the
 // install-local ledger lists them with the rule the install answer uses.

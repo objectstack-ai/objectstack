@@ -39,7 +39,10 @@
 import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import { unrecognisedMetaTypeRefusal, pluralToSingular } from '@objectstack/spec/shared';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
-import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf, type TranslationBundle } from '@objectstack/spec/system';
+import {
+    PLATFORM_LOCALE_TAGS, itemOwnerPackageId, itemTranslateOptions, platformLocaleTagOf,
+    type ItemTranslationI18n, type TranslationBundle,
+} from '@objectstack/spec/system';
 import { FLOW_SCRIPT_RUNNER_SERVICE, type FlowScriptRunner } from '@objectstack/spec/contracts';
 import { deepMerge, engineCanSaveWhole, engineStoresSaveOnce, readAuthoredTranslationLayer, readOrganizationTextLocale, resolveOfferedLocale } from '@objectstack/core';
 import { restoreTranslatedEchoes } from './protocol-translated-echo.js';
@@ -1225,7 +1228,7 @@ export class ProtocolDiscoveryAndBasesFacet {
      * the packaged base is a registry lookup, so a degraded MetadataService
      * fails nothing here.
      */
-    static async restoreTranslatedObjectEchoes(host: Pick<ProtocolHost, 'engine' | 'getPackageTranslationBundle' | 'getPackagedFieldPatchBases' | 'getPackagedObjectBase' | 'registeredTranslationBundle'>, request: SaveMetaItemRequest,
+    static async restoreTranslatedObjectEchoes(host: Pick<ProtocolHost, 'engine' | 'getPackageTranslationBundle' | 'getPackagedFieldPatchBases' | 'getPackagedObjectBase' | 'getServicesRegistry' | 'registeredTranslationBundle'>, request: SaveMetaItemRequest,
             repo: SysMetadataRepository,
             ref: Parameters<SysMetadataRepository['get']>[0],
             mode: 'draft' | 'publish',): Promise<{ item: SaveMetaItemRequest['item']; restored: RestoredTranslatedSlot[] }> {
@@ -1268,9 +1271,15 @@ export class ProtocolDiscoveryAndBasesFacet {
         const packagedOwner: unknown = packagedBase && typeof registry?.getPackagedObjectOwner === 'function'
             ? registry.getPackagedObjectOwner(request.name)?.definition
             : undefined;
+        // [#46993] The read's stored translations, by the options the read
+        // itself builds, so a label changed and translated is recognised in
+        // the languages it is served translated in, and in no other.
+        const i18n = host.getServicesRegistry?.().get('i18n') as ItemTranslationI18n | undefined;
+        const ownerId = itemOwnerPackageId(packagedBase, source);
         return restoreTranslatedEchoes(request.item, {
             source,
             bundle: host.registeredTranslationBundle(),
+            storedBundleFor: (locale) => itemTranslateOptions(i18n, locale, ownerId).storedBundle,
             packagedBase: packagedBase ?? undefined,
             ...(patchBundles.length > 0 ? { patchBundles } : {}),
             ...(packagedOwner !== undefined && packagedOwner !== null ? { packagedOwner } : {}),

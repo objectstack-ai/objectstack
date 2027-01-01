@@ -124,7 +124,7 @@ describe('AddressField — postal code round trip (objectstack#5143)', () => {
     expect(subInput('Street Address').value).toBe('中策路 1 号');
     expect(subInput('City').value).toBe('杭州');
     expect(subInput('State / Province').value).toBe('浙江');
-    expect(subInput('Country').value).toBe('CN');
+    expect(subInput('Country')).toHaveTextContent('CN');
   });
 
   it('2. keeps the postal code when an UNRELATED part is edited, under `postalCode`', () => {

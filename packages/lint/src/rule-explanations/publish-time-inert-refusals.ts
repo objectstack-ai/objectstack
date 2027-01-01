@@ -41,13 +41,16 @@ export const FLOW_APPROVAL_DECISION_UNROUTED_EXPLANATION: RuleExplanation = {
   rule: 'flow-approval-decision-unrouted',
   covers: 'how an approval decision, and a resubmit, picks its branch',
   paragraphs: [
-    'An approval node continues down the out-edge whose `label` is exactly `approve` or `reject`, matching the ' +
-      'decision. A decision that no edge claims is not an error at run time: the engine falls back to every ' +
-      'out-edge, so the approving and the rejecting branch both run on the same decision.',
-    'So both labels must be on an out-edge, spelled exactly: `Approve`, `approved` or a translated label is ' +
-      'another label. An approval with no out-edge at all simply ends the flow and is not reported, and a ' +
-      '`fault` edge routes failures rather than decisions, so it is not counted. A `revise` edge (send back ' +
-      'for revision) is checked by the `flow-approval-revise-*` rules.',
+    'An approval step has one out-edge labelled `approve` and one labelled `reject`, and a decision goes on along ' +
+      'the edge that carries its label. Where the out-edges carry other labels, the decision is refused before ' +
+      'anything is recorded and the request stays pending. Where no out-edge carries a label, there are no ' +
+      'branches to choose from, so an approval and a rejection both take every out-edge. A step that sets ' +
+      '`onEmptyApprovers: \'auto_approve\'` and has no approver makes no request and goes on as approved: with no ' +
+      '`approve` edge it takes every out-edge, the rejecting one too, whatever their labels.',
+    'The labels are matched exactly: `Approve`, `approved` or a translated label is another label. An approval with ' +
+      'no out-edge at all simply ends the flow and is not reported, and a `fault` edge routes failures rather ' +
+      'than decisions, so it is not counted. A `revise` edge (send back for revision) is checked by ' +
+      'the `flow-approval-revise-*` rules.',
     'The way out of a revise window (`approval_revise`) is read the same way: a resubmit continues down the ' +
       'out-edge labelled `resubmit`. When the window\'s out-edges carry other labels and not that one, the ' +
       'resubmit is refused and the returned request cannot be submitted again. A window whose out-edges carry ' +
@@ -173,12 +176,14 @@ export const DISPLAY_RULE_OPTION_LABEL_EXPLANATION: RuleExplanation = {
       'and, against the one object each binds, a `form` item\'s section and field `visibleWhen` (its `object`), a ' +
       'page component\'s `visibleWhen` (the page\'s row: a record page\'s `object`, an app page\'s `record` ' +
       'binding) and an `object-form` block\'s `customFields[]` `visibleWhen`, `readonlyWhen` and `requiredWhen` ' +
-      '(its `dataSource.object`, then its `objectName`). Only when the label is the comparand of that field: `F == \'L\'`, `F != \'L\'`, `\'L\' == F`, ' +
+      '(its `dataSource.object`, then its `objectName`), and the same block\'s `sections[]`: a section\'s and a ' +
+      '`{ field }` entry\'s `visibleWhen`, and an inline field\'s three predicates. Only when the label is the comparand of that field: `F == \'L\'`, `F != \'L\'`, `\'L\' == F`, ' +
       '`\'L\' != F`, or a member of `F in [...]`, with `F` read as `record.F` against the object\'s own options ' +
-      '(also `previous.F` in a `uiReadonlyWhen`; in a line-grid column, against the column\'s own options when ' +
+      '(also `previous.F` in a `uiReadonlyWhen`, in a form\'s section and field `visibleWhen` and in an ' +
+      '`object-form` block\'s predicates; in a line-grid column, against the column\'s own options when ' +
       'the column declares `type: \'select\'` or `\'multiselect\'` with `options`), or as `parent.F` against the ' +
       'header object\'s options: in a line-grid column, the object whose field group places it; in a ' +
-      'field\'s `uiReadonlyWhen`, which the line grid evaluates with the header bound, the one object every ' +
+      'field\'s `uiReadonlyWhen`, or the object\'s own, which the line grid evaluates with the header bound, the one object every ' +
       'grid-drawing relationship of the line references. The membership spelling `\'L\' in F` on a multiselect ' +
       'or checkboxes field is not read.',
     'Not reported: a list view\'s `conditionalFormatting` (`conditional-formatting-option-label`), a field\'s own ' +
@@ -189,7 +194,7 @@ export const DISPLAY_RULE_OPTION_LABEL_EXPLANATION: RuleExplanation = {
       '`parent` there), a page with no row (a `home`, `utility` or list page, an app page with no `record` ' +
       'binding, a page drawn through `interfaceConfig.source`), a component nested under one that binds a row of ' +
       'its own, an `object-form` bound to no object, a field the form re-declares (a form field entry\'s own ' +
-      '`options` or `type`, a `customFields` member), a bare form view in `views[]`, a label that ' +
+      '`options` or `type`, a `customFields` member, an inline field in a section), the `visibleWhen` of a wizard\'s step (the wizard never reads it), a bare form view in `views[]`, a label that ' +
       'is also some option\'s value, a literal that is neither a label nor a value (a stored value may lie ' +
       'outside the options), a readonly field, a field whose options come from a shared picklist or that two ' +
       'object extensions both declare, a label holding a quote or a backslash, and a predicate in a dialect other ' +
@@ -208,16 +213,17 @@ export const CONDITIONAL_FORMATTING_OPTION_LABEL_EXPLANATION: RuleExplanation = 
       '\'Confirmed\' }`) is false on every row, so it never styles one. Written with `!=` or a negated `in`, it ' +
       'is true on every row: it styles every row and no rule after it is ever reached.',
     'Reported in each `conditionalFormatting[].condition` of a view\'s list views (`list`, each `listViews` entry, ' +
-      'and a flattened list view) and of an `object-grid`, `object-kanban` or `list-view` page block, against the ' +
+      'and a flattened list view), of an object\'s own `listViews` and of an `object-grid`, `object-kanban` or `list-view` page block, against the ' +
       'options of the object the list view or block binds: a list view by its `data.object`, then the view\'s ' +
-      '`objectName` or `object`; a block by its `dataSource.object`, then its `objectName` (a `list-view` block: ' +
-      'its `data.object`). Only when the label is the comparand of that field: `F == \'L\'`, ' +
+      '`objectName` or `object` (in an object\'s `listViews`, the object itself); a block by its ' +
+      '`dataSource.object`, then its `objectName` (a `list-view` block: its `data.object`), and an `object-grid` ' +
+      'by its own `data.object` before either. Only when the label is the comparand of that field: `F == \'L\'`, ' +
       '`F != \'L\'`, `\'L\' == F`, `\'L\' != F`, or a member of `F in [...]`, with `F` read as `record.F`. The ' +
       'membership spelling `\'L\' in F` on a multiselect or checkboxes field is not read.',
     'Not reported: a list view or block handed rows of its own, which are not the object\'s stored records (a ' +
       '`data.provider` of `value`, an `object-grid`\'s `staticData`, an `object-kanban`\'s `data` cards), a list ' +
       'view on any other provider that is not `object` (such as `schema`), which is simply not judged, ' +
-      'an object\'s own `listViews`, a block bound to no object of its own, a label that is also some ' +
+      'a block bound to no object of its own, a label that is also some ' +
       'option\'s value, a literal that is neither a label nor a value (a stored value may lie outside the ' +
       'options), a readonly field, a field whose options come from a shared picklist or that two object ' +
       'extensions both declare, a label holding a quote or a backslash, and a predicate in a dialect other than ' +

@@ -1073,6 +1073,21 @@ export function useLinkTargets(definitions: readonly unknown[]): void {
   if (readObjectScope && definitions.length > 0) askLinkTargets(readObjectScope, NO_NAMES, definitions);
 }
 
+/**
+ * objectstack#47919 — asks for the object of a record this component links to
+ * itself, once it has read the record: the link is drawn only when the page
+ * holds that object (`routableObjectNames`). On a route whose own object is
+ * another one (an approval request's page links to the record it is about)
+ * nothing else need ask for it: {@link useObjectsReferencing} reads the whole
+ * registry where that is already in hand, and the route's scope, which is what
+ * the page is handed, then never holds the object. A name already in the scope
+ * or in the registry costs no request. `null` asks nothing.
+ */
+export function useLinkedRecordObject(objectName: string | null): void {
+  const { readObjectScope } = useMetadata();
+  if (readObjectScope && objectName) (readObjectScope as ReadNamesWithoutViews)({ names: [objectName], views: false });
+}
+
 /** `relatedNames` with the pointer children `def` declares after them; the same array while the answer is the same. */
 const WITH_POINTERS = new WeakMap<readonly string[], WeakMap<object, readonly string[]>>();
 function withDeclaredPointers(relatedNames: readonly string[], def: unknown, objectName: string): readonly string[] {

@@ -32,6 +32,8 @@ vi.mock('../../context/FavoritesProvider', () => ({
   useFavorites: () => ({ favorites: [], pinnedNavIds: new Set<string>(), ...favorites }),
 }));
 
+// The source under test reaches these on first use: pay their load at collection.
+import '@objectstack/formula/eval-permissions';
 import { useNavPins } from '../useNavPins';
 
 beforeEach(() => {
@@ -58,5 +60,18 @@ describe('objectui#9868 — pinning a label-less nav entry', () => {
       '/apps/crm',
     );
     expect(favorites.addFavorite.mock.calls[0][0]).toMatchObject({ label: 'Team Home' });
+  });
+});
+
+describe('objectstack#47788 — pinning an entry that names a value which does not exist', () => {
+  it('stores no address, so no list of every record', () => {
+    const app = { name: 'crm', navigation: [] };
+    const { result } = renderHook(() => useNavPins({ app, apps: [app] }));
+    const entry = { id: 'nav_today', type: 'object' as const, objectName: 'task', label: 'Due today' };
+    result.current.togglePin('nav_today', true, { ...entry, filters: { due_date: '{today}' } }, '/apps/crm');
+    expect(favorites.addFavorite.mock.calls[0][0]).toMatchObject({ navId: 'nav_today', href: '' });
+    // CONTROL: a condition that holds is stored with its address.
+    result.current.togglePin('nav_today', true, { ...entry, filters: { status: 'open' } }, '/apps/crm');
+    expect(favorites.addFavorite.mock.calls[1][0].href).toMatch(/\/task\/data\?filter/);
   });
 });

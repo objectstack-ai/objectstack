@@ -106,6 +106,44 @@ describe('[ADR-0168 R8] the package access census door', () => {
         expect(data.counts).toEqual({ tightenings: 4, widenings: 0, otherAdjustments: 2, customFields: 1 });
     }, 120_000);
 
+    it('[#44913] a cell on an object the pair itself created goes with the object and is counted; every cell on an app object is listed, also where the pair extends it', async () => {
+        const rig = await bootAdjustmentRig();
+        const VISIT = 'crm_custom_visit';
+        const text = (label: string) => ({ type: 'text', label });
+        await rig.protocol.saveMetaItem({
+            type: 'object', name: VISIT, packageId: CRM_PAIR,
+            item: { name: VISIT, label: 'Visit', sharingModel: 'private', fields: { name: text('Name'), note: text('Note') } },
+        });
+        await rig.protocol.saveMetaItem({
+            type: 'object_extension', name: 'crm_account', packageId: CRM_PAIR,
+            item: { extend: 'crm_account', fields: { region__c: text('Region') } },
+        });
+        // Another package adds a field to the pair's object: the object, and the cell on that field, still go with the pair.
+        rig.engine.registerApp({
+            id: 'com.example.scoring', name: 'scoring', version: '1.0.0', type: 'app', namespace: 'scoring',
+            objectExtensions: [{ extend: VISIT, fields: { score: text('Score') } }],
+        } as any);
+        const closed = { readable: false, editable: false };
+        const content = salesUserAsShipped();
+        content.objects.crm_account!.allowExport = false;
+        content.objects.crm_account!.allowDelete = true;
+        content.objects[VISIT] = { allowRead: true, allowCreate: true };
+        const fields = { 'crm_account.name': closed, 'crm_account.region__c': closed, [`${VISIT}.note`]: closed, [`${VISIT}.score`]: closed };
+        const set = await rig.put(SALES_USER, { permissionSet: { ...content, fields }, confirmWidening: true }, ADMIN(), { package: CRM });
+        expect(set.response?.status, JSON.stringify(set.response?.body)).toBe(200);
+
+        const res = await rig.dispatcher.handleSecurity('/package-access-census', 'GET', undefined, { package: CRM_PAIR }, ADMIN());
+        const data = res.response?.body?.data;
+        expect(brief(data.adjustments)).toEqual([
+            `tightening permission_extension ${SALES_USER} fields.crm_account.name.editable`,
+            `tightening permission_extension ${SALES_USER} fields.crm_account.name.readable`,
+            `tightening permission_extension ${SALES_USER} objects.crm_account.allowExport`,
+            `widening permission_extension ${SALES_USER} objects.crm_account.allowDelete`,
+        ]);
+        // The visit object's two cells and its two closed fields (not editable without edit on the object, so one cell each), and the two of the field the pair adds to accounts.
+        expect(data.counts).toEqual({ tightenings: 3, widenings: 1, otherAdjustments: 6, customFields: 1 });
+    }, 120_000);
+
     it('S30: Showcase and its pair list every place outside them that names a Showcase set, by position label', async () => {
         const rig = await boot();
         for (const pkg of [SHOWCASE, SHOWCASE_PAIR]) {
