@@ -3,7 +3,8 @@
 // `POST /data/:object/:id/clone` by a caller who may not edit every field, end
 // to end over HTTP. A clone is a create, so it is judged as the create the
 // caller could have sent: a field the source left EMPTY is not part of it, a
-// field that HOLDS a value is, and so is whatever `overrides` names.
+// field that HOLDS a value is, and so is whatever `overrides` names. A text `''`
+// is a value for a caller who may edit the field, and empty for one who may not.
 //
 // The caller who may edit everything is the control: the same source clones for
 // both, and the copies hold the same values.
@@ -44,7 +45,13 @@ const Review = ObjectSchema.create({
     ...LOCKED,
     stage: Field.text({ label: 'Stage', defaultValue: 'new' }),
     secret: Field.text({ label: 'Secret' }),
+    remark_by_name: Field.text({ label: 'Remark By Name' }),
   },
+  validations: [{
+    // Refuses `null`, accepts `''`: the clone of a caller who may edit `note` must keep its `''`.
+    name: 'note_answered', type: 'script', severity: 'error', message: 'Answer the note.',
+    condition: 'record.name == "rule" && record.note == null', events: ['insert'],
+  }],
 });
 const fixture = defineStack({
   manifest: {
@@ -63,6 +70,8 @@ const clerk = PermissionSetSchema.parse({
   fields: {
     ...Object.fromEntries([...Object.keys(LOCKED), 'stage'].map((f) => [`${OBJ}.${f}`, { readable: true, editable: false }])),
     [`${OBJ}.secret`]: { readable: false, editable: false },
+    // Locked on a row whose name is 'shut', editable on every other.
+    [`${OBJ}.remark_by_name`]: { readable: true, editable: false, when: "name == 'shut'" },
   },
 });
 
@@ -135,20 +144,48 @@ describe('POST /data/:object/:id/clone by a caller who may not edit every field'
     }
   });
 
-  // Text that shows nothing is still a value: the copy keeps it, and never turns it into null.
+  // The caller who may edit the field is the control: their copy keeps the `''`.
   it.each([
-    ['an empty string', 'grade', ''],
-    ['an empty string in a field with a default', 'stage', ''],
-    ['spaces only', 'grade', '  '],
-  ])('carries a text of %s, so the clerk is refused', async (_what, field, value) => {
-    const id = await seed({ name: 'carried' });
-    await ql.update(OBJ, { id, [field]: value }, SYS);
+    ['in a plain field', 'grade', null],
+    ['in a field with a default, which the clerk\'s copy takes', 'stage', 'new'],
+  ])('leaves an empty string out for the clerk alone: %s', async (_what, field, clerkCopy) => {
+    const id = await seed({ name: 'blank text' });
+    await ql.update(OBJ, { id, [field]: '' }, SYS);
+    for (const [who, held] of [['editor', ''], ['clerk', clerkCopy]] as const) {
+      const res = await clone(who, id);
+      expect(res.status, `${who}: ${JSON.stringify(res.body)}`).toBe(201);
+      expect(res.body.droppedFields).toBeUndefined();
+      expect((await stored(res.body.id))[field] ?? null, who).toBe(held);
+    }
+  });
+
+  it('keeps an empty string the clerk may edit beside one they may not, so a rule that refuses null still passes', async () => {
+    const id = await seed({ name: 'rule', note: '', grade: '' });
+    const res = await clone('clerk', id);
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const copy = await stored(res.body.id);
+    expect([copy.note, copy.grade ?? null]).toEqual(['', null]);
+  });
+
+  it('judges a row-conditioned field on the copy, overrides included', async () => {
+    const id = await seed({ name: 'open', remark_by_name: '', grade: '' });
+    const open = await clone('clerk', id);
+    expect(open.status, JSON.stringify(open.body)).toBe(201);
+    expect((await stored(open.body.id)).remark_by_name, 'the row lets the clerk edit it').toBe('');
+    const shut = await clone('clerk', id, { overrides: { name: 'shut' } });
+    expect(shut.status, JSON.stringify(shut.body)).toBe(201);
+    expect((await stored(shut.body.id)).remark_by_name ?? null).toBeNull();
+  });
+
+  it('carries a text of spaces only, so the clerk is refused; an empty text beside it is not named', async () => {
+    const id = await seed({ name: 'spaces', grade: '  ', remarks: '' });
     const refused = await clone('clerk', id);
     expectRefused(refused);
-    expect(JSON.stringify(refused.body)).toContain(field);
+    expect(JSON.stringify(refused.body)).toContain('grade');
+    expect(JSON.stringify(refused.body)).not.toContain('remarks');
     const res = await clone('editor', id);
     expect(res.status, JSON.stringify(res.body)).toBe(201);
-    expect((await stored(res.body.id))[field]).toBe(value);
+    expect(await stored(res.body.id)).toMatchObject({ grade: '  ', remarks: '' });
   });
 
   const VALUES: Row = {
@@ -169,7 +206,7 @@ describe('POST /data/:object/:id/clone by a caller who may not edit every field'
   it('refuses a field named in overrides, whether it carries a value or null', async () => {
     const id = await seed({ name: 'overridden' });
     const before = await count();
-    for (const value of ['A', null]) {
+    for (const value of ['A', '', null]) {
       const res = await clone('clerk', id, { overrides: { grade: value } });
       expectRefused(res);
       expect(JSON.stringify(res.body)).toContain('grade');

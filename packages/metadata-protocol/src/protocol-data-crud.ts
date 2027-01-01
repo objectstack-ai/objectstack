@@ -39,6 +39,7 @@ import {
 } from './metadata-redaction.js';
 import { blankAsNullColumns, blankStorageForm } from '@objectstack/core';
 import { CLONE_STRIP_FIELDS } from './protocol-write-constants.js';
+import { lockedBlankColumns } from './protocol-clone-locked-blanks.js';
 import { projectionFieldsValue } from './protocol-list-query-params.js';
 import { assertQueryReadRows, planQueryReadWindow, resolveQueryReadLimits } from '@objectstack/types';
 import {
@@ -1093,7 +1094,7 @@ export class ProtocolDataCrudFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#cloneData`; the method's docblock there is its contract. */
-    static async cloneData(host: Pick<ProtocolHost, 'assertObjectRegistered' | 'engine'>, request: { object: string, id: string, overrides?: Record<string, any>, context?: any }): Promise<{
+    static async cloneData(host: Pick<ProtocolHost, 'assertObjectRegistered' | 'engine' | 'getServicesRegistry'>, request: { object: string, id: string, overrides?: Record<string, any>, context?: any }): Promise<{
             warnings?: {
                 rule: string;
                 severity: "info" | "warning";
@@ -1176,7 +1177,8 @@ export class ProtocolDataCrudFacet {
             // EMPTY is the write door's own reading: `null`, or a blank that
             // door stores as `null` (a list-valued column's `[]` from a row
             // written before that rule). A text `''`, `0` and `false` are values:
-            // left out, `''` would become `null`, which a rule can refuse.
+            // left out, `''` would become `null`, which a rule can refuse. The one
+            // `''` that is left out is settled below (`lockedBlankColumns`).
             //
             // A column that HOLDS a value is still carried and judged: refused
             // when the caller may not edit it, stripped and reported when it is
@@ -1191,6 +1193,12 @@ export class ProtocolDataCrudFacet {
         if (request.overrides && typeof request.overrides === 'object') {
             for (const [k, v] of Object.entries(request.overrides)) defineOwnColumn(data, k, v);
         }
+        // [#46725] An empty text the caller may not write is not part of their create.
+        const locked = await lockedBlankColumns({
+            object: request.object, fields, data, overrides: request.overrides, context: ctx,
+            security: () => host.getServicesRegistry?.().get('security'),
+        });
+        for (const name of locked) delete data[name];
 
         // [#3043/#14147] A clone is a create: a non-system caller must not carry
         // over (or override in) a read-only column — copying the source's
