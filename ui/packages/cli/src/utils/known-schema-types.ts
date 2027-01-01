@@ -170,6 +170,7 @@ export const KNOWN_SCHEMA_TYPES: readonly string[] = [
   'field:recipient-kind',
   'field:recipient-picker',
   'field:record-company',
+  'field:record-company-choice',
   'field:record-condition',
   'field:record-pointer',
   'field:record-unit-field',

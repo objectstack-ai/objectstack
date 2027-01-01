@@ -12,13 +12,13 @@
 
 import {
     OWNING_COMPANY_UNIT_FIELDS,
+    carriesCompanyColumn,
     judgeOwningCompanies,
     type OwningCompanyReader,
     type OwningCompanyUnit,
 } from '@objectstack/core';
 import { ValidationError } from '@objectstack/objectql';
 import type { IDataEngine } from '@objectstack/spec/contracts';
-import { platformProvisionsStorage, resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import { renderValidationMessage, resolveBundleLocale } from '@objectstack/spec/system';
 import { resolveThrownHttpError } from '@objectstack/types';
 import { WebhooksTranslations } from './translations/index.js';
@@ -147,13 +147,39 @@ function refusedUnit(ctx: any, unit: string, name: string | undefined): Validati
 }
 
 /**
- * Does the platform write a company on this object's records? What the insert's
- * stamp covers, and so what an event can name a company of. `true` for an object
- * no package registers here: nothing is known about it.
+ * Why a webhook limited to a company is refused on an object whose records have
+ * none, by language. `label` is the Company field's name in that language.
+ */
+const NO_COMPANY_ON_RECORDS: Record<string, (label: string, object: string) => string> = {
+    en: (label, object) => `${label}: records of '${object}' belong to no company, so this webhook would never send anything. Leave ${label} empty, or choose another object.`,
+    'zh-CN': (label, object) => `${label}:“${object}”的记录不属于任何公司,因此这个 Webhook 永远不会发送内容。请将“${label}”留空,或选择其他对象。`,
+    'zh-Hant': (label, object) => `${label}：「${object}」的記錄不屬於任何公司，因此這個 Webhook 永遠不會傳送內容。請將「${label}」留空，或選擇其他物件。`,
+    'ja-JP': (label, object) => `${label}:「${object}」のレコードはどの会社にも属さないため、この Webhook は何も送信しません。「${label}」を空欄にするか、別のオブジェクトを選択してください。`,
+    'es-ES': (label, object) => `${label}: los registros de «${object}» no pertenecen a ninguna empresa, por lo que este webhook nunca enviaría nada. Deje «${label}» vacío o elija otro objeto.`,
+    ar: (label, object) => `${label}: سجلات «${object}» لا تنتمي إلى أي شركة، لذلك لن يرسل هذا الـ Webhook أي شيء أبدًا. اترك «${label}» فارغًا أو اختر كائنًا آخر.`,
+    fr: (label, object) => `${label} : les enregistrements de « ${object} » n’appartiennent à aucune entreprise, ce webhook n’enverrait donc jamais rien. Laissez « ${label} » vide ou choisissez un autre objet.`,
+    'pt-BR': (label, object) => `${label}: os registros de “${object}” não pertencem a nenhuma empresa, portanto este webhook nunca enviaria nada. Deixe “${label}” em branco ou escolha outro objeto.`,
+    ru: (label, object) => `${label}: записи «${object}» не принадлежат ни одной компании, поэтому этот вебхук никогда ничего не отправит. Оставьте поле «${label}» пустым или выберите другой объект.`,
+    de: (label, object) => `${label}: Datensätze von „${object}“ gehören zu keinem Unternehmen, daher würde dieser Webhook nie etwas senden. Lassen Sie „${label}“ leer oder wählen Sie ein anderes Objekt.`,
+    ko: (label, object) => `${label}: “${object}”의 레코드는 어떤 회사에도 속하지 않으므로 이 웹훅은 아무것도 보내지 않습니다. “${label}”을(를) 비워 두거나 다른 개체를 선택하세요.`,
+};
+
+/** Refusal of an object whose records have no company, in the writer's language. */
+function refusedObject(ctx: any, unit: string, object: string): ValidationError {
+    return refusal(ctx, unit, (label, locale) => {
+        const matched = locale === undefined ? undefined : resolveBundleLocale(NO_COMPANY_ON_RECORDS, locale);
+        return NO_COMPANY_ON_RECORDS[matched ?? 'en'](label, object);
+    });
+}
+
+/**
+ * Does the platform write a company on this object's records? The question the
+ * insert's stamp asks, and so what an event can name a company of. `true` for an
+ * object no package registers here: nothing is known about it.
  */
 function recordsNameACompany(engine: GateEngine, objectName: string): boolean {
     const schema = engine.getSchema?.(objectName);
-    return !schema || (resolveInjectedSystemColumns(schema).owningCompany && platformProvisionsStorage(schema));
+    return !schema || carriesCompanyColumn(schema);
 }
 
 interface GateEngine extends Pick<IDataEngine, 'find'> {
@@ -190,16 +216,23 @@ function organizationOf(ctx: any): string | null | undefined {
 /**
  * Refuse a webhook that would read active in Setup and never send anything:
  *
- *  - limited to a unit no record can belong to: a department, the top unit of a
- *    group, a unit of another organization. Judged by the rule that judges a
- *    record's own company (`judgeOwningCompanies`);
+ *  - limited to a unit no record can belong to, where the writer's own read
+ *    returns that unit: a department, the top unit of a group, a unit of another
+ *    organization. Judged by the rule that judges a record's own company
+ *    (`judgeOwningCompanies`);
  *  - limited to a company on an object whose records name none
  *    ({@link recordsNameACompany}).
  *
  * ⛔ This runs ahead of the engine's reference check, so it judges a unit only
  * once the writer's own read returned it. One it does not return is left to that
- * check, which answers a unit the writer cannot read as one that exists nowhere
- * (and leaves a system write's missing unit alone, as for any lookup).
+ * check, which answers a unit the writer cannot read as one that exists nowhere.
+ *
+ * What a system write (a seed, an import, a flow run as the system) may store:
+ * that check leaves a system write's missing unit alone, as for any lookup, so
+ * the id of a unit that exists nowhere is stored. Where a wall stands between
+ * organizations, so is the id of another organization's unit, because the
+ * write's own read does not return it; without a wall that unit is read and
+ * refused. Such a webhook sends nothing: no record belongs to the unit.
  *
  * Only a new choice is judged, so a webhook whose company became a department
  * later can still be edited and switched off. A system write is judged too, as
@@ -219,8 +252,7 @@ export function bindWebhookCompanyGate(engine: GateEngine): void {
         const newUnit = unit !== stored(WEBHOOK_COMPANY_FIELD);
 
         if ((newUnit || object !== stored(WEBHOOK_TARGET_FIELD)) && object !== '' && !recordsNameACompany(engine, object)) {
-            throw refusal(ctx, unit, (label) => `${label}: records of '${object}' belong to no company, so this webhook would `
-                + `never send anything. Leave ${label} empty, or choose another object.`);
+            throw refusedObject(ctx, unit, object);
         }
         if (!newUnit) return;
 
