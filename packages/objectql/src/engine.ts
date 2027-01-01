@@ -47,6 +47,7 @@ import {
 // [#25522 cut 1] The validation-message localisation helpers; the methods of the
 // same names below hand each body the members it reads (`ValidationMessageHost`).
 import { negotiatedMessageLocale, objectDisplayLabel, validationMessageContext } from './engine-validation-messages.js';
+import { isDatasourceConnecting } from './connecting-datasources.js';
 // [#25522 cut 2] The datasource-routing bodies; the methods of the same names
 // below hand each body the members it reads (`DatasourceRoutingHost`).
 import { getDriver, matchPattern, resolveDatasourceFromMapping } from './engine-datasource-routing.js';
@@ -6133,6 +6134,7 @@ export class ObjectQL implements IObjectQLEngine {
       get defaultDriver() { return engine.defaultDriver; },
       get drivers() { return engine.drivers; },
       getDriver: (...a) => engine.getDriver(...a),
+      isDatasourceConnecting: (name) => isDatasourceConnecting(engine, name),
       get logger() { return engine.logger; },
       get manifests() { return engine.manifests; },
       get relatedSchemaOf() { return engine.relatedSchemaOf; },
