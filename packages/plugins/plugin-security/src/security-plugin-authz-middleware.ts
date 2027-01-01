@@ -2061,7 +2061,8 @@ export function registerAuthzMiddleware(
           // the same refusal ([#39225]).
           //
           // [#40773] Any other refusal of the read (a select policy the driver
-          // will not compile, `INVALID_FILTER` / 400) is answered the
+          // will not compile, `INVALID_FILTER` / 400), but for a malformed id's
+          // ([#47118], answered the read's 400, as above), is answered the
           // record-level 403, as the branch above answers it. Which branch a
           // row takes follows its sharing verdict, so rethrowing the read's 400
           // here told the caller's own row apart from another user's row and
