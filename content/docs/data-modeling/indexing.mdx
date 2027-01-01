@@ -80,8 +80,14 @@ before the save:
 - a new unique field with a constant `defaultValue`: every stored record gets
   that same value.
 
-Make such a field unique in a second save: that one is checked. If the rule is
-already stored, correct the repeated values and save the object again. Until
+Publish such a field first, then make it unique in a second save: that one is
+checked. While the field is only in a draft, its column does not exist yet and a
+second draft save finds nothing to check.
+
+A draft is checked when it is saved, not when it is published. Repeated values
+that arrive in between leave its rule not enforced too.
+
+If the rule is already live, correct the repeated values and save the object again. Until
 then `os migrate plan` lists the rule as blocked, and the server log has a
 `[schema-drift]` line that says it is not enforced.
 
