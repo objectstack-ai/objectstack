@@ -59,9 +59,8 @@ const rule: StateMachineValidation = {
 There is no standalone approval-process type and no `approvals: [...]` stack
 collection (ADR-0019). An approval is
 authored as an **Approval node** (`type: 'approval'`) on an ordinary flow — the
-run **suspends** when it reaches the node and **resumes** down the node's
-`approve` / `reject` out-edge once a decision is recorded. Multi-step review is
-successive Approval nodes.
+run **suspends** at the node until a decision is recorded (*Branching* below).
+Multi-step review is successive Approval nodes.
 
 A record-triggered flow, as JSON: high-value opportunities need manager
 sign-off, and director sign-off too when the amount clears 500k.
@@ -156,9 +155,9 @@ const edges: FlowEdge[] = [
 > (error `flow-approval-revise-target-not-service-owned`), a window that never
 > loops back (a dead end `registerFlow` accepts), and a resubmit edge without
 > `type: 'back'`. Resubmit is never a record-save.
-> A window's out-edge is labelled exactly `resubmit`, never translated:
-> publish refuses (`flow-approval-decision-unrouted`) one whose out-edges
-> carry labels and not that one.
+> The window's out-edge back carries the label `resubmit`, never translated,
+> or no label: publish refuses (`flow-approval-decision-unrouted`) a window
+> whose out-edges carry labels and not that one.
 
 ### Recording a decision
 
@@ -344,12 +343,11 @@ export const DynamicApprovalFlow = defineFlow({
 
 ### Branching, side-effects & rejection
 
-Mostly wired on the **graph**, not in node config:
-
-- **On approve / on reject** — wire downstream nodes (`update_record`,
-  `http`, a `notify` node, …) to out-edges labelled exactly `approve` and
-  `reject`. With only one, or another spelling (`Approved`), publish refuses
-  the flow (`flow-approval-decision-unrouted`): both branches would run.
+- **On approve / on reject** — an approval step has one out-edge labelled
+  exactly `approve` and one labelled `reject`, and a decision goes on along the edge
+  that carries its label: wire downstream nodes (`update_record`, `http`, a
+  `notify` node, …) there. With only one, or another spelling (`Approved`),
+  publish refuses the flow (`flow-approval-decision-unrouted`).
 - **A write on that branch that may be refused** (a record hook, a validation
   rule, a permission) — draw a `fault` edge from that step to a handler
   (SKILL.md § Failure routing): the refusal takes it and the decision answers
