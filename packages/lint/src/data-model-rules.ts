@@ -39,7 +39,8 @@ import {
 import { VALUE_DOMAIN_FIELD_NAMES, type ValueDomain } from '@objectstack/spec/shared';
 import { SystemObjectName } from '@objectstack/spec/system';
 import { injectedColumnDefsFor } from './system-fields.js';
-import { servedFieldGroupsByObject } from './object-graph.js';
+import { objectsAsServed, servedFieldGroupsByObject } from './object-graph.js';
+import { placedGridSave } from './placed-grid-never-saves.js';
 
 export type Severity = 'error' | 'warning' | 'suggestion';
 
@@ -337,6 +338,11 @@ export const RELATIONSHIP_INLINE_EDIT_NEEDS_BULK = 'relationship/inline-edit-nee
  * `apiMethods` is unrestricted, so the spec's own resolver decides, never a
  * copy of its table.
  *
+ * Silent where that save never happens: a grid the declarations keep read-only
+ * for everybody, always, on a parent nobody creates with New
+ * (`placed-grid-never-saves.ts`, objectstack#48061). A locked parent that still
+ * offers New is reported, and the message names New.
+ *
  * A registry rule (`AUTHORING_RULES`), not a `lintDataModel` member: it
  * forecasts a refusal at run time rather than nudging a style, so `os lint`,
  * `os validate` and `os build` all report it. Advisory: a warning that refuses
@@ -347,7 +353,9 @@ export const RELATIONSHIP_INLINE_EDIT_NEEDS_BULK = 'relationship/inline-edit-nee
 export function lintInlineEditBulk(objects: any[], options: DataModelLintOptions = {}): LocatedLintIssue[] {
   const issues: LocatedLintIssue[] = [];
   if (!Array.isArray(objects)) return issues;
-  const servedGroups = servedFieldGroupsByObject(options.stack ?? { objects });
+  const stack = options.stack ?? { objects };
+  const servedGroups = servedFieldGroupsByObject(stack);
+  const served = new Map(objectsAsServed(stack).objects.map((o) => [o.name, o]));
   const indexByName = new Map<string, number>();
   objects.forEach((o, j) => {
     if (typeof o?.name === 'string' && !indexByName.has(o.name)) indexByName.set(o.name, j);
@@ -367,6 +375,13 @@ export function lintInlineEditBulk(objects: any[], options: DataModelLintOptions
         const j = indexByName.get(target);
         if (j === undefined || reported.has(target)) continue;
         if (isApiOperationAllowed(resolveEffectiveApiMethods(objects[j]?.enable), 'bulk')) continue;
+        const save = placedGridSave(
+          served.get(parent) ?? objects[parentIndex],
+          served.get(child.name) ?? child,
+          target === parent ? 'parent' : 'child',
+        );
+        if (save === 'never') continue;
+        const onlyOnCreate = save === 'only-on-create';
         reported.add(target);
         issues.push({
           severity: 'warning',
@@ -376,9 +391,17 @@ export function lintInlineEditBulk(objects: any[], options: DataModelLintOptions
             `the field group of ${parent} that places "${child.name}.${fieldName}" puts its rows in ${parent}'s form, ` +
             `which saves ${parent} and its ${child.name} rows in one ` +
             `/api/v1/batch, which needs 'bulk' on every object in it; "${target}" declares ` +
-            `enable.apiMethods without 'bulk', so that save is refused 405 OBJECT_API_METHOD_NOT_ALLOWED`,
+            `enable.apiMethods without 'bulk', so that save is refused 405 OBJECT_API_METHOD_NOT_ALLOWED` +
+            (onlyOnCreate
+              ? `. ${parent}'s uiReadonlyWhen locks these rows when a record is edited, but never on New, ` +
+                `which still saves ${parent} together with the ${child.name} rows entered there`
+              : ''),
           path: `objects[${j}].enable.apiMethods`,
-          fix: `add 'bulk' to ${target}.enable.apiMethods`,
+          fix:
+            `add 'bulk' to ${target}.enable.apiMethods` +
+            (onlyOnCreate
+              ? `, or, if nobody creates a ${parent} with New, close it: userActions: { create: false } on ${parent}`
+              : ''),
         });
       }
     }
