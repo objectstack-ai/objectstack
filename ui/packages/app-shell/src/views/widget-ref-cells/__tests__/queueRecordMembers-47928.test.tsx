@@ -41,7 +41,7 @@ import { RecordDetailView } from '../../RecordDetailView';
 // The lazy faces' and the loader's `import()` targets, paid at collection.
 import '../WidgetRefCellFaces';
 import '@objectstack/formula/eval-permissions';
-import { QueueRefCell } from '../widget-ref-cell-renderers';
+import { QueueRefCell, SharingRuleRefCell } from '../widget-ref-cell-renderers';
 
 const BASE = 'http://test.local';
 const QUEUE = { id: 'q-1', name: 'front_desk', label: 'Front desk' };
@@ -235,5 +235,33 @@ describe('objectstack#47928 — the same directory, asked for a queue', () => {
     expect(await screen.findByText('Night desk')).toBeInTheDocument();
     await waitFor(() => expect(unresolved()).toEqual(['no_such_desk']));
     expect(find).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('objectstack#47928 — the same directory, asked for a sharing rule', () => {
+  it('names a rule published after the rules were first read, and still says a deleted one is deleted', async () => {
+    const rules = [{ name: 'open_deals', label: 'Open deals to sales' }];
+    const store = { ensureType: vi.fn(async () => [...rules]), getTypeStatus: () => 'ready' } as never;
+    const source = { find: vi.fn(async () => ({ data: [] })) } as never;
+    const show = (...names: string[]) => {
+      cleanup();
+      render(
+        <MetadataCtx.Provider value={store}>
+          <SchemaRendererProvider dataSource={source}>
+            {names.map((name) => (
+              <SharingRuleRefCell key={name} value={name} field={{ name: 'source_id', type: 'text' } as never} dependentValues={{ source: 'rule' }} />
+            ))}
+          </SchemaRendererProvider>
+        </MetadataCtx.Provider>,
+      );
+    };
+    const deleted = () => [...document.querySelectorAll('[data-slot="sharing-rule-deleted"]')];
+    show('open_deals');
+    expect(await screen.findByText('Open deals to sales')).toBeInTheDocument();
+
+    rules.push({ name: 'night_shift', label: 'Night shift cases' });
+    show('night_shift', 'rule_gone');
+    expect(await screen.findByText('Night shift cases')).toBeInTheDocument();
+    await waitFor(() => expect(deleted()).toHaveLength(1));
   });
 });
