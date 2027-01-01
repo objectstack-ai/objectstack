@@ -1914,6 +1914,64 @@ describe('[#34919] query_dataset sourceLine — the provenance as one finished l
 });
 
 /**
+ * [#47750] A measure that is an amount is written with its currency in the line:
+ * the code its result column carries, or that the organization has set none,
+ * which the column has no way to say. What is pinned is the code and what it
+ * stands beside, never the words for "not set".
+ */
+describe('[#47750] query_dataset sourceLine — the currency of a measure that is an amount', () => {
+  const MEASURES = ['total_amount', 'opp_count'];
+  const CNY_METRICS = {
+    ...CRM_OPPORTUNITY_METRICS,
+    measures: [
+      ...CRM_OPPORTUNITY_METRICS.measures,
+      { name: 'booked', label: 'Booked', aggregate: 'sum', field: 'amount', currency: 'CNY' },
+      { name: 'size_ratio', label: 'Size ratio', derived: { op: 'ratio', of: ['total_amount', 'avg_amount'] } },
+    ],
+  };
+  async function ask(
+    organizationCurrency: DatasetToolsDeps['organizationCurrency'],
+    context: ExecutionContext = ADMIN,
+    measures: string[] = MEASURES,
+  ) {
+    const { service } = await bootWired([{ total_amount: 30, avg_amount: 15, opp_count: 2, booked: 30 }]);
+    const tools = service.datasetTools({ loadDatasets: async () => [CNY_METRICS], ...(organizationCurrency ? { organizationCurrency } : {}) });
+    const out = await tools.queryDataset({ datasetName: 'crm_opportunity_metrics', selection: { measures } }, context);
+    expect(QueryDatasetOutputSchema.safeParse(out).success).toBe(true);
+    return { line: out.sourceLine!, currencies: (out.fields ?? []).map((f) => f.currency) };
+  }
+
+  it('names the organization\'s currency beside the amount and nothing beside the count, as the columns do', async () => {
+    const read = vi.fn(async () => 'USD');
+    const { line, currencies } = await ask(read, { ...ADMIN, currency: 'EUR' } as ExecutionContext);
+    expect(currencies).toEqual(['EUR', undefined]);
+    expect(line).toMatch(/Total Amount\W+EUR\W+Opportunities \(dataset/);
+    // The column already has it, so the setting is not asked for.
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('says that none is set, in every language, and only when that is known', async () => {
+    const unset = new Set<string>();
+    for (const context of FOUR_LOCALES) {
+      const silent = (await ask(undefined, context)).line;
+      const { line, currencies } = await ask(async () => null, context);
+      expect(currencies).toEqual([undefined, undefined]);
+      expect(line.length).toBeGreaterThan(silent.length);
+      unset.add(line.replace(/^.*Total Amount/, ''));
+      for (const unknown of [async () => undefined, async () => { throw new Error('settings down'); }]) {
+        expect((await ask(unknown, context)).line).toBe(silent);
+      }
+    }
+    expect(unset.size).toBe(4);
+  });
+
+  it('a measure keeps the currency it declares, and a ratio of amounts has none', async () => {
+    const { line } = await ask(async () => null, ADMIN, ['booked', 'size_ratio']);
+    expect(line).toMatch(/Booked\W+CNY\W+Size ratio \(dataset/);
+  });
+});
+
+/**
  * [#42678] The caller's `runtimeFilter` is in the line. Two figures computed
  * under two filters used to be cited by one identical sentence. The filter is
  * read back out of the line as the JSON it is written in, so what is pinned is
