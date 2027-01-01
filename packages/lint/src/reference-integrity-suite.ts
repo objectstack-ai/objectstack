@@ -144,6 +144,7 @@ import { validateNotifyEmailFieldRecipients } from './validate-notify-email-fiel
 import { validateReadonlyFlowWrites } from './validate-readonly-flow-writes.js';
 import type { StoredObjectExtension } from './object-graph.js';
 import { validateApprovalClosedStates } from './validate-approval-closed-states.js';
+import { validateApprovalOutcomeNotice } from './validate-approval-outcome-notice.js';
 import { validateReadonlyHookWrites } from './validate-readonly-hook-writes.js';
 import { validateReadonlyActionWrites } from './validate-readonly-action-writes.js';
 import { validateReactPageProps } from './validate-react-page-props.js';
@@ -1025,6 +1026,11 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
     subjects: ['flows'],
     run: validateApprovalClosedStates,
   },
+  // [#45895] An approval step that leaves the outcome notice to its flow, where
+  // no step behind that edge can tell anybody. Advisory. NO `runtimeTypes`,
+  // i.e. the frozen `flow` default: it reads `stack.flows` alone, and no other
+  // write changes what a flow sends.
+  { name: 'validateApprovalOutcomeNotice', run: validateApprovalOutcomeNotice },
   // [#41954] The hook half of the reverse order `validateReadonlyFlowWrites`
   // judges: a live hook's `condition` reads `record.x.name`, then the OBJECT
   // makes `x` a reference. The hook is untouched, so its own write never runs
