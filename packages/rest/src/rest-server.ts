@@ -6492,12 +6492,8 @@ export class RestServer {
         let permitted: ReadonlySet<string> | undefined;
         let projection: TemplateProjectionSource = 'none';
         const security = await this.resolveSecurityService(environmentId, req);
-        const answer = await resolveTemplateProjection(security, objectName, context);
-        // An explicit list keeps every column it names, but what the app says
-        // about a field is shown only for one the caller may write.
-        const describable = answer.source === 'none' ? undefined
-            : answer.source === 'unanswered' ? new Set<string>() : answer.permitted;
         if (!explicitFields || explicitFields.length === 0) {
+            const answer = await resolveTemplateProjection(security, objectName, context);
             if (answer.source === 'unanswered') {
                 // Declared 5xx: a fault, sanitised and logged — never read
                 // as "no such object" by the message heuristics.
@@ -6544,6 +6540,11 @@ export class RestServer {
             ? await this.resolveMessageTranslator(environmentId, req).catch(() => undefined)
             : undefined;
         const unitName = readsUnitNames ? (code: string) => importUnitName(code, context?.locale, translate) : undefined;
+        // What the app says about a field is for whoever may read the field, as
+        // the object's own definition is (ADR-0106). No answer shows none.
+        const describable = security
+            ? new Set(await security.getReadableFields?.(objectName, context) ?? [])
+            : undefined;
         const label = typeof schema.label === 'string' && schema.label.length > 0 ? schema.label : objectName;
         return { schema, label, projection, columns: describeTemplateColumns(schema, fields, { locale, referenceLabels, unitName, describable }) };
     }

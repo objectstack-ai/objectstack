@@ -11,5 +11,5 @@ The instructions sheet of the import template (`GET /data/:object/export?templat
 
 - The template of an import mapping shows it too. A column that is split into several fields names the field before each text.
 - A template in which no field has a help text has no such column.
-- With `?fields=`, the text is shown only for the fields the caller may write.
+- The text is shown only for a field the caller may read.
 - The lists behind the dropdowns start one column further right on that sheet.

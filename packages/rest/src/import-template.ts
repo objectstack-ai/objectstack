@@ -751,9 +751,9 @@ export interface DescribeTemplateOptions {
   unitName?: (code: string) => string | undefined;
   /**
    * The fields whose description may be shown, or `undefined` for every one.
-   * An explicit `?fields=` list is honoured past field-level security, so it
-   * names a field the caller may not write; what the app says about that field
-   * is not repeated to them.
+   * A column may be one the caller may not read: a field they may only write,
+   * or one an explicit `?fields=` list names. What the app says about such a
+   * field is not repeated to them.
    */
   describable?: ReadonlySet<string>;
 }

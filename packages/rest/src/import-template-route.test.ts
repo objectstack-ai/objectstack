@@ -324,13 +324,17 @@ describe('?template=true — what the app says about a field (#47115)', () => {
     });
   });
 
-  it('is not shown for a field named in ?fields= that the caller may not write', async () => {
-    const fields = 'week,margin';
-    expect(await descriptions({ fields })).toEqual({ week: 'ISO week, as 2026-W46', margin: 'For managers' });
-    expect(await descriptions({ fields }, { explain: MAY_CREATE, getWritableFields: async () => ['week', 'price'] }))
-      .toEqual({ week: 'ISO week, as 2026-W46', margin: null });
-    expect(await descriptions({ fields }, { explain: MAY_CREATE, getWritableFields: async () => undefined }))
-      .toEqual({ week: null, margin: null });
+  it('is shown only for a field the caller may read, whether ?fields= names it or they may only write it', async () => {
+    const all = ['week', 'price', 'margin'];
+    const security = (readable: string[] | undefined) => ({
+      explain: MAY_CREATE, getWritableFields: async () => all, getReadableFields: async () => readable,
+    });
+    const shown = { week: 'ISO week, as 2026-W46', margin: 'For managers' };
+    expect(await descriptions({ fields: 'week,margin' })).toEqual(shown);
+    expect(await descriptions({ fields: 'week,margin' }, security(all))).toEqual(shown);
+    expect(await descriptions({ fields: 'week,margin' }, security(['week', 'price']))).toEqual({ ...shown, margin: null });
+    expect(await descriptions({}, security(['week']))).toEqual({ week: shown.week, price: null, margin: null });
+    expect(await descriptions({ fields: 'week,margin' }, security(undefined))).toEqual({ week: null, margin: null });
   });
 });
 
