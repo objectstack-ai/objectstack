@@ -7,7 +7,7 @@ feat(lint)!: a condition of a line grid column that the grid cannot evaluate is 
 
 Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: follow-up owed
+Skills-docs: follow-up #47873
 
 <!-- adr-0087: registered grid-column-condition-root-refused -->
 
