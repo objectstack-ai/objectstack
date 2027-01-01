@@ -28,8 +28,8 @@ metadata:
    read by `os lint`, `os i18n check`, `os i18n extract` and label serving;
    write a table language's tag (`zh-Hans`, `ja`; `zh-CN` is a read alias).
    `fallbackLocale` serves a missing translation only in a package declaring `i18n`;
-   with no block, untranslated text reads as authored. English-authored for Chinese
-   users: `defaultLocale: 'zh-Hans', sourceLocale: 'en'`.
+   with no block, untranslated text reads as authored. English source, Chinese users:
+   `defaultLocale: 'zh-Hans', sourceLocale: 'en'`.
 3. **Verify**: `os i18n check` lists missing keys per locale (`--locales=zh-Hans`; CI:
    `--strict --threshold=95`); `os validate` refuses a key naming nothing the metadata
    declares, except a platform app's (`translation-target-unknown`).
@@ -48,9 +48,10 @@ const zh: TranslationData = {
     task: {
       label: '任务',
       fields: { status: { label: '状态', options: { in_progress: '进行中' } } },
-      _actions: { todo_complete: { label: '完成' } },
     },
   },
+  knowledgeSources: { faq: { label: '问答' } },
+  capabilities: { 'todo.export': { label: '导出' } },
   messages: { 'welcome.user': '欢迎，{{userName}}！' },
 };
 const en: TranslationData = { messages: { 'welcome.user': 'Welcome, {{userName}}!' } };
@@ -69,8 +70,8 @@ bundles; delete it and the shipped value returns.
 
 ## Key map
 
-`{path}`, `{column_path}`, `{list}` and `{form}` are the declared string as one key, dots
-included; `fields.{path}` and `{column_path}` hold plain strings.
+`{path}`, `{column_path}`, `{list}`, `{form}` and a capability's `{name}` are the declared
+string as one key, dots included; `fields.{path}` and `{column_path}` hold plain strings.
 
 ```text
 objects.{object}: label, pluralLabel, description
@@ -91,7 +92,8 @@ globalActions.{action}: the _actions keys (an action with no objectName)
 apps.{app}: label, description, navigation.{id}.{label,keywords[]} (at least one)
 picklists.{picklist}: label, description, options.{value} (options required, {} if none)
 reports, positions, datasets, permissions (as the stack's permissions[]),
-queues (the stack's queues[], not a sys_queue row):
+queues (the stack's queues[], not a sys_queue row), knowledgeSources,
+capabilities (the app's own):
   {name}.label, {name}.description
 reports.{report}.blocks.{block_name}.label
 datasets.{dataset}.{dimensions,measures}.{member}
@@ -109,16 +111,15 @@ hooks.{hook}: texts.{key}.message, and refusals as under _actions
 messages: flat dotted ids; dashboards, metadataForms, settingsCommon
 ```
 
-- `apps.setup` and `apps.account` translate the platform apps a stock runtime serves.
-  Their `navigation.{id}` ids come from the deployment's plugins: read them from the
-  served app.
+- `apps.setup` and `apps.account` are platform apps. Their `navigation.{id}` ids
+  come from the deployment's plugins: read the served app.
 - A child table's titles are keys of the PARENT object: the field group placing it
   (`relatedList`) heads its grid, at `_sections.{group}.label`. The child's
   `fields.{field}.inlineTitle` / `.relatedListTitle` are retired:
   `os migrate meta --from 19.0` moves each string to the parent's key.
 - A form's `sections` are read before `_sections`, key by key.
 - `columns` is a sibling of `fields`: a `format: 'table'` field's `path`, then a column's
-  (`columns: { rows: { email: '邮箱', 'error.message': '原因' } }`).
+  (`columns: { rows: { 'error.message': '原因' } }`).
   `preflight`: no `title`.
 - `_relatedLists.{list}` is on the parent, for a `relatedLists` entry that authors a `label`;
   one without has no key and shows the child's plural label.
@@ -131,12 +132,12 @@ messages: flat dotted ids; dashboards, metadataForms, settingsCommon
 
 ## Traps
 
-1. **An option key is the stored `value`, never the label.** For
-   `value: 'direct_mail'` the key `'Direct Mail'` resolves to nothing, only warns.
+1. **An option key is the stored `value`, never the label**: a label
+   resolves to nothing, only warns.
 2. **Double braces only.** `t()` fills `{{variable}}`; a single `{variable}` stays as
    written (a milestone `summary` keeps its `{field}` tokens). No ICU MessageFormat: pick
    the plural form in code before `t()`.
-3. **`os i18n extract --locales=ja --out=./src/translations` writes `objects` /
+3. **`os i18n extract --locales=ja --out=…` writes `objects` /
    `globalActions` only** while `os i18n check` asks for every group: pass
    `--no-objects-only` and author `messages` by hand.
 4. **Coverage is not freshness.** A renamed label leaves `os i18n check` at 100% while a committed

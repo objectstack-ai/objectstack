@@ -141,6 +141,7 @@ import {
   objectNavTargetExclusivity,
   navItemVisibleDataNeedsDataSource,
   navItemRecordIdDataNeedsDataSource,
+  navItemFiltersParamsReadNoData,
   checkListViewCalendarVisualization,
   checkListViewChartBinding,
   checkListViewTimesheetBinding,
@@ -730,6 +731,8 @@ describe('the import boundary strips every imported default (objectui#8317)', ()
       ['navItemVisibleDataNeedsDataSource', navItemVisibleDataNeedsDataSource],
       // objectstack#43544: the same omission in an `object` entry's `recordId`, on the flat arm.
       ['navItemRecordIdDataNeedsDataSource', navItemRecordIdDataNeedsDataSource],
+      // objectstack#46060: `{data}` in an `object` entry's `filters` or a `page` entry's `params`, on the flat arm.
+      ['navItemFiltersParamsReadNoData', navItemFiltersParamsReadNoData],
       // objectui#7715 (ruling B1): the spec's exported object-level checks that
       // `ListViewSchema` and `PageNodeSchema` re-attach after `specFieldsExcept`
       // rebuilt them without the spec object's own checks.

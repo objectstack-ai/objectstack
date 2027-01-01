@@ -33,7 +33,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "Quelle",
-        help: "Herkunft der Anfrage — `flow:<flowName|nodeId>` bei knotengesteuerten Genehmigungen"
+        help: "Woher die Anfrage kommt: `flow:`, gefolgt vom Namen des Flows oder, wenn dieser nicht bekannt ist, von der ID des Knotens."
       },
       process_package: {
         label: "Quell-App",

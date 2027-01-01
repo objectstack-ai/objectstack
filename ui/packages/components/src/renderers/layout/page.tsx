@@ -23,8 +23,9 @@ import {
   PrintPageProvider,
   usePrintPage,
   resolveInlineAriaProps,
+  SchemaRendererContext,
 } from '@object-ui/react';
-import { ComponentRegistry, toDomProps, withRestOfPage } from '@object-ui/core';
+import { ComponentRegistry, servedPackageId, toDomProps, withRestOfPage } from '@object-ui/core';
 import { pickLocalized, useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { compile, manifestFromConfigs, type Diagnostic } from '@objectstack/sdui-parser';
 import { PAGE_TEMPLATE_SLOTS } from '@objectstack/spec/browser-safe';
@@ -852,6 +853,20 @@ export const PageRenderer: React.FC<{
   const pageBodyRef = React.useRef<HTMLDivElement>(null);
   const pageWidthStore = usePageWidthStore(pageBodyRef);
 
+  // A name written on this page (a chart's `dataset`) is resolved from the
+  // page's OWN package, never from the page or app around it. Everything else
+  // of the host's context passes through, and a page whose package is already
+  // the one in scope, or that has none to add, leaves the context as it found it.
+  const hostContext = React.useContext(SchemaRendererContext);
+  const packageId = servedPackageId(schema) ?? null;
+  const rendererContext = useMemo(
+    () =>
+      (hostContext?.packageId ?? null) === packageId
+        ? hostContext
+        : { ...(hostContext ?? { dataSource: undefined }), packageId },
+    [hostContext, packageId],
+  );
+
   // Select the layout variant based on template or page type
   const layoutElement = useMemo(() => {
     // `PageNodeSchema['kind']` is the spec's own page-kind vocabulary, so this
@@ -1055,7 +1070,9 @@ export const PageRenderer: React.FC<{
               its own title. Its authored header reads the demotion instead. */}
           <PageTitleHostContext.Provider value={false}>
             <PageTitleDemotedContext.Provider value={hostOwnsTitle && pageType !== 'record'}>
-              <PageWidthProvider store={pageWidthStore}>{layoutElement}</PageWidthProvider>
+              <PageWidthProvider store={pageWidthStore}>
+                <SchemaRendererContext.Provider value={rendererContext}>{layoutElement}</SchemaRendererContext.Provider>
+              </PageWidthProvider>
             </PageTitleDemotedContext.Provider>
           </PageTitleHostContext.Provider>
         </PageDescriptionContext.Provider>

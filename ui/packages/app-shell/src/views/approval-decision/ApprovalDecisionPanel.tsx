@@ -82,9 +82,9 @@
  *
  * The drawing is app-shell's one approver-naming path, the one the business
  * record's approvals panel already draws its "Waiting on" chips with:
- * `approverChips` (collapsed by name and group, so one person holding three
- * quorum slots is one chip with a count, and two people sharing a name in two
- * groups stay two chips) over `approverDisplay`. A reference the server left
+ * `approverChips` (collapsed by person and group, so one person holding three
+ * quorum slots is one chip with a count, and two people sharing a name stay
+ * two chips, each with their email) over `approverDisplay`. A reference the server left
  * unnamed (`position:<name>`, `team:<id>`, …) is looked up once per slate by
  * `useApproverDirectory`, whose module cache the decision buttons on the same
  * request share; a slate the server named whole asks nothing. A person slot
@@ -215,7 +215,7 @@ import { ChangedFieldsCard } from './ChangedFields.js';
 import { RECORD_APPROVAL_ACTION_LOCATION, SYS_APPROVAL_REQUEST_OBJECT } from '../recordApprovalActions.js';
 import type { ApprovalActionLite, ApprovalRequestLite } from '../../hooks/useRecordApprovals.js';
 import type { ApprovalRequestRow } from '@objectstack/spec/contracts';
-import { useApproverDirectory } from '../../hooks/useApproverDirectory.js';
+import { useApproverDirectory, useNamesakeEmails } from '../../hooks/useApproverDirectory.js';
 import {
   approverCopyFrom,
   unresolvedApproverRefs,
@@ -267,7 +267,7 @@ function PendingPersonReference({ person }: { person: { id: string; name?: strin
  * Drawn on a pending request with at least one slot, as the inbox's sheet
  * draws its "Waiting on" row; nothing otherwise.
  */
-function PendingApprovers({ request }: { request: ApprovalRequestLite }) {
+function PendingApprovers({ request, emails }: { request: ApprovalRequestLite; emails: Record<string, string> }) {
   const { t } = useObjectTranslation();
   const pending = waitsOnAnyone(request);
   // Only the references the server left unnamed, and none on a decided
@@ -282,7 +282,7 @@ function PendingApprovers({ request }: { request: ApprovalRequestLite }) {
     [t],
   );
   if (!pending) return null;
-  const chips = approverChips(request, { directory, copy });
+  const chips = approverChips(request, { directory, copy, emails });
   if (chips.length === 0) return null;
   return (
     <div data-testid="approval-decision-pending-approvers">
@@ -301,6 +301,9 @@ function PendingApprovers({ request }: { request: ApprovalRequestLite }) {
             data-unstaffed={chip.unstaffed ? 'true' : undefined}
           >
             {chip.person ? <PendingPersonReference person={chip.person} /> : chip.label}
+            {chip.email && (
+              <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground" data-testid="approver-email">· {chip.email}</span>
+            )}
             {chip.detail && <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">· {chip.detail}</span>}
             {chip.group && <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">· {chip.group}</span>}
             {chip.count > 1 && (
@@ -461,6 +464,7 @@ export function ApprovalDecisionPanel({ request, className }: ApprovalDecisionPa
   const eligible = eligibleApproverCount(request);
   const requestId = String(request.id);
   const thread = useRequestThread(requestId);
+  const namesakeEmails = useNamesakeEmails(request, thread.rows);
   const submitted = useSubmittedRecord(request);
   const stepLabel = (request as { current_step_label?: unknown }).current_step_label;
   // A row names its own step when the read serves `step_label`; else every
@@ -522,13 +526,13 @@ export function ApprovalDecisionPanel({ request, className }: ApprovalDecisionPa
             <RailCard icon={Stamp} title={tr('progressTitle', 'Approval progress')} testId="approval-decision-progress">
               <ApprovalStepLine {...line} />
               {progress && <DecisionProgressIndicator progress={progress} eligibleApprovers={eligible} />}
-              <PendingApprovers request={request} />
+              <PendingApprovers request={request} emails={namesakeEmails} />
             </RailCard>
           )}
           {submitted && <SubmittedAttachmentsCard model={submitted} />}
           {thread.readable && (
             <RailCard icon={History} title={tr('history', 'Activity')} testId="approval-decision-activity">
-              <ApprovalActionTimeline actions={thread.rows} loading={!thread.loaded} stepText={stepText} />
+              <ApprovalActionTimeline actions={thread.rows} loading={!thread.loaded} stepText={stepText} actorEmails={namesakeEmails} />
             </RailCard>
           )}
         </aside>

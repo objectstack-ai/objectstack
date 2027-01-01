@@ -198,7 +198,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
   // `requiredPermissions` action closed on exactly the deployments this
   // doctrine exists to protect (objectui#4656).
   const { systemPermissions } = usePermissions();
-  const { fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionDescription, actionSubmitText, actionCancelText, actionNoticeText, actionResultDialog, actionPreflight } = useObjectLabel();
+  const { objectLabel, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionDescription, actionSubmitText, actionCancelText, actionNoticeText, actionResultDialog, actionPreflight } = useObjectLabel();
   // Entitlement 403s render as a dialog, not a toast — its copy is localized
   // here rather than taken from the server (objectui#2458 / cloud#959).
   // `language` also resolves inline per-locale action-param labels below, and
@@ -926,9 +926,9 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         triggerParams: params,
         objects: withKnownObjects(objects, metadata.objects),
         language,
-        // The run's `droppedFields` warning (objectstack#33009): labels read
+        // The run's `droppedFields` and `refusedWrites` warnings: labels read
         // through this host's data source, the console's adapter.
-        droppedFields: { t: t as TranslateFn, fieldLabel, dataSource },
+        droppedFields: { t: t as TranslateFn, fieldLabel, objectLabel, dataSource },
       });
       const judged = launch.judged;
       // Paused at a `screen` node: FlowRunner renders the form + resumes, and
@@ -959,7 +959,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
     } catch (error) {
       return { success: false, error: (error as Error).message };
     }
-  }, [authFetch, objApiName, objects, metadata, refresh, language, t, fieldLabel, dataSource, enqueueScreenFlow]);
+  }, [authFetch, objApiName, objects, metadata, refresh, language, t, fieldLabel, objectLabel, dataSource, enqueueScreenFlow]);
 
   // Server-side action handler — POST /api/v1/actions/{object}/{action}, built
   // from @object-ui/core's `createServerActionHandler` via the shared console

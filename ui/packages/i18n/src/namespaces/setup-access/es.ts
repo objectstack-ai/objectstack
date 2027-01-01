@@ -1233,6 +1233,10 @@ const es = {
         celBraces: "Esta expresión no se puede evaluar. Si las llaves deben hacer referencia a un campo, quítelas y escriba {{ref}}. El motivo: {{detail}}",
         celListCompare: "«{{reference}}» contiene varios valores, así que compararlo con un solo valor mediante {{operator}} siempre da {{answer}}. Escriba {{rewrite}}.",
         celInvalid: "Esta expresión no se puede evaluar: algo falta, sobra, está fuera de lugar o no encaja con los valores de al lado. El motivo: {{detail}}",
+        celOptionalRead: "«{{reference}}» es una lectura opcional que puede no dar ningún valor, así que {{operator}} no se le puede aplicar directamente.",
+        celOptionalNullTest: "Escriba {{nullTest}}.",
+        celOptionalGuard: "Puede comprobar antes si hay un valor: {{guarded}}. Ponga la expresión original entre los paréntesis y cambie en ella {{reference}} por {{plain}}.",
+        celOptionalDefault: "Puede darle un valor predeterminado: {{defaulted}}. Solo se usa cuando no hay valor, no cuando el campo contiene null.",
       },
     },
     sharingRule: {

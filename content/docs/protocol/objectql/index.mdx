@@ -5,13 +5,13 @@ description: The database-agnostic data abstraction layer - Define once, run any
 
 import { Database, Zap, Shield, GitBranch, Target, CheckCircle } from 'lucide-react';
 
-**ObjectQL** (Object Query Language) is ObjectStack's database-agnostic data abstraction layer. It provides a single, declarative way to define business data models, validation rules, and queries that work consistently across SQL, NoSQL, Graph, and Time-series databases.
+**ObjectQL** (Object Query Language) is ObjectStack's database-agnostic data abstraction layer. It provides a single, declarative way to define business data models, validation rules, and queries that work consistently across PostgreSQL, MySQL and SQLite.
 
 ## The Core Problem
 
 Traditional software development chains you to specific database technologies:
 
-- **PostgreSQL → MongoDB Migration:** Rewrite thousands of SQL queries
+- **PostgreSQL → MySQL Migration:** Rewrite thousands of SQL queries
 - **Schema Evolution:** Coordinate complex migration scripts across environments
 - **Multi-Database Systems:** Maintain separate codebases for each database
 - **Business Logic Scatter:** Validation rules duplicated in frontend, backend, and database triggers
@@ -23,7 +23,7 @@ Traditional software development chains you to specific database technologies:
   <Card
     icon={<Database />}
     title="Write Once, Run Anywhere"
-    description="Define objects in .object.yml. ObjectStack compiles to PostgreSQL, MongoDB, Redis, or Excel—no code changes."
+    description="Define objects in .object.yml. ObjectStack runs them on PostgreSQL, MySQL, or SQLite—no code changes."
   />
   <Card
     icon={<Zap />}
@@ -65,13 +65,9 @@ Traditional software development chains you to specific database technologies:
           │  └──┬────────┬────────┬─────────┘  │
           └─────┼────────┼────────┼────────────┘
                 │        │        │
-       ┌────────▼──┐  ┌──▼─────┐ │  ┌──────────┐
-       │ PostgreSQL│  │MongoDB │ │  │  Redis   │
-       └───────────┘  └────────┘ │  └──────────┘
-                                 │
-                          ┌──────▼───┐
-                          │  Excel   │
-                          └──────────┘
+       ┌────────▼──┐  ┌──▼─────┐ ┌▼─────────┐
+       │ PostgreSQL│  │ MySQL  │ │  SQLite  │
+       └───────────┘  └────────┘ └──────────┘
 ```
 
 ## Key Concepts
@@ -146,7 +142,7 @@ const query: QueryAST = {
 };
 ```
 
-**Runtime compilation to different databases:**
+**What the driver compiles it to:**
 
 ```sql
 -- PostgreSQL
@@ -159,17 +155,6 @@ LIMIT 10;
 -- …then `expand` is a second, batched read on the related object — driver-agnostic,
 -- not a JOIN the driver renders:
 SELECT id, name FROM "user" WHERE id IN (…the owner_ids of the page above);
-```
-
-```javascript
-// MongoDB
-db.customer.find(
-  { industry: 'tech', annual_revenue: { $gt: 1000000 } },
-  { company_name: 1, industry: 1, owner_id: 1 }
-).sort({ created_at: -1 }).limit(10);
-
-// …then the same batched expand read, spelled $in:
-db.user.find({ _id: { $in: [/* the owner_ids of the page above */] } }, { name: 1 });
 ```
 
 ### 4. Validation: Business Rules as Data
@@ -199,7 +184,7 @@ validations:
 
 **Scenario:** E-commerce platform with:
 - PostgreSQL: Transactional data (orders, payments)
-- MongoDB: Product catalog (flexible schemas)
+- MySQL: Product catalog
 - Redis: Session cache
 - Elasticsearch: Product search
 
@@ -215,7 +200,7 @@ fields:
 
 # product.object.yml
 name: product
-datasource: mongodb_catalog
+datasource: mysql_catalog
 fields:
   attributes:
     type: json  # Flexible product attributes

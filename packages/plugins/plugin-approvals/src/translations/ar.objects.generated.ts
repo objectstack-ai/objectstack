@@ -33,7 +33,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "المصدر",
-        help: "مصدر الطلب — `flow:<flowName|nodeId>` للموافقات التي تقودها العُقد"
+        help: "من أين جاء الطلب: `flow:` يليه اسم التدفق، أو معرّف العقدة إذا لم يكن اسم التدفق معروفًا."
       },
       process_package: {
         label: "التطبيق المصدر",

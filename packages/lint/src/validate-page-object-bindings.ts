@@ -253,26 +253,19 @@ function unlistedPlugins(plugins: unknown): string[] {
   });
 }
 
-/** The command line's verdict over a stack, and the pages it judges (see the module header). */
-function commandLineJudge(stack: AnyRec) {
+/**
+ * The packages a command line stack carries, and the ones it only names.
+ * `unseen` is every package that may provide what a page binds and that nothing
+ * here can read: a declared dependency the stack does not carry, and a
+ * configured plugin that is not the platform's. A name that resolves nowhere is
+ * not judged while `unseen` is non-empty. Read for a page's objects below, and
+ * for the datasets of a react page's charts (`validate-chart-bindings.ts`).
+ */
+export function readStackPackages(stack: AnyRec) {
   const bodies = packagesOf(stack).map((entry) => entry.manifest).filter(isRec);
   // The per-package pass hands the body itself as `manifest` (`packageBodyAsStack`).
   const own = bodies.find((body) => body === stack.manifest);
   const caller = strName(own?.id);
-
-  const holders = new Map<string, string | undefined>();
-  for (const body of bodies) {
-    for (const obj of recordsOf(body.objects)) {
-      const name = strName(obj.name);
-      if (name && !holders.has(name)) holders.set(name, strName(body.id));
-    }
-  }
-  const resolves = new Set<string>();
-  for (const obj of recordsOf(stack.objects)) if (strName(obj.name)) resolves.add(obj.name as string);
-  // [#45158] An object only the top level declares resolves a name and is no universe of its own.
-  const universe = resolves.size + packagesOf(withoutTopLevelContext(stack))
-    .reduce((count, { manifest }) => count + (isRec(manifest) ? recordsOf(manifest.objects).length : 0), 0);
-  for (const ext of recordsOf(stack.objectExtensions)) if (strName(ext.extend)) resolves.add(ext.extend as string);
 
   const byId = new Map(bodies.flatMap((body) => (strName(body.id) ? [[body.id as string, { manifest: body }] as const] : [])));
   const registry: PackageClosureRegistry = {
@@ -288,6 +281,26 @@ function commandLineJudge(stack: AnyRec) {
     ...(reach ?? []),
   ])].filter((id) => id !== self && !byId.has(id));
   unseen.push(...unlistedPlugins(stack.plugins));
+  return { bodies, own, caller, registry, reach, unseen };
+}
+
+/** The command line's verdict over a stack, and the pages it judges (see the module header). */
+function commandLineJudge(stack: AnyRec) {
+  const { bodies, own, caller, registry, reach, unseen } = readStackPackages(stack);
+
+  const holders = new Map<string, string | undefined>();
+  for (const body of bodies) {
+    for (const obj of recordsOf(body.objects)) {
+      const name = strName(obj.name);
+      if (name && !holders.has(name)) holders.set(name, strName(body.id));
+    }
+  }
+  const resolves = new Set<string>();
+  for (const obj of recordsOf(stack.objects)) if (strName(obj.name)) resolves.add(obj.name as string);
+  // [#45158] An object only the top level declares resolves a name and is no universe of its own.
+  const universe = resolves.size + packagesOf(withoutTopLevelContext(stack))
+    .reduce((count, { manifest }) => count + (isRec(manifest) ? recordsOf(manifest.objects).length : 0), 0);
+  for (const ext of recordsOf(stack.objectExtensions)) if (strName(ext.extend)) resolves.add(ext.extend as string);
 
   // The run over a whole artifact leaves a page a package carries to that package's own run.
   const carried = new Set(own ? [] : bodies.flatMap((body) => recordsOf(body.pages).map((page) => page.name)));

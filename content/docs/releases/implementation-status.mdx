@@ -47,19 +47,17 @@ This matrix is generated from actual codebase analysis and represents the curren
 
 ### Data Infrastructure
 
-| Protocol | @objectstack/objectql | @objectstack/runtime | @objectstack/driver-memory | Status |
-|:---------|:---------------------:|:--------------------:|:--------------------------:|:------:|
-| **Driver** | ✅ | ✅ | ⚠️ | ✅ Interface |
-| **Datasource** | ✅ | ✅ | ❌ | ✅ Full |
-| **Data Engine** | ✅ | ❌ | ❌ | ✅ Full |
-| **Query** | ✅ | ⚠️ | ⚠️ | ⚠️ Partial |
-| **Filter** | ✅ | ⚠️ | ⚠️ | ⚠️ Partial |
+| Protocol | @objectstack/objectql | @objectstack/runtime | Status |
+|:---------|:---------------------:|:--------------------:|:------:|
+| **Driver** | ✅ | ✅ | ✅ Interface |
+| **Datasource** | ✅ | ✅ | ✅ Full |
+| **Data Engine** | ✅ | ❌ | ✅ Full |
+| **Query** | ✅ | ⚠️ | ⚠️ Partial |
+| **Filter** | ✅ | ⚠️ | ⚠️ Partial |
 
 **Notes:**
 - ObjectQL implements complete IDataEngine interface
-- Memory driver is the reference implementation: filters, sorting, pagination, aggregations, snapshot transactions, streaming and `syncSchema()` are on; joins, window functions, subqueries, full-text and vector search are off (`InMemoryDriver.supports`)
 - Advanced query features (joins, window functions, subqueries) require production drivers
-- Memory driver supports aggregations (groupBy, count, sum, avg, min, max)
 
 ### Metadata Framework
 
@@ -120,7 +118,7 @@ This matrix is generated from actual codebase analysis and represents the curren
 | boolean, toggle | ✅ | Full support (there is no `checkbox` type — a checkbox group is `checkboxes`) |
 | date, datetime, time | ✅ | Full support |
 | select, multiselect | ✅ | Full support |
-| lookup, master_detail | ✅ | Full support in spec, partial in memory driver |
+| lookup, master_detail | ✅ | Full support |
 | formula | ✅ | CEL-backed formula fields are implemented |
 | summary | ✅ | Server-side rollups for count/sum/min/max/avg on child records |
 | json, tags | ✅ | Full support (there is no `array` type — use `json`, `tags`, or the `repeater` embedded type) |
@@ -128,22 +126,21 @@ This matrix is generated from actual codebase analysis and represents the curren
 
 ### Query Engine
 
-| Protocol | @objectstack/objectql | @objectstack/client | @objectstack/driver-memory | Status |
-|:---------|:---------------------:|:-------------------:|:--------------------------:|:------:|
-| **Query AST** | ✅ | ✅ | ⚠️ | ✅ Full |
-| **Query Builder** | ❌ | ✅ | ❌ | ✅ Client |
-| **Filter Operators** | ✅ | ✅ | ⚠️ | ⚠️ Partial |
-| **Aggregations** | ✅ | ✅ | ✅ | ✅ Full |
-| **Joins** | ✅ | ✅ | ❌ | ⚠️ Driver-dependent |
-| **Sorting** | ✅ | ✅ | ✅ | ✅ Full |
-| **Pagination** | ✅ | ✅ | ✅ | ✅ Full |
-| **Window Functions** | ✅ | ❌ | ❌ | ❌ Spec only |
-| **Subqueries** | ✅ | ❌ | ❌ | ❌ Spec only |
+| Protocol | @objectstack/objectql | @objectstack/client | Status |
+|:---------|:---------------------:|:-------------------:|:------:|
+| **Query AST** | ✅ | ✅ | ✅ Full |
+| **Query Builder** | ❌ | ✅ | ✅ Client |
+| **Filter Operators** | ✅ | ✅ | ⚠️ Partial |
+| **Aggregations** | ✅ | ✅ | ✅ Full |
+| **Joins** | ✅ | ✅ | ⚠️ Driver-dependent |
+| **Sorting** | ✅ | ✅ | ✅ Full |
+| **Pagination** | ✅ | ✅ | ✅ Full |
+| **Window Functions** | ✅ | ❌ | ❌ Spec only |
+| **Subqueries** | ✅ | ❌ | ❌ Spec only |
 
 **Notes:**
 - Full query protocol is defined and implemented in ObjectQL engine
 - Actual query capability depends on driver implementation
-- Memory driver covers filters, sorting, pagination and aggregations; joins, window functions and subqueries are off
 - Client SDK provides query builder utilities (`QueryBuilder` / `FilterBuilder`, `createQuery` / `createFilter`)
 
 ---
@@ -337,7 +334,7 @@ describe that separate runtime.
 |:---------|:-----------------:|:-------------:|:------:|
 | **Connector** | ✅ | connector-rest, connector-openapi, connector-mcp, connector-slack | ✅ REST/OpenAPI/MCP/Slack connectors shipped |
 | **SaaS Connector** | ✅ | connector-slack | ⚠️ Slack connector shipped; broader SaaS catalogue in progress |
-| **Database Connector** | ✅ | @objectstack/driver-sql, driver-mongodb | ✅ Delivered via the database drivers |
+| **Database Connector** | ✅ | @objectstack/driver-sql, driver-sqlite-wasm, driver-turso | ✅ Delivered via the database drivers |
 | **File Storage** | ✅ | @objectstack/service-storage | ✅ File storage service with local + S3 adapters and storage routes |
 | **Message Queue** | ✅ | @objectstack/service-queue | ⚠️ Queue service shipped |
 | **GitHub Connector** | ✅ | ❌ | ❌ Spec only |
@@ -357,7 +354,7 @@ describe that separate runtime.
 - QA runner in core ✅ (`packages/core/src/qa/runner.ts`)
 - Conformance/dogfood harnesses in `@objectstack/verify` and `packages/qa` (`dogfood`, `downstream-contract`, `http-conformance`) ✅
 
-There is no MSW package in this repo — browser API mocking is a devDependency of the sibling `objectui` frontend, and `@objectstack/driver-memory` is what backs those in-browser fixtures.
+There is no MSW package in this repo — browser API mocking is a devDependency of the sibling `objectui` frontend.
 
 ---
 
@@ -400,7 +397,7 @@ There is no MSW package in this repo — browser API mocking is a devDependency 
 - [x] Metadata Management
 
 ### Phase 6: Advanced Features 🚧 **IN PROGRESS**
-- [x] Production Database Drivers — `@objectstack/driver-sql` (PostgreSQL/MySQL dialects), `@objectstack/driver-mongodb`, and `@objectstack/driver-sqlite-wasm` ship; additional dialect coverage ongoing
+- [x] Production Database Drivers — `@objectstack/driver-sql` (PostgreSQL/MySQL/SQLite dialects), `@objectstack/driver-sqlite-wasm` and `@objectstack/driver-turso` ship; additional dialect coverage ongoing
 - [ ] OData Support
 - [ ] Realtime Subscriptions
 - [ ] WebSocket Support
@@ -492,30 +489,29 @@ Implementation spans every layer of the platform. Core infrastructure, data mode
 
 ## Package Feature Matrix
 
-| Feature | spec | core | objectql | runtime | client | client-react | cli | metadata | hono | memory |
-|:--------|:----:|:----:|:--------:|:-------:|:------:|:------------:|:---:|:--------:|:----:|:------:|
-| **Protocol Definitions** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Microkernel** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Plugin System** | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Service Registry** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Event Bus** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Logging** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Schema Registry** | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **ObjectQL Engine** | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Protocol Implementation** | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **REST Server** | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Endpoint Generation** | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **HTTP Server** | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
-| **Client SDK** | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Query Builder** | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **React Hooks** | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **CLI Commands** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| **Config Validation** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| **Metadata Loading** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| **File Watching** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| **Database Driver** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ |
+| Feature | spec | core | objectql | runtime | client | client-react | cli | metadata | hono |
+|:--------|:----:|:----:|:--------:|:-------:|:------:|:------------:|:---:|:--------:|:----:|
+| **Protocol Definitions** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Microkernel** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Plugin System** | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Service Registry** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Event Bus** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Logging** | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Schema Registry** | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **ObjectQL Engine** | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Protocol Implementation** | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **REST Server** | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Endpoint Generation** | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **HTTP Server** | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| **Client SDK** | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| **Query Builder** | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| **React Hooks** | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| **CLI Commands** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| **Config Validation** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| **Metadata Loading** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| **File Watching** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
 
-> The REST server, endpoint generation, and data/meta/batch endpoints are implemented in the `@objectstack/rest` package (not shown as a column above); `@objectstack/runtime` re-exports `RestServer` from it.
+> The REST server, endpoint generation, and data/meta/batch endpoints are implemented in the `@objectstack/rest` package (not shown as a column above); `@objectstack/runtime` re-exports `RestServer` from it. The database drivers are packages of their own too: `@objectstack/driver-sql`, `driver-sqlite-wasm` and `driver-turso`.
 
 ---
 

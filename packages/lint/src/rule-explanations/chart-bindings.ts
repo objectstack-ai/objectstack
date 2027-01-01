@@ -7,11 +7,10 @@ import type { RuleExplanation } from '../rule-explanations.js';
 /** Which chart surfaces the two ids judge, and which they leave alone (both write it out). */
 const CHART_BINDING_SURFACES =
   'Judged on the chart surfaces the dashboard rule does not reach: a report\'s own selection ' +
-  '(`rows`, `columns`, `values`) and its chart, a list-view chart, and a dataset-bound page chart ' +
-  'component. Not judged: the react `ObjectChart` block. Bound to an object, it is keyed by raw ' +
-  'field names and `validate-react-page-props` judges it. Bound to a `dataset`, no rule reads its ' +
-  '`dimensions` or `values`, so a name the dataset does not declare is not reported. Also not ' +
-  'judged: the chart of a `joined` report or of a report block, which no renderer draws (their own ' +
+  '(`rows`, `columns`, `values`) and its chart, a list-view chart, a dataset-bound page chart ' +
+  'component, and the react `ObjectChart` block when it names a `dataset` (by `os validate`, `os lint` ' +
+  'and `os build`, and only the props written as static values). Bound to an object, that block is ' +
+  'keyed by raw field names and `validate-react-page-props` judges it. Not judged: the chart of a `joined` report or of a report block, which no renderer draws (their own ' +
   'selections are judged).';
 
 export const CHART_MEASURE_UNKNOWN_EXPLANATION: RuleExplanation = {
