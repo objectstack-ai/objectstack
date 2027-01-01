@@ -31,6 +31,7 @@ import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@object-ui/plugin-detail';
 import { CommandPalette } from './CommandPalette';
 import { CommandPaletteProvider } from '../context/CommandPaletteProvider';
 import { registerUnsavedEdits } from './unsavedEdits';
