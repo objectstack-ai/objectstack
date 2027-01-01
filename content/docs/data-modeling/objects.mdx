@@ -570,12 +570,22 @@ into it with no further declaration.
   package it was created in, or in none. It is a different owner from the package
   an app ships, so it does not add to the shipped app's ledger.
 - **A function you register from code**, instead of declaring a `body`, may not
-  tell the platform which app it belongs to. Such an insert counts as another app's.
+  tell the platform which app it belongs to. Such an insert is refused, for your own
+  ledger too. So is the insert of a flow run that waited and goes on, after a
+  restart, with an older version of its flow: start it again.
 
-An insert by any other app's automation, or by an app into a platform ledger, still
-lands today and logs a deprecation once: a coming release refuses it. Changing,
-transferring, deleting or restoring a row is refused with `403 PERMISSION_DENIED`
-for all of this automation, the owner's included.
+From 19.2, any other insert by an app's automation is refused with
+`403 PERMISSION_DENIED`: into a platform ledger, into another app's, and where the
+platform cannot tell whose code writes. 19.1 stored such a row and logged
+`[Security] Deprecated: inserting into …` once, so search the log of a 19.1 server
+before you upgrade. Instead:
+
+- send mail with `ctx.email.send`, and add a timeline entry with `ctx.activity.append`;
+- declare a ledger of your own for your app's records;
+- for another app's ledger, call an action or a flow of that app.
+
+Changing, transferring, deleting or restoring a row is refused for all of this
+automation, the owner's included.
 
 #### CSV import on `system-data` is opt-in
 

@@ -1274,12 +1274,14 @@ export const FlowSchema = lazySchema(() => strictObject(
   // predicate, refuses an update, transfer, delete, purge or restore of an
   // object declared `managedBy: 'append-only'` (the audit log, the activity
   // feed and their siblings, read off the live registry) from a `system` run's
-  // context, with `PERMISSION_DENIED`; an insert is not judged by this rule,
-  // and reads are unchanged. A delete of a record a ledger row references is
-  // refused whole, because the engine's clean-up of that reference changes the
-  // ledger row under the run's context (seat decision on the contract review).
-  // A ledger's rows are written by the platform service that owns it, whose own
-  // system context carries no flow run.
+  // context, with `PERMISSION_DENIED`, and [ruling record 8013726162] an insert
+  // unless the package that ships the flow, or the environment that stores it,
+  // owns the object; reads are unchanged. A delete of a record a ledger row
+  // references is refused whole, because the engine's clean-up of that
+  // reference changes the ledger row under the run's context (seat decision on
+  // the contract review).
+  // A ledger's rows are written by its owner: for the platform's, a service whose
+  // own system context carries no flow run.
   //
   // A run under `user` that resolves NO trigger user has nothing to scope to, so
   // its data operations are REFUSED (#3760). This is NOT a schedule-only case —
@@ -1323,7 +1325,8 @@ export const FlowSchema = lazySchema(() => strictObject(
         "Nor does it reach a ledger: a system run's update, transfer, delete, purge or restore of an object declared " +
         "managedBy: 'append-only' (the audit log, the activity feed and their siblings) is refused with " +
         'PERMISSION_DENIED, and so is its delete of a record such a ledger row references, because that delete ' +
-        'would change the ledger row; an insert is not judged by this rule. ' +
+        'would change the ledger row; its insert into one is refused too, unless the app that owns the flow owns the ' +
+        'object. ' +
         "Nor does it lift the organization wall: a system run for a user has its reads and writes judged by that " +
         "user's organization wall. A write whose own data names an organization outside it, or empties a record's " +
         'organization, is refused with PERMISSION_DENIED. Where the wall denies the user (no active organization under isolated, no ' +

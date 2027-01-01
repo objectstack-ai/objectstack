@@ -96,7 +96,7 @@ import { appAutomationElevationOf, type AppAutomationElevation } from '@objectst
 
 import { GOVERNED_OPERATIONS } from './delegated-admin-gate.js';
 import { PermissionDeniedError } from './errors.js';
-import { isOwnLedgerInsert, type ObjectOwnerRegistry } from './own-ledger-insert.js';
+import { isOwnLedgerInsert, ledgerInsertRefusal, type LedgerInsertRefusal, type ObjectOwnerRegistry } from './own-ledger-insert.js';
 
 /** The identity-assignment objects app-authored automation's system elevation may not write. */
 export const FLOW_SYSTEM_IDENTITY_WRITE_OBJECTS: ReadonlySet<string> = new Set([
@@ -212,8 +212,9 @@ export function assertFlowSystemIdentityWriteAllowed(opCtx: {
  * ## What is judged
  *
  * This check covers the update, transfer, delete, purge and restore of an
- * append-only object's rows ({@link APPEND_ONLY_REFUSED_OPERATIONS}); an
- * insert is not judged by it ({@link warnAppAutomationAppendOnlyInsert}), and reads are not judged. As with the identity
+ * append-only object's rows ({@link APPEND_ONLY_REFUSED_OPERATIONS}), for
+ * everybody, the object's owner included. An insert is judged by owner
+ * ({@link assertAppAutomationAppendOnlyInsertAllowed}), and reads are not judged. As with the identity
  * refusal, the operation is judged as the engine hands it to the middleware,
  * at any depth: a write the automation's own write sets off under the same
  * context is its write too.
@@ -237,9 +238,9 @@ export function assertFlowSystemIdentityWriteAllowed(opCtx: {
  * audit writer's ledger and activity row for an automation's write: it is
  * written through the platform's own system api (`platformSystemApi`,
  * objectql), not the `sudo()` of the write's hook api, which would keep the
- * automation's provenance. The deprecation of an insert below therefore
- * never names the platform's own rows; an automation's own insert into the
- * same objects, through its `ctx.api` or `ctx.api.sudo()`, it still names.
+ * automation's provenance. The refusal of an insert below therefore never
+ * meets the platform's own rows; an automation's own insert into the same
+ * objects, through its `ctx.api` or `ctx.api.sudo()`, it refuses.
  *
  * The answer is the standard catalog's `PERMISSION_DENIED` (403), the code
  * and status the identity refusal answers with; no code is minted.
@@ -306,57 +307,75 @@ export function assertAppAutomationAppendOnlyWriteAllowed(
   );
 }
 
-/** The elevations and objects already told about, so each is said once per process. */
-const appendOnlyInsertWarned = new Set<string>();
+/** What the author does instead, for a platform ledger that has a door of its own. */
+const PLATFORM_LEDGER_DOOR: Readonly<Record<string, string>> = {
+  sys_email: 'Send mail with ctx.email.send in a body (capability email.send), or with a notify node in a flow.',
+  sys_activity:
+    'Add a timeline entry with ctx.activity.append in the body of a hook, an action or a job (capability activity.append).',
+};
+
+/** What each reason of {@link ledgerInsertRefusal} says, and the way out it has. */
+function insertRefusalText(object: string, { reason, owner }: LedgerInsertRefusal): string {
+  const own = "write to an append-only object the app's own package declares";
+  switch (reason) {
+    case 'platform_object':
+      return `'${object}' belongs to ${owner}, and only the platform service that owns it adds to it. `
+        + `${PLATFORM_LEDGER_DOOR[object] ?? `To keep a record of the app's own, ${own}.`}`;
+    case 'object_owner_unknown':
+      return `The owner of '${object}' is ${owner}, so no app's code is known to own it. `
+        + `Declare the object in the app's package, or ${own}.`;
+    case 'source_unknown':
+      return `'${object}' belongs to ${owner}, and the server does not know which app the code that writes comes from: `
+        + 'it was registered from code without a source, or it is an old version of a flow that a waiting run goes on with. '
+        + `Declare the action, hook, job or flow in the package that owns '${object}', or start the run again on the current flow.`;
+    case 'other_owner':
+      return `'${object}' belongs to ${owner}, and the code that writes does not. `
+        + `Either ${own}, or call an action or a flow of the owner that adds the row.`;
+  }
+}
 
 /**
- * The deprecation notice for an insert into an append-only object from
- * app-authored automation's system elevation (the elevation
- * {@link elevationSource} names). Said once per elevation kind and object per
- * process, at `warn`, naming the doors that replace the insert. Answers the
- * line it logged, or `undefined`.
+ * [Ruling records 6787890900 and 8013726162] Refuse an insert into an
+ * append-only object from app-authored automation's system elevation (the
+ * elevation {@link elevationSource} names), unless the body that inserts is of
+ * the app that owns the object. {@link isOwnLedgerInsert} decides, and nothing
+ * else: an owner that is not established, on either side, is refused.
  *
- * [Ruling record 8013726162] Not said to the app that owns the object: its own
- * code posts to its own ledger ({@link isOwnLedgerInsert}, the one rule).
+ * Called by the data middleware beside
+ * {@link assertAppAutomationAppendOnlyWriteAllowed}, with the same asking
+ * order: a platform writer's insert and every user's cost no registry lookup.
+ * The platform's own rows for an automation's write (the audit row and its
+ * activity mirror) carry no elevation mark (`platformSystemApi`, objectql), so
+ * they are not judged here.
  */
-export function warnAppAutomationAppendOnlyInsert(
+export function assertAppAutomationAppendOnlyInsertAllowed(
   opCtx: {
     object?: unknown;
     operation?: unknown;
     context?: { isSystem?: unknown; flowRunId?: unknown } | null;
   },
   schemaOf: (object: string) => { managedBy?: unknown } | null | undefined,
-  warn: (message: string) => void,
   registry?: Partial<ObjectOwnerRegistry>,
-): string | undefined {
+): void {
   const source = elevationSource(opCtx?.context);
-  if (!source) return undefined;
-  if (opCtx.operation !== 'insert') return undefined;
+  if (!source || opCtx.operation !== 'insert') return;
   const object = typeof opCtx.object === 'string' ? opCtx.object : '';
-  if (!object) return undefined;
+  if (!object) return;
   const schema = schemaOf(object);
-  if (schema?.managedBy !== APPEND_ONLY_BUCKET) return undefined;
-  if (isOwnLedgerInsert(opCtx.context, object, schema, registry)) return undefined;
-  const key = `${source}:${object}`;
-  if (appendOnlyInsertWarned.has(key)) return undefined;
-  appendOnlyInsertWarned.add(key);
-  const line =
-    `[Security] Deprecated: inserting into '${object}' from ${SUBJECT[source]}. A coming release refuses it — ` +
-    `'${object}' is append-only, and only its owner adds to it: a platform service, or the app that declares the object. ` +
-    'Send mail with ctx.email.send (capability email.send) and add timeline entries with ctx.activity.append ' +
-    '(capability activity.append) instead.';
-  warn(line);
-  return line;
-}
-
-/** Forget which elevations were told (tests). */
-export function resetAppAutomationAppendOnlyInsertWarnings(): void {
-  appendOnlyInsertWarned.clear();
+  if (schema?.managedBy !== APPEND_ONLY_BUCKET) return;
+  if (isOwnLedgerInsert(opCtx.context, object, schema, registry)) return;
+  const refusal = ledgerInsertRefusal(opCtx.context, object, schema, registry);
+  throw new PermissionDeniedError(
+    `[Security] Access denied: 'insert' on '${object}' from ${SUBJECT[source]} is refused — ` +
+      `'${object}' is append-only (managedBy: 'append-only'): only its owner adds to it, and ${ELEVATION[source]} does not lift that. ` +
+      insertRefusalText(object, refusal),
+    { operation: 'insert', object, managedBy: APPEND_ONLY_BUCKET, reason: refusal.reason },
+  );
 }
 
 /** The rule's reach, stated in every answer it gives. */
 const APPEND_ONLY_SCOPE =
-  'This check covers the update, transfer, delete, purge and restore of an append-only object; an insert is not judged by it.';
+  "This holds for the update, transfer, delete, purge and restore of an append-only object, its owner's automation included.";
 
 /**
  * When the judged write is the engine's reference clean-up for a delete, the

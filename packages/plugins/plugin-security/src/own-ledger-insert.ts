@@ -20,10 +20,15 @@
  *    writes, not the one that set it off.
  *
  * Outside the exception: an owner that is not established on either side, and
- * every platform object, whoever declares it.
+ * every platform object, whoever declares it. Four bodies have no established
+ * owner today: a handler or hook that host code registers, a flow registered
+ * from code with no source, and a run that goes on with an old version of its
+ * flow read back from the stored history. A body stored in this environment has
+ * one, and it is not the package that ships the ledger.
  *
- * The one reader of the rule. The deprecation notice asks it, and a refusal of
- * the inserts it does not cover asks it too: ⛔ never a second spelling.
+ * The one reader of the rule: the refusal of the inserts it does not cover
+ * (`assertAppAutomationAppendOnlyInsertAllowed`) asks it, ⛔ never a second
+ * spelling. {@link ledgerInsertRefusal} only words that refusal.
  */
 
 import { appAutomationOwnerOf, sameAppAutomationOwner, shippedByPackage, storedInEnvironment, type AppAutomationOwner } from '@objectstack/core';
@@ -58,6 +63,27 @@ function isPlatformObject(schema: unknown, owner: AppAutomationOwner, registry: 
   return platformReservedMarkerRefusal({ ...(manifest as object | undefined), id: owner.packageId }) !== undefined;
 }
 
+/** Whose body and whose object an insert is between; `undefined` where the server does not know. */
+interface LedgerInsertOwners {
+  body: AppAutomationOwner | undefined;
+  object: AppAutomationOwner | undefined;
+  platform: boolean;
+}
+
+function ownersOf(
+  context: unknown,
+  object: string,
+  schema: unknown,
+  registry: Partial<ObjectOwnerRegistry> | undefined,
+): LedgerInsertOwners {
+  const owner = canAnswerOwners(registry) ? objectOwnerOf(object, registry) : undefined;
+  return {
+    body: appAutomationOwnerOf(context),
+    object: owner,
+    platform: owner !== undefined && canAnswerOwners(registry) ? isPlatformObject(schema, owner, registry) : isPlatformObjectSchema(schema),
+  };
+}
+
 /** An engine double whose registry cannot be asked establishes no owner. */
 function canAnswerOwners(registry: Partial<ObjectOwnerRegistry> | undefined): registry is ObjectOwnerRegistry {
   return typeof registry?.getObjectOwner === 'function';
@@ -73,8 +99,38 @@ export function isOwnLedgerInsert(
   schema: unknown,
   registry: Partial<ObjectOwnerRegistry> | undefined,
 ): boolean {
-  const body = appAutomationOwnerOf(context);
-  if (!body || !canAnswerOwners(registry)) return false;
-  const owner = objectOwnerOf(object, registry);
-  return owner !== undefined && sameAppAutomationOwner(body, owner) && !isPlatformObject(schema, owner, registry);
+  const { body, object: owner, platform } = ownersOf(context, object, schema, registry);
+  return sameAppAutomationOwner(body, owner) && !platform;
+}
+
+/** Why an insert that {@link isOwnLedgerInsert} does not cover is refused, for the refusal's sentence and details. */
+export interface LedgerInsertRefusal {
+  /**
+   * `platform_object`: the platform's ledger. `object_owner_unknown`,
+   * `source_unknown`: the server does not know whose the object, or the body
+   * that writes, is. `other_owner`: both are known, and they are two.
+   */
+  reason: 'platform_object' | 'object_owner_unknown' | 'source_unknown' | 'other_owner';
+  /** Whose the object is, in words. */
+  owner: string;
+}
+
+const inWords = ({ packageId, stored }: AppAutomationOwner): string =>
+  packageId === null
+    ? 'this environment (an object created here, in no package)'
+    : stored
+      ? `package '${packageId}' as stored in this environment`
+      : `package '${packageId}', which ships it`;
+
+/** Words the refusal of an insert {@link isOwnLedgerInsert} answered `false` for. Decides nothing. */
+export function ledgerInsertRefusal(
+  context: unknown,
+  object: string,
+  schema: unknown,
+  registry: Partial<ObjectOwnerRegistry> | undefined,
+): LedgerInsertRefusal {
+  const { body, object: owner, platform } = ownersOf(context, object, schema, registry);
+  if (platform) return { reason: 'platform_object', owner: 'the platform' };
+  if (!owner) return { reason: 'object_owner_unknown', owner: 'not known to the server' };
+  return { reason: body ? 'other_owner' : 'source_unknown', owner: inWords(owner) };
 }

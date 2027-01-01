@@ -36,7 +36,7 @@
  * engine and a real SQL driver, and read the stored rows back.
  */
 
-import { describe, it, expect, vi, afterEach, afterAll, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, afterAll, beforeAll } from 'vitest';
 import { ObjectKernel, appAuthoredSystemContext, markAppAutomationElevation, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -52,8 +52,6 @@ import {
   FLOW_SYSTEM_IDENTITY_WRITE_OBJECTS,
   assertAppAutomationAppendOnlyWriteAllowed,
   assertFlowSystemIdentityWriteAllowed,
-  resetAppAutomationAppendOnlyInsertWarnings,
-  warnAppAutomationAppendOnlyInsert,
 } from './flow-system-identity-write-refusal.js';
 import { SysUserPermissionSet, SysUserPosition } from './objects/index.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
@@ -624,7 +622,6 @@ describe("[seat decision on the contract review] an elevated automation's delete
     expect(err?.statusCode ?? err?.status).toBe(403);
     expect(err.message).toMatch(/deleting a 'sys_user' record from a flow that runs as system \(runAs: 'system'\) is refused/);
     expect(err.message).toMatch(CLEANUP);
-    expect(err.message).toMatch(/an insert is not judged by it/);
     expect(err.message).toMatch(/Keep the record/);
     expect(err.message).not.toMatch(/usr_departed|act_1/);
     expect(err.details).toMatchObject({ operation: 'delete', object: 'sys_user', referencingObject: 'sys_activity', field: 'actor_id' });
@@ -678,33 +675,31 @@ describe("[seat decision on the contract review] an elevated automation's delete
   });
 });
 
-describe('an elevated automation\'s insert into an append-only object is told, once, to use the platform doors', () => {
-  const schemaOf = (object: string) => (object === 'sys_activity' ? { managedBy: 'append-only' } : { managedBy: 'user' });
-  const hook = markAppAutomationElevation({ isSystem: true }, 'hook');
-  afterEach(() => resetAppAutomationAppendOnlyInsertWarnings());
+describe("an elevated automation's insert into the platform's append-only objects is refused", () => {
+  const SOURCES = [['flow', FLOW_SYSTEM], ['hook', HOOK_SYSTEM], ['action', ACTION_SYSTEM], ['job', JOB_SYSTEM]] as const;
 
-  it('names ctx.email.send and ctx.activity.append, once per elevation and object', () => {
-    const warn = vi.fn();
-    const op = { object: 'sys_activity', operation: 'insert', context: hook };
-    const line = warnAppAutomationAppendOnlyInsert(op, schemaOf, warn);
-    expect(line).toMatch(/Deprecated/);
-    expect(line).toMatch(/ctx\.email\.send/);
-    expect(line).toMatch(/ctx\.activity\.append/);
-    expect(warnAppAutomationAppendOnlyInsert(op, schemaOf, warn)).toBeUndefined();
-    expect(warn).toHaveBeenCalledTimes(1);
-    const action = markAppAutomationElevation({ isSystem: true }, 'action');
-    expect(warnAppAutomationAppendOnlyInsert({ ...op, context: action }, schemaOf, warn)).toBeDefined();
-    expect(warn).toHaveBeenCalledTimes(2);
-    expect(warnAppAutomationAppendOnlyInsert({ ...op, context: JOB_SYSTEM }, schemaOf, warn)).toMatch(/from a job \(a job runs as system\)/);
-    expect(warn).toHaveBeenCalledTimes(3);
+  it.each(SOURCES)('a %s: PERMISSION_DENIED, and the row is not stored, alone or in a list', async (_label, context) => {
+    const engine = await boot();
+    const row = (id: string) => ({ id, type: 'created', summary: 'Written by the body' });
+    for (const data of [row('act_body'), [row('act_body'), row('act_body_2')]]) {
+      const err = await refusal(() => engine.insert('sys_activity', data as never, opts(context as never)));
+      expect({ code: err?.code, status: err?.statusCode ?? err?.status, details: err?.details }).toEqual({
+        code: 'PERMISSION_DENIED',
+        status: 403,
+        details: { operation: 'insert', object: 'sys_activity', managedBy: 'append-only', reason: 'platform_object' },
+      });
+      expect(await stored(engine, 'sys_activity', 'act_body')).toBe(null);
+    }
   });
 
-  it('CONTROL: says nothing for an unelevated insert, another verb, or another object', () => {
-    const warn = vi.fn();
-    expect(warnAppAutomationAppendOnlyInsert({ object: 'sys_activity', operation: 'insert', context: { isSystem: true } }, schemaOf, warn)).toBeUndefined();
-    expect(warnAppAutomationAppendOnlyInsert({ object: 'sys_activity', operation: 'find', context: hook }, schemaOf, warn)).toBeUndefined();
-    expect(warnAppAutomationAppendOnlyInsert({ object: 'crm_note', operation: 'insert', context: hook }, schemaOf, warn)).toBeUndefined();
-    expect(warn).not.toHaveBeenCalled();
+  it("CONTROL: a platform writer's insert into the ledger, and the same elevations' insert into an ordinary object, land", async () => {
+    const engine = await boot();
+    await engine.insert('sys_activity', { id: 'act_platform', type: 'created', summary: 'Platform' }, opts(SEEDER));
+    expect(await stored(engine, 'sys_activity', 'act_platform')).toMatchObject({ id: 'act_platform' });
+    for (const [label, context] of SOURCES) {
+      await engine.insert('qa_note', { id: `note_${label}`, title: label }, opts(context as never));
+      expect(await stored(engine, 'qa_note', `note_${label}`), label).toMatchObject({ title: label });
+    }
   });
 });
 
@@ -738,7 +733,6 @@ describe("the platform's own audit and activity rows for an elevated automation'
   const envelope = { userId: INVOKER, tenantId: ORG, positions: [], permissions: [WRITER.name], accessible_org_ids: [ORG] };
   let kernel: ObjectKernel;
   let ql: ObjectQL;
-  let warn: ReturnType<typeof vi.fn>;
 
   const ELEVATED: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
     ['an action body', markAppAutomationElevation({ ...envelope, isSystem: true }, 'action')],
@@ -786,40 +780,25 @@ describe("the platform's own audit and activity rows for an elevated automation'
     if (kernel) await Promise.race([kernel.shutdown(), new Promise<void>((r) => setTimeout(r, 10_000))]);
   }, 30_000);
 
-  beforeEach(() => {
-    resetAppAutomationAppendOnlyInsertWarnings();
-    // The SecurityPlugin's middleware warns through the kernel's logger.
-    warn = vi.spyOn((kernel as any).logger, 'warn') as never;
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    resetAppAutomationAppendOnlyInsertWarnings();
-  });
-
-  const deprecations = () =>
-    warn.mock.calls.map((c) => String(c[0])).filter((line) => line.includes('Deprecated: inserting into'));
   const ledgerRows = async (object: 'sys_audit_log' | 'sys_activity', recordId: string) =>
     ((await ql.find(object, { where: { record_id: recordId }, context: SYSTEM } as never)) as Array<Record<string, unknown>>);
 
   for (const [subject, context] of ELEVATED) {
-    it(`${subject}'s insert of a record leaves its audit and activity rows, and no deprecation for them`, async () => {
+    it(`${subject}'s insert of a record leaves its audit and activity rows`, async () => {
       const id = `note_${subject.replace(/\W+/g, '_')}`;
       await (ql as any).createContext(context).object(NOTE).insert({ id, name: id });
 
-      expect(deprecations()).toEqual([]);
       expect(await ledgerRows('sys_audit_log', id)).toEqual([expect.objectContaining({ action: 'create', object_name: NOTE })]);
       expect(await ledgerRows('sys_activity', id)).toEqual([expect.objectContaining({ object_name: NOTE })]);
     });
   }
 
-  it("CONTROL: an action body's own insert into sys_activity, through its own sudo(), is still the body's", async () => {
+  it("CONTROL: an action body's own insert into sys_activity, through its own sudo(), is still the body's, and refused", async () => {
     const [, action] = ELEVATED[0];
-    await (ql as any).createContext(action).sudo().object('sys_activity').insert({
+    const err = await refusal(() => (ql as any).createContext(action).sudo().object('sys_activity').insert({
       type: 'note', summary: 'Written by the body', object_name: NOTE, record_id: 'note_body_own', organization_id: ORG,
-    });
-
-    const lines = deprecations();
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/inserting into 'sys_activity' from an action body/);
+    }));
+    expect(err).toMatchObject({ code: 'PERMISSION_DENIED', status: 403, details: { object: 'sys_activity' } });
+    expect(await ledgerRows('sys_activity', 'note_body_own')).toEqual([]);
   });
 });

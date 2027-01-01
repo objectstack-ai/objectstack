@@ -5,12 +5,13 @@
  * append-only object: the rule, one block per condition the security review
  * set. The registry is the real `SchemaRegistry`; the contexts are the ones the
  * doors build (`appAuthoredSystemContext`; a flow run's, with its run id).
+ * Every insert outside the exception is refused, by the same function.
  *
  * That each door stamps the right owner is driven on a real boot in dogfood
  * (`own-ledger-insert.dogfood.test.ts`).
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { SchemaRegistry } from '@objectstack/objectql';
 import {
   APP_AUTOMATION_ELEVATIONS,
@@ -22,9 +23,8 @@ import {
 } from '@objectstack/core';
 
 import {
+  assertAppAutomationAppendOnlyInsertAllowed,
   assertAppAutomationAppendOnlyWriteAllowed,
-  resetAppAutomationAppendOnlyInsertWarnings,
-  warnAppAutomationAppendOnlyInsert,
 } from './flow-system-identity-write-refusal.js';
 import { isOwnLedgerInsert } from './own-ledger-insert.js';
 
@@ -56,16 +56,19 @@ const BODIES: Record<string, (owner: AppAutomationOwner | undefined) => object> 
   flow: (owner) => withAppAutomationOwner({ isSystem: true, userId: 'u1', flowRunId: 'run_1' }, owner),
 };
 
-/** Is the insert told it is deprecated? The production reader, over the real registry. */
-function told(reg: SchemaRegistry, object: string, context: object): boolean {
-  resetAppAutomationAppendOnlyInsertWarnings();
-  return warnAppAutomationAppendOnlyInsert(
-    { object, operation: 'insert', context }, (name) => reg.getObject(name) as never, vi.fn(), reg,
-  ) !== undefined;
+interface Refusal { code: string; status: number; message: string; details: Record<string, unknown> }
+/** What the middleware's check throws for the insert, or `undefined` where it lets it through. Over the real registry. */
+function refusalOf(reg: SchemaRegistry, object: string, context: object): Refusal | undefined {
+  try {
+    assertAppAutomationAppendOnlyInsertAllowed({ object, operation: 'insert', context }, (name) => reg.getObject(name) as never, reg);
+    return undefined;
+  } catch (error) {
+    return error as Refusal;
+  }
 }
+/** The refusal's envelope and its reason. */
+const refusedFor = (reason: string) => ({ code: 'PERMISSION_DENIED', status: 403, details: { operation: 'insert', managedBy: 'append-only', reason } });
 const own = (reg: SchemaRegistry, object: string, context: object) => isOwnLedgerInsert(context, object, reg.getObject(object), reg);
-
-afterEach(() => resetAppAutomationAppendOnlyInsertWarnings());
 
 describe('1. the owner is the registry\'s fact, on both sides', () => {
   it('a package that only extends the object is not its owner', () => {
@@ -81,7 +84,7 @@ describe('1. the owner is the registry\'s fact, on both sides', () => {
     const claims = { packageId: A, _packageId: A, owner: { packageId: A, stored: false }, 'objectstack.core.appAutomationOwner': { packageId: A, stored: false } };
     const context = { ...BODIES.action!(shippedByPackage(B)), ...claims };
     expect(own(reg, 'a_entry', context)).toBe(false);
-    expect(told(reg, 'a_entry', context)).toBe(true);
+    expect(refusalOf(reg, 'a_entry', context)).toMatchObject(refusedFor('other_owner'));
   });
 });
 
@@ -129,13 +132,13 @@ describe('3. a missing owner, or another one, is outside the exception', () => {
 });
 
 describe('4. a platform object is outside the exception, whatever a package declares', () => {
-  it("sys_audit_log: declared by an app, the app's own insert is still told", () => {
+  it("sys_audit_log: declared by an app, the app's own insert is refused", () => {
     const reg = registry();
     reg.registerObject(ledger('sys_audit_log') as never, A);
     expect(reg.getObjectOwner('sys_audit_log')?.packageId).toBe(A);
     for (const body of Object.values(BODIES)) {
       expect(own(reg, 'sys_audit_log', body(shippedByPackage(A)))).toBe(false);
-      expect(told(reg, 'sys_audit_log', body(shippedByPackage(A)))).toBe(true);
+      expect(refusalOf(reg, 'sys_audit_log', body(shippedByPackage(A)))).toMatchObject(refusedFor('platform_object'));
     }
   });
 
@@ -151,28 +154,54 @@ describe('4. a platform object is outside the exception, whatever a package decl
 });
 
 describe('5. one rule, whatever kind of body inserts', () => {
-  it.each(Object.keys(BODIES))('%s: the owner is not told, every other body is', (kind) => {
+  it.each(Object.keys(BODIES))('%s: the owner inserts, every other body is refused', (kind) => {
     const reg = registry();
     const body = BODIES[kind]!;
-    expect(told(reg, 'a_entry', body(shippedByPackage(A)))).toBe(false);
-    for (const other of [shippedByPackage(B), storedInEnvironment(null), storedInEnvironment(A), undefined]) {
-      expect(told(reg, 'a_entry', body(other)), JSON.stringify(other)).toBe(true);
+    expect(refusalOf(reg, 'a_entry', body(shippedByPackage(A)))).toBeUndefined();
+    for (const other of [shippedByPackage(B), storedInEnvironment(null), storedInEnvironment(A)]) {
+      expect(refusalOf(reg, 'a_entry', body(other)), JSON.stringify(other)).toMatchObject(refusedFor('other_owner'));
     }
+    expect(refusalOf(reg, 'a_entry', body(undefined))).toMatchObject(refusedFor('source_unknown'));
   });
 
-  it("the owner's own insert does not use up the one notice another body is owed", () => {
+  it('a system context that names no elevation, and a person, are not judged: the platform writes its ledgers', () => {
     const reg = registry();
-    const warn = vi.fn();
-    const insert = (owner: string) => warnAppAutomationAppendOnlyInsert(
-      { object: 'a_entry', operation: 'insert', context: BODIES.action!(shippedByPackage(owner)) }, (name) => reg.getObject(name) as never, warn, reg,
-    );
-    expect(insert(A)).toBeUndefined();
-    expect(insert(B)).toMatch(/only its owner adds to it: a platform service, or the app that declares the object/);
-    expect(warn).toHaveBeenCalledTimes(1);
+    for (const context of [{ isSystem: true }, { userId: 'u1' }, { userId: 'u1', flowRunId: 'run_1' }]) {
+      expect(refusalOf(reg, 'a_entry', context)).toBeUndefined();
+    }
   });
 });
 
-describe('6. it is an insert only: the owner changes and deletes nothing', () => {
+describe('6. the refusal names the object, its owner and the way out', () => {
+  const sentence = (object: string, owner: AppAutomationOwner | undefined) => {
+    const reg = registry();
+    reg.registerObject(ledger('sys_activity') as never, 'com.objectstack.audit');
+    return refusalOf(reg, object, BODIES.action!(owner))!.message;
+  };
+
+  it('another owner: names the package that ships the object', () => {
+    const message = sentence('a_entry', shippedByPackage(B));
+    expect(message).toContain("'a_entry' belongs to package 'com.example.a', which ships it");
+    expect(message).toContain("write to an append-only object the app's own package declares");
+  });
+
+  it('an unknown source: says the source is not known, not that the object is somebody else\'s', () => {
+    const message = sentence('a_entry', undefined);
+    expect(message).toContain('the server does not know which app the code that writes comes from');
+    expect(message).not.toContain('the code that writes does not');
+  });
+
+  it('an object nobody is known to own, and one stored here', () => {
+    expect(sentence('unattributed_entry', shippedByPackage(A))).toContain("The owner of 'unattributed_entry' is not known to the server");
+    expect(sentence('env_entry', shippedByPackage(A))).toContain("'env_entry' belongs to this environment");
+  });
+
+  it('the activity feed: names its door', () => {
+    expect(sentence('sys_activity', shippedByPackage(A))).toMatch(/belongs to the platform.*ctx\.activity\.append/);
+  });
+});
+
+describe('7. it is an insert only: the owner changes and deletes nothing', () => {
   it.each(Object.keys(BODIES))('%s: update, transfer, delete, purge and restore of its own ledger are refused', (kind) => {
     const reg = registry();
     const context = BODIES[kind]!(shippedByPackage(A));

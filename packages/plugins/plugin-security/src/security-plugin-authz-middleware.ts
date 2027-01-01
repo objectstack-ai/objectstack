@@ -123,9 +123,9 @@ import { declaredHttpStatus, readerText, readerTranslation } from '@objectstack/
 import type { SecurityPlugin } from './security-plugin.js';
 import { isGuestEnvelope, readUnlessRefused, requiredCapsForOperation } from './security-plugin.js';
 import {
+  assertAppAutomationAppendOnlyInsertAllowed,
   assertAppAutomationAppendOnlyWriteAllowed,
   assertFlowSystemIdentityWriteAllowed,
-  warnAppAutomationAppendOnlyInsert,
 } from './flow-system-identity-write-refusal.js';
 import { operationGrantsMemo, resolveDelegatorForEnforcement } from './app-automation-wall-delegator.js';
 import { applyAppAutomationOrganizationWall, RunCallerFactsMemo } from './app-automation-organization-wall.js';
@@ -863,14 +863,12 @@ export function registerAuthzMiddleware(
     assertAppAutomationAppendOnlyWriteAllowed(opCtx, (object) =>
       typeof ql?.getSchema === 'function' ? ql.getSchema(object) : undefined,
     );
-    // The same elevation's insert into an append-only object is told, once,
-    // that it is deprecated, naming the two doors that replace it — unless the
-    // body that inserts is of the app that owns the object
-    // (`own-ledger-insert.ts`).
-    warnAppAutomationAppendOnlyInsert(
+    // [Ruling record 8013726162] The same elevation's insert into an
+    // append-only object is refused too, unless the body that inserts is of
+    // the app that owns the object (`own-ledger-insert.ts`, the one rule).
+    assertAppAutomationAppendOnlyInsertAllowed(
       opCtx,
       (object) => (typeof ql?.getSchema === 'function' ? ql.getSchema(object) : undefined),
-      (line) => ctx.logger.warn(line),
       ql?.registry,
     );
     // [ADR-0095 D1 · ADR-0123 D2] The same elevation, judged by the same

@@ -414,6 +414,7 @@ const BARE_MANIFEST = { id: 'com.example.site', name: 'Site', version: '1.0.0', 
 /** Ids of protocol-19 entries, without the `19:` prefix, for the site table below. */
 const ACTION_BODY = [
   'action-body-regexp-literal-token-refused',
+  'app-automation-append-only-insert-refused',
   'application-code-roll-up-update-not-stored',
   'body-delete-options-invalid-refused',
   'body-memory-limit-covers-what-it-keeps',
@@ -572,6 +573,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { hooks: [{ name: 'h' }] },
     entries: [
       'system-work-names-the-organization-day',
+      'app-automation-append-only-insert-refused',
       'application-code-roll-up-update-not-stored',
       'before-insert-hook-stamped-column-ordering-by-priority',
       'body-delete-options-invalid-refused',
@@ -612,12 +614,13 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'jobs[]',
     stack: { jobs: [{ name: 'j' }] },
-    entries: ['system-work-names-the-organization-day', 'application-code-roll-up-update-not-stored', 'body-memory-limit-covers-what-it-keeps', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'package-scheduled-work-runs-by-default', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
+    entries: ['system-work-names-the-organization-day', 'app-automation-append-only-insert-refused', 'application-code-roll-up-update-not-stored', 'body-memory-limit-covers-what-it-keeps', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'package-scheduled-work-runs-by-default', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
   },
   {
     site: 'flows[]',
     stack: { flows: [{ name: 'f' }] },
     entries: [
+      'app-automation-append-only-insert-refused',
       'application-code-roll-up-update-not-stored',
       'approval-restore-prior-values-default-on',
       'flow-cel-days-in-the-organization-zone',
