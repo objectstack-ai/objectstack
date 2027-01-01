@@ -129,6 +129,21 @@ describe('the ban dialog says how many records the user holds (objectstack#30205
       .not.toContain('console.assignedWork.notTransferable');
   });
 
+  it('objectstack#47939: the approval requests waiting on the user are a row of their own, and can be handed over', async () => {
+    count = vi.fn(async () => ({
+      ...SUMMARY,
+      objects: [{ object: 'sys_approval_request', field: 'pending_approvers', count: 1, transferable: true }],
+      total: 1,
+    }));
+    mount();
+    const row = await screen.findByTestId('user-assigned-work-row-sys_approval_request-pending_approvers');
+    expect(row.textContent).toBe('console.assignedWork.approvals1');
+    for (const [locale, bundle] of Object.entries(builtInLocales)) {
+      expect((bundle as any).console.assignedWork.approvals, locale).toBeTruthy();
+    }
+    expect(screen.getByTestId('user-assigned-work-handover')).toBeTruthy();
+  });
+
   it('objectstack#35399: an owner the object keeps (Change Owner off) is counted as owned and worded by its reason, never as a multi-valued field', async () => {
     count = vi.fn(async () => ({
       ...SUMMARY,

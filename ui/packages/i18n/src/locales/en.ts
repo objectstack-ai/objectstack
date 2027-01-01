@@ -3775,6 +3775,7 @@ const en = {
       none: 'This person holds no records you can read.',
       summary: 'Records you can read: {{total}}, owns {{owned}}, assigned {{assigned}}.',
       row: '{{object}} · {{field}}',
+      approvals: 'Approval requests waiting for this person',
       notTransferable: 'Lists several people, so it cannot be handed over here.',
       ownerKept: 'Not handed over: this object keeps the owner of each record (Change Owner is off for it).',
       truncated: 'Not every user field was counted; this person may hold more.',

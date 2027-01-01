@@ -1,0 +1,16 @@
+---
+"@objectstack/core": minor
+"@objectstack/rest": minor
+"@objectstack/client": minor
+"@object-ui/app-shell": minor
+"@object-ui/i18n": minor
+---
+
+The ban dialog counts the approval requests waiting on the person and can hand them over
+
+Clause-②: yes
+Metadata-protocol: none
+
+An administrator who bans a leaver now sees how many approval requests wait for that person, beside the records they hold, and the optional hand-over moves both to somebody else. Each request is reassigned under the rules of the Reassign action: the administrator needs the authority to reassign it, the new approver is notified, and the history records it. A request that may not go to the chosen person stays and is listed with the reason.
+
+`GET /api/v1/security/users/:id/assigned-work` and `security.assignedWork.count` report them as one more row (`object: 'sys_approval_request'`, `field: 'pending_approvers'`), included in `total`; the transfer call moves them, and its `objects` filter takes that name. A client that treats every `object` in the answer as an app object will meet this one. A deployment without the approvals plugin answers as before.

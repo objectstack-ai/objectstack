@@ -293,6 +293,8 @@ export interface MetaItemsListOptions {
  * `transferable: false` is counted but never handed over, and `reason` says
  * why: `multi_valued` (a multi-valued user field) or `transfer_off` (the owner
  * field of an object whose Change Owner switch, `userActions.transfer`, is off).
+ * The approval requests waiting on the user are one row, `sys_approval_request`
+ * and `pending_approvers`.
  */
 export interface UserAssignedWorkSummary {
   userId: string;
@@ -7745,8 +7747,9 @@ export class ObjectStackClient {
           /**
            * Hand up to 500 of `userId`'s records to the active user `toUserId`
            * (optionally only on `objects`), and answer what moved, what failed
-           * and how many remain; call again until `remaining` is 0. A banned or
-           * unknown `toUserId` is refused before anything moves.
+           * and how many remain; call again until `remaining` is 0. An approval
+           * request moves by the approvals service's reassign, under its rules.
+           * A banned or unknown `toUserId` is refused before anything moves.
            */
           transfer: async (
               userId: string,

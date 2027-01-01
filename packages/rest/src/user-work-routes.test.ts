@@ -49,11 +49,12 @@ function mockEngine() {
   };
 }
 
-function buildServer(engine: any, callerCtx: any = CALLER) {
+function buildServer(engine: any, callerCtx: any = CALLER, approvals?: () => Promise<any>) {
   const rest = new RestServer(
     mockServer() as any, mockProtocol() as any, { api: { requireAuth: false } } as any,
     undefined, undefined, undefined, undefined,
     engine === undefined ? undefined : async () => engine,
+    undefined, undefined, undefined, approvals,
   );
   vi.spyOn(rest as any, 'resolveExecCtx').mockResolvedValue(callerCtx);
   rest.registerRoutes();
@@ -146,5 +147,44 @@ describe('[#30205] POST /security/users/:id/assigned-work/transfer', () => {
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
       expect(engine.find).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('[#47939] the approval requests waiting on the user', () => {
+  const refusal = (message: string, userMessage?: string) => Object.assign(new Error(message), userMessage ? { userMessage } : {});
+  const service = (refusals: Record<string, Error>) => {
+    const waiting = new Set(['r1', ...Object.keys(refusals)]);
+    return {
+      countRequests: vi.fn(async () => waiting.size),
+      listRequests: vi.fn(async () => [...waiting].map((id) => ({ id, pending_approvers: ['u_gone'] }))),
+      reassign: vi.fn(async (id: string) => {
+        if (refusals[id]) throw refusals[id];
+        waiting.delete(id);
+      }),
+    };
+  };
+
+  it('are counted beside the records', async () => {
+    const { get } = buildServer(mockEngine(), CALLER, async () => service({}));
+    const res = mockRes();
+    await get!.handler({ method: 'GET', params: { id: 'u_gone' }, headers: {}, query: {} } as any, res);
+    expect(res.body.data.objects[0]).toEqual({ object: 'sys_approval_request', field: 'pending_approvers', count: 1, transferable: true });
+    expect(res.body.data.total).toBe(3);
+  });
+
+  it('are handed over, and a refused one is worded as the Reassign door answers it', async () => {
+    const approvals = service({
+      r2: refusal('FORBIDDEN: not a pending approver'),
+      r3: refusal('VALIDATION_FAILED: it names the submitter', 'They submitted it'),
+    });
+    const { post } = buildServer(mockEngine(), CALLER, async () => approvals);
+    const res = mockRes();
+    await post!.handler({ method: 'POST', params: { id: 'u_gone' }, headers: {}, query: {}, body: { toUserId: 'u_next' } } as any, res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({ updated: 3, failed: 2, remaining: 2 });
+    expect(res.body.data.objects[0].failures).toEqual([
+      { id: 'r2', code: 'FORBIDDEN', message: 'not a pending approver' },
+      { id: 'r3', code: 'VALIDATION_FAILED', message: 'They submitted it' },
+    ]);
   });
 });

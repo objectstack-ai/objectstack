@@ -336,6 +336,16 @@ hand:
   validation rules and hooks apply. It answers what moved, what failed and how
   many remain; call it again until `remaining` is 0.
 
+The approval requests waiting on the person are counted and handed over by the
+same two calls, as one row: `sys_approval_request`, field `pending_approvers`.
+A request counts when it names the person, by user id or by email; one
+addressed to a position they hold waits on the position, and is not counted.
+Each request moves by the approvals
+[Reassign](/docs/automation/approvals) action, as you: you need the authority
+to reassign it, the new approver is notified, and the request's history says
+who moved it. A request that may not go to that person, such as one they
+submitted themselves, stays where it is and is reported with the reason.
+
 Some holdings are counted but not moved, and the count says why on each row
 (`transferable: false` with a `reason`):
 

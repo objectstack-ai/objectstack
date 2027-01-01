@@ -34,6 +34,10 @@
  * - a column the platform registers but provisions no storage for (an injected
  *   anchor on a federated object, `unprovisionedInjectedColumns`).
  *
+ * Beside the records, the approval requests waiting on the user (#47939) when
+ * the host hands over its approvals service: counted and reassigned through
+ * that service, never by a write to its tables (`user-pending-approvals.ts`).
+ *
  * ## Counted, but not handed over
  *
  * Two kinds of holding are counted and never moved, and the count answer says
@@ -97,6 +101,13 @@ import {
 } from '@objectstack/spec/data';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { isUserBanInForce, USER_BAN_FIELDS } from './user-ban.js';
+import {
+  countPendingApprovals,
+  PENDING_APPROVAL_FIELD,
+  PENDING_APPROVAL_OBJECT,
+  reassignPendingApprovals,
+  type UserApprovalsSource,
+} from './user-pending-approvals.js';
 
 /** The platform user object every user reference targets. */
 const USER_OBJECT = 'sys_user';
@@ -236,16 +247,37 @@ export interface UserAssignedWorkSummary {
   unreadable: string[];
 }
 
-/** Per-pair counts of the records that hold `userId`, read as the caller. */
+/**
+ * The host's approvals service, asked when a call needs it; `undefined` where
+ * the deployment has none. One that cannot be resolved throws, and the
+ * approvals are then named in `unreadable`, never counted as none.
+ */
+export type UserApprovalsProvider = () => Promise<UserApprovalsSource | undefined>;
+
+/**
+ * Per-pair counts of the records that hold `userId`, read as the caller, after
+ * the pending approvals that wait on them.
+ */
 export async function countUserAssignedWork(
   engine: UserWorkEngine,
   userId: string,
   context: unknown,
+  options: { approvals?: UserApprovalsProvider } = {},
 ): Promise<UserAssignedWorkSummary> {
   const { fields, truncated } = userAssignedWorkFields(servedObjects(engine));
   const objects: UserAssignedWorkCount[] = [];
   const unreadable = new Set<string>();
   let total = 0;
+  try {
+    const approvals = await options.approvals?.();
+    const waiting = approvals ? await countPendingApprovals(engine, approvals, userId, context) : 0;
+    if (waiting > 0) {
+      objects.push({ object: PENDING_APPROVAL_OBJECT, field: PENDING_APPROVAL_FIELD, count: waiting, transferable: true });
+      total += waiting;
+    }
+  } catch {
+    unreadable.add(PENDING_APPROVAL_OBJECT);
+  }
   for (const ref of fields) {
     if (unreadable.has(ref.object)) continue;
     let count: number;
@@ -378,7 +410,9 @@ export async function assertAssignableUser(
 /**
  * Move up to {@link USER_WORK_TRANSFER_ROW_CAP} records from `fromUserId` to
  * `toUserId`, field by field, each as an ordinary update under the caller's
- * context. `objects`, when given, limits the transfer to those object names.
+ * context, after the approval requests that wait on `fromUserId`, each by the
+ * approvals service's own `reassign`. `objects`, when given, limits the
+ * transfer to those object names.
  *
  * Refuses before any write when the target is the source, names no user, or
  * names a user whose ban is in force ({@link UserWorkTransferRefusal}).
@@ -388,7 +422,12 @@ export async function transferUserAssignedWork(
   fromUserId: string,
   toUserId: string,
   context: unknown,
-  options: { objects?: readonly string[]; rowCap?: number; describeFailure?: UserWorkFailureDescriber } = {},
+  options: {
+    objects?: readonly string[];
+    rowCap?: number;
+    describeFailure?: UserWorkFailureDescriber;
+    approvals?: UserApprovalsProvider;
+  } = {},
 ): Promise<UserWorkTransferReport> {
   if (fromUserId === toUserId) {
     throw new UserWorkTransferRefusal(400, 'VALIDATION_ERROR', 'toUserId must name a different user than the one whose work is transferred');
@@ -403,6 +442,31 @@ export async function transferUserAssignedWork(
   let updated = 0;
   let failed = 0;
   let remaining = 0;
+  if (options.approvals && (!only || only.has(PENDING_APPROVAL_OBJECT))) {
+    const outcome: UserWorkTransferOutcome = {
+      object: PENDING_APPROVAL_OBJECT, field: PENDING_APPROVAL_FIELD, updated: 0, failed: 0, failures: [],
+    };
+    try {
+      const approvals = await options.approvals();
+      if (approvals) {
+        const { tried, moved } = await reassignPendingApprovals(engine, approvals, fromUserId, toUserId, context, budget, (id, err) => {
+          outcome.failed += 1;
+          if (outcome.failures.length < USER_WORK_FAILURE_SAMPLE) {
+            outcome.failures.push(failureOf(id, err, PENDING_APPROVAL_OBJECT, options.describeFailure));
+          }
+        });
+        budget -= tried;
+        outcome.updated = moved;
+        remaining += await countPendingApprovals(engine, approvals, fromUserId, context);
+      }
+    } catch {
+      // As for an object the caller cannot read: what moved above is reported,
+      // and the count answer names the approvals in `unreadable`.
+    }
+    if (outcome.updated > 0 || outcome.failed > 0) objects.push(outcome);
+    updated += outcome.updated;
+    failed += outcome.failed;
+  }
   for (const ref of refs) {
     let rows: any[] = [];
     if (budget > 0) {
