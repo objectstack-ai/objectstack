@@ -12,9 +12,9 @@
  * default falls into one of three cases:
  *
  *   1. worked out, with a value: shown, no hint;
- *   2. worked out, and empty: the save stores nothing either, so no hint;
- *   3. not worked out (only the server can answer, or the expression faults
- *      over this record): the hint stays.
+ *   2. it comes to nothing: worked out and empty, or the expression faults
+ *      over this record. The save stores nothing either, so no hint;
+ *   3. only the server can answer: the hint stays.
  *
  * `required` is judged as before in all three.
  */
@@ -43,6 +43,8 @@ const CASE = {
     // One that depends on another field, and one that is an empty text.
     region: { type: 'text', label: 'Region', defaultValue: cel("record.name == 'north' ? 'N' : null") },
     remark: { type: 'text', label: 'Remark', defaultValue: cel("''") },
+    // One that faults while the name is no number: the server leaves it unset too.
+    serial: { type: 'text', label: 'Serial', defaultValue: cel('string(int(record.name))') },
     // Only the server can answer these.
     sent_at: { type: 'datetime', label: 'Sent at', defaultValue: 'NOW()' },
     stamped: { type: 'text', label: 'Stamped', defaultValue: cel("now() != null ? 'x' : null") },
@@ -119,6 +121,22 @@ describe('the hint follows what the save would store (objectstack#47726)', () =>
     type('region', '');
     await waitFor(() => expect(hinted()).toEqual(['region', 'sent_at', 'stamped']));
     // The same empty field, once its default is empty too.
+    type('name', 'south');
+    await waitFor(() => expect(hinted()).toEqual(['sent_at', 'stamped']));
+  });
+
+  it('is not under a default that faults, and the default is shown once it evaluates', async () => {
+    await open({}, []);
+    type('name', 'north');
+    await waitFor(() => expect(input('region')!.value).toBe('N'));
+    expect(input('serial')!.value).toBe('');
+    expect(hinted()).toEqual(['sent_at', 'stamped']);
+    type('name', '12');
+    await waitFor(() => expect(input('serial')!.value).toBe('12'));
+    // Cleared by hand: the server would fill it, so the line is back.
+    type('serial', '');
+    await waitFor(() => expect(hinted()).toEqual(['serial', 'sent_at', 'stamped']));
+    // The same empty field, once its default faults again.
     type('name', 'south');
     await waitFor(() => expect(hinted()).toEqual(['sent_at', 'stamped']));
   });
