@@ -1,5 +1,5 @@
 ---
-"@objectstack/objectql": minor
+"@objectstack/objectql": patch
 "@objectstack/metadata-protocol": patch
 ---
 
