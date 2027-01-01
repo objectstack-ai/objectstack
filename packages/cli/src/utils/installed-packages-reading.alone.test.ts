@@ -15,6 +15,7 @@ import {
   dataInUseUnseen,
   engineWithinReach,
   measureInstalledAppsAlone,
+  namedNotRead,
   refuseWithoutAppObjects,
   verifiedRunIncomplete,
   verifiedRunRecordedOver,
@@ -173,6 +174,12 @@ describe('the answers of a boot with a project', () => {
     expect(alone).not.toContain('run this again');
     const both = dataInUseUnseen(over({ outOfReach: [FAR, made], madeInSetup: ['made'] }));
     expect(both).toContain(`Make each other datasource named here reachable from where this runs. Then run this again. ${setup}`);
+  });
+
+  it('a narrowed run names both an object that could not be reached and an external one', () => {
+    const both = over({ outOfReach: [FAR, { ...FAR, object: 'crm_remote', datasource: 'remote' }], external: ['crm_remote'] });
+    expect(namedNotRead(both, ['crm_far', 'crm_remote'])).toMatch(/\(crm_far of .*\), and 1 object\(s\) are kept in an external datasource.*\(crm_remote of /);
+    expect(namedNotRead(both, ['crm_lead'])).toBeNull();
   });
 
   it('over an app that could not be read: refused, as before', () => {

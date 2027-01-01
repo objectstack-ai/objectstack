@@ -18,7 +18,7 @@ The flag these two commands record says that every table of the deployment was c
 - **Without a project, beside an object made in Studio**: a table that nothing declares, an app this release cannot load, or an app's datasource that cannot be connected ends both commands the same way. Before, they recorded a verified run and exited 0, and named the data only where an app was installed. So a deployment made only in Studio, with rows in a table that nothing declares, goes from a 0 that said nothing to a 1.
 - **The dry run exits 1 in the same cases**, and says that `--apply` would record no verified run. Before it exited 0, except `value-shapes` in the first case.
 - **In a project, a table that holds rows and that nothing declares** (an uninstalled app may have left it) is named. The run is recorded and exits 0, as before.
-- **Nothing changes** for an object without a field the command checks, nor for an object of an external datasource (`schemaMode` other than `managed`), which these commands never connect. Without a project, beside an object made in Studio, such an object is still named and left out, and the flag is recorded.
+- **An object without a field the command checks does not count**: no flag and no exit code changes. Without a project, beside an object made in Studio, it is not named any more. An object of an external datasource (`schemaMode` other than `managed`), which these commands never connect, changes no flag and no exit code either. Beside an object made in Studio it is still named if it has such a field.
 
 Where the gate closes, a flag that an earlier run had verified is closed too, until a run passes again: strict value checks and the collection of released files stop until then. No data is lost.
 

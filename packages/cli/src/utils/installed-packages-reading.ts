@@ -878,12 +878,17 @@ export function objectsUnreached(composition: ReadComposition, among?: readonly 
 }
 
 /** The objects of {@link InstalledAppsAlone.external}, as an answer names them, or `null` when there is none. */
-export function externalObjects({ installedAppsAlone: alone }: ReadComposition, among?: readonly string[]): string | null {
+function externalObjects({ installedAppsAlone: alone }: ReadComposition, among?: readonly string[]): string | null {
   const objects = (alone?.outOfReach ?? [])
     .filter(({ object }) => (among === undefined || among.includes(object)) && alone?.external?.includes(object));
   return objects.length === 0
     ? null
     : `${objects.length} object(s) are kept in an external datasource, which this command never connects, and were NOT examined (${shownOf(objects)})`;
+}
+
+/** Both of those among the objects a run narrowed with `--object` named, or `null` when it read every one. */
+export function namedNotRead(composition: ReadComposition, among: readonly string[] | undefined): string | null {
+  return [objectsUnreached(composition, among), externalObjects(composition, among)].filter((gap) => gap !== null).join(', and ') || null;
 }
 
 /** The first ten objects, each with its package and datasource. */

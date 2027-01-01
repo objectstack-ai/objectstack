@@ -1745,8 +1745,8 @@ the kept columns in `keptInstalledColumns`, with a `reason` of `leftover` or
 that read or rewrite rows carry `incomplete`, `null` when the run covered the
 deployment and otherwise `installed_packages_not_read`, `host_config_unloadable`
 or `tables_not_declared`; `value-shapes` and `files-to-references` then list the
-tables in `undeclaredTables`. They list the objects whose datasource could not be
-connected in `objectsOutOfReach` (`object`, `package`, `datasource`), with
+tables in `undeclaredTables`. They list the objects whose datasource could not be connected,
+and the external ones they name, in `objectsOutOfReach` (`object`, `package`, `datasource`), with
 `incomplete` at `installed_packages_not_read`. Both fields appear with a project
 as well as without one.
 
@@ -1754,8 +1754,7 @@ as well as without one.
 
 The flag that `value-shapes --apply` and `files-to-references --apply` record says
 that every table was checked. Both commands name what they did not examine, in the
-text and under `--json`, and a run that left something out never reads as a clean
-pass:
+text and under `--json`, except in the cases named below:
 
 | What the run did not see | The flag | Exit |
 |---|---|---|
