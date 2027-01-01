@@ -465,7 +465,7 @@ export default class MigrateFilesToReferences extends Command {
       const incomplete = verifiedRunIncomplete(stack.composition, 'The self-check passed',
         describeUnloadableHostConfig(stack.composition));
       const recordedOver = verifiedRunRecordedOver(stack.composition,
-        'Self-check passed over what was examined, and the deployment flag was recorded (adr-0104-file-references).');
+        'Self-check passed over what was examined: deployment flag recorded (adr-0104-file-references), and media value shapes are now ENFORCED on this deployment.');
 
       if (flags.json) {
         if (narrowedNote) logger.info(narrowedNote);

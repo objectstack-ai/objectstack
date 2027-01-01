@@ -358,7 +358,7 @@ export default class MigrateValueShapes extends Command {
       const incomplete = verifiedRunIncomplete(stack.composition, 'No violation found',
         describeUnloadableHostConfig(stack.composition));
       const recordedOver = verifiedRunRecordedOver(stack.composition,
-        'No violation found in what was scanned, and the deployment flag was recorded.');
+        'No violation found in what was scanned: recorded the deployment flag, and reference and structured-JSON value shapes are now enforced on this deployment.');
 
       if (flags.json) {
         if (notStoredLine) logger.info(notStoredLine);

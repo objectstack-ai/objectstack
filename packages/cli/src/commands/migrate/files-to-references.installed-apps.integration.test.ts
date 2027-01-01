@@ -355,7 +355,8 @@ describe('files-to-references in a project, over what it does not examine', () =
     const human = await run('--apply', '--yes');
     expect(human.exitCode).toBe(0);
     expect(human.printed).toContain('But 1 table(s) of this database hold rows and are declared by nothing here (fri_doc). They were NOT examined.');
-    expect(human.printed).not.toContain('Media value shapes are now ENFORCED');
+    expect(human.printed).toContain('media value shapes are now ENFORCED');
+    expect(human.printed).not.toContain('Self-check passed — ');
     const dry = await run();
     expect(dry.exitCode).toBe(0);
     expect(dry.printed).toContain('--apply is not refused over this, and records the verified run.');

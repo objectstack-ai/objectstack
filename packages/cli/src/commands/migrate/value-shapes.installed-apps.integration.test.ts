@@ -354,7 +354,7 @@ describe('value-shapes in a project, over what it does not examine', () => {
 
     const human = await run('--apply', '--yes');
     expect(human.exitCode).toBe(0);
-    expect(human.printed).toContain('the deployment flag was recorded. But 1 table(s) of this database hold rows and are declared by nothing here '
+    expect(human.printed).toContain('are now enforced on this deployment. But 1 table(s) of this database hold rows and are declared by nothing here '
       + '(vsi_place). They were NOT examined. This run cannot know whether an app since uninstalled left them');
     expect(human.printed).not.toContain('Scan clean');
     expect(human.printed).not.toContain('This directory has no objectstack.config.ts');
