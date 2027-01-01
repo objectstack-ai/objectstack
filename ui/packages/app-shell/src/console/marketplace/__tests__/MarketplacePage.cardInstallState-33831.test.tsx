@@ -26,6 +26,11 @@
  * - Control, a row the control plane lists as uninstalled (a soft disable,
  *   objectstack#28521): not installed, no update.
  *
+ * - The server's verdict on a row (`latest_version.protocol_check`,
+ *   objectstack#47392): a version it refuses carries the mark the package page
+ *   has, and no update badge; a row with no verdict, or one that fits, carries
+ *   no mark; nor does a version that is installed and running here.
+ *
  * `marketplaceApi` is NOT mocked: one stubbed `fetch` answers by path with the
  * bodies the server serves. Expected text is the PACK's value for its key,
  * read from the pack and interpolated here, through the real `I18nProvider`,
@@ -71,12 +76,19 @@ const NOT_INSTALLED = 'com.example.notes';
 const CURRENT = 'com.example.todo';
 const UNINSTALLED = 'com.example.survey';
 
+/** Rows with a verdict, `UNFIT*` refused (objectstack#47392). */
+const UNFIT = 'com.example.unfit';
+const UNFIT_UPDATE = 'com.example.unfit.update';
+const UNFIT_RUNNING = 'com.example.unfit.running';
+const FITS = 'com.example.fits';
+const REFUSED = { compatible: false, code: 'OS_PROTOCOL_INCOMPATIBLE' };
+
 /** Public catalog rows, each with its latest listed version. */
-const catalogRow = (manifestId: string, latest: string) => ({
+const catalogRow = (manifestId: string, latest: string, verdict?: object) => ({
   id: `pkg_${manifestId}`,
   manifest_id: manifestId,
   display_name: manifestId,
-  latest_version: { id: `ver_${manifestId}_latest`, version: latest },
+  latest_version: { id: `ver_${manifestId}_latest`, version: latest, ...(verdict ? { protocol_check: verdict } : {}) },
 });
 
 const CATALOG = [
@@ -84,6 +96,10 @@ const CATALOG = [
   catalogRow(NOT_INSTALLED, '1.0.0'),
   catalogRow(CURRENT, '2.0.0'),
   catalogRow(UNINSTALLED, '3.0.0'),
+  catalogRow(UNFIT, '2.0.0', REFUSED),
+  catalogRow(UNFIT_UPDATE, '2.0.0', REFUSED),
+  catalogRow(UNFIT_RUNNING, '2.0.0', REFUSED),
+  catalogRow(FITS, '2.0.0', { compatible: true }),
 ];
 
 /** An installation row as the control plane's env package listing sends it (objectstack#28521's shape). */
@@ -102,6 +118,9 @@ const INSTALLED_ROWS = [
   installation(OUTDATED, '6.1.2'),
   installation(CURRENT, '2.0.0'),
   installation(UNINSTALLED, '2.5.0', false),
+  installation(UNFIT_UPDATE, '1.0.0'),
+  installation(UNFIT_RUNNING, '2.0.0'),
+  installation(FITS, '1.0.0'),
 ];
 
 const answer = (status: number, body: unknown) =>
@@ -202,5 +221,36 @@ describe.each([
     expect(within(card).queryByText(installedText('2.5.0'))).toBeNull();
     expect(within(card).queryByTestId('marketplace-card-installed')).toBeNull();
     expect(within(card).queryByTestId('marketplace-card-update')).toBeNull();
+  });
+
+  it('a version this server refuses stays listed, its link included, with the package page\'s mark', async () => {
+    await boot();
+    renderPage(config);
+
+    const card = await screen.findByTestId(`marketplace-card-${UNFIT}`);
+    expect(within(card).getByTestId('version-unfit-badge')).toHaveTextContent(pack.marketplace.install.refused.unfitBadge);
+    expect(within(card).getByText(fill(pack.marketplace.versionBadge, { version: '2.0.0' }))).toBeInTheDocument();
+    expect(within(card).getByTestId('marketplace-card-link')).toHaveAttribute('href', `/system/marketplace/pkg_${UNFIT}`);
+  });
+
+  it('an update this server refuses is marked, and not offered as available', async () => {
+    await boot();
+    renderPage(config);
+
+    const card = await screen.findByTestId(`marketplace-card-${UNFIT_UPDATE}`);
+    expect(await within(card).findByText(installedText('1.0.0'))).toBeInTheDocument();
+    expect(within(card).getByTestId('version-unfit-badge')).toBeInTheDocument();
+    expect(within(card).queryByTestId('marketplace-card-update')).toBeNull();
+  });
+
+  it('control: no mark on a running version, a version that fits, or a row with no verdict', async () => {
+    await boot();
+    renderPage(config);
+
+    const fits = await screen.findByTestId(`marketplace-card-${FITS}`);
+    expect(await within(fits).findByText(updateText('2.0.0'))).toBeInTheDocument();
+    for (const id of [FITS, UNFIT_RUNNING, OUTDATED, NOT_INSTALLED]) {
+      expect(within(screen.getByTestId(`marketplace-card-${id}`)).queryByTestId('version-unfit-badge')).toBeNull();
+    }
   });
 });

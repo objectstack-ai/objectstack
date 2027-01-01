@@ -2987,6 +2987,21 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
   const [redirect, setRedirect] = useState<
     { kind: 'pending'; path: string } | { kind: 'refused'; refusal: string } | null
   >(null);
+  /**
+   * What a finished submit left on this page is about the form it was made on:
+   * the closing message, a redirect still waiting for its delay, the values the
+   * message names, and how far its wizard had come. The next form starts
+   * without them (objectstack#47019). Keyed by {@link opened}, so the shell's
+   * own parameters end neither.
+   */
+  useEffect(() => {
+    setSubmitted(false);
+    setRedirect(null);
+    setThankYouFields(undefined);
+    setWizardStep(0);
+    setCompletedSteps(new Set());
+    setInvalidSteps(new Set());
+  }, [opened]);
 
   // Load spec on mount / when identifier or the record it targets changes.
   useEffect(() => {

@@ -92,7 +92,7 @@ describe('the Starter app has one source', () => {
       expect(text, tag).toMatch(/^ {4}field_desk_member: \{ label: '/m);
       expect(text, tag).toMatch(/^ {4}field_desk_staff: /m);
       // The package's name is the project's own until someone translates it,
-      // as in a Blank project — not the example's translated "Starter".
+      // as in a Blank project — not the example's translated sample name.
       expect(text, tag).toContain("'com.example.field-desk': { name: 'Field Desk' }");
     }
     // Which the README says, with the two places to change (#47370).
@@ -187,7 +187,7 @@ describe('a Starter into a directory that has its files', () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'create-objectstack-starter-'));
     fs.mkdirSync(path.join(tmp, 'src', 'objects'), { recursive: true });
     fs.mkdirSync(path.join(tmp, 'src', 'translations'), { recursive: true });
-    const object = "export const mine = { name: 'biz_mine', biz_key: 1, packages: { 'com.example.starter': { name: 'Starter' } } };\n";
+    const object = "export const mine = { name: 'biz_mine', biz_key: 1, packages: { 'com.example.starter': { name: 'Sample: Companies & Knowledge' } } };\n";
     const translation = "export const mine = {\n  packages: {\n    'com.example.starter': { name: 'Mine' },\n  },\n};\n";
     fs.writeFileSync(path.join(tmp, 'src', 'objects', 'mine.object.ts'), object);
     fs.writeFileSync(path.join(tmp, 'src', 'translations', 'mine.translation.ts'), translation);

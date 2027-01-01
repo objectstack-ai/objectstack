@@ -216,9 +216,10 @@ const putOffLine = (index: string): string =>
     + `Boot continues. The next start builds it, or 'os migrate apply' does.`;
 
 /**
- * Name the index the schema sync of this start waited for. Its build left an
- * INVALID index behind, which the drift report takes for a present one, so no
- * entry speaks of it.
+ * Name the index the schema sync of this start waited for, where no drift entry
+ * does. Its build left an INVALID index behind, which the drift report lists as
+ * one to create, so this speaks only for an index that report leaves out: one
+ * another session has begun to build since.
  */
 function reportIndexTheSyncPutOff(driver: SqlDriverLike, drift: ManagedDriftEntry[], warn: Say): void {
     const index = putOffBy(indexBuildsOf(driver));

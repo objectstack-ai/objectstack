@@ -1043,7 +1043,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       referenceNameVisible: {
         label: "不可讀時顯示名稱",
-        helpText: "允許此記錄的讀者看到被參照記錄的名稱（純文字，不帶連結），即使其無權開啟該記錄。該記錄的其他內容一律不顯示；名稱欄位上的欄位級規則仍然生效（此時名稱顯示為 Record # 加 id）。未設定：此類參照顯示為「受限記錄」。"
+        helpText: "允許此記錄的讀者看到被參照記錄的名稱（純文字，不帶連結），即使其無權開啟該記錄。該記錄的其他內容一律不顯示；名稱欄位上的欄位級規則仍然生效（此時名稱顯示為 Record # 加 id）。啟用後，部分平台資料表的記錄對無權開啟的讀者仍顯示為 Record # 加 id：動態、留言及其回應、附件及其版本、收發的郵件及其與記錄的關聯、站內通知，以及個人的裝置和聊天工作區連結。未設定：此類參照顯示為「受限記錄」。"
       },
       deleteBehavior: {
         label: "刪除行為",

@@ -266,6 +266,8 @@ describe('the page under the line stays where it was drawn', () => {
     expect(screen.queryByTestId('unheld-positions-notice')).toBeNull();
     await readsDrawn();
     expect(line()).toHaveClass('fixed');
+    // `app-shell/src/styles.css` takes it off paper, where it would lie on every sheet (objectstack#46904).
+    expect(line()).toHaveAttribute('data-print-hide');
     // Another view of the same list keeps the list's own header on screen.
     await open('item/view/open_items');
     expect(line()).toHaveClass('fixed');

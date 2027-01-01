@@ -196,6 +196,37 @@ describe('[ADR-0123 D2] tenant-scoped WRITES with no active organization are ref
     expectConformingRefusal(err);
   });
 
+  it('[#47409] an update that matches no row is refused the same way: hidden, missing, or readable and not writable', async () => {
+    // With no active organization the read rule hides a member's every row, so
+    // this is the ordinary case. It was answered "not found".
+    const hidden = await boot();
+    const err = await refusalFrom(hidden.run, {
+      object: 'task', operation: 'update', data: { id: 't1', name: 'renamed' }, context: { ...ORG_LESS },
+    });
+    expectConformingRefusal(err);
+    const other = await refusalFrom(hidden.run, {
+      object: 'task', operation: 'update', data: { id: 'no-such-row', name: 'renamed' }, context: { ...ORG_LESS },
+    });
+    expect(other.message).toBe(err.message);
+    // A row the session reads and the write predicate (`$and`) does not match:
+    // this one was answered "no access to this record".
+    const readable = await boot({
+      findOneImpl: (q) => ((q as any)?.where?.$and ? null : { id: 't1', organization_id: 'org-1' }),
+    });
+    const closed = await refusalFrom(readable.run, {
+      object: 'task', operation: 'update', data: { id: 't1', name: 'renamed' }, context: { ...ORG_LESS },
+    });
+    expectConformingRefusal(closed);
+  });
+
+  it('[#47409] CONTROL: WITH an active organization an unreadable row is still "not found"', async () => {
+    const h = await boot();
+    const err = await refusalFrom(h.run, {
+      object: 'task', operation: 'update', data: { id: 't1', name: 'renamed' }, context: { ...ORG_BOUND },
+    });
+    expect({ code: err?.code, status: err?.status ?? err?.statusCode }).toEqual({ code: 'RECORD_NOT_FOUND', status: 404 });
+  });
+
   it('a BULK insert is refused as a whole — no partial landing', async () => {
     const h = await boot();
     const err = await refusalFrom(h.run, {
@@ -314,6 +345,11 @@ describe('[ADR-0123 D2] tenant-scoped WRITES with no active organization are ref
       object: 'task', operation: 'delete', options: { where: { id: 't1' } }, context: { ...ORG_LESS },
     });
     expect(err?.message ?? '').not.toMatch(/no active organization/i);
+    // [#47409] …nor when the session cannot read the row, which is the usual case.
+    const hidden = await refusalFrom((await boot()).run, {
+      object: 'task', operation: 'delete', options: { where: { id: 't1' } }, context: { ...ORG_LESS },
+    });
+    expect({ code: hidden?.code, status: hidden?.status ?? hidden?.statusCode }).toEqual({ code: 'RECORD_NOT_FOUND', status: 404 });
   });
 
   describe('the `group` posture reads MEMBERSHIP, not the active organization (ADR-0105 D2)', () => {

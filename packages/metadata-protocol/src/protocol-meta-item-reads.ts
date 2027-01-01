@@ -19,6 +19,7 @@
  * not move.
  */
 
+import { lockedObjectOf } from './action-lock-object.js';
 import { isPairAdjustmentType, readStoredPairRowBody, unreadablePairRowItem } from './protocol-unreadable-pair-row.js';
 import { storedPairRowDocument } from './unreadable-pair-row-body.js';
 import {
@@ -1464,6 +1465,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             type: request.type,
             name: request.name,
             packageId: request.packageId,
+            object: undefined,
         }, { otherSpelling: true }, activeRows);
     } catch (error) {
         // [#5532] The same rule as the row read above: a lock read that did
@@ -1810,6 +1812,8 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             type: request.type,
             name: request.name,
             packageId: request.packageId,
+            // [#44622] …the action served, of two one package ships under the name.
+            object: lockedObjectOf(request.type, item),
         }),
         overlay: overlayLockLayer,
     });

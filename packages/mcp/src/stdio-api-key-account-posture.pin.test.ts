@@ -102,7 +102,7 @@ function makeFixture() {
       return { ...row };
     },
   };
-  return { engine, notes, keyRowUnchanged: () => JSON.stringify(tables.sys_api_key) === keyRowBefore };
+  return { engine, notes, owner: tables.sys_user[0]!, users: tables.sys_user, keyRowUnchanged: () => JSON.stringify(tables.sys_api_key) === keyRowBefore };
 }
 
 /** A REAL kernel holding the engine, a metadata double and an auth service whose posture the test moves. */
@@ -301,5 +301,34 @@ describe('MCP stdio — a key answers as its owner\'s session does, on every cal
     expect(((await bridge.query(OBJECT, {})) as { records: unknown[] }).records).toHaveLength(1);
     expect(await getRecord(OBJECT, 'n1')).toMatchObject({ id: 'n1' });
     expect(host.fixture.keyRowUnchanged(), 'the hold wrote to the key row').toBe(true);
+  });
+
+  it('[#47409] an owner BANNED during the session: 401 UNAUTHENTICATED on every call, as REST answers the same key, and nothing is written', async () => {
+    const host = makeHost({});
+    const { bridge, getRecord, runtime } = await startStdio(host);
+    expect(((await bridge.query(OBJECT, {})) as { records: unknown[] }).records).toHaveLength(1);
+
+    host.fixture.owner.banned = true;
+    const refused = { code: 'UNAUTHENTICATED', status: 401, message: expect.stringMatching(/no longer valid/) };
+    expect(await refusalOf(bridge.query(OBJECT, {}))).toEqual(refused);
+    expect(await refusalOf(bridge.create(OBJECT, { title: 'banned write' }))).toEqual(refused);
+    expect(await refusalOf(getRecord(OBJECT, 'n1'))).toEqual(refused);
+    expect(host.fixture.notes.filter((n) => n.title === 'banned write'), 'a banned owner\'s write landed').toHaveLength(0);
+
+    const answered = await rpcOverStdio(runtime, 'tools/call', { name: 'query_records', arguments: { objectName: OBJECT } });
+    expect(answered.result?.isError).toBe(true);
+    expect(JSON.parse(answered.result?.content?.[0]?.text)).toEqual({ error: refused });
+
+    // The ban lifted: the same session goes on, with no restart.
+    host.fixture.owner.banned = false;
+    expect(((await bridge.query(OBJECT, {})) as { records: unknown[] }).records).toHaveLength(1);
+  });
+
+  it('[#47409] CONTROL: somebody ELSE banned during the session: the owner goes on in it', async () => {
+    const host = makeHost({});
+    const { bridge, getRecord } = await startStdio(host);
+    host.fixture.users.push({ id: 'u_other', email: 'other@example.com', banned: true });
+    expect(((await bridge.query(OBJECT, {})) as { records: unknown[] }).records).toHaveLength(1);
+    expect(await getRecord(OBJECT, 'n1')).toMatchObject({ id: 'n1' });
   });
 });

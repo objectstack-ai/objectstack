@@ -55,6 +55,7 @@ import { packagelessContentPackage, shippingPackageIds } from './protocol-enviro
 import { shipperBesideHiddenRows, withoutHiddenRows } from './protocol-hidden-rows.js';
 import { disabledDraftAddressRefusal } from './protocol-save.js';
 import { resolveItemLockLazily } from './item-lock.js';
+import { artifactLayerOfWrite, type TouchedActions, type TouchedActionsReader } from './action-lock-object.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { ConflictError, pairsOf } from '@objectstack/metadata-core';
 import { ENVIRONMENT_HISTORY_MARK } from '@objectstack/metadata';
@@ -123,12 +124,25 @@ export interface LockVersionGateHost {
     storedHeadAt: ObjectStackProtocolImplementation['storedHeadAt'];
 }
 
+/** The actions a write touches. [#5706] Rows that cannot be read are a 503, never an unlocked item. */
+async function readTouched(
+    host: Pick<LockVersionGateHost, 'rethrowUnlessMetadataStoreUnprovisioned'>, touched: TouchedActionsReader,
+): Promise<TouchedActions> {
+    try {
+        return await touched();
+    } catch (error) {
+        host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+        return { written: [undefined], replaced: [] };
+    }
+}
+
 /** The body of `ObjectStackProtocolImplementation#getEffectiveLock`; the method's docblock there is its contract. */
 export async function getEffectiveLock(
-    this: Pick<LockVersionGateHost, 'artifactLockLayerAt' | 'readLockGateOverlayLayer'>,
+    this: Pick<LockVersionGateHost, 'artifactLockLayerAt' | 'readLockGateOverlayLayer' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
     type: string,
     name: string,
     packageId?: string,
+    touched?: TouchedActionsReader,
 ): Promise<{
     lock: MetadataLock;
     lockReason: string | undefined;
@@ -145,11 +159,13 @@ export async function getEffectiveLock(
         //    [#21803] Every installed package that ships the name, through
         //    the reads' own selection, from the same address — see this
         //    method's header.
-        artifact: () => this.artifactLockLayerAt({
-            type: canonicalType,
-            name,
-            packageId,
-        }),
+        //    [#44622] Of two actions one package ships under the name, the
+        //    ones this write touches: see `action-lock-object.ts`.
+        artifact: () => artifactLayerOfWrite(
+            { type: canonicalType, name, packageId },
+            this.artifactLockLayerAt({ type: canonicalType, name, packageId, object: undefined }),
+            touched && (() => readTouched(this, touched)),
+        ),
         overlay: () => this.readLockGateOverlayLayer(canonicalType, name, packageId),
     });
     return { lock: resolved.lock, lockReason: resolved.lockReason, lockSource: resolved.layer };
@@ -175,6 +191,7 @@ export async function readLockGateOverlayLayer(
             type: canonicalType,
             name,
             packageId,
+            object: undefined,
         }, { otherSpelling: false });
     } catch (error) {
         // #5706 — A LOCK GATE MUST NOT FAIL OPEN. This `catch` used to
@@ -288,8 +305,10 @@ export async function lockWriteRefusal(
     actor?: string;
     source?: string;
     requestId?: string;
+    /** [#44622] The actions the write touches, asked when two of the name are locked differently. */
+    touched?: TouchedActionsReader;
 }): Promise<{ err: Error; audit: MetadataAuditEntry } | null> {
-    const state = await this.getEffectiveLock(args.type, args.name, args.packageId);
+    const state = await this.getEffectiveLock(args.type, args.name, args.packageId, args.touched);
     const refusal = evaluateLockForWrite(state.lock);
     if (!refusal) return null;
     const reason = state.lockReason ?? refusal.reason;
@@ -334,6 +353,8 @@ export async function assertLockAllowsWrite(
     actor?: string;
     source?: string;
     requestId?: string;
+    /** [#44622] The actions the write touches, asked when two of the name are locked differently. */
+    touched?: TouchedActionsReader;
 }): Promise<Error | null> {
     const refusal = await this.lockWriteRefusal(args);
     if (!refusal) return null;
@@ -359,8 +380,10 @@ export async function assertLockAllowsDelete(
     actor?: string;
     source?: string;
     requestId?: string;
+    /** [#44622] The actions the write touches, asked when two of the name are locked differently. */
+    touched?: TouchedActionsReader;
 }): Promise<Error | null> {
-    const state = await this.getEffectiveLock(args.type, args.name, args.packageId);
+    const state = await this.getEffectiveLock(args.type, args.name, args.packageId, args.touched);
     const refusal = evaluateLockForDelete(state.lock);
     if (!refusal) return null;
     const reason = state.lockReason ?? refusal.reason;

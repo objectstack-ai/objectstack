@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { touchedByDelete } from './action-lock-object.js';
 import { servedFromStoredBatch, storedObjectRowsBatch } from './stored-object-rows-batch.js';
 import { serveStoredItemConversion } from './protocol-stored-item-conversion.js';
 import { mayNameRetiredField, retiredFieldBootLine, storedRetiredFieldReferences } from './stored-retired-fields.js';
@@ -719,6 +720,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 ...(request.packageId ? { packageId: request.packageId } : {}),
                 ...(request.actor ? { actor: request.actor } : {}),
                 source: 'protocol.deleteMetaItem',
+                touched: touchedByDelete(host, request),
             });
             if (lockErr) throw lockErr;
         }
