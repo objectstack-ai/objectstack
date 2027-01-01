@@ -6049,42 +6049,6 @@ const ar = {
       contactSalesCta: "تواصل مع المبيعات",
     },
   },
-  cloudConnection: {
-    checking: "جارٍ التحقق من الاتصال…",
-    retry: "إعادة المحاولة",
-    errors: {
-      expired: "انتهت صلاحية الطلب قبل الموافقة عليه. ابدأ من جديد.",
-      accessDenied: "تم رفض طلب الاتصال. ابدأ من جديد.",
-      bindFailed: "فشل الربط.",
-      deviceCodeFailed: "فشل طلب رمز الجهاز.",
-    },
-    waiting: {
-      popupOpened: "وافق على الاتصال في النافذة التي فُتحت للتو — سيتم تحديث هذه الصفحة تلقائيًا.",
-      polling: "في انتظار الموافقة في وحدة التحكم السحابية…",
-      openApproval: "فتح صفحة الموافقة",
-      copy: "نسخ",
-      copied: "تم النسخ",
-      codePrefilled: "الرمز مُعبَّأ مسبقًا في صفحة الموافقة.",
-      openItHere: "لم تظهر النافذة؟ افتحها من هنا",
-      cancel: "إلغاء",
-    },
-    bound: {
-      title: "متصل بـ ObjectOS Cloud",
-      runtime: "بيئة التشغيل",
-      organization: "المؤسسة",
-      approvedBy: "تمت الموافقة بواسطة",
-      runtimeId: "معرّف بيئة التشغيل",
-      environment: "النظام",
-      since: "متصل منذ",
-      privatePackages: "تظهر الآن الحزم الخاصة بمؤسستك في السوق ضمن «مؤسستك».",
-      disconnect: "قطع الاتصال",
-    },
-    unbound: {
-      title: "غير متصل",
-      body: "بيئة التشغيل هذه غير متصلة بأي مستوى تحكم. يفتح «اتصال» حسابك السحابي في نافذة جديدة، حيث تتم الموافقة على الربط بنقرة واحدة — دون إدخال أي معرّفات أو بيانات اعتماد في هذه الصفحة.",
-      connect: "اتصال",
-    },
-  },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace
   // (`../namespaces/marketplace/ar.ts`), fetched when a marketplace page
   // mounts. What stays here is read by a page outside the marketplace route:

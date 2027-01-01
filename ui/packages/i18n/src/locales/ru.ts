@@ -5814,42 +5814,6 @@ const ru = {
       contactSalesCta: "Связаться с отделом продаж",
     },
   },
-  cloudConnection: {
-    checking: "Проверка подключения…",
-    retry: "Повторить",
-    errors: {
-      expired: "Срок действия запроса истёк до подтверждения. Начните заново.",
-      accessDenied: "Запрос на подключение отклонён. Начните заново.",
-      bindFailed: "Не удалось выполнить привязку.",
-      deviceCodeFailed: "Не удалось запросить код устройства.",
-    },
-    waiting: {
-      popupOpened: "Подтвердите подключение в только что открывшемся окне — эта страница обновится сама.",
-      polling: "Ожидание подтверждения в облачной консоли…",
-      openApproval: "Открыть страницу подтверждения",
-      copy: "Копировать",
-      copied: "Скопировано",
-      codePrefilled: "Код уже подставлен на странице подтверждения.",
-      openItHere: "Окно не появилось? Откройте здесь",
-      cancel: "Отмена",
-    },
-    bound: {
-      title: "Подключено к ObjectOS Cloud",
-      runtime: "Среда выполнения",
-      organization: "Организация",
-      approvedBy: "Подтвердил",
-      runtimeId: "ID среды выполнения",
-      environment: "Система",
-      since: "Подключено",
-      privatePackages: "Приватные пакеты вашей организации теперь отображаются в Маркетплейсе в разделе «Ваша организация».",
-      disconnect: "Отключить",
-    },
-    unbound: {
-      title: "Не подключено",
-      body: "Эта среда выполнения не подключена к управляющему слою. «Подключить» открывает вашу облачную учётную запись в новом окне, где подключение подтверждается одним кликом; никакие идентификаторы и учётные данные на этой странице не вводятся.",
-      connect: "Подключить",
-    },
-  },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace
   // (`../namespaces/marketplace/ru.ts`), fetched when a marketplace page
   // mounts. What stays here is read by a page outside the marketplace route:

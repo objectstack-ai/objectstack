@@ -5559,42 +5559,6 @@ const de = {
       contactSalesCta: "Vertrieb kontaktieren",
     },
   },
-  cloudConnection: {
-    checking: "Verbindung wird geprüft…",
-    retry: "Erneut versuchen",
-    errors: {
-      expired: "Die Anfrage ist abgelaufen, bevor sie genehmigt wurde. Starten Sie erneut.",
-      accessDenied: "Die Verbindungsanfrage wurde abgelehnt. Starten Sie erneut.",
-      bindFailed: "Verbindung fehlgeschlagen.",
-      deviceCodeFailed: "Anforderung des Gerätecodes fehlgeschlagen.",
-    },
-    waiting: {
-      popupOpened: "Genehmigen Sie die Verbindung im soeben geöffneten Fenster — diese Seite aktualisiert sich von selbst.",
-      polling: "Warten auf die Genehmigung in der Cloud-Konsole…",
-      openApproval: "Genehmigungsseite öffnen",
-      copy: "Kopieren",
-      copied: "Kopiert",
-      codePrefilled: "Der Code ist auf der Genehmigungsseite bereits eingetragen.",
-      openItHere: "Fenster nicht erschienen? Hier öffnen",
-      cancel: "Abbrechen",
-    },
-    bound: {
-      title: "Mit ObjectOS Cloud verbunden",
-      runtime: "Runtime",
-      organization: "Organisation",
-      approvedBy: "Genehmigt von",
-      runtimeId: "Runtime-ID",
-      environment: "System",
-      since: "Verbunden seit",
-      privatePackages: "Die privaten Pakete Ihrer Organisation erscheinen jetzt im Marktplatz unter „Ihre Organisation“.",
-      disconnect: "Verbindung trennen",
-    },
-    unbound: {
-      title: "Nicht verbunden",
-      body: "Diese Runtime ist mit keiner Control Plane verbunden. Verbinden öffnet Ihr Cloud-Konto in einem neuen Fenster, wo ein einziger Klick die Verbindung genehmigt — es werden keine IDs oder Zugangsdaten auf dieser Seite eingegeben.",
-      connect: "Verbinden",
-    },
-  },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace
   // (`../namespaces/marketplace/de.ts`), fetched when a marketplace page
   // mounts. What stays here is read by a page outside the marketplace route:

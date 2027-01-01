@@ -5561,42 +5561,6 @@ const ja = {
       contactSalesCta: "営業に問い合わせる",
     },
   },
-  cloudConnection: {
-    checking: "接続を確認しています…",
-    retry: "再試行",
-    errors: {
-      expired: "承認される前にリクエストの有効期限が切れました。もう一度やり直してください。",
-      accessDenied: "接続リクエストは拒否されました。もう一度やり直してください。",
-      bindFailed: "バインドに失敗しました。",
-      deviceCodeFailed: "デバイスコードのリクエストに失敗しました。",
-    },
-    waiting: {
-      popupOpened: "今開いたウィンドウで接続を承認してください。このページは自動的に更新されます。",
-      polling: "クラウドコンソールでの承認を待っています…",
-      openApproval: "承認ページを開く",
-      copy: "コピー",
-      copied: "コピーしました",
-      codePrefilled: "承認ページにはコードが自動入力されています。",
-      openItHere: "ウィンドウが表示されませんか？ こちらから開く",
-      cancel: "キャンセル",
-    },
-    bound: {
-      title: "ObjectOS Cloud に接続済み",
-      runtime: "ランタイム",
-      organization: "組織",
-      approvedBy: "承認者",
-      runtimeId: "ランタイム ID",
-      environment: "システム",
-      since: "接続日時",
-      privatePackages: "組織のプライベートパッケージが、マーケットプレイスの「自分の組織」に表示されるようになりました。",
-      disconnect: "接続を解除",
-    },
-    unbound: {
-      title: "未接続",
-      body: "このランタイムはコントロールプレーンに接続されていません。「接続」を押すと新しいウィンドウでクラウドアカウントが開き、ワンクリックで接続を承認できます。ID や認証情報をこのページに入力する必要はありません。",
-      connect: "接続",
-    },
-  },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace
   // (`../namespaces/marketplace/ja.ts`), fetched when a marketplace page
   // mounts. What stays here is read by a page outside the marketplace route:

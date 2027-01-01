@@ -3,6 +3,7 @@
 "@objectstack/rest": patch
 "@objectstack/client": patch
 "@object-ui/core": patch
+"@object-ui/app-shell": patch
 "@object-ui/i18n": patch
 ---
 
@@ -20,3 +21,5 @@ A record in the recycle bin kept its links while the records they point at were 
 - `beforeRestore` and `afterRestore` hooks, roll-ups and the `data.record.restored` event read the record with those fields empty.
 
 Columns the platform fills in (who created a record, who owns it, its organization) and `user` fields come back as they were. Records restored by an earlier version are not changed.
+
+The words of Setup's Cloud Connection panel (`cloudConnection.*`) left the language packs of `@object-ui/i18n` for its lazy `settings-pages` namespace, to keep the Console's first load under its size limit. No word changes. The English pack's chunk goes from 80,606 to 80,182 gzipped bytes. A host that reads `cloudConnection.*` itself waits for that namespace first, with `useSettingsPagesNamespace()`.
