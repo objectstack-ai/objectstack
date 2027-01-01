@@ -361,7 +361,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                 : <Warn>{t('engine.studio.sync.noKey', locale)}</Warn>)}
               {!service && proposal && (
                 <p className={cn('rounded-md p-3 text-sm', possible ? 'bg-muted/60 text-muted-foreground' : 'border border-warning/40 bg-warning-subtle text-warning-subtle-foreground')}>
-                  {proposal.jointKey ? tFormat('engine.studio.sync.jointKey', locale, { columns: new Intl.ListFormat(locale).format(proposal.jointKey.map(labelOf)) })
+                  {proposal.jointKey ? tFormat('engine.studio.sync.jointKey', locale, { columns: proposal.jointKey.map(labelOf).join(locale.startsWith('zh') ? '、' : ', ') })
                     : !possible ? t('engine.studio.sync.cannot', locale)
                     : !proposal.keyColumn || !watermark ? t('engine.studio.sync.pickNext', locale)
                       : proposal.full ? t('engine.studio.sync.readyFull', locale)

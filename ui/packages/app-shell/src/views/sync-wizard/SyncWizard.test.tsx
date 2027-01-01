@@ -382,7 +382,7 @@ describe('the sync wizard', () => {
 
   it('refuses a plugin driver\'s table with a key of several columns before anything is written', async () => {
     await open('A_SalesItem', L, 'SAP');
-    expect(screen.getByText(tFormat('engine.studio.sync.jointKey', L, { columns: 'Sales Order and Sales Order Item' }))).toBeInTheDocument();
+    expect(screen.getByText(tFormat('engine.studio.sync.jointKey', L, { columns: 'Sales Order, Sales Order Item' }))).toBeInTheDocument();
     expect(screen.getByRole('button', { name: s('next') })).toBeDisabled();
     fireEvent.click(screen.getByRole('radio', { name: /A_BillingDocument/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: s('next') })).toBeEnabled());
