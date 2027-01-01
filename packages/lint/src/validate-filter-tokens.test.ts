@@ -477,6 +477,70 @@ describe('validateFilterTokens — {record_id}', () => {
   });
 });
 
+// A click on an object chart fills `${event.NAME}` in its `drillDown.filter`
+// before the query (`computeDrillFilter`), so the five names a chart click
+// carries are no finding there. Nothing else is taken there, and they are
+// taken nowhere else.
+describe("a chart click's values in an object chart's drillDown.filter", () => {
+  const NAMES = ['category', 'categoryLabel', 'series', 'seriesLabel', 'value'];
+  const chart = (filter: unknown, type = 'object-chart') => ({
+    type, properties: { objectName: 'deal', drillDown: { filter } },
+  });
+  const pageOf = (...components: unknown[]) => ({ pages: [{ name: 'p', type: 'home', regions: [{ components }] }] });
+  const AT = 'pages[0].regions[0].components[0].properties.drillDown.filter';
+  const found = (stack: Record<string, unknown>) => validateFilterTokens(stack).map((f) => [f.rule, f.path]);
+
+  it.each(NAMES)('${event.%s} raises no finding, compared directly, under an operator or in a list', (name) => {
+    const v = `\${event.${name}}`;
+    expect(found(pageOf(chart({ a: v, b: { $ne: v }, $or: [{ c: { $in: [v] } }] })))).toEqual([]);
+  });
+
+  it('holds for a chart inside a container and in a page slot', () => {
+    const filter = { stage: '${event.category}' };
+    expect(found(pageOf({ type: 'page:card', properties: { children: [chart(filter)] } }))).toEqual([]);
+    expect(found({ pages: [{ name: 'p', type: 'record', kind: 'slotted', object: 'deal', slots: { main: chart(filter) } }] })).toEqual([]);
+  });
+
+  it.each(['{event.category}', '${event.rowKey}', '${event.colKey}', '${ event.category }', '${event.Category}', '${category}'])(
+    '%s is still refused there, and the fix line lists the five spellings', (value) => {
+      const findings = validateFilterTokens(pageOf(chart({ stage: value })));
+      expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([[FILTER_TOKEN_UNKNOWN, 'error', `${AT}.stage`]]);
+      for (const name of NAMES) expect(findings[0].hint).toContain(`\${event.${name}}`);
+    },
+  );
+
+  it('the other vocabularies are judged there as before', () => {
+    const findings = validateFilterTokens(pageOf(chart({ a: '{current_user_id}', b: '{today}', c: '{current_user}', d: '{record_id}' })));
+    expect(findings.map((f) => f.path)).toEqual([`${AT}.c`, `${AT}.d`]);
+    expect(findings[0].hint).toContain('"{current_user_id}"');
+  });
+
+  // Text around the placeholder was never a token, in this filter or any other,
+  // and the drill fills it: it stays no finding.
+  it('a value that only contains the placeholder is left alone, as everywhere', () => {
+    expect(found(pageOf(chart({ stage: 'x-${event.category}' })))).toEqual([]);
+  });
+
+  it("is refused in the chart's own filter, on another block, and off a page", () => {
+    const filter = { stage: '${event.category}' };
+    const shared = pageOf({ type: 'object-chart', properties: { filter, drillDown: { filter } } });
+    expect(found(shared)).toEqual([[FILTER_TOKEN_UNKNOWN, 'pages[0].regions[0].components[0].properties.filter.stage']]);
+    expect(found(pageOf(chart(filter, 'object-pivot')))).toEqual([[FILTER_TOKEN_UNKNOWN, `${AT}.stage`]]);
+    expect(found({
+      dashboards: [{ name: 'd', widgets: [{ id: 'w', type: 'object-chart', properties: { drillDown: { filter } } }] }],
+      views: [{ name: 'v', filter: [['stage', '=', '${event.category}']] }],
+    })).toEqual([
+      [FILTER_TOKEN_UNKNOWN, 'dashboards[0].widgets[0].properties.drillDown.filter.stage'],
+      [FILTER_TOKEN_UNKNOWN, 'views[0].filter[0][2]'],
+    ]);
+  });
+
+  it('`os explain` names the five', () => {
+    const text = explainRule(FILTER_TOKEN_UNKNOWN)!.paragraphs.join('\n');
+    for (const name of NAMES) expect(text).toContain(`\`\${event.${name}}\``);
+  });
+});
+
 // [#22161] Slice 21: a placeholder with no near miss prints one remedy line —
 // the three vocabularies, briefly — and the vocabularies in full, why a literal
 // shaped like a placeholder cannot be filtered on, and where `{record_id}`
