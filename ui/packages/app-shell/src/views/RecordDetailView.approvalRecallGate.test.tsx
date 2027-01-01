@@ -103,6 +103,9 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 });
 
 import { MetadataCtx } from '@object-ui/react';
+// Reached through a dynamic import by the page under test: its first load is
+// paid here, at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { RecordDetailView } from './RecordDetailView';
 
 const OBJECT_NAME = 'qif_report';
