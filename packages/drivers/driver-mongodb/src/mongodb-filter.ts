@@ -43,7 +43,7 @@ import { RETIRED_FILTER_OPERATORS } from '@objectstack/spec/data';
 // hands a PATTERN to MongoDB rather than comparing strings, so the fold has to
 // live in the pattern source — see its docblock for why `$options: 'i'` is the
 // wrong tool.
-import { asciiCaseInsensitiveRegexSource } from '@objectstack/spec/data';
+import { asciiCaseInsensitiveRegexSource, isPhoneDigits, phoneDigitsRegexSource } from '@objectstack/spec/data';
 // [#13524] The declared authorable field vocabulary, IN DECLARATION ORDER —
 // the canonical order `FIELD_OPERATOR_RANK` below reads.
 import { FILTER_OPERATORS } from '@objectstack/spec/data';
@@ -354,6 +354,7 @@ function classifyFilterKey(key: string, value: unknown, here: string): FilterVer
   if (
     isFilterNode(value) &&
     Object.prototype.hasOwnProperty.call(value, '$icontains') &&
+    !isPhoneDigits(value.$icontains) &&
     (typeof value.$icontains !== 'string' || value.$icontains === '')
   ) {
     throw icontainsComparandError(key, value.$icontains, `${here}.$icontains`);
@@ -1434,7 +1435,7 @@ function translateFieldOperators(
       // to keep: `$options` is a RETIRED operator (#5702), and the only
       // sanctioned case-insensitive answer on this driver is the pattern below.
       case '$icontains':
-        put('$regex', asciiCaseInsensitiveRegexSource(String(value)));
+        put('$regex', isPhoneDigits(value) ? phoneDigitsRegexSource(value) : asciiCaseInsensitiveRegexSource(String(value)));
         break;
 
       // Range operator → $gte + $lte, both bounds as written. [ADR-0053 D-D1

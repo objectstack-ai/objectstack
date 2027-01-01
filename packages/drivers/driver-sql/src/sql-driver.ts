@@ -413,7 +413,7 @@ export class SqlDriver implements IDataDriver {
       // engine plans a nested-relation condition on a read verb as that leaf
       // here. Every dialect; `SqliteWasmDriver` and `TursoDriver` inherit it
       // (Turso's remote transport compiles the leaf with its own compiler).
-      readableIdsLeaf: true,
+      readableIdsLeaf: true, phoneDigitsMatch: true,
       // [ADR-0155 D4, ADR-0170 D3] One subquery per fixed-read leaf (`applyFilterCondition`)
       // on every dialect; same rows as the id list measured on SQLite, PostgreSQL, Oracle
       // (RAW(16), NUMBER) (O2: `fixed-read-leaf-key-type.ts`, `oracleUuidRawProjection`). Turso: its own.

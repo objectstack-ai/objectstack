@@ -1,0 +1,69 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A search on a `phone` field is sent as digits only to a driver that declares
+ * `supports.phoneDigitsMatch`; any other driver gets the text clauses it got
+ * before. Every read verb goes through the one expander.
+ */
+
+import { describe, expect, it } from 'vitest';
+import { PhoneDigits, isPhoneDigits } from '@objectstack/spec/data';
+import { ObjectQL } from './engine.js';
+
+const contact = {
+  name: 'crm_contact',
+  label: 'Contact',
+  fields: {
+    id: { name: 'id', type: 'text' as const, primaryKey: true },
+    name: { name: 'name', type: 'text' as const },
+    phone: { name: 'phone', type: 'phone' as const },
+  },
+  searchableFields: ['phone'],
+};
+
+async function makeEngine(supports: Record<string, unknown>) {
+  const wheres: unknown[] = [];
+  const driver = {
+    name: 'recording', version: '0.0.0', supports,
+    async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; },
+    async find(_object: string, ast: { where?: unknown }) { wheres.push(ast.where); return []; },
+    async findOne(_object: string, ast: { where?: unknown }) { wheres.push(ast.where); return null; },
+    async count(_object: string, ast: { where?: unknown }) { wheres.push(ast.where); return 0; },
+    async create(_object: string, row: unknown) { return row; },
+    async update(_object: string, _id: string, row: unknown) { return row; },
+    async delete() { return true; },
+    async bulkCreate(_object: string, rows: unknown[]) { return rows; },
+    async bulkUpdate() { return []; }, async bulkDelete() {},
+  };
+  const engine = new ObjectQL();
+  engine.registerDriver(driver as never, true);
+  await engine.init();
+  (engine.registry as unknown as { registerObject(object: unknown): void }).registerObject(contact);
+  return { engine, wheres };
+}
+
+const verbs: Array<[name: string, read: (engine: ObjectQL) => Promise<unknown>]> = [
+  ['find', (engine) => engine.find('crm_contact', { search: '202-555-0133' })],
+  ['findOne', (engine) => engine.findOne('crm_contact', { search: '202-555-0133' })],
+  ['count', (engine) => engine.count('crm_contact', { search: '202-555-0133' })],
+  ['aggregate', (engine) => engine.aggregate('crm_contact', { search: '202-555-0133', aggregations: [{ function: 'count', alias: 'n' }] })],
+];
+
+const comparandOf = (where: unknown) => (where as { $or: [{ phone: { $icontains: unknown } }] }).$or[0].phone.$icontains;
+
+describe('search on a phone field through the engine', () => {
+  it.each(verbs)('%s: digits for a driver that declares the capability', async (_name, read) => {
+    const { engine, wheres } = await makeEngine({ phoneDigitsMatch: true });
+    await read(engine);
+    expect(wheres).toEqual([{ $or: [{ phone: { $icontains: PhoneDigits.of('2025550133') } }] }]);
+    expect(isPhoneDigits(comparandOf(wheres[0]))).toBe(true);
+  });
+
+  it.each(verbs)('%s: text for a driver that does not', async (_name, read) => {
+    for (const supports of [{}, { phoneDigitsMatch: false }]) {
+      const { engine, wheres } = await makeEngine(supports);
+      await read(engine);
+      expect(wheres).toEqual([{ $or: [{ phone: { $icontains: '202-555-0133' } }] }]);
+    }
+  });
+});

@@ -5,7 +5,7 @@ import type { DriverOptions } from '@objectstack/spec/data';
 // in the spec: this face hands a PATTERN to mingo rather than comparing two
 // strings, so the fold has to live in the pattern source. See its docblock for
 // why an `i` flag is the wrong tool.
-import { canonicalAstOperator, asciiCaseInsensitiveRegexSource } from '@objectstack/spec/data';
+import { canonicalAstOperator, asciiCaseInsensitiveRegexSource, isPhoneDigits, phoneDigitsRegexSource } from '@objectstack/spec/data';
 // [#7536] `$like`/`$ilike`'s pattern language, from the spec's one definition —
 // the same translation `formula` evaluates and the same pattern `driver-sql`
 // hands to LIKE/GLOB, so this face cannot answer a pattern differently.
@@ -624,8 +624,11 @@ export class InMemoryDriver implements IDataDriver {
    *
    * [#44246] `atomicIncrement`: {@link incrementById} checks and stores in one
    * turn, so the engine offers `update`'s `increment` here.
+   *
+   * `phoneDigitsMatch`: {@link normalizeFieldOperators} lowers a `PhoneDigits`
+   * comparand to a pattern, so `$search` writes it for a `phone` field here.
    */
-  readonly supports = { readableIdsLeaf: true, atomicIncrement: true };
+  readonly supports = { readableIdsLeaf: true, atomicIncrement: true, phoneDigitsMatch: true };
 
   /**
    * The "Database": A map of TableName -> Array of Records
@@ -1887,6 +1890,10 @@ export class InMemoryDriver implements IDataDriver {
         // `new RegExp(escapeRegex(v))` is the shape to keep: this arm folds in
         // the SOURCE, the family does not fold at all.
         case '$icontains':
+          if (isPhoneDigits(val)) {
+            regexConditions.push({ $regex: new RegExp(phoneDigitsRegexSource(val)) });
+            break;
+          }
           regexConditions.push({ $regex: new RegExp(asciiCaseInsensitiveRegexSource(val)) });
           break;
         // [#7536] `$like` / `$ilike` — the caller's OWN pattern, anchored to the

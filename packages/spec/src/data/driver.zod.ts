@@ -663,6 +663,25 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
   readableIdsLeaf: z.boolean().optional().describe('The filter compiler compiles (or, in process, evaluates) a composed `ReadableIds` semi-join leaf (absence = false: the engine refuses a nested-relation condition on a read verb up front, INVALID_FILTER / 400). A `ReadableIds` leaf is not a fixed-read leaf, so `fixedReadLeaves` neither implies nor is implied by this bit'),
 
   /**
+   * This driver's filter compiler answers a `PhoneDigits` comparand
+   * (`./phone-digits.ts`): `{ phone: { $icontains: PhoneDigits.of('2025550133') } }`
+   * selects a row whose column holds those digits in a row once its spaces,
+   * hyphens, brackets, dots and plus signs are left out.
+   *
+   * What the engine does with it: the `$search` expansion writes that comparand
+   * for a `phone` field on a driver that declares the bit, so a number is found
+   * whatever signs it was typed or stored with. On a driver without it the
+   * field is matched as plain text, sign by sign.
+   *
+   * Why a bit and not method presence: every driver has `find()`, and a filter
+   * compiler that does not know the comparand refuses it as one that is not a
+   * string, which would refuse the whole search.
+   *
+   * Optional; absence means `false`, like `readableIdsLeaf`.
+   */
+  phoneDigitsMatch: z.boolean().optional().describe('The filter compiler answers a `PhoneDigits` comparand of `$icontains`: the digits in a row, whatever spaces, hyphens, brackets, dots and plus signs the stored telephone number holds (absence = false: `$search` matches a `phone` field as plain text)'),
+
+  /**
    * [ADR-0155 D4, O1 as ruled] The fixed-read leaves this driver's filter
    * compiler evaluates exactly, by name (`FIXED_READ_LEAF_NAMES`,
    * `./fixed-read-leaf.ts`): `SharedRecordIds` and `UnitSharedRecordIds`

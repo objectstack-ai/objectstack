@@ -1382,6 +1382,13 @@ find `ACME Corp` — search is case-insensitive.
 `status` option *labels* are matched case-insensitively too, by a separate
 label→value mapping in the expansion rather than by the operator.
 
+A `phone` field is matched by its digits: spaces, hyphens, brackets, dots and a leading
+`+` or `00` make no difference, in what is typed and in what is stored. `(202) 555 0133`
+finds `+12025550133`, in records saved before this too, and the stored text is not
+changed. A term with any other character (`x12`) or with fewer than three digits is
+matched as text, and so is every `phone` field on a driver that does not declare
+`supports.phoneDigitsMatch`.
+
 <Callout type="info">
   **Measured today: both operators mean one thing on every driver.** The `$contains` alignment
   is complete: `SqlDriver` is
