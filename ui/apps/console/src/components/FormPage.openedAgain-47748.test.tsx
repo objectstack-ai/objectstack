@@ -59,7 +59,7 @@ function Shell() {
 }
 
 /** Opens the form at `entry`, with a link to `to` beside it, as the app's menu draws one. */
-function open({ entry = FORM, to = entry } = {}) {
+function open({ entry = FORM, to = entry }: { entry?: string; to?: string } = {}) {
   render(
     <MemoryRouter initialEntries={[entry]}>
       <Shell />
