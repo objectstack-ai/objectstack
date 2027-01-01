@@ -568,7 +568,7 @@ export default class OrganizationOwnershipCeremony extends Command {
         readOnlyProbe: true,
       });
     } catch (error: unknown) {
-      await refuse({ reason: 'boot-failed', detail: String((error as Error)?.message ?? error) }, String((error as Error)?.message ?? error));
+      await refuse({ reason: 'boot-failed', detail: String((error as Error)?.message ?? error), ...errorCodeFields(error) }, String((error as Error)?.message ?? error));
       return;
     }
 
@@ -787,7 +787,7 @@ export default class OrganizationOwnershipCeremony extends Command {
       stack = await bootSchemaStack({ ...bootOf(flags), ...SERVED_COMPOSITION });
     } catch (error: unknown) {
       await reservation.release();
-      await refuse({ reason: 'boot-failed', detail: String((error as Error)?.message ?? error) }, String((error as Error)?.message ?? error));
+      await refuse({ reason: 'boot-failed', detail: String((error as Error)?.message ?? error), ...errorCodeFields(error) }, String((error as Error)?.message ?? error));
       return;
     }
 

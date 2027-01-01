@@ -105,6 +105,7 @@ export async function loadHostInstalledPlugins(
           databaseUrlFromProject: readProjectDatabaseChannel(process.env),
           databaseUrlDeclared: readDefaultDatasourceDeclared(process.env),
           json: false,
+          insideBoot: true,
         });
         if (!read.ok) throw new Error(read.message);
         return read.keys;

@@ -2167,6 +2167,8 @@ export default class MigrateMeta extends Command {
       if (unbuilt !== null && 'error' in unbuilt) return await refuse(unbuilt);
       const target = {
         jsonOutput: flags.json,
+        // Asked above and below, for this command's own table in every case.
+        unbuiltProject: 'caller-asks' as const,
         ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
         ...(unbuilt?.composeHostStack ? { composeHostStack: true } : {}),
       };
