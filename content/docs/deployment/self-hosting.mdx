@@ -1,7 +1,7 @@
 ---
 title: Self-hosting — run your own deployment
 navTitle: Self-Hosted Deployment
-description: Run a compiled ObjectStack app on your own servers with the official Docker image, Compose and Postgres, or Kubernetes — health checks and secrets too.
+description: Run a compiled ObjectStack app on your own servers with the official Docker image — the variables to set, health checks, the first administrator and who may sign up.
 ---
 
 This guide takes the artifact produced by `os build` / `os compile` and runs it
@@ -11,6 +11,11 @@ Kubernetes are shapes of that same path rather than alternatives to it. Bare
 Node.js under systemd is the minority path, kept for hosts where a container
 runtime is not available or not permitted. It assumes you have read
 [Deployment Overview](/docs/deployment).
+
+Running it in production (Compose, Kubernetes, a reverse proxy, backups, the
+go-live list) is described once for ObjectOS Community and Enterprise, in the
+[ObjectOS deployment guide](https://docs.objectos.ai/docs/deploy). This page keeps what the framework
+decides and what that guide does not cover.
 
 The deployment model is deliberately simple:
 
@@ -56,7 +61,7 @@ image turns the check on with `OS_DEPLOYMENT_DURABILITY_CHECK_ENABLED=true` in
 its `ENV`.
 
 - An explicit `OS_DATABASE_URL=file:/path/on/a/volume/app.db` passes: SQLite on
-  a mounted volume stays a choice ([below](#docker-compose-with-postgres)).
+  a mounted volume stays a choice.
 - **Already running on values the image generated?** Carry them over before you
   set new ones, or the saved credentials stop decrypting and every session
   ends. They are files in the old container's home, `/home/node/.objectstack`
@@ -165,7 +170,7 @@ access log), and remote bytes are materialised to a local file before the boot
 continues, so the URL does not reach any downstream surface at all.
 
 For a self-contained deployable image, extend it. The Dockerfile below (plus
-the compose stack in the next section and a `.dockerignore`) ships ready-made
+a Compose stack with Postgres and a `.dockerignore`) ships ready-made
 in the project scaffold —
 [`create-objectstack`](https://github.com/objectstack-ai/objectstack/tree/main/packages/create-objectstack/src/templates/blank)
 (`npm create objectstack`) writes all three into your new project's root.
@@ -232,60 +237,7 @@ filesystem and dies with it.
 
 ## Docker Compose with Postgres
 
-The same path with a database attached — `build: .` is the Dockerfile from the
-section above, so the app container is still the official runtime image with
-your artifact on top. A complete single-host production stack:
-
-```yaml title="docker-compose.yml"
-services:
-  app:
-    build: .
-    ports:
-      - "8080:8080"
-    environment:
-      OS_DATABASE_URL: postgres://objectstack:${POSTGRES_PASSWORD}@db:5432/myapp
-      OS_AUTH_SECRET: ${OS_AUTH_SECRET}
-      OS_SECRET_KEY: ${OS_SECRET_KEY}
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
-
-  db:
-    image: postgres:17
-    environment:
-      POSTGRES_USER: objectstack
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: myapp
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U objectstack -d myapp"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    restart: unless-stopped
-
-volumes:
-  pgdata:
-```
-
-```bash
-# .env next to docker-compose.yml (never committed)
-POSTGRES_PASSWORD=…
-OS_AUTH_SECRET=…
-OS_SECRET_KEY=…
-
-docker compose up -d
-curl -fsS http://localhost:8080/api/v1/health
-```
-
-Prefer SQLite on a single small host? Skip the `db` service, mount a volume,
-and point `OS_DATABASE_URL` at it: `file:/srv/data/app.db` (with
-`- appdata:/srv/data` on the app service). Set it explicitly even then: the
-official image refuses to start on its default database file, which lives in
-the container layer ([When the three are not set](#when-the-three-are-not-set)). See
-[Drivers](/docs/data-modeling/drivers) for when to reach for which database.
+See [Docker → Compose with PostgreSQL](https://docs.objectos.ai/docs/deploy/docker#compose-with-postgresql) in the ObjectOS docs.
 
 ## File preview (Word, Excel, PowerPoint)
 
@@ -570,63 +522,11 @@ that helps; restarting is not.
 
 ### Kubernetes
 
-The same image works unchanged. A minimal reference Deployment — secrets from
-a `Secret`, probes on the two endpoints above:
+See [Kubernetes](https://docs.objectos.ai/docs/deploy/kubernetes) in the ObjectOS docs: a reference Deployment, and what your manifests must preserve.
 
-```yaml title="deployment.yaml"
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: my-app
-spec:
-  replicas: 1            # >1 requires OS_CLUSTER_DRIVER — see below
-  selector:
-    matchLabels: { app: my-app }
-  template:
-    metadata:
-      labels: { app: my-app }
-    spec:
-      containers:
-        - name: app
-          image: registry.example.com/my-app:latest
-          ports:
-            - containerPort: 8080
-          envFrom:
-            - secretRef:
-                name: my-app-secrets   # OS_DATABASE_URL, OS_AUTH_SECRET, OS_SECRET_KEY
-          livenessProbe:
-            httpGet: { path: /api/v1/health, port: 8080 }
-            periodSeconds: 30
-          readinessProbe:
-            httpGet: { path: /api/v1/ready, port: 8080 }
-            initialDelaySeconds: 5
-            periodSeconds: 10
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: my-app
-spec:
-  selector: { app: my-app }
-  ports:
-    - port: 80
-      targetPort: 8080
-```
-
-`/api/v1/ready` returns 503 while the kernel is booting, during graceful
-shutdown, and whenever a data driver stops answering — so rolling restarts drain
-cleanly and a replica that lost its database stops receiving traffic instead of
-serving 500s. Before setting `replicas > 1`, read the multi-node note below.
-
-<Callout type="info">
-A replica **does** recover on its own once the database returns — client
-libraries re-establish connections without help (knex/pg opens a fresh
-connection per acquire). So a
-transient outage — a failover, a maintenance window — needs no restart: the
-readiness probe drains the replica while the database is away and re-admits it
-afterwards. Restart only when the process is genuinely stuck, and note that a
-replica which *booted* without its database never re-runs its schema sync.
-</Callout>
+A replica that started without one of its datasources
+(`OS_ALLOW_DRIVER_CONNECT_FAILURE`) never re-runs its schema sync: restart it
+once that database is back.
 
 ## Bare Node.js (systemd) — without containers
 
@@ -679,32 +579,10 @@ back by restoring the previous artifact.
 
 ## Reverse proxy & TLS
 
-Terminate TLS in front of the app (Caddy, nginx, Traefik, or your cloud LB)
-and keep three things in sync with the public origin:
+See [Docker → Reverse proxy and TLS](https://docs.objectos.ai/docs/deploy/docker#reverse-proxy-and-tls) in the ObjectOS docs.
 
-```bash
-OS_BASE_URL=https://app.example.com          # the deployment's address: sign-in and every link
-OS_TRUSTED_ORIGINS=https://app.example.com   # auth callback / CSRF allow-list
-OS_PORT=8080                                 # must match the proxy upstream
-```
-
-CORS needs no entry here: the Console and the API share the public origin,
-and with no `OS_CORS_ORIGIN` the server admits no cross-origin caller. Only a
-front-end served from **another** origin needs one, listed explicitly
-(`OS_CORS_ORIGIN=https://portal.example.com`, comma-separated for several) —
-never `*`, which the server refuses at boot while credentials are on. See
-[Environment variables → CORS](/docs/deployment/environment-variables#cors).
-
-```text title="Caddyfile"
-app.example.com {
-    reverse_proxy localhost:8080
-}
-```
-
-A drifted port or origin is the classic self-hosting failure: the app runs,
-but logins bounce and browsers block API calls. Enable HSTS and tune security
-headers only after TLS is confirmed — see
-[Production Readiness](/docs/deployment/production-readiness).
+In a new deployment, set the public address in `OS_BASE_URL`. `OS_AUTH_URL`,
+which that page shows, is its older name and still works.
 
 ### Serve HTTP/2 to browsers
 
@@ -730,32 +608,12 @@ scripts: it should say `h2` (or `h3`), not `http/1.1`.
 
 ## Scaling beyond one node
 
-The default in-process coordination (locks, queues, schedules) is
-single-node. Before running replicas, set `OS_CLUSTER_DRIVER` — the runtime
-then treats the deployment as multi-node and **refuses to boot without an
-explicit `OS_SECRET_KEY`** rather than minting per-node keys that can't
-decrypt each other's secrets. All replicas must share the same
-`OS_SECRET_KEY`, `OS_AUTH_SECRET`, and database. See
-[Cluster](/docs/kernel/cluster). A database local to each replica cannot be
-shared — SQLite (the default when `OS_DATABASE_URL` is unset), sqlite-wasm, or
-libSQL over a `file:` URL — so once several replicas are declared over the
-redis cluster driver, `os serve` refuses to start on one, exits 1 and names a
-Postgres `OS_DATABASE_URL` instead. A libSQL server URL (`libsql://…`) is one
-shared database and is not refused.
+See [Docker → Multi-node](https://docs.objectos.ai/docs/deploy/docker#multi-node) in the ObjectOS docs for what several replicas need: a license, Redis, and a database, secrets and uploads they share.
 
-**Uploads need S3 or one shared volume once replicas are declared.** The
-default local storage adapter writes uploads to the replica's own disk, so a
-file uploaded through one replica would be missing on the others. When the
-deployment declares several replicas (`OS_EXPECT_MULTI_NODE=true` or
-`OS_CLUSTER_REPLICAS` greater than 1) over the redis cluster driver, a boot on
-the local adapter is refused, and a storage settings change onto it is not
-applied. Either use S3 — `OS_STORAGE_ADAPTER=s3` with `OS_STORAGE_S3_BUCKET` and
-`OS_STORAGE_S3_REGION` (plus the endpoint and keys your store needs), or
-**Setup → Integrations & Developer → File Storage** — or, when every replica mounts the same
-volume at `OS_STORAGE_LOCAL_ROOT` (several Compose replicas on one host sharing
-a named volume), set `OS_STORAGE_LOCAL_ROOT_SHARED=true`. That variable is a
-declaration, not a check. A `ReadWriteOnce` volume, as on Kubernetes, cannot be
-shared across replicas: use S3 there.
+A libSQL database over a `file:` URL is local to one replica, so several
+replicas are refused on it as they are on SQLite. A libSQL server URL
+(`libsql://…`) is one shared database and is not refused. How the replicas
+coordinate is on [Cluster](/docs/kernel/cluster).
 
 **An S3 bucket needs a CORS rule for browser uploads and file previews.** With
 S3 or an S3-compatible store (R2, MinIO), the browser talks to the bucket
@@ -1241,10 +1099,7 @@ has a cost:
 
 ## Go-live
 
-Before pointing real users at the deployment, walk the
-[Production Readiness](/docs/deployment/production-readiness) checklist —
-security headers, rate limits, metrics, error reporting, backup/restore
-drills, and data-retention windows.
+See the [go-live checklist](https://docs.objectos.ai/docs/operate/production#go-live-checklist) in the ObjectOS docs, then [Production Readiness](/docs/deployment/production-readiness) here for what the framework adds to it.
 
 <Callout type="tip">
 **Your self-hosted app is AI-operable out of the box:** every deployment
