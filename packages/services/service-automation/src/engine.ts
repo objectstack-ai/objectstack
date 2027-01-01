@@ -1260,6 +1260,11 @@ export class AutomationEngine implements IAutomationService {
     /** [#41942] {@link registerFlow}'s verdict on a write door's body, registering nothing; contract: `FlowCatalogModule.judgeFlowWrite`. */
     judgeFlowWrite(name: string, definition: unknown): FlowParsed { return this.catalog.judgeFlowWrite(name, definition); }
 
+    /** [#47696] {@link registerFlow}'s verdict on a flow a package is about to install, registering nothing; contract: `FlowCatalogModule.judgePackagedFlow`. */
+    judgePackagedFlow(name: string, definition: unknown, objectFields?: (objectName: string) => unknown): FlowParsed {
+        return this.catalog.judgePackagedFlow(name, definition, objectFields);
+    }
+
     /**
      * Unregister a flow — the `IAutomationService` removal door, which the
      * `DELETE /automation/:name` route calls.
