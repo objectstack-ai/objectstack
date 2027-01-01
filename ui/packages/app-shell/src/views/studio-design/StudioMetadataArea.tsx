@@ -560,7 +560,7 @@ function SetupCounterpartStrip({ type, list, locale }: { type: SetupCounterpartT
       )}
       {back && (
         <Link to={back} className={`${link} inline-flex shrink-0 items-center gap-1`} data-testid="studio-area-setup-return">
-          <ArrowLeft className="h-3 w-3 rtl:-scale-x-100" aria-hidden="true" />
+          <ArrowLeft className="h-3 w-3" aria-hidden="true" />
           {t('engine.studio.setupCounterpart.back', locale)}
         </Link>
       )}
