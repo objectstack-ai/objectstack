@@ -29,8 +29,15 @@ import { defaultPermissionSets } from './default-permission-sets.js';
 import { securityBuiltinPositions } from '../builtin-positions.js';
 import { enObjects } from '../translations/en.objects.generated.js';
 import { zhCNObjects } from '../translations/zh-CN.objects.generated.js';
+import { zhHantObjects } from '../translations/zh-Hant.objects.generated.js';
 import { jaJPObjects } from '../translations/ja-JP.objects.generated.js';
+import { koObjects } from '../translations/ko.objects.generated.js';
+import { deObjects } from '../translations/de.objects.generated.js';
+import { frObjects } from '../translations/fr.objects.generated.js';
 import { esESObjects } from '../translations/es-ES.objects.generated.js';
+import { ptBRObjects } from '../translations/pt-BR.objects.generated.js';
+import { ruObjects } from '../translations/ru.objects.generated.js';
+import { arObjects } from '../translations/ar.objects.generated.js';
 
 /** The design-record vocabulary an admin-facing string must not carry. */
 const DESIGN_RECORD_VOCABULARY: ReadonlyArray<readonly [string, RegExp]> = [
@@ -49,6 +56,14 @@ const DESIGN_RECORD_VOCABULARY: ReadonlyArray<readonly [string, RegExp]> = [
   ['a column-history note', /\bNULL only on\b/],
   ['an inert-column notice', /\bInert today\b/i],
 ];
+
+/**
+ * A machine name in the help of the position-assignment form: lower-case words
+ * joined by underscores (`business_unit_id`), or a lower-case word that runs on
+ * into a capital (`readScope`). The matcher is restated from
+ * `@objectstack/platform-objects`' `objects-help-no-service-interface.test.ts`.
+ */
+const MACHINE_NAME = /(?<![A-Za-z0-9])(?:_?[a-z][a-z0-9]*(?:_[a-z0-9]+)+|[a-z][a-z0-9]*[A-Z]\w*)(?![A-Za-z0-9])/g;
 
 function vocabularyIn(text: string): string[] {
   return DESIGN_RECORD_VOCABULARY.filter(([, re]) => re.test(text)).map(([name]) => name);
@@ -164,5 +179,16 @@ describe('security objects and permission sets: admin-facing copy carries no des
     leafStrings(OBJECT_BUNDLES[locale as keyof typeof OBJECT_BUNDLES], 'objects', strings);
     expect(strings.length).toBeGreaterThan(50);
     expect(offenders(strings)).toEqual([]);
+  });
+
+  it.each(Object.entries({
+    en: enObjects, 'zh-CN': zhCNObjects, 'zh-Hant': zhHantObjects, 'ja-JP': jaJPObjects, ko: koObjects, de: deObjects,
+    fr: frObjects, 'es-ES': esESObjects, 'pt-BR': ptBRObjects, ru: ruObjects, ar: arObjects,
+  }))('%s: the help of the position-assignment form names no column and no code key', (_locale, bundle) => {
+    expect('the depth of readScope on business_unit_id'.match(MACHINE_NAME)).toEqual(['readScope', 'business_unit_id']);
+    const { fields } = (bundle as Record<string, { fields: Record<string, { help?: string }> }>).sys_user_position!;
+    expect(fields.business_unit_id?.help).toEqual(expect.any(String));
+    const named = Object.entries(fields).flatMap(([field, { help }]) => (help?.match(MACHINE_NAME) ?? []).map((n) => `${field}: ${n}`));
+    expect(named).toEqual([]);
   });
 });

@@ -723,8 +723,8 @@ const lineLink: SlotGrade = (props) => (props.mode === 'edit' && props.recordId 
  * `userFilters.element: 'tabs'`. Every layout asks the same: any other control
  * style, or none (a dropdown), leaves the tabs undrawn and their filters unread.
  */
-const tabFilterIn = (...types: string[]) => when((props) =>
-  types.includes(strName(props.type) ?? 'grid') && isRec(props.userFilters) && props.userFilters.element === 'tabs');
+const drawsTabs = (props: AnyRec) => isRec(props.userFilters) && props.userFilters.element === 'tabs';
+const tabFilterIn = (...types: string[]) => when((props) => types.includes(strName(props.type) ?? 'grid') && drawsTabs(props));
 
 /** An inline line column: a computed one names no field of the child. */
 const lineColumn: SlotGrade = (_props, column) => (column.computed === true || column.expr !== undefined ? undefined : 'unused');
@@ -831,7 +831,9 @@ export const PAGE_BLOCK_FIELD_SLOTS: Readonly<Record<string, PageBlockFieldSlots
 
 /** The page's own reads: a list page's `interfaceConfig` and an app page's bound `record`. */
 const PAGE_CONFIG_SLOTS = {
-  ...all('refused', 'columns filterBy userFilters.tabs[].filter'),
+  ...all('refused', 'columns filterBy'),
+  // [#46972] The page draws its list with the toolbar in every layout, so only the control style decides.
+  'userFilters.tabs[].filter': when(drawsTabs),
   ...all('unused', 'userFilters.fields columns[].summary.field columns[].prefix.field'),
 };
 const PAGE_RECORD_SLOTS = all('refused', 'filter');

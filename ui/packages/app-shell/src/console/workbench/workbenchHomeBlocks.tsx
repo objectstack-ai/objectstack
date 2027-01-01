@@ -169,13 +169,12 @@ const BLOCKS: Readonly<Record<string, WorkbenchHomeBlock>> = {
   // names it gets the open tasks assigned to the person, and only then does the
   // home read them, for this card, the greeting and the ask slot's overdue chip.
   'workbench:tasks': ({ hostAppSegment, tasks }) => <WorkbenchTaskColumn appSegment={hostAppSegment} tasks={tasks} />,
-  // No empty strip on a first run: the section appears with its first recent
-  // item (an opened object or list view is none, objectstack#47340). Where the
-  // sidebar's Recent lists what was opened (objectstack#39948) the home does
-  // not repeat it: that is between a phone and the home's left menu, which has
-  // no Recent of its own (objectstack#46560).
+  // With nothing to list yet, the section says what will show up in it
+  // (objectstack#47340). Where the sidebar's Recent lists what was opened
+  // (objectstack#39948) the home does not repeat it: that is between a phone
+  // and the home's left menu, which has no Recent of its own (objectstack#46560).
   'workbench:recent': ({ phone, appsInMenu, recents, navigate, t }) =>
-    (phone || appsInMenu) && recents.items.length > 0 ? (
+    phone || appsInMenu ? (
       <HomeContinue
         items={recents.items}
         onOpen={(href) => navigate(href)}

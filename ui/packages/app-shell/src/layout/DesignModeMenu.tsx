@@ -29,8 +29,10 @@
  * kept (`saveAppMenu`). A stored label written as an inline locale map takes
  * the name in the entry shown only, every other language kept
  * (objectstack#36876). The rename says so when the name will be a
- * translation. A link added outside the source language takes its name the
- * same way: stored without one, translated (review N5 of objectstack#36437).
+ * translation. An entry added outside the source language takes its name the
+ * same way: stored without one, translated (review N5 of objectstack#36437);
+ * a link, a group and the AI inquiry page, which have no other name to show,
+ * store it as well until the source language names them (objectstack#47838).
  *
  * An entry another package puts into the menu (its manifest's
  * `navigationContributions`, appended when the app is served) is not in the

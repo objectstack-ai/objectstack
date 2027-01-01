@@ -241,6 +241,9 @@ export function ObjectView({ dataSource, objects, onEdit, externalRefreshKey }: 
 /** The saved views until they are read, and after a read that failed: another empty list says there are none. */
 const VIEWS_NOT_READ: any[] = [];
 
+/** No stored view override has been read, as one identity: the views memo keys on it. */
+const NO_VIEW_OVERRIDES: Record<string, any> = {};
+
 /**
  * Inner ObjectView body. Only mounted by {@link ObjectView} once the object
  * definition is known to exist, so every hook below runs unconditionally on
@@ -531,7 +534,14 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
     // metadata overlay (`/meta/view`). We fetch them via `listViews` and merge
     // into `views` so the ViewTabBar renders them alongside metadata-defined
     // listViews.
-    const [savedViews, setSavedViews] = useState<any[]>(VIEWS_NOT_READ);
+    //
+    // objectstack#47154 — held WITH the object they were read for. One mounted
+    // page walks from object to object, and the next object's answer lands after
+    // its first list read: until then the previous object's rows are not read,
+    // or its default view opens on the next object and asks it for the wrong
+    // columns.
+    const [savedViewsRead, setSavedViewsRead] = useState<{ of?: string; rows: any[] }>({ rows: VIEWS_NOT_READ });
+    const savedViews = savedViewsRead.of === objectName ? savedViewsRead.rows : VIEWS_NOT_READ;
 
     // objectstack#29635 — the reader's own views of this object, My views
     // (`sys_personal_view` rows, `./personalViews.ts`). They join the list's
@@ -553,6 +563,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
     const prefViewOrderKey = JSON.stringify(listLayout.layout.viewOrder ?? []);
     useEffect(() => {
         let cancelled = false;
+        const setSavedViews = (rows: any[]) => setSavedViewsRead({ of: objectName, rows });
         if (!objectName) {
             setSavedViews(VIEWS_NOT_READ);
             return;
@@ -609,11 +620,16 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
     // Reading strategy (batch first, per-view fallback) lives in the exported
     // `loadViewOverrides` above so it can be pinned directly — see its doc for
     // why an empty batch result is authoritative but a rejected one is not.
-    const [viewOverrides, setViewOverrides] = useState<Record<string, any>>({});
+    //
+    // Held with their object too (objectstack#47154): two objects may declare
+    // a view under one id, and a row read for one never lies over the other's.
+    const [viewOverridesRead, setViewOverridesRead] = useState<{ of?: string; map: Record<string, any> }>({ map: NO_VIEW_OVERRIDES });
+    const viewOverrides = viewOverridesRead.of === objectName ? viewOverridesRead.map : NO_VIEW_OVERRIDES;
     useEffect(() => {
         let cancelled = false;
+        const setViewOverrides = (map: Record<string, any>) => setViewOverridesRead({ of: objectName, map });
         if (!dataSource || !objectName) {
-            setViewOverrides({});
+            setViewOverrides(NO_VIEW_OVERRIDES);
             return;
         }
         // `listViews` is canonical (#5362; @objectstack/spec declares only camelCase). The
@@ -627,7 +643,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
         const primaryId = defaultListViewId(objectDef.name, (objectDef as any).list);
         if (primaryId && !ids.includes(primaryId)) ids.unshift(primaryId);
         if (ids.length === 0) {
-            setViewOverrides({});
+            setViewOverrides(NO_VIEW_OVERRIDES);
             return;
         }
 
@@ -661,6 +677,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
                 label: t('console.objectView.allRecords'),
                 type: 'grid',
             }),
+            onlyAddedListsOf: (objectDef as any)._onlyAddedLists ? objectDef.name : undefined,
         });
         // The reader's own views, after the object's (objectstack#29635). A
         // row id never carries a `.`, so it never names a package view; one
