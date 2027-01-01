@@ -129,6 +129,11 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   useMutationInvalidationBridge: () => {},
 }));
 
+// The source under test reaches these on first use: pay their load at collection.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { AppContent } from '../AppContent';
 
 function LocationProbe() {

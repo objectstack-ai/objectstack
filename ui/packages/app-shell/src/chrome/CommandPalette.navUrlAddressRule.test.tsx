@@ -55,6 +55,8 @@ vi.mock('@object-ui/permissions', async (importOriginal) => ({
 // at module scope, so its cost is paid at import (ui/AGENTS.md, lazy boundaries).
 import '@object-ui/plugin-detail';
 
+// The source under test reaches these on first use: pay their load at collection.
+import '@objectstack/formula/eval-permissions';
 import { CommandPalette } from './CommandPalette';
 import { CommandPaletteProvider } from '../context/CommandPaletteProvider';
 

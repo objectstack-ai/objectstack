@@ -32,6 +32,8 @@ vi.mock('../../context/FavoritesProvider', () => ({
   useFavorites: () => ({ favorites: [], pinnedNavIds: new Set<string>(), ...favorites }),
 }));
 
+// The source under test reaches these on first use: pay their load at collection.
+import '@objectstack/formula/eval-permissions';
 import { useNavPins } from '../useNavPins';
 
 beforeEach(() => {

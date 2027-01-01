@@ -40,6 +40,8 @@ vi.mock('../../providers/MetadataProvider', async () => {
   return { useMetadata: () => ({ apps }) };
 });
 
+// The source under test reaches these on first use: pay their load at collection.
+import '@objectstack/formula/eval-permissions';
 import { AccountMenu, AccountMenuSlotProvider, type AccountMenuSlot } from '../AccountMenu';
 
 function mount(trigger: 'avatar' | 'sidebar', slot: AccountMenuSlot | null) {
