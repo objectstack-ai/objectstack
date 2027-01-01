@@ -23,9 +23,11 @@ const TABLES: Record<string, Array<Record<string, unknown>>> = {
   sys_audit_log: [entry('loaded'), entry('matched'), entry('typed', { user_id: 'u1' }), entry('added_by_flow', { actor: 'svc:flow:f' })],
 };
 const engine: SampleOriginEngine = {
-  find: async (object: string, query?: { where?: Record<string, unknown> }) =>
-    (TABLES[object] ?? []).filter((row) => Object.entries(query?.where ?? {}).every(([field, value]) =>
-      (value !== null && typeof value === 'object' ? (value as { $in: unknown[] }).$in.includes(row[field]) : row[field] === value))),
+  find: async (object: string, query?: { where?: Record<string, unknown>; limit?: number }) => {
+    const rows = (TABLES[object] ?? []).filter((row) => Object.entries(query?.where ?? {}).every(([field, value]) =>
+      (value !== null && typeof value === 'object' ? (value as { $in: unknown[] }).$in.includes(row[field]) : row[field] === value)));
+    return typeof query?.limit === 'number' ? rows.slice(0, query.limit) : rows;
+  },
 };
 
 describe.each([['ESM', esm], ['CJS', cjs]])('readSampleOrigins of the built package, %s', (_kind, { readSampleOrigins }) => {
