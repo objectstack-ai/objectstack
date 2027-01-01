@@ -28,6 +28,16 @@
  * text — the keys, who sends what to whom — is the pm-dispatch skill's
  * `references/project-forms.md` 〈信箱 PR〉; this file is only the tooling.
  *
+ * ## Which repository to pass
+ *
+ * `--repo` is the repository that holds the seat's seat post; where a post
+ * lives is `references/seat-post-protocol.md`, and the mailbox's line is
+ * `references/project-forms.md` 〈信箱 PR〉. When a post moves to another
+ * repository, its seat opens the new mailbox there, names it in one line on the
+ * old one, then closes the old one with `--repo <old> --close <n>`. Step ①
+ * below reads only the `--repo` it is given, so it does not see a mailbox the
+ * seat still holds in another repository.
+ *
  * ## The key is the seat, never the login
  *
  * One account routinely holds several seats — on 2026-10-29 one login held two
@@ -565,6 +575,7 @@ const USAGE = [
   '  node scripts/pm/mailbox-open.mjs --repo owner/name --seat <LANE@ACCOUNT> --login <login> [--head <branch>] [--base main] [--dry-run] [--json]',
   '  node scripts/pm/mailbox-open.mjs --repo owner/name --close <n> [--dry-run]',
   '  node scripts/pm/mailbox-open.mjs --self-test',
+  '  --repo: the repository that holds the seat post (.claude/skills/pm-dispatch/references/project-forms.md 〈信箱 PR〉; a post that moved: open there, then close the old one)',
   `  Exits: ${EXIT_OK} done · ${EXIT_USAGE} usage or refused stroke · ${EXIT_PREREQUISITE} prerequisite · ${EXIT_REFUSED} refused on board state · 5+ the relay's own exit`,
 ].join('\n');
 

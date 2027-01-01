@@ -4,6 +4,7 @@
 
 - 四段现值由在任座位在写侧刷新时收缩;⛔ 岗位说明 PR 不代改贴正文。
 - 标题即状态板,固定格式 `[PM seat] <座位名> — <状态>`;`label:pm:seat` 列表页即舰队状态板。
+- 贴住本席所管的仓;管多仓或全车队者住 objectstack。例外 `repo:cloud`:贴留 objectstack,因本仓各车道要找它敲 `Request: cloud-confirm`,而会话多读不到 cloud 仓。
 - 座位名恒为 `LANE@ACCOUNT`(总监席除外),`@` 前后无空格;一账号一车道一席一贴,席不过户。
 - 状态词表:`🟢 <github-login>` 在任、`🟢 Routine`、`⏳ vacant`、`⏸️ paused`。
 - assignee = 在任 PM 账号,退场或置空时摘除;无 assignee = 空缺,与标题互校。
@@ -12,7 +13,6 @@
 - 当前 PM 段登记三元:GitHub 账号(`get_me` 自查)、会话 ID 或 Routine ID、上任时刻。
 - 审计与认领评论的作者字段是平台盖章硬读数,坐席仲裁与活性判定优先用它对账正文。
 - 信箱敲门同按作者字段:只认 `objectstack-fleet[bot]` 与 `GOVERNED_APPROVERS`(`readMailboxComment`)。
-- 班次叙事 ⛔ 不进贴正文:逐卡状态在卡与 PR 上必填,合计走轮次报告。
 - 存根四项:在座账号与项目 · 上任时刻 · 热文件串行队 · 指针行「姿态台账住项目」。
 - 加 `Patrol:` `Mailbox:`,可选撞墙注记(HH:MM 恢复);坐席、串行队/cron 改、撞墙、移交才刷存根。
 - 标题与说明段接卡行同写本席接的 `area:*` 与 epic,工具只读标题;接卡面变即重写,重述照抄。
@@ -49,7 +49,7 @@
 
 1. 立即停止新派发。
 2. 认领卡落地,或同笔 `Release:`+`Resume-from:`+清 assignee 交回 `pm:queue`;`needs_decision` 进决策箱。
-3. 全量枚举本车道队列、决策箱与 findings,成继承台账;等裁决的卡只挂 `needs-user-decision`。
+3. 全量枚举本车道队列、决策箱与 findings,成继承台账。
 4. 台账义务逐条带卡号(条件型开 `pm:blocked`+`Blocked-by:`,定时型 `Restart-when:`),正文只放指针。
 5. 第 2、3 步由 `node scripts/pm/check-handover.mjs --session=ID --account=LOGIN --since=ISO` 核(ISO = 贴上登记的上任时刻),退出 0 才写空座正文。
 6. 贴正文改 `⏳ vacant` + 台账:前任会话 ID、注销时间、队列快照、串行队、跨车道备忘。
@@ -64,7 +64,7 @@
 - `create_trigger` 开新会话的 Routine 拿不到 GitHub 工具、零产出;⛔ 不把它当座位 Routine 在跑。
 - 创建后先手动 fire 一轮烟测,判据取 GitHub 产出:标签写入、审计评论、座位贴编辑。
 - 回滚 = `delete_trigger` + 清空座位登记 + 失败注记。
-- 档位照 `execution-duties.md` 定档节;Routine 席的档位与 cron 由维护者在 UI 调。
+- Routine 席的档位与 cron 由维护者在 UI 调。
 - 项目席巡查照收集节②(总监席无);存根记 `Patrol: TRIGGER_ID · CRON`、`Mailbox: PR #n`,放宽注由。
 
 ## Epic 收尾与集中例外
@@ -83,7 +83,7 @@
 - 生产者(为发版升降 p0,窗与回落见 `filing-gate.md`):主仓归总监席,cloud 归其整仓座位。
 - 其余座位不为发版升降 p0,误判走上报;⛔ 两个生产者各扫各的 backlog。
 - 消费者:维护者的发版清单 = 两仓两条查询 `label:priority:p0 is:open`,列窗内全部 open p0。
-- 等价的 org 级搜索仅是备用写法;归零 = 可发版指两张板都空,单看主仓归零不是。
+- 等价的 org 级搜索仅是备用写法;归零 = 可发版指两张板都空。
 - ⛔ 不用姊妹仓命中即误标的旧读法:它教读者销毁真实阻塞的唯一证据。
 - 鲜度:每 ~5 轮对板上 open 项做过时前提检查,已修或不成立的撤 p0 + 一句评论。
 - 发版时刻 = 清板不是重扫,板上每条三选一:修掉、撤 p0、明示接受带病发布。
