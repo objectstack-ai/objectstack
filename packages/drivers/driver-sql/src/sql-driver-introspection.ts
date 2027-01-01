@@ -237,6 +237,8 @@ export async function introspectColumns(this: Pick<IntrospectionHost, 'introspec
       // [#43516] The width tells a uuid kept as bytes, `binary(16)`, from other
       // bytes, and the type matrix reads only the type.
       if (this.isMysql && type === 'binary' && info.maxLength) type = `binary(${info.maxLength})`;
+      // [#45994] Likewise a column of several bits, which is no yes/no. One of one bit is a `bit`, as before.
+      if (info.bits > 1) type = `bit(${info.bits})`;
     }
 
     if (info.maxLength) {

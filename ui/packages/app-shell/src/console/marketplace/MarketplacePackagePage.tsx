@@ -149,6 +149,7 @@ import { SCHEMA_UPGRADE_CONFIRMATION_REQUIRED, schemaUpgradeRefusalOf, useSchema
 import { SchemaUpgradeFindings } from './SchemaUpgradeFindings.js';
 import { ClosedSetsNote } from './ClosedSetsNote.js';
 import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
+import { FlowAddressesNote, type InstallAdvisories } from './FlowAddressesNote.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
 import { ACCESS_UPGRADE_CONFIRMATION_REQUIRED, confirmationsWith, installConfirmActionKey, installConfirmRefusalOf, installConfirmUnreadableKey, type InstallConfirmations, type InstallConfirmRefusal } from './installConfirmations.js';
 
@@ -437,6 +438,8 @@ function MarketplacePackagePageBody() {
     openAddresses?: OpenAddress[] | null;
     // The permission sets this update left granting nothing (`closedSets.ts`).
     closedSets?: ClosedPermissionSet[];
+    // objectstack#44414 — the answer's own list: the flows whose short address this install ended.
+    advisories?: InstallAdvisories;
     // objectstack#30323 — what the install answer's `seeded` says its sample
     // data run did: what it wrote, what it left as it was and what did not
     // load (`outcome`); the sample records the app holds after it (`count`,
@@ -1134,12 +1137,13 @@ function MarketplacePackagePageBody() {
         // Non-fatal: the install succeeded; the app list will refresh on next navigation.
       }
       setLocalResult(ignoredCopy
-        ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), openAddresses: result.openAddresses, ...withProtocolNote, ...withClosedSets, ...withSampleData }
+        ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), openAddresses: result.openAddresses, advisories: result.advisories, ...withProtocolNote, ...withClosedSets, ...withSampleData }
         : {
             ok: true,
             message: t('marketplace.install.localSuccess', { version: result.version, name }),
             credentials: { packageId: result.manifestId, note: result.credentialNote },
             openAddresses: result.openAddresses,
+            advisories: result.advisories,
             ...withProtocolNote,
             ...withClosedSets,
             ...withSampleData,
@@ -1774,6 +1778,7 @@ function MarketplacePackagePageBody() {
         {localResult.refusal ? <InstallRefusalText refusal={localResult.refusal} /> : localResult.message}
         {localResult.protocolNote ? <ProtocolCheckSkippedNote text={localResult.protocolNote} /> : null}
         <ClosedSetsNote sets={localResult.closedSets} />
+        <FlowAddressesNote advisories={localResult.advisories} />
         <OpenAddressesNote source={localResult} />
         {/* objectstack#30323 — what the install's sample-data run did, and
             the clear, right where the installer reads that it is installed:

@@ -577,6 +577,8 @@ function isNamedItem(item: unknown): item is { name: string } {
 interface ViewBucket {
   primary?: any;
   listViews: Record<string, any>;
+  /** The package each of the lists above came from (`packageOf`). */
+  packages: Set<string | undefined>;
 }
 
 /**
@@ -652,8 +654,11 @@ function viewItemBody(view: any): Record<string, any> {
  * Every identity routed here is a list (ADR-0159 D7): a form is a `form`
  * metadata item, read by its own name through `/meta/form`, and no object
  * carries one merged from a `view`.
+ *
+ * `from` is the package the served document belongs to: a container's for each
+ * list it expands to.
  */
-function applyViewItem(bucket: ViewBucket, view: any): void {
+function applyViewItem(bucket: ViewBucket, view: any, from: string | undefined): void {
   const key = view.name || `${view.object}.${view.viewKind}`;
   const body = viewItemBody(view);
   const entry = {
@@ -663,8 +668,23 @@ function applyViewItem(bucket: ViewBucket, view: any): void {
     isDefault: !!view.isDefault,
   };
   bucket.listViews[key] = entry;
+  bucket.packages.add(from);
   if (view.isDefault) bucket.primary = entry;
 }
+
+/**
+ * The package a served object or view belongs to, or `undefined` for none: the
+ * key is absent or empty, or `sys_metadata`, the server's stamp for a
+ * definition bound to no package. `deriveRelatedLists` reads it the same way;
+ * it is not imported from there, because this provider loads with every page
+ * and that module's graph must not.
+ */
+function packageOf(served: { _packageId?: unknown } | null | undefined): string | undefined {
+  const id = served?._packageId;
+  return typeof id === 'string' && id !== '' && id !== 'sys_metadata' ? id : undefined;
+}
+
+const newViewBucket = (): ViewBucket => ({ listViews: {}, packages: new Set() });
 
 export function mergeViewsIntoObjects(objects: any[], views: any[]): any[] {
   if (!objects.length || !views.length) return objects;
@@ -681,7 +701,7 @@ export function mergeViewsIntoObjects(objects: any[], views: any[]): any[] {
     if (isViewItem(view)) {
       // The canonical `<object>.<key>` name doubles as the view id, so
       // `/view/<name>` URLs resolve directly against the switcher tab ids.
-      applyViewItem((byObject[view.object] ||= { listViews: {} }), view);
+      applyViewItem((byObject[view.object] ||= newViewBucket()), view, packageOf(view));
       continue;
     }
     // ── Stack gate: aggregated container ({ list, listViews }) ──
@@ -689,7 +709,7 @@ export function mergeViewsIntoObjects(objects: any[], views: any[]): any[] {
     if (!objName) continue;
     // Expanded ViewItems supersede the bare container for this object.
     if (hasViewItems.has(objName)) continue;
-    const bucket = (byObject[objName] ||= { listViews: {} });
+    const bucket = (byObject[objName] ||= newViewBucket());
     // Ask the composer which views this container declares and what each one's
     // runtime identity is (objectui#3770) — the default `list` implicitly claims
     // `<object>.default`, and a `listViews` entry that merely restates it folds
@@ -698,7 +718,7 @@ export function mergeViewsIntoObjects(objects: any[], views: any[]): any[] {
     // under that identity, so consumers that only iterate `listViews` still see
     // it and consumers honoring `obj.list` dedup by the same id.
     for (const item of expandServedViewContainer(objName, view)) {
-      applyViewItem(bucket, item);
+      applyViewItem(bucket, item, packageOf(view));
     }
   }
   return objects.map(obj => {
@@ -721,6 +741,13 @@ export function mergeViewsIntoObjects(objects: any[], views: any[]): any[] {
     };
     if (extra.primary && !obj.list) {
       merged.list = extra.primary;
+    }
+    // objectstack#46897 — the object declares no list and its own package has
+    // none for it: each one was added by another package, or saved in the
+    // environment. The generated "All records" stays beside them
+    // (`buildViewTabs`), which reads this mark.
+    if (!obj.list && Object.keys(existingListViews).length === 0 && !extra.packages.has(packageOf(obj))) {
+      merged._onlyAddedLists = true;
     }
     return merged;
   });

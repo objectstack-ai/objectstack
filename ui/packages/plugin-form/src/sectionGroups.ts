@@ -142,6 +142,17 @@ export function unresolvedGroupHandoff(section: object): UnresolvedGroupHandoff 
   return unresolvedGroup === undefined ? {} : { unresolvedGroup };
 }
 
+/**
+ * Hands the noted key on to a copy of the section. A form with child lines is
+ * prepared twice, and the second pass copies the sections the first one emptied
+ * (objectstack#47751).
+ */
+export function keepUnresolvedGroup<T extends object>(section: object, copy: T): T {
+  const unresolvedGroup = unresolvedGroups.get(section);
+  if (unresolvedGroup !== undefined) unresolvedGroups.set(copy, unresolvedGroup);
+  return copy;
+}
+
 export interface ResolveSectionGroupsOptions {
   /** Object name — diagnostics say WHICH object is missing the group. */
   objectName: string;
