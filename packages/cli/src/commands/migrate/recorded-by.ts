@@ -29,6 +29,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { journalRefusal, previewedBoot, sayBeside } from '../../utils/previewed-boot.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
 import { JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -104,11 +105,12 @@ export default class MigrateRecordedBy extends Command {
       // takes: `deferSchemaDdl` holds schema DDL back on every SQL datasource,
       // and `readOnlyProbe` keeps a missing sqlite file from being created.
       // `--apply` keeps the plain boot: the tables must exist before it writes.
+      // A remote libSQL database has a boot of its own: see `previewedBoot`.
       stack = await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
         extraPlugins: await buildDataMigrationPlugins(),
-        ...(flags.apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
+        ...previewedBoot(Boolean(flags.apply)),
       });
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
@@ -147,14 +149,22 @@ export default class MigrateRecordedBy extends Command {
       // [#21529] Not asked: the dry run's read-only boot measured whether the
       // history table exists, and a table that does not exist holds no
       // sentinel rows. Reading it anyway answered a fresh project's "nothing to
-      // convert" with a query fault and exit 1. `--apply` booted plain, so its
-      // table exists by now.
-      const historyAbsent = !flags.apply && stack.tableAbsent(METADATA_HISTORY_OBJECT);
+      // convert" with a query fault and exit 1. Where `--apply` booted plain,
+      // its table exists by now and nothing is absent.
+      const historyAbsent = (!flags.apply || stack.schemaSync === 'skipped') && stack.tableAbsent(METADATA_HISTORY_OBJECT);
       const pending = historyAbsent ? [] : await findSentinelHistoryRows(engine);
+
+      // [#47324] A remote libSQL database offers the journal no transaction, so
+      // `--apply` can convert nothing there. Said by the dry run, and refused
+      // before anything is created: on that boot nothing has been yet.
+      const refusal = pending.length === 0 ? null : await journalRefusal(stack, engine, '--apply',
+        'The conversion is one statement, which your database\'s own SQL shell runs on every row or none: '
+        + `UPDATE ${METADATA_HISTORY_OBJECT} SET recorded_by = NULL WHERE recorded_by = '${RECORDED_BY_SENTINEL}';`);
 
       // ── dry run (default): read-only ─────────────────────────────────
       if (!flags.apply) {
         if (flags.json) {
+          sayBeside(refusal, true);
           await emitJson({ planId: RECORDED_BY_SENTINEL_PLAN_ID, sentinel: RECORDED_BY_SENTINEL, pending: pending.length, applied: false, duration: timer.elapsed() });
           return;
         }
@@ -168,7 +178,8 @@ export default class MigrateRecordedBy extends Command {
           return;
         }
         printWarning(`${pending.length} sys_metadata_history row(s) hold recorded_by = '${RECORDED_BY_SENTINEL}'.`);
-        printInfo(`No row or table was changed. Re-run with --apply to rewrite them to NULL.${journalNote}`);
+        if (refusal) printWarning(`No row or table was changed. ${refusal}`);
+        else printInfo(`No row or table was changed. Re-run with --apply to rewrite them to NULL.${journalNote}`);
         return;
       }
 
@@ -179,6 +190,8 @@ export default class MigrateRecordedBy extends Command {
         printSuccess(msg);
         return;
       }
+
+      if (refusal) throw new Error(`Nothing was changed. ${refusal}`);
 
       if (!flags.yes) {
         const summary = `Rewrite recorded_by '${RECORDED_BY_SENTINEL}' → NULL on ${pending.length} row(s)`;

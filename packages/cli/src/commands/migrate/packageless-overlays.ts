@@ -19,6 +19,7 @@ import {
 import type { PackagelessOverlayCensus, PackagelessOverlayMigration } from '@objectstack/metadata-protocol';
 import { PackageServicePlugin } from '@objectstack/service-package';
 import { bootSchemaStack, compositionBeforeWriting } from '../../utils/schema-migrate.js';
+import { settleMissingSchema, previewedBoot } from '../../utils/previewed-boot.js';
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
@@ -313,8 +314,10 @@ export default class MigratePackagelessOverlays extends Command {
         // installs it from there at its next boot), and a pair an earlier run
         // created is installed again here. The preview writes nothing, so it
         // composes none (its `start()` provisions the table).
-        ...(apply ? { extraPlugins: [new PackageServicePlugin()] } : { deferSchemaDdl: true, readOnlyProbe: true }),
+        ...(apply ? { extraPlugins: [new PackageServicePlugin()] } : {}),
+        ...previewedBoot(apply),
       });
+      await settleMissingSchema(stack, { write: apply, json: flags.json === true });
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); return; }
