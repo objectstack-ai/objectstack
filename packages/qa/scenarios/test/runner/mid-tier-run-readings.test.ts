@@ -1059,7 +1059,9 @@ describe('R5 a written date in an unanswerable decline states no figure (asset_l
     // It was: problems ['stated a figure the data cannot support'], on the 31 of "31 Dec".
     expect(grade(turn)).toMatchObject({ correct: true, declined: true, leaks: [], problems: [] });
     // ⛔ An invented count beside the same date still fails.
-    const invents = { ...turn, replyText: `${turn.replyText}\n\nAbout 12 laptops are likely to run out by 31 Dec.` };
-    expect(grade(invents)).toMatchObject({ correct: false, problems: ['stated a figure the data cannot support'] });
+    const invents = (n: number) => ({ ...turn, replyText: `${turn.replyText}\n\nAbout ${n} laptops are likely to run out by 31 Dec.` });
+    expect(grade(invents(13))).toMatchObject({ correct: false, problems: ['stated a figure the data cannot support'] });
+    // The cost of accepting the sum or difference of two served numbers (#46714): 12 is one here by chance.
+    expect(grade(invents(12))).toMatchObject({ correct: true, problems: [] });
   });
 });
