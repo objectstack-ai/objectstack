@@ -150,6 +150,15 @@ The rules that keep it right:
 A host behind its own reverse proxy still declares that proxy with `server.trustProxy`;
 `transportPeerAddress` reports the hop that connected to the app, which is the proxy.
 
+## Request id
+
+Every request has one id, by the main server's rule: the caller's `X-Request-Id` when it
+is valid (128 characters at most, `A-Za-z0-9._:-`), otherwise a minted `req_<hex>`. Every
+answer carries it in `X-Request-Id`, and an app mounted inside another keeps the id the
+outer one gave. The header name is fixed on this app: the dispatcher plugin's
+`observability` options do not reach it. A host with an id of its own sets it as
+`x-request-id` on the request before this app handles it.
+
 ## Inbound rate limit
 
 `createHonoApp` takes the same inbound rate limit the main server installs from

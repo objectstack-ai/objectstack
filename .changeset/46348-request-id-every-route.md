@@ -22,14 +22,15 @@ routes got one.
   every route it serves. Every answer carries `X-Request-Id` (the settings and
   data APIs, raw mounts, refusals and 404s included), and a handler or a
   middleware reads it as `req.requestId`. An app built with `createHonoApp`
-  (`@objectstack/hono`) answers `X-Request-Id` by the same rule.
+  (`@objectstack/hono`) answers `X-Request-Id` by the same rule, always on that
+  header. A request that passes both keeps one id.
 - Both settings audits record that id, and so does the log line of a settings
   route that fails with a 5xx.
 - `IHttpRequest.requestId` and `IHttpServer.configureRequestId` are new and
   optional in `@objectstack/spec/contracts`. A transport that implements
   neither is served as before: the dispatcher makes ids for its own routes.
 - `observability.requestIdHeader` and `observability.generateRequestId` now
-  apply to every route of the server, not only to the dispatcher's.
+  apply to every route of the main server, not only to the dispatcher's.
 
 **An id of 129 to 200 characters is now replaced.** A caller's `X-Request-Id`
 used to be accepted up to 200 characters; the limit is now 128, the width of

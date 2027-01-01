@@ -36,6 +36,16 @@ export function installRequestId(app: Hono): RequestIds {
     app.use('*', async (c, next) => {
         const id = resolveRequestId({ 'x-request-id': c.req.header('x-request-id') }, generate);
         ids.set(c, id);
+        try {
+            // On the request too, so one that passes a second lane (an app
+            // mounted inside another, which may hand it a rebuilt `Request`)
+            // finds this id there and keeps it.
+            c.req.raw.headers.set('x-request-id', id);
+        } catch {
+            // A runtime whose request headers are immutable: a mounted app
+            // that gets no id from the caller then makes its own, and the
+            // outer lane's is the one answered.
+        }
         await next();
         try {
             // In place, so the answer is not rebuilt for one header.
