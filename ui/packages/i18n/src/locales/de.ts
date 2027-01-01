@@ -1568,7 +1568,7 @@ const de = {
     related: "Verknüpft",
     relatedRecords: "{{count}} Datensätze",
     relatedRecordOne: "{{count}} Datensatz",
-    noRelatedRecords: "Keine verknüpften Datensätze gefunden",
+    noRelatedRecords: "Keine sichtbaren Datensätze",
     loading: "Wird geladen…",
     copyToClipboard: "In Zwischenablage kopieren",
     copied: "Kopiert!",

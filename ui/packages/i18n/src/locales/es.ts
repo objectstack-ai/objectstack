@@ -1600,7 +1600,7 @@ const es = {
     related: "Relacionados",
     relatedRecords: "{{count}} registros",
     relatedRecordOne: "{{count}} registro",
-    noRelatedRecords: "No se encontraron registros relacionados",
+    noRelatedRecords: "No hay registros que pueda ver",
     loading: "Cargando…",
     copyToClipboard: "Copiar al portapapeles",
     copied: "¡Copiado!",

@@ -1568,7 +1568,7 @@ const ko = {
     related: "관련",
     relatedRecords: "{{count}}개 레코드",
     relatedRecordOne: "{{count}}개 레코드",
-    noRelatedRecords: "관련 레코드를 찾을 수 없습니다",
+    noRelatedRecords: "볼 수 있는 레코드가 없습니다",
     loading: "로딩 중…",
     copyToClipboard: "클립보드에 복사",
     copied: "복사됨!",

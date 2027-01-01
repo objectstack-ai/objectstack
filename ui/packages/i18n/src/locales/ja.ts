@@ -1568,7 +1568,7 @@ const ja = {
     related: "関連",
     relatedRecords: "{{count}} 件のレコード",
     relatedRecordOne: "{{count}} 件のレコード",
-    noRelatedRecords: "関連レコードが見つかりません",
+    noRelatedRecords: "表示できるレコードがありません",
     loading: "読み込み中…",
     copyToClipboard: "クリップボードにコピー",
     copied: "コピーしました！",

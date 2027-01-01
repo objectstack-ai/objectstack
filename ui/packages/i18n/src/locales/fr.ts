@@ -1604,7 +1604,7 @@ const fr = {
     related: "Associés",
     relatedRecords: "{{count}} enregistrements",
     relatedRecordOne: "{{count}} enregistrement",
-    noRelatedRecords: "Aucun enregistrement associé trouvé",
+    noRelatedRecords: "Aucun enregistrement visible",
     loading: "Chargement…",
     copyToClipboard: "Copier dans le presse-papiers",
     copied: "Copié !",

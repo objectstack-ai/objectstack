@@ -2024,7 +2024,7 @@ const en = {
     related: 'Related',
     relatedRecords: '{{count}} records',
     relatedRecordOne: '{{count}} record',
-    noRelatedRecords: 'No related records found',
+    noRelatedRecords: 'No records you can see',
     loading: 'Loading…',
     copyToClipboard: 'Copy to clipboard',
     copied: 'Copied!',
