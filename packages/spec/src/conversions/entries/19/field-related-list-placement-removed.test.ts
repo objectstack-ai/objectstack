@@ -176,3 +176,65 @@ describe('field-related-list-placement-removed — parent-held keys and .custom 
     expect(notices[0]!.to).toContain('.custom extension');
   });
 });
+
+/** The entry on the root of an app of two packages, `sales` with the parent and `billing` with the child: frozen, so copy-on-write or it throws. */
+const freeze = <T>(value: T): T => {
+  if (value !== null && typeof value === 'object') { Object.freeze(value); Object.values(value).forEach(freeze); }
+  return value;
+};
+function runApp(sales: Record<string, unknown>, billing: Record<string, unknown>) {
+  const notices: ConversionApplication[] = [];
+  const stack = freeze(structuredClone({ packages: [
+    { manifest: { id: 'billing', dependencies: { sales: '^1.0.0' }, ...billing } }, { manifest: { id: 'sales', ...sales } },
+  ] }));
+  const convert = (input: Record<string, unknown>, emit: (n: ConversionApplication) => void) =>
+    conversion().apply(input, emit, { atRest: true, reportTodo: () => { throw new Error('a TODO at rest'); } }) as typeof stack;
+  const out = convert(stack, (n) => notices.push(n));
+  expect(convert(out, () => { throw new Error('converted again'); })).toBe(out);
+  const [child, parent] = out.packages.map((p) => p.manifest as Record<string, any>);
+  return { stack, out, child: child!, parent: parent!, notices, salesKept: out.packages[1] === stack.packages[1] };
+}
+
+describe('field-related-list-placement-removed — an app of several packages at rest, the parent in a sister package', () => {
+  const quote = (extra: Record<string, unknown> = {}) => ({ name: 'quote', label: 'Quote', fields: { name: { type: 'text' } }, ...extra });
+  const primary = child({ relatedList: 'primary' });
+  const table = { key: 'payment', label: 'Payment', relatedList: 'payment.quote' };
+
+  it("a parent that declares groups keeps them: the child's package places the table before the trailing collapsed ones", () => {
+    const fieldGroups = [{ key: 'basics', label: 'Basics' }, { key: 'more', label: 'More', collapse: 'collapsed' }];
+    const { salesKept, child: billing, notices } = runApp({ objects: [quote({ fieldGroups })] }, { objects: [primary] });
+    expect(salesKept).toBe(true);
+    expect(billing).toMatchObject({ objects: [child({})], objectExtensions: [{ extend: 'quote', place: [{ group: table, before: 'more' }] }] });
+    expect(billing.objects[0].fields.quote).not.toHaveProperty('relatedList');
+    expect(notices.map((n) => n.path)).toEqual(['packages[0].manifest.objectExtensions[0].place[0]']);
+    expect(notices[0]!.from).toBe("packages[0].manifest.objects[0].fields.quote.relatedList: 'primary'");
+  });
+
+  it('a parent that declares none gets the group in its own package, headed by the title the form gave the table', () => {
+    const { parent: sales, child: billing } = runApp({ objects: [quote()] }, { objects: [child({ relatedList: 'primary', inlineTitle: 'Paid' })] });
+    expect(sales.objects[0].fieldGroups).toEqual([{ ...table, label: 'Paid' }]);
+    expect(billing).not.toHaveProperty('objectExtensions');
+  });
+
+  it('a group that places the list already: only the key goes', () => {
+    for (const relatedList of ['payment', 'payment.quote']) {
+      const { salesKept, child: billing, notices } = runApp({ objects: [quote({ fieldGroups: [{ key: 'paid', label: 'Paid', relatedList }] })] }, { objects: [primary] });
+      expect(salesKept).toBe(true);
+      expect(billing.objects).toEqual([child({})]);
+      expect(notices).toEqual([{ from: "'primary'", to: '(removed)', path: 'packages[0].manifest.objects[0].fields.quote.relatedList' }]);
+    }
+  });
+
+  it("leaves to each body's own pass: a parent outside the app or in the same package, and groups a .custom extension replaces", () => {
+    const custom = { objectExtensions: [{ extend: 'quote', fieldGroups: [{ key: 'other', label: 'Other' }] }] };
+    for (const [sales, billing] of [
+      [{ objects: [{ name: 'other' }] }, { objects: [primary] }],
+      [{ objects: [{ name: 'other' }] }, { objects: [quote(), primary] }],
+      [{ objects: [quote({ fieldGroups: [{ key: 'basics', label: 'Basics' }] })], ...custom }, { objects: [primary] }],
+    ]) {
+      const { stack, out, notices } = runApp(sales!, billing!);
+      expect(out).toBe(stack);
+      expect(notices).toEqual([]);
+    }
+  });
+});

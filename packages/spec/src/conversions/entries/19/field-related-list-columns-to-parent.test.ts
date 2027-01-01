@@ -618,11 +618,9 @@ describe("field-related-list-columns-to-parent — an app of several packages at
     const { byId, notices } = convertApp(crm({ relatedLists: ['contact'], fieldGroups: [lines] }), billing([invoice]));
     expect(byId.crm!.objects![0]).toMatchObject({ relatedLists: ['contact'], fieldGroups: [{ ...lines, tableColumns: ['status', 'name'] }] });
     expect(byId.billing).toEqual(billing([childOf('invoice', {})]));
-    // Both packages are told: the caller may keep only one of the two bodies.
-    expect(notices.map((n) => n.path)).toEqual([
-      'packages[1].manifest.objects[0].fields.acct.relatedListColumns',
-      'packages[0].manifest.objects[0].fieldGroups[0].tableColumns',
-    ]);
+    // Told once, where it landed, with the site it left: a caller that keeps only the other body names it.
+    expect(notices.map((n) => n.path)).toEqual(['packages[0].manifest.objects[0].fieldGroups[0].tableColumns']);
+    expect(notices[0]!.from).toBe('packages[1].manifest.objects[0].fields.acct.relatedListColumns: ["status","name"]');
 
     const own = convertApp(crm({ relatedLists: ['contact'], fieldGroups: [{ ...lines, tableColumns: ['name'] }] }), billing([invoice]));
     expect(own.byId.crm).toBe(own.stack.packages[0]!.manifest);
