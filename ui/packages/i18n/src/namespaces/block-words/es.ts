@@ -100,6 +100,9 @@ const es = {
   recordReadBasis: {
     approvalStep: "Este registro está abierto para usted solo mientras su aprobación está pendiente. Puede leerlo y decidir.",
   },
+  navUnknownName: {
+    reason: "Este elemento del menú no se puede abrir: su configuración usa «{{name}}», que no existe. Pida a un administrador que lo corrija.",
+  },
 };
 
 export default es;

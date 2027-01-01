@@ -667,6 +667,46 @@ describe('[#44363] audit rows record the package of the item they concern', () =
         expect(denial.package_id).toBe(TEST_PKG);
     });
 
+    it('saveMetaItem: the `metadata_conflict` row names the package the save writes into, and none when it is not known', async () => {
+        const h = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(h.engine);
+        const save = (extra: Record<string, unknown>) => protocol.saveMetaItem({
+            type: 'view', name: 'case_grid', item: viewBody('next'), actor: 'admin', ...extra,
+        } as any);
+        await save({ packageId: TEST_PKG });
+        // adr0112-ok: D6b — persisted audit column, its own vocabulary
+        const conflicts = () => opRows(h, 'save').filter((a) => a.code === 'metadata_conflict').map((a) => a.package_id);
+        const refuse = async (extra: Record<string, unknown>) => {
+            const caught = await rejection(() => save(extra));
+            expect(caught?.code, JSON.stringify(extra)).toBe('METADATA_CONFLICT');
+            expect(caught?.status).toBe(409);
+        };
+        // The named package.
+        await refuse({ packageId: TEST_PKG, parentVersion: 'sha256:stale' });
+        // A draft naming none: the package of the item's active row.
+        await refuse({ mode: 'draft', parentVersion: 'sha256:stale' });
+        // A create: the package whose row holds the name.
+        await refuse({ packageId: TEST_PKG, createOnly: true });
+        // A draft naming none whose caller read the parent itself: not known, never guessed.
+        await refuse({ mode: 'draft', storedParentVersion: 'sha256:stale' });
+        expect(conflicts()).toEqual([TEST_PKG, TEST_PKG, TEST_PKG, null]);
+    });
+
+    it('deleteMetaItem: an empty package names none, so its rows record none', async () => {
+        const h = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(h.engine);
+        const at = { type: 'view', name: 'case_grid', packageId: '', actor: 'admin' };
+        h.rows.set(keyOf({ type: 'view', name: 'case_grid', state: 'active', package_id: '' }), {
+            id: 'row_empty', type: 'view', name: 'case_grid', package_id: '', state: 'active',
+            metadata: JSON.stringify(viewBody('v1')), version: 1,
+        });
+        const caught = await rejection(() => protocol.deleteMetaItem({ ...at, parentVersion: 'sha256:stale' } as any));
+        expect(caught?.code).toBe('METADATA_CONFLICT');
+        expect(caught?.status).toBe(409);
+        await protocol.deleteMetaItem(at as any);
+        expect(opRows(h, 'delete').map((a) => [a.outcome, a.package_id])).toEqual([['denied', null], ['allowed', null]]);
+    });
+
     it('rollbackMetaItem: the lock gate reads the package the rollback named, and its `item_locked` row records it', async () => {
         const h = makeStubEngine();
         // `environmentId` arms the ADR-0010 lock gate.

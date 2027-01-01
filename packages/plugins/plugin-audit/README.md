@@ -51,8 +51,8 @@ await kernel.use(
 );
 ```
 
-`getLocale` sets the language activity summaries are written in
-([below](#activity-summary-language--getlocale)), and `datasetQueryAudit: { datasets: [...] }`
+`getLocale` sets the language @mention and reply notification titles are written in
+([below](#notification-title-language--getlocale)), and `datasetQueryAudit: { datasets: [...] }`
 opts saved datasets in to `dataset_query` rows. `readAudit`
 accepts exactly three settings, no others:
 
@@ -66,13 +66,13 @@ accepts exactly three settings, no others:
 plugin does **not** forward. Setting it requires calling `installReadAuditWriter` directly
 against the engine; there is no plugin-level spelling for it.
 
-### Activity summary language — `getLocale`
+### Notification title language — `getLocale`
 
-`sys_activity.summary` and the @mention notification title are written in one language,
-chosen per write. Without options it is the deployment's settings-derived
-`localization.locale` (ADR-0053). A host that knows better per organization passes a
-resolver, which is asked first with the write's `tenantId` and `userId` (for an @mention
-title, the mentioned recipient):
+The titles of the @mention and comment reply notifications are written in one language,
+chosen per write. Without options it is the organization's language: the Localization setting
+(`localization.locale`) when somebody set it, else the app's declared `i18n.defaultLocale`.
+A host that knows better per organization passes a resolver, which is asked first with the
+write's `tenantId` and `userId` (the notified person):
 
 ```typescript
 await kernel.use(
@@ -86,15 +86,17 @@ await kernel.use(
 | The resolver… | The write's locale |
 |---|---|
 | answers a well-formed BCP-47 tag | that tag, canonicalized (`zh-cn` → `zh-CN`) |
-| answers `undefined`, `null` or a blank string | the settings-derived locale |
-| answers a malformed tag (`zh_CN`) or a non-string | the settings-derived locale, logged once at `warn` |
-| throws, or its promise rejects | the settings-derived locale, logged once at `warn` with the error; the audited write still lands |
+| answers `undefined`, `null` or a blank string | the organization's language |
+| answers a malformed tag (`zh_CN`) or a non-string | the organization's language, logged once at `warn` |
+| throws, or its promise rejects | the organization's language, logged once at `warn` with the error; the audited write still lands |
 
-Precedence is host first, settings second, and there is no third source. The writer memoizes
+Precedence is host first, the organization's language second, and there is no third source. The writer memoizes
 the answer per tenant/user scope for a short TTL, so a resolver may read its own storage
 directly. The locale only picks the message catalog: one the i18n service has no catalog for
-degrades the way a settings-derived locale does, to the service's declared fallback and then to
-the English literal. A summary is rendered once, when the row is written.
+degrades the way the organization's language does, to the service's declared fallback and then to
+the English literal. A title is rendered once, when the notification is written.
+`sys_activity.summary` does not ask it: a summary is stored in English and served in each
+reader's own language.
 
 The plugin depends on the ObjectQL engine (`com.objectstack.engine.objectql`) and resolves
 it at `kernel:ready`. If no engine is available it logs a warning and installs no writers.

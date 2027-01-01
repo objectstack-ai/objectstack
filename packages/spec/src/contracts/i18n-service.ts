@@ -371,6 +371,26 @@ export interface II18nService {
      */
     replaceAuthoredTranslations?(byLocale: Record<string, Record<string, unknown>>): void;
 
+    /**
+     * The authored layer alone for one language: what
+     * {@link replaceAuthoredTranslations} last handed over, without the static
+     * bundles {@link getTranslations} merges it with.
+     *
+     * [#46993] It is how a reader tells a translation an organization stored
+     * from one a package shipped: a stored one wins over a label somebody
+     * changed, a shipped one yields to it (`translateObject`,
+     * `@objectstack/spec/system`).
+     *
+     * `locale` names one language, in any of its spellings; no other language
+     * answers for it. An empty `{}` when nothing is stored for it.
+     *
+     * Optional: with an engine without it, a changed label is shown as written
+     * in every language.
+     *
+     * @param locale - BCP-47 locale code
+     */
+    getAuthoredTranslations?(locale: string): Record<string, unknown>;
+
     // ── Diff detection ─────────────────────────────────────────────────
 
     /**

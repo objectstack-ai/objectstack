@@ -340,7 +340,12 @@ function startsWithLabel(segment: string, label: string): boolean {
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Every `Setup → …` path in `text` (`app` and `arrow` localized) whose group or entry step is not live. */
+/**
+ * Every `Setup → …` path in `text` (`app` and `arrow` localized) whose group or
+ * entry step is not live. An app name that is the tail of a live group label
+ * starts no path: Korean Setup is "설정" and Company Settings "회사 설정", so
+ * "회사 설정 → 환율" is a group and its entry.
+ */
 function staleSetupPaths(
   text: string,
   groupLabels: string[],
@@ -350,6 +355,8 @@ function staleSetupPaths(
 ): string[] {
   const stale: string[] = [];
   for (const m of text.matchAll(new RegExp(`${escapeRegExp(app)} ${arrow} ([^\\n]*)`, 'g'))) {
+    const upToApp = text.slice(0, m.index + app.length);
+    if (groupLabels.some((l) => l.length > app.length && l.endsWith(app) && endsWithLabel(upToApp, l))) continue;
     const [group = '', entry] = m[1].split(arrow).map((s) => s.trim());
     const groupOk = groupLabels.some((l) => startsWithLabel(group, l));
     const entryOk = entry === undefined || entryLabels.some((l) => startsWithLabel(entry, l));
@@ -474,6 +481,11 @@ describe('runtime text names the Setup path Setup shows', () => {
     expect(check('使用 系统设置 → 本地化 → 默认时区。')).toHaveLength(1);
     expect(check('在“系统设置 → 认证”中开启')).toHaveLength(1);
     expect(check('使用 系统设置 → 公司设置 → 语言与区域 → 默认时区。')).toEqual([]);
+    // The app name as the tail of a live group label starts no path; alone it does.
+    const ko = liveLabels('ko');
+    const koCheck = (text: string) => staleSetupPaths(text, groupLabelsOf(ko), entryLabelsOf(ko), ko.get('app'));
+    expect(koCheck('"회사 설정 → 환율"에서')).toEqual([]);
+    expect(koCheck('"설정 → 환율"에서')).toHaveLength(1);
     const ar = liveLabels('ar');
     const arCheck = (text: string) => staleSetupPaths(text, groupLabelsOf(ar), entryLabelsOf(ar), ar.get('app'), '←');
     expect(arCheck('في الإعداد ← المصادقة ← مفاتيح API')).toHaveLength(1);

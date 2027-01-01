@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { translateObject, type TranslationBundle } from '@objectstack/spec/system';
+import { itemTranslateOptions, translateObject, type TranslationBundle } from '@objectstack/spec/system';
 import { QUEUE_FIELD_DEF, OWNER_FIELD_DEF } from '@objectstack/spec/data';
 import { restoreTranslatedEchoes, translatedEchoLocales } from './protocol-translated-echo.js';
 import { ProtocolDiscoveryAndBasesFacet } from './protocol-discovery-and-bases.js';
@@ -361,5 +361,69 @@ describe('[#47374] the save door\'s catalog holds the platform languages the pro
     it('a language nothing is held for adds no entry, and a service that offers none answers no catalog', () => {
         expect(Object.keys(catalogOf(service(['zh-Hans', 'en'])) ?? {}).sort()).toEqual(['ar', 'en', 'zh-Hans']);
         expect(catalogOf(service([]))).toBeUndefined();
+    });
+});
+
+/**
+ * [#46993] The read serves a field the customer renamed AND translated in the
+ * stored translation. The save of that read must store the changed label,
+ * never the translation: stored, it would be what every language reads.
+ */
+describe('[#46993] a label the customer changed and translated, read and saved back', () => {
+    const packaged = { name: 'crm_deal', _packageId: 'com.example.crm', label: 'Deal', fields: { title: { type: 'text', label: 'Title' } } };
+    const storedRow = { name: 'crm_deal', label: 'Deal', fields: { title: { type: 'text', label: 'Headline' } } };
+    const title = (label: string) => ({ objects: { crm_deal: { fields: { title: { label } } } } });
+    const AUTHORED: Record<string, any> = { 'zh-Hans': title('抬头'), en: title('Old heading') };
+    const i18n = {
+        getLocales: () => ['en', 'zh-Hans'],
+        getTranslations: (locale: string) => AUTHORED[locale] ?? {},
+        getAuthoredTranslations: (locale: string) => AUTHORED[locale] ?? {},
+        getSourceLocale: () => 'en',
+        getDefaultLocale: () => 'en',
+        getPackageSourceLocale: () => 'en',
+    };
+    const save = async (item: unknown, service: unknown = i18n) => {
+        const host: any = {
+            engine: { registry: {} },
+            getPackagedObjectBase: () => packaged,
+            getPackagedFieldPatchBases: () => [],
+            getPackageTranslationBundle: async () => undefined,
+            getServicesRegistry: () => new Map<string, unknown>([['i18n', service]]),
+        };
+        host.registeredTranslationBundle = () => ProtocolDiscoveryAndBasesFacet.registeredTranslationBundle(host);
+        return await ProtocolDiscoveryAndBasesFacet.restoreTranslatedObjectEchoes(
+            host,
+            { type: 'object', name: 'crm_deal', item } as any,
+            { headAt: async () => ({ head: { body: storedRow }, packageId: null }) } as any,
+            { type: 'object', name: 'crm_deal', org: 'env' } as any,
+            'publish',
+        ) as any;
+    };
+    const readIn = (locale: string): any => translateObject(storedRow as any, AUTHORED as TranslationBundle, {
+        ...itemTranslateOptions(i18n, locale, 'com.example.crm'),
+        packagedBase: packaged,
+    });
+
+    it('stores the changed label', async () => {
+        const echo = readIn('zh-Hans');
+        expect(echo.fields.title.label).toBe('抬头');
+        const { item, restored } = await save({ ...echo, description: 'edited' });
+        expect(item.fields.title.label).toBe('Headline');
+        expect(restored).toEqual([{ path: 'fields.title.label', from: '抬头', to: 'Headline' }]);
+    });
+
+    it('a name typed by a source-language reader is kept, also where it is the text stored in that language', async () => {
+        expect(readIn('en').fields.title.label).toBe('Headline');
+        const { item, restored } = await save({ ...storedRow, fields: { title: { type: 'text', label: 'Old heading' } } });
+        expect(item.fields.title.label).toBe('Old heading');
+        expect(restored).toEqual([]);
+    });
+
+    it('with a service that cannot tell stored from shipped, nothing is restored: the read served no translation', async () => {
+        const { item } = await save(
+            { ...storedRow, fields: { title: { type: 'text', label: '抬头' } } },
+            { ...i18n, getAuthoredTranslations: undefined },
+        );
+        expect(item.fields.title.label).toBe('抬头');
     });
 });
