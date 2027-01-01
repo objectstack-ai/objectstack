@@ -12,9 +12,10 @@ import { describe, expect, it } from 'vitest';
 import { SchemaRegistry, checkNavContributionGroupRenames } from '@objectstack/objectql';
 import { SETUP_APP, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-objects/apps';
 import { DatasourceAdminServicePlugin } from '../datasource-admin-plugin.js';
-// The SQL driver the plugin's source loads with a dynamic import, paid during
+// The two drivers the plugin's source loads with a dynamic import, paid during
 // collection rather than inside a clocked case (check-test-source-alias, "The source reach").
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 
 type AnyRec = Record<string, any>;
 
