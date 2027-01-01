@@ -67,7 +67,7 @@ describe("the identity move leaves a person's own files alone", () => {
       const { status, out } = run(template);
 
       expect(status, out).toBe(0);
-      expect(out).toContain('Environment created!');
+      expect(out).toContain('Project created!');
       expect(fs.readFileSync(path.join(projectDir, MINE_REL), 'utf8')).toBe(MINE);
       // The move still ran over what the scaffold wrote.
       const config = fs.readFileSync(path.join(projectDir, 'objectstack.config.ts'), 'utf8');

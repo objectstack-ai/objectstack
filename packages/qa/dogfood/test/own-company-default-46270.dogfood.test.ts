@@ -495,10 +495,9 @@ describe('[#46270] own company in the default visibility', () => {
   }, 60_000);
 });
 
-describe('[#46270] a change of owner on a store that leaves out a column nobody wrote', () => {
+describe('[#46270] a change of owner on a record whose owner or queue is empty', () => {
   it('an empty owner or queue sent back is no change, another person\'s id is, and so is an owner the caller does not read', async () => {
     const stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
-      databaseDriver: 'memory',
       security: new SecurityPlugin({
         defaultPermissionSets: [...securityDefaultPermissionSets, baseline, TRANSFER, OWNER_HIDDEN], fallbackPermissionSet: baseline.name,
       }),
@@ -513,9 +512,8 @@ describe('[#46270] a change of owner on a store that leaves out a column nobody 
       await driver.create(CUSTOMER, { id: 'owned', name: 'owned', owner_id: 'ann', owning_company_id: 'ocd_east', ...own });
       await driver.create(CUSTOMER, { id: 'nobody', name: 'nobody', owning_company_id: 'ocd_east', ...own });
       const row = (recordId: string) => driver.findOne(CUSTOMER, { where: { id: recordId } });
-      expect([Object.keys(await row('owned')).includes('queue'), Object.keys(await row('nobody')).includes('owner_id')], 'the premise: the columns are left out').toEqual([false, false]);
+      expect([(await row('owned')).queue ?? null, (await row('nobody')).owner_id ?? null], 'the premise: the columns are empty').toEqual([null, null]);
 
-      // This driver refuses a write that names an organization, as a request of a signed-in person does: the engine is asked without one.
       const GRANT: Record<string, string> = { amy: TRANSFER.name, eve: OWNER_HIDDEN.name };
       let mark = 0;
       const saves = async (person: string, recordId: string, more: Record<string, unknown>) => {

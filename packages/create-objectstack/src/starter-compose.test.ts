@@ -135,7 +135,7 @@ describe('the Starter README', () => {
     // follows what the project starts with.
     expect(headings.filter((h) => blankHeadings.includes(h))).toEqual(blankHeadings);
     expect(headings.indexOf('Search the help articles')).toBe(headings.indexOf('What this project starts with') + 1);
-    expect(out.startsWith('# Blank\n\nAn ObjectStack environment that starts with companies')).toBe(true);
+    expect(out.startsWith('# Blank\n\nAn ObjectStack project that starts with companies')).toBe(true);
     expect(out).not.toContain('<!--');
     // Every section the Starter's file carries is in the result, word for word.
     for (const s of splitReadme(sections.replace(/^<!--[\s\S]*?-->\n*/, '')).sections) {

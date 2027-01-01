@@ -688,4 +688,6 @@ its download / scan half is M2 / M3; Phase 4 (sandbox tier) = M3; Phase 5
   Phase 4, `15fcd360d`, 2026-06-11.)*
 - `packages/runtime/src/package-state-store.ts` — per-environment disable-state persistence
 - `packages/cli/src/commands/package/publish.ts` — existing package publish pipeline
-- `packages/drivers/driver-memory/objectstack.config.ts` — example plugin manifest (`ObjectStackManifest`)
+- `driver-memory`'s `objectstack.config.ts` — example plugin manifest (`ObjectStackManifest`)
+
+> **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** The `driver-memory` manifest above is history from 19.2 on, which ships without that driver (maintainer's decision of 2027-01-01).

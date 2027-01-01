@@ -137,7 +137,7 @@ async function boot() {
   const rows = (name: string) => engine.rows
     .filter((r: Row) => r.type === 'datasource' && r.name === name)
     .map((r: Row) => ({ package_id: r.package_id ?? null, state: r.state, metadata: r.metadata }));
-  return { door, protocol, rows, registry };
+  return { door, protocol, rows, registry, engine, start: () => plugin.start(ctx) };
 }
 
 describe('[#40125] the Setup datasource create over the real kernel save: a pending draft of the name takes it', () => {
@@ -169,5 +169,59 @@ describe('[#40125] the Setup datasource create over the real kernel save: a pend
     await b.door.createDatasource({ name: 'wh', label: 'Warehouse', ...SQLITE }, undefined, { package: LANDING });
 
     expect(b.rows('wh').map((r: Row) => [r.package_id, r.state])).toEqual([[LANDING, 'active']]);
+  });
+});
+
+describe('the metadata door refuses a file the admin door refuses, over the real kernel save', () => {
+  const save = (b: Awaited<ReturnType<typeof boot>>, item: Row, over: Row = {}) => b.protocol.saveMetaItem({
+    type: 'datasource', name: item.name, item, packageId: LANDING, ...over,
+  } as any);
+  const thrown = (p: Promise<unknown>): Promise<any> => p.then(() => null, (e: unknown) => e);
+  /** A row stored before this refusal: laid into the store, past every door. */
+  const lay = (b: Awaited<ReturnType<typeof boot>>, item: Row, state = 'active') => b.engine.rows.push({
+    id: `laid_${state}_${item.name}`, type: 'datasource', name: item.name, state, package_id: LANDING, version: 1, metadata: JSON.stringify(item),
+  });
+  const OLD = { name: 'old', label: 'Old', driver: 'sqlite', config: { filename: 'file:data/x.db' } };
+
+  it.each([
+    ['sqlite, a `file:` url', { driver: 'sqlite', config: { filename: 'file:data/x.db' } }, 'config.filename'],
+    ['sqlite-wasm, a `file:` url', { driver: 'sqlite-wasm', config: { filename: 'file:data/x.db' } }, 'config.filename'],
+    ['sqlite, an environment file', { driver: 'sqlite', config: { filename: '.env' } }, 'config.filename'],
+    ['turso, `file:` twice', { driver: 'turso', config: { url: 'file:file:data/x.db' } }, 'config.url'],
+  ])('%s: the same answer from both doors, for a draft too, and nothing stored', async (_case, declared, key) => {
+    const b = await boot();
+    await b.start();
+    const item = { name: 'wh', label: 'Warehouse', ...declared };
+    const admin = await thrown(b.door.createDatasource(item, undefined, { package: LANDING }));
+    for (const mode of ['publish', 'draft']) {
+      const err = await thrown(save(b, structuredClone(item), { mode }));
+      expect(err, `the ${mode} save was taken`).not.toBeNull();
+      expect({ code: err.code, status: err.status }).toEqual({ code: 'DATASOURCE_ADMIN_ERROR', status: 400 });
+      expect({ message: err.message, details: err.details }).toEqual({ message: admin.message, details: admin.details });
+      expect(err.issues).toEqual([{ path: key, message: expect.any(String), code: 'custom' }]);
+    }
+    expect(b.rows('wh')).toEqual([]);
+  });
+
+  it('a plain path, `:memory:` and a driver with no file are saved as before', async () => {
+    const b = await boot();
+    await b.start();
+    await save(b, { name: 'plain', label: 'Plain', driver: 'sqlite', config: { filename: 'data/x.db' } });
+    await save(b, { name: 'mem', label: 'Mem', ...SQLITE });
+    await save(b, { name: 'pg', label: 'Pg', driver: 'postgres', config: { host: 'db', database: 'x', username: 'u' } });
+    for (const name of ['plain', 'mem', 'pg']) expect(b.rows(name).map((r: Row) => r.state)).toEqual(['active']);
+  });
+
+  it('a row stored with such a path is restored at a start, can be edited where it stands, and can be repaired', async () => {
+    const b = await boot();
+    lay(b, OLD);
+    await b.start();
+    expect(b.registry.get('old')).toMatchObject({ label: 'Old' });
+
+    await save(b, { ...OLD, label: 'Switched off', active: false });
+    expect(JSON.parse(b.rows('old')[0].metadata)).toMatchObject({ label: 'Switched off', active: false });
+    expect(await thrown(save(b, { ...OLD, config: { filename: 'file:data/y.db' } }))).toMatchObject({ code: 'DATASOURCE_ADMIN_ERROR', status: 400 });
+    await save(b, { ...OLD, config: { filename: 'data/x.db' } });
+    expect(JSON.parse(b.rows('old')[0].metadata).config).toEqual({ filename: 'data/x.db' });
   });
 });

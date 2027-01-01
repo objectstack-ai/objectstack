@@ -66,21 +66,8 @@ import '@objectstack/plugin-security';
 // import would fail collection. Absent is also what it is here: like every other
 // optional dependency, it is irrelevant to this file's subject, which is still
 // the REAL `@objectstack/plugin-security` chain, unmocked.
-//
-// `@objectstack/driver-memory` is mocked absent as well. DevPlugin imports
-// `@objectstack/runtime` on the line BEFORE the driver and that import throws,
-// so the driver import is never evaluated and this mock never fires (probed: a
-// marker in such a factory printed 0 times while one in the runtime factory
-// printed 8). It exists because editing this file for #39789 put it in
-// `check:test-source-alias` scope, which asks a test that statically reaches
-// `dev-plugin.ts`'s lazy driver import to pay that load at collection or to mock
-// it. A not-found-throwing replacement loads nothing and is not a consumer of a
-// driver under the #5704/#6664 retirement census; it is ledgered as
-// `mock-replacement` in `scripts/driver-memory-census.ledger.json`, like the
-// sibling plugin-dev suites.
 vi.mock('@objectstack/objectql', () => { throw Object.assign(new Error("Cannot find package '@objectstack/objectql'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/runtime', () => { throw Object.assign(new Error("Cannot find package '@objectstack/runtime'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
-vi.mock('@objectstack/driver-memory', () => { throw Object.assign(new Error("Cannot find package '@objectstack/driver-memory'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/plugin-sharing', () => { throw Object.assign(new Error("Cannot find package '@objectstack/plugin-sharing'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/service-i18n', () => { throw Object.assign(new Error("Cannot find package '@objectstack/service-i18n'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/service-storage', () => { throw Object.assign(new Error("Cannot find package '@objectstack/service-storage'"), { code: 'ERR_MODULE_NOT_FOUND' }); });

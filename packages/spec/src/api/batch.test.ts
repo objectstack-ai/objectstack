@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { z } from 'zod';
 import {
   BatchOperationType,
   BatchRecordSchema,
@@ -9,6 +10,7 @@ import {
   BatchUpdateResponseSchema,
   DeleteManyRequestSchema,
   BatchApiContracts,
+  type BatchUpdateRequest,
 } from './batch.zod';
 
 describe('BatchOperationType', () => {
@@ -460,6 +462,60 @@ describe('[#41614] BatchUpdateRequestSchema.matchFields', () => {
     });
     expect(parsed.success).toBe(true);
     if (parsed.success) expect(parsed.data).not.toHaveProperty('matchFields');
+  });
+});
+
+describe('[#47192] BatchUpdateRequestSchema refuses a matchFields it would not read', () => {
+  const row = { data: { erp_ref: 'E-1' } };
+  const keyed = { ...row, matchFields: ['erp_ref'] };
+  const stray = { matchFields: ['erp_ref'] };
+  it.each([
+    ['in options of an upsert', { operation: 'upsert', records: [row], options: stray }, ['options', 'matchFields'], 'move'],
+    ['on a row of an upsert', { operation: 'upsert', records: [row, keyed] }, ['records', 1, 'matchFields'], 'move'],
+    ['in both places, options named', { operation: 'upsert', records: [keyed], options: stray }, ['options', 'matchFields'], 'move'],
+    ['beside a well-placed one', { operation: 'upsert', ...stray, records: [row], options: stray }, ['options', 'matchFields'], 'delete'],
+    ['on another operation', { operation: 'create', records: [keyed] }, ['records', 0, 'matchFields'], 'delete'],
+    ['as a JSON null', { operation: 'upsert', records: [row], options: { matchFields: null } }, ['options', 'matchFields'], 'move'],
+    ['beside a fault of the well-placed key', { operation: 'create', ...stray, records: [row], options: stray }, ['options', 'matchFields'], 'delete'],
+  ])('%s: one issue, with the place, the repair and the code', (_label, body, path, remedy) => {
+    const parsed = BatchUpdateRequestSchema.safeParse(body);
+    expect(parsed.success).toBe(false);
+    if (parsed.success) return;
+    expect(parsed.error.issues).toHaveLength(1);
+    expect(parsed.error.issues[0]).toMatchObject({ code: 'custom', path, params: { code: 'INVALID_REQUEST' } });
+    expect(parsed.error.issues[0]?.message).toMatch(new RegExp(`: ${remedy} it\\b`));
+  });
+
+  it('a retired key beside it is a fault of shape, and is the one named', () => {
+    const parsed = BatchUpdateRequestSchema.safeParse({ operation: 'upsert', records: [row], options: { ...stray, validateOnly: true } });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) expect(parsed.error.issues.map((issue) => issue.path)).toEqual([['options', 'validateOnly']]);
+  });
+
+  it('a row\'s own data may hold a field of that name, and another undeclared key is still stripped', () => {
+    const parsed = BatchUpdateRequestSchema.safeParse({
+      operation: 'upsert', records: [{ data: { matchFields: 'x' }, note: 1 }], options: { note: 1 },
+    });
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    expect(parsed.data.records[0]).toEqual({ data: { matchFields: 'x' } });
+    expect(parsed.data.options).toEqual({ atomic: false, returnRecords: false, continueOnError: false });
+  });
+
+  it('updateMany and deleteMany, which have no such key, keep stripping it from options', () => {
+    expect(UpdateManyRequestSchema.safeParse({ records: [], options: stray }).success).toBe(true);
+    expect(DeleteManyRequestSchema.safeParse({ ids: [], options: stray }).success).toBe(true);
+  });
+
+  it('the published JSON Schema accepts no value in either place, and the type refuses one', () => {
+    const json = z.toJSONSchema(BatchUpdateRequestSchema, { io: 'input', unrepresentable: 'any' }) as any;
+    for (const place of [json.properties.options, json.properties.records.items]) {
+      expect(place.properties.matchFields).toMatchObject({ not: {} });
+      expect(place.required ?? []).not.toContain('matchFields');
+    }
+    // @ts-expect-error `matchFields` is not an option
+    const typed: BatchUpdateRequest = { operation: 'upsert', records: [], options: { matchFields: ['erp_ref'] } };
+    expect(BatchUpdateRequestSchema.safeParse(typed).success).toBe(false);
   });
 });
 
