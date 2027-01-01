@@ -168,6 +168,24 @@ describe('list_datasets output', () => {
   });
 });
 
+describe('list_datasets short entries', () => {
+  const short = { name: 'billing', label: '开票', object: 'erp_invoice', short: { measures: ['已开票金额'] }, dimensions: [], measures: [], matches: [] };
+
+  it('an entry cut short names its measures and keeps both member lists, so a reader of them still finds lists', () => {
+    const answer = { datasets: [{ ...short, membersWithheld: true }], shortNote: 'a sentence the executor wrote' };
+    expect(ListDatasetsOutputSchema.parse(answer)).toEqual(answer);
+    expect(ListDatasetsOutputSchema.safeParse({ datasets: [{ ...short, measures: undefined }] }).success).toBe(false);
+  });
+
+  it('`short` always says what the measures are called: a bare marker would read as a dataset with none', () => {
+    for (const marker of [true, {}]) {
+      const parsed = ListDatasetsOutputSchema.safeParse({ datasets: [{ ...short, short: marker }] });
+      expect(parsed.success, JSON.stringify(marker)).toBe(false);
+      expect(parsed.error?.issues[0]?.path.slice(0, 3)).toEqual(['datasets', 0, 'short']);
+    }
+  });
+});
+
 describe('list_datasets candidates', () => {
   const entry = {
     name: 'billing',

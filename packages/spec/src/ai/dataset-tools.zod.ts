@@ -312,12 +312,22 @@ export const DatasetToolCatalogMeasureSchema = lazySchema(() => z.object({
   ),
 }));
 
-/** One dataset the caller may query, with the members the caller may read. */
+/**
+ * One dataset the caller may query, with the members the caller may read.
+ *
+ * When `terms` were sent, a dataset they lead to nothing in comes back SHORT:
+ * an entry with `short`. It has to stay in the answer, because a client names
+ * it, its base object and its measures when it falls back to the records of
+ * that object (ADR-0149 D3 rule 4), and reads it to see what else the
+ * catalogue holds. Its member lists do not have to, and every question pays
+ * for them. They are empty there, and `short` is what keeps an empty list, or
+ * an absent `description`, from saying that the dataset has none.
+ */
 export const DatasetToolCatalogEntrySchema = lazySchema(() => z.object({
   name: z.string().describe('Dataset name — what `query_dataset` takes as `datasetName`'),
   label: z.string().describe('Dataset label at the caller\'s locale'),
   description: z.string().optional().describe(
-    'Dataset description at the caller\'s locale; absent when the dataset declares none',
+    'Dataset description at the caller\'s locale; absent when the dataset declares none, and on a `short` entry',
   ),
   object: z.string().describe('The dataset\'s base object, by machine name'),
   membersWithheld: z.literal(true).optional().describe(
@@ -325,8 +335,20 @@ export const DatasetToolCatalogEntrySchema = lazySchema(() => z.object({
     + 'narrowing is stated, so an answer can say a measure exists that this caller may not see (ADR-0090 D10). '
     + 'Absent when every member the dataset publishes is listed',
   ),
-  dimensions: z.array(DatasetToolCatalogDimensionSchema).describe('The dimensions this caller may group by'),
-  measures: z.array(DatasetToolCatalogMeasureSchema).describe('The measures this caller may read'),
+  short: z.object({
+    measures: z.array(z.string()).describe('The label of each measure this caller may read, at the caller\'s locale'),
+  }).optional().describe(
+    'Present when the entry is cut short: `terms` were sent, and none of them matched a member of this dataset, has a '
+    + 'candidate in it or names the field one of its measures aggregates. `dimensions` and `measures` are then empty '
+    + 'because they are left out, not because the dataset has none, and `description` is left out too. '
+    + '`list_datasets` without `terms` lists every entry whole. Absent on a whole entry',
+  ),
+  dimensions: z.array(DatasetToolCatalogDimensionSchema).describe(
+    'The dimensions this caller may group by; empty on a `short` entry, whatever the dataset has',
+  ),
+  measures: z.array(DatasetToolCatalogMeasureSchema).describe(
+    'The measures this caller may read; empty on a `short` entry, whose `short.measures` holds their labels',
+  ),
   matches: z.array(DatasetTermMatchSchema).optional().describe(
     'Each of the caller\'s `terms` that matched a member of this dataset, computed by the platform under the '
     + 'same normalization the dataset\'s own validation uses. Absent when no `terms` were sent',
@@ -344,6 +366,10 @@ export const ListDatasetsOutputSchema = lazySchema(() => z.object({
     + 'why. Absent on a complete answer',
   ),
   warning: z.string().optional().describe('Why the answer is partial; present exactly when `partial` is'),
+  shortNote: z.string().optional().describe(
+    'How to read the `short` entries and how to get them whole, in the caller\'s locale; present exactly when '
+    + '`datasets` holds one. The wording is the executor\'s',
+  ),
   candidates: z.array(DatasetTermCandidateSchema).min(1).optional().describe(
     'Members offered as possible readings of a term that matched no member of any listed dataset: for a '
     + 'clarifying question when a measure is among the term\'s candidates. A term whose candidates are all '

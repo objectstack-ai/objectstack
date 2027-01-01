@@ -41,11 +41,13 @@ import {
   type AggregatedField,
   type CandidateDataset,
   type CandidateMeasure,
+  type DatasetTermNamedField,
 } from './dataset-term-matcher.js';
 import {
   DATASET_NEXT_STEP_PRECEDENCE,
   composeDatasetNextStep,
   composeDatasetSourceLine,
+  datasetShortNote,
   filterFieldNames,
   filterStoredValues,
 } from './dataset-next-step.js';
@@ -705,9 +707,12 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     const nextStep = terms !== undefined
       ? composeDatasetNextStep({ terms, datasets: entries, candidates, namedFields, partial: warnings.length > 0, locales: sentence })
       : undefined;
+    // `nextStep` reads the whole entries; every member it names is in one that is served whole.
+    const datasets = nextStep ? shortenUnreached(entries, candidates, namedFields) : entries;
     return {
-      datasets: entries,
+      datasets,
       ...(warnings.length > 0 ? { partial: true as const, warning: warnings.join(' ') } : {}),
+      ...(datasets.some((d) => d.short) ? { shortNote: datasetShortNote(sentence) } : {}),
       ...(candidates.length > 0 ? { candidates } : {}),
       ...(nextStep ? { nextStep } : {}),
     };
@@ -885,6 +890,40 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     listDatasets,
     queryDataset,
   };
+}
+
+/**
+ * The catalogue for a caller who sent terms: the datasets the terms lead to
+ * whole, the others short. Led to means a match, a candidate, or a measure the
+ * note names beside the field a term names.
+ *
+ * A client reads this answer out of its own context for every question, and the
+ * other datasets were nearly all of it. What a short entry keeps is what a
+ * client still uses it for: `object`, and the name of the dataset and of its
+ * measures, for the line the fallback adds (D3 rule 4) and to see what else
+ * there is; and `membersWithheld`, which a client must be able to say. No
+ * description: it is a quarter of a short entry, and the labels say the same.
+ *
+ * The labels are not a way to ask again. A label sent as a term equals its
+ * measure and reads as `one_measure`, for a word the person never used (D3 rule
+ * 1), so `shortNote` names the call without terms instead.
+ */
+function shortenUnreached(
+  entries: readonly DatasetToolCatalogEntry[],
+  candidates: readonly { readonly dataset: string }[],
+  namedFields: readonly DatasetTermNamedField[],
+): DatasetToolCatalogEntry[] {
+  const reached = new Set([...candidates, ...namedFields.flatMap((f) => f.measures)].map((m) => m.dataset));
+  return entries.map((entry) => (entry.matches?.length || reached.has(entry.name) ? entry : {
+    name: entry.name,
+    label: entry.label,
+    object: entry.object,
+    ...(entry.membersWithheld ? { membersWithheld: true as const } : {}),
+    short: { measures: entry.measures.map((m) => m.label) },
+    dimensions: [],
+    measures: [],
+    matches: [],
+  }));
 }
 
 /**

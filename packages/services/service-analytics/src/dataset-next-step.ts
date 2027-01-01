@@ -317,6 +317,8 @@ interface DatasetToolCopy {
    */
   readonly noNumberTail: string;
   readonly partialTail: string;
+  /** `shortNote`: what a `short` entry leaves out, and how to get it whole. */
+  readonly shortNote: string;
   /** After a `one_measure` note: the left-out words with a measure among their candidates are asked about before use. */
   readonly leftCandidateTail: string;
   /** After a `one_measure` or `candidates_only` note: the left-out words with no measure and no reading fall back, labelled. */
@@ -362,6 +364,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     groupingTail: 'A grouping alone is no answer: ask the user which number they mean.',
     noNumberTail: 'Only when the question has no word for a thing measured, ask the user which number they mean instead.',
     partialTail: 'The catalogue was incomplete (see warning): a measure missing from this answer may still exist, so repeat the warning in the answer.',
+    shortNote: 'An entry with `short` gives only the labels of its measures: its dimensions, its description and the rest are left out. Call list_datasets without terms for every entry whole.',
     leftCandidateTail: 'For each word above with possible readings that is the user\'s own, ask the user which one is meant before using it; do not pick one.',
     leftFallbackTail: 'For those words, use the object query tools (query_records, aggregate_records) and say in the answer that no governed metric was used for them.',
     source: (ms, ds, dims) => `${ms.length === 1 ? 'Metric' : 'Metrics'}: ${ms.join(', ')} (dataset: ${ds})${dims.length > 0 ? `; grouped by: ${dims.join(', ')}` : ''}`,
@@ -395,6 +398,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     groupingTail: '只有分组维度还不能回答：问用户想看哪个数字。',
     noNumberTail: '只有当问题本身没有说要看哪个数字时，才改为问用户想看哪个数字。',
     partialTail: '数据集目录不完整（见 warning）：这里没有列出的指标仍可能存在，请在回答中转述该警告。',
+    shortNote: '带 `short` 的数据集只列出其指标的名称，维度、说明等都已省略。不带 terms 调用 list_datasets 可得到每个数据集的完整内容。',
     leftCandidateTail: '上面有候选的词，如果就是用户的原话，先问用户指的是哪一个再使用；不要替用户选。',
     leftFallbackTail: '这些词改用对象查询工具（query_records、aggregate_records），并在回答中注明它们未使用治理指标（非指标口径）。',
     source: (ms, ds, dims) => `指标：${ms.join('、')}（数据集：${ds}）${dims.length > 0 ? `；维度：${dims.join('、')}` : ''}`,
@@ -428,6 +432,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     groupingTail: '只有分組維度還不能回答：問使用者想看哪個數字。',
     noNumberTail: '只有當問題本身沒有說要看哪個數字時，才改為問使用者想看哪個數字。',
     partialTail: '資料集目錄不完整（見 warning）：這裡沒有列出的指標仍可能存在，請在回答中轉述該警告。',
+    shortNote: '帶 `short` 的資料集只列出其指標的名稱，維度、說明等都已省略。不帶 terms 呼叫 list_datasets 可取得每個資料集的完整內容。',
     leftCandidateTail: '上面有候選的詞，如果就是使用者的原話，先問使用者指的是哪一個再使用；不要替使用者選。',
     leftFallbackTail: '這些詞改用物件查詢工具（query_records、aggregate_records），並在回答中註明它們未使用治理指標（非指標口徑）。',
     source: (ms, ds, dims) => `指標：${ms.join('、')}（資料集：${ds}）${dims.length > 0 ? `；維度：${dims.join('、')}` : ''}`,
@@ -461,6 +466,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     groupingTail: 'グループ分けだけでは回答になりません：どの数値を知りたいかユーザーに確認してください。',
     noNumberTail: '質問そのものがどの数値も指していない場合に限り、代わりにどの数値を知りたいかユーザーに確認してください。',
     partialTail: 'データセットのカタログは不完全です（warning を参照）：ここにない指標が存在する可能性があるため、回答でその警告を伝えてください。',
+    shortNote: '`short` が付いたデータセットは指標の名前だけを示し、ディメンションや説明などは省略しています。terms なしで list_datasets を呼び出すと、すべてのデータセットの全項目が返ります。',
     leftCandidateTail: '候補のある上記の語がユーザー自身の書いた語であれば、使う前にどれを指しているかユーザーに確認してください。代わりに選ばないでください。',
     leftFallbackTail: 'これらの語にはオブジェクトのクエリツール（query_records、aggregate_records）を使い、管理された指標を使っていないことを回答に明記してください。',
     source: (ms, ds, dims) => `指標：${ms.join('、')}（データセット：${ds}）${dims.length > 0 ? `；ディメンション：${dims.join('、')}` : ''}`,
@@ -793,6 +799,11 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
   }
   if (source.partial) sentences.push(copy.partialTail);
   return { decision, terms: reported.map((r) => r.term), note: sentences.join(copy.sentenceGap) };
+}
+
+/** `list_datasets`' `shortNote`, in the language its `nextStep` is written in. */
+export function datasetShortNote(locales: readonly (string | undefined)[]): string {
+  return COPY[datasetToolSentenceLocale(locales)].shortNote;
 }
 
 /**
