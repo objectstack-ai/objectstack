@@ -12,6 +12,12 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@objectstack/runtime';
 import '@objectstack/metadata-core';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/cloud-connection';
+import '@objectstack/service-datasource';
 import type { SchemaStack, SchemaStackBoot } from './schema-migrate.js';
 import { bootWithoutUnusedLocalFile } from './unused-local-file.js';
 
