@@ -1454,11 +1454,16 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // One coercion context for every `coerceRow` call, so the key a row is
   // grouped by below is the value its own coercion produces. A miss on this
   // object may name a record that is still buffered as a pending create.
+  // [#47218] The dry run judges its held-back creates at the same point, so a
+  // later update finds the same unique values taken. It writes nothing, so
+  // there is no reason to look again.
   const coerceCtx = createImportCoercion({
     p, environmentId, context, trimWhitespace, nullValues, createMissingOptions, translate: messageTranslator,
     onMiss: async (referenceObject, holding) => {
-      if (referenceObject !== objectName || pendingCreates.length === 0) return false;
-      if (holding && !pendingCreates.some(({ data }) => holding.fields.some((f) => data[f] != null && String(data[f]) === holding.value))) return false;
+      const held = dryRun ? pendingPreviews : pendingCreates;
+      if (referenceObject !== objectName || held.length === 0) return false;
+      if (holding && !held.some(({ data }) => holding.fields.some((f) => data[f] != null && String(data[f]) === holding.value))) return false;
+      if (dryRun) { await flushPendingPreviews(); return false; }
       await flushPendingCreates();
       return true;
     },

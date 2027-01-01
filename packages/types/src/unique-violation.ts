@@ -566,3 +566,45 @@ export function uniqueViolationColumns(error: unknown): readonly string[] | unde
     if (!isUniqueViolationError(error)) return undefined;
     return findUniqueViolationColumn(error, 0, true, compositeColumns);
 }
+
+/**
+ * The three sentences that name a unique INDEX. The row's own values can stand
+ * before the name, so {@link uniqueViolationIndex} takes the last match.
+ */
+const INDEX_NAMES: readonly RegExp[] = [
+    /unique constraint failed:\s*index\s+'([^'\n]+)'/gi,
+    /violates unique constraint "([^"\n]+)"/gi,
+    // MySQL 8.0.19 and later write `table.index`, MariaDB and older servers the index alone.
+    /for key '(?:[^'.\n]+\.)?([^'\n]+)'/gi,
+];
+
+function findUniqueViolationIndex(error: unknown, depth: number): string | undefined {
+    if (error === null || error === undefined || depth > MAX_CAUSE_DEPTH) return undefined;
+    const err = (typeof error === 'string' ? { message: error } : error) as { constraint?: unknown; message?: unknown; cause?: unknown };
+    // node-postgres states the name on a field of its own.
+    if (typeof err.constraint === 'string' && err.constraint !== '') return err.constraint;
+    if (typeof err.message === 'string') {
+        for (const pattern of INDEX_NAMES) {
+            const name = [...err.message.matchAll(pattern)].pop()?.[1];
+            if (name !== undefined) return name;
+        }
+    }
+    return findUniqueViolationIndex(err.cause, depth + 1);
+}
+
+/**
+ * The name of the unique INDEX a violation was raised on, or `undefined` when
+ * the database stated none: MySQL names every key so, PostgreSQL every
+ * constraint, and SQLite an index with an expression in it.
+ *
+ * ⛔ **It names no column, and a caller never derives one from it**: the reasons
+ * are on {@link uniqueViolationColumn}. Its one use is to be compared, whole,
+ * with the names of the indexes an object DECLARES, by a caller that holds the
+ * declaration. The engine does so for a `unique: 'company'` key, whose company
+ * part is an expression, so no database lists its columns in a readable way.
+ *
+ * @param error - the thrown value, of any shape.
+ */
+export function uniqueViolationIndex(error: unknown): string | undefined {
+    return isUniqueViolationError(error) ? findUniqueViolationIndex(error, 0) : undefined;
+}

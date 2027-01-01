@@ -182,4 +182,16 @@ describe('[#47113] the dry run and taken unique keys', () => {
     expect(plain.findData).not.toHaveBeenCalled();
     expect(foreign.findData).not.toHaveBeenCalled();
   });
+
+  it('[#47218] judges the creates it holds back where the import writes them: when a name finds nothing', async () => {
+    const declaration = { fields: { no: { unique: 'global' }, year: {}, title: {} } };
+    const meta = new Map(metaMap).set('after', { name: 'after', type: 'lookup', reference: 'invoice', label: 'After' });
+    const file = (after: string) => [{ year: '2', no: 'Z' }, { year: '3', no: 'Y', after }, { year: '1', no: 'Z' }];
+    const upsert = (after: string) => run(store([{ id: 'r1', year: '1', no: 'A' }], declaration).p, file(after), { writeMode: 'upsert', matchFields: ['year'], metaMap: meta });
+    const waited = await upsert('nobody');
+    expect(said(waited)).toEqual(['created', 'reference_not_found', 'UNIQUE_VIOLATION']);
+    expect(waited).toMatchObject({ ok: 1, errors: 2, created: 1, updated: 0 });
+    // A name that finds its record holds nothing up: the update is judged first, as it is written first.
+    expect(said(await upsert('r1'))).toEqual(['UNIQUE_VIOLATION', 'created', 'updated']);
+  });
 });
