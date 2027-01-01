@@ -87,9 +87,13 @@ export interface UninstallGuardRefusal {
  * A guard only reads: it is asked before the uninstall is decided, so it must
  * not write. A guard that throws instead of answering refuses the uninstall
  * with its throw — an uninstall a guard could not judge does not proceed.
+ *
+ * `leaving` names every package the same uninstall removes, `packageId` among
+ * them; without it, `packageId` leaves alone. [#48048]
  */
 export type UninstallGuard = (args: {
     packageId: string;
+    leaving?: readonly string[];
     actor?: string;
 }) => UninstallGuardRefusal | undefined | Promise<UninstallGuardRefusal | undefined>;
 

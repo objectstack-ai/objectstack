@@ -1490,7 +1490,7 @@ export class ObjectStackProtocolImplementation implements
      * package itself (`409 RESOURCE_CONFLICT`, ADR-0146 D3): that package is
      * never uninstalled.
      */
-    async runUninstallGuards(request: Pick<DeletePackageRequest, 'packageId' | 'actor'>): Promise<void> {
+    async runUninstallGuards(request: Parameters<UninstallGuard>[0]): Promise<void> {
         return runUninstallGuards(protocolHost(this), request);
     }
 

@@ -612,11 +612,13 @@ export class DatasourceAdminServicePlugin implements Plugin {
       // the probe costs nothing; on a host where they differ the verdict
       // describes the loader set, which can only WITHHOLD a completeness claim,
       // never manufacture one.
-      countBoundObjectsDiagnosed: async (datasource) => {
+      countBoundObjectsDiagnosed: async (datasource, leaving) => {
         const metadata = metadataOf();
         // [#30444] The names ride on the same filtered listing as the count,
         // so a refusal's message and its `details` describe one read.
-        const bound = await boundTo(datasource);
+        const registry = safeGetService<PlacementEngineLike>(ctx, 'objectql')?.registry;
+        const bound = (await boundTo(datasource)).filter(({ name }) =>
+          !leaving?.includes(registry?.getObjectOwner?.(String(name))?.packageId ?? ''));
         const count = bound.length;
         const names = bound
           .map((o) => o.name)
@@ -802,6 +804,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
     await this.rehydratePools(ctx);
     this.judgeMetadataDoorWrites(ctx);
     this.projectMetadataDoorWrites(ctx);
+    this.guardPackageUninstall(ctx);
     if (this.service) await ctx.trigger('datasource-admin:ready', this.service);
   }
 
@@ -842,6 +845,56 @@ export class DatasourceAdminServicePlugin implements Plugin {
     }>(ctx, 'protocol');
     if (typeof protocol?.registerMutationProjector !== 'function') return;
     protocol.registerMutationProjector(DS_META_TYPE, (evt) => this.applyMetadataDoorWrite(ctx, evt));
+  }
+
+  /**
+   * [#48030, #48048] An uninstall removes the datasources its package stored or
+   * declares in code, and the objects of other packages on them lose their
+   * database. So every uninstall door asks the guard of this plugin's own delete
+   * (`removalRefusal`) before it removes anything.
+   */
+  private guardPackageUninstall(ctx: PluginContext): void {
+    const protocol = safeGetService<{
+      registerUninstallGuard?(
+        name: string,
+        guard: (args: { packageId: string; leaving?: readonly string[] }) => Promise<{ code: string; status: number; message: string } | undefined>,
+      ): void;
+    }>(ctx, 'protocol');
+    if (typeof protocol?.registerUninstallGuard !== 'function') return;
+    protocol.registerUninstallGuard('service-datasource.held-datasources', async ({ packageId, leaving = [packageId] }) => {
+      const rows = await findEnvironmentRows(safeGetService<DataEngineLike>(ctx, 'data'));
+      const declared = ((await safeGetService<MetadataServiceLike>(ctx, 'metadata')?.list('datasource')) ?? []) as
+        Array<{ name?: unknown; _packageId?: unknown }>;
+      const names = new Set([
+        ...rows.filter((row) => row.package_id === packageId),
+        ...declared.filter((item) => item._packageId === packageId),
+      ].map(({ name }) => name));
+      for (const name of names) {
+        if (typeof name !== 'string') continue;
+        // A stored row that stays still defines the name.
+        if (rows.some((row) => row.name === name && !leaving.includes(String(row.package_id)))) continue;
+        const refusal = await this.service?.removalRefusal(name, leaving);
+        if (!refusal) continue;
+        const { objects } = (refusal as { details?: { objects?: string[] } }).details ?? {};
+        return {
+          code: refusal.code,
+          status: refusal.status,
+          message: `Package '${packageId}' cannot be uninstalled, because its datasource '${name}' goes with it. ${refusal.message}`
+            + (objects?.length ? ` The objects: ${this.ownedNames(ctx, objects)}.` : ''),
+        };
+      }
+      return undefined;
+    });
+  }
+
+  /** `'account' of package 'com.example.crm'` for each, the first ten. */
+  private ownedNames(ctx: PluginContext, objects: readonly string[]): string {
+    const registry = safeGetService<PlacementEngineLike>(ctx, 'objectql')?.registry;
+    const shown = objects.slice(0, 10).map((object) => {
+      const owner = registry?.getObjectOwner?.(object)?.packageId;
+      return owner === undefined ? `'${object}'` : `'${object}' of package '${owner}'`;
+    });
+    return shown.join(', ') + (objects.length > 10 ? ` and ${objects.length - 10} more` : '');
   }
 
   /**

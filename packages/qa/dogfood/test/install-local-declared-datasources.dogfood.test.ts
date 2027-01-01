@@ -45,6 +45,9 @@
 //   6. on a restart, the rehydrate connects the ledger's package again, as
 //      code, and its bound object reads (`200`). The store is `:memory:`, so
 //      the pin is that the read reaches a driver, not that a row survives.
+//   7. [#48048] the uninstall is refused, with nothing withdrawn, while objects
+//      of a package that stays are on the datasource; it passes once that
+//      package is gone.
 //
 // Boots fixture stacks of its own (the install-local plugin mounted), so it
 // stays out of `SHARED_SHOWCASE`.
@@ -293,4 +296,65 @@ describe('dogfood: the install-local rehydrate connects a ledgered package\'s de
     expect(rehydrated.codeNames).toEqual(expect.arrayContaining([STORE, VAULT]));
     expect(rehydrated.read.status, JSON.stringify(rehydrated.read.body)).toBe(200);
   });
+});
+
+describe('dogfood: an install-local uninstall keeps a datasource that objects of another package are on (#48048)', () => {
+  const USER_ID = 'com.example.qadsu';
+  const USER_BODY = {
+    manifest: {
+      id: USER_ID,
+      namespace: 'qadsu',
+      name: 'QA datasource user',
+      version: '1.0.0',
+      type: 'app',
+      defaultDatasource: STORE,
+      objects: [
+        { name: 'qadsu_note', label: 'By default', fields: { title: { type: 'text', label: 'Title' } } },
+        { name: 'qadsu_named', label: 'By name', datasource: STORE, fields: { title: { type: 'text', label: 'Title' } } },
+      ],
+    },
+  };
+  let storageDir: string;
+  let stack: VerifyStack;
+
+  beforeAll(async () => {
+    storageDir = mkdtempSync(join(tmpdir(), 'dogfood-install-local-ds-held-'));
+    stack = await bootShowcase({
+      extraPlugins: [new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir })],
+    });
+  }, 300_000);
+
+  afterAll(async () => {
+    await stack?.stop?.();
+    if (storageDir) rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('refuses the uninstall until the other package is gone, and the records stay where they are', async () => {
+    const token = await stack.signIn();
+    const call = async (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) => json(await stack.apiAs(token, method, path, body));
+    expect((await call('POST', ROUTE, INSTALL_BODY)).status).toBe(200);
+    expect((await call('POST', ROUTE, USER_BODY)).status).toBe(200);
+    for (const object of ['qadsu_note', 'qadsu_named']) {
+      expect((await call('POST', `/data/${object}`, { title: 'kept' })).status, object).toBe(201);
+    }
+
+    const refused = await call('DELETE', `${ROUTE}/${PACKAGE_ID}`);
+    expect(refused).toMatchObject({
+      status: 400,
+      body: { success: false, error: { code: 'DATASOURCE_ADMIN_ERROR' } },
+    });
+    for (const name of [PACKAGE_ID, `'${STORE}'`, `'qadsu_note' of package '${USER_ID}'`, `'qadsu_named' of package '${USER_ID}'`]) {
+      expect(refused.body.error.message).toContain(name);
+    }
+    expect(refused.body.error.message).not.toContain(NOTE);
+    expect(codeNamesOf(stack)).toContain(STORE);
+    for (const object of ['qadsu_note', 'qadsu_named']) {
+      const { status, body } = await call('GET', `/data/${object}`);
+      expect({ status, titles: (body?.records ?? []).map((r: { title?: string }) => r.title) }, object).toEqual({ status: 200, titles: ['kept'] });
+    }
+
+    expect((await call('DELETE', `${ROUTE}/${USER_ID}`)).status).toBe(200);
+    expect((await call('DELETE', `${ROUTE}/${PACKAGE_ID}`)).status).toBe(200);
+    expect(codeNamesOf(stack)).not.toContain(STORE);
+  }, 120_000);
 });

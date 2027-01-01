@@ -545,6 +545,10 @@ the package, or change the rule or the objects that name it. `DELETE /api/v1/met
 answers with the same status, code and sentence: the number of objects and the package, without the
 list of objects.
 
+**Uninstalling the package that brought the datasource** is refused in the same way, before anything is
+removed, while objects of other packages are on it. The answer names the datasource, the objects and
+their packages. The package's own objects do not count.
+
 The platform's own packages (sign-in, permissions, settings) are an exception in one case: when
 the datasource they name failed to connect, was refused by the host's connect policy, or is
 switched off in Setup, they stay in the main database. While it is still connecting, or an edit

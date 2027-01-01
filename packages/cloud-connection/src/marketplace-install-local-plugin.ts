@@ -5298,7 +5298,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // single-package entry is its own id alone, as before.
         const unit = installedUnitPackageIds(manifestId, this.ledger.read(manifestId).entry?.manifest);
         for (const memberId of unit) {
-            const refused = await this.askUninstallGuards(c, ctx, memberId, admission.userId);
+            const refused = await this.askUninstallGuards(c, ctx, memberId, unit, admission.userId);
             if (refused) return refused;
         }
         // [#28511, ADR-0146 D3] THE REGISTRY'S UNINSTALL REFUSAL, ASKED BEFORE
@@ -5734,17 +5734,18 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         c: any,
         ctx: PluginContext,
         manifestId: string,
+        leaving: readonly string[],
         actor: string,
     ): Promise<Response | undefined> => {
         let protocol: UninstallCleanupRunner | undefined;
         try { protocol = ctx.getService<UninstallCleanupRunner>('protocol'); } catch { /* no protocol service */ }
         if (typeof protocol?.runUninstallGuards !== 'function') return undefined;
         try {
-            await protocol.runUninstallGuards({ packageId: manifestId, ...(actor ? { actor } : {}) });
+            await protocol.runUninstallGuards({ packageId: manifestId, leaving, ...(actor ? { actor } : {}) });
             return undefined;
         } catch (err: any) {
             const status = err?.status;
-            if (typeof err?.code === 'string' && typeof status === 'number' && status >= 400 && status < 500) {
+            if (typeof err?.code === 'string' && typeof status === 'number' && ((status >= 400 && status < 500) || err.code === 'SERVICE_UNAVAILABLE')) {
                 return c.json({ success: false, error: { code: err.code, message: String(err.message) } }, status);
             }
             throw err;

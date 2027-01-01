@@ -460,9 +460,12 @@ export interface DatasourceAdminServiceConfig {
    *
    * `defaultOf` names the packages whose `defaultDatasource` puts objects there,
    * for the sentence of the refusal: such an object names no datasource itself.
+   *
+   * `leaving` is the packages being uninstalled: their own objects do not count.
    */
   countBoundObjectsDiagnosed?: (
     datasource: string,
+    leaving?: readonly string[],
   ) => Promise<BoundObjects>;
   /**
    * [ADR-0015 §4.2 · #25277] The objects that name `datasource` as theirs, each
@@ -1475,15 +1478,15 @@ export class DatasourceAdminService implements IDatasourceAdminService {
   }
 
   /** What the host counts on `name`, in the one shape the guard and the detail read. */
-  private async boundTo(name: string): Promise<BoundObjects> {
+  private async boundTo(name: string, leaving?: readonly string[]): Promise<BoundObjects> {
     return this.config.countBoundObjectsDiagnosed
-      ? this.config.countBoundObjectsDiagnosed(name)
+      ? this.config.countBoundObjectsDiagnosed(name, leaving)
       : { count: await this.config.countBoundObjects(name), degraded: false, errors: [] };
   }
 
   /** The refusal {@link removeDatasource} owes while objects are on `name`; its docblock says why. */
-  private async boundRefusal(name: string): Promise<DeclaredRefusal | undefined> {
-    const bound = await this.boundTo(name);
+  private async boundRefusal(name: string, leaving?: readonly string[]): Promise<DeclaredRefusal | undefined> {
+    const bound = await this.boundTo(name, leaving);
     if (bound.degraded) {
       return metadataIncompleteError(
         `Cannot remove datasource '${name}': the metadata service could not be fully read, so the `
@@ -1505,10 +1508,17 @@ export class DatasourceAdminService implements IDatasourceAdminService {
    * (`protocol-datasource-removal.ts` in `@objectstack/metadata-protocol`). A
    * name that is not stored here, or that code defines, is that door's own
    * business: removing a stored row under a code name repairs it.
+   *
+   * `leaving` is the packages an uninstall takes away with the datasource: their
+   * own objects go too, so they hold nothing. A datasource one of them declares
+   * in code goes as well, so it is judged like a stored one.
    */
-  async removalRefusal(name: string): Promise<DeclaredRefusal | undefined> {
+  async removalRefusal(name: string, leaving?: readonly string[]): Promise<DeclaredRefusal | undefined> {
     const existing = await this.config.getDatasourceRecord(name);
-    return existing?.origin === 'runtime' ? this.boundRefusal(name) : undefined;
+    if (!existing) return undefined;
+    const owner = (existing as { _packageId?: unknown })._packageId;
+    const goes = existing.origin === 'runtime' || (typeof owner === 'string' && leaving?.includes(owner));
+    return goes ? this.boundRefusal(name, leaving) : undefined;
   }
 
   /**
