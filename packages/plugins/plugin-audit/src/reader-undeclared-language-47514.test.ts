@@ -61,6 +61,20 @@ describe('[#47514] an activity line in a language the project does not declare',
     expect(changed).toContain(fields.status.options.active);
   });
 
+  it.each([
+    [['en', 'de-DE'], 'de-DE', 'de', 'Aktiv'],
+    [['en-GB'], 'en-GB', 'en', 'Active'],
+  ])('[#47593] declares %j, renames in %s, read in %s: the project\'s names, and the platform\'s for the rest', (declared, regional, locale, active) => {
+    const i18n = deployment(declared);
+    i18n.loadTranslations(regional, { objects: { sys_user: { label: 'Own user', fields: { status: { label: 'Own status' } } } } });
+    const [created, changed] = lines(i18n, locale, PLATFORM);
+    expect(created).toContain('Own user');
+    expect(changed).toContain('Own status');
+    expect(changed).toContain(active);
+    i18n.loadTranslations(regional, { objects: { sys_user: { fields: { status: { options: { active: 'Own active' } } } } } });
+    expect(lines(i18n, locale, PLATFORM)[1]).toContain('Own active');
+  });
+
   it('CONTROL: an object of a package that declares `i18n` is named in its declared languages', () => {
     const read = (declared: string[], locale: string) => {
       const i18n = deployment(declared);

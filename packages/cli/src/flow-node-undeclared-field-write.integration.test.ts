@@ -37,8 +37,7 @@
  * `data.update` in service-automation's `builtin/crud-nodes.ts`), bypassing the
  * metadata-protocol ingress, so the node's `fields` map arrives as an ORDINARY
  * CALLER PAYLOAD. The refusal itself is therefore the pre-hook declared-field
- * door (#8682 insert, #8738 update) — which the runtime file already pins on
- * both driver families, including the schemaless family's "no shadow column".
+ * door (#8682 insert, #8738 update) — which the runtime file already pins.
  * What is unpinned, and what this file adds, is everything the flow layer wraps
  * around that refusal: whether the run fails or reports a clean success, what
  * the step says, whether the correctly named siblings survive, and whether the
@@ -53,15 +52,8 @@
  * two families and inferring it. A second family run could only ever agree with
  * the first about a code path neither of them executes.
  *
- * ⚠️ That is also the only shape available here. The schemaless witness in this
- * repo is `@objectstack/driver-memory`, whose every declaration is disposed of
- * in `scripts/driver-memory-census.ledger.json` and gated by
- * `pnpm check:driver-memory-census` (#6664, from #5704 / #5499). Admitting a
- * new test consumer of a frozen driver is a maintainer ruling, not a test
- * author's call — and the CLI's own ledger entry records that "the CLI imports
- * the driver nowhere". The zero-write assertion is what makes that a
- * non-sacrifice: the family-split question cannot arise below a door nothing
- * gets past.
+ * A store without columns, which would persist the stray key, is the double in
+ * `packages/objectql/src/engine-post-hook-undeclared-field.test.ts`.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';

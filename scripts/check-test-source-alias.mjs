@@ -504,9 +504,6 @@ const KNOWN_UNALIASED_TEST_IMPORTS = {
     '@objectstack/core', '@objectstack/driver-sql', '@objectstack/spec',
   ],
   '@objectstack/example-crm': ['@objectstack/driver-sql', '@objectstack/objectql', '@objectstack/spec'],
-  '@objectstack/example-embed-objectql': [
-    '@objectstack/driver-memory', '@objectstack/objectql', '@objectstack/spec',
-  ],
   // #8990 / PR #9280 — `@objectstack/formula` came OUT of this entry (a shrink) when
   // `test/action-predicate-sparse-face.test.ts` gained the vitest source alias: that
   // test evaluates this app's authored predicates on the CEL engine, so a `dist`
@@ -605,7 +602,7 @@ const KNOWN_UNALIASED_TEST_IMPORTS = {
     '@objectstack/spec', '@objectstack/types',
   ],
   '@objectstack/runtime': [
-    '@objectstack/driver-memory', '@objectstack/driver-sql', '@objectstack/driver-sqlite-wasm',
+    '@objectstack/driver-sql', '@objectstack/driver-sqlite-wasm',
     '@objectstack/metadata', '@objectstack/metadata-core', '@objectstack/metadata-protocol',
     '@objectstack/objectql', '@objectstack/observability', '@objectstack/plugin-auth',
     '@objectstack/plugin-hono-server', '@objectstack/plugin-security', '@objectstack/plugin-sharing',

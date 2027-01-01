@@ -362,3 +362,57 @@ describe('a project that declares zh-Hans and en, read in a platform language it
         expect(project().getLocales()).toEqual(['zh-Hans', 'en']);
     });
 });
+
+describe('[#47593] a project that declares a regional tag the platform table does not list, and renames a platform object', () => {
+    const PLATFORM = 'com.objectstack.identity';
+    const PROJECT = 'com.example.laden';
+    const pack = (user: string, status: string, active: string, blocked: string, email: string) => ({
+        objects: { sys_user: { label: user, fields: { status: { label: status, options: { active, blocked } }, email: { label: email } } } },
+    });
+    const PLATFORM_BUNDLES: Record<string, any> = {
+        en: pack('User', 'Status', 'Active', 'Blocked', 'Email'),
+        de: pack('Benutzer', 'Zustand', 'Aktiv', 'Gesperrt', 'E-Mail'),
+    };
+    /** The project renames the object, one field and one option of it, and leaves the rest alone. */
+    const RENAMED = { objects: { sys_user: { label: 'Own user', fields: { status: { label: 'Own status', options: { active: 'Own active' } } } } } };
+    const SERVED = (packageId: string) => ({
+        name: 'sys_user', label: 'User', _packageId: packageId,
+        fields: {
+            status: { name: 'status', type: 'select', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'blocked', label: 'Blocked' }] },
+            email: { name: 'email', type: 'text', label: 'Email' },
+        },
+    });
+    const labels = (doc: any) => [
+        doc.label, doc.fields.status.label, ...doc.fields.status.options.map((o: any) => o.label), doc.fields.email.label,
+    ];
+    const readIn = async (declared: string[], regional: string, locale: string, owner = PLATFORM) => {
+        const [source] = declared;
+        const i18n = createMemoryI18n();
+        i18n.setDefaultLocale(source);
+        i18n.setFallbackLocale(source);
+        i18n.setSupportedLocales(declared);
+        recordPackageSourceLocales(i18n, { i18n: { defaultLocale: source } }, PROJECT);
+        i18n.replacePackageTranslations(PROJECT, { [regional]: RENAMED } as any);
+        for (const [code, data] of Object.entries(PLATFORM_BUNDLES)) i18n.loadTranslations(code, data);
+        const rest = makeRest(Object.assign(i18n, { getFallbackLocale: () => source }), { object: SERVED(owner) });
+        const one = labels(await item(rest, 'object', 'sys_user', locale));
+        expect(labels((await list(rest, 'object', locale))[0])).toEqual(one);
+        return one;
+    };
+
+    it.each([
+        [['en', 'de-DE'], 'de-DE', 'de', ['Own user', 'Own status', 'Own active', 'Gesperrt', 'E-Mail']],
+        [['en', 'de-DE'], 'de-DE', 'de-AT', ['Own user', 'Own status', 'Own active', 'Gesperrt', 'E-Mail']],
+        [['en', 'de-DE'], 'de-DE', 'de-DE', ['Own user', 'Own status', 'Own active', 'Gesperrt', 'E-Mail']],
+        [['en-GB'], 'en-GB', 'en', ['Own user', 'Own status', 'Own active', 'Blocked', 'Email']],
+        [['en-GB'], 'en-GB', 'en-GB', ['Own user', 'Own status', 'Own active', 'Blocked', 'Email']],
+        // CONTROL: a language the project does not rename it in.
+        [['en', 'de-DE'], 'de-DE', 'en', ['User', 'Status', 'Active', 'Blocked', 'Email']],
+    ])('declares %j, renames in %s, read in %s: its names, and the platform\'s for the rest', async (declared, regional, locale, said) => {
+        expect(await readIn(declared, regional, locale)).toEqual(said);
+    });
+
+    it('CONTROL: an object of a package that declares `i18n` is read in the declared languages alone', async () => {
+        expect(await readIn(['en', 'de-DE'], 'de-DE', 'de', PROJECT)).toEqual(['Own user', 'Own status', 'Own active', 'Blocked', 'Email']);
+    });
+});

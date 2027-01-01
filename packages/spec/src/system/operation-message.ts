@@ -40,6 +40,7 @@
  * | `company_limit_one` / `company_limit_number` | they tried to add a company to an organization that has as many as it may have | get a licence for more |
  * | `company_limit_ended` | the same, after their licence ended | renew it |
  * | `company_limit_unconfirmed` | the same, where the licence could not be read | try again later |
+ * | `unit_delete_primary_people` (and its `_named` and `_opaque` forms) | they tried to delete a business unit that is still the primary unit of some people | move those people to another unit, or switch the unit off |
  * | `approval_recall_not_submitter` | they asked to recall an approval request someone else submitted | ask the submitter, or an administrator |
  * | `approval_delegation_not_delegator` | they tried to change an out-of-office delegation that belongs to someone else | set an earlier end time and change nothing else, or delete it |
  * | `record_owner_change_denied` | they tried to give this record a different owner (a transfer, or taking an unowned record they are not admitted to) | ask an administrator |
@@ -637,6 +638,12 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This {{object}} is still referenced by {{dependentObject}} record(s) through “{{field}}”. Delete or reassign them first.',
     delete_restricted_required_opaque:
       'This {{object}} is still referenced by {{dependentObject}} record(s) through “{{field}}”, which is required and cannot be cleared. Delete or reassign them first.',
+    unit_delete_primary_people_named:
+      'This business unit is still the primary unit of {{count}} user(s): {{names}}. Move them to another business unit first, or switch this one off instead of deleting it.',
+    unit_delete_primary_people:
+      'This business unit is still the primary unit of {{count}} user(s). Move them to another business unit first, or switch this one off instead of deleting it.',
+    unit_delete_primary_people_opaque:
+      'This business unit is still the primary unit of some users. Move them to another business unit first, or switch this one off instead of deleting it.',
     delete_cleanup_refused:
       'This record cannot be deleted because {{dependentObject}} records still depend on it. Contact your administrator.',
     delete_cleanup_refused_opaque:
@@ -857,6 +864,12 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       '该{{object}}正被{{dependentObject}}记录通过「{{field}}」引用，请先删除或改派这些记录。',
     delete_restricted_required_opaque:
       '该{{object}}正被{{dependentObject}}记录通过「{{field}}」引用，且该字段为必填、无法清空，请先删除或改派这些记录。',
+    unit_delete_primary_people_named:
+      '还有 {{count}} 人以这个业务单元为主属业务单元：{{names}}。请先把他们调到其他业务单元，或者停用它而不是删除。',
+    unit_delete_primary_people:
+      '还有 {{count}} 人以这个业务单元为主属业务单元。请先把他们调到其他业务单元，或者停用它而不是删除。',
+    unit_delete_primary_people_opaque:
+      '还有人以这个业务单元为主属业务单元。请先把他们调到其他业务单元，或者停用它而不是删除。',
     delete_cleanup_refused:
       '仍有{{dependentObject}}记录关联到该记录，无法删除，请联系管理员。',
     delete_cleanup_refused_opaque:
@@ -1064,6 +1077,12 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'この{{object}}は{{dependentObject}}レコードから「{{field}}」で参照されています。先にそれらを削除するか、参照先を変更してください。',
     delete_restricted_required_opaque:
       'この{{object}}は{{dependentObject}}レコードから「{{field}}」で参照されています。この項目は必須のため空にできません。先にそれらを削除するか、参照先を変更してください。',
+    unit_delete_primary_people_named:
+      'このビジネスユニットは、まだ {{count}} 人のユーザーの主所属ビジネスユニットです：{{names}}。先に別のビジネスユニットへ移すか、削除せずに無効にしてください。',
+    unit_delete_primary_people:
+      'このビジネスユニットは、まだ {{count}} 人のユーザーの主所属ビジネスユニットです。先に別のビジネスユニットへ移すか、削除せずに無効にしてください。',
+    unit_delete_primary_people_opaque:
+      'このビジネスユニットを主所属ビジネスユニットとするユーザーがまだいます。先に別のビジネスユニットへ移すか、削除せずに無効にしてください。',
     delete_cleanup_refused:
       '{{dependentObject}}レコードがこのレコードに依存しているため、削除できません。管理者にお問い合わせください。',
     delete_cleanup_refused_opaque:
@@ -1299,6 +1318,12 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Todavía hay registros de {{dependentObject}} que hacen referencia a este {{object}} mediante «{{field}}». Elimínelos o reasígnelos primero.',
     delete_restricted_required_opaque:
       'Todavía hay registros de {{dependentObject}} que hacen referencia a este {{object}} mediante «{{field}}», un campo obligatorio que no puede vaciarse. Elimínelos o reasígnelos primero.',
+    unit_delete_primary_people_named:
+      'Esta unidad de negocio sigue siendo la unidad principal de {{count}} usuario(s): {{names}}. Trasládelos antes a otra unidad de negocio o desactive esta en lugar de eliminarla.',
+    unit_delete_primary_people:
+      'Esta unidad de negocio sigue siendo la unidad principal de {{count}} usuario(s). Trasládelos antes a otra unidad de negocio o desactive esta en lugar de eliminarla.',
+    unit_delete_primary_people_opaque:
+      'Esta unidad de negocio sigue siendo la unidad principal de algunos usuarios. Trasládelos antes a otra unidad de negocio o desactive esta en lugar de eliminarla.',
     delete_cleanup_refused:
       'No se puede eliminar este registro porque todavía hay registros de {{dependentObject}} que dependen de él. Póngase en contacto con su administrador.',
     delete_cleanup_refused_opaque:

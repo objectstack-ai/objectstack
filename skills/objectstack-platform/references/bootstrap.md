@@ -150,7 +150,7 @@ CLI: `os serve` / `os dev`
   3. Create Runtime + ObjectKernel
   4. Auto-detect and register plugins (in this order):
      ├── ObjectQLPlugin (if objects defined)
-     ├── DriverPlugin (memory in dev, SQL in prod)
+     ├── DriverPlugin
      ├── AppPlugin (loads the defineStack bundle)
      ├── I18nServicePlugin (if translations/i18n defined)
      ├── HonoServerPlugin (registered BEFORE AuthPlugin — the server must
@@ -244,15 +244,15 @@ export const onEnable = async (ctx: { ql: { registerAction: (...a: unknown[]) =>
 ```typescript
 import { Runtime, DriverPlugin, AppPlugin } from '@objectstack/runtime';
 import { ObjectQLPlugin } from '@objectstack/objectql';
-import { InMemoryDriver } from '@objectstack/driver-memory';
-import appConfig from './objectstack.config';
+import { SqlDriver } from '@objectstack/driver-sql';
+import stack from './objectstack.config';
 
-// start() waits for every use(), and rejects if a plugin is refused.
+// start() waits for every use() and rejects on a refused plugin.
 // Booting with getKernel().bootstrap(): await getKernel().use(plugin)
 const runtime = await new Runtime()
   .use(new ObjectQLPlugin())
-  .use(new DriverPlugin(new InMemoryDriver()))
-  .use(new AppPlugin(appConfig))
+  .use(new DriverPlugin(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true })))
+  .use(new AppPlugin(stack))
   .start();
 ```
 
@@ -330,7 +330,6 @@ resuming, re-run the defect's own reproduction on the version you pin.
   "dependencies": {
     "@objectstack/spec": "19.1.0",
     "@objectstack/runtime": "19.1.0",
-    "@objectstack/driver-memory": "19.1.0",
     "@objectstack/plugin-hono-server": "19.1.0"
   },
   "devDependencies": {

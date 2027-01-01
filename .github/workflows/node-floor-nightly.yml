@@ -93,7 +93,8 @@ jobs:
       # package is added itself, because the CLI's tests need its own build. The
       # next step replays all of it from the local Turbo cache, and builds there
       # what a whole package's tests need of their own: metadata,
-      # platform-objects and scenarios.
+      # platform-objects and scenarios, and the CLI in a run that keeps it whole
+      # and not in slices.
       # ⛔ An empty FILTERS must stop here: `turbo run build` with no filter
       # builds the whole workspace.
       - name: Build this shard's packages on Node 22

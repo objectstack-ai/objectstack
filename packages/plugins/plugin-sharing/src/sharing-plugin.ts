@@ -125,6 +125,7 @@ import { bindBusinessUnitTreeRecompute } from './bu-tree-recompute.js';
 import { bindCompanyLimitGuard, type CompanyLimitEngine } from './company-limit-guard.js';
 import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
 import { bindBusinessUnitReservedIdGuard } from './business-unit-reserved-id-guard.js';
+import { bindBusinessUnitPrimaryPeopleDeleteRefusal } from './business-unit-primary-people-delete-refusal.js';
 import { bindRecipientMembershipRecompute } from './recipient-membership-recompute.js';
 import { bindPositionSwitchRecompute } from './position-switch-recompute.js';
 import { ZoneChangeRecompute, type ZoneChangeEngine, type ZoneChangeSettings } from './zone-change-recompute.js';
@@ -1327,6 +1328,17 @@ export class SharingServicePlugin implements Plugin {
         bindBusinessUnitReservedIdGuard(engine as any);
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: business-unit reserved-id guard not bound', { error: err?.message });
+      }
+
+      // A person's delete of a unit that is still somebody's primary one says
+      // so (`business-unit-primary-people-delete-refusal.ts`).
+      try {
+        bindBusinessUnitPrimaryPeopleDeleteRefusal(engine as any, {
+          translator: pluginMessageTranslator(ctx),
+          logger: ctx.logger as any,
+        });
+      } catch (err: any) {
+        ctx.logger.warn('SharingServicePlugin: business-unit primary-people delete refusal not bound', { error: err?.message });
       }
 
       // [ADR-0117 D9] The second binding: the databases are connected now, so

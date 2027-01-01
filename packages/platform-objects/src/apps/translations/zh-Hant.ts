@@ -141,7 +141,7 @@ export const zhHant: TranslationData = {
         nav_notification_preferences: { label: '通知偏好設定' },
         nav_notification_templates: { label: '通知範本' },
 
-        nav_sessions: { label: '線上工作階段', keywords: ['工作階段'] },
+        nav_sessions: { label: '工作階段', keywords: ['線上工作階段'] },
         nav_audit_logs: { label: '稽核日誌' },
         nav_notifications: { label: '傳送記錄', keywords: ['通知'] },
         nav_notification_events: { label: '通知事件' },

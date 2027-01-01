@@ -25,7 +25,7 @@
 // The strip, on `insert` (single, batch, `insertMany`), `update` (by id and
 // multi) and in `isSystem`; the report (`computed`, never `readonly`); the
 // strict refusal the derived coverage implies; the hooks' view; and
-// `engine.validate` running the same doors. The memory and SQLite cells are
+// `engine.validate` running the same doors. The SQLite cell is
 // `packages/runtime/src/sandbox/undeclared-field-write-driver-split.integration.test.ts`.
 
 import { describe, it, expect } from 'vitest';

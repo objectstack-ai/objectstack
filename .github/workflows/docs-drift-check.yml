@@ -665,11 +665,10 @@ jobs:
             };
 
             // Degrade VISIBLY — the house pattern (check-links.yml's "the link check did
-            // not run", cross-repo-issue-closer.yml's missing-token notice). A reader looks
-            // for this advisory's verdict on the PR; when it cannot be put there, the run
-            // page must say so in full: what failed, what the reader must NOT infer from
-            // whatever is on the PR, and the verdict itself — degraded but delivered,
-            // never lost.
+            // not run"). A reader looks for this advisory's verdict on the PR; when it
+            // cannot be put there, the run page must say so in full: what failed, what the
+            // reader must NOT infer from whatever is on the PR, and the verdict itself —
+            // degraded but delivered, never lost.
             const degrade = async (stage, error, staleNote) => {
               const detail = typeof error.status === 'number' ? `HTTP ${error.status}` : (error.code || 'error');
               // Octokit messages usually end in a full stop; ours supplies its own.

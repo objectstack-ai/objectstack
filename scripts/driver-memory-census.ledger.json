@@ -9,7 +9,8 @@
     "`makeStubDriver` so a grep would land on real consumers only. The grep is a good handle; the sentence",
     "was not. It expired silently the first time the hand-edit step was skipped: #6468 (PR #6553) added the",
     "autonumber parity test with no ruling block and no mention in the census it invalidated. This file is",
-    "that census, moved from prose to a ledger with a gate reading it.",
+    "that census, moved from prose to a ledger with a gate reading it. Both ruled test consumers have since",
+    "left (the driver is removed in 19.2), so `ruledConsumers` is empty and the gate holds it there.",
     "",
     "HOW TO CHANGE IT. Hand-edited under review; deliberately no `--fix` / `--update` flag, for the reason",
     "engine-double-contract.baseline.json states for itself — a generator would let a new arrival be admitted",
@@ -33,32 +34,9 @@
     "nobody has written a disposition for."
   ],
 
-  "ruledConsumers": [
-    {
-      "file": "packages/runtime/src/sandbox/undeclared-field-write-driver-split.integration.test.ts",
-      "kind": "import",
-      "axis": "ruled-permanent",
-      "ruling": "#5704 Q2 = B, maintainer 2026-08-06",
-      "rulingMarkers": ["#5704", "#6664"],
-      "why": "the schemaless arm of the #4271 divergence pin: writing an undeclared field is refused as a WHOLE statement by the SQL family and persisted verbatim by the schemaless family, and pinning a divergence needs both arms. Delete this arm and the guardrail silently becomes a one-sided assertion about SQL."
-    },
-    {
-      "file": "packages/runtime/src/autonumber-seed-cross-side-parity.integration.test.ts",
-      "kind": "import",
-      "axis": "ruled-permanent",
-      "ruling": "#6664 A, maintainer 2026-08-08 — inherits #5704 Q2 = B",
-      "rulingMarkers": ["#5704", "#6664"],
-      "why": "the engine-fallback arm of the #6468 convergence pin: InMemoryDriver declares `supports = {}`, so the ENGINE's autonumber seeding owns the counter. No SQL backend can stand in — SqlDriver advertises the capability and its own sequence bootstrap answers instead, which is the arm this file already runs on the other side of the same `toBe()`."
-    }
-  ],
+  "ruledConsumers": [],
 
   "otherDeclarations": [
-    {
-      "file": "examples/embed-objectql/src/index.ts",
-      "kind": "import",
-      "axis": "published-example",
-      "why": "the example's whole subject is embedding ObjectQL on the in-memory driver. #5704 excluded it from the migration surface by name: demonstrating a shipped package is not a test consumer of it."
-    },
     {
       "file": "packages/services/service-datasource/src/default-datasource-driver-factory.ts",
       "kind": "dynamic-import",
@@ -93,12 +71,6 @@
 
   "manifests": [
     {
-      "file": "packages/runtime/package.json",
-      "field": "dependencies",
-      "axis": "ruled-consequence",
-      "why": "#5704 Q2 = B ruled it stays long-term ('runtime 的 driver-memory devDep 长期保留(仅此一个消费点)'). Two corrections the gate can defend and that sentence could not: the field is `dependencies`, not devDependencies (alongside driver-sql / driver-sqlite-wasm, which runtime also declares for the datasource factory to resolve by dynamic import), and there are now TWO consumers in this package, not one — #6664 ruled the second."
-    },
-    {
       "file": "packages/cli/package.json",
       "field": "dependencies",
       "axis": "product-consumer",
@@ -109,12 +81,6 @@
       "field": "dependencies",
       "axis": "product-consumer",
       "why": "serves the UNGUARDED `await import()` site ledgered above in this package: the `memory` arm of createDefaultDatasourceDriverFactory. #10062 moved it out of devDependencies because the load sits in no try/catch — a consumer reaching it met ERR_MODULE_NOT_FOUND rather than a diagnosis, so the declaration is a runtime one and the manifest now says so. The sentence retired here claimed all five drivers were devDependencies by design, on the reasoning that the factory reaches every backend by dynamic import and the HOST supplies the one it uses; that argument survives only for the three GUARDED arms (driver-mongodb, driver-sqlite-wasm, driver-turso), each of which answers an absent package with a named error carrying its install command and is therefore still declared nowhere. No investment in the driver either way: this entry is bookkeeping, and it goes when the last consumer it serves goes."
-    },
-    {
-      "file": "examples/embed-objectql/package.json",
-      "field": "dependencies",
-      "axis": "published-example",
-      "why": "backs the example's own import — the example exists to demonstrate this driver."
     }
   ]
 }

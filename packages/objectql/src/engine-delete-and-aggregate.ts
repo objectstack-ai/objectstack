@@ -83,7 +83,9 @@ import { coerceBooleanFields } from './validation/record-validator.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, withDeclaredColumnsOnly } from './declared-read-columns.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
-import { writeMatchedRows } from './predicate-write-rows.js';
+import { isFederatedObject } from './federated-object.js';
+import { holdingLinks, writeMatchedRows } from './predicate-write-rows.js';
+import { writeNotingParents } from './summary-moved-parent.js';
 import { readBeforeDelete } from './reference-row-lock.js';
 import { storedMatchedRow, storedPreImage } from './hook-stored-row.js';
 import { summaryKeyRows } from './summary-batch-accumulation.js';
@@ -500,6 +502,9 @@ export class DeleteAndAggregateFacet {
       // delete (`null` when no roll-up aggregates this object).
       let predicateMatchedRows: Record<string, unknown>[] | null = null;
       let summaryPriorRows: Record<string, unknown>[] | null = null;
+      // [#46847] The same keys of the removed rows, as they were when the statement landed.
+      const summaryKeyColumns = this.summaryForeignKeyColumns(object);
+      const parentsAtDelete: Record<string, unknown>[] = [];
       // [#27581] The `secret` columns this object declares, and the handles the
       // removed rows held in them: the by-id pre-image, or the predicate
       // path's matched rows, read before the statement takes them away.
@@ -842,9 +847,18 @@ export class DeleteAndAggregateFacet {
                     ...(plan === 'none' ? callerPrecondition : undefined),
                     ...(ownDelete?.onlyBasis ? { owner_id: ownDelete.ownerId } : undefined),
                   };
-                  removed = Object.keys(expect).length > 0
-                    ? await deleteByIdExpecting(this.logger, driver, object, hookContext.input.id, expect, deleteOptions)
-                    : await driver.delete(object, hookContext.input.id as string, deleteOptions);
+                  // [#46847] The row goes from the parent it has now, which another save may have given it since the pre-image.
+                  removed = await writeNotingParents<Awaited<ReturnType<typeof driver.delete>>>({
+                    driver, schema: deleteSchema, keys: summaryKeyColumns, payload: {}, read: [storedPreImage(hookContext, priorRecord!)],
+                    target: { object, where: { id: hookContext.input.id } } as QueryAST, driverOptions: deleteOptions,
+                    idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtDelete, every: true,
+                    ...(typeof driver.deleteMany === 'function' && !summaryKeyColumns.some((key) => key in expect) && {
+                      compare: async (links: Readonly<Record<string, unknown>>) =>
+                        await deleteByIdExpecting(this.logger, driver, object, hookContext.input.id, { ...links, ...expect }, deleteOptions) || undefined,
+                    }),
+                  }, async (_target, options) => Object.keys(expect).length > 0
+                    ? await deleteByIdExpecting(this.logger, driver, object, hookContext.input.id, expect, options)
+                    : await driver.delete(object, hookContext.input.id as string, options));
                   // Told only for a row the driver says it removed: `false`
                   // (not found) and an off-contract count of 0 (kept) name no
                   // deletion an undo could reverse, and their entry is
@@ -939,18 +953,15 @@ export class DeleteAndAggregateFacet {
                // recompute after it: the by-id branch hands `recomputeSummaries`
                // its pre-image, and this arm hands it the matched rows. Only the
                // descriptors' FK columns are read, through the composed AST and
-               // the write's driver options, and only once: the walk's own id
-               // read carries them below, and with no walk the per-row hook
-               // read serves when it was made. An object no roll-up aggregates
-               // reads nothing new.
-               const summaryKeyColumns = this.summaryForeignKeyColumns(object);
+               // the write's driver options. The walk's own id read carries them
+               // below. [#46847] With no walk they are read right at the
+               // statement, under its lock (`writeNotingParents`): the per-row hook
+               // read may name a parent the row has left since. An object no
+               // roll-up aggregates reads nothing new.
                const plan = this.planCascadeAtomicity(object);
                if (plan === 'none') {
-                 if (summaryKeyColumns.length > 0) {
-                   // [#44539] The keys as stored, in objects no hook holds.
-                   summaryPriorRows = (predicateMatchedRows && summaryKeyRows(predicateMatchedRows.map(storedMatchedRow), summaryKeyColumns))
-                     ?? (((await driver.find(object, { ...opCtx.ast!, fields: summaryKeyColumns }, driverOptions)) ?? []) as Record<string, unknown>[]);
-                 }
+                 // [#44539] The keys as stored, in objects no hook holds.
+                 const keysAsRead = predicateMatchedRows && summaryKeyColumns.length > 0 ? summaryKeyRows(predicateMatchedRows.map(storedMatchedRow), summaryKeyColumns) : [];
                  // [#27581] The handles the matched rows hold, read BEFORE the
                  // statement removes them: the per-row hook read when it was
                  // made, otherwise only `id` and the secret columns, through
@@ -963,8 +974,16 @@ export class DeleteAndAggregateFacet {
                  const outcome = await writeMatchedRows({
                    driver, object, schema: deleteSchema, ast: opCtx.ast!, driverOptions,
                    matched: bulkPerRowRows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, inSlices: true,
-                   write: (reach, reachOptions) => driver.deleteMany!(object, reach, reachOptions),
+                   noting: { keys: summaryKeyColumns, noted: parentsAtDelete },
+                   write: (reach, reachOptions) => writeNotingParents<unknown>({
+                     driver, schema: deleteSchema, keys: summaryKeyColumns, payload: {}, read: keysAsRead,
+                     target: reach, driverOptions: reachOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtDelete, every: true,
+                     ...(bulkPerRowRows?.length === 1 && {
+                       compare: async (links: Readonly<Record<string, unknown>>) => await driver.deleteMany!(object, holdingLinks(reach, links), reachOptions) || undefined,
+                     }),
+                   }, (target, options) => driver.deleteMany!(object, target, options)),
                  });
+                 summaryPriorRows = parentsAtDelete;
                  result = outcome.result;
                  bulkPerRowRows = outcome.written;
                } else {
@@ -998,6 +1017,7 @@ export class DeleteAndAggregateFacet {
                    // [#44795] It holds the rows before the walk looks for what refers to them.
                    const matched = (await readBeforeDelete(driver, deleteSchema, { ...opCtx.ast!, object, fields: ['id', ...summaryKeyColumns, ...secretColumns] }, writeOptions, true))!;
                    const matchedIds = matched.map((row) => row?.id).filter((v): v is string | number => v != null);
+                   const held = driver.supports?.lockRows === true && writeOptions?.transaction != null && !isFederatedObject(deleteSchema);
                    if (summaryKeyColumns.length > 0) summaryPriorRows = withoutDeletedSelfParents(object, matched, matchedIds, this.getSummaryDescriptors(object));
                    deletedSecrets = deletedSecretSlots(deleteSchema, matched);
                    // [#27004] One walk, rooted at the whole matched set. A
@@ -1011,7 +1031,13 @@ export class DeleteAndAggregateFacet {
                    let removed = 0;
                    for (let i = 0; i < matchedIds.length; i += batchSize) {
                      const batchAst: QueryAST = { object, where: { id: { $in: matchedIds.slice(i, i + batchSize) } } };
-                     const count = await driver.deleteMany!(object, batchAst, writeOptions);
+                     // [#46847] Rows that were read without a lock may have been moved while the walk ran.
+                     const moved: Record<string, unknown>[] = [];
+                     const count = await writeNotingParents({
+                       driver, schema: deleteSchema, keys: held ? [] : summaryKeyColumns, payload: {}, read: [], target: batchAst, driverOptions: writeOptions,
+                       idLimit: batchSize, noted: moved, every: true,
+                     }, (target, options) => driver.deleteMany!(object, target, options));
+                     if (moved.length > 0) summaryPriorRows = [...summaryPriorRows ?? [], ...withoutDeletedSelfParents(object, moved, matchedIds, this.getSummaryDescriptors(object))];
                      // A non-count answer goes back as the driver gave it, so
                      // the `isDeleteResultShape` check below refuses it.
                      if (typeof count !== 'number') return count;
@@ -1091,7 +1117,7 @@ export class DeleteAndAggregateFacet {
           // matched rows it read before the delete.
           // [#44539] The pre-image as stored, whatever a hook of either phase did to it.
           const storedPrior = priorRecord && storedPreImage(hookContext, priorRecord);
-          const summaryPrevious = storedPrior ?? summaryPriorRows;
+          const summaryPrevious = storedPrior ? [storedPrior, ...parentsAtDelete] : summaryPriorRows;
           const summaryFailures = summaryPrevious
             ? await this.recomputeSummaries(object, null, summaryPrevious, opCtx.context)
             : [];

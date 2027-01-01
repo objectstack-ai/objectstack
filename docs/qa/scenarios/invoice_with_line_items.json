@@ -165,7 +165,7 @@
         "id": "add_line",
         "kind": "create",
         "object": "invoice_line",
-        "ask": {"zh": "给 INV-003 加一条明细:Widget 2 个。", "en": "Add a line to INV-003: 2 Widgets."},
+        "ask": {"zh": "给 INV-003 加一条明细:产品 Widget,数量 2。", "en": "Add a line to INV-003: product Widget, quantity 2."},
         "values": {"invoice": "i3", "product": "Widget", "quantity": 2},
         "actingAs": "sales_rep",
         "outcome": {

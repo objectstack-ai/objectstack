@@ -3748,6 +3748,10 @@ export const CEILINGS = new Map([
   // (+105 net: -15 cut, +120 added; 17732 priced, the five body pin values excluded), the
   // measured remainder, +26, pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 30) / 4) == ceil(17732 / 4)
+  // 4433 holds (#47621): the programmatic boot builds `SqlDriver` on SQLite `:memory:`, the starter
+  // package.json lists no driver (one of its five body pins goes with the line) and the boot
+  // tree names no database. 17762 -> 17754 bytes (17732 -> 17730 priced), still AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 24) / 4) == ceil(17730 / 4)
   ['skills/objectstack-platform/references/bootstrap.md', 4433],
   // 3108 -> 3287: `os deploy`, the managed-package dev loop — when to deploy
   // rather than publish a release, its entry points, how it picks the
@@ -3920,14 +3924,22 @@ export const CEILINGS = new Map([
   // IT: the file was read whole and no sentence restates another. 20666 -> 20787 bytes
   // (+121, all added), the measured +30, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20787 / 4)
-  ['skills/objectstack-platform/references/operations.md', 5197],
+  // 5197 -> 5195 (#47621): LOWERED. § Driver Selection Guide loses two rows and its lead sentence, and
+  // the serverless row one driver; § Testing pattern gains the table and pool lines; the guide's one
+  // sentence on the 19.2 removal is paid by the second link to Programmatic Bootstrap and the row's
+  // "tests" clause. 20787 -> 20777 bytes.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20777 / 4)
+  ['skills/objectstack-platform/references/operations.md', 5195],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook
   // example with its event list (`references/plugin-hooks.md`); the `data:*` warning keeps the
   // silent failure and links the rest. 12505 -> 11360 bytes (-1145) -> 2840 tokens.
   //   ceil($(wc -c < skills/objectstack-platform/references/plugin-development.md) / 4) == ceil(11360 / 4)
-  ['skills/objectstack-platform/references/plugin-development.md', 2840],
+  // 2840 -> 2835 (#47621): LOWERED. § A third answer drops its pointer to a deleted example and the
+  // clause its heading says; § Using Plugins builds `SqlDriver`. 11357 -> 11338 bytes.
+  //   ceil($(wc -c < skills/objectstack-platform/references/plugin-development.md) / 4) == ceil(11338 / 4)
+  ['skills/objectstack-platform/references/plugin-development.md', 2835],
   // 1193 -> 5044 (#34770): RECEIVES from SKILL.md, no new teaching: `## 0 · Preflight`,
   // `## 1 · Mechanical layer`, `## 2 · Semantic residue` (2.1, 2.2, 2.4 to 2.6 around the worked
   // R1 already here), `## 3 · Acceptance` (3.1 to 3.3, 3.5, 3.6 around the report template

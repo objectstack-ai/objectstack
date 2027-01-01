@@ -25,7 +25,7 @@
  *      that same walk, so the head every item is judged at is the head pr-state read;
  *   2. `/pulls/N/files`, every page, its length checked against the row's `changed_files`;
  *   3. `/issues/N` for the card the first line names and for every other number a closing keyword binds — the ONE
- *      shared parser (`check-half-states.mjs`, registered in `check-closing-keyword-parity.mjs`), ⛔ no fourth;
+ *      shared parser (`check-half-states.mjs`, registered in `check-closing-keyword-parity.mjs`), ⛔ no other;
  *   4. `/contents/…/package.json?ref=HEAD` walking up from each changed path to its nearest manifest, memoised per
  *      directory (`private: true` is unpublished; anything else ships), and each `.changeset/*.md` in the diff, read
  *      with `check-changeset-no-major.mjs`' `entriesIn` (⛔ no fifth copy of the entry regex). A `ui/.changeset/*.md`
