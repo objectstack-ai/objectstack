@@ -110,10 +110,10 @@ export class ApproverResolver {
   /**
    * Refuse an entry that still carries the retired `organization` (ADR-0105 D9).
    *
-   * The flow contract refuses the key wherever a flow is registered or saved,
-   * and the approval node again before it opens a request. This is for a step
-   * that gets here without that parse: looking its people up in the request's
-   * own organization instead would ask somebody its author did not name.
+   * The flow contract refuses the key wherever a flow is built, saved or
+   * published. A flow stored before loads with a finding, and its step is
+   * refused here, where the approver is looked up. A blank value never named an
+   * organization, and an expression that names people looks none up.
    */
   refuseRetiredOrganization(a: any): void {
     if (typeof a?.organization === 'string' && a.organization.trim() !== '') {
@@ -284,6 +284,7 @@ export class ApproverResolver {
       }
       return { slots, raw };
     }
+    this.refuseRetiredOrganization(a);
     const slots: Array<{ id: string; subGroup: string }> = [];
     for (const key of raw) {
       let users: string[] = [];
@@ -688,8 +689,6 @@ export class ApproverResolver {
     for (let idx = 0; idx < specs.length; idx++) {
       const a = specs[idx];
       if (!a) continue;
-      // Ahead of every type's own path, so no type carries the key unread.
-      this.refuseRetiredOrganization(a);
       // #28684: the slate ONE spec builds names each resolved person once, in
       // first-appearance order, and only AFTER resolution, so out-of-office
       // delegation is included: an expression yielding `['u2', 'u2']`, a field
@@ -797,6 +796,8 @@ export class ApproverResolver {
         { deprecated: a.type, canonical: type },
       );
     }
+    // Ahead of every type's own path, so no type carries the key unread.
+    this.refuseRetiredOrganization(a);
     // The platform administrators: ONE address slot, never the people in it.
     // Who may name this type is judged once, at node entry, before any slate
     // is resolved (`ApprovalService.platformAdminApproverRefusal`); who takes the slot

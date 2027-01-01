@@ -10,8 +10,9 @@
  * whose approver carries it, the way a flow saved by an earlier version does:
  *  - armed at rest it registers with one finding, its trigger opens the first
  *    request, and that request can be decided;
- *  - only the second step is refused, when a run reaches it, with the sentence
- *    that says what to change, and no request opens there;
+ *  - only the second step is refused, when it looks that approver up, with the
+ *    sentence that says what to change, and no request opens there; a step that
+ *    looks nobody up by the key opens its request;
  *  - a write door (`registerFlow` with no posture) refuses the flow.
  *
  * The artifact doors are pinned in `@objectstack/core` (artifact-packages) and
@@ -124,8 +125,8 @@ describe('a stored flow with the retired `organization` on one approver', () => 
     await expect.poll(ready, { timeout: 5_000, interval: 20 }).toBe(true);
   };
   /** Arm the flow as a start does, then save a claim; answers the request its trigger opened. */
-  const openFromTrigger = async () => {
-    automation.registerFlow(FLOW, flow as any, undefined, { posture: 'at-rest' });
+  const openFromTrigger = async (body: unknown = flow) => {
+    automation.registerFlow(FLOW, body as any, undefined, { posture: 'at-rest' });
     await data.insert('fin_claim', { id: 'c1', title: 'Taxi', organization_id: ORG }, { context: SUBMITTER as any });
     await until(async () => (await requests()).length === 1);
     return (await requests())[0];
@@ -156,10 +157,52 @@ describe('a stored flow with the retired `organization` on one approver', () => 
     await svc.decide(request.id, { decision: 'approve', actorId: 'boss' }, BOSS).catch(() => undefined);
     await until(async () => (await automation.listRuns(FLOW))[0]?.status === 'failed');
     const [run] = await automation.listRuns(FLOW);
-    expect(JSON.stringify(run)).toContain("Approval node 'group_cfo' has invalid config");
     expect(JSON.stringify(run)).toContain('Delete `organization` from this approver');
     // The decision stands, and nobody was asked in the second step.
     expect((await requests()).map((r) => [r.flow_node_id, r.status])).toEqual([['manager', 'approved']]);
+  });
+
+  /** The same flow with `config` on its first step, and the second step without the key. */
+  const withFirstStep = (config: Record<string, unknown>) => {
+    const copy = structuredClone(flow) as any;
+    copy.nodes[1].config = { ...copy.nodes[1].config, ...config };
+    delete copy.nodes[2].config.approvers[0].organization;
+    return copy;
+  };
+  const BOSS_ENTRY = { type: 'user', value: 'boss' };
+  /** A step that never looks the key's organization up runs as it did before the key was retired. */
+  const STILL_OPENS: Array<[string, Record<string, unknown>]> = [
+    ['blank', { approvers: [{ ...BOSS_ENTRY, organization: '' }] }],
+    ['white space', { approvers: [{ ...BOSS_ENTRY, organization: '  ' }] }],
+    ['on a fallback approver, while the approvers name somebody', {
+      approvers: [BOSS_ENTRY], onEmptyApprovers: 'fallback', fallbackApprovers: [{ ...BOSS_ENTRY, organization: '$root' }],
+    }],
+    ['on an expression that names a person', { approvers: [{ type: 'expression', value: "'boss'", organization: '$root' }] }],
+  ];
+
+  it.each(STILL_OPENS)('the key %s: the stored flow loads, its step opens a request, and that is decided', async (_where, config) => {
+    const body = withFirstStep(config);
+    expect(() => automation.registerFlow(FLOW, body)).toThrow(/Delete `organization` from this approver/);
+    const request = await openFromTrigger(body);
+    expect(request).toMatchObject({ flow_node_id: 'manager', status: 'pending' });
+    expect((await svc.decide(request.id, { decision: 'reject', actorId: 'boss', comment: 'no' }, BOSS)).request.status).toBe('rejected');
+  });
+
+  it.each([
+    ['a fallback approver, once the approvers name nobody', {
+      approvers: [{ type: 'expression', value: 'null' }], onEmptyApprovers: 'fallback',
+      fallbackApprovers: [{ ...BOSS_ENTRY, organization: '$root' }],
+    }, 'Delete `organization` from this approver'],
+    ['an approver beside another error of the config', {
+      approvers: [{ ...BOSS_ENTRY, organization: 42 }],
+    }, "Approval node 'manager' has invalid config"],
+  ])('the step fails on %s', async (_where, config, sentence) => {
+    const body = withFirstStep(config);
+    automation.registerFlow(FLOW, body, undefined, { posture: 'at-rest' });
+    await data.insert('fin_claim', { id: 'c1', title: 'Taxi', organization_id: ORG }, { context: SUBMITTER as any });
+    await until(async () => (await automation.listRuns(FLOW))[0]?.status === 'failed');
+    expect(JSON.stringify((await automation.listRuns(FLOW))[0])).toContain(sentence);
+    expect(await requests()).toEqual([]);
   });
 
   it('a write door refuses the flow with the same sentence', () => {

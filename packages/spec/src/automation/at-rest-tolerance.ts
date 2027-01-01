@@ -47,7 +47,7 @@
  * value is not one while the platform still reads it: `'business_unit'` still
  * answers "no owner the platform can read" (`data/private-object-owner.ts`).
  * Nor is a retired key whose whole effect the platform still answers: the
- * approval node refuses a step that carries `organization`, as it did under
+ * approval node refuses to look an approver up by `organization`, as it did under
  * every posture a deployment can request, and the rest of the flow never read it.
  *
  * ## The posture is the caller's, and explicit
@@ -260,7 +260,7 @@ export function parseWithPosture<S extends z.ZodType>(
  * only in process memory. For a book, that it loads. For a dashboard, that it
  * loads with both widgets and what the shared id leaves ambiguous. For an
  * object, that its records have no owner. For an approver, that its own step is
- * the one thing that fails.
+ * the one thing that fails, when it looks that approver up.
  */
 const RUN_TIME_GUARD: Readonly<Record<AtRestToleratedRuleId, string>> = {
   [FLOW_SEQUENTIAL_PAUSE_RULE_ID]:
@@ -281,7 +281,7 @@ const RUN_TIME_GUARD: Readonly<Record<AtRestToleratedRuleId, string>> = {
     + 'no member is the owner of a record.',
   [APPROVER_ORGANIZATION_RULE_ID]:
     'The flow is armed and runs, and its open requests can be decided: only the approval step that carries the key '
-    + 'fails, with the sentence above, when a run reaches it.',
+    + 'fails, with the sentence above, when it looks that approver up.',
 };
 
 /** What a finding's warning tells its author to rewrite, by the body the rule judges. */

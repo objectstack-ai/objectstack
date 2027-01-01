@@ -4960,9 +4960,10 @@ describe('ApprovalService — a queue approver reads its queue name from the pac
 });
 
 // ADR-0105 D9's `organization` on an approver is retired. The flow contract
-// refuses it before a node opens; `openNodeRequest` is a public method that
-// takes a config nothing has parsed, so the resolver refuses it too, in the
-// contract's own words, whatever the posture and whatever the approver type.
+// refuses it at every write door; a stored flow loads past it, so the resolver
+// refuses it where it looks an approver up, in the contract's own words and
+// whatever the posture. An expression that names people looks none up
+// (`approver-organization-at-rest.integration.test.ts`).
 describe('ApprovalService — an approver that carries the retired `organization` opens no request', () => {
   const build = (posture: string | undefined) => {
     const engine = makeFakeEngine();
@@ -4978,7 +4979,6 @@ describe('ApprovalService — an approver that carries the retired `organization
     { type: 'department', value: 'bu1' },
     { type: 'org_membership_level', value: 'admin' },
     { type: 'queue', value: 'billing' },
-    { type: 'expression', value: "'u1'" },
     { type: 'expression', value: "'cfo'", resolveAs: 'position' },
   ];
 

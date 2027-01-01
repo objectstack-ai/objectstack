@@ -274,8 +274,8 @@ export {
  * process. Hence no D2 conversion, and no migrate command in this sentence.
  *
  * Said by the tombstone on {@link ApprovalNodeApproverSchema}, by the retired
- * `org` spelling of the key, and by the approval node at run time for a step
- * that reaches it without that parse.
+ * `org` spelling of the key, and by the approval node at run time when it
+ * looks up an approver that carries the key.
  */
 export const APPROVER_ORGANIZATION_RETIRED =
   '`ApprovalNodeApprover.organization` was removed in @objectstack/spec 19.2.0 (ADR-0105 D9) — '

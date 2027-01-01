@@ -260,8 +260,8 @@ with a message that names the approver, when the app is checked or built and whe
 the flow is saved or published.
 
 A flow that was stored before keeps running, and the startup log names it. Only
-the approval step that carries the key fails, when a run reaches it. A request
-that is already open keeps its approvers and can be decided.
+the approval step that carries the key fails, when it looks up that approver. A
+request that is already open keeps its approvers and can be decided.
 
 Take `organization` off the approver, then check that its `type` and `value` name
 somebody of the request's own organization. In Studio, remove the approver and add
