@@ -47,6 +47,7 @@ import type { PackageScopedRefusal, PackageScopedResolution } from '@objectstack
 // [ADR-0150 D4, #31696] The engine holds flows by `(package, name)` slot.
 import type { FlowSlot } from './flow-slots.js';
 import type { RecordRun, RootRun } from './root-run.js';
+import { resolveRunDataContext, type RunDataContext } from './runtime-identity.js';
 import type { ConnectorInstanceOptions } from './plugin-extension-api.js';
 
 // [#38667] The top-level declarations that moved whole to the `engine-*.ts` leaf
@@ -1446,6 +1447,16 @@ export class AutomationEngine implements IAutomationService {
      */
     getRunFlow(context: AutomationContext | undefined): FlowParsed | null {
         return this.catalog.getRunFlow(context);
+    }
+
+    /**
+     * [#47724] The identity the run `context` acts under, as its data steps
+     * use it: {@link resolveRunDataContext}, which also throws for a run that
+     * names nobody. For a plugin's node executor, which is handed the engine.
+     * Engine-local.
+     */
+    dataContextOf(context: AutomationContext | undefined): RunDataContext | undefined {
+        return resolveRunDataContext(context);
     }
 
     /**

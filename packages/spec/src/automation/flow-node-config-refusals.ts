@@ -62,6 +62,7 @@ import { ScriptConfigSchema, SubflowConfigSchema } from './schemaless-node-confi
 // `approval.zod.ts` imports nothing from `automation/` (zod, the membership-role
 // leaf, `lazySchema` and `strictObject` only), so it adds no cycle here.
 import { APPROVAL_NODE_TYPE, APPROVER_ORGANIZATION_RETIRED, ApprovalNodeConfigSchema } from './approval.zod';
+import { APPROVAL_REASSIGN_NODE_TYPE, ApprovalReassignNodeConfigSchema } from './approval-reassign.zod';
 import { APPROVER_ORGANIZATION_RULE_ID, type AtRestToleratedRuleId } from './at-rest-tolerance';
 
 /**
@@ -150,10 +151,11 @@ let cachedDeclaredPluginNodeConfigContracts: ReadonlyMap<string, BuiltinNodeConf
 
 /**
  * [#21850] Every PLUGIN node type whose `config` contract the spec itself
- * declares, keyed by `node.type` — the declared contract map. Today one:
- * `approval`, whose executor (`plugin-approvals`, `approval-node.ts`) parses
- * `node.config ?? {}` against `ApprovalNodeConfigSchema` before it does
- * anything else, and fails the node on ANY issue.
+ * declares, keyed by `node.type` — the declared contract map. Today two, both
+ * of `plugin-approvals`: `approval` (`approval-node.ts`) and
+ * `approval_reassign` (`approval-reassign-node.ts`). Each executor parses
+ * `node.config ?? {}` against its contract before it does anything else, and
+ * fails the node on ANY issue.
  *
  * Judged WHOLE, unlike the builtin map's arm (#21898: a key left out and a
  * value refused, never key membership): every issue the contract raises is a
@@ -175,6 +177,7 @@ function getDeclaredPluginNodeConfigContracts(): ReadonlyMap<string, BuiltinNode
   if (cachedDeclaredPluginNodeConfigContracts === undefined) {
     cachedDeclaredPluginNodeConfigContracts = new Map<string, BuiltinNodeConfigContract>([
       [APPROVAL_NODE_TYPE, { schema: ApprovalNodeConfigSchema }],
+      [APPROVAL_REASSIGN_NODE_TYPE, { schema: ApprovalReassignNodeConfigSchema }],
     ]);
   }
   return cachedDeclaredPluginNodeConfigContracts;

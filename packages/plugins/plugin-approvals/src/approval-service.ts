@@ -294,6 +294,9 @@ import {
   type TransitionClaim, type TransitionHost,
 } from './approval-service/request-transition.js';
 import {
+  reassignWaitingOnRecord, SlotNotWaitingError, type StepReassignInput, type StepReassignOutcome,
+} from './approval-service/step-reassign.js';
+import {
   attachCanRecallAsEditor, recordEditorQuestion, requestRowAlone, requestsSeenAsRecordEditor, type RecordEditorQuestion,
 } from './approval-service/record-editor-recall.js';
 import { askedToSendBack, attachCanSendBack, sendBackNodeOf } from './approval-service/send-back-offer.js';
@@ -6609,7 +6612,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   async reassign(
     requestId: string,
-    input: { actorId: string; to: string; from?: string; comment?: string },
+    input: { actorId: string; to: string; from?: string; comment?: string; onlyWaitingSlot?: boolean },
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow }> {
     const actorId = await this.actors.resolveActor(input?.actorId, context);
@@ -6620,6 +6623,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const raw = await this.loadPendingRow(requestId, context);
 
     const pending = pendingSlateOf(raw);
+    // [#47724] A flow step never rescues: judged here, on the slate the claim below is made on.
+    if (input.onlyWaitingSlot && !pending.includes(String(input.from))) throw new SlotNotWaitingError(String(input.from));
     // The people this refuses are served to the picker beforehand, as
     // `viewer.reassign_refused_user_ids` (`reassignRefusedUserIdsOf`).
     const refuseAlreadyPending = async (): Promise<void> => {
@@ -6753,6 +6758,22 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh };
+  }
+
+  /** [#47724] The reassign of a flow's `approval_reassign` step (`approval-service/step-reassign.ts`). */
+  async reassignWaiting(input: StepReassignInput, context: ExecutionContext): Promise<StepReassignOutcome> {
+    return reassignWaitingOnRecord({
+      pendingRow: async (object, recordId) => {
+        const rows = await this.engine.find('sys_approval_request', {
+          where: { object_name: object, record_id: recordId, status: 'pending' }, limit: 1, context: SYSTEM_CTX,
+        });
+        return Array.isArray(rows) ? rows[0] : undefined;
+      },
+      mayRead: async (raw, caller) => this.actors.isOverrideActor(caller, raw.organization_id ?? null)
+        || (await this.requestRowForCaller(String(raw.id), caller, true)) !== null,
+      storedSlotAddress: (address) => this.holders.storedSlotAddress(address),
+      reassign: (...call) => this.reassign(...call),
+    }, input, context);
   }
 
   /**
