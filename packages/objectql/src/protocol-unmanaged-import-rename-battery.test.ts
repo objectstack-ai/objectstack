@@ -413,7 +413,7 @@ const fieldKeys: Fixture[] = [
 
 /** What names the connector comes first, so each door writes it before the connector. */
 const ownConnector: Fixture[] = [
-    { type: 'object', item: { name: 'dupsrc_order', label: 'Order', sharingModel: 'private', managedBy: 'synced', fields: { external_id: { type: 'text', label: 'External id' } } } },
+    { type: 'object', item: { name: 'dupsrc_order', label: 'Order', sharingModel: 'public_read_write', managedBy: 'synced', fields: { external_id: { type: 'text', label: 'External id' } } } },
     {
         type: 'mapping', item: {
             name: 'dupsrc_orders', label: 'Orders', targetObject: 'dupsrc_order', mode: 'upsert', upsertKey: ['external_id'],
