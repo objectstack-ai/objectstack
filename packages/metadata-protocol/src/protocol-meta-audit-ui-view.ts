@@ -52,7 +52,8 @@ const WITHOUT_PACKAGE = { $or: [{ package_id: null }, { package_id: { $in: [ENVI
  * override. An audit row outlives that row (Restore deletes it) and comes
  * before it (a draft save, a refused one), so here a pair with no published
  * row is tied by the pairing itself, where one package it customizes ships the
- * name. A pair's published row that overrides nothing is its own item.
+ * name. A pair's published row that overrides nothing is its own item, and so
+ * is a name the pair ships in code.
  *
  * `sole` asks more than the history's own too (`HistoryVersionOwner.sole`
  * counts stored active rows). A package that ships the name in code, or stores
@@ -67,9 +68,10 @@ async function auditOwnerOf(
     const published = await host.packagelessAddress(type, name);
     const shippers = shippingPackageIds(host.shippedArtifactsOf(type, name));
     const installed = installedManifestsOfEngine(host.engine);
-    /** The one shipper whose item `id`, a pair with no published row of the name, customizes. */
+    /** The one shipper whose item `id` customizes: a pair that neither published a row of the name nor ships it itself. */
     const baseOf = (id: string): string | undefined => {
-        const bases = published.candidates.includes(id) ? [] : [...shippers].filter((shipper) => isPairOf(id, shipper, installed));
+        if (published.candidates.includes(id) || shippers.has(id)) return undefined;
+        const bases = [...shippers].filter((shipper) => isPairOf(id, shipper, installed));
         return bases.length === 1 ? bases[0] : undefined;
     };
     const addressed = baseOf(packageId) ?? packageId;

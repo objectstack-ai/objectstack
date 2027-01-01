@@ -63,6 +63,16 @@ const SHIPPED_BOTH = 'qa_ap44363_shipped_both';
 /** Alpha's pair alone holds it, as its own item. */
 const SOLO = 'qa_ap44363_solo';
 
+/** Shipped by gamma and, as code, by the package whose id is gamma's pair id. */
+const SHIPPED_PAIR = 'qa_ap44363_shipped_pair';
+const GAMMA = 'com.qa.ap44363.gamma';
+const GAMMA_PAIR = `${GAMMA}.custom`;
+
+const gammaPackage = (id: string, namespace: string) => defineStack({
+  manifest: { id, namespace, name: namespace, version: '1.0.0', type: 'app' },
+  dashboards: [dashboardBody(SHIPPED_PAIR, `Shipped by ${id}`)],
+} as never);
+
 function holderPackage(p: 'alpha' | 'beta') {
   return defineStack({
     manifest: { id: `com.qa.ap44363.${p}`, namespace: `ap63${p}`, name: `qa_ap44363_${p}`, version: '1.0.0', type: 'app' },
@@ -108,7 +118,8 @@ describe('GET /meta/:type/:name/audit?package= (ADR-0150 D3/D4, #44363)', () => 
 
   beforeAll(async () => {
     stack = await bootShowcase({
-      extraPlugins: [new AppPlugin(holderPackage('alpha') as never), new AppPlugin(holderPackage('beta') as never)],
+      extraPlugins: [new AppPlugin(holderPackage('alpha') as never), new AppPlugin(holderPackage('beta') as never),
+        new AppPlugin(gammaPackage(GAMMA, 'ap63gamma') as never), new AppPlugin(gammaPackage(GAMMA_PAIR, 'ap63gamma_custom') as never)],
     });
     admin = await stack.signIn();
     ql = await stack.kernel.getServiceAsync('objectql');
@@ -193,8 +204,10 @@ describe('GET /meta/:type/:name/audit?package= (ADR-0150 D3/D4, #44363)', () => 
         expect(res.json.omittedWithoutPackage, id).toBe(omitted.filter((row) => row.startsWith('ap44363_old')).length);
       }
     };
+    const publishedRows = async () => ql.find('sys_metadata', { where: { type: 'dashboard', name, state: 'active' }, context: SYS });
     const draft = await call('PUT', `/meta/dashboard/${name}?package=${ALPHA_PAIR}&mode=draft`, body('draft'));
     expect(draft.status, JSON.stringify(draft.json)).toBe(200);
+    expect(await publishedRows()).toEqual([]);
     await expectOneTrail([ALPHA_PAIR, null]);
 
     await saved('dashboard', name, ALPHA_PAIR, body('published'));
@@ -202,6 +215,7 @@ describe('GET /meta/:type/:name/audit?package= (ADR-0150 D3/D4, #44363)', () => 
 
     const restored = await call('DELETE', `/meta/dashboard/${name}?package=${ALPHA_PAIR}`);
     expect(restored.status, JSON.stringify(restored.json)).toBe(200);
+    expect(await publishedRows()).toEqual([]);
     await expectOneTrail([ALPHA_PAIR, ALPHA_PAIR, ALPHA_PAIR, null]);
 
     // A second holder: alpha's trail stays one, and the row that names no package is nobody's.
@@ -215,6 +229,20 @@ describe('GET /meta/:type/:name/audit?package= (ADR-0150 D3/D4, #44363)', () => 
       const res = await audit('dashboard', SHIPPED_BOTH, `?package=${base}`);
       expect(res.status, JSON.stringify(res.json)).toBe(200);
       expect(res.json, base).toEqual({ events: [], omittedWithoutPackage: 1 });
+    }
+  }, CASE_TIMEOUT);
+
+  it('a pair that ships the name itself is a second holder, not its base\'s customization', async () => {
+    for (const [id, row] of [[GAMMA, 'ap44363_gamma'], [GAMMA_PAIR, 'ap44363_gamma_pair']] as const) {
+      await insertRowWithoutPackage('dashboard', SHIPPED_PAIR, row);
+      await ql.update('sys_metadata_audit', { id: row, package_id: id }, { context: SYS });
+    }
+    await insertRowWithoutPackage('dashboard', SHIPPED_PAIR, 'ap44363_old_gamma');
+    for (const [id, row] of [[GAMMA, 'ap44363_gamma'], [GAMMA_PAIR, 'ap44363_gamma_pair']] as const) {
+      const res = await audit('dashboard', SHIPPED_PAIR, `?package=${id}`);
+      expect(res.status, JSON.stringify(res.json)).toBe(200);
+      expect(res.ids, id).toEqual([row]);
+      expect(res.json.omittedWithoutPackage, id).toBe(1);
     }
   }, CASE_TIMEOUT);
 
