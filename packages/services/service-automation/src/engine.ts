@@ -1713,8 +1713,7 @@ export class AutomationEngine implements IAutomationService {
     /**
      * [ADR-0150 D3/D4, #31699] Which registered instance the bare name
      * `connectorId` means for the run of `context`'s flow
-     * ({@link resolveConnectorInstanceFor} for {@link flowCallerPackage}, and,
-     * where that refuses a flow a package stores, for the storing package).
+     * (see {@link connectorNameRefusal} for the package it is asked from).
      */
     resolveConnectorInstance(connectorId: string, context: AutomationContext | undefined): ConnectorInstanceResolution {
         return this.extensions.resolveConnectorInstance(connectorId, context);
