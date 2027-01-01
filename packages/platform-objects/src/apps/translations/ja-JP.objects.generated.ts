@@ -3464,6 +3464,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "トピック",
         help: "通知トピック（例: task.assigned、collab.mention）"
       },
+      title: {
+        label: "タイトル",
+        help: "通知が送信されたときのタイトルです。タイトルなしで送信された通知はトピックを表示します。"
+      },
       payload: {
         label: "ペイロード",
         help: "チャネルに渡されるテンプレート入力（title/body/url/actor/source など）"

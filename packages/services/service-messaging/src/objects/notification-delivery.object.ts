@@ -84,12 +84,13 @@ export const NotificationDelivery = ObjectSchema.create({
     // (`../delivery-recipient-user.integration.test.ts`).
     displayNameField: 'display_title',
     nameField: 'display_title', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
-    highlightFields: ['notification_id', 'recipient_user_id', 'recipient_address', 'channel', 'status', 'attempts'],
+    highlightFields: ['title', 'notification_id', 'recipient_user_id', 'recipient_address', 'channel', 'status', 'attempts'],
 
     // [#39439 item 5] What Setup → Audit & Data → Delivery Log opens
     // (`nav_notifications`, `@objectstack/platform-objects`): one row per send,
     // naming who it was for (the person, and the address it went to), the
-    // channel, the outcome and when — what "did the approver get the email?"
+    // channel, which notification it was (its title: several notifications can
+    // share one topic), the outcome and when — what "did the approver get the email?"
     // asks, and what the notification EVENT (`sys_notification`) cannot say. The
     // shape of Setup's other delivery log, `sys_http_delivery`'s `recent`:
     // `error` beside the status, because a `pending` row waiting for its retry
@@ -100,7 +101,7 @@ export const NotificationDelivery = ObjectSchema.create({
             name: 'recent',
             label: 'Recent',
             data: { provider: 'object', object: 'sys_notification_delivery' },
-            columns: ['recipient_user_id', 'recipient_address', 'channel', 'status', 'topic', 'attempts', 'error', 'created_at'],
+            columns: ['title', 'recipient_user_id', 'recipient_address', 'channel', 'status', 'topic', 'attempts', 'error', 'created_at'],
             sort: [{ field: 'created_at', order: 'desc' }],
             pagination: { pageSize: 50 },
             emptyState: {
@@ -223,6 +224,18 @@ export const NotificationDelivery = ObjectSchema.create({
             // local ISO date, YYYY-MM-DD, for both cadences). 255+1+64+1+10.
             maxLength: 331,
             description: 'recipient|channel|window grouping key for batched (digest) deliveries; null for normal sends.' }),
+
+        // The snapshot's title, which the channel is handed: the notification's
+        // own, or its topic when it was sent without one. Computed on read, so a
+        // row stored before this field shows it too, and field-level security
+        // withholds it wherever it withholds `payload`. Not `display_title`,
+        // which names the send (channel and person), not the notification.
+        title: Field.formula({
+            label: 'Notification Title',
+            returnType: 'text',
+            expression: F`record.payload != null && has(record.payload.title) && record.payload.title != null && string(record.payload.title) != '' ? string(record.payload.title) : record.topic`,
+            description: 'The title the notification was sent with, or its topic when it was sent without one.',
+        }),
 
         payload: Field.json({
             label: 'Payload',

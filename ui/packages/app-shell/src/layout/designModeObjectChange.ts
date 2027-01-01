@@ -107,7 +107,7 @@ export interface ObjectFieldEdit {
   readonly options?: readonly ObjectFieldOptionEdit[];
   /** `null` takes it off. */
   readonly defaultValue?: string | number | boolean | null;
-  /** Names typed over a translation: that language's, never the field's own text (objectstack#39470). */
+  /** Names typed over a translation: that language's (objectstack#39470). In the source language the field's own text changes with it (objectstack#47973). */
   readonly translation?: {
     readonly locale: string;
     readonly label?: string;

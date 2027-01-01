@@ -3464,6 +3464,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "主題",
         help: "通知主題，例如 task.assigned、collab.mention"
       },
+      title: {
+        label: "標題",
+        help: "傳送這則通知時的標題；傳送時沒有標題的，顯示其主題。"
+      },
       payload: {
         label: "承載",
         help: "傳遞給各通道的範本輸入（title/body/url/actor/source/…）"
