@@ -97,4 +97,25 @@ describe('search on a phone field through the engine', () => {
     expect(JSON.stringify(wheres)).not.toMatch(/\{(current_user_id|today)\}/);
     expect(wheres.flatMap(branded)).toEqual(['2025550133']);
   });
+
+  // The engine re-evaluates the filter in memory over such a driver's rows, and
+  // that evaluator takes text only, whatever the driver itself declares.
+  it('text for a plugin driver behind the external driver floor, which answers its rows', async () => {
+    const row = { id: 'c1', phone: '+1 202-555-0133' };
+    const sent: unknown[] = [];
+    const engine = new ObjectQL();
+    engine.registerDriver({
+      name: 'remote', version: '0.0.0', supports: { phoneDigitsMatch: true },
+      async connect() {}, async disconnect() {}, async syncSchema() {},
+      async find(_object: string, query: { where?: unknown }) { sent.push(query.where); return [{ ...row }]; },
+    } as never);
+    engine.registerDatasourceDef({ name: 'remote', driver: 'spike_remote', schemaMode: 'external' } as never);
+    engine.registerApp({
+      id: 'remote_pkg', name: 'Remote',
+      objects: [{ name: 'remote_contact', datasource: 'remote', external: { remoteName: 'contacts' }, fields: { phone: { type: 'phone' } }, searchableFields: ['phone'] }],
+    } as never);
+    expect(await engine.find('remote_contact', { search: '202-555-0133' })).toMatchObject([row]);
+    expect(await engine.count('remote_contact', { search: '202-555-0199' })).toBe(0);
+    expect(sent[0]).toEqual({ $or: [{ phone: { $icontains: '202-555-0133' } }] });
+  });
 });

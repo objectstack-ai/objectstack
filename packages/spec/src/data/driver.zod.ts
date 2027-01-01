@@ -252,6 +252,9 @@ const capRemoved = (key: string, mechanism: string) =>
  *   before calling one that does not. A list, not a bit, because one key
  *   covers every fixed-read leaf; separate from `readableIdsLeaf`, because a
  *   `ReadableIds` leaf is not one.
+ * - `phoneDigitsMatch` — opt-IN for a `PhoneDigits` comparand of `$icontains`:
+ *   the `$search` expansion writes it on a `phone` field for a driver that
+ *   declares the bit, and plain text on one that does not.
  *
  * Everything else IS the method: aggregate pushdown gates on
  * `typeof driver.aggregate === 'function'`, schema sync on
@@ -665,8 +668,8 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
   /**
    * This driver's filter compiler answers a `PhoneDigits` comparand
    * (`./phone-digits.ts`): `{ phone: { $icontains: PhoneDigits.of('2025550133') } }`
-   * selects a row whose column holds those digits in a row once its spaces,
-   * hyphens, brackets, dots and plus signs are left out.
+   * selects a row whose column holds those digits in a row once its ordinary
+   * spaces (U+0020), hyphens, brackets, dots and plus signs are left out.
    *
    * What the engine does with it: the `$search` expansion writes that comparand
    * for a `phone` field on a driver that declares the bit, so a number is found
@@ -679,7 +682,7 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    *
    * Optional; absence means `false`, like `readableIdsLeaf`.
    */
-  phoneDigitsMatch: z.boolean().optional().describe('The filter compiler answers a `PhoneDigits` comparand of `$icontains`: the digits in a row, whatever spaces, hyphens, brackets, dots and plus signs the stored telephone number holds (absence = false: `$search` matches a `phone` field as plain text)'),
+  phoneDigitsMatch: z.boolean().optional().describe('The filter compiler answers a `PhoneDigits` comparand of `$icontains`: the digits in a row, whatever ordinary spaces, hyphens, brackets, dots and plus signs the stored telephone number holds (absence = false: `$search` matches a `phone` field as plain text)'),
 
   /**
    * [ADR-0155 D4, O1 as ruled] The fixed-read leaves this driver's filter

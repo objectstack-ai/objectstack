@@ -45,6 +45,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { completeFilterContext } from './engine-middleware-and-context.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { collectCredentialFields, collectInternalReadFields } from './secret-fields.js';
+import { isExternalDriverFloor } from './external-driver-floor.js';
 import { expandSearchToFilter, normalizeSearch, resolveSearchFields } from './search-filter.js';
 import { FindHookResultNotArrayError } from './find-hook-result-shape.js';
 import { FindOneHookResultNotRecordError, isFindOneResultShape } from './verb-hook-result-shape.js';
@@ -276,7 +277,10 @@ export class FindFacet {
         : undefined;
       // The driver this read goes to decides whether a `phone` field is matched
       // by its digits or as plain text (`DriverCapabilities.phoneDigitsMatch`).
-      const matchesPhoneDigits = searching && this.getDriver(ast.object)?.supports?.phoneDigitsMatch === true;
+      // Behind the external driver floor the engine evaluates the filter again in
+      // memory, where the comparand is not text and is refused: plain text there.
+      const driver = searching ? this.getDriver(ast.object) : undefined;
+      const matchesPhoneDigits = driver?.supports?.phoneDigitsMatch === true && !isExternalDriverFloor(driver);
       const searchFilter = expandSearchToFilter(raw, { ...expandOptions, queryableFields, withheldFields, matchesPhoneDigits });
       if (searchFilter) {
         ast.where = ast.where ? { $and: [ast.where, searchFilter] } : searchFilter;
