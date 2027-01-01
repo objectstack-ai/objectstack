@@ -4593,7 +4593,7 @@ const zh = {
     yourApps: '我的应用',
     showMoreApps: '更多',
     showLess: '收起',
-    continueEmpty: '你打开过的内容会显示在这里。',
+    continueEmpty: '你打开过的记录会显示在这里。',
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {

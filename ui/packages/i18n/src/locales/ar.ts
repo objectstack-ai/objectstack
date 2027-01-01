@@ -4916,7 +4916,7 @@ const ar = {
     yourApps: "تطبيقاتك",
     showMoreApps: "المزيد",
     showLess: "عرض أقل",
-    continueEmpty: "ستظهر هنا العناصر التي تفتحها.",
+    continueEmpty: "ستظهر هنا السجلات التي تفتحها.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {

@@ -4507,7 +4507,7 @@ const ja = {
     yourApps: "あなたのアプリ",
     showMoreApps: "もっと見る",
     showLess: "折りたたむ",
-    continueEmpty: "開いた項目がここに表示されます。",
+    continueEmpty: "開いたレコードがここに表示されます。",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {

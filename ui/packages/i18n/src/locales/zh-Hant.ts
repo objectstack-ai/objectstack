@@ -4593,7 +4593,7 @@ const zhHant = {
     yourApps: '我的應用',
     showMoreApps: '更多',
     showLess: '收起',
-    continueEmpty: '你開啟過的內容會顯示在這裡。',
+    continueEmpty: '你開啟過的記錄會顯示在這裡。',
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {

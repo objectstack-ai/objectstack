@@ -4504,7 +4504,7 @@ const ko = {
     yourApps: "내 앱",
     showMoreApps: "더 보기",
     showLess: "간략히",
-    continueEmpty: "열어본 항목이 여기에 표시됩니다.",
+    continueEmpty: "열어본 레코드가 여기에 표시됩니다.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {

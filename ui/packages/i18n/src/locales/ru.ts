@@ -4719,7 +4719,7 @@ const ru = {
     yourApps: "Ваши приложения",
     showMoreApps: "Ещё",
     showLess: "Свернуть",
-    continueEmpty: "Открытые вами элементы появятся здесь.",
+    continueEmpty: "Открытые вами записи появятся здесь.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
