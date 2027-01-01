@@ -28,7 +28,7 @@ import { AGGREGATE_ANSWER_KIND, presentAsNumber } from '@objectstack/core';
 // [#20387, #11635, #21042] What each aggregate function's operand ACCUMULATES
 // IN, the boolean-aggregand cast, and the one column-class predicate both read
 // — defined once in core too, for the same two faces.
-import { aggregandColumnClass, aggregandOperandSql, type AggregandColumnClass } from '@objectstack/core';
+import { aggregandColumnClass, type AggregandColumnClass } from '@objectstack/core';
 import { STRUCTURED_JSON_TYPES, FILE_REFERENCE_TYPES, MULTI_OPTION_TYPES, NUMERIC_VALUE_TYPES, isMultiValueField } from '@objectstack/spec/data';
 // [#16318] The per-field-type physical representation of the NUMERIC family.
 // `os generate migration` reads the SAME table, in both of its formats — that
@@ -553,8 +553,8 @@ export class SqlDriver implements IDataDriver {
    * introspected `bigint` among them).
    *
    * Read by {@link SqlDriver.aggregate} only: a `sum` over one of these columns
-   * accumulates in double on PostgreSQL and MySQL, and a `sum` over an
-   * integer-valued column keeps the database's exact integer total. See
+   * adds exact decimals (on SQLite, rounds to the places they have), and a `sum`
+   * over an integer-valued column is the database's exact integer total. See
    * `AGGREGATE_ACCUMULATION`.
    */
   protected fractionalNumericFields: Record<string, string[]> = {};
@@ -3789,10 +3789,10 @@ export class SqlDriver implements IDataDriver {
    * table — is in no class, so it keeps the database's own arithmetic, as
    * before.
    *
-   * The policies apply on PostgreSQL and MySQL only (`aggregandOperandSql`
-   * reads the dialect). SQLite stores the fractional family as REAL
-   * (`ColumnCompiler_SQLite3.prototype.decimal` is `'float'`), so its `sum` /
-   * `avg` already add doubles.
+   * Read by `aggregateCallSql` (`@objectstack/core`), which is given the
+   * dialect too. SQLite stores the fractional family as REAL
+   * (`ColumnCompiler_SQLite3.prototype.decimal` is `'float'`), so there the sum
+   * of the doubles is rounded to the places the values have.
    */
   protected aggregandColumnClassOf(table: string | null, field: string): AggregandColumnClass | undefined {
     // [#29520 codemod] The body moved to `sql-driver-aggregation.ts` (see `AggregationHost`).

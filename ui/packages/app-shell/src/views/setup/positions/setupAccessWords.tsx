@@ -84,6 +84,7 @@ const TWO_LANGUAGES: Record<SetupAccessGroup, { en: Record<string, string>; zh: 
   sharingRule: flatGroup('sharingRule'),
   assignmentRule: flatGroup('assignmentRule'),
   studioCounterpart: flatGroup('studioCounterpart'),
+  approvalNote: flatGroup('approvalNote'),
 };
 
 /** A group's words for a two-language surface: Chinese for a Chinese locale, English otherwise. */

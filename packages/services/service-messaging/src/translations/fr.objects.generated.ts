@@ -155,6 +155,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Clé de résumé",
         help: "Clé de regroupement recipient|channel|window pour les livraisons groupées (résumé) ; null pour les envois normaux."
       },
+      title: {
+        label: "Titre de la notification",
+        help: "Le titre avec lequel la notification a été envoyée, ou son sujet si elle a été envoyée sans titre."
+      },
       payload: {
         label: "Charge utile",
         help: "Instantané du contenu de notification rendu, pour l’envoi."

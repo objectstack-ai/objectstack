@@ -174,6 +174,7 @@ const HAND_WRITTEN: Rows = {
   'packages/runtime/src/action-execution.ts': [1, 'a read of the stored action names'],
   'packages/runtime/src/domains/activation-gate.ts': [1, 'the activation row a door writes for its caller'],
   'packages/runtime/src/domains/keys.ts': [3, "the key door's own rows"],
+  'packages/runtime/src/domains/mcp-door-locale.ts': [1, "a read of the caller's own user row: the language they saved"],
   'packages/runtime/src/domains/mcp-package-docs.ts': [1, "a read of the caller's user row"],
   'packages/runtime/src/domains/share-links.ts': [2, "the share-link door's own rows"],
   'packages/runtime/src/form-type-switch-boot-guard.ts': [2, 'boot reads of stored metadata'],

@@ -418,9 +418,10 @@ function PublicFormsSetupBody() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="min-w-0 basis-full text-sm text-muted-foreground lg:flex-1 lg:basis-0">{t('publicFormsSetup.designHint')}</p>
         <div className="flex flex-wrap items-center gap-2">
-          {backToStudio && opensStudio && <StudioReturnButton to={backToStudio} />}
+          {/* One door to Studio at a time: the way back stands where the way in would. */}
+          {backToStudio && opensStudio && <StudioReturnButton to={backToStudio} variant="back" />}
           {/* An empty page draws its own, below. */}
-          {opensStudio && read.rows.length > 0 && (
+          {opensStudio && !backToStudio && read.rows.length > 0 && (
             <Button asChild variant="outline" size="sm">
               <Link to={studioMetadataTypePath(STUDIO_ALL_PACKAGES_SEGMENT, 'form')} state={arrival} data-testid="public-forms-new-in-studio">
                 {t('publicFormsSetup.newInStudio')}
@@ -440,7 +441,7 @@ function PublicFormsSetupBody() {
         <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground" data-testid="public-forms-empty">
           <p className="font-medium text-foreground">{t('publicFormsSetup.emptyTitle')}</p>
           <p className="mt-1">{t(opensStudio ? 'publicFormsSetup.emptyBody' : 'publicFormsSetup.emptyBodyNoStudio')}</p>
-          {opensStudio && (
+          {opensStudio && !backToStudio && (
             <Button asChild variant="outline" size="sm" className="mt-3">
               <Link to={studioMetadataTypePath(STUDIO_ALL_PACKAGES_SEGMENT, 'form')} state={arrival} data-testid="public-forms-empty-studio">
                 {t('publicFormsSetup.emptyAction')}

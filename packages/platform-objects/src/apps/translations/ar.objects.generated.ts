@@ -3464,6 +3464,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "الموضوع",
         help: "موضوع الإشعار، مثل task.assigned، collab.mention"
       },
+      title: {
+        label: "العنوان",
+        help: "العنوان الذي أُرسل به الإشعار، أو موضوعه إذا أُرسل بلا عنوان."
+      },
       payload: {
         label: "الحمولة",
         help: "مدخلات القالب المنقولة إلى القنوات (title/body/url/actor/source/…)"
@@ -5410,7 +5414,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "المصدر",
-        help: "المصدر كما يسمّيه المستدعون: NAMESPACE-NAME لمصدر حزمة، والاسم المجرد في غير ذلك."
+        help: "اسم المصدر، وهو ما يُكتب حيث يُطلب مصدر معرفة، كما في مصطلح البحث."
       },
       source_label: {
         label: "اسم المصدر",
@@ -5564,7 +5568,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "مصدر المعرفة",
-        help: "مصدر المعرفة الوحيد الذي ينطبق عليه المصطلح، باسمه كما يسميه مستدعوه: NAMESPACE-NAME لمصدر حزمة، والاسم المجرد خلاف ذلك. فارغ: كل مصادر المعرفة في النشر."
+        help: "مصدر المعرفة الوحيد الذي ينطبق عليه المصطلح، بالاسم الظاهر في حقل «المصدر» ضمن «حالة مزامنة المعرفة». فارغ: كل مصادر المعرفة في النشر."
       },
       enabled: {
         label: "مُفعّل",
@@ -5594,7 +5598,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "مصدر المعرفة",
-            helpText: "NAMESPACE-NAME لمصدر الحزمة، وإلا فالاسم وحده. عند تحديده تُطبَّق مصطلحات البحث الخاصة به، وتُحصى فيه المقاطع التي يطابقها كل مصطلح."
+            helpText: "الاسم الظاهر في حقل «المصدر» ضمن «حالة مزامنة المعرفة». عند تحديده تُطبَّق مصطلحات البحث الخاصة بهذا المصدر، وتُحصى فيه المقاطع التي يطابقها كل مصطلح."
           }
         },
         resultDialog: {

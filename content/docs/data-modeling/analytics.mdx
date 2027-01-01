@@ -331,10 +331,9 @@ measure stays as it is. The widget or the query sets `dateGranularity`:
 - A total that leaves the date out takes the balance at the same end of the whole
   period: `at: 'start'` before its first day, `at: 'end'` through its last. It is
   never the sum of the months.
-- The balance is added up in the same floating-point numbers as every other sum,
-  so a balance of decimals can differ from the total beside it in the last places,
-  far below the decimals a column shows. Compare such numbers with a range, not
-  with equality.
+- A balance of decimals is exact, as every other sum is: it ends on the total
+  beside it. Only numbers of more than about 15 digits can differ from it in the
+  last one.
 - One answer holds at most 250,000 lines, groups times buckets. A larger one is
   refused with `400 DATASET_INVALID`: choose a larger bucket size, a shorter
   period or fewer groups.

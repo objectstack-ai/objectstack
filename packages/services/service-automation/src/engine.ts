@@ -468,7 +468,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.suspension.resolveSuspensionChainForCancel(...a),
             (...a) => this.suspension.loadSuspendedRunStrict(...a),
             (...a) => this.suspension.forgetSuspendedRun(...a),
-            (...a) => this.dispatch.noteRunStarted(...a),
+            () => this.dispatch,
             (...a) => this.extensions.executeNode(...a),
             () => this.extensions,
         );
@@ -481,9 +481,8 @@ export class AutomationEngine implements IAutomationService {
             options,
             this.collaborators,
             () => this.flows,
-            () => this.suspension.readStore(),
-            () => this.run.readMaxLogSize(),
-            (...a) => this.run.recordLog(...a),
+            () => this.suspension,
+            () => this.run,
         );
         this.extensions = new ExtensionsModule(
             this.collaborators,
@@ -521,7 +520,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.slots.isDisabledHolderSlot(...a),
             (...a) => this.slots.loneSharedFlowKey(...a),
             (...a) => this.slots.settleFlowName(...a),
-            (...a) => this.dispatch.readScheduledWorkPolicy(...a),
+            () => this.dispatch,
             (...a) => this.enablement.describeUnboundReason(...a),
             (...a) => this.evaluation.seedRunVariables(...a),
             (...a) => this.evaluateCondition(...a),
@@ -607,6 +606,7 @@ export class AutomationEngine implements IAutomationService {
     readDispatches(keys: readonly string[]): Promise<FlowDispatchClaim[] | null> {
         return this.dispatch.readDispatches(keys);
     }
+    /** The runs that failed after a pause and that no job run has named yet, each answered once: see `DispatchModule#takePausedRunFailures`. */ takePausedRunFailures(isOwn: (key: string) => boolean, keyPrefixes: readonly string[]) { return this.dispatch.takePausedRunFailures(isOwn, keyPrefixes); }
 
     /**
      * [#25235] How many missed due times one detection may record for one
@@ -2301,7 +2301,7 @@ export class AutomationEngine implements IAutomationService {
         return this.suspension.hasSuspendedRun(runId);
     }
     /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return this.suspension.suspendedRunDelegation(runId); } /** [ADR-0093 D8.1] The organization a paused run belongs to, for the same doors. */ suspendedRunOrganization(runId: string) { return this.suspension.suspendedRunOrganization(runId); } /** [ADR-0093 D8.1] The run reads within `organizations`: `IAutomationService.runReadsWithin`. */ runReadsWithin(organizations: ReadonlyArray<string | null>) { return this.run.runReadsWithin(organizations); }
-    /** The flow body a paused run resumes on, `undefined` when none waits under the id: see `SuspensionModule#suspendedRunFlow`. */ suspendedRunFlow(runId: string) { return this.suspension.suspendedRunFlow(runId); } /** Whether a paused run only needs to be continued: `IAutomationService.isSuspendedRunReadyToContinue`. */ isSuspendedRunReadyToContinue(runId: string, screenNodeId?: string) { return this.suspension.isSuspendedRunReadyToContinue(runId, screenNodeId); }
+    /** The flow body a paused run resumes on, `undefined` when none waits under the id: see `SuspensionModule#suspendedRunFlow`. */ suspendedRunFlow(runId: string) { return this.suspension.suspendedRunFlow(runId); } /** Whether a paused run only needs to be continued: `IAutomationService.isSuspendedRunReadyToContinue`. */ isSuspendedRunReadyToContinue(runId: string, screenNodeId?: string, screenVisitId?: string) { return this.suspension.isSuspendedRunReadyToContinue(runId, screenNodeId, screenVisitId); }
     /** [#43126] {@link suspendedRunFlow} for many runs, in one store read: see `SuspensionModule#suspendedRunFlows`. */ suspendedRunFlows(runIds: readonly string[]) { return this.suspension.suspendedRunFlows(runIds); }
     /**
      * [#26477] Why the suspension behind `runId` can never be resumed — its

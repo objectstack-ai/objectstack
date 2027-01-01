@@ -3464,6 +3464,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Topic",
         help: "Notification topic, e.g. task.assigned, collab.mention"
       },
+      title: {
+        label: "Title",
+        help: "The title the notification was sent with, or its topic when it was sent without one."
+      },
       payload: {
         label: "Payload",
         help: "Template inputs carried to channels (title/body/url/actor/source/…)"
@@ -5410,7 +5414,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Source",
-        help: "The source as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise."
+        help: "The source's name: what to enter where a knowledge source is asked for, such as on a search term."
       },
       source_label: {
         label: "Source Name",
@@ -5564,7 +5568,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Knowledge Source",
-        help: "The one knowledge source the term applies to, as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise. Empty: every knowledge source of the deployment."
+        help: "The one knowledge source the term applies to, by the name shown in the Source field of Knowledge Sync Status. Empty: every knowledge source of the deployment."
       },
       enabled: {
         label: "Enabled",
@@ -5594,7 +5598,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Knowledge Source",
-            helpText: "NAMESPACE-NAME for a package's source, the bare name otherwise. Named, its own search terms apply and each term's passages are counted there."
+            helpText: "The name shown in the Source field of Knowledge Sync Status. When set, that source's own search terms apply and each term's passages are counted there."
           }
         },
         resultDialog: {
