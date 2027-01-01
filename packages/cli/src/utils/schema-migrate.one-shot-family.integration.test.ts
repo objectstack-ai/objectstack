@@ -721,6 +721,13 @@ async function readState(dbFile: string): Promise<unknown> {
   }
 }
 
+/** The tables of a SQLite file, which is not created by asking. */
+async function tablesIn(file: string): Promise<string[]> {
+  if (!existsSync(file)) return [];
+  const { schema } = await readState(file) as { schema: Array<{ type: string; name: string }> };
+  return schema.filter((entry) => entry.type === 'table' && !entry.name.startsWith('sqlite_')).map((entry) => entry.name);
+}
+
 /**
  * The seeded row, projected onto the columns the served boot created. A write
  * mode is ALLOWED to schema-sync (it adds `phone`), so `SELECT *` would differ
@@ -1016,6 +1023,31 @@ describe('[#47322] without build output, no mode answers over a database that no
     expect(exitCode, JSON.stringify(payload).slice(0, 400)).toBe(0);
     expect(existsSync(join(project, '.objectstack', 'data', 'objectstack.db'))).toBe(true);
     expect(JSON.stringify(payload.created)).toContain('fx47541_a');
+  }, CASE_TIMEOUT_MS);
+  // [#47541] The local file is no database of a project whose config declares its own for every object.
+  const DECLARED = { name: 'home47541', driver: 'sqlite', config: { filename: './home.db' } };
+  const declareHome = (rules: object[] = []): void => writeFileSync(join(project, 'objectstack.config.ts'), `export default ${JSON.stringify({
+    manifest: { id: 'com.example.fx47541', name: 'fx47541', namespace: 'fx47541', version: '0.0.0', type: 'app' },
+    datasources: [DECLARED], datasourceMapping: [...rules, { default: true, datasource: DECLARED.name }],
+    objects: ['fx47541_a', 'fx47541_b'].map((name) => ({ name, sharingModel: 'private', fields: { title: { type: 'text' } } })),
+  })};\n`);
+  const localFile = (): string => join(project, '.objectstack', 'data', 'objectstack.db');
+
+  it.each(WRITE)('$label leaves no local file beside the declared database', async ({ run, argv, label }) => {
+    declareHome();
+    const { payload } = await runJson(run, unnamed(argv));
+    expect(payload?.error, JSON.stringify(payload).slice(0, 400)).not.toBe('boot_failed');
+    // `apply` creates every table the deployment has, and the package registry's is in the local file.
+    if (label === 'migrate apply --yes') expect(await tablesIn(localFile())).toEqual(['sys_packages']);
+    else expect(readdirSync(project).filter((name) => !name.startsWith('home.db'))).toEqual(['objectstack.config.ts']);
+  }, CASE_TIMEOUT_MS);
+
+  it('a writing command does create the local file where a rule keeps an object in it', async () => {
+    declareHome([{ objectPattern: 'fx47541_b', datasource: 'default', priority: 1 }]);
+    const { exitCode, payload } = await runJson(invoke(MigrateSummaryNulls), ['--apply', '--yes', '--json']);
+    expect(exitCode, JSON.stringify(payload).slice(0, 400)).toBe(0);
+    expect(await tablesIn(localFile())).toContain('fx47541_b');
+    expect(await tablesIn(join(project, 'home.db'))).toContain('fx47541_a');
   }, CASE_TIMEOUT_MS);
 });
 

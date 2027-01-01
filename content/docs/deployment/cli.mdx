@@ -1331,6 +1331,10 @@ The [data migrations](#data-migrations) that read and rewrite records, such as
 `Database:` line and in `database` under `--json`. They print the local file as well only
 where a rule keeps some object in it.
 
+Where the project declares its default datasource and no rule keeps an object in the local
+SQLite file, a one-shot command that writes does not create that file: only `os migrate apply`
+does, for `sys_packages`.
+
 The commands over the platform's own tables connect to the declared default too, however
 it is declared: by `host` and `port`, by `url` or by a SQLite `filename`. These are the
 other [data migrations](#data-migrations), such as `os migrate comment-participants` and

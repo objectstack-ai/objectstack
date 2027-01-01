@@ -31,9 +31,12 @@
  *     install (`console/marketplace/ConnectorCredentialsStep.tsx`);
  *   - `recycleBin.page.*` — Setup's Recycle bin page
  *     (`views/setup/RecycleBinPage.tsx`). `recycleBin.refusal.*`, why a restore
- *     was refused, stays in the packs: the record lists say it too.
+ *     was refused, stays in the packs: the record lists say it too;
+ *   - `cloudConnection.*` — Setup's Cloud Connection panel
+ *     (`console/cloud-connection/CloudConnectionPanel.tsx`) and the Connect
+ *     button of the Connector connections page.
  *
- * Each page, and that step, renders its body under app-shell's generic `I18nNamespaceGate`,
+ * Each page, that step and that panel renders its body under app-shell's generic `I18nNamespaceGate`,
  * which waits for {@link useSettingsPagesNamespace}. Call sites do not change:
  * they still ask `t('linkedAccounts.…')` of the default `translation`
  * namespace.
@@ -99,6 +102,7 @@ export const SETTINGS_PAGES_NAMESPACE_GROUPS: readonly string[] = Object.freeze(
   'aiModelStatus',
   'connectorCredentials',
   'recycleBin.page',
+  'cloudConnection',
 ]);
 
 /**
