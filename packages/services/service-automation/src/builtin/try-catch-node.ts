@@ -8,6 +8,7 @@ import type { AutomationEngine, StepLogEntry } from '../engine.js';
 import { parseNodeConfig } from './parse-config.js';
 import { currentLoopIteration } from './loop-frame.js';
 import { isRegionSuspensionRefusal } from '../region-suspension-refusal.js';
+import { appendSteps } from '../append-steps.js';
 import { attachPartialSteps } from '../partial-steps.js';
 import { readCarriedRefusal, type CarriedRefusal } from '../inner-refusal.js';
 import { carriedRunStop } from '../continue-on-error.js';
@@ -252,7 +253,7 @@ export function registerTryCatchNode(engine: AutomationEngine, ctx: PluginContex
             innerError !== errorBefore && innerError && typeof innerError === 'object' && 'code' in innerError
               ? ((innerError as { code?: unknown }).code as string | undefined)
               : undefined;
-          failedAttemptSteps.push(...attemptSteps);
+          appendSteps(failedAttemptSteps, attemptSteps);
         }
       }
 
