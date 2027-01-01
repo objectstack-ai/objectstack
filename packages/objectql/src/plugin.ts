@@ -1837,21 +1837,33 @@ export class ObjectQLPlugin implements Plugin {
         // UTC; a read that FAILS is the write's failure, not an unset setting.
         const isUnregisteredSetting = (e: any) => e?.code === 'SETTINGS_UNKNOWN_NAMESPACE' || e?.code === 'SETTINGS_UNKNOWN_KEY';
         const settingText = (resolved: { value?: unknown } | undefined) => (typeof resolved?.value === 'string' ? resolved.value : undefined);
-        const readLocalization = async (organizationId: string | undefined) => {
-            let settings: {
-                get?: (ns: string, key: string, c?: Record<string, unknown>) => Promise<{ value?: unknown } | undefined>;
-                getMany?: (ns: string, keys: string[], c?: Record<string, unknown>) => Promise<Record<string, { value?: unknown } | undefined>>;
-            } | undefined;
+        type LocalizationSettings = {
+            get: (ns: string, key: string, c?: Record<string, unknown>) => Promise<{ value?: unknown } | undefined>;
+            getMany?: (ns: string, keys: string[], c?: Record<string, unknown>) => Promise<Record<string, { value?: unknown } | undefined>>;
+        };
+        const settingsNow = (): LocalizationSettings | undefined => {
             try {
-                settings = ctx.getService('settings') as typeof settings;
+                const settings = ctx.getService('settings') as LocalizationSettings | undefined;
+                return typeof settings?.get === 'function' ? settings : undefined;
             } catch {
                 return undefined;
             }
-            if (!settings || typeof settings.get !== 'function') return undefined;
-            const scope = organizationId !== undefined ? { tenantId: organizationId } : {};
+        };
+        const scopeOf = (organizationId: string | undefined) => (organizationId !== undefined ? { tenantId: organizationId } : {});
+        const readOne = async (settings: LocalizationSettings, key: string, organizationId: string | undefined) => {
+            try {
+                return settingText(await settings.get('localization', key, scopeOf(organizationId)));
+            } catch (e: any) {
+                if (isUnregisteredSetting(e)) return undefined;
+                throw e;
+            }
+        };
+        const readLocalization = async (organizationId: string | undefined) => {
+            const settings = settingsNow();
+            if (!settings) return undefined;
             if (typeof settings.getMany === 'function') {
                 try {
-                    const many = await settings.getMany('localization', ['currency', 'timezone'], scope);
+                    const many = await settings.getMany('localization', ['currency', 'timezone'], scopeOf(organizationId));
                     return { currency: settingText(many?.currency), timezone: settingText(many?.timezone) };
                 } catch (e: any) {
                     // `getMany` is all-or-nothing: one unregistered key refuses
@@ -1859,15 +1871,12 @@ export class ObjectQLPlugin implements Plugin {
                     if (!isUnregisteredSetting(e)) throw e;
                 }
             }
-            const one = async (key: string) => {
-                try {
-                    return settingText(await settings!.get!('localization', key, scope));
-                } catch (e: any) {
-                    if (isUnregisteredSetting(e)) return undefined;
-                    throw e;
-                }
-            };
-            return { currency: await one('currency'), timezone: await one('timezone') };
+            return { currency: await readOne(settings, 'currency', organizationId), timezone: await readOne(settings, 'timezone', organizationId) };
+        };
+        // [#47769] The rounding of an amount needs no time zone, and a recorded currency is known without a read.
+        const currencyAlone = async (organizationId: string | undefined) => {
+            const settings = settingsNow();
+            return settings && await readOne(settings, 'currency', organizationId);
         };
         // [#46460] The settings service owns the currency's page and its
         // translations, so it words the refusal of an amount while no currency
@@ -1877,7 +1886,7 @@ export class ObjectQLPlugin implements Plugin {
             const settings = ctx.getService('settings') as { homeCurrencyUnsetWording?: HomeCurrencyUnsetWording } | undefined;
             return settings?.homeCurrencyUnsetWording?.(input);
         };
-        this.ql.setHomeLocalizationResolver(Object.assign(readLocalization, { unsetCurrencyWording }));
+        this.ql.setHomeLocalizationResolver(Object.assign(readLocalization, { currencyAlone, unsetCurrencyWording }));
         // [#44741] The same reading refuses an exchange rate for the home currency.
         installExchangeRateHooks(this.ql as never, async (organizationId) => (await readLocalization(organizationId))?.currency);
         // [ADR-0157 D7, D10] The calendar objects' write door, and the drop of
