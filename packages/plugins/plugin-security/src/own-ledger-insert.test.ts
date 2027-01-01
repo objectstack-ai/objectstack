@@ -202,7 +202,14 @@ describe('6. one answer for every case; the log names the owners', () => {
     const answers = new Set(cases.map(([object, owner]) => told(object, owner)));
     expect([...answers]).toHaveLength(1);
     const [answer] = answers;
-    expect(answer).toContain('only to an append-only object that its own app is known to own');
+    for (const said of [
+      'only to an append-only object that its own app is known to own',
+      'declare the automation and the object in one app',
+      'call an action or a flow which that app offers for it',
+      'registered without an app belongs to none: declare it in one',
+      'If the flow has changed since this run began, start the run again.',
+      'The server log says which case this is, and names the owner.',
+    ]) expect(answer).toContain(said);
     for (const word of [A, B, 'platform', 'environment', 'package', 'source']) expect(answer).not.toContain(word);
   });
 

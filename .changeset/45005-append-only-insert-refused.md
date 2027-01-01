@@ -29,5 +29,5 @@ Before you upgrade, search the log of a 19.1 server for `[Security] Deprecated: 
 - a timeline entry: `ctx.activity.append` instead of a row in `sys_activity`;
 - a record of your own: declare an append-only object in your package and insert into that;
 - another app's ledger: call an action or a flow of that app;
-- an action, a hook, a job or a flow stored in the environment that writes to a ledger a package ships: call an action or a flow of that package, or declare a ledger in the environment for the rows;
+- an action, a hook, a job or a flow stored in the environment that writes to a ledger a package ships: call an action or a flow of that package, or declare a ledger for the rows in the same package of the environment as the body;
 - a handler or hook registered from code: declare it, with its `body`, in the package that owns the object.

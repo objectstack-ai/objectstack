@@ -315,14 +315,18 @@ const PLATFORM_LEDGER_DOOR: Readonly<Record<string, string>> = {
 };
 
 /**
- * The one answer of every refused insert. ⛔ It does not say which case of
+ * The one answer of every refused insert, with every way out. ⛔ It does not say which case of
  * {@link ledgerInsertRefusal} it is, and names no owner: that is for the
  * server's log ({@link insertRefusalLogLine}). What follows the object's name
  * is a fact of the name alone.
  */
 function insertRefusalText(object: string): string {
   return 'An automation may add rows only to an append-only object that its own app is known to own. '
-    + "Call an action or a flow of the app that owns the object, or write to an append-only object the automation's own app declares."
+    + 'To keep a record, declare the automation and the object in one app. '
+    + "To add to another app's object, call an action or a flow which that app offers for it. "
+    + 'Code that is registered without an app belongs to none: declare it in one. '
+    + 'If the flow has changed since this run began, start the run again. '
+    + 'The server log says which case this is, and names the owner.'
     + (PLATFORM_LEDGER_DOOR[object] ? ` ${PLATFORM_LEDGER_DOOR[object]}` : '');
 }
 
