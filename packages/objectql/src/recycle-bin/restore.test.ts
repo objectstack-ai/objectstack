@@ -1681,6 +1681,7 @@ describe('a restore whose optional reference names a record that is gone', () =>
       plugin_record: lookup('plugin_record', 'gone_object'),
       reporter: { name: 'reporter', type: 'user' as const },
       owner_id: lookup('owner_id', 'person'),
+      filed_by: lookup('filed_by', 'person', { storage: { notNull: true } }),
       organization_id: text('organization_id'),
     },
   };
@@ -1753,13 +1754,13 @@ describe('a restore whose optional reference names a record that is gone', () =>
   });
 
   it('CONTROL: nothing is emptied and the answer has no such key where every target is there, in the entry, or not to be judged', async () => {
-    const made = await deleteTicket({ agent: 'p1', related: 't1', plugin_record: 'x', reporter: 'u_gone', owner_id: 'p3' });
+    const made = await deleteTicket({ agent: 'p1', related: 't1', plugin_record: 'x', reporter: 'u_gone', owner_id: 'p3', filed_by: 'p3' });
     await made.erase('person', 'p3');
     // Live, and neither readable to the restorer nor in their organization.
     made.driver.seed('person', { id: 'p1', name: 'p1', organization_id: null });
     const result = await made.engine.restore(made.entryId, ORG1_USER);
     expect(result).not.toHaveProperty('emptied');
-    expect(made.ticket()).toMatchObject({ agent: 'p1', related: 't1', plugin_record: 'x', reporter: 'u_gone', owner_id: 'p3' });
+    expect(made.ticket()).toMatchObject({ agent: 'p1', related: 't1', plugin_record: 'x', reporter: 'u_gone', owner_id: 'p3', filed_by: 'p3' });
   });
 
   it('a target in the recycle bin: restoring it afterwards fills the field again', async () => {
@@ -1804,6 +1805,20 @@ describe('a restore whose optional reference names a record that is gone', () =>
     await made.engine.restore(made.entryId, ORG1_USER);
     for (const [action, , input] of publish.mock.calls as any[]) if (action === 'restored') seen.push(input.after.agent);
     expect(seen).toEqual([null, null, null]);
+  });
+
+  it('a walk over the recycle bin that is cut off refuses nothing: the field comes back empty, and the log says so', async () => {
+    const made = await deleteTicket({ agent: 'p1' });
+    await made.erase('person', 'p1');
+    // More entries than one page of the walk, from a store that does not apply the walk's key predicate.
+    for (let i = 0; i < 250; i++) await made.driver.create('sys_recycle_bin', { id: `x${i}`, object_name: 'other', record_id: `o${i}`, snapshot: { rows: [], clearedReferences: [] } });
+    const find = made.driver.find.bind(made.driver);
+    made.driver.find = async (o: string, ast: any, ...rest: unknown[]) =>
+      find(o, o === 'sys_recycle_bin' && ast?.orderBy ? { ...ast, where: undefined } : ast, ...rest);
+    const warn = vi.spyOn((made.engine as any).logger, 'warn');
+    const result = await made.engine.restore(made.entryId, ORG1_USER);
+    expect(result?.emptied).toEqual([{ object: 'ticket', id: 't1', field: 'agent' }]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('was cut off'), expect.anything());
   });
 
   it('a field the restorer may not query is emptied and not named', async () => {

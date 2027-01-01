@@ -28,9 +28,11 @@
  *   - a `user` field, which a delete leaves alone unless it declares otherwise;
  *   - the platform's own columns (`created_by`, `owner_id`, the organization and
  *     its siblings): who made a record, and whose it is, comes back as it was;
+ *   - a field whose column refuses `null` (`storage.notNull`): an empty value
+ *     would keep the whole entry from coming back;
  *   - a reference whose target cannot be checked: its object is not registered,
- *     or the read of it fails. An optional field refuses nothing, so the restore
- *     goes on, and the log says so.
+ *     or the read of it fails, which is logged. An optional field refuses
+ *     nothing, so the restore goes on.
  */
 
 import { injectedSystemColumnDefs, type RecycleBinClearedReference, type RecycleBinSnapshotRow } from '@objectstack/spec/data';
@@ -121,11 +123,11 @@ export async function emptyGoneReferences(
   const asked = new Map<string, Set<string>>();
   for (const row of rows) {
     const schema = host._registry.getObject(row.object);
-    const fields = (schema as { fields?: Record<string, { type?: unknown; reference?: unknown; required?: unknown } | undefined> } | undefined)?.fields ?? {};
+    const fields = (schema as { fields?: Record<string, { type?: unknown; reference?: unknown; required?: unknown; storage?: { notNull?: unknown } } | undefined> } | undefined)?.fields ?? {};
     const platformColumns = injectedSystemColumnDefs(schema);
     const tenantField = resolveTenantFieldName(schema);
     for (const [field, def] of Object.entries(fields)) {
-      if ((def?.type !== 'lookup' && def?.type !== 'tree') || def.required === true) continue;
+      if ((def?.type !== 'lookup' && def?.type !== 'tree') || def.required === true || def.storage?.notNull === true) continue;
       if (Object.prototype.hasOwnProperty.call(platformColumns, field) || field === tenantField) continue;
       // A `tree` names its own object, spelled or not.
       const target = typeof def.reference === 'string' ? def.reference : def.type === 'tree' ? row.object : undefined;

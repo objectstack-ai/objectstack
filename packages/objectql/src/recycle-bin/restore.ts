@@ -643,7 +643,7 @@ export async function restoreRecycleBinEntry(
     if (recycleBinWallDenies.call(this, opCtx.context, opCtx.tenantLayer0Verdict)) return null;
     await assertCallerMayRestoreEntry.call(this, { id, object: entry.object_name as string, deletedBy: entry.deleted_by }, opCtx.context);
     await judgeRestore.call(this, id, snapshot.rows, snapshot.clearedReferences, instantOf(entry.deleted_at), opCtx.context);
-    const gone = await emptyGoneReferences(this, snapshot.rows, (targets) => parentEntriesOf.call(this, targets, id, opCtx.context), opCtx.context);
+    const gone = await emptyGoneReferences(this, snapshot.rows, (targets) => parentEntriesOf.call(this, targets, id, opCtx.context, 'answer'), opCtx.context);
     const { rows } = gone;
     const emptied = await emptiedToTell.call(this, gone.emptied, opCtx.context);
     const hooks = await restoreHooksFor(this.hookHost, (event, object) => this.hasHooksFor(event, object), rows, opCtx.context);
@@ -973,14 +973,22 @@ const PARENT_SCAN_PAGE_SIZE = 200;
  * first is one indexed read per parent object (`object_name` / `record_id`);
  * the second has no column to read, so the parents still unanswered are looked
  * for in ONE walk over the entries, a page at a time by key, each snapshot's
- * rows searched, stopping once every parent is answered. It runs only on the
- * refusal path.
+ * rows searched, stopping once every parent is answered.
+ *
+ * It runs where a row names a record that is gone: before a refusal, and, for an
+ * optional reference (#47088), on a restore that goes through. A record removed
+ * for good is in no entry, so such a restore reads every entry of the bin once.
+ *
+ * `cutOff` says what a walk that could not finish does. A refusal needs the
+ * answer, so the restore fails. An optional reference refuses nothing: it takes
+ * the entries found, and the log says that the walk was cut off.
  */
 async function parentEntriesOf(
   this: RecycleBinRestoreHost,
   parents: Array<{ object: string; id: string }>,
   entryId: string,
   context: ExecutionContext | undefined,
+  cutOff: 'fail' | 'answer' = 'fail',
 ): Promise<Map<string, string>> {
   const keyOf = (object: string, id: string) => `${object}\u0000${id}`;
   const driver = this.getDriver(RECYCLE_BIN_OBJECT);
@@ -1021,6 +1029,12 @@ async function parentEntriesOf(
       }
       if (wanted.size === 0) return held;
     }
+  }
+  if (walk.truncated && cutOff === 'answer') {
+    this.logger.warn('[recycle-bin] the walk over the recycle bin was cut off, so a field that came back empty may not be filled when its record is restored', {
+      entryId, scanned: walk.scanned,
+    });
+    return held;
   }
   if (walk.truncated) {
     // A store that did not apply the seek stopped the walk before the end of
