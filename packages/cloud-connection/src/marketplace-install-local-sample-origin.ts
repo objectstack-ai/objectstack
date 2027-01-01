@@ -53,9 +53,9 @@ export interface SampleCandidate {
      * The seed records whose key the row carries (one per dataset that names the
      * key, e.g. per language). Without them, for a caller that holds ids only, a
      * row is judged by its recorded id and the audit log: one with no recorded
-     * id and nobody named as its creator is `unclear`. That is every sample that
-     * was loaded before the id was kept, by a seed publish, or in a database
-     * with no organization.
+     * id and nobody named as its creator is `unclear`. That includes samples
+     * that were loaded before the id was kept, by a seed publish, in a database
+     * with no organization, or by a load that could not write the id.
      */
     seeds?: Array<{
         record: Record<string, unknown>;
@@ -119,9 +119,10 @@ function creationOf(entry: Record<string, any>): Creation {
  *
  * ⛔ Delete a row on `sample` only. Under an organization wall, pass the
  * organization whose rows these are. `references` and `referencedId` serve the
- * comparison with {@link SampleCandidate.seeds}: without them a seed record
- * that names another record compares unequal, and its row is `unclear` unless
- * its id is recorded.
+ * comparison with {@link SampleCandidate.seeds}. Without both, a seed record
+ * that names another record compares unequal: its row, with no recorded id and
+ * nobody named as its creator, is `unclear`. With `references` alone, a
+ * reference is left out of the comparison.
  */
 export async function readSampleOrigins(input: {
     engine: SampleOriginEngine;
