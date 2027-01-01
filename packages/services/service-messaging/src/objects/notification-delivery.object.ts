@@ -233,7 +233,7 @@ export const NotificationDelivery = ObjectSchema.create({
         title: Field.formula({
             label: 'Notification Title',
             returnType: 'text',
-            expression: F`record.payload != null && has(record.payload.title) && type(record.payload.title) == string && record.payload.title != '' ? record.payload.title : record.topic`,
+            expression: F`record.payload != null && has(record.payload.title) && record.payload.title != null && string(record.payload.title) != '' ? string(record.payload.title) : record.topic`,
             description: 'The title the notification was sent with, or its topic when it was sent without one.',
         }),
 

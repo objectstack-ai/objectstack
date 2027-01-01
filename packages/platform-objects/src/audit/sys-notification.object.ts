@@ -173,13 +173,13 @@ export const SysNotification = ObjectSchema.create({
 
     // What tells one event from another where several share a topic (every
     // flow step that names none sends under `notify`). `payload.title` read as
-    // `MessagingService.emit` reads it: a non-empty string, else the topic.
+    // `MessagingService.emit` reads it: as text, and the topic when it is blank.
     // Computed on read, so a row stored before this field shows it too, and
     // field-level security withholds it wherever it withholds `payload`.
     title: Field.formula({
       label: 'Title',
       returnType: 'text',
-      expression: F`record.payload != null && has(record.payload.title) && type(record.payload.title) == string && record.payload.title != '' ? record.payload.title : record.topic`,
+      expression: F`record.payload != null && has(record.payload.title) && record.payload.title != null && string(record.payload.title) != '' ? string(record.payload.title) : record.topic`,
       description: 'The title the notification was sent with, or its topic when it was sent without one.',
       group: 'Event',
     }),
