@@ -3464,6 +3464,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Topic",
         help: "Notification topic, e.g. task.assigned, collab.mention"
       },
+      title: {
+        label: "Title",
+        help: "The title the notification was sent with, or its topic when it was sent without one."
+      },
       payload: {
         label: "Payload",
         help: "Template inputs carried to channels (title/body/url/actor/source/…)"

@@ -32,6 +32,8 @@ export const ruGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_metadata_commit.fields.id.label": "00b0385c9c152888",
   "objects.sys_metadata_history.fields.id.label": "00b0385c9c152888",
   "objects.sys_migration_journal.fields.id.label": "00b0385c9c152888",
+  "objects.sys_notification.fields.title.help": "f1f52ec2615c0f03",
+  "objects.sys_notification.fields.title.label": "70f7aadecce647a5",
   "objects.sys_oauth_access_token.fields.id.label": "00b0385c9c152888",
   "objects.sys_oauth_application.fields.id.label": "00b0385c9c152888",
   "objects.sys_oauth_application.fields.jwks.label": "b2cf79f9d66c0dbc",

@@ -3464,6 +3464,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Sujet",
         help: "Sujet de la notification, par ex. task.assigned, collab.mention"
       },
+      title: {
+        label: "Titre",
+        help: "Le titre avec lequel la notification a été envoyée, ou son sujet si elle a été envoyée sans titre."
+      },
       payload: {
         label: "Charge utile",
         help: "Entrées de modèle transmises aux canaux (title/body/url/actor/source/…)"

@@ -3464,6 +3464,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "الموضوع",
         help: "موضوع الإشعار، مثل task.assigned، collab.mention"
       },
+      title: {
+        label: "العنوان",
+        help: "العنوان الذي أُرسل به الإشعار، أو موضوعه إذا أُرسل بلا عنوان."
+      },
       payload: {
         label: "الحمولة",
         help: "مدخلات القالب المنقولة إلى القنوات (title/body/url/actor/source/…)"

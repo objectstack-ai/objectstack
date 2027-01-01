@@ -21,6 +21,8 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_http_delivery.fields.partition_key.label": "ff6e8336a279020a",
   "objects.sys_http_delivery.fields.source.label": "8fe786e8e29c8cec",
   "objects.sys_inbox_message._views.mine.label": "e0fdb90b1d31078d",
+  "objects.sys_notification_delivery.fields.title.help": "f1f52ec2615c0f03",
+  "objects.sys_notification_delivery.fields.title.label": "6a63069ff33cd055",
   "objects.sys_notification_template.fields.version.label": "b74a37c0879ec50e",
   "objects.sys_user_device.fields.platform.options.android": "44fa27bdaae7f812",
   "objects.sys_user_device.fields.platform.options.ios": "461f32943613be91",

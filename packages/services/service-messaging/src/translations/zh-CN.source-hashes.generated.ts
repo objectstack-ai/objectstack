@@ -18,6 +18,8 @@
  */
 
 export const zhCNGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "objects.sys_notification_delivery.fields.title.help": "f1f52ec2615c0f03",
+  "objects.sys_notification_delivery.fields.title.label": "6a63069ff33cd055",
   "objects.sys_user_device.fields.platform.options.android": "44fa27bdaae7f812",
   "objects.sys_user_device.fields.platform.options.ios": "461f32943613be91",
   "objects.sys_user_device.fields.vendor.options.apns": "b6edcf327f308698",
