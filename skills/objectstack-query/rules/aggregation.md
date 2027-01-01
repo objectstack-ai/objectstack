@@ -87,7 +87,7 @@ const query: QueryInput = {
   themselves are unchanged. Read the result under `alias ?? field`, and reference
   that same name from `having`.
 - The engine pushes bucketing down to the driver (`to_char` / `date_format` /
-  `strftime` / `$dateToString`, never `date_trunc`) when the dialect supports
+  `strftime`, never `date_trunc`) when the dialect supports
   that granularity, and transparently falls back to in-memory bucketing
   otherwise — results are correct either way, **including the column keys**.
 

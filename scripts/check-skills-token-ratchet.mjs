@@ -2663,11 +2663,11 @@ export const CEILINGS = new Map([
   ['skills/objectstack-platform/rules/service-registry.md', 1808], // -523 to the measurement (was 2331)
 
   // objectstack-query
-  // 2182 -> 2168 (#47836): LOWERED. The clause on how MongoDB and the in-memory driver
-  // compute `count_distinct` goes.
-  // 8727 -> 8672 bytes.
-  //   ceil($(wc -c < skills/objectstack-query/rules/aggregation.md) / 4) == ceil(8672 / 4)
-  ['skills/objectstack-query/rules/aggregation.md', 2168], // -11 to the measurement (was 2357), then -164 (was 2346)
+  // 2182 -> 2164 (#47836): LOWERED. The clause on how MongoDB and the in-memory driver
+  // compute `count_distinct` goes, and MongoDB's `$dateToString` in the bucketing line.
+  // 8727 -> 8654 bytes.
+  //   ceil($(wc -c < skills/objectstack-query/rules/aggregation.md) / 4) == ceil(8654 / 4)
+  ['skills/objectstack-query/rules/aggregation.md', 2164], // -11 to the measurement (was 2357), then -164 (was 2346)
   // 2149 -> 2482: the now-anchored comparand `{ $now: true, addDays }` — the
   // shape, the one example (overdue by each record's own grace days, the
   // offset column holding negative days), where it is accepted (the six scalar
