@@ -72,6 +72,7 @@ export const REMOTE_UNIT_ANSWERS = {
   checkHealth: 'no-handle',
   initObjects: 'no-handle',
   detectManagedDrift: 'no-handle',
+  upcomingUniqueConflicts: 'no-handle',
   applyMigrationEntries: 'no-handle',
   applyPublishedColumnChanges: 'no-handle',
   relaxDeclaredNotNull: 'no-handle',
