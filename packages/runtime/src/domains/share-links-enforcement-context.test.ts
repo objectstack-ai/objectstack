@@ -20,7 +20,7 @@
  * visibility read is the adjudication the envelope feeds), and the WHOLE
  * `SecurityPlugin` middleware from `@objectstack/plugin-security` — booted the
  * same way its own `vama-write-path-convergence.test.ts` boots it, so Layer 0
- * (the ADR-0105 D2 tenant wall reading `accessible_org_ids`) and Layer 1
+ * (the ADR-0105 D2 tenant wall reading the active organization) and Layer 1
  * (permission-set business RLS reading `positions` / `permissions`) are the
  * production verdicts, not re-implementations.
  *
@@ -34,9 +34,8 @@
  *
  * ## The two limbs of #6551, separated by posture
  *
- * - `group` posture: Layer 1 admits (the caller OWNS the record), so the
- *   verdict hinges on Layer 0 alone — the `accessible_org_ids` limb. With the
- *   pre-fix truncation the wall never sees the set and denies (fail closed).
+ * - `isolated` posture: Layer 1 admits (the caller OWNS the record), so the
+ *   verdict hinges on Layer 0 alone — the active organization.
  * - `single` posture: Layer 0 is inert, so the verdict hinges on Layer 1 alone
  *   — the `positions` / `permissions` limb (the half the issue flagged as
  *   unreproduced). The record is visible ONLY through a position-bound
@@ -256,7 +255,7 @@ function makeEngine(tables: Record<string, any[]>, schemas?: Record<string, any>
  */
 async function bootSecurity(
     engine: any,
-    posture: 'single' | 'group',
+    posture: 'single' | 'isolated',
     // [#6649] The permission-set world and its additive baseline are parameters
     // now; the defaults are byte-for-byte what every #6551 case above booted
     // with, so those verdicts are untouched.
@@ -359,7 +358,7 @@ const httpContext = (executionContext?: ExecutionContext): HttpProtocolContext =
     ({ executionContext }) as unknown as HttpProtocolContext;
 
 interface MintOptions {
-    posture: 'single' | 'group';
+    posture: 'single' | 'isolated';
     envelope: ExecutionContext | undefined;
     records: any[];
     /** [#6649] The permission-set world to boot; defaults to the #6551 one. */
@@ -398,10 +397,10 @@ const eastRecordOwnedByOther = () => [
     { id: RECORD, name: 'East Acme', owner_id: 'u_other', organization_id: ORG_A, region: 'east' },
 ];
 
-describe('[#6551] dispatcher-face share-link creation under the `group` posture (the accessible_org_ids limb)', () => {
+describe('[#6551] dispatcher-face share-link creation under the `isolated` posture (the tenant-wall limb)', () => {
     it('mints a link for an owned, readable record (403 FORBIDDEN before the envelope was passed through whole)', async () => {
         const res = await mintOnDispatcher({
-            posture: 'group',
+            posture: 'isolated',
             envelope: envelopeFor({ memberOf: [ORG_A], permissions: ['acct_member'] }),
             records: ownRecordInA(),
         });
@@ -411,9 +410,9 @@ describe('[#6551] dispatcher-face share-link creation under the `group` posture 
         expect(typeof res.body.data.token).toBe('string');
     }, 30_000);
 
-    it('still refuses a record OUTSIDE the caller org access set — the wall is live, not bypassed', async () => {
+    it('still refuses a record OUTSIDE the active organization — the wall is live, not bypassed', async () => {
         const res = await mintOnDispatcher({
-            posture: 'group',
+            posture: 'isolated',
             envelope: envelopeFor({ memberOf: [ORG_B], permissions: ['acct_member'] }),
             records: ownRecordInA(),
         });
@@ -421,25 +420,13 @@ describe('[#6551] dispatcher-face share-link creation under the `group` posture 
         expect(res.body).toMatchObject({ success: false, error: { code: 'FORBIDDEN' } });
     }, 30_000);
 
-    it('reaches records across EVERY organization the caller belongs to (MOAC union)', async () => {
+    it('refuses a record of another organization the caller belongs to and is not active in', async () => {
         const res = await mintOnDispatcher({
-            posture: 'group',
+            posture: 'isolated',
             envelope: envelopeFor({ memberOf: [ORG_B, ORG_A], permissions: ['acct_member'] }),
             records: ownRecordInA(),
         });
-        expect(res.status).toBe(201);
-    }, 30_000);
-
-    it('a context WITHOUT accessible_org_ids is refused (the pre-fix truncation, measured — fail closed, ADR-0105 D2)', async () => {
-        // NOT a regression pin for the fix (this outcome is identical before
-        // and after it — the truncation produced exactly such a context); it
-        // pins that the wall stays fail-closed on an absent set, i.e. the fix
-        // widened the ENVELOPE, never the authority.
-        const envelope = envelopeFor({ memberOf: [ORG_A], permissions: ['acct_member'] });
-        delete (envelope as any).accessible_org_ids;
-        const res = await mintOnDispatcher({ posture: 'group', envelope, records: ownRecordInA() });
         expect(res.status).toBe(403);
-        expect(res.body).toMatchObject({ success: false, error: { code: 'FORBIDDEN' } });
     }, 30_000);
 });
 
@@ -606,7 +593,7 @@ async function refusalFromService(
 }
 
 /** The caller of the repro: create-only grant, so the visibility read is denied. */
-const noReadCaller = (posture: 'single' | 'group') => ({
+const noReadCaller = (posture: 'single' | 'isolated') => ({
     posture,
     envelope: envelopeFor({ memberOf: [ORG_A], permissions: ['acct_no_read'] }),
     records: ownRecordInA(),
@@ -643,8 +630,8 @@ describe('[#6649] a security-middleware refusal keeps its own status through the
         expect(res.body.error.message).toBe(BUILTIN_OPERATION_MESSAGES.en.permission_denied);
     }, 30_000);
 
-    it('group posture: the same denial, the same envelope — the defect was never posture-specific', async () => {
-        const res = await mintOnDispatcher(noReadCaller('group'));
+    it('isolated posture: the same denial, the same envelope — the defect was never posture-specific', async () => {
+        const res = await mintOnDispatcher(noReadCaller('isolated'));
 
         expect(res.status).toBe(403);
         expect(expectDeclaredEnvelope(res).code).toBe('PERMISSION_DENIED');
@@ -1024,7 +1011,7 @@ async function mintOnPluginDoor(
 }
 
 describe('[#21405] the plugin route door answers the same refusal with the same status', () => {
-    for (const posture of ['single', 'group'] as const) {
+    for (const posture of ['single', 'isolated'] as const) {
         it(`${posture} posture: no allowRead on the object answers 403 PERMISSION_DENIED through BOTH doors`, async () => {
             const caller = noReadCaller(posture);
             const tables: Record<string, any[]> = {

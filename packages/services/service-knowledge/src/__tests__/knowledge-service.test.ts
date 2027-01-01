@@ -1191,7 +1191,6 @@ describe('KnowledgeService — documents carry their organization (ADR-0161 K8, 
   const row = { id: 'r1', title: 'A', notes: 'B', status: 'open', organization_id: 'org_a' };
 
   it.each([
-    ['group', 'org_a'],
     ['isolated', 'org_a'],
     ['single', undefined],
     [undefined, undefined],
@@ -1203,7 +1202,7 @@ describe('KnowledgeService — documents carry their organization (ADR-0161 K8, 
 
   it('a record with no organization gives a document with none, under a walled posture too', () => {
     expect(recordToDocument(src, objSrc, { ...row, organization_id: null }, undefined, 'isolated')).not.toHaveProperty('organizationId');
-    expect(recordToDocument(src, objSrc, { ...row, organization_id: '' }, undefined, 'group')).not.toHaveProperty('organizationId');
+    expect(recordToDocument(src, objSrc, { ...row, organization_id: '' }, undefined, 'isolated')).not.toHaveProperty('organizationId');
   });
 
   it('the organization enters docHash only when set: a document without one hashes by the recipe it had before', async () => {
@@ -1257,7 +1256,7 @@ describe('KnowledgeService — search hands the adapter the caller\'s organizati
     ({ userId: 'u1', positions: [], permissions: [], systemPermissions: [], isSystem: false, ...extra }) as never;
 
   function searchSetup(opts: {
-    posture?: () => Promise<'single' | 'group' | 'isolated' | undefined>;
+    posture?: () => Promise<'single' | 'isolated' | undefined>;
     schema?: unknown;
     logger?: { warn: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
   } = {}) {
@@ -1285,15 +1284,9 @@ describe('KnowledgeService — search hands the adapter the caller\'s organizati
     expect(h.handed('s1')?.organizationIds).toEqual(['org_a']);
   });
 
-  it('group: every organization the caller holds a membership in, once each', async () => {
-    const h = searchSetup({ posture: async () => 'group' });
-    await h.svc.search('q', { executionContext: person({ tenantId: 'org_c', accessible_org_ids: ['org_a', 'org_c', 'org_a'] }) });
-    expect(h.handed('s1')?.organizationIds).toEqual(['org_a', 'org_c']);
-  });
-
   it.each([
     ['isolated with no active organization', 'isolated', { accessible_org_ids: ['org_a'] }],
-    ['group with no membership', 'group', { tenantId: 'org_a', accessible_org_ids: [] }],
+    ['isolated with no membership and no active organization', 'isolated', { accessible_org_ids: [] }],
   ] as const)('%s: an empty set, never "no filter"', async (_label, posture, ctx) => {
     const h = searchSetup({ posture: async () => posture });
     await h.svc.search('q', { executionContext: person(ctx) });

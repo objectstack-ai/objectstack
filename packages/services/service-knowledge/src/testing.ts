@@ -37,7 +37,7 @@
  * receiving whole documents, and a `whole` document over the embedder's
  * budget is removed and reported, never truncated; and the organization filter
  * (ADR-0161 K8, item 9) — on the adapter alone, and through a real
- * `KnowledgeService` under the `isolated`, `group` and `single` postures; and
+ * `KnowledgeService` under the `isolated` and `single` postures; and
  * the index fingerprint (ADR-0161 K7; K8, item 8) — every call through the
  * service carries it, a complete reindex is one `beginBuild` /
  * `completeBuild` pair and a partial one is neither, `indexStatus` answers
@@ -507,7 +507,7 @@ const ORG_QUERY = 'alpine meadow';
 const CALLER_A: ExecutionContext = {
   userId: 'u_a', tenantId: 'org_a', accessible_org_ids: ['org_a'], positions: [], permissions: [], systemPermissions: [], isSystem: false,
 } as ExecutionContext;
-/** A person in organizations A and C, active in C: under `group` they reach A; under `isolated` only C. */
+/** A person in organizations A and C, active in C: a search of theirs reaches C alone. */
 const CALLER_AC: ExecutionContext = {
   userId: 'u_ac', tenantId: 'org_c', accessible_org_ids: ['org_a', 'org_c'], positions: [], permissions: [], systemPermissions: [], isSystem: false,
 } as ExecutionContext;
@@ -520,7 +520,6 @@ const SYSTEM: ExecutionContext = { positions: [], permissions: [], systemPermiss
  */
 function wallOf(posture: TenancyPosture): (row: Row, context: ExecutionContext) => boolean {
   if (posture === 'isolated') return (row, ctx) => row.organization_id === ctx.tenantId;
-  if (posture === 'group') return (row, ctx) => (ctx.accessible_org_ids ?? []).includes(String(row.organization_id));
   return () => true;
 }
 
@@ -923,23 +922,27 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
     });
 
     describe('the organization filter through KnowledgeService.search', () => {
-      for (const posture of ['isolated', 'group'] as const) {
-        it(`${posture}: a search from organization A never ranks or returns B's documents`, async () => {
-          const rows = orgRows();
-          const source = objectSource(`org_${posture}`);
-          const h = await serviceOver(make, rows, source, { posture: () => posture, wall: wallOf(posture) });
-          expect(await h.svc.reindexSource(source.name)).toMatchObject({ ok: true, indexed: 2 });
-          const caller = posture === 'isolated' ? CALLER_A : CALLER_AC;
-          const hits = await h.svc.search(ORG_QUERY, { topK: 1, executionContext: caller });
-          // The service hands the adapter the caller's organizations, by the posture.
-          expect(lastOf(h.searched)?.organizationIds).toEqual(posture === 'isolated' ? ['org_a'] : ['org_a', 'org_c']);
-          expect(hits.map((x) => x.documentId)).not.toContain(`${source.name}:rb`);
-          if (opts.implements.organizationIds) {
-            // Filtered before ranking: B's better document does not take A's place.
-            expect(hits.map((x) => x.documentId)).toEqual([`${source.name}:ra`]);
-          }
-        });
-      }
+      it("isolated: a search from organization A never ranks or returns B's documents", async () => {
+        const source = objectSource('org_isolated');
+        const h = await serviceOver(make, orgRows(), source, { posture: () => 'isolated', wall: wallOf('isolated') });
+        expect(await h.svc.reindexSource(source.name)).toMatchObject({ ok: true, indexed: 2 });
+        const hits = await h.svc.search(ORG_QUERY, { topK: 1, executionContext: CALLER_A });
+        // The service hands the adapter the caller's active organization.
+        expect(lastOf(h.searched)?.organizationIds).toEqual(['org_a']);
+        expect(hits.map((x) => x.documentId)).not.toContain(`${source.name}:rb`);
+        if (opts.implements.organizationIds) {
+          // Filtered before ranking: B's better document does not take A's place.
+          expect(hits.map((x) => x.documentId)).toEqual([`${source.name}:ra`]);
+        }
+      });
+
+      it('isolated: a member of A who is active in C is handed C alone', async () => {
+        const source = objectSource('org_active');
+        const h = await serviceOver(make, orgRows(), source, { posture: () => 'isolated', wall: wallOf('isolated') });
+        await h.svc.reindexSource(source.name);
+        expect(await h.svc.search(ORG_QUERY, { topK: 5, executionContext: CALLER_AC })).toEqual([]);
+        expect(lastOf(h.searched)?.organizationIds).toEqual(['org_c']);
+      });
 
       it('isolated: a caller with no active organization is handed an empty set, and gets nothing', async () => {
         const source = objectSource('org_none');
