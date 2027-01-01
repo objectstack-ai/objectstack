@@ -14,6 +14,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+// The harness loads this on first use; loaded here, no case's time limit pays for it.
+import '@objectstack/service-automation';
 import { bootStack, type VerifyStack } from './index.js';
 
 const CASE_LIMIT = 240_000;

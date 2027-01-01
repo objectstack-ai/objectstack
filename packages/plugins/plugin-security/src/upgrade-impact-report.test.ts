@@ -525,7 +525,7 @@ describe('stored flow: a row whose name a package now ships', () => {
       ['acme_lead_router', 'com.gone'], ['acme_lead_router', null], ['acme_undeclared', PAIR],
     ]);
     // The bodies are read for the bound rows of a shipped name alone.
-    expect(d.fake.finds.filter((f) => f.fields.includes('metadata'))).toHaveLength(1);
+    expect(d.fake.finds.filter((f) => f.fields?.includes('metadata'))).toHaveLength(1);
   });
 
   it('CONTROL: no package ships the stored names — no finding', async () => {
