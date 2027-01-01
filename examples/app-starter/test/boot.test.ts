@@ -3,8 +3,8 @@
 /**
  * The starter, installed for real: the package goes in through the
  * marketplace install door as an unmanaged copy with its sample data (the
- * starter path), its menu carries the five object entries (companies,
- * contacts, articles, and the platform's tasks and notes), and uninstalling it
+ * starter path), its menu carries the three object entries (companies,
+ * contacts, articles) and not the platform's tasks and notes, and uninstalling it
  * removes companies, contacts and articles while every task and note stays.
  *
  * One boot of a host with nothing of its own, every phase in `beforeAll`; the
@@ -141,12 +141,14 @@ describe('app-starter — installed as a starter, menu, uninstall', () => {
     expect(rows(articles).filter((a) => a.status === 'draft').map((a) => a.title)).toEqual(['Share files with your team']);
   });
 
-  it('the menu carries companies, contacts, articles, tasks and notes — tasks and notes are the platform objects', () => {
+  it('the menu carries companies, contacts and articles, and leaves tasks and notes to the workbench', () => {
     expect(app.status, JSON.stringify(app.body)).toBe(200);
     const objectEntries = (unwrap(app)?.navigation ?? [])
       .filter((n: any) => n.type === 'object')
       .map((n: any) => n.objectName);
-    expect(objectEntries).toEqual(['biz_company', 'biz_contact', 'biz_article', 'sys_task', 'sys_note']);
+    expect(objectEntries).toEqual(['biz_company', 'biz_contact', 'biz_article']);
+    // Absent from this menu only: the next test writes one of each, so both
+    // objects are on the platform.
     expect((stack.objects ?? []).map((o) => o.name).sort()).toEqual(['biz_article', 'biz_company', 'biz_contact']);
   });
 

@@ -35,7 +35,7 @@
  * The template's own `manifest.description` is DROPPED from both
  * objectstack.manifest.json and objectstack.config.ts rather than carried
  * over unrewritten (#9263): it describes the bundled template ("Companies,
- * contacts and help articles, with tasks and notes from the platform in the menu."), not the project
+ * contacts and help articles, with an overview dashboard."), not the project
  * being scaffolded, and there is nothing but the project name to derive a
  * replacement from — which would only restate `name`/`displayName`. `os
  * validate` already omits the description line entirely when the field is
@@ -225,7 +225,7 @@ function rewriteProjectIdentity(
   // file refuses each, and publish refuses `category` and `visibility` — the
   // list is RETIRED_TEMPLATE_MANIFEST_KEYS in rewrite-identity.ts), and DROP
   // .description (#9263). The template ships a generic line describing
-  // ITSELF ("Companies, contacts and help articles, with tasks and notes from the platform in the menu."),
+  // ITSELF ("Sample companies, contacts and help articles, with an overview dashboard."),
   // not the project being scaffolded, and there is nothing but the project
   // name to derive a replacement from — a name-derived sentence would be a
   // bare restatement of `name`/`displayName` (e.g. "Support Desk — an
@@ -843,8 +843,7 @@ const program = new Command()
 
       // What the project holds on day one, so the first `dev` run is not a
       // surprise. The Starter: the platform's Starter app as source, with its
-      // sample rows and its dashboard, and the platform's tasks and notes in
-      // its menu; the Blank: nothing of its own, so the block names the two
+      // sample rows and its dashboard; the Blank: nothing of its own, so the block names the two
       // commands that put a first object in the Console. `scaffold-description.test.ts`
       // holds the Starter's block to its object files: an object added there
       // fails it until a line here names it.
@@ -853,7 +852,6 @@ const program = new Command()
         console.log(chalk.dim('    Companies and Contacts   src/objects/, with their lists in src/views/ and sample rows in src/data/'));
         console.log(chalk.dim('    Articles                 src/objects/ and src/views/, with sample help articles in src/data/'));
         console.log(chalk.dim('    Overview                 a dashboard of companies and contacts, in src/dashboards/'));
-        console.log(chalk.dim("    Tasks and Notes          the platform's own, in the menu of src/apps/starter.app.ts"));
       } else {
         console.log(chalk.dim('    Nothing of its own: no app and no objects yet. Add an object, then an app that lists it:'));
         console.log(chalk.dim('      npx objectstack generate object NAME'));
