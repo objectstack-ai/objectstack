@@ -52,14 +52,15 @@ type Stored = readonly [type: string, name: string, body: unknown];
 const OBJECT: Stored = ['object', 'desk_ticket', { name: 'desk_ticket', label: 'Ticket' }];
 const APP: Stored = ['app', 'desk_app', { name: 'desk_app', label: 'Desk' }];
 
-function duplicate(items: readonly Stored[], opts: { targetName?: string; refuse?: string } = {}) {
+function duplicate(items: readonly Stored[], opts: { targetName?: string; refuse?: string; namespace?: string } = {}) {
+    const namespace = opts.namespace ?? 'desk';
     const rows = items.map(([type, name, body], i) => ({
         id: `r_${i}`, type, name, organization_id: null, package_id: SOURCE, state: 'active', metadata: JSON.stringify(body),
     }));
     const engine = {
         find: vi.fn(async () => rows),
         registry: {
-            getPackage: vi.fn(() => ({ manifest: { id: SOURCE, name: 'Desk', type: 'app', namespace: 'desk', version: '1.0.0' } })),
+            getPackage: vi.fn(() => ({ manifest: { id: SOURCE, name: 'Desk', type: 'app', namespace, version: '1.0.0' } })),
             installPackage: vi.fn((manifest: unknown) => ({ manifest, status: 'installed', enabled: true })),
         },
     };
@@ -71,7 +72,7 @@ function duplicate(items: readonly Stored[], opts: { targetName?: string; refuse
         return { success: true };
     }) as never);
     return impl
-        .duplicatePackage({ sourcePackageId: SOURCE, targetPackageId: TARGET, ...(opts.targetName ? { targetName: opts.targetName } : {}) })
+        .duplicatePackage({ sourcePackageId: SOURCE, targetPackageId: opts.namespace ? `com.example.${namespace}2` : TARGET, ...(opts.targetName ? { targetName: opts.targetName } : {}) })
         .then((answer) => ({ answer, saved }));
 }
 
@@ -87,7 +88,7 @@ describe('withoutPublicLink', () => {
         const { publicLink: _link, ...kept } = sharing;
         expect(out?.body).toEqual({ ...body, sharing: kept });
         expect(out?.note).toEqual({
-            type: 'form', name: 'desk_ticket.contact', label: 'Form contact', code: 'form_public_link_removed', publicLink: LINK,
+            type: 'form', name: 'desk_ticket.contact', code: 'form_public_link_removed', publicLink: LINK,
         });
         expect(body, 'the body handed in is left as it was').toEqual(before);
     });
@@ -96,13 +97,6 @@ describe('withoutPublicLink', () => {
         expect(withoutPublicLink({ type: 'form', name: 'desk_ticket.a', body: form('a') })).toBeUndefined();
         expect(withoutPublicLink({ type: 'form', name: 'desk_ticket.a', body: form('a', { enabled: true, publicLink: '' }) })).toBeUndefined();
         expect(withoutPublicLink({ type: 'page', name: 'desk_page', body: { sharing: { publicLink: LINK } } })).toBeUndefined();
-    });
-
-    it('keeps a title authored per language as authored, and leaves out a label the form has not', () => {
-        const sharing = { publicLink: LINK };
-        const title = { en: 'Contact us', 'zh-CN': '联系我们' };
-        expect(withoutPublicLink({ type: 'form', name: 'x.a', body: { title, sharing } })?.note.label).toEqual(title);
-        expect(withoutPublicLink({ type: 'form', name: 'x.a', body: { sharing } })?.note).not.toHaveProperty('label');
     });
 });
 
@@ -116,12 +110,12 @@ describe('switchedOffWebhook', () => {
         const out = switchedOffWebhook({ type: 'webhook', name: 'desk2_notify', body });
         expect(out?.body).toEqual({ ...body, isActive: false });
         // The receiver's address can carry a token: the note does not repeat it.
-        expect(out?.note).toEqual({ type: 'webhook', name: 'desk2_notify', label: 'Tell desk_notify', code: 'webhook_switched_off' });
+        expect(out?.note).toEqual({ type: 'webhook', name: 'desk2_notify', code: 'webhook_switched_off' });
         expect(body, 'the body handed in is left as it was').toEqual(before);
     });
 
-    it('knows a stored plural type, and leaves out a label the webhook has not', () => {
-        const { label: _label, ...body } = webhook('desk_notify');
+    it('knows a stored plural type', () => {
+        const body = webhook('desk_notify');
         expect(switchedOffWebhook({ type: 'webhooks', name: 'desk2_notify', body })).toEqual({
             body: { ...body, isActive: false },
             note: { type: 'webhooks', name: 'desk2_notify', code: 'webhook_switched_off' },
@@ -148,14 +142,14 @@ describe('switchedOffFlow', () => {
         const before = structuredClone(body);
         const out = switchedOffFlow({ type: 'flow', name: 'desk2_remind', body });
         expect(out?.body).toEqual({ ...body, status: 'obsolete' });
-        expect(out?.note).toEqual({ type: 'flow', name: 'desk2_remind', label: 'Flow desk_remind', code: 'flow_switched_off' });
+        expect(out?.note).toEqual({ type: 'flow', name: 'desk2_remind', code: 'flow_switched_off' }); // adr0112-ok: D6c the kind of a note in a 200 answer, not an error.code
         expect(body, 'the body handed in is left as it was').toEqual(before);
     });
 
     it.each([['draft', { status: 'draft' }], ['no status', { status: undefined }]])('switches a flow off that says %s: the engine runs it', (_says, more) => {
         const out = switchedOffFlow({ type: 'flow', name: 'desk2_remind', body: flow('desk_remind', 'record_change', ON_RECORD, more) });
         expect(out?.body.status).toBe('obsolete');
-        expect(out?.note).toEqual({ type: 'flow', name: 'desk2_remind', label: 'Flow desk_remind', code: 'flow_switched_off' });
+        expect(out?.note).toEqual({ type: 'flow', name: 'desk2_remind', code: 'flow_switched_off' }); // adr0112-ok: D6c the kind of a note in a 200 answer, not an error.code
     });
 
     it.each(['obsolete', 'invalid'])('has nothing to say of a flow that is off already (%s)', (status) => {
@@ -171,8 +165,8 @@ describe('switchedOffFlow', () => {
         expect(switchedOffFlow({ type: 'flow', name: 'desk2_remind', body: flow('desk_remind', type, start) })).toBeUndefined();
     });
 
-    it('knows a stored plural type, and leaves out a label the flow has not', () => {
-        const { label: _label, ...body } = flow('desk_remind', 'schedule', EVERY_HOUR);
+    it('knows a stored plural type', () => {
+        const body = flow('desk_remind', 'schedule', EVERY_HOUR);
         expect(switchedOffFlow({ type: 'flows', name: 'desk2_remind', body })?.note).toEqual({ type: 'flows', name: 'desk2_remind', code: 'flow_switched_off' });
     });
 
@@ -192,12 +186,12 @@ describe('switchedOffJob', () => {
         const before = structuredClone(body);
         const out = switchedOffJob({ type: 'job', name: 'desk2_sync', body });
         expect(out?.body).toEqual({ ...body, enabled: false });
-        expect(out?.note).toEqual({ type: 'job', name: 'desk2_sync', label: 'Job desk_sync', code: 'job_switched_off' });
+        expect(out?.note).toEqual({ type: 'job', name: 'desk2_sync', code: 'job_switched_off' });
         expect(body, 'the body handed in is left as it was').toEqual(before);
     });
 
-    it('knows a stored plural type, and leaves out a label the job has not', () => {
-        const { label: _label, ...body } = job('desk_sync');
+    it('knows a stored plural type', () => {
+        const body = job('desk_sync');
         expect(switchedOffJob({ type: 'jobs', name: 'desk2_sync', body })).toEqual({
             body: { ...body, enabled: false },
             note: { type: 'jobs', name: 'desk2_sync', code: 'job_switched_off' },
@@ -278,6 +272,64 @@ describe('duplicatePackage of a package with public forms', () => {
         expect(answer).toMatchObject({ success: false, copiedCount: 4, failedCount: 1 });
         expect(answer.failed).toEqual([{ type: 'form', name: 'desk_ticket.contact', error: 'refused by the save door' }]);
         expect(answer.notes?.map((n) => n.name)).toEqual(['desk2_ticket.feedback']);
+    });
+});
+
+describe('the label of a note is the one the item has in the copy (#44358)', () => {
+    // The rename follows the object's API name into any text, a title included.
+    const ACME: Stored = ['object', 'acme_order', { name: 'acme_order', label: 'Order' }];
+    const TITLE = 'Check acme_order daily';
+    const COPIED = 'Check acme2_order daily';
+    const LINKED = { enabled: true, allowAnonymous: true, publicLink: LINK };
+    const KINDS: ReadonlyArray<readonly [kind: string, type: string, key: 'label' | 'title', make: (title: unknown) => Record<string, unknown>]> = [
+        ['a form link', 'form', 'title', (title) => ({ ...form('contact', LINKED), name: 'acme_order.contact', object: 'acme_order', title })],
+        ['a webhook', 'webhook', 'label', (label) => webhook('acme_notify', { object: 'acme_order', label })],
+        ['a flow', 'flow', 'label', (label) => flow('acme_remind', 'schedule', EVERY_HOUR, { label })],
+        ['a job', 'job', 'label', (label) => job('acme_sync', { label })],
+    ];
+
+    it.each(KINDS)('%s: a title that spells the object', async (_kind, type, key, make) => {
+        const body = make(TITLE);
+        const { answer, saved } = await duplicate([ACME, [type, body.name as string, body]], { namespace: 'acme' });
+        expect(answer.notes).toHaveLength(1);
+        const [note] = answer.notes!;
+        expect(note!.label).toBe(COPIED);
+        expect(note!.label).toBe(saved.get(`${type}/${note!.name}`)[key]);
+        expect(DuplicatePackageResponseSchema.parse(answer)).toEqual(answer);
+    });
+
+    it.each(KINDS)('%s: a title per language', async (_kind, type, key, make) => {
+        const body = make({ en: TITLE, 'zh-CN': '每天检查 acme_order' });
+        const { answer, saved } = await duplicate([ACME, [type, body.name as string, body]], { namespace: 'acme' });
+        expect(answer.notes?.[0]?.label).toEqual({ en: COPIED, 'zh-CN': '每天检查 acme2_order' });
+        expect(answer.notes?.[0]?.label).toEqual(saved.get(`${type}/${answer.notes![0]!.name}`)[key]);
+    });
+
+    it.each(KINDS)('%s: a title that does not spell it stays as authored', async (_kind, type, _key, make) => {
+        const body = make('Check the orders daily');
+        const { answer } = await duplicate([ACME, [type, body.name as string, body]], { namespace: 'acme' });
+        expect(answer.notes?.map((n) => n.label)).toEqual(['Check the orders daily']);
+    });
+
+    it.each(KINDS)('%s: an item that has neither is noted without a label', async (_kind, type, _key, make) => {
+        const body = make(undefined);
+        const { answer } = await duplicate([ACME, [type, body.name as string, body]], { namespace: 'acme' });
+        expect(answer.notes).toHaveLength(1);
+        expect(answer.notes![0]).not.toHaveProperty('label');
+    });
+
+    it('a flow is noted by its label alone, and a form of a stored plural type by its title', async () => {
+        const remind = flow('acme_remind', 'schedule', EVERY_HOUR, { title: 'Not read', label: TITLE });
+        const contact = { ...form('contact', LINKED), name: 'acme_order.contact', object: 'acme_order', title: TITLE, label: 'Not read' };
+        const { answer } = await duplicate([ACME, ['flow', remind.name, remind], ['forms', contact.name, contact]], { namespace: 'acme' });
+        expect(answer.notes?.map((n) => [n.type, n.label])).toEqual([['flow', COPIED], ['forms', COPIED]]);
+    });
+
+    it('a form is noted by its title before its label, and keeps the address of the source', async () => {
+        const body = { ...form('contact', { ...LINKED, publicLink: '/forms/acme_order' }), name: 'acme_order.contact', object: 'acme_order', title: TITLE, label: 'Form of acme_order' };
+        const noTitle = { ...body, name: 'acme_order.other', title: undefined };
+        const { answer } = await duplicate([ACME, ['form', body.name, body], ['form', noTitle.name, noTitle]], { namespace: 'acme' });
+        expect(answer.notes?.map((n) => [n.label, n.publicLink])).toEqual([[COPIED, '/forms/acme_order'], ['Form of acme2_order', '/forms/acme_order']]);
     });
 });
 
