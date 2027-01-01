@@ -18,7 +18,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "Detalle de uso compartido",
     pluralLabel: "Detalle de uso compartido",
-    description: "Registros compartidos más allá de su propietario, una fila por concesión.",
+    description: "Qué registros se comparten más allá de su propietario y con quién, una fila por concesión. Solo lectura: las filas se crean al compartir un registro o por una regla de compartición.",
     fields: {
       id: {
         label: "ID de compartición"
@@ -89,7 +89,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_shares: {
-        label: "Todas"
+        label: "Todas",
+        emptyState: {
+          title: "Aún no hay registros compartidos",
+          message: "Aparecen filas cuando alguien comparte un registro o se aplica una regla de compartición. Ven aquí para ver con quién se comparte un registro y por qué vía."
+        }
       },
       granted_to_me: {
         label: "Concedidos a mí"

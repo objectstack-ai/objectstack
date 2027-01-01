@@ -105,9 +105,9 @@ export const esES: TranslationData = {
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in
         // `setup-nav-dead-key-tombstone.test.ts`.
-        nav_approval_requests: { label: 'Solicitudes' },
+        nav_approval_requests: { label: 'Solicitudes de aprobación', keywords: ['Solicitudes'] },
         nav_approval_actions: { label: 'Historial de aprobaciones' },
-        nav_approval_delegations: { label: 'Delegaciones (ausencia)' },
+        nav_approval_delegations: { label: 'Delegaciones de aprobaciones', keywords: ['Delegaciones (ausencia)'] },
         nav_settings_localization: { label: 'Idioma y región', keywords: ['Localización'] },
         nav_exchange_rates: { label: 'Tipos de cambio' },
         nav_units_of_measure: { label: 'Unidades de medida' },

@@ -608,6 +608,7 @@ const useSafeFormTranslation = createSafeTranslation(
       'Not saved: the text in this box is not a number. Enter a plain decimal (example: {{example}}).',
     'validation.email': 'Please enter a valid email address',
     'validation.url': 'Please enter a valid URL',
+    'validation.phone': 'Enter a phone number of at least 5 characters, using only digits, spaces and + ( ) - .',
     // objectstack#5407 — the joiner between the field names is a LOCALE
     // property, not a code constant. It used to be a hardcoded `、` (U+3001),
     // which is right for zh/ja and wrong everywhere else — including `en`,
@@ -4108,6 +4109,11 @@ ComponentRegistry.register('form',
     const nativeChecksRef = React.useRef<Map<string, (value: unknown) => string | null> | undefined>(undefined);
     const nativeChecks = (nativeChecksRef.current ??= new Map<string, (value: unknown) => string | null>());
 
+    // Per field name, what the format of an email, url or phone value refuses,
+    // or `null`. Republished on every render and read at call time, likewise.
+    const formatChecksRef = React.useRef<Map<string, (value: unknown) => string | null> | undefined>(undefined);
+    const formatChecks = (formatChecksRef.current ??= new Map<string, (value: unknown) => string | null>());
+
     // --- Field rendering ---------------------------------------------------
     // Renders ONE field row (or a virtual section divider). Hoisted out of the
     // field loop so a tabbed layout can place the very same row inside a tab
@@ -4376,7 +4382,31 @@ ComponentRegistry.register('form',
           scale: declaredScale,
           unchanged: previousRecord !== undefined && valuesEqualForDirty(previousRecord[name], value),
         }));
+      // The format of an email, url or phone value (`buildValidationRules`'s
+      // `pattern`, the one that carries a `messageKey`). The server's reading of
+      // it: a blank value is `required`'s business, and on an edit form the
+      // stored value is not judged until it is changed, because the save leaves
+      // an unchanged field out (a save with no change at all sends the record
+      // whole, and the server judges it). An authored `pattern` stays
+      // react-hook-form's.
+      const format = rules.pattern;
+      if (format?.value instanceof RegExp && typeof format.messageKey === 'string') {
+        delete rules.pattern;
+        const message = typeof format.message === 'string'
+          ? format.message
+          : t(format.messageKey, { field: label || name });
+        formatChecks.set(name, (value) => {
+          if (typeof value !== 'string' || isMissingForRequired(value)) return null;
+          if (previousRecord && valuesEqualForDirty(previousRecord[name], value)) return null;
+          return format.value.test(value) ? null : message;
+        });
+      } else {
+        formatChecks.delete(name);
+      }
       rules.validate = {
+        // First, and under react-hook-form's own key for it: where its
+        // `pattern` rule would run.
+        pattern: (value: unknown) => formatChecks.get(name)?.(value) ?? true,
         // Text the widget could not parse was never written, so the value
         // cannot speak for it: this verdict comes first, under its own key,
         // and refuses submit the way a missing required value does

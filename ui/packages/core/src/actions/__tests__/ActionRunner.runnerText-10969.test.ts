@@ -123,7 +123,14 @@ describe('ActionRunner — the runner text beside the success toast is translata
     it("with no translator installed, the runner hands the handler the English 'Undo'", async () => {
       runner.registerHandler('script', UNDOABLE);
       await runner.execute({ type: 'script', name: 'close_task', successMessage: 'Closed' });
-      expect(toast).toHaveBeenCalledWith('Closed', expect.objectContaining({ type: 'success', undo: { label: 'Undo' } }));
+      expect(toast).toHaveBeenCalledWith('Closed', expect.objectContaining({ type: 'success', undo: expect.objectContaining({ label: 'Undo' }) }));
+    });
+
+    it('hands the handler the operation the toast is about, the one it recorded (objectstack#47537)', async () => {
+      runner.registerHandler('script', UNDOABLE);
+      await runner.execute({ type: 'script', name: 'close_task', successMessage: 'Closed' });
+      const { undo } = toast.mock.calls.at(-1)![1] as { undo: { operation: unknown } };
+      expect(undo.operation).toEqual(UNDO);
     });
 
     it("with a translator, the label is its answer for 'actions.undo'", async () => {
@@ -131,7 +138,7 @@ describe('ActionRunner — the runner text beside the success toast is translata
       runner.registerHandler('script', UNDOABLE);
       await runner.execute({ type: 'script', name: 'close_task', successMessage: 'Closed' });
       expect(translate).toHaveBeenCalledWith('actions.undo', { defaultValue: 'Undo' });
-      expect(toast).toHaveBeenCalledWith('Closed', expect.objectContaining({ type: 'success', undo: { label: '撤销' } }));
+      expect(toast).toHaveBeenCalledWith('Closed', expect.objectContaining({ type: 'success', undo: expect.objectContaining({ label: '撤销' }) }));
     });
 
     it('an action with nothing to undo gets no Undo affordance and no label is asked for', async () => {
@@ -146,7 +153,7 @@ describe('ActionRunner — the runner text beside the success toast is translata
       runner.setTranslator(() => '');
       runner.registerHandler('script', UNDOABLE);
       await runner.execute({ type: 'script', name: 'close_task', successMessage: 'Closed' });
-      expect(toast).toHaveBeenCalledWith('Closed', expect.objectContaining({ undo: { label: 'Undo' } }));
+      expect(toast).toHaveBeenCalledWith('Closed', expect.objectContaining({ undo: expect.objectContaining({ label: 'Undo' }) }));
     });
   });
 });

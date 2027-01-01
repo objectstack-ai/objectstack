@@ -15,7 +15,7 @@ import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type Perc
 // the schema module loads on first need (`./loadSpecDataValueSchemas.js`,
 // #40029). `resolveFieldScale` is the same kind of ask: the width an ABSENT
 // `scale` means is the protocol's answer, not this package's (objectui#9843).
-import { resolveFieldScale } from '@objectstack/spec/browser-safe';
+import { PHONE_FIELD_VALUE_RE, resolveFieldScale } from '@objectstack/spec/browser-safe';
 import type { ReferenceNameOnlyValue } from '@objectstack/spec/data';
 import { loadSpecDataValueSchemas, loadedSpecDataValueSchemas, type SpecDataValueSchemas } from './loadSpecDataValueSchemas.js';
 import { urlFieldLinkHref, URL_FIELD_CLIENT_PATTERN } from './urlFieldRules.js';
@@ -4728,6 +4728,15 @@ export function buildValidationRules(field: any): any {
       value: URL_FIELD_CLIENT_PATTERN,
       message: undefined,
       messageKey: 'validation.url',
+    };
+  }
+
+  // Phone validation: the server's own pattern, read from the spec.
+  if (field.type === 'phone') {
+    rules.pattern = {
+      value: PHONE_FIELD_VALUE_RE,
+      message: undefined,
+      messageKey: 'validation.phone',
     };
   }
 

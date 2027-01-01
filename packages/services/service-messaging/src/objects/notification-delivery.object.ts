@@ -70,7 +70,9 @@ export const NotificationDelivery = ObjectSchema.create({
         },
     },
     // ADR-0030 Layer 4 — the reference lives in the docblock above, not in the copy.
-    description: 'Durable per-recipient × channel delivery outbox.',
+    description:
+        'Who each notification was sent to, through which channel, and whether sending succeeded. ' +
+        'Written by the system, view only.',
     // [ADR-0079] The record title is `display_title`, a text formula. With no
     // pointer declared, the registry's designate-only pass stamped
     // `nameField: 'id'` (the first title-eligible field), so a renderer
@@ -101,7 +103,12 @@ export const NotificationDelivery = ObjectSchema.create({
             columns: ['recipient_user_id', 'recipient_address', 'channel', 'status', 'topic', 'attempts', 'error', 'created_at'],
             sort: [{ field: 'created_at', order: 'desc' }],
             pagination: { pageSize: 50 },
-            emptyState: { title: 'No deliveries', message: 'Nothing has been sent to anyone yet.' },
+            emptyState: {
+                title: 'No deliveries',
+                message:
+                    'Each notification adds a row for every person and channel it is sent to. ' +
+                    'Come here when someone says a notification did not arrive.',
+            },
         },
     },
 

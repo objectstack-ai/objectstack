@@ -18,7 +18,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "تفاصيل المشاركة",
     pluralLabel: "تفاصيل المشاركة",
-    description: "سجلات مُشارَكة مع غير مالكها، صف واحد لكل منح.",
+    description: "السجلات المُشارَكة مع غير مالكها ومع من، صف واحد لكل منح. للعرض فقط: تنشأ الصفوف عند مشاركة سجل أو بفعل قاعدة مشاركة.",
     fields: {
       id: {
         label: "معرّف المشاركة"
@@ -89,7 +89,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_shares: {
-        label: "الكل"
+        label: "الكل",
+        emptyState: {
+          title: "لا توجد سجلات مُشارَكة بعد",
+          message: "تظهر الصفوف عندما يشارك أحدهم سجلًا أو تنطبق قاعدة مشاركة. راجع هذه الصفحة لمعرفة مع من شُورك السجل وبأي طريقة."
+        }
       },
       granted_to_me: {
         label: "الممنوحة لي"

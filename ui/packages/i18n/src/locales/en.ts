@@ -273,6 +273,7 @@ const en = {
     max: '{{field}} must be at most {{max}}',
     email: 'Please enter a valid email address',
     url: 'Please enter a valid URL',
+    phone: 'Enter a phone number of at least 5 characters, using only digits, spaces and + ( ) - .',
     pattern: '{{field}} format is invalid',
     wholeNumber: '{{field}} must be a whole number',
     decimalPlaces: 'Decimal places allowed in {{field}}: {{places}}',
@@ -5931,6 +5932,14 @@ const en = {
     bulkDeleteConfirmTitle_other: 'Delete {{count}} {{label}} records?',
     deleteConfirmButton: 'Delete',
     deleteCascade: 'This also deletes their related records in: {{objects}}.',
+    // The references a delete clears on records that stay (objectstack#47369):
+    // each with how many records hold it, the batch with the objects alone.
+    deleteClears: 'This also clears the link to it in: {{references}}.',
+    deleteClearsEntry: '{{object}} ({{field}})',
+    deleteClearsEntryCounted: '{{object}} ({{field}}): {{total}}',
+    deleteClearsCountNote: 'Counts include only the records you can see.',
+    deleteClearsMany: 'Links to what you delete are also cleared on other records.',
+    bulkDeleteClears: 'This also clears the links to them in: {{objects}}.',
     bulkDeleteSuccess: 'Deleted {{count}} {{label}} records',
     bulkDeleteSuccess_one: 'Deleted {{count}} {{label}} record',
     bulkDeleteSuccess_other: 'Deleted {{count}} {{label}} records',

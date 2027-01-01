@@ -108,8 +108,8 @@ export const zhHant: TranslationData = {
         nav_approval_requests: { label: '核准請求' },
         nav_approval_actions: { label: '核准歷史' },
         // `核准委派` is sys_approval_delegation's object label, the page the entry
-        // opens (epic #39050); the former 「（外出）」 qualifier stays a search word.
-        nav_approval_delegations: { label: '核准委派', keywords: ['外出'] },
+        // opens (epic #39050); the former name stays a search word, shown as 「原名 …」.
+        nav_approval_delegations: { label: '核准委派', keywords: ['核准委派（外出）'] },
 
         // Each nav_settings_* entry reads as its hub card's title in
         // service-settings' zh-Hant bundle (`setup-nav-hub-parity.test.ts`), so

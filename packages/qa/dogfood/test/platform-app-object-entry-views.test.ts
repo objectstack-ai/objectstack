@@ -21,7 +21,7 @@
  * app. It cannot see a plugin's entries: the plugins depend on
  * `platform-objects`, not the other way round, and their Setup entries arrive
  * only at runtime, through `manifest.navigationContributions`. Setup →
- * Approvals → Requests (`nav_approval_requests`, contributed by
+ * Routing & Approvals → Approval Requests (`nav_approval_requests`, contributed by
  * `@objectstack/plugin-approvals`) opened the caller-scoped `my_pending` view
  * inside exactly that blind spot.
  *

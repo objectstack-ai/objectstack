@@ -407,9 +407,9 @@ describe('objectstack#33864 the flow entry field names each subject by its field
     await userEvent.click(container.querySelectorAll('[role="combobox"]')[0] as HTMLElement);
     const opts = await screen.findAllByRole('option');
     return opts.map((o) => {
-      const hint = o.querySelector('.font-mono')?.textContent ?? null;
+      const hint = o.querySelector('.text-muted-foreground')?.textContent ?? null;
       const text = o.textContent ?? '';
-      return [hint === null ? text : text.slice(0, text.length - hint.length), hint];
+      return [hint === null ? text : text.slice(0, text.length - hint.length).trimEnd(), hint];
     });
   }
 

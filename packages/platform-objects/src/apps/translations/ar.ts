@@ -107,9 +107,10 @@ export const ar: TranslationData = {
         // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'طلبات الموافقة' },
         nav_approval_actions: { label: 'سجل الموافقات' },
-        // `تفويضات الموافقة` matches sys_approval_delegation's object plural
-        // label; `(خارج المكتب)` renders the entry's own "(OOO)" qualifier.
-        nav_approval_delegations: { label: 'تفويضات الموافقة (خارج المكتب)' },
+        // `تفويضات الموافقة` is sys_approval_delegation's object
+        // plural label, the page the entry opens; the former name stays a
+        // search word.
+        nav_approval_delegations: { label: 'تفويضات الموافقة', keywords: ['تفويضات الموافقة (خارج المكتب)'] },
 
         // Each nav_settings_* entry reads as its hub card's title in
         // service-settings' ar bundle (`setup-nav-hub-parity.test.ts`), so the

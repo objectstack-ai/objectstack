@@ -14,9 +14,10 @@
  */
 
 import { useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useHref, useNavigate } from 'react-router-dom';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
-import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
+import { confirmLeaveOverDialog } from '../chrome/unsavedEdits.js';
 import { holdsSetupAccess } from '../views/setup/accessDirectoryRef.js';
 import { managesRecycleBin, recycleBinPagePath } from '../views/setup/recycleBin.js';
 
@@ -35,14 +36,16 @@ export function recycleBinLinkOf(perms: RecycleBinLinkPerms, objectName: string 
 /**
  * Opens `objectName`'s recycle bin, or `undefined` for a caller it is no use
  * to. A toast outlives the page that raised it, so by the time it is pressed
- * the page on screen may hold unsaved edits: it asks first, as every departure
- * from a button does.
+ * the page on screen may hold unsaved edits, on itself or in a form dialog that
+ * the toast is drawn above: it asks first.
  */
 export function useRecycleBinLink(objectName: string | undefined): (() => void) | undefined {
   const navigate = useNavigate();
+  const { t } = useObjectTranslation();
   const path = recycleBinLinkOf(usePermissions(), objectName);
+  const href = useHref(path ?? '');
   const open = useCallback(() => {
-    if (path) confirmUnsavedLeave(() => navigate(path));
-  }, [navigate, path]);
+    if (path) confirmLeaveOverDialog(() => navigate(path), t('form.unsavedChanges'), href);
+  }, [navigate, path, href, t]);
   return path ? open : undefined;
 }

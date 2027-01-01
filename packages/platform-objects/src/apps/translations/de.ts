@@ -108,9 +108,10 @@ export const de: TranslationData = {
         // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Genehmigungsanfragen' },
         nav_approval_actions: { label: 'Genehmigungsverlauf' },
-        // `Genehmigungsvertretungen` matches sys_approval_delegation's object
-        // plural label; `(Abwesenheit)` renders the entry's own "(OOO)" qualifier.
-        nav_approval_delegations: { label: 'Genehmigungsvertretungen (Abwesenheit)' },
+        // `Genehmigungsvertretungen` is sys_approval_delegation's object
+        // plural label, the page the entry opens; the former name stays a
+        // search word.
+        nav_approval_delegations: { label: 'Genehmigungsvertretungen', keywords: ['Genehmigungsvertretungen (Abwesenheit)'] },
 
         // Each nav_settings_* entry reads as its hub card's title in
         // service-settings' de bundle (`setup-nav-hub-parity.test.ts`), so the

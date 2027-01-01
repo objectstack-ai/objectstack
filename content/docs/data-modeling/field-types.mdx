@@ -100,7 +100,11 @@ and a stored bare domain links to its `https://` form. A same-origin root-relati
 — `//host`, `ftp://`, `javascript:`, `data:` — is shown as plain text, never as a link.
 
 ### `phone`
-Phone number field.
+Phone number with format validation: at least 5 characters, each a digit, whitespace or one of
+`+ ( ) - .`. Anything else is refused with `invalid_phone`. It checks the characters, not that the
+number exists; for a stricter shape, add a
+[`format` validation rule](/docs/data-modeling/validation#format-validation). The shape is
+`PHONE_FIELD_VALUE_RE` in `@objectstack/spec/data`.
 
 | Property | Type | Default | Description |
 |:---|:---|:---|:---|
@@ -112,7 +116,8 @@ Phone number field.
 
 **In the Console:** a `tel` input, which opens the dial pad on a phone. Read-only, and in a
 grid, the value is a `tel:` link. The widget applies no input mask: the value is stored as
-typed.
+typed. A form, an inline cell and an action's dialog check the shape before sending. On an edit
+form, a stored phone, email or web address that nobody changed is not checked again.
 
 ### `password`
 Masked password input. On a generic object the value is **plaintext at rest** but **masked to `••••••••` on read** — it is *not* one-way hashed. One-way hashing is owned by the auth subsystem and applies only to its identity tables, never to an authored `password` field. For reversible encrypted-at-rest secrets (API keys, tokens, DB passwords), use the `secret` type instead; for login credentials, model them on the auth user object.
