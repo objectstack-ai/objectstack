@@ -14,9 +14,10 @@
  *    ({@link UnservedPackageDefaults}).
  *
  * The platform's own packages all name `cloud`, a datasource of one kind of
- * host. Where its connect failed they stay on the default database: refusing
- * them would take sign-in and Setup away, and with them the page that repairs
- * the datasource. `index.ts` re-exports nothing from this module.
+ * host. Where its connect failed or the policy refused it they stay on the
+ * default database: refusing them would take sign-in and Setup away, and with
+ * them the page that repairs the datasource. While its connect is under way, an
+ * edit that replaces it included, they are refused like any other. `index.ts` re-exports nothing from this module.
  */
 
 import { isDatasourceConnecting } from './connecting-datasources.js';

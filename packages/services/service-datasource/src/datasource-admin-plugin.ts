@@ -406,8 +406,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
       dataDirectory: this.options.dataDirectory,
       projectDatasources: () => codeDatasourceNamesOf(ctx)?.projectDatasources?.() ?? [],
       refusalLogger: this.options.logger ?? ctx.logger,
-      // The platform's own packages all name `cloud` and sync their tables
-      // themselves: a datasource of that name made here gets none of them.
+      // The platform's own packages sync their tables themselves.
       packageDefaultObjects: (record) => {
         const { name } = record;
         const registry = safeGetService<Partial<Pick<IObjectQLEngine, 'registry'>>>(ctx, 'objectql')?.registry as {

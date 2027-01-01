@@ -515,8 +515,10 @@ start can also create tables of the package in the main database. They stay empt
 on its objects get the same `503`. When the new connection fails, the previous one stays in use
 and the datasource shows `error`.
 
-The platform's own packages (sign-in, permissions, settings) are the exception: they stay in
-the main database while the datasource they name is not connected.
+The platform's own packages (sign-in, permissions, settings) are an exception in one case: when
+the datasource they name failed to connect, or the host's connect policy refused it, they stay in
+the main database. While it is still connecting, or an edit replaces its connection, they get the
+same `503`.
 
 ### Seeing the state of a datasource
 
