@@ -786,6 +786,10 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'keeps the lock off a remote table when a row is read again; it reads and names no injected column',
   },
+  'engine-delete-and-aggregate.ts#delete :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'says whether the rows a delete walks from are held, so their links are not read again; it reads and names no injected column',
+  },
   'summary-moved-parent.ts#writeNotingParents :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'keeps the lock off a remote table when the parents of a moved row are read again; it reads and names no injected column',
