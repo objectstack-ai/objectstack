@@ -9,6 +9,8 @@
 import type { PeriodKeyToken } from '@objectstack/spec/data';
 import { getDisplayTimeZone } from './date-display.js';
 
+export { withEmptyMacroPeriodsAsWritten } from './macro-periods.js';
+
 /**
  * Resolve well-known relative-date placeholders inside a filter object so
  * both server-side aggregation and client-side `find()` calls see a real

@@ -175,6 +175,7 @@
  *   globalActions.<action>.texts.<key>.message)
  *   positions.<position>.label / .description
  *   permissions.<permission_set>.label / .description
+ *   capabilities.<capability>.label / .description
  *   queues.<queue>.label / .description
  *   knowledgeSources.<source>.label / .description
  *   books.<book>.label / .description
@@ -312,6 +313,7 @@ export interface ExpectedEntry {
     | 'hook'
     | 'position'
     | 'permission'
+    | 'capability'
     | 'queue'
     | 'knowledgeSource'
     | 'book'
@@ -2396,20 +2398,22 @@ function walkReports(config: any, out: ExpectedEntry[]): void {
  *
  *   positions.<name>.label / .description
  *   permissions.<name>.label / .description
+ *   capabilities.<name>.label / .description
  *   queues.<name>.label / .description
  *   knowledgeSources.<name>.label / .description
  *
  * Read off the stack's `positions[]`, `permissions[]` (the permission-set
  * collection — the bundle group is spelled as the stack spells it),
- * `queues[]` and `knowledgeSources[]`, which has the same two strings. All are
- * served through `translatePosition` / `translatePermissionSet` /
- * `translateQueue` / `translateKnowledgeSource`, registered in
+ * `capabilities[]`, `queues[]` and `knowledgeSources[]`, which has the same two
+ * strings. All are served through `translatePosition` /
+ * `translatePermissionSet` / `translateCapability` / `translateQueue` /
+ * `translateKnowledgeSource`, registered in
  * `METADATA_DOCUMENT_TRANSLATORS`, so the REST boundary localizes them; this
  * pass is the half that writes the skeleton and lets `os i18n check` see the
  * gap.
  *
- * `pushOptional` for every key: a permission set's `label` and every
- * `description` are optional at the authoring site, and no renderer fallback
+ * `pushOptional` for every key: a permission set's and a capability's
+ * `label` and every `description` are optional at the authoring site, and no renderer fallback
  * for an absent one is measured, so a string nobody wrote is recorded without
  * an `inline` and never demanded as a translation. A position's, a queue's and
  * a knowledge source's `label` are required, so each is always authored text.
@@ -2418,6 +2422,7 @@ function walkSecurityCatalog(config: any, out: ExpectedEntry[]): void {
   const groups = [
     { group: 'positions', items: config?.positions, source: 'position' },
     { group: 'permissions', items: config?.permissions, source: 'permission' },
+    { group: 'capabilities', items: config?.capabilities, source: 'capability' },
     { group: 'queues', items: config?.queues, source: 'queue' },
     { group: 'knowledgeSources', items: config?.knowledgeSources, source: 'knowledgeSource' },
   ] as const;

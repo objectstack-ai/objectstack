@@ -409,9 +409,6 @@ export interface BootOptions {
    *    (`assertWalledMembershipPolicyDeclared`); the stand-in does not ask.
    *  - **No deployment declarations on the service** (`platformGlobalObjects`,
    *    `suppressUnboundedOrgAdminGrant`); their readers see them as absent.
-   *  - **The SQL driver only.** `databaseDriver: 'memory'` refuses a walled
-   *    posture (`assertSingleTenantPosture`, driver-memory), so the wall is
-   *    measured on the default `sqlite-wasm` driver.
    *
    * It was built for `org-create-default-team` (#3624: better-auth's
    * default-team insert must not 500), where the wall is the PRECONDITION of
@@ -648,30 +645,17 @@ export interface BootOptions {
    * in-memory SQLite this harness has always booted, and the driver a real
    * `objectstack dev` uses.
    *
-   * `'memory'` boots `@objectstack/driver-memory` instead, which is the OTHER
-   * half of a two-driver equivalence measurement: the two drivers reach the
-   * analytics service through DIFFERENT strategies (`NativeSQLStrategy` compiles
-   * raw SQL on a SQL driver; the memory driver cannot run raw SQL, so the query
-   * falls through to `ObjectQLStrategy` and the engine's middleware). A gate
-   * that asserts the two doors reach ONE verdict cannot be written against one
-   * driver — asking on `sqlite-wasm` alone is exactly how the strategies were
-   * allowed to disagree about the security boundary.
-   *
-   * ⛔ It is NOT a general "run any fixture on memory" switch. The memory driver
-   * does not implement every SQL behaviour this harness's other gates depend
-   * on; use it where the DRIVER is the variable under test.
-   *
    * `'postgres'` boots on the PostgreSQL server {@link BootOptions.databaseUrl}
    * names, which is then required. It is the engine for a test about
-   * several users acting at the same moment: the other two run writers one
-   * after another, so a test for overselling is green on them whether the app
+   * several users acting at the same moment: the default runs writers one
+   * after another, so a test for overselling is green on it whether the app
    * is right or wrong. The tables live in a schema of this boot's own, which
    * `stop()` drops, as a failed boot does; a process that ends without `stop()`
    * leaves its `os_verify_…` schema behind. Everything else is as on the
    * default engine: the in-process handle, the in-memory stand-ins for the
    * managed datasources the app declares, and the in-memory knowledge store.
    */
-  databaseDriver?: 'sqlite-wasm' | 'memory' | 'postgres';
+  databaseDriver?: 'sqlite-wasm' | 'postgres';
   /**
    * The PostgreSQL database of `databaseDriver: 'postgres'`, as
    * `postgres://user:password@host:5432/database`. Refused with any other
@@ -1334,10 +1318,7 @@ async function bootClaimed(
     driver: databaseDriver,
     // `opts.databaseFile` makes the database outlive the kernel, so a second
     // boot over the same path is a real cold start (see BootOptions.databaseFile).
-    // The memory driver holds no file — it takes no `filename` and a stray one
-    // would be config the driver silently ignores.
-    config:
-      postgres?.config ?? (databaseDriver === 'memory' ? {} : { filename: opts.databaseFile ?? ':memory:' }),
+    config: postgres?.config ?? { filename: opts.databaseFile ?? ':memory:' },
   }));
 
   // HTTP server (registers the `http-server` IHttpServer service the REST +
@@ -1486,15 +1467,12 @@ async function bootClaimed(
         '@objectstack/service-datasource'
       );
       // Verify's own factory over the one `objectstack dev` uses: a declared
-      // MANAGED datasource is built as an ephemeral store of the default
-      // store's engine instead of its real connection, the same swap ruling A
+      // MANAGED datasource is built as an ephemeral SQLite store instead of
+      // its real connection, the same swap ruling A
       // makes for `default` (`./managed-datasource-stand-in.ts`).
       await kernel.use(new DatasourceAdminServicePlugin({
         driverFactory: createVerifyDatasourceDriverFactory({
           real: createDefaultDatasourceDriverFactory(),
-          // ⛔ Never 'postgres': a stand-in is built with no connection of its
-          // own, so `pg` would connect it to whatever PGHOST names.
-          defaultStore: databaseDriver === 'memory' ? 'memory' : 'sqlite-wasm',
           standIns: managedStandIns,
         }),
       }));

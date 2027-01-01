@@ -57,7 +57,7 @@ import '@objectstack/formula/eval-permissions';
 // registration off for every block after it.
 import '@object-ui/plugin-grid';
 import { RelatedCountStore } from '@object-ui/components';
-import { ComponentRegistry, SaveNotConfirmedError, announceActionWrite } from '@object-ui/core';
+import { ComponentRegistry, SaveNotConfirmedError, announceActionWrite, setSeveralCompanies } from '@object-ui/core';
 import { UploadProvider, type UploadAdapter } from '@object-ui/fields';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
@@ -5109,9 +5109,9 @@ describe('RecordDetailView.closedLock-37773', () => {
       // The approvals-family lock answers unlocked: it decides no affordance.
       if (url.includes('/approvals/records/')) return respond({ success: true, data: { locked: false } });
       if (url.includes('/approvals/requests?object=')) return respond({ data: requests });
-      if (url.endsWith('/approvals/requests/req_inv')) return respond(PENDING);
+      if (url.endsWith('/approvals/requests/req_inv')) return respond(requests[0] ?? PENDING);
       if (url.endsWith('/security/explain')) {
-        return respond({ allowed: true, record: { recordId: RECORD_ID, visible: true } });
+        return respond({ allowed: true, record: { recordId: RECORD_ID, visible: true }, queueClaim: true });
       }
       return respond({ data: [] });
     }));
@@ -5136,7 +5136,8 @@ describe('RecordDetailView.closedLock-37773', () => {
   async function mountPage(
     dataLock: Record<string, unknown>,
     requests: unknown[] = [],
-    { objects = OBJECTS, values = {} }: { objects?: any[]; values?: Record<string, unknown> } = {},
+    { objects = OBJECTS, values = {}, me = null }:
+    { objects?: any[]; values?: Record<string, unknown>; me?: MePermissionsAuthenticatedResponse | null } = {},
   ) {
     stubWire(dataLock, requests);
     const dataSource = {
@@ -5152,17 +5153,20 @@ describe('RecordDetailView.closedLock-37773', () => {
       getItem: async () => null, getItemsByType: () => [],
     } as any;
     const adapter = { getClient: () => ({ approvals: { getRecordLock: vi.fn() } }) } as any;
+    const page = (
+      <RecordDetailView
+        dataSource={dataSource}
+        objects={objects}
+        onEdit={() => {}}
+        objectNameOverride={OBJECT_NAME}
+        recordIdOverride={RECORD_ID}
+      />
+    );
     render(
       <MemoryRouter initialEntries={[`/apps/fin/${OBJECT_NAME}/${RECORD_ID}`]}>
         <AdapterCtx.Provider value={adapter}>
           <MetadataCtx.Provider value={metadata}>
-            <RecordDetailView
-              dataSource={dataSource}
-              objects={objects}
-              onEdit={() => {}}
-              objectNameOverride={OBJECT_NAME}
-              recordIdOverride={RECORD_ID}
-            />
+            {me ? <MePermissionsProvider initialPermissions={me}>{page}</MePermissionsProvider> : page}
           </MetadataCtx.Provider>
         </AdapterCtx.Provider>
       </MemoryRouter>,
@@ -5271,6 +5275,89 @@ describe('RecordDetailView.closedLock-37773', () => {
     await screen.findByRole('tab', { name: /approvals/i });
     if (tag) await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toHaveTextContent(tag));
     else expect(screen.queryByTestId('record-approval-tag')).toBeNull();
+  });
+
+  /**
+   * objectstack#47607 — a new owner, a claim and a new company are updates of
+   * the record, so a lock refuses them as it refuses an edit. Each stays drawn,
+   * off, with the lock's sentence: closed first, else the approval's.
+   */
+  describe('the owner and company actions of a locked record (objectstack#47607)', () => {
+    const APPROVAL_SENTENCE = 'This record has a pending approval request; editing is locked';
+    const CLOSED = { locked: true, lockSource: 'record', lockReason: 'closed_state' };
+    const HELD = { locked: true, lockSource: 'record', lockReason: 'approval' };
+    const transferable = (userActions?: Record<string, unknown>) => [{
+      name: OBJECT_NAME,
+      label: 'Invoice',
+      fields: {
+        ...OBJECTS[0]!.fields,
+        owning_company_id: { type: 'lookup', reference: 'sys_business_unit', readonly: true, system: true },
+      },
+      ...(userActions ? { userActions } : {}),
+    }];
+    const ME: MePermissionsAuthenticatedResponse = {
+      authenticated: true, userId: 'u1', tenantId: null, positions: [], hasAnyQueue: true,
+      objectsUsingQueues: [OBJECT_NAME], permissionSets: [],
+      objects: { [OBJECT_NAME]: { allowRead: true, allowEdit: true, allowDelete: true, allowTransfer: true } },
+      fields: {},
+    };
+    const OWNED = { owner_id: 'u2' };
+    const QUEUED = { owner_id: null, queue: 'billing' };
+
+    beforeEach(() => setSeveralCompanies(true));
+    afterEach(() => setSeveralCompanies(false));
+
+    async function menuEntry(label: string): Promise<HTMLElement> {
+      if (!screen.queryByRole('menu')) await overflowItems();
+      return screen.getAllByRole('menuitem').find((el) => (el.textContent ?? '').startsWith(label))!;
+    }
+
+    it.each([
+      ['closed', CLOSED, [], CLOSED_SENTENCE],
+      ['a line of a closed master', { ...CLOSED, lockSource: 'master' }, [], CLOSED_SENTENCE],
+      ['held by an approval', HELD, [], APPROVAL_SENTENCE],
+      ['closed and held', CLOSED, [PENDING], CLOSED_SENTENCE],
+    ])('%s: Change Owner and Move to Another Company are off, with the reason', async (_label, lock, requests, sentence) => {
+      await mountPage(lock, requests, { objects: transferable(), values: OWNED });
+      for (const label of ['Change Owner', 'Move to Another Company']) {
+        const entry = await menuEntry(label);
+        expect(entry).toHaveAttribute('aria-disabled', 'true');
+        expect(entry).toHaveTextContent(sentence);
+      }
+    });
+
+    it('the lock speaks before the object\'s own `transfer.disabledWhen`', async () => {
+      await mountPage(CLOSED, [], { objects: transferable({ transfer: { disabledWhen: 'true' } }), values: OWNED });
+      const entry = await menuEntry('Change Owner');
+      expect(entry).toHaveAttribute('aria-disabled', 'true');
+      expect(entry).toHaveTextContent(CLOSED_SENTENCE);
+    });
+
+    it.each([
+      ['not locked', { locked: false }, []],
+      ['under an approval that does not lock', { locked: false }, [{ ...PENDING, lock_record: false }]],
+      ['whose lock read says nothing', {}, []],
+    ])('CONTROL: a record %s keeps both live', async (_label, lock, requests) => {
+      await mountPage(lock, requests, { objects: transferable(), values: OWNED });
+      for (const label of ['Change Owner', 'Move to Another Company']) {
+        expect(await menuEntry(label)).not.toHaveAttribute('aria-disabled', 'true');
+      }
+    });
+
+    it.each([
+      ['closed', CLOSED, CLOSED_SENTENCE],
+      ['held by an approval', HELD, APPROVAL_SENTENCE],
+      ['not locked (CONTROL)', { locked: false }, null],
+    ])('Claim on a queued record that is %s', async (_label, lock, sentence) => {
+      await mountPage(lock, [], { objects: transferable(), values: QUEUED, me: ME });
+      const claim = await screen.findByRole('button', { name: 'Claim' }) as HTMLButtonElement;
+      if (sentence === null) {
+        expect(claim).not.toBeDisabled();
+        return;
+      }
+      expect(claim).toBeDisabled();
+      expect(editReason(claim)).toContain(sentence);
+    });
   });
 });
 
@@ -7838,5 +7925,91 @@ describe('RecordDetailView.childWriteApproval-46859', () => {
       await waitFor(() => expect(screen.queryByText('Seat licence')).toBeNull());
       expect(approvalsReads).toHaveLength(1);
     });
+  });
+});
+
+// ── RecordDetailView.claimVersion-47606 ─────────────────────────────────────
+
+/**
+ * objectstack#47606 — Claim takes a record only while nobody has it, also for
+ * a user who may change its owner. The page sends the claim at the version it
+ * shows, and says it where somebody was faster.
+ */
+describe('RecordDetailView.claimVersion-47606', () => {
+  restoreAfterBlock();
+
+  const OBJECT_NAME = 'os_47606_case';
+  const RECORD_ID = 'CASE-1';
+  const OBJECTS = [{
+    name: OBJECT_NAME, label: 'Case',
+    fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } },
+  }];
+  const LEAD: MePermissionsAuthenticatedResponse = {
+    authenticated: true, userId: 'u1', tenantId: null, positions: [], hasAnyQueue: true,
+    objectsUsingQueues: [OBJECT_NAME], permissionSets: [],
+    objects: { [OBJECT_NAME]: { allowRead: true, allowEdit: true, allowTransfer: true } },
+    fields: {},
+  };
+  const PARKED = { id: RECORD_ID, name: 'Broken printer', owner_id: null, queue: 'intake', updated_at: '2027-01-01T05:00:00.000Z' };
+
+  beforeEach(() => {
+    __resetRecordApprovalsStore();
+    __clearRecordEditableCache();
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const body = url.endsWith('/security/explain')
+        ? { allowed: true, record: { recordId: RECORD_ID, visible: true }, queueClaim: true }
+        : { data: [] };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    }));
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  async function pressClaim(update: ReturnType<typeof vi.fn>) {
+    const dataSource = {
+      find: vi.fn(async () => ({ data: [] })),
+      findOne: vi.fn(async () => PARKED),
+      create: vi.fn(async () => ({})), update, delete: vi.fn(async () => ({})),
+    } as any;
+    const metadata = {
+      objects: OBJECTS, pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {}, ensureType: async () => [],
+      getItem: async () => null, getItemsByType: () => [],
+    } as any;
+    render(
+      <MemoryRouter initialEntries={[`/apps/desk/${OBJECT_NAME}/${RECORD_ID}`]}>
+        <AdapterCtx.Provider value={{ getClient: () => ({ approvals: { getRecordLock: vi.fn() } }) } as any}>
+          <MetadataCtx.Provider value={metadata}>
+            <MePermissionsProvider initialPermissions={LEAD}>
+              <RecordDetailView
+                dataSource={dataSource} objects={OBJECTS as any} onEdit={() => {}}
+                objectNameOverride={OBJECT_NAME} recordIdOverride={RECORD_ID}
+              />
+            </MePermissionsProvider>
+          </MetadataCtx.Provider>
+        </AdapterCtx.Provider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Claim' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+  }
+
+  it('sends the claim at the version the page shows', async () => {
+    const update = vi.fn(async () => ({}));
+    await pressClaim(update);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('You own this record now.'));
+    expect(update.mock.calls).toEqual([[OBJECT_NAME, RECORD_ID, { owner_id: 'u1' }, { ifMatch: PARKED.updated_at }]]);
+  });
+
+  it('says that somebody else was first, and does not try again', async () => {
+    const update = vi.fn(async () => {
+      throw Object.assign(new Error('changed'), {
+        code: 'CONCURRENT_UPDATE', httpStatus: 409,
+        currentVersion: '2027-01-01T05:00:01.000Z', currentRecord: { ...PARKED, owner_id: 'u_agent' },
+      });
+    });
+    await pressClaim(update);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Someone else claimed this record first.'));
+    expect(update).toHaveBeenCalledTimes(1);
   });
 });

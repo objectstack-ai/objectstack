@@ -38,60 +38,25 @@
  * than only a shared counter, and it is the only case here whose two arms
  * disagreed on shape.
  *
- * The engine half runs on the REAL `InMemoryDriver` (`supports = {}`, so the
- * engine's fallback owns the counter — the shape memory/mongo deployments run)
- * and the driver half on a REAL `SqlDriver` over better-sqlite3, each holding
- * the same fixture rows.
- */
-
-/**
- * ⚠️ `@objectstack/driver-memory` is imported here ON PURPOSE — ruled permanent
- * by #6664 (maintainer 2026-08-08), inheriting #5704's Q2 = B ruling. It is NOT
- * a migration leftover: do not "finish the driver-memory retirement" by deleting
- * or replacing this arm.
+ * ## The two arms
  *
- * Why the arm is STRUCTURAL rather than a convenience. The cases below are a
- * convergence assertion — one format, one set of stored rows, both real seeding
- * implementations, `toBe(sqlValue)` on the engine's answer — so the two arms have
- * to BE the two implementations, and which one answers is decided by the driver's
- * declared capability, not by the test:
+ * Which implementation answers is decided by the driver's declared capability,
+ * not by the test, so the two arms have to differ in it:
  *
- *   - `InMemoryDriver` declares `supports = {}`, so the driver has no autonumber
- *     of its own and the ENGINE's fallback seeding owns the counter.
- *   - `SqlDriver` advertises the capability, so its own sequence bootstrap
- *     answers instead. That is the other arm, in `sqlDriverIssues()` below.
+ *   - `SqlDriver` declares `supports.autonumber`, so its own sequence bootstrap
+ *     issues the number. That arm is the REAL driver over better-sqlite3.
+ *   - A driver that declares no `autonumber` leaves the number to the ENGINE's
+ *     fallback seeding. driver-odata is the shipped driver on that path
+ *     (`supports = { transactionsUnsupported: true }`, and it creates records);
+ *     booting it takes a remote OData service, so this arm is `makeStubDriver`
+ *     below. What is under test on it is the engine, and the engine is real.
  *
- * Point the schemaless arm at sqlite `:memory:` (the #5704 migration target) and
- * both arms become the same implementation: `toBe()` then passes because nothing
- * distinguishes them, not because the two seeders agree. This family has paid for
- * exactly that shape once — #5830 held `auth-contains-filter.test.ts` back from
- * migration on the measurement that its SQL arm would have answered identically
- * either way, and released it (#5893) only once #5702 gave that arm a real
- * verdict again.
- *
- * Why the freeze does not forbid it: #5499 froze *investment* in driver-memory
- * (defect fixes, feature work). Using it as a reference implementation is not
- * investment, and nothing here fixes or extends it — #6468's fix landed in the
- * engine and in `driver-sql`. The ruling says so in as many words (#5704,
- * maintainer 2026-08-06): 「#5499 冻结令冻的是缺陷修复投入,不禁止作参照物使用」.
- *
- * Option B on #6664 — migrate this file — was ruled out rather than left open:
- * it would spend measurement effort inside the freeze area for no user-visible
- * payoff, against an arm that has no SQL equivalent to migrate TO.
- *
- * #6664 census: 2 ruled consumers — this file, and
- * `sandbox/undeclared-field-write-driver-split.integration.test.ts`, which pins
- * the other cross-family property (a DIVERGENCE, where this file pins a
- * convergence). That count is no longer prose: `pnpm check:driver-memory-census`
- * reads `scripts/driver-memory-census.ledger.json` and fails on any declaration
- * of the driver the ledger does not cover, so a third arrival is refused at the
- * gate instead of silently expiring this sentence — which is precisely what
- * #6664 was filed about.
+ * ⛔ Do not point the engine arm at sqlite `:memory:`: both arms become the same
+ * implementation, and `toBe()` passes because nothing distinguishes them.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
-import { InMemoryDriver } from '@objectstack/driver-memory';
 import { SqlDriver } from '@objectstack/driver-sql';
 
 /** Date tokens render from the wall clock, so the clock is pinned. Only `Date`. */
@@ -116,9 +81,50 @@ function recSchema(format?: string) {
 const legacyRows = (stored: string[]) =>
   stored.map((v, i) => ({ id: `l${i + 1}`, rec_no: v, title: `legacy ${i + 1}` }));
 
+/** Equality and `$startsWith` are all the seeding scan asks; anything else is refused. */
+function matchesWhere(row: Record<string, unknown>, where: Record<string, unknown> | undefined): boolean {
+  return Object.entries(where ?? {}).every(([key, want]) => {
+    if (key.startsWith('$')) throw new Error(`stub driver: unsupported logical operator ${key}`);
+    if (want === null || typeof want !== 'object') return row[key] === want;
+    return Object.entries(want).every(([op, value]) => {
+      if (op === '$startsWith') return String(row[key]).startsWith(String(value));
+      throw new Error(`stub driver: unsupported filter operator ${op}`);
+    });
+  });
+}
+
+/**
+ * A store that declares no autonumber support and holds the rows it is given.
+ * It answers the seeding scan's whole query — filter, `id` order, page size —
+ * because the scan refuses to seed from a partial read. It offers no update or
+ * delete: nothing here writes twice.
+ */
+function makeStubDriver() {
+  const rows: Record<string, unknown>[] = [];
+  return {
+    name: 'stub',
+    version: '0.0.0',
+    supports: {},
+    async connect() {},
+    async disconnect() {},
+    async checkHealth() { return true; },
+    async find(_object: string, query?: { where?: Record<string, unknown>; limit?: number }) {
+      const hits = rows
+        .filter((row) => matchesWhere(row, query?.where))
+        .sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1));
+      return typeof query?.limit === 'number' ? hits.slice(0, query.limit) : hits;
+    },
+    async create(_object: string, data: Record<string, unknown>) {
+      const row = { id: `new_${rows.length + 1}`, ...data };
+      rows.push(row);
+      return { ...row };
+    },
+  };
+}
+
 /** The number the ENGINE's fallback seeding issues after `stored`. */
 async function engineIssues(format: string | undefined, stored: string[]): Promise<string> {
-  const driver = new InMemoryDriver();
+  const driver = makeStubDriver();
   const engine = new ObjectQL();
   engine.registerDriver(driver as any, true);
   await engine.init();

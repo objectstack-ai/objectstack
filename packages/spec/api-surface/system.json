@@ -974,6 +974,7 @@
     "translateAction (function)",
     "translateApp (function)",
     "translateBook (function)",
+    "translateCapability (function)",
     "translateDashboard (function)",
     "translateDataset (function)",
     "translateFlow (function)",

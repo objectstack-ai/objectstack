@@ -11,6 +11,8 @@ import {
 import { RouteManager } from '@objectstack/rest';
 import type { IHttpServer } from '@objectstack/spec/contracts';
 
+// Paid at collection, never inside a clocked case.
+import '@objectstack/metadata';
 import { createDispatcherPlugin } from './dispatcher-plugin.js';
 
 /**
@@ -138,7 +140,10 @@ function restLikePlugin(): Plugin {
     };
 }
 
-async function bootMeasurementKernel(metrics: InMemoryMetricsRegistry) {
+async function bootMeasurementKernel(
+    metrics: InMemoryMetricsRegistry,
+    requestIds: { generateRequestId?: () => string; requestIdHeader?: string } = {},
+) {
     const kernel = new LiteKernel();
     // Shipped serve.ts order — dispatcher LAST.
     //
@@ -152,7 +157,7 @@ async function bootMeasurementKernel(metrics: InMemoryMetricsRegistry) {
         createDispatcherPlugin({
             prefix: '/api/v1',
             securityHeaders: false,
-            observability: { metrics },
+            observability: { metrics, ...requestIds },
         } as any),
     );
     await kernel.bootstrap();
@@ -814,7 +819,7 @@ describe('#9835 §5 — the `afterResponse` contract seam, on the real booted co
         expect(observed).toHaveLength(3);
     }, 30_000);
 
-    it('keeps the dispatcher-side signals the transport does not emit: X-Request-Id, and the duration series stays single-emitter', async () => {
+    it('answers X-Request-Id, and the duration series stays single-emitter', async () => {
         // Written for #9835, when the COUNTER alone had moved and the wrapper
         // still owned the histogram. #9834 moved the histogram to the same
         // seam, so the emitter behind `durations` changed — the ASSERTION did
@@ -822,9 +827,8 @@ describe('#9835 §5 — the `afterResponse` contract seam, on the real booted co
         // composition hands ONE registry to both layers, so a wrapper copy
         // left un-gated shows up here as 2 (the #9833 distortion).
         //
-        // Request-id echo is still the wrapper's alone: the transport seam
-        // emits no header, so gating it would silently drop it (#9833 named
-        // it as part of the non-separable remainder).
+        // The request id is the transport's since it makes one for every
+        // route; the wrapper reads it.
         const metrics = new InMemoryMetricsRegistry();
         const { kernel, baseUrl } = await bootMeasurementKernel(metrics);
         const res = await fetch(`${baseUrl}${DISPATCHER_PROBE}`);
@@ -835,6 +839,26 @@ describe('#9835 §5 — the `afterResponse` contract seam, on the real booted co
             (s) => s.name === RUNTIME_METRICS.httpRequestDurationMs && s.labels.route === DISPATCHER_PROBE,
         );
         expect(durations.length).toBe(1);
+    }, 30_000);
+
+    it('applies the dispatcher\'s request-id options to every route, and one request gets one id', async () => {
+        let made = 0;
+        const { kernel, baseUrl } = await bootMeasurementKernel(new InMemoryMetricsRegistry(), {
+            generateRequestId: () => `host-${++made}`,
+            requestIdHeader: 'X-Trace',
+        });
+        try {
+            for (const [i, [path, method]] of ([
+                [DISPATCHER_PROBE, 'GET'], [AUTH_PROBE, 'POST'], [REST_PROBE, 'GET'],
+            ] as const).entries()) {
+                const res = await fetch(`${baseUrl}${path}`, { method });
+                expect(res.headers.get('X-Trace'), path).toBe(`host-${i + 1}`);
+                expect(res.headers.get('X-Request-Id'), path).toBeNull();
+            }
+            expect(made).toBe(3);
+        } finally {
+            await kernel.shutdown();
+        }
     }, 30_000);
 
     it('[#24025] PUT and PATCH carry the request id as well, and widening the Proxy adds no second emitter', async () => {

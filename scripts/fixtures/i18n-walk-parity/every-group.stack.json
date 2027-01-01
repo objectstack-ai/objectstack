@@ -207,6 +207,9 @@
   "permissions": [
     { "name": "parity_auditor", "label": "Parity Auditor", "description": "Reads parity findings" }
   ],
+  "capabilities": [
+    { "name": "parity.export", "label": "Parity Export", "description": "Export what parity runs found", "scope": "org" }
+  ],
   "queues": [
     { "name": "parity_intake", "label": "Parity Intake", "members": [{ "type": "position", "value": "parity_reviewer" }] }
   ],

@@ -139,3 +139,25 @@ describe('ObjectChart — the host\'s package as the reader\'s package on a data
     expect(ds.queryDataset.mock.calls[0]).toHaveLength(2);
   });
 });
+
+describe('ObjectChart — the period of a dataset-bound chart (objectstack#47078)', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  const written = { $gte: '{current_month_start}', $lte: '{yesterday}' };
+  it.each([
+    ['as written on the 1st, when it is empty', 1, {}, written],
+    ['as written on the 1st with compareTo', 1, { compareTo: { kind: 'previousPeriod' as const } }, written],
+    ['as two days on the 15th', 15, {}, { $gte: '2026-12-01', $lte: '2026-12-14' }],
+  ])('sends "the start of this month to yesterday" %s', async (_name, day, extra, sent) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, day, 12) });
+    const ds = makeDS();
+    render(
+      <ObjectChart
+        schema={{ type: 'object-chart', chartType: 'bar', dataset: 'showcase_task_metrics', dimensions: ['status'], values: ['task_count'], filter: { posted_on: written }, ...extra }}
+        dataSource={ds}
+      />,
+    );
+    await waitFor(() => expect(ds.queryDataset).toHaveBeenCalled());
+    expect(ds.queryDataset.mock.calls[0][1].runtimeFilter).toEqual({ posted_on: sent });
+  });
+});

@@ -27,6 +27,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { journalRefusal, previewedBoot, sayBeside } from '../../utils/previewed-boot.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
 import { JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -113,11 +114,12 @@ export default class MigrateResume extends Command {
       // takes: `deferSchemaDdl` holds schema DDL back on every SQL datasource,
       // and `readOnlyProbe` keeps a missing sqlite file from being created.
       // `--run` keeps the plain boot: the tables must exist before it writes.
+      // A remote libSQL database has a boot of its own: see `previewedBoot`.
       stack = await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
         extraPlugins: await buildDataMigrationPlugins(),
-        ...(flags.run ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
+        ...previewedBoot(Boolean(flags.run)),
       });
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
@@ -158,15 +160,22 @@ export default class MigrateResume extends Command {
       // [#21529] Not asked: the list mode's read-only boot measured whether the
       // journal table exists, and a table that does not exist holds no runs.
       // Reading it anyway answered a fresh project's empty list with a query
-      // fault and exit 1. `--run` booted plain, so its table exists by now.
-      const journalAbsent = !flags.run && stack.tableAbsent(MIGRATION_JOURNAL_OBJECT);
+      // fault and exit 1. Where `--run` booted plain, its table exists by now.
+      const journalAbsent = (!flags.run || stack.schemaSync === 'skipped') && stack.tableAbsent(MIGRATION_JOURNAL_OBJECT);
       const interrupted = journalAbsent ? [] : await findInterruptedRuns(engine);
+
+      // [#47324] A remote libSQL database offers the journal no transaction, so
+      // no run starts or resumes there: one listed here came with the rows of
+      // another database.
+      const refusal = interrupted.length === 0 ? null : await journalRefusal(stack, engine, '--run',
+        'No run can start here either, so this one was copied with the data of another database: resume it there, then copy the data again.');
 
       // ── list mode (no --run): read-only ──────────────────────────────
       if (!flags.run) {
         if (flags.json) {
+          sayBeside(refusal, true);
           await emitJson({
-            interrupted: interrupted.map((r) => ({ ...r, resumable: Boolean(plans?.get(r.planId)) })),
+            interrupted: interrupted.map((r) => ({ ...r, resumable: refusal === null && Boolean(plans?.get(r.planId)) })),
             count: interrupted.length,
             duration: timer.elapsed(),
           });
@@ -183,7 +192,8 @@ export default class MigrateResume extends Command {
         }
         printWarning(`${interrupted.length} interrupted migration run(s):`);
         for (const run of interrupted) this.log(`  ${describeInterruptedRun(run, plans)}`);
-        printInfo(`No row or table was changed. Re-run with --run <id> to act on one.${journalNote}`);
+        if (refusal) printWarning(`No row or table was changed. ${refusal}`);
+        else printInfo(`No row or table was changed. Re-run with --run <id> to act on one.${journalNote}`);
         return;
       }
 
@@ -192,7 +202,7 @@ export default class MigrateResume extends Command {
       if (!target) {
         // Distinguish "no such run" from "that run already concluded" — the
         // second is a success the operator should not be alarmed by.
-        const events = await readRunJournal(engine, flags.run);
+        const events = journalAbsent ? [] : await readRunJournal(engine, flags.run);
         const msg = events.length === 0
           ? `No journal rows for run '${flags.run}'.`
           : `Run '${flags.run}' is not interrupted — it already concluded (${
@@ -215,6 +225,8 @@ export default class MigrateResume extends Command {
         this.exit(1);
         return;
       }
+
+      if (refusal) throw new Error(`Nothing was changed. ${refusal}`);
 
       const policy = plan.onCrash ?? 'resume';
       if (!flags.yes) {

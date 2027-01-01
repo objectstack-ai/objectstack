@@ -19,6 +19,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { settleMissingSchema, previewedBoot } from '../../utils/previewed-boot.js';
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { composeProviderForDeclarations } from '../../utils/schema-migration-plugins.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
@@ -190,8 +191,10 @@ export default class MigrateListPreferences extends Command {
         extraPlugins: [composeProviderForDeclarations(createIdentityObjectsPlugin())],
         // The dry run boots READ-ONLY, the boot `os migrate plan` takes.
         // `--apply` keeps the plain boot: it deletes rows.
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
+        // A remote libSQL database has a boot of its own: see `previewedBoot`.
+        ...previewedBoot(apply),
       });
+      await settleMissingSchema(stack, { write: apply, json: json });
     } catch (error) {
       const message = messageOf(error);
       if (json) { await emitJson({ error: 'boot_failed', message, ...errorCodeFields(error) }, 1, { compact: true }); return; }

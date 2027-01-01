@@ -498,6 +498,30 @@ describe('operation message catalog — one company too many', () => {
 });
 
 /**
+ * A business unit that is still somebody's primary unit: its delete names the
+ * people, their number, or neither. Who is told which is pinned in
+ * `packages/plugins/plugin-sharing/src/business-unit-primary-people-delete-refusal.test.ts`.
+ */
+describe('operation message catalog — a unit that is still somebody\'s primary unit', () => {
+  const PLACEHOLDERS = {
+    unit_delete_primary_people_named: ['{{count}}', '{{names}}'],
+    unit_delete_primary_people: ['{{count}}'],
+    unit_delete_primary_people_opaque: [],
+  } as const;
+
+  it('every locale words all three, each its own, with no API name, and the opaque one tells no number', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const [key, placeholders] of Object.entries(PLACEHOLDERS)) {
+        expect(catalog[key], `${locale} ${key}`).toBeTruthy();
+        expect(catalog[key], `${locale} ${key}`).not.toMatch(/sys_|_id\b|DELETE_RESTRICTED/);
+        expect(catalog[key]!.match(/\{\{\w+\}\}/g) ?? [], `${locale} ${key}`).toEqual(placeholders);
+        if (locale !== 'en') expect(catalog[key], `${locale} ${key}`).not.toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
+      }
+    }
+  });
+});
+
+/**
  * A refused manual (ADR-0046 §6.7, #45077): the sign-in refusal and one
  * sentence per kind of gate. The call sites are pinned in
  * `packages/rest/src/meta-docs-audience-refusal-locale-45077.test.ts`.

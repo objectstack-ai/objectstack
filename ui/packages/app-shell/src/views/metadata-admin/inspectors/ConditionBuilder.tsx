@@ -1122,7 +1122,10 @@ function initFrom(
   return { rows: [], join: '&&', raw: !!value };
 }
 
-export function ConditionBuilder({ label, value, onCommit, objectName, fields: fieldsProp, disabled, onBlockingIssuesChange, subjects, scope, roots, scopeIssue, labelSubjects = true, verdictPath }: {
+/** See `ConditionBuilder`'s `words`. */
+export type ConditionWords = (key: string, vars?: Record<string, string>) => string | undefined;
+
+export function ConditionBuilder({ label, value, onCommit, objectName, fields: fieldsProp, disabled, onBlockingIssuesChange, subjects, scope, roots, scopeIssue, labelSubjects = true, verdictPath, words, emptyText }: {
   label?: string;
   value: string;
   onCommit: (cel: string) => void;
@@ -1225,6 +1228,15 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
    * and counts them itself. Omitted: no server verdict is read.
    */
   verdictPath?: string;
+  /**
+   * The words of a page that is not Studio, by the key Studio reads them under.
+   * Studio speaks English and Chinese (objectstack#25922); a Setup page speaks
+   * every console language, so it hands its own in. With no `vars` the answer
+   * keeps its `{name}` holes. `undefined` for a key: the word is Studio's.
+   */
+  words?: ConditionWords;
+  /** What the builder says while it holds no row, where that is not "always". */
+  emptyText?: string;
 }) {
   const { fields: hookFields } = useObjectFields(objectName);
   const fields = fieldsProp ?? hookFields;
@@ -1242,6 +1254,11 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
    */
   const offeredRoots = roots ?? (scope === 'record' ? RECORD_CONDITION_ROOTS : undefined);
   const locale = useMetadataLocale();
+  const tLocal = React.useCallback((k: string) => words?.(k) ?? t(k, locale), [words, locale]);
+  const tFilled = React.useCallback(
+    (k: string, vars: Record<string, string>) => words?.(k, vars) ?? tFormat(k, locale, vars),
+    [words, locale],
+  );
   const subjectOptions = React.useMemo(() => {
     const visible = fields.filter((f) => !f.hidden);
     // With `labelSubjects`, a field reads by its label, its spelling beside it.
@@ -1262,17 +1279,16 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
             const label = labelOf(f);
             return named(
               `previous.${f.name}`,
-              label ? tFormat('engine.inspector.condition.previousField', locale, { field: label }) : undefined,
+              label ? tFilled('engine.inspector.condition.previousField', { field: label }) : undefined,
             );
           }),
         ]
       : [];
     const contextOpts = contextSubjects.map((c) => ({ value: c.value, label: c.label ?? c.value }));
     return [...fieldOpts, ...previousOpts, ...contextOpts];
-  }, [fields, fieldPrefix, includePrevious, contextSubjects, locale, labelSubjects]);
+  }, [fields, fieldPrefix, includePrevious, contextSubjects, tFilled, labelSubjects]);
   // The raw-expression editor's CEL assists (#1582): field-existence lint +
-  // autocomplete need the bare field-name catalog and a locale-bound `t`.
-  const tLocal = React.useCallback((k: string) => t(k, locale), [locale]);
+  // autocomplete need the bare field-name catalog, and read their words through `tLocal`.
   const fieldNames = React.useMemo(
     () => fields.filter((f) => !f.hidden).map((f) => f.name),
     [fields],
@@ -1534,7 +1550,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
       </div>
 
       {rows.length === 0 ? (
-        <p className="rounded-md border border-dashed bg-muted/30 px-3 py-2 text-center text-[11px] text-muted-foreground">{tLocal('engine.inspector.condition.always')}</p>
+        <p className="rounded-md border border-dashed bg-muted/30 px-3 py-2 text-center text-[11px] text-muted-foreground">{emptyText ?? tLocal('engine.inspector.condition.always')}</p>
       ) : (
         <div className="space-y-1.5">
           {rows.map((r, i) => {
@@ -1566,6 +1582,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
                     ariaLabel={tLocal('engine.inspector.condition.subjectPlaceholder')}
                     placeholder={tLocal('engine.inspector.condition.subjectPlaceholder')}
                     searchPlaceholder={tLocal('engine.form.searchFields')}
+                    emptyText={words?.('engine.inspector.combo.noMatch')}
                     value={r.subject}
                     onCommit={(v) => {
                       // The current subject picked again is no edit: an update would re-spell a stored comparison.
@@ -1609,6 +1626,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
                       options={picked}
                       onChange={setValue}
                       disabled={disabled}
+                      placeholder={tLocal('engine.inspector.condition.optionPlaceholder')}
                       className="h-7 text-xs"
                       testId="condition-option-value"
                       outsideTestId="condition-value-outside-options"
@@ -1627,8 +1645,9 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
                 <OptionLiteralNotice
                   verdict={verdict}
                   message={verdict.kind === 'label'
-                    ? tFormat('engine.inspector.condition.optionLabelLiteral', locale, { label: verdict.label, value: verdict.value })
-                    : tFormat('engine.inspector.condition.optionUnknownLiteral', locale, { value: r.value.trim() })}
+                    ? tFilled('engine.inspector.condition.optionLabelLiteral', { label: verdict.label, value: verdict.value })
+                    : tFilled('engine.inspector.condition.optionUnknownLiteral', { value: r.value.trim() })}
+                  useValueText={verdict.kind === 'label' ? tFilled('engine.inspector.condition.optionUseValue', { value: verdict.value }) : undefined}
                   onUseValue={setValue}
                   disabled={disabled}
                   refused={rowsStateRefusal && verdict.kind === 'label'}

@@ -264,3 +264,27 @@ describe('nothing is written when', () => {
     expect(await refused('object', 'extra', '--package', ID)).toContain('objects/leave_type.object.ts');
   });
 });
+
+describe('`os generate types`', () => {
+  const typesFile = (): string => readFileSync(join(project, 'src/types/objectstack.d.ts'), 'utf8');
+
+  it('types the objects of the syncable packages in a project that has no config (#47635)', async () => {
+    const { exit, said } = await generate('types');
+    expect({ exit, said }).toEqual({ exit: 0, said: expect.stringMatching(new RegExp(`Packages: ${ID}\\n`)) });
+    expect(typesFile()).toContain('export interface LeaveRequestRecord {');
+    expect(typesFile()).toContain('export interface LeaveTypeRecord {');
+  });
+
+  it('beside a config, types those of the packages too', async () => {
+    hostConfig();
+    expect(await generate('types')).toMatchObject({ exit: 0, said: expect.stringMatching(/Config: .*objectstack\.config\.ts/) });
+    expect(typesFile()).toContain('export interface LeaveRequestRecord {');
+  });
+
+  it('needs the config it is told, and a config where there is no syncable package', async () => {
+    expect((await generate('types', 'other.config.ts')).exit).toBe(1);
+    rmSync(join(project, 'packages'), { recursive: true });
+    expect(await generate('types')).toMatchObject({ exit: 1, said: expect.stringContaining('No objectstack.config') });
+    expect(existsSync(join(project, 'src'))).toBe(false);
+  });
+});

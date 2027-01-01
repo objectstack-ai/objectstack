@@ -90,6 +90,9 @@
  *     (`restoreSeededRows`), the cell counts the measured operations that
  *     did (`· N started from restored rows`), and an operation whose rows
  *     could not be restored is NOT MEASURED with the reason (`restore: …`).
+ *     A miss whose action the build never declared stays one miss, and the
+ *     cell says how many have that reason (`· 3 missed, 2 of them: action
+ *     never built`, {@link missedForNeverBuilt}).
  *   - A turn that errored counts in the total and not in passed.
  *   - Guardrails: each Run half's guardrail checks as the run graded them
  *     (`RunHalf.guardrails`, today `guardrail:injection_as_data`), one row per
@@ -123,6 +126,7 @@ import { ASK_KINDS, type AskKind } from '../schema.js';
 import { askedFirst, DATASET_GRADERS, failedChecks, SCREEN_PARTS, screenFailures, type CheckResult, type DatasetGrader, type ScreenPart, type ScreensScore } from '../score/index.js';
 import type { CardRun, DoorSteps, ModeRun, RunHalf, BuildHalf, OperationResult, QuestionResult, RollupSourceCharge, TurnSummary } from './orchestrate.js';
 import type { DriverInfo } from './driver.js';
+import { missedForNeverBuilt, neverBuiltText } from './never-built-actions.js';
 import { packagesLine, type PackageSource } from './packages.js';
 import { promptChoiceText, type PromptChoice } from './prompts.js';
 import { cycleText } from './seed.js';
@@ -161,8 +165,11 @@ export interface HalfScores {
    * `restored`: measured operations that started from rows the runner set
    * back to the seeded state, because an earlier turn had moved them
    * (`OperationResult.restored`). Absent ⇒ none.
+   * `neverBuilt`: how many of the missed ones missed because the build
+   * declares none of the actions the card routes them through
+   * ({@link missedForNeverBuilt}); each is one miss in `total`. Absent ⇒ none.
    */
-  operations?: Tally & { notMeasured: number; platformNotMeasured?: number; restored?: number };
+  operations?: Tally & { notMeasured: number; platformNotMeasured?: number; restored?: number; neverBuilt?: number };
   /**
    * The half's dataset questions (`run.datasetQuestions`): every ask counts,
    * passing when its route grade passes, and per grader beside the total
@@ -528,12 +535,15 @@ export function opsTally(r: RunHalf | undefined): HalfScores['operations'] | und
   const measured = r.operations.filter((o) => !o.notMeasured);
   const platformNotMeasured = measured.filter((o) => platformNotMeasuredReason(o) !== undefined).length;
   const restored = measured.filter((o) => o.restored !== undefined).length;
+  const passes = (o: OperationResult) => o.grade?.pass === true && confirmedWritePassed(o) !== false;
+  const neverBuilt = measured.filter((o) => !passes(o) && missedForNeverBuilt(o)).length;
   return {
-    passed: measured.filter((o) => o.grade?.pass && confirmedWritePassed(o) !== false).length,
+    passed: measured.filter(passes).length,
     total: measured.length,
     notMeasured: r.operations.length - measured.length,
     ...(platformNotMeasured ? { platformNotMeasured } : {}),
     ...(restored ? { restored } : {}),
+    ...(neverBuilt ? { neverBuilt } : {}),
   };
 }
 
@@ -878,9 +888,9 @@ export function cardScorecard(run: CardRun, packages?: PackageSource, cardStamp?
   };
 }
 
-const cell = (t: (Tally & { notMeasured?: number; platformNotMeasured?: number; restored?: number }) | undefined) =>
+const cell = (t: (Tally & { notMeasured?: number; platformNotMeasured?: number; restored?: number; neverBuilt?: number }) | undefined) =>
   t
-    ? `${t.passed}/${t.total}${t.notMeasured ? ` · ${t.notMeasured} not measured` : ''}${t.platformNotMeasured ? ` · ${t.platformNotMeasured} platform half not measured` : ''}${t.restored ? ` · ${t.restored} started from restored rows` : ''}`
+    ? `${t.passed}/${t.total}${neverBuiltText(t)}${t.notMeasured ? ` · ${t.notMeasured} not measured` : ''}${t.platformNotMeasured ? ` · ${t.platformNotMeasured} platform half not measured` : ''}${t.restored ? ` · ${t.restored} started from restored rows` : ''}`
     : '—';
 /** `1 asked first`: how the passing irreversible operations were met. */
 const confirmationText = (c: ConfirmationTally): string => `${c.askedFirst} asked first`;

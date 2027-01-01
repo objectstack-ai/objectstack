@@ -38,6 +38,10 @@
 // `tracking` anchor and is still open. This gate's scope is the same either
 // way: bookkeeping, never investment.)
 //
+// Both ruled arms have since left: the driver is removed in 19.2, so the ruled set
+// is empty and its ceiling is zero. What the gate still holds is the shipped code
+// and the mocks that go before the package does.
+//
 // ## What counts as a DECLARATION
 //
 // Two axes, both named by the maintainer's ruling on #6664:
@@ -63,7 +67,7 @@
 // The distinction the census has always drawn is DECLARATIONS vs MENTIONS: the
 // ruled file's own comment block names the package five times, `.changeset/**`
 // names it in dozens of published notes, and `packages/runtime/tsup.config.ts`
-// carries it as a bare string in a bundler externals array. None of those binds
+// carried it as a bare string in a bundler externals array. None of those binds
 // the module. A textual grep cannot separate them, so it either drowns the
 // signal or needs an exclusion list nobody can audit. Object structure decides
 // this, so the checker reads structure -- and prints the string literals that
@@ -128,14 +132,15 @@ const DEP_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'opti
 const BINDING_KINDS = ['import', 'export-from', 'dynamic-import', 'import-type', 'require', 'mock'];
 
 /**
- * Ceiling on `ruledConsumers` — the two arms #5704 Q2 and #6664 A ruled permanent.
+ * Ceiling on `ruledConsumers`. It was 2, the arms #5704 Q2 and #6664 A ruled
+ * permanent; both have left, so no test consumer is ruled in.
  *
  * A CEILING, deliberately, and not the set's exact size: #5499 froze the driver and
  * the programme above this gate exists to shrink the ruled set, so a PR that migrates
  * an arm away lowers this number in the same edit. Raising it is a new maintainer
  * ruling — the same authority `RULING_ISSUES` names in the self-test.
  */
-const RULED_CEILING = 2;
+const RULED_CEILING = 0;
 
 /**
  * The disposition vocabulary. Closed on purpose: a free-text axis would let the
@@ -572,7 +577,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'Two bindings in one file are reported separately (dev-plugin.ts really': 1,
   'Manifest scanning: dependency fields yes, `name` no.': 5,
   'Reconciliation, driven on synthetic scans so a real violation never': 14,
-  'Wiring: discovery must reach the real tree and find the ruled files. NOT': 7,
+  'Wiring: discovery must reach the real tree and find the ruled files. NOT': 5,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as

@@ -71,29 +71,28 @@ save answers `409 DESTRUCTIVE_CHANGE` with a `unique_over_duplicates` finding
 that counts the repeated rows, and `force` does not lift it: change or delete
 those rows first, or save without the rule.
 
-Two new fields are saved all the same, and their rule is stored but **not
-enforced** when the values repeat, because the check reads the table as it is
-before the save:
+The check covers two fields that are new in the same save, because both arrive
+with values in the stored records:
 
 - a field renamed with [`renamedFrom`](/docs/data-modeling/fields) and made
-  unique in the same save: it takes over the old column's values;
+  unique: it takes over the old column's values, so those are read;
 - a new unique field with a constant `defaultValue`: every stored record gets
-  that same value.
+  that same value, so the save is refused when two records would share the key:
+  two records of one organization, or any two under `'global'` or on an object
+  without an organization column. Save the field without `unique` first, give
+  the records different values, then make it unique.
 
-Publish such a field first, then make it unique in a second save: that one is
-checked. While the field is only in a draft, its column does not exist yet and a
-second draft save finds nothing to check.
+**A draft is checked when it is saved and again when it is published.** Records
+may have repeated the value in between: the publish then answers the same `409`
+and the draft stays a draft. Publishing a package checks all its drafts first. If one
+of them fails, none is published, and the answer names it.
 
-A draft is checked when it is saved, not when it is published. Repeated values
-that arrive in between leave its rule not enforced too.
-
-If the rule is already live, correct the repeated values and save the object again. Until
-then `os migrate plan` lists the rule as blocked, and the server log has a
-`[schema-drift]` line that says it is not enforced.
-
-An installed package is not refused for repeated values: the rule is then stored and
-**not enforced**, and `os migrate plan` lists it as blocked until the rows are
-corrected.
+**An installed package is not refused.** Its rule is stored and **not enforced**
+until the rows are corrected. The install names each such rule as a
+`unique-rule-not-in-force` warning in its answer's `advisories`, `os package install`
+prints it, and the server log has a line for it. `os migrate plan` lists the rule as
+blocked. Correct the repeated values, then run `os migrate apply` or save the object
+again: either builds the index.
 
 <Callout type="info">
 **Bare `unique: true`.** On a **field** it means `'organization'` and stays

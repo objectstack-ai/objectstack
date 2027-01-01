@@ -126,7 +126,7 @@ async function push(files: FolderFiles): Promise<readonly string[]> {
   const served = held && await server.read(ID, held.manifest);
   const plan = planPush({ id: ID, source, state, served, replace: false });
   const { adopted } = await adoptDrafts(ID, server, plan, served?.drafts ?? []);
-  await sendPush(plan, { id: ID, server, reader, source, folder: files, state, served, adopted, allowDataLoss: new Set(), record: (next) => { state = next; } });
+  await sendPush(plan, { id: ID, server, reader, source, folder: files, state, served, adopted, stale: [], allowDataLoss: new Set(), record: (next) => { state = next; }, note: () => undefined });
   return plan.lines;
 }
 
@@ -202,6 +202,40 @@ describe('a flow whose steps carry their scripts', () => {
     expect(files.get(FLOW)).toContain('return ctx.input.days / 2;');
     expect(files.get(FLOW)).toContain('handler: countDays, capabilities: [], timeoutMs: 2000');
     expect(await push(files)).toEqual([]);
+  });
+
+  it('takes a step that changed its type and kept its id, also one that held a function, and leaves the rest as it is', async () => {
+    const files = changed("      config: {\n        body:", "      // Twice as long.\n      config: {\n        body:");
+    await push(files);
+    edit((flow) => {
+      Object.assign(flow.nodes[1], { type: 'assignment', config: { assignments: { doubled: 2 } } });
+      Object.assign(inner(flow), { type: 'assignment', config: { assignments: { hours: 1 } } });
+    });
+    const result = await pull(files);
+    expect([result.unpulled, result.edited]).toEqual([[], []]);
+    expect(result.files.get(FLOW)).toContain(`      id: 'double',
+      type: 'assignment',
+      label: 'Double',
+      // Twice as long.
+      config: { assignments: { doubled: 2 } },
+`);
+    expect(result.files.get(FLOW)).toContain("{ id: 'compute', type: 'assignment', label: 'Compute', config: { assignments: { hours: 1 } } },");
+    expect(await push(result.files)).toEqual([]);
+  });
+
+  it.each([
+    ['above what goes', "      config: {\n        body:", "      config: {\n        // Kept.\n        body:"],
+    ['between what goes', '        inputs: { days', '        // Kept.\n        inputs: { days'],
+  ])('keeps a comment %s when nothing of the settings stays', async (_what, from, to) => {
+    await push(changed(from, to));
+    edit((flow) => Object.assign(flow.nodes[1], { type: 'assignment', config: { assignments: { doubled: 2 } } }));
+    const { files, unpulled } = await pull(changed(from, to));
+    expect(unpulled).toEqual([]);
+    expect(files.get(FLOW)).toContain(`      config: {
+        // Kept.
+        assignments: { doubled: 2 },
+      },
+`);
   });
 
   it('keeps the function through a change of the settings on the server', async () => {

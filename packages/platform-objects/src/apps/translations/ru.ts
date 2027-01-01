@@ -143,7 +143,7 @@ export const ru: TranslationData = {
         nav_notification_preferences: { label: 'Настройки уведомлений' },
         nav_notification_templates: { label: 'Шаблоны уведомлений' },
 
-        nav_sessions: { label: 'Активные сеансы', keywords: ['Сеансы'] },
+        nav_sessions: { label: 'Сеансы', keywords: ['Активные сеансы'] },
         nav_audit_logs: { label: 'Журнал аудита' },
         nav_notifications: { label: 'Журнал отправки', keywords: ['Уведомления'] },
         nav_notification_events: { label: 'События уведомлений' },

@@ -51,6 +51,7 @@ import {
   installApiNoindex,
   installCredentialedAnswerCache,
   installRequestBodyLimit,
+  installRequestId,
   requestBodyGuardOf,
   requestBodyTooLargeAnswer,
   resolveMaxRequestBodyBytes,
@@ -718,6 +719,9 @@ export function createHonoApp(options: ObjectStackHonoOptions): Hono {
   // when it supplied one, else the Node socket. Resolved now, so a bad value
   // refuses the app instead of serving it.
   const readPeer = hostTransportPeerReader(options.transportPeerAddress) ?? readTransportPeerAddress;
+  // Every request has one id and every answer carries it, the same lane
+  // `HonoHttpServer` installs, so both doors send the same headers.
+  installRequestId(app);
   installRequestBodyLimit(app, () => maxRequestBodyBytes);
   // Every `/api/` answer tells search engines not to index it, the same lane
   // `HonoHttpServer` installs, so both doors send the same headers.

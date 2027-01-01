@@ -237,7 +237,7 @@ The `os serve` and `os dev` commands automatically detect and load plugins:
 | Condition | Auto-loaded Plugin |
 |:----------|:-------------------|
 | `objects` defined, no ObjectQL | `@objectstack/objectql` |
-| `objects` defined, no driver | `DefaultDatasourcePlugin` (runtime) — driver kind from `OS_DATABASE_DRIVER` / `OS_DATABASE_URL`, defaulting to SQLite |
+| `objects` defined, no driver | `DefaultDatasourcePlugin` (runtime) — driver kind from `OS_DATABASE_DRIVER` / `OS_DATABASE_URL`, or SQLite in development; an `os serve` production start with no database named loads none |
 | `objects`, `manifest`, `apps`, `flows`, or `apis` defined | `AppPlugin` (runtime) |
 | Server not disabled | `@objectstack/plugin-hono-server` |
 | Server enabled | `@objectstack/rest` (REST API) |

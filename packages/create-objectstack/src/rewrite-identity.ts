@@ -176,6 +176,21 @@ export function stripRetiredManifestKeys(manifest: Record<string, unknown>): str
   return found;
 }
 
+/** The snake_case form of an npm package name, before the length cap. */
+function uncappedNamespace(name: string): string {
+  let s = name.replace(/^@[^/]+\//, '');
+  s = s.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  s = s.replace(/^_+|_+$/g, '');
+  if (!s) s = 'app';
+  if (/^[0-9]/.test(s)) s = 'a' + s;
+  return s;
+}
+
+/** Whether {@link sanitizeNamespace} cuts this name to fit the cap. */
+export function isNamespaceShortened(name: string): boolean {
+  return uncappedNamespace(name).length > SCAFFOLD_NAMESPACE_MAX_LENGTH;
+}
+
 /**
  * Convert an npm package name into a valid ObjectStack namespace identifier
  * (regex `^[a-z][a-z0-9_]{1,19}$`, reserved: base/system/sys) that is at most
@@ -186,11 +201,7 @@ export function stripRetiredManifestKeys(manifest: Record<string, unknown>): str
  */
 export function sanitizeNamespace(name: string): string {
   const max = SCAFFOLD_NAMESPACE_MAX_LENGTH;
-  let s = name.replace(/^@[^/]+\//, '');
-  s = s.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-  s = s.replace(/^_+|_+$/g, '');
-  if (!s) s = 'app';
-  if (/^[0-9]/.test(s)) s = 'a' + s;
+  let s = uncappedNamespace(name);
   if (s.length < 2) s = (s + '_app').slice(0, max);
   if (s.length > max) s = s.slice(0, max).replace(/_+$/, '');
   if (['base', 'system', 'sys'].includes(s)) s = (s + '_app').slice(0, max);

@@ -129,7 +129,7 @@ function quote(text: string): string {
 }
 
 /**
- * The package's name in each language is the example's ("Starter", translated)
+ * The package's name in each language is the example's (its sample name, translated)
  * — not this project's. Each language's entry goes back to the source name,
  * which the identity rewrite then turns into the project's: the project's own
  * name in every language until someone translates it, as in a Blank project.

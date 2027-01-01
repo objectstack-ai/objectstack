@@ -153,9 +153,12 @@ async function userIdOf(engine: any, email: string): Promise<string> {
     return String(row.id);
 }
 
+/** Both doors echo the caller's request id, so a comparison of their headers sends one. */
+const REQUEST_ID = { 'x-request-id': 'conformance' };
+
 const as = (token: string | undefined, init: RequestInit = {}): RequestInit => ({
     ...init,
-    headers: { 'content-type': 'application/json', origin: ORIGIN, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { 'content-type': 'application/json', ...REQUEST_ID, origin: ORIGIN, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
 });
 
 /** The record a data-door answer carries, in either envelope spelling. */

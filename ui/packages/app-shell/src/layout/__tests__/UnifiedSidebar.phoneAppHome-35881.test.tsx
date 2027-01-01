@@ -230,9 +230,19 @@ describe('the phone app home is the app\'s whole menu (objectstack#35881)', () =
     expect(screen.queryByTestId('phone-app-nav-bar')).toBeNull();
   });
 
-  it('CONTROL — at 1024 px the sidebar draws nothing into the page slot', () => {
+  it('ends with the help menu, the phone\'s only way to the app\'s docs (objectstack#47584)', () => {
+    renderHome();
+    const nav = screen.getByTestId('phone-app-home-nav');
+    const help = within(nav).getByRole('button', { name: 'Help & Documentation' });
+    expect(help).toHaveClass('min-h-11');
+    const lastEntry = within(nav).getByText('Sales performance');
+    expect(lastEntry.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('CONTROL — at 1024 px the sidebar draws nothing into the page slot, and no help row of its own', () => {
     renderHome({ width: 1024 });
     expect(screen.getByTestId('phone-app-home-menu')).toBeEmptyDOMElement();
+    expect(screen.queryByTestId('phone-app-home-help-row')).toBeNull();
   });
 
   it('CONTROL — with no app home on the page, the sidebar draws its menu nowhere else', () => {

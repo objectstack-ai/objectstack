@@ -15,6 +15,10 @@
 // door one request usually runs to its commit before the other reads its
 // session, so the late answers are the common ones here; which of the three a
 // loser gets is timing, and is not pinned.
+//
+// #47606: a holder of `allowTransfer` is outside that invariant, because the
+// same update is a transfer for them. The version they loaded, sent as
+// `If-Match`, puts them inside it: that is how the Console's Claim is sent.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { defineStack } from '@objectstack/spec';
@@ -48,6 +52,18 @@ const memberSet = PermissionSetSchema.parse({
   ),
 });
 
+/** A team lead: may take a record from its owner. */
+const leadSet = PermissionSetSchema.parse({
+  name: 'cqh_lead',
+  label: 'Claim race lead',
+  objects: Object.fromEntries(
+    [PRIVATE_CASE, PUBLIC_CASE].map((o) => [
+      o,
+      { allowRead: true, allowCreate: true, allowEdit: true, allowTransfer: true, viewAllRecords: true, modifyAllRecords: true },
+    ]),
+  ),
+});
+
 const config = () =>
   defineStack({
     manifest: { id: 'com.example.claim-race-http', namespace: 'cqh', version: '0.0.1', type: 'app', name: 'Claim race over HTTP' },
@@ -56,7 +72,7 @@ const config = () =>
       { name: PUBLIC_CASE, label: 'Public case', pluralLabel: 'Public cases', sharingModel: 'public_read', fields: { name: { type: 'text', label: 'Name' } } },
     ],
     queues: [{ name: QUEUE, label: 'Intake', members: [{ type: 'position', value: POSITION }] }],
-    permissions: [memberSet],
+    permissions: [memberSet, leadSet],
   } as never);
 
 interface Member {
@@ -68,18 +84,20 @@ describe('[ADR-0142 D4, #39065] concurrent claims through the HTTP data door', (
   let stack: VerifyStack;
   let a: Member;
   let b: Member;
+  let leads: [Member, Member];
   let organizationId: string;
 
   beforeAll(async () => {
     stack = await bootStack(config());
     const members: Member[] = [];
-    for (const email of ['cqh-a@verify.test', 'cqh-b@verify.test']) {
+    for (const email of ['cqh-a@verify.test', 'cqh-b@verify.test', 'cqh-lead-1@verify.test', 'cqh-lead-2@verify.test']) {
       const token = await stack.signUp(email);
       const ctx = await stack.contextFor(token);
       members.push({ token, userId: String(ctx.userId) });
       organizationId = String(ctx.tenantId);
     }
     [a, b] = members;
+    leads = [members[2], members[3]];
     const ql = (await stack.kernel.getServiceAsync('objectql')) as {
       insert(object: string, row: Record<string, unknown>, opts: unknown): Promise<unknown>;
     };
@@ -90,11 +108,21 @@ describe('[ADR-0142 D4, #39065] concurrent claims through the HTTP data door', (
         { context: { isSystem: true } },
       );
     }
+    for (const m of leads) {
+      await ql.insert(
+        'sys_user_permission_set',
+        { user_id: m.userId, permission_set: leadSet.name, organization_id: organizationId },
+        { context: { isSystem: true } },
+      );
+    }
   }, BOOT_TIMEOUT);
 
   afterAll(async () => {
     await stack?.stop();
   });
+
+  const park = (object: string, id: string) =>
+    stack.hooks.run(object, 'insert', { id, name: 'parked', owner_id: null, queue: QUEUE, organization_id: organizationId }, { system: true });
 
   /** One claim through the door: `ok`, or the loser's `code/status`. */
   const claim = async (object: string, id: string, m: Member): Promise<string> => {
@@ -109,7 +137,7 @@ describe('[ADR-0142 D4, #39065] concurrent claims through the HTTP data door', (
       const losers: Record<string, number> = {};
       for (let round = 0; round < ROUNDS; round++) {
         const id = `${object}_${round}`;
-        await stack.hooks.run(object, 'insert', { id, name: 'parked', owner_id: null, queue: QUEUE, organization_id: organizationId }, { system: true });
+        await park(object, id);
         // Alternate who sends first, so neither member's position decides.
         const pair = round % 2 === 0 ? [a, b] : [b, a];
         const answers = await Promise.all(pair.map((m) => claim(object, id, m)));
@@ -123,6 +151,51 @@ describe('[ADR-0142 D4, #39065] concurrent claims through the HTTP data door', (
         }
       }
       expect(Object.values(losers).reduce((n, c) => n + c, 0), JSON.stringify(losers)).toBe(ROUNDS);
+    });
+  }
+
+  /** The version the person's own read of the record gives, as a page loads it. */
+  const load = async (object: string, id: string, m: Member): Promise<string> => {
+    const res = await stack.apiAs(m.token, 'GET', `/data/${object}/${id}`);
+    const { record } = (await res.json()) as { record?: { updated_at?: string; owner_id?: unknown } };
+    expect(record, `${res.status}`).toMatchObject({ owner_id: null, updated_at: expect.any(String) });
+    // `updated_at` moves at the millisecond: let the clock pass the version just read.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return record!.updated_at!;
+  };
+  const claimAt = (object: string, id: string, m: Member, version: string) =>
+    stack.apiAs(m.token, 'PATCH', `/data/${object}/${id}`, { owner_id: m.userId, expectedVersion: version });
+
+  for (const object of [PRIVATE_CASE, PUBLIC_CASE]) {
+    it(`${object}: at the version they loaded, two leads, or a lead and a member, leave one owner (#47606)`, async () => {
+      for (let round = 0; round < ROUNDS; round++) {
+        const id = `${object}_lead_${round}`;
+        await park(object, id);
+        const pair = round % 2 === 0 ? leads : [leads[0], a];
+        const versions = [await load(object, id, pair[0]), await load(object, id, pair[1])];
+        const answers = await Promise.all(pair.map((m, i) => claimAt(object, id, m, versions[i])));
+        const won = pair.filter((_, i) => answers[i].ok);
+        expect(won, `round ${round}: ${answers.map((r) => r.status).join(' | ')}`).toHaveLength(1);
+        expect((await stack.rows(object, { id }))[0]?.owner_id).toBe(won[0].userId);
+      }
+    });
+
+    it(`${object}: a lead who presses late is told who has the record; without the version the update is a transfer (#47606)`, async () => {
+      const id = `${object}_late`;
+      await park(object, id);
+      const version = await load(object, id, leads[0]);
+      expect(await claim(object, id, a)).toBe('ok');
+
+      const late = await claimAt(object, id, leads[0], version);
+      expect(late.status).toBe(409);
+      // What the Console decides on: the record as it is now, with its version.
+      expect(await late.json()).toMatchObject({
+        code: 'CONCURRENT_UPDATE', currentVersion: expect.any(String), currentRecord: { owner_id: a.userId },
+      });
+      expect((await stack.rows(object, { id }))[0]?.owner_id).toBe(a.userId);
+
+      expect(await claim(object, id, leads[0])).toBe('ok');
+      expect((await stack.rows(object, { id }))[0]?.owner_id).toBe(leads[0].userId);
     });
   }
 });

@@ -13,8 +13,8 @@ import * as data from './src/data/index.js';
 import * as knowledge from './src/knowledge/index.js';
 
 /**
- * Starter app — companies and the people at them, and help articles, with the
- * platform's tasks and notes in the same menu.
+ * Starter app — companies and the people at them, and help articles, as a
+ * sample.
  *
  * A small, complete app an organization installs and then makes its own:
  * companies and contacts (`biz_company`, `biz_contact`) with a grid and a
@@ -23,8 +23,8 @@ import * as knowledge from './src/knowledge/index.js';
  * permission sets: `biz_member`, which every signed-in member holds, to read,
  * add and edit all three, and `biz_staff`, a role set that may read and export
  * them.
- * Tasks and notes are not part of the package: the menu points at the
- * platform's `sys_task` and `sys_note`, so they stay when the package goes.
+ * The platform's tasks and notes are not part of it: the workbench lists them
+ * in every environment.
  */
 export default defineStack({
   manifest: {
@@ -32,8 +32,8 @@ export default defineStack({
     namespace: 'biz',
     version: '0.1.0',
     type: 'app',
-    name: 'Starter',
-    description: 'Companies, contacts and help articles, with the platform\'s tasks and notes in the menu.',
+    name: 'Sample: Companies & Knowledge',
+    description: 'A sample to explore and change: companies, contacts and help articles.',
     // The metadata-protocol major this package is authored against.
     engines: { protocol: '^19' },
     // A starter is taken over by the organization that installs it: an

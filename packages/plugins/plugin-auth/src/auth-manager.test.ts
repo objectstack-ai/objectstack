@@ -1101,6 +1101,30 @@ describe('AuthManager', () => {
       expect(String(err?.body?.message)).toMatch(/outside the delegated subtree/);
     });
 
+    it('issuance: a position that names nothing answers 400 VALIDATION_FAILED with its fields, not an outage', async () => {
+      // [#47127] The service's refusal in the shape `validationFailure` builds.
+      const fields = [{ field: 'positions', code: 'reference_not_found', message: 'no position', value: 'nope' }];
+      const assertIssuable = vi.fn(async () => {
+        throw Object.assign(new Error("no position is named 'nope'"), {
+          name: 'ValidationError',
+          code: 'VALIDATION_FAILED',
+          fields,
+        });
+      });
+      const { hooks, warnSpy } = await bootWithPlacement({ assertIssuable, apply: vi.fn() });
+      warnSpy.mockRestore();
+
+      const err = await placementAnswer(
+        hooks.beforeCreateInvitation({
+          invitation: PLACEMENT_INVITE,
+          inviter: { id: 'u_issuer' },
+          organization: { id: 'org-42' },
+        }),
+      );
+      expect(err?.statusCode).toBe(400);
+      expect(err?.body).toMatchObject({ code: 'VALIDATION_FAILED', fields });
+    });
+
     it('issuance: a store fault out of the placement check is an outage (503 SERVICE_UNAVAILABLE), not a scope refusal', async () => {
       // [#24243] `assertIssuable` resolves the issuer's grants from the store
       // BEFORE the gate runs; a store that cannot answer throws there, as the

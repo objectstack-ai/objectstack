@@ -59,8 +59,7 @@ import { lazySchema } from '../shared/lazy-schema';
 // answers. Route 3 of the retirement playbook ("nothing parses it → neither"),
 // the same shape #4834 / PR #4878 used for the kernel plugin-runtime family.
 //
-// `cors` is the one key with real business pull (`example-embed-objectql`
-// proves embedding is a live scenario), and the 2026-08-04 ruling registered it
+// `cors` is the one key with real business pull (embedding), and the 2026-08-04 ruling registered it
 // as the FIRST per-key admission candidate into `server:` — to be admitted the
 // #4910 way, WITH its executor, when the embedding work is scheduled. It is
 // deliberately not parked on the export surface as a dead key in the meantime.

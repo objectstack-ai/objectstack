@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { PERIOD_KEY_TOKENS, ReadableIds, SharedRecordIds, isFixedReadLeaf, isReadableIds } from '@objectstack/spec/data';
+import { PERIOD_KEY_TOKENS, PhoneDigits, ReadableIds, SharedRecordIds, isFixedReadLeaf, isPhoneDigits, isReadableIds } from '@objectstack/spec/data';
 import { bucketDateKey } from './datetime.js';
 import {
   resolveFilterToken,
@@ -440,6 +440,16 @@ describe('resolveFilterTokens — tree walk', () => {
 
   it('accepts the `${token}` spelling', () => {
     expect(resolveFilterTokens({ d: '${30_days_ago}' }, ctx)).toEqual({ d: '2026-06-15' });
+  });
+
+  it('returns a PhoneDigits comparand beside a resolved placeholder by reference, brand intact', () => {
+    const phone = PhoneDigits.of('2025550133');
+    const filter = { $and: [{ owner_id: '{current_user_id}' }, { $or: [{ phone: { $icontains: phone } }] }] };
+    const out = resolveFilterTokens(filter, { userId: 'usr_1' });
+    expect(out.$and[0]).toEqual({ owner_id: 'usr_1' });
+    const comparand = (out.$and[1] as { $or: Array<{ phone: { $icontains: unknown } }> }).$or[0].phone.$icontains;
+    expect(comparand).toBe(phone);
+    expect(isPhoneDigits(comparand)).toBe(true);
   });
 
   // [ADR-0139 D1] The tree around a placeholder is rebuilt; a `ReadableIds`

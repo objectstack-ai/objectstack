@@ -5,13 +5,11 @@ import type { TranslationData } from '@objectstack/spec/system';
 /**
  * Starter translations — Korean (`ko`).
  *
- * AI-written from the English source. The tasks and notes entries of
- * the menu carry no label of their own, so they show the platform's
- * translations of `sys_task` and `sys_note`.
+ * AI-written from the English source.
  */
 export const ko: TranslationData = {
   packages: {
-    'com.example.starter': { name: '입문 앱', description: '회사, 연락처, 도움말 문서와 함께 메뉴에 플랫폼의 작업과 메모가 있습니다.' },
+    'com.example.starter': { name: '샘플: 회사와 지식', description: '살펴보고 바꿔 쓸 수 있는 샘플: 회사, 연락처, 도움말 문서.' },
   },
   objects: {
     biz_company: {
@@ -106,7 +104,7 @@ export const ko: TranslationData = {
     },
   },
   apps: {
-    biz_app: { label: '입문 앱', description: '회사, 연락처, 도움말 문서와 함께 메뉴에 플랫폼의 작업과 메모가 있습니다.' },
+    biz_app: { label: '샘플: 회사와 지식', description: '살펴보고 바꿔 쓸 수 있는 샘플: 회사, 연락처, 도움말 문서.' },
   },
   datasets: {
     biz_company_metrics: {
@@ -147,8 +145,8 @@ export const ko: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: '입문 앱 구성원', description: '회사, 연락처, 도움말 문서를 조회하고 만들고 편집합니다.' },
-    biz_staff: { label: '입문 앱 직원', description: '회사, 연락처, 도움말 문서를 조회하고 내보냅니다.' },
+    biz_member: { label: '샘플: 회사와 지식 (구성원)', description: '회사, 연락처, 도움말 문서를 조회하고 만들고 편집합니다.' },
+    biz_staff: { label: '샘플: 회사와 지식 (직원)', description: '회사, 연락처, 도움말 문서를 조회하고 내보냅니다.' },
   },
   knowledgeSources: {
     biz_articles: { label: '도움말 문서', description: '게시된 도움말 문서. 섹션마다 한 구절입니다.' },

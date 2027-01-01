@@ -4725,8 +4725,8 @@ jobs:
   #   - objectui's root-only turbo tasks `//#lint:root` and `//#type-check:e2e`
   #     are steps here (turbo.json carries no dependsOn on a package that does
   #     not exist yet; turbo refuses the whole run over one).
-  #   - governance steps (the cross-repo closer contract) are not ported; they
-  #     belong to the governance-workflow audit (sub-issue 4 of the epic).
+  #   - governance steps are not ported; they belong to the
+  #     governance-workflow audit (sub-issue 4 of the epic).
   #
   # ── Cache bookkeeping in the ui jobs (objectui#6577, objectui#7048) ──────
   # Every cache SAVE in these five jobs is a main-phase `actions/cache/save`

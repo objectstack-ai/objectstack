@@ -10,7 +10,9 @@
  * metadata ({@link HANDLER_SOURCE_READ_CAPABILITIES}, the pair a skill's
  * `instructions` are read by), and serves every other caller the document
  * without it: every other key as stored, the rest of `body` (`language`,
- * `capabilities`, `timeoutMs`, `memoryMb`) included.
+ * `capabilities`, `timeoutMs`, `memoryMb`) included. An action's
+ * `handlerReads` (#47065) goes with the source: it names the hidden fields the
+ * handler was checked for, to whoever reads the handler.
  *
  * ## One home
  *
@@ -48,6 +50,9 @@ export const HANDLER_SOURCE_READ_CAPABILITIES: readonly string[] = Object.freeze
 
 /** The key of a script body that holds its text. */
 export const HANDLER_SOURCE_KEY = 'source';
+
+/** [#47065] The key of an action that names the hidden fields its handler was checked for. */
+export const HANDLER_READS_KEY = 'handlerReads';
 
 /** A step of a path in {@link HANDLER_SOURCE_PLACES}: each `script` step of a list of flow nodes, nested ones included. */
 export const FLOW_SCRIPT_STEPS = '[script]';
@@ -98,10 +103,12 @@ export function handlerSourceWithheldFrom(caller: unknown): boolean {
 /**
  * Does this value hold something the rule withholds at its `body`: a script
  * body with its text, or a `body` that is no script body at all (a text, a
- * list, a number), which cannot be read for one and is withheld whole?
+ * list, a number), which cannot be read for one and is withheld whole? An
+ * action's {@link HANDLER_READS_KEY} beside it is withheld with it.
  */
 function carriesSource(holder: unknown): holder is AnyRec {
     if (!isRec(holder)) return false;
+    if (holder[HANDLER_READS_KEY] !== undefined) return true;
     const body = holder.body;
     if (body === null || body === undefined) return false;
     if (!isRec(body)) return true;
@@ -109,18 +116,20 @@ function carriesSource(holder: unknown): holder is AnyRec {
 }
 
 /**
- * `holder` without the text of its own `body`; the same object when it
- * carries none. A `body` that is not a record is left out whole: it cannot be
+ * `holder` without the text of its own `body` and without its
+ * {@link HANDLER_READS_KEY}; the same object when it carries neither. A `body` that is not a record is left out whole: it cannot be
  * shown to hold no source, and it is never served unjudged.
  */
 function withoutOwnSource<T>(holder: T): T {
     if (!carriesSource(holder)) return holder;
-    if (!isRec(holder.body)) {
-        const { body: _unjudged, ...rest } = holder;
+    const { [HANDLER_READS_KEY]: _reads, ...kept } = holder as AnyRec;
+    if (kept.body === null || kept.body === undefined) return kept as T;
+    if (!isRec(kept.body)) {
+        const { body: _unjudged, ...rest } = kept;
         return rest as T;
     }
-    const { [HANDLER_SOURCE_KEY]: _withheld, ...body } = holder.body;
-    return { ...holder, body } as T;
+    const { [HANDLER_SOURCE_KEY]: _withheld, ...body } = kept.body;
+    return { ...kept, body } as T;
 }
 
 /** The keys of `config` that hold steps of their own on a node of this type, by the flow contract's table. */
@@ -210,8 +219,8 @@ function holdersAt(value: unknown, path: readonly string[]): unknown[] {
 
 /**
  * An action as a caller who may not read handler source is served it: without
- * `body.source`, every other key as stored. The same object when it carries
- * none.
+ * `body.source` and {@link HANDLER_READS_KEY}, every other key as stored. The
+ * same object when it carries neither.
  */
 export function withoutActionHandlerSource<T>(action: T): T {
     return withoutOwnSource(action);

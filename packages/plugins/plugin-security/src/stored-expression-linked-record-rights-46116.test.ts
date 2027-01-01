@@ -550,11 +550,12 @@ describe.each(['isolated', 'group'] as Posture[])('under the organization wall (
     }
   });
 
-  it('a writer outside every organization is refused as before, and nothing is read for them', async () => {
+  // [#47409] The refusal names the missing organization; it was the read rule's 404.
+  it('a writer outside every organization is refused, and nothing is read for them', async () => {
     const { engine } = await boot({ way: 'field-entry', posture });
     await seed(engine, ORG_A);
     const find = vi.spyOn(engine, 'find');
-    expect(await outcome(byId(engine, { name: 'renamed' }, clerkOf(posture, null)))).toEqual({ code: 'RECORD_NOT_FOUND', status: 404 });
+    expect(await outcome(byId(engine, { name: 'renamed' }, clerkOf(posture, null)))).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
     expect(find.mock.calls.filter(([object]) => object === PRODUCT)).toEqual([]);
     expect((await storedLine(engine))!).toMatchObject({ name: 'first', amount: amountOf(3) });
   });

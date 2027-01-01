@@ -624,9 +624,7 @@ describe('unknown keys are rejected, not stripped', () => {
   });
 
   describe('ApprovalNodeApproverSchema', () => {
-    it('points org/resolveAs synonyms at the canonical keys', () => {
-      expect(unknownKeyIssue(ApprovalNodeApproverSchema, { type: 'position', value: 'cfo', org: '$root' })!.message)
-        .toContain('`org` → `organization`');
+    it('points the resolveAs synonym at the canonical key', () => {
       expect(unknownKeyIssue(ApprovalNodeApproverSchema, { type: 'expression', value: 'vars.x', expandAs: 'user' })!.message)
         .toContain('`expandAs` → `resolveAs`');
     });

@@ -4,7 +4,7 @@
  * A declared SQLite datasource whose file SQLite cannot read, or whose
  * directory is a dangling symbolic link, is refused at connect, naming the
  * file, in development as in production. On a development boot nothing steps
- * down to wasm SQLite or the in-memory driver, so the operator's file is
+ * down to wasm SQLite, so the operator's file is
  * neither renamed nor replaced, and no "native better-sqlite3 unavailable"
  * line blames the addon (#25019).
  *
@@ -24,6 +24,7 @@
  * load-failure seam the controls reuse.
  */
 
+import '@objectstack/driver-sqlite-wasm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -128,7 +129,7 @@ async function failNativeAddonLoad(error: Error): Promise<void> {
 }
 
 describe('a declared SQLite database whose header SQLite cannot read (#25019)', () => {
-  it('development: resolveSqliteDriver rejects with the driver\'s SQLITE_CORRUPT refusal, never wasm or memory, and leaves the file as it was', async () => {
+  it('development: resolveSqliteDriver rejects with the driver\'s SQLITE_CORRUPT refusal, never wasm, and leaves the file as it was', async () => {
     const filename = join(dir, 'archive.db');
     const bytes = await headerTruncatedDatabase(filename);
     const warn = vi.fn();

@@ -11,7 +11,7 @@
 // re-exports, by name, every declaration here it exported before, so every
 // importer of `./sql-driver.js` reads what it read.
 
-import { ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE, AggregationFunction, MULTI_OPTION_TYPES, NUMERIC_VALUE_TYPES, RETIRED_FILTER_OPERATORS, STRUCTURED_JSON_TYPES, hasDanglingLikeEscape, hasNulInLikePattern, isAcceptedFilterComparand, isListComparandOperator, isMultiValueField, isNowDefaultToken, reduceFilterKeyVerdict, reduceFilterVerdict } from '@objectstack/spec/data';
+import { ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE, AggregationFunction, MULTI_OPTION_TYPES, NUMERIC_VALUE_TYPES, RETIRED_FILTER_OPERATORS, STRUCTURED_JSON_TYPES, hasDanglingLikeEscape, hasNulInLikePattern, isAcceptedFilterComparand, isListComparandOperator, isMultiValueField, isNowDefaultToken, isPhoneDigits, reduceFilterKeyVerdict, reduceFilterVerdict } from '@objectstack/spec/data';
 import type { FilterVerdictHooks, SchemaMode, FilterVerdict as SharedFilterVerdict, ValueShapeFieldDef } from '@objectstack/spec/data';
 import type { DriverQuery, IntrospectedColumn as SpecIntrospectedColumn, IntrospectedSchema as SpecIntrospectedSchema, IntrospectedTable as SpecIntrospectedTable } from '@objectstack/spec/contracts';
 import { jsonColumnOperatorRefusalText, temporalStorageForm } from '@objectstack/core';
@@ -2550,6 +2550,9 @@ function assertCompilableComparand(
   // comparand itself cannot carry a mark; see {@link refusalSubtree}.
   enclosing?: unknown,
 ): void {
+  // The digits `$search` looks for on a `phone` field: bound by its own emitter
+  // arm (`applyLike`), and a comparand of `$icontains` alone.
+  if (op === '$icontains' && isPhoneDigits(value)) return;
   const ref = fieldReferenceOf(value);
   if (ref !== null) throw crossFieldComparisonError(field, op, ref, value);
   // [#25808] …and a now-anchored comparand, outside the six comparisons.
@@ -3562,6 +3565,7 @@ function classifyFilterKey(
   if (
     isFilterNode(value) &&
     Object.prototype.hasOwnProperty.call(value, '$icontains') &&
+    !isPhoneDigits(value.$icontains) &&
     (typeof value.$icontains !== 'string' || value.$icontains === '')
   ) {
     throw icontainsComparandError(

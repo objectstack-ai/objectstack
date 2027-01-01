@@ -82,7 +82,7 @@ bundle) with `--skip-skills` if you prefer — `AGENTS.md` is always written.
 
 | Template | Source | Description |
 |:---|:---|:---|
-| `starter` *(default, recommended)* | bundled, works offline | Companies, contacts and help articles, with tasks and notes from the platform in the menu — ready to extend |
+| `starter` *(default, recommended)* | bundled, works offline | Sample companies, contacts and help articles, with an overview dashboard — ready to extend |
 | `blank` | bundled, works offline | An empty project: no app, no objects, ready for your own |
 
 ```bash
@@ -139,8 +139,8 @@ my-app/
     │   └── contact.view.ts      # a grid and a board of contacts
     ├── apps/
     │   ├── index.ts
-    │   └── starter.app.ts       # the menu: companies, contacts, articles,
-    │                            # the platform's tasks and notes, the Overview
+    │   └── starter.app.ts       # the menu: companies, contacts, articles
+    │                            # and the Overview
     ├── actions/index.ts         # an empty barrel for each other directory
     ├── flows/index.ts           # `os generate` writes into, already
     ├── dashboards/index.ts      # wired into objectstack.config.ts
@@ -267,10 +267,10 @@ export const Contact = ObjectSchema.create({
 });
 ```
 
-The menu's other two entries, **Tasks** and **Notes**, are the platform's own
-`sys_task` and `sys_note`, which every environment carries: the project
-declares no copy of them, so a task or a note never changes who may see the
-record it is about.
+**Tasks** and **Notes** are not in this app's menu. They are the platform's own
+`sys_task` and `sys_note`, which every environment carries and the
+[workbench](/docs/ui/apps#the-workbench) lists: the project declares no copy of
+them, so a task or a note never changes who may see the record it is about.
 
 ### The packages you depend on
 
@@ -313,9 +313,9 @@ Console — data browser, metadata explorer, API docs — is served at
 
 <Callout type="info">
 **The starter ships one app, so your project is in the Console from the first
-boot.** Next to the platform's own apps you will see **Starter**, from
-`src/apps/starter.app.ts`, with Companies, Contacts, Articles, Tasks, Notes and
-the Overview in its menu;
+boot.** Next to the platform's own apps you will see **Sample: Companies &
+Knowledge**, from `src/apps/starter.app.ts`, with Companies, Contacts, Articles
+and the Overview in its menu;
 Companies opens the list `src/views/company.view.ts` declares for
 `my_app_company`. **An object appears in
 Console navigation only when an app lists it**, and a package whose manifest

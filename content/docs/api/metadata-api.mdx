@@ -288,7 +288,8 @@ Every answer that carries a package follows one rule, on `/packages`, its export
   for, an undeclared key and the install's `settings` are left out whole. A seed keeps its
   object, key and mode, without its records; only an export carries those.
 - **Each item as its own door serves it.** An item the caller may not open is left out. An
-  export counts such items by type in its `leftOut` list.
+  export counts such items by type in its `leftOut` list, and names there each item that it
+  carries without the parts the caller may not read (reason `served_in_part`).
 - **Saving it back keeps what was left out.** A `POST /packages` overwrite or a
   `POST /packages/publish` of the same id and version keeps the stored value wherever the
   manifest carries that place as it was served and the next read withholds it again. A flow node

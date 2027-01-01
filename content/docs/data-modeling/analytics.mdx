@@ -283,6 +283,16 @@ measures: [
   | A start only | Before the start | Every record that has a date |
   | None ("All time") | `0` | Every record, with or without a date |
 
+- One `dateRange`, or one condition, whose own start is after its own end is refused
+  with `400 ANALYTICS_DATE_RANGE_UNRECOGNIZED`, and the message names both ends as
+  they were written. Two conditions that do not meet, such as a widget dated March
+  under a dashboard set to January, are answered, and the start and the end are then
+  equal. Written with two `{date-macro}`s, a period is refused only when it is the
+  wrong way round on every day, as `{today}` to `{7_days_ago}` is.
+  `{current_month_start}` to `{yesterday}` is empty only on the 1st of a month, and
+  is answered in the same way. So is a `{date-macro}` beside a plain date, which is
+  not judged. In one filter, or one list of `timeDimensions`, the first four
+  different pairs of macros are judged, in order or not; later ones are answered.
 - `dimension` names the date the period is on, one of the dataset's
   `type: 'date'` dimensions. Leave it out when the dataset has exactly one. With
   none or several, a balance that names no dimension is refused when the dataset

@@ -138,6 +138,13 @@
       "evidence": "packages/cli/src/utils/bundle-handlers.ts#bundleHandlers (moved into `body.memoryMb`); packages/runtime/src/sandbox/quickjs-runner.ts#QuickJSScriptRunner (`runScript`: `memoryMb: body.memoryMb ?? this.opts.memoryMb`, applied through `setMemoryLimit` for one block and `limitBodyMemory` for the total, as for a hand-written body); packages/runtime/src/sandbox/body-memory.ts#limitBodyMemory (the run's own memory is refused growth past the limit for the body's work, and a run that goes over ends); packages/spec/src/data/handler-function.ts#handlerScriptMemoryMb (`ScriptBodySchema.memoryMb`, so 1 to 256) and #refuseHandlerFunctionContradictions (refused without a `handler` function that has `capabilities`)",
       "note": "Authoring only, beside a `handler` function: no artifact carries it on the definition (#45611). It covers all the memory the body keeps, and a run that goes over ends with an out-of-memory error. 2026-12-27: re-read against `body-memory.ts`."
     },
+    "handlerReads": {
+      "status": "live",
+      "verifiedAt": "2027-01-01",
+      "evidenceScope": "in-repo",
+      "evidence": "packages/lint/src/validate-security-action-hidden-field.ts#pushActionHiddenFieldFindings (an entry settles `security-action-handler-reads-hidden-field` for the action and the field it names, and one that settles nothing is reported as `security-action-handler-reads-unmatched`); packages/metadata-core/src/handler-source-read.ts#withoutOwnSource (served with the handler's source, to callers who may author metadata)",
+      "note": "Build time only, and that is its contract (#47065): the key answers a named build warning with a reason, so the lint that reads it is the whole feature, as with a dashboard widget's `suppressWarnings`. No runtime reads it."
+    },
     "timeoutMs": {
       "status": "live",
       "verifiedAt": "2026-12-24",

@@ -29,8 +29,9 @@ import {
   ObjectStackDefinitionSchema,
   applyConversions,
   type ConversionNotice,
+  type ConversionTodoNotice,
 } from '@objectstack/spec';
-import { applyArtifactForwardConversions } from './artifact-forward-conversion.js';
+import { applyArtifactForwardConversions, type ArtifactUnprovenTotal } from './artifact-forward-conversion.js';
 import { SUPERSEDED_AT_THIS_DOOR, afterRetiringEntries, derivedRetiringIds } from './artifact-forward-conversion.test-support.js';
 
 const SUBJECT = 'dashboard-refresh-interval-to-refresh-interval-seconds';
@@ -463,5 +464,48 @@ describe('the entries that read across packages: each finds every body as all th
     const again = applyArtifactForwardConversions(out, { runtimeSpecVersion: '19.1.0' });
     expect(again.definition).toBe(out);
     expect(again.notices).toEqual([]);
+  });
+});
+
+describe('a page entry whose amount column the definition does not prove: the one site left as written that the result carries', () => {
+  const entry = (childObject: string, over: Body = {}): Body => ({ childObject, totalField: 'total', ...over });
+  const pages = [{
+    name: 'ob_desk', label: 'Desk', type: 'app', template: 'default', kind: 'full', isDefault: false,
+    regions: [{ name: 'main', components: [{
+      type: 'object-master-detail-form',
+      properties: { objectName: 'ob_order', details: [entry('ob_line'), entry('ob_elsewhere'), { childObject: 'ob_elsewhere', amountField: '' }] },
+    }] }],
+  }];
+  const orders = { objects: [{ name: 'ob_order', label: 'Order', sharingModel: 'private', fields: { total: { type: 'currency', label: 'Total' } } }], pages };
+  const lines = {
+    objects: [{
+      name: 'ob_line', label: 'Line', sharingModel: 'private',
+      fields: { net: { type: 'currency', label: 'Net' }, order: { type: 'master_detail', label: 'Order', reference: 'ob_order', inlineAmountField: 'net' } },
+    }],
+  };
+  const at = (root: string): string => `${root}pages[0].regions[0].components[0].properties.details`;
+  const details = (body: Body): unknown => JSON.parse(JSON.stringify(body)).pages[0].regions[0].components[0].properties.details;
+
+  it('in an app of several packages: once, located from the definition root, beside the column a sister package proves', () => {
+    const { definition, unprovenTotals } = applyArtifactForwardConversions(optionB('^19.0.0', lines, orders), { runtimeSpecVersion: '19.1.0' });
+    expect(details(definition.packages[0]!.manifest)).toEqual([
+      entry('ob_line', { amountField: 'net' }), entry('ob_elsewhere'), { childObject: 'ob_elsewhere', amountField: '' },
+    ]);
+    expect(unprovenTotals).toEqual([{
+      conversionId: 'master-detail-amount-field-defaulted',
+      path: `${at('packages[0].manifest.')}[1].totalField`,
+      reason: expect.stringContaining('Set `amountField` to the numeric child column to sum, or delete `totalField`.'),
+    }]);
+    // Mirrors the spec's own notice, so a renamed member there fails to compile here.
+    expect(unprovenTotals satisfies Pick<ConversionTodoNotice, keyof ArtifactUnprovenTotal>[]).toBe(unprovenTotals);
+  });
+
+  it('in a flat package body, and nowhere where the window is closed', () => {
+    const body = { ...ORDERS, ...engines('^19.0.0'), ...orders };
+    const open = applyArtifactForwardConversions(body, { runtimeSpecVersion: '19.1.0' });
+    expect(open.definition).toBe(body);
+    expect(open.unprovenTotals.map((u) => u.path)).toEqual([0, 1].map((i) => `${at('')}[${i}].totalField`));
+    const closed = { ...body, ...engines(`^${currentSurfaceFloor('19.1.0')}`) };
+    expect(applyArtifactForwardConversions(closed, { runtimeSpecVersion: '19.1.0' }).unprovenTotals).toEqual([]);
   });
 });

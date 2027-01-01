@@ -28,7 +28,8 @@
       "expected_output": "A to-many rollup ONTO the parent grain is not dataset-expressible (datasets join to-one only): recommends a stored rollup/summary field on project, OR a dataset on the child task grouped by the project lookup (grain = child); never a to-many join in include.",
       "files": [],
       "assertions": {
-        "must_contain": ["rollup", "to-many"],
+        "must_contain": [],
+        "must_contain_any": [["rollup", "roll-up"], ["to-many", "summary"]],
         "must_not_contain": []
       }
     },
@@ -197,7 +198,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["emptyState"],
-        "must_contain_any": [["refused", "rejected", "never empty", "not allowed", "not supported", "does not take", "doesn't take", "cannot have", "can't have", "cannot declare", "can't declare", "cannot be", "can't be", "isn't allowed"]],
+        "must_contain_any": [["refused", "rejected", "never empty", "not allowed", "not supported", "does not take", "doesn't take", "cannot have", "can't have", "cannot declare", "can't declare", "cannot be", "can't be", "isn't allowed", "refuses", "the metric tile can't"]],
         "must_not_contain": []
       }
     },

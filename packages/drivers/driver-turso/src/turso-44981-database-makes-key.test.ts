@@ -56,6 +56,14 @@ describe.each(['local', 'remote'])('[#44981] who makes the key, on the %s face',
     expect(await driver.databaseMakesKey('own')).toBe(false);
   });
 
+  it('[#47314] the driver gives the keys of the others, in the form a create gives', async () => {
+    expect(await driver.makeKeys('ext_numbers', 2)).toBeUndefined();
+    expect(await driver.makeKeys('ext_texts', 2)).toEqual([expect.stringMatching(/^[\w-]{16}$/), expect.stringMatching(/^[\w-]{16}$/)]);
+    expect(await driver.makeKeys('ext_uuids', 1)).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/)]);
+    await driver.syncSchema('own', { name: 'own', fields: { title: text } } as never);
+    expect(await driver.makeKeys('own', 1)).toBeUndefined();
+  });
+
   it('an import stores each row once, also one whose answer was lost', async () => {
     const p: ImportProtocolLike = {
       findData: async () => [],
@@ -90,6 +98,7 @@ describe('[#44981] a remote catalog that cannot be read', () => {
     driver.registerExternalObject({ name: 'ext', external: { remoteName: 'numbers' }, fields: { id: text } } as never);
     vi.spyOn(client, 'execute').mockRejectedValue(new Error('unreachable'));
     await expect(driver.databaseMakesKey('ext')).rejects.toMatchObject({ status: 500 });
+    await expect(driver.makeKeys('ext', 1)).rejects.toMatchObject({ status: 500 });
     vi.restoreAllMocks();
     await driver.disconnect();
     client.close();

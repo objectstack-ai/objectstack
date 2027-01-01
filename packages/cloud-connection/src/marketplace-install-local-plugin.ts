@@ -379,6 +379,7 @@ import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
 import { closedSetAdvisories, logClosedSets, withClosedSets, type InstallClosedSetAdvisory } from './marketplace-install-local-closed-sets.js';
+import { bodyDeclarations, copiedDeclarations, itemDeclarations, uniqueRuleAdvisories } from './marketplace-install-unique-rules.js';
 import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
@@ -4821,6 +4822,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const advisories = [
             ...closedSets,
             ...storedExpressionAdvisories,
+            // A hot load that failed synced no schema: nothing was built, so there is nothing to name.
+            ...(hotLoadError === undefined ? await uniqueRuleAdvisories(ctx, manifestId, bodyDeclarations(converted)) : []),
             ...await this.warnAgentsWithoutAiService(ctx, manifestId, converted),
         ];
 
@@ -4880,7 +4883,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // [#35390] Each stored computed field whose existing rows step
                 // 4d filled, or did not finish filling — the metadata doors'
                 // `advisories`, same rule ids and element shape — and one more
-                // when the package's agents will not run here (step 7b). First,
+                // when the package's agents will not run here (step 7b), and one
+                // per unique rule the stored rows keep out of force. First,
                 // each permission set this upgrade leaves granting nothing
                 // (step 2c, `closedSetAdvisories`).
                 // Omitted when there is none, so that answer's key set is
@@ -6939,9 +6943,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     reason: 'an unmanaged install copies metadata, not data: the package\'s sample data was not loaded',
                 }
                 : undefined;
+        const advisories = await uniqueRuleAdvisories(ctx, manifestId, copiedDeclarations(ctx, result.copied));
         return c.json({
             success: true,
             data: {
+                // Each unique rule the database does not keep because stored rows
+                // repeat the key. Omitted when there is none.
+                ...(advisories.length > 0 ? { advisories } : {}),
                 manifestId,
                 version,
                 versionId,
@@ -7507,9 +7515,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         );
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'into its writable pair', withheldMaps));
         await this.warnAgentsWithoutAiService(ctx, manifestId, manifest);
+        const advisories = await uniqueRuleAdvisories(ctx, manifestId, itemDeclarations(items));
         return c.json({
             success: true,
             data: {
+                // Each unique rule the database does not keep because stored rows
+                // repeat the key. Omitted when there is none.
+                ...(advisories.length > 0 ? { advisories } : {}),
                 manifestId,
                 version,
                 versionId,
@@ -7769,9 +7781,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             + `${created ? ', created by its ensure door,' : ''}: ${written.length} item(s) written through the save door`
             + `${userId ? ` by ${userId}` : ''}. Nothing is registered as code or ledgered under '${manifestId}'.`,
         );
+        const advisories = await uniqueRuleAdvisories(ctx, manifestId, itemDeclarations(items));
         return c.json({
             success: true,
             data: {
+                // Each unique rule the database does not keep because stored rows
+                // repeat the key. Omitted when there is none.
+                ...(advisories.length > 0 ? { advisories } : {}),
                 manifestId,
                 version,
                 versionId,

@@ -11,12 +11,10 @@
  *
  * ## The seam
  *
- * THREE places in this repository parse GitHub's closing-keyword grammar out of
+ * TWO places in this repository parse GitHub's closing-keyword grammar out of
  * user-authored markdown, and each one decides something a human would rather
  * not have decided wrongly:
  *
- *   - `.github/workflows/cross-repo-issue-closer.yml` decides whether an issue
- *     in ANOTHER repository gets closed;
  *   - the duplicate-fix guard step of `.github/workflows/pr-body-guards.yml`
  *     (formerly `duplicate-fix-guard.yml`) decides whether a PR goes RED for
  *     claiming an issue another open PR already claimed;
@@ -25,49 +23,42 @@
  *     workflow, formerly `partof-closing-keyword-guard.yml`) decides whether a
  *     `Part of #N` PR is about to close the card it is only part of.
  *
- * They are three spellings of one judgement, and they HAVE drifted. Measured on
- * 2026-08-20, `Fixes: objectstack-ai/objectui#456` matched the duplicate-fix
- * guard and did NOT match the cross-repo closer, so a merged PR written with the
- * colon took the closer's exit path 1 -- `No cross-repository closing keywords
- * in this PR body.` -- the same quiet green a body with no cross-repo reference
- * at all produces. The foreign issue stays open and nothing distinguishes the
- * run from the ~2300 that genuinely had nothing to do.
+ * They are two spellings of one judgement, and such spellings HAVE drifted. On
+ * 2026-08-20 a third parser, the workflow that closed issues of other
+ * repositories, was found to miss the colon in `Fixes: owner/repo#456`, which
+ * the duplicate-fix guard accepted, and nothing had said so (#9755). That
+ * workflow is removed (#47358): a person closes such an issue by hand.
  *
  * ## Why a gate and not a shared module
  *
- * A shared module is the right shape and is NOT AVAILABLE here. Both parsers
- * that diverged live inside `actions/github-script` blocks, and neither workflow
- * checks this repository out: the closer deliberately never does (it runs on
- * `pull_request_target`, and its header makes the no-checkout posture an
- * invariant rather than an accident), and the duplicate-fix guard runs BEFORE
- * its job's checkout -- it is one github-script step, deliberately first of the
- * four (#26071). `require()` of a repo file therefore resolves to nothing in
- * either. Giving both a checkout
- * to share ten characters of regex would buy the import by spending the closer's
- * stated security posture, which is the worse trade.
+ * A shared module is the right shape and is NOT AVAILABLE here. The
+ * duplicate-fix guard lives inside an `actions/github-script` block and runs
+ * BEFORE its job's checkout -- it is one github-script step, deliberately first
+ * of the four (#26071). `require()` of a repo file therefore resolves to nothing
+ * in it.
  *
- * So the text stays spelled three times and this gate makes the JUDGEMENT one:
- * it extracts all three parsers from the shipped bytes and asserts they agree
+ * So the text stays spelled twice and this gate makes the JUDGEMENT one: it
+ * extracts both parsers from the shipped bytes and asserts they agree
  * BEHAVIOURALLY -- same keyword set, same separator -- rather than asserting the
- * three regexes are the same string, which they legitimately are not. The three
- * differ on purpose in REFERENCE SCOPE (qualified-only / same-repo / bare-only),
- * and those differences are asserted too, so that a widening of the separator
- * cannot quietly widen the scope with it.
+ * two regexes are the same string, which they legitimately are not. The two
+ * differ on purpose in REFERENCE SCOPE (bare and qualified / bare-only), and
+ * that difference is asserted too, so that a widening of the separator cannot
+ * quietly widen the scope with it.
  *
- * ## The body mode -- the same three parsers, one body
+ * ## The body mode -- the same two parsers, one body
  *
  * `--body FILE` (or `-` for stdin) asks a different question of the SAME
- * parsers: not "do the three agree" but "which of them binds what in THIS
+ * parsers: not "do the two agree" but "which of them binds what in THIS
  * text". It is a pre-flight instrument for a PR body, runnable BEFORE the PR
  * exists -- otherwise the only enforcement that reads a body is the blocking
  * gate behind the Part-of closing-keyword guard step of pr-body-guards.yml,
  * which fires after the body is already written.
  *
  * It adds NO grammar. It calls `loadParsers()` and runs whatever that returns,
- * because a fourth spelling transcribed into a body checker is precisely the
+ * because a third spelling transcribed into a body checker is precisely the
  * defect the sweep below exists to catch. Nor does it collapse the answer: the
- * three differ on purpose in REFERENCE SCOPE, so a bare reference binding in
- * two of them and not the third IS the answer, per parser, not noise.
+ * two differ on purpose in REFERENCE SCOPE, so a qualified reference binding in
+ * one of them and not the other IS the answer, per parser, not noise.
  *
  * The case it exists for is prose written to PREVENT a close that arms one.
  * A sentence of the shape `Merging this must not <verb> #N` binds in every
@@ -100,7 +91,7 @@
  *   4. SCOPE INVARIANTS. Each parser still refuses what it is supposed to refuse
  *      -- including with the colon present, so widening the separator cannot
  *      widen the scope as a side effect.
- *   5. THE SWEEP. No FOURTH parser of this grammar exists unregistered. This
+ *   5. THE SWEEP. No THIRD parser of this grammar exists unregistered. This
  *      card came out of a sweep for other consumers; a later one is exactly what
  *      a "fix these two" change would miss, so the sweep is mechanical now.
  *
@@ -124,9 +115,9 @@
  *
  * ## Deliberately NOT asserted
  *
- * The zero-space spelling `Fixes:#123`, on which the three parsers still
- * disagree (H7 accepts it; the two workflows require whitespace after the
- * colon), and the newline separator, which the workflows' `\s+` crosses and
+ * The zero-space spelling `Fixes:#123`, on which the two parsers still
+ * disagree (H7 accepts it; the workflow requires whitespace after the
+ * colon), and the newline separator, which the workflow's `\s+` crosses and
  * H7's `[ \t]` deliberately does not. Neither is MEASURED against GitHub's real
  * parser, and this gate pins only what has been. Filed rather than guessed --
  * pinning an unmeasured spelling here would launder a guess into a contract.
@@ -161,9 +152,6 @@ const REFS = {
 };
 
 const SCOPES = {
-  // The closer acts only on the qualified form; the bare form is GitHub's own
-  // job and closing it here would comment on every merge.
-  qualified: { binds: ['qualified'], refuses: ['bare'] },
   // The guard's regex takes both; ownership is filtered after the match.
   'same-repo': { binds: ['bare', 'qualified'], refuses: [] },
   // H7 asks only "is this card being closed", which is always same-repo bare.
@@ -173,13 +161,6 @@ const SCOPES = {
 // ── The registry ─────────────────────────────────────────────────────────────
 
 const PARSERS = [
-  {
-    id: 'cross-repo-issue-closer',
-    file: '.github/workflows/cross-repo-issue-closer.yml',
-    job: 'close-foreign-issues',
-    kind: 'workflow',
-    scope: 'qualified',
-  },
   {
     id: 'duplicate-fix-guard',
     file: '.github/workflows/pr-body-guards.yml',
@@ -204,10 +185,6 @@ const PARSERS = [
  * file that stopped matching is an exemption nobody is checking.
  */
 const NON_PARSERS = [
-  {
-    file: 'scripts/check-cross-repo-closer-outcome.mjs',
-    why: 'the closer\'s outcome harness -- it carries the keyword set as MUTATION ANCHORS (M5, M15), not as a parser of its own',
-  },
   {
     file: SELF,
     why: 'this gate -- it carries the keyword set as its own MUTATION ANCHORS (X4) and as the specimen the sweep self-test plants',
@@ -244,7 +221,7 @@ function workflowScript(text, jobId, file) {
 /**
  * Build the real RegExp a parser ships, from the shipped text.
  *
- * The workflow patterns are TEMPLATE LITERALS interpolating `KEYWORDS`, so the
+ * The workflow pattern is a TEMPLATE LITERAL interpolating `KEYWORDS`, so the
  * literal is evaluated the way the script evaluates it rather than string-
  * matched: a `\\b` in the file is a `\b` in the pattern, and only evaluation
  * gets that right.
@@ -305,9 +282,9 @@ const REGISTERED = new Set([...PARSERS.map((p) => p.file), ...NON_PARSERS.map((n
 /**
  * The size above which an UNREGISTERED file is not read.
  *
- * The sweep's job on unregistered files is a hunt for a fourth parser, and a
+ * The sweep's job on unregistered files is a hunt for a third parser, and a
  * multi-megabyte blob is overwhelmingly a fixture or a generated corpus rather
- * than a fourth spelling of this grammar; the cutoff keeps a whole-tree read
+ * than a third spelling of this grammar; the cutoff keeps a whole-tree read
  * cheap. It has never applied to a REGISTERED file and must not: see `sweep()`.
  */
 const SIZE_CUTOFF = 2 * 1024 * 1024;
@@ -414,7 +391,7 @@ export function judge(parsers, swept) {
   // 5. The sweep.
   for (const f of swept.hits) {
     if (!REGISTERED.has(f)) {
-      fail('sweep', `${f} parses the closing-keyword grammar and is not in ${SELF}'s registry. A fourth parser is the finding this gate exists to surface: register it (and give it a scope), or explain it in NON_PARSERS.`);
+      fail('sweep', `${f} parses the closing-keyword grammar and is not in ${SELF}'s registry. A parser nobody registered is the finding this gate exists to surface: register it (and give it a scope), or explain it in NON_PARSERS.`);
     }
   }
   for (const f of REGISTERED) {
@@ -436,9 +413,9 @@ export function judge(parsers, swept) {
 /**
  * Every hit the registered parsers bind in ONE body, in registry order.
  *
- * The answer stays per parser and is never collapsed: the three differ on
- * purpose in REFERENCE SCOPE, so WHICH one binds is the whole point -- a bare
- * reference is invisible to the cross-repo closer and decisive to H7, and an
+ * The answer stays per parser and is never collapsed: the two differ on
+ * purpose in REFERENCE SCOPE, so WHICH one binds is the whole point -- a
+ * qualified reference is read by the guard and invisible to H7, and an
  * author needs to know which of those two facts they are looking at.
  *
  * Parsers carrying a `problem` are skipped here and reported by the caller: an
@@ -496,8 +473,9 @@ function bodyMode(pathOrDash) {
   const ids = new Set(hits.map((h) => h.id));
   console.log(
     `\ncheck-closing-keyword-parity --body: ${hits.length} closing declaration(s) in ${where}, `
-    + `bound by ${ids.size} of ${parsers.length} registered parser(s). Merging a PR with this body acts on them; `
-    + 'the safe spelling for a reference you do NOT want acted on is zero verbs beside the number.',
+    + `bound by ${ids.size} of ${parsers.length} registered parser(s). Merging a PR with this body closes each issue of THIS repository that it names; `
+    + 'an issue of another repository stays open, and a person closes it by hand with a link to the PR. '
+    + 'The safe spelling for a reference you do NOT want acted on is zero verbs beside the number.',
   );
   return 2;
 }
@@ -521,7 +499,7 @@ function run() {
     );
     if (unread.length > 0) {
       console.log(
-        `\n${unread.length} UNREGISTERED file(s) were not read, so the hunt for a fourth parser did not cover them `
+        `\n${unread.length} UNREGISTERED file(s) were not read, so the hunt for an unregistered parser did not cover them `
         + `(every registered file WAS read -- the cutoff does not apply to those):`,
       );
       for (const f of unread) console.log(`  • ${f} -- ${swept.skipped[f]}`);
@@ -543,16 +521,8 @@ function run() {
 
 const MUTATIONS = [
   {
-    id: 'X1',
-    what: 'the cross-repo closer drops the optional colon again (the #9755 defect, restored)',
-    file: '.github/workflows/cross-repo-issue-closer.yml',
-    from: '}):?\\\\s+([\\\\w.-]+)',
-    to: '})\\\\s+([\\\\w.-]+)',
-    expect: 'cross-repo-issue-closer',
-  },
-  {
     id: 'X2',
-    what: 'the duplicate-fix guard drops the optional colon',
+    what: 'the duplicate-fix guard drops the optional colon (the #9755 defect)',
     file: '.github/workflows/pr-body-guards.yml',
     from: '}):?\\\\s+(?:',
     to: '})\\\\s+(?:',
@@ -568,19 +538,19 @@ const MUTATIONS = [
   },
   {
     id: 'X4',
-    what: 'the closer narrows its keyword set, so `fixes` and `resolved` stop qualifying',
-    file: '.github/workflows/cross-repo-issue-closer.yml',
+    what: 'the guard narrows its keyword set, so `fixes` and `resolved` stop qualifying',
+    file: '.github/workflows/pr-body-guards.yml',
     from: "const KEYWORDS = 'close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved';",
     to: "const KEYWORDS = 'close';",
-    expect: 'cross-repo-issue-closer',
+    expect: 'duplicate-fix-guard',
   },
   {
     id: 'X5',
-    what: 'the closer widens to the bare form, so it would close what GitHub already closes',
-    file: '.github/workflows/cross-repo-issue-closer.yml',
-    from: ':?\\\\s+([\\\\w.-]+)\\\\/([\\\\w.-]+)#',
-    to: ':?\\\\s+(?:([\\\\w.-]+)\\\\/([\\\\w.-]+))?#',
-    expect: 'cross-repo-issue-closer',
+    what: 'H7 widens to the qualified form, so an issue of another repository would read as this one\'s card',
+    file: 'scripts/pm/check-half-states.mjs',
+    from: '\\b[ \\t]*:?[ \\t]*#(\\d+)\\b',
+    to: '\\b[ \\t]*:?[ \\t]*(?:[\\w.-]+\\/[\\w.-]+)?#(\\d+)\\b',
+    expect: 'h7-partof-closing-keyword',
   },
 ];
 
@@ -625,13 +595,13 @@ function selfTest() {
     );
   }
 
-  // 3. The sweep must catch a FOURTH parser that nobody registered.
+  // 3. The sweep must catch a parser that nobody registered.
   const planted = { 'packages/somewhere/src/invented-parser.ts': "const KEYWORDS = 'close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved';" };
   const plantedSweep = sweep(root, planted);
   const plantedReds = judge(loadParsers(root), plantedSweep);
   assert(
     plantedReds.some((f) => f.id === 'sweep' && f.message.includes('invented-parser')),
-    'X6: an unregistered fourth parser is caught by the sweep',
+    'X6: an unregistered parser is caught by the sweep',
   );
   checked++;
 
@@ -669,7 +639,7 @@ function selfTest() {
 
   // 5. The BODY MODE, on the fixtures sections 2-4 already grade. The
   //    references come from `REFS` and the refusals from `SCOPES`, so a case
-  //    here cannot drift away from what this file asserts about the same three
+  //    here cannot drift away from what this file asserts about the same two
   //    parsers -- and each expectation is the parser SET, because the per-parser
   //    scope split is the answer the mode exists to show.
   const loaded = loadParsers(root);
@@ -680,17 +650,17 @@ function selfTest() {
   const negation = `Merging this must not close ${REFS.bare}`;
   assert(
     bound(negation) === 'duplicate-fix-guard,h7-partof-closing-keyword',
-    `X8: the negation body binds in both bare-scoped parsers and not the qualified one, got: ${bound(negation) || 'nothing'}`,
+    `X8: the negation body binds in both parsers, got: ${bound(negation) || 'nothing'}`,
   );
   //    `Part of` is a reference, not a close -- 4b above asserts the same thing
   //    about the same string, from the parser side.
   assert(bound(`Part of ${REFS.bare}`) === '', `X9: a \`Part of\` body binds nothing, got: ${bound(`Part of ${REFS.bare}`)}`);
-  //    The colon spelling, on the qualified reference: the two parsers that take
-  //    a qualified ref bind it, H7 does not.
+  //    The colon spelling, on the qualified reference: the guard binds it, H7
+  //    does not.
   const colon = `${KEYWORDS[4]}: ${REFS.qualified}`;
   assert(
-    bound(colon) === 'cross-repo-issue-closer,duplicate-fix-guard',
-    `X10: the colon spelling on a qualified ref binds in the two qualified-capable parsers, got: ${bound(colon) || 'nothing'}`,
+    bound(colon) === 'duplicate-fix-guard',
+    `X10: the colon spelling on a qualified ref binds in the guard alone, got: ${bound(colon) || 'nothing'}`,
   );
 
   // 6. The mode END TO END -- argv switch, input read, exit register. The
@@ -719,6 +689,14 @@ function selfTest() {
     const hit = drive(['--body', file]);
     assert(hit.status === 2, `X11: \`--body FILE\` exits 2 on the negation body, got ${hit.status}`);
     assert(hit.out.includes('h7-partof-closing-keyword'), `X11: the exit-2 report names the parser that binds, got: ${hit.out.trim() || 'nothing'}`);
+
+    //    A qualified reference binds in the guard, and nothing closes that issue
+    //    on merge: the report has to say who does.
+    const foreign = drive(['--body', '-'], `${KEYWORDS[4]} ${REFS.qualified}`);
+    assert(
+      foreign.status === 2 && foreign.out.includes('by hand'),
+      `X16: the report on a qualified ref says that a person closes it by hand, got ${foreign.status}: ${foreign.out.trim() || 'nothing'}`,
+    );
 
     const clean = drive(['--body', '-'], `Part of ${REFS.bare}`);
     assert(clean.status === 0, `X12: \`--body -\` exits 0 on a body that declares no close, got ${clean.status}`);
