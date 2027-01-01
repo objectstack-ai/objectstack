@@ -248,7 +248,7 @@ import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protoco
 import { SecurityPlugin } from '@objectstack/plugin-security';
 ```
 
-> **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** The gateway example imports `@objectstack/driver-memory`. 19.2 ships without this driver (maintainer's decision of 2027-01-01); a host registers `SqlDriver` from `@objectstack/driver-sql` on SQLite `:memory:` instead.
+> **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** The gateway example imports `@objectstack/driver-memory`. 19.2 ships without this driver (maintainer's decision of 2027-01-01); a host registers `SqlDriver` from `@objectstack/driver-sql` on SQLite `:memory:` instead, and calls `engine.syncSchemas()` (on the `ObjectQL` of `@objectstack/objectql/core`) after registering its objects, to create the tables before the first read.
 
 ## Phasing
 

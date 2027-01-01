@@ -435,7 +435,7 @@ determinism + computed fields can reference user/org), independent of timezone.
 
 Cron day-boundaries (`sys_job`) need **no change** — already tz-wired via croner.
 
-> **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** What this record says of `driver-memory` and MongoDB, in this map and in the later addenda, is history from 19.2 on, which ships
+> **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** What this record says of `driver-memory` and MongoDB is history from 19.2 on, which ships
 > without either driver (maintainer's decision of 2027-01-01).
 
 Slice 5 has **two** analytics faces, and the second is `driver-memory`'s. `memory-analytics.ts`

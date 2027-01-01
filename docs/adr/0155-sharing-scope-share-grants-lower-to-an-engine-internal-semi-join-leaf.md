@@ -557,7 +557,7 @@ compilers, the explainer's record pass, and the host class D4 recognises.
 > expected. They stand as written, and this note records the order that happened. Once plan step 4 lands and the
 > driver declares the leaf, share grants on `driver-memory` count again, with no change to plugin-sharing.
 
-> **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** What this record says of `driver-memory` and MongoDB, here and in Q2, is history from 19.2 on, which ships
+> **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** What this record says of `driver-memory` and MongoDB is history from 19.2 on, which ships
 > without either driver (maintainer's decision of 2027-01-01).
 
 ### D6 — What the switch must show
