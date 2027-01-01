@@ -30,7 +30,7 @@
 // late-bound slots, asked on every read
 // through the getters the host hands in, never kept from construction.
 
-import { accountIdsByAddress, resolveReadableParentIds, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
+import { accountIdsByAddress, recordTitleAsServed, recordTitleCandidates, recordTitleFieldOf, resolveReadableParentIds, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
 import type { ApprovalRequestRow, SecurityContext } from '@objectstack/spec/contracts';
 import { canServeApiOperation, referenceTargetOf } from '@objectstack/spec/data';
 import type { EnableLike } from '@objectstack/spec/data';
@@ -49,7 +49,6 @@ import {
   redactHeldReadings,
   redactSnapshot,
   resolveReadableSnapshotFields,
-  servedUnder,
   type FieldVisibilitySource,
   type SnapshotFieldAnswer,
 } from '../payload-redaction.js';
@@ -258,15 +257,8 @@ export class ApprovalDisplay {
    */
   resolveDisplayField(object: string): string | undefined {
     try {
-      const schema: any = (this.engine as any).getSchema?.(object);
-      const fields = schema?.fields ?? {};
-      // [ADR-0079] `nameField` is the canonical primary-title pointer;
-      // `displayNameField` is the deprecated alias (still honored).
-      const declared = schema?.nameField ?? schema?.displayNameField;
-      if (declared && declared !== 'id' && fields[declared]) return declared;
-      for (const cand of ['name', 'title', 'subject', 'label']) {
-        if (fields[cand]) return cand;
-      }
+      // [ADR-0079] `nameField`, its deprecated alias, then the common names.
+      return recordTitleFieldOf((this.engine as any).getSchema?.(object));
     } catch { /* schema unavailable — heuristics below still apply */ }
     return undefined;
   }
@@ -277,17 +269,11 @@ export class ApprovalDisplay {
    * the free-text search's title arm (`ApprovalService.recordsTitledWith`).
    */
   static titleCandidates(displayField?: string): string[] {
-    return displayField
-      ? [displayField, 'name', 'title', 'subject', 'label']
-      : ['name', 'title', 'subject', 'label'];
+    return recordTitleCandidates(displayField);
   }
 
   static pickTitle(rec: any, displayField?: string): string | undefined {
-    for (const f of ApprovalDisplay.titleCandidates(displayField)) {
-      const v = rec?.[f];
-      if (v != null && String(v).trim() && f !== 'id') return String(v);
-    }
-    return undefined;
+    return recordTitleAsServed(rec, displayField, UNNARROWED);
   }
 
   /**
@@ -480,15 +466,15 @@ export class ApprovalDisplay {
 
   /**
    * The title of `rec` as served to a reader whose field answer is `answer`:
-   * picked from the record as {@link servedUnder} serves it (narrowed to the
-   * answer's fields; whole when no field-visibility source is installed; no
-   * title at all when the answer is `withheld`). Shared by
+   * `@objectstack/core`'s `recordTitleAsServed`, the one rule every notice
+   * names a record by (narrowed to the answer's fields; whole when no
+   * field-visibility source is installed; no title at all when the answer is
+   * `withheld`). Shared by
    * {@link titlesAsServed} and a notification's per-recipient name
    * ({@link subjectNamesFor}).
    */
   static titleAsServed(rec: any, displayField: string | undefined, answer: SnapshotFieldAnswer): string | undefined {
-    const asServed = servedUnder(rec, answer);
-    return asServed === undefined ? undefined : ApprovalDisplay.pickTitle(asServed, displayField);
+    return recordTitleAsServed(rec, displayField, answer);
   }
 
   /**
