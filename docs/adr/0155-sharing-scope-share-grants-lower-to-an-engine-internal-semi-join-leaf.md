@@ -283,6 +283,22 @@ Name the set once, so every later sentence can point at it:
   storage rows that cannot run the leaf, which evaluate no leaf and so sit outside this invariant, share grants stop
   counting.
 
+> **Note (2026-12-27, PR [#45993](https://github.com/objectstack-ai/objectstack/pull/45993)) — a second leaf reads the
+> rows that name a business unit.** [ADR-0170](./0170-a-rules-grant-to-a-business-unit-is-one-row-matched-to-the-callers-units-at-read-time.md)
+> decided it, and that PR switched on the rows it reads. Where a deployment stores one row for the unit, a
+> sharing rule for a business unit writes rows whose `recipient_type` is `business_unit` or `unit_and_subordinates`.
+> G and its leaf `SharedRecordIds` are unchanged and do not read them. They are read by a leaf with its own brand,
+> `packages/spec/src/data/unit-shared-record-ids.ts#UnitSharedRecordIds`, as one more arm beside the share arm. Three
+> places of this record describe the state before that:
+>
+> - [The mechanism today](#the-mechanism-today-read-on-originmain-b8ac0e24) and
+>   [Alternatives considered](#alternatives-considered) say that only `user` rows are written and enforced. A unit row
+>   that a sharing rule wrote is enforced too.
+> - [Alternatives considered](#alternatives-considered) leaves unit recipients in the subquery out of scope. For units
+>   ADR-0170 took them up, with that second leaf. Groups and positions are still expanded into rows per person.
+> - [Question 1](#q1--the-tenant-scope-of-the-subquery), ruled A, holds for the rows G reads: they carry no
+>   organization predicate. A unit row is matched under the organization it carries (ADR-0170 P1).
+
 ### D1 — The leaf: its own brand, engine-internal, never authorable
 
 - **One more branded comparand, declared in spec.** `@objectstack/spec` declares it in `packages/spec/src/data/`
