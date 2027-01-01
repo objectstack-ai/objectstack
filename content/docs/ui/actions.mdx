@@ -105,6 +105,46 @@ To share code between actions, or to write it as a typed function in a file of i
 own, name a [function of `logic/`](/docs/automation/hook-bodies#shared-code--a-handler-from-logic)
 in `handler`, with `capabilities` beside it. The build writes the `body` from it.
 
+#### A handler that reads a hidden field — `handlerReads`
+
+A handler runs as the system: it reads every field of the record, also one that a
+permission set hides from the user who pressed the button. What it returns is your
+decision. The build warns where a handler names a hidden field
+(`security-action-handler-reads-hidden-field`). If the handler does not need the
+field, take the name out. If the action is not for those users, name a capability
+they do not hold in [`requiredPermissions`](#permissions-and-visibility). If the
+handler does need the field, read what it returns, then record the field and the
+reason on the action:
+
+```typescript
+export const HoldGoods = defineAction({
+  name: 'hold_goods',
+  label: 'Hold goods',
+  objectName: 'warehouse',
+  type: 'script',
+  body: {
+    language: 'js',
+    source: `
+      if (ctx.record.last_stocktake == null) throw new Error('Count the stock first.');
+      await ctx.api.object('warehouse').update({ id: ctx.recordId, on_hold: true });
+      return { ok: true };
+    `,
+    capabilities: ['api.write'],
+  },
+  handlerReads: {
+    last_stocktake: 'Only checks that a count exists. The answer never carries the date.',
+  },
+});
+```
+
+- An entry settles the warning for that action and that field, and nothing else. It
+  changes nothing at run time: not who is offered the action, not who can read the field.
+- You vouch for the whole handler, including code it shares with other actions. The
+  build does not check the entry again when the handler changes, so read it again
+  whenever you change the handler or the shared code.
+- The reason is required. An entry that settles no warning is reported
+  (`security-action-handler-reads-unmatched`): remove it.
+
 <Callout type="warn">
   **`ctx.record` is read-only — persist through `ctx.api`.**
 

@@ -55,16 +55,29 @@
  *
  * An action already withheld from a set is never also warned about for that
  * set: its handler does not run for those holders.
+ *
+ * ── What the author has checked ─────────────────────────────────────────────
+ *
+ * The action's `handlerReads` (#47065) names the fields its author checked the
+ * answer for, each with the reason. An entry settles the warning for that
+ * action and field, whichever set hides the field: what was checked is the
+ * answer, which is the same for every caller. An entry that settles nothing is
+ * `security-action-handler-reads-unmatched` (warning), so a mark goes when its
+ * reason goes. That is not said where this run cannot know it: the action's
+ * object is not in the stack, the `handler` function is not bundled yet (the
+ * bundle can name more fields), or a set of another package of the artifact
+ * hides the field, which the run over this package alone does not see.
  */
 
 import { applyObjectSchemaMask } from '@objectstack/metadata-core';
 
 import type { AccessMatrixEntry } from '@objectstack/spec/security';
 import { buildAccessMatrix } from './build-access-matrix.js';
-import { recordsOf, type ObjectGraph } from './object-graph.js';
+import { packagesOf, recordsOf, type ObjectGraph } from './object-graph.js';
 import type { SecurityFinding } from './validate-security-posture.js';
 
 export const SECURITY_ACTION_HANDLER_READS_HIDDEN_FIELD = 'security-action-handler-reads-hidden-field';
+export const SECURITY_ACTION_HANDLER_READS_UNMATCHED = 'security-action-handler-reads-unmatched';
 export const SECURITY_ACTION_WITHHELD_BY_HIDDEN_FIELD = 'security-action-withheld-by-hidden-field';
 
 type AnyRec = Record<string, unknown>;
@@ -129,6 +142,65 @@ const IDENTIFIER = /[A-Za-z_][A-Za-z0-9_]*/g;
 /** The identifier tokens of a handler's source: the mask's own token test, over code. */
 function identifiersOf(source: string): ReadonlySet<string> {
   return new Set(source.match(IDENTIFIER) ?? []);
+}
+
+/** The fields `handlerReads` marks as checked. An entry with no reason is no mark: the schema refuses it. */
+function checkedFieldsOf(action: AnyRec): string[] {
+  if (!isRec(action.handlerReads)) return [];
+  return Object.entries(action.handlerReads)
+    .filter(([, reason]) => typeof reason === 'string' && reason.trim() !== '')
+    .map(([field]) => field);
+}
+
+/** The `<object>.<field>` rows that hide a field in a set of any package of the artifact. */
+function hiddenInPackages(stack: AnyRec): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const entry of packagesOf(stack)) {
+    if (!isRec(entry.manifest)) continue;
+    for (const set of recordsOf(entry.manifest.permissions)) {
+      for (const [key, row] of Object.entries(isRec(set.fields) ? set.fields : {})) {
+        if (isRec(row) && row.readable === false) keys.add(key);
+      }
+    }
+  }
+  return keys;
+}
+
+/** Report each `handlerReads` entry that settled no warning of this run. */
+function pushUnmatchedMarks(
+  findings: SecurityFinding[],
+  stack: AnyRec,
+  sites: readonly ActionSite[],
+  settled: ReadonlyMap<ActionSite, ReadonlySet<string>>,
+  graph: ObjectGraph,
+): void {
+  let hiddenElsewhere: ReadonlySet<string> | undefined;
+  for (const site of sites) {
+    const left = checkedFieldsOf(site.action).filter((field) => !settled.get(site)?.has(field));
+    if (left.length === 0 || !graph.get(site.object)) continue;
+    const source = handlerSource(site.action);
+    const named = identifiersOf(source ?? '');
+    const bundled = isRec(site.action.body) || typeof site.action.handler !== 'function';
+    for (const field of left) {
+      if (!named.has(field) && !bundled) continue;
+      if ((hiddenElsewhere ??= hiddenInPackages(stack)).has(`${site.object}.${field}`)) continue;
+      const why = source === undefined
+        ? 'the action carries no handler code to check'
+        : named.has(field)
+          ? 'no permission set that can run the action hides the field'
+          : 'the handler does not name the field';
+      findings.push({
+        severity: 'warning',
+        rule: SECURITY_ACTION_HANDLER_READS_UNMATCHED,
+        where: `action "${site.name}" on "${site.object}"`,
+        path: `${site.path}.handlerReads.${field}`,
+        message:
+          `action "${site.name}" on "${site.object}" marks '${site.object}.${field}' as checked in handlerReads, and ` +
+          `the mark settles no warning: ${why}`,
+        hint: `Remove '${field}' from handlerReads, or correct it to the field the handler was checked for`,
+      });
+    }
+  }
 }
 
 /** The hidden fields of one set, by object: field name → the row's key as written. */
@@ -219,7 +291,7 @@ function indexGrants(stack: AnyRec): Map<string, Map<string, AccessMatrixEntry>>
 const quoted = (keys: readonly string[]): string => keys.map((key) => `\`${key}\``).join(', ');
 
 /**
- * Push both findings of this module. Called by `validateSecurityPosture` with
+ * Push the findings of this module. Called by `validateSecurityPosture` with
  * the stack's permission sets and the field graph of the objects as served.
  */
 export function pushActionHiddenFieldFindings(
@@ -228,9 +300,22 @@ export function pushActionHiddenFieldFindings(
   permissionSets: AnyRec[],
   graph: ObjectGraph,
 ): void {
-  if (permissionSets.length === 0) return;
   const sites = collectActionSites(stack);
   if (sites.length === 0) return;
+  const settled = new Map<ActionSite, Set<string>>();
+  if (permissionSets.length > 0) pushSetFindings(findings, stack, permissionSets, graph, sites, settled);
+  pushUnmatchedMarks(findings, stack, sites, settled, graph);
+}
+
+/** The findings each permission set raises on `sites`; a warning a mark answers goes to `settled` instead. */
+function pushSetFindings(
+  findings: SecurityFinding[],
+  stack: AnyRec,
+  permissionSets: AnyRec[],
+  graph: ObjectGraph,
+  sites: readonly ActionSite[],
+  settled: Map<ActionSite, Set<string>>,
+): void {
   const grants = indexGrants(stack);
 
   permissionSets.forEach((set, setIndex) => {
@@ -280,9 +365,14 @@ export function pushActionHiddenFieldFindings(
       const source = handlerSource(site.action);
       if (source === undefined) continue;
       const identifiers = identifiersOf(source);
+      const checked = new Set(checkedFieldsOf(site.action));
       for (const [object, field, flsKey] of rows) {
         // A handler's `ctx.record` is a record of the action's own object.
         if (object !== site.object || !identifiers.has(field)) continue;
+        if (checked.has(field)) {
+          settled.set(site, (settled.get(site) ?? new Set()).add(field));
+          continue;
+        }
         findings.push({
           severity: 'warning',
           rule: SECURITY_ACTION_HANDLER_READS_HIDDEN_FIELD,
@@ -293,8 +383,10 @@ export function pushActionHiddenFieldFindings(
             `'${flsKey}', which permission set "${setName}" hides: the handler reads the field for a holder of ` +
             `"${setName}", who is answered whatever it returns`,
           hint:
-            `Check that the handler returns nothing of '${flsKey}' to a caller who may not read it, or name a ` +
-            `capability "${setName}" does not hold in the action's requiredPermissions`,
+            `Take the name out of the handler if it has no need of '${flsKey}', or name a capability "${setName}" ` +
+            `does not hold in the action's requiredPermissions. If neither fits, check that the handler returns ` +
+            `nothing of the field to a caller who may not read it, then give the reason on the action: ` +
+            `handlerReads: { ${field}: '<reason>' }`,
         });
       }
     }
