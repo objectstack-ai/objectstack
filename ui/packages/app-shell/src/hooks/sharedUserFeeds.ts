@@ -104,6 +104,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { usePermissions } from '@object-ui/permissions';
 import { errorCodeIs } from '@object-ui/types';
+import { dataChangeMatches, subscribeDataChanges } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
 // The refused-read verdict the record activity panel reads (objectui#11195),
 // so a refused `sys_activity` read means the same thing on Home (objectui#12843).
@@ -314,6 +315,8 @@ class SharedFeed<T> {
   private runner: FeedRunner<T> | null = null;
   private consumers = 0;
   private inFlight = false;
+  /** A change was announced while a read was out: that read may predate it, so the feed reads once more. */
+  private changedInFlight = false;
   private unavailable = false;
   /** When the feed last retired or spent a probe — gates the probe cadence. */
   private retiredAt = 0;
@@ -330,6 +333,7 @@ class SharedFeed<T> {
   private idleMs: number;
   private visibilityBound = false;
   private pushBound = false;
+  private unsubscribeChanges: (() => void) | null = null;
 
   constructor(
     private readonly empty: T,
@@ -337,6 +341,12 @@ class SharedFeed<T> {
     private readonly pollMs: number,
     /** Whether an open push channel replaces the poll (objectstack#27626). */
     private readonly pushable = false,
+    /**
+     * The object whose changes in this tab make the answer stale
+     * (objectstack#47919): a write announced on the data bus
+     * (`notifyDataChanged`) reads the feed once, now.
+     */
+    private readonly staledBy?: string,
   ) {
     this.snapshot = { value: empty, status: 'idle' };
     this.idleSnapshot = this.snapshot;
@@ -388,6 +398,7 @@ class SharedFeed<T> {
     if (this.consumers === 1) {
       this.bindVisibility();
       this.bindPush();
+      this.bindChanges();
       this.schedule();
     }
     void this.refresh();
@@ -397,17 +408,34 @@ class SharedFeed<T> {
         this.stopPolling();
         this.unbindVisibility();
         this.unbindPush();
+        this.unbindChanges();
       }
     };
   }
 
   /**
    * A change the push channel announced for this feed: read it now
-   * (objectstack#27626). Nothing is read for a feed nobody is showing.
+   * (objectstack#27626). Nothing is read for a feed nobody is showing. A read
+   * already out may have been answered before the change, so it is followed by
+   * another one.
    */
   pushedChange(): void {
     if (!this.pushable || this.consumers === 0) return;
-    void this.refresh(true);
+    if (this.inFlight) this.changedInFlight = true;
+    else void this.refresh(true);
+  }
+
+  private bindChanges(): void {
+    const object = this.staledBy;
+    if (!object || this.unsubscribeChanges) return;
+    this.unsubscribeChanges = subscribeDataChanges((change) => {
+      if (dataChangeMatches(change, object)) this.pushedChange();
+    });
+  }
+
+  private unbindChanges(): void {
+    this.unsubscribeChanges?.();
+    this.unsubscribeChanges = null;
   }
 
   /** Whether an open push channel stands in for this feed's poll right now. */
@@ -495,7 +523,10 @@ class SharedFeed<T> {
       else this.fail();
     } finally {
       this.inFlight = false;
-      if (superseded() && this.consumers > 0) void this.refresh();
+      const changed = this.changedInFlight;
+      this.changedInFlight = false;
+      if (this.consumers > 0 && changed) void this.refresh(true);
+      else if (superseded() && this.consumers > 0) void this.refresh();
       // Re-arm from one place. `schedule` is a no-op while a timer is pending,
       // so the poll tick's own re-arm below is unaffected; what this adds is
       // the probe timer for a feed that has just retired (and for a
@@ -677,6 +708,8 @@ class SharedFeed<T> {
     this.stopPolling();
     this.unbindVisibility();
     this.unbindPush();
+    this.unbindChanges();
+    this.changedInFlight = false;
     this.snapshot = { value: this.empty, status: 'idle' };
     this.key = null;
     this.runner = null;
@@ -859,6 +892,8 @@ export interface PendingApprovalRequest {
   processLabel?: string;
   /** The target record's display name, when the service resolved one. */
   recordTitle?: string;
+  /** Who submitted the request, when the service resolved a name (objectstack#47919). */
+  submitterName?: string;
   /** The flow's machine name, as served. */
   processName?: string;
   createdAt?: string;
@@ -910,8 +945,12 @@ const NO_APPROVALS: PendingApprovalPage = { requests: [], total: 0 };
  * is the same answer's `total` — one request, one answer, so the column and
  * the bell cannot disagree about how many are waiting (objectui#13027 moved
  * the count from the list's length to the page's `total`, still one read).
+ *
+ * A decision taken anywhere in this tab announces `sys_approval_request` on the
+ * data bus, and the feed reads once on it (objectstack#47919): the badge does
+ * not keep a decided request until the next poll.
  */
-const approvalsFeed = new SharedFeed<PendingApprovalPage>(NO_APPROVALS, APPROVALS_POLL_MS, true);
+const approvalsFeed = new SharedFeed<PendingApprovalPage>(NO_APPROVALS, APPROVALS_POLL_MS, true, 'sys_approval_request');
 
 function str(v: unknown): string | undefined {
   return typeof v === 'string' && v.trim() ? v : undefined;
@@ -1076,6 +1115,7 @@ export async function fetchPendingApprovalPage(
       id,
       processLabel: str(row.process_label),
       recordTitle: str(row.record_title),
+      submitterName: str(row.submitter_name),
       processName: str(row.process_name),
       createdAt: str(row.created_at),
       organizationName: str(row.organization_name),

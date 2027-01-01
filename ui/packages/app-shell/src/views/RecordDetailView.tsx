@@ -2740,6 +2740,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     if (objectName && pureRecordId) decidedRecordRef.current = `${objectName}:${pureRecordId}`;
     void approvalsRef.current.refresh();
     notifyRecordChanged();
+    // The bell's and the phone bar's count of waiting approvals (objectstack#47919).
+    notifyDataChanged({ objectName: 'sys_approval_request' });
   }, [notifyRecordChanged, objectName, pureRecordId]);
 
   // Discover reverse references: other objects with lookup/master_detail fields
