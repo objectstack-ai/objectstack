@@ -202,10 +202,10 @@ export const EXIT_INCOMPLETE = 4;
  * The repositories a run reads when `--repos` names none. A seat's post lives in the repository the seat runs, or in
  * objectstack (`seat-post-protocol.md`, which names `repo:cloud` there), so a post can also live in a governed
  * repository that is not listed here (`GOVERNED_REPOS`, `check-governed-merges.mjs`). Those stay out because every read
- * is the calling session's own GitHub access and the first repository it cannot read ends the run (exit 3, nothing
- * written; under `--health`, INCOMPLETE): a longer default is a table fewer seats can print. A seat of such a repository
- * passes `--repos` with the repositories it reads; one body holds one run's repositories, so a `--write` drops the rows of
- * every repository that run did not name.
+ * is the calling session's own GitHub access, and the table stops at the first repository it cannot read (exit 3,
+ * nothing written): a longer default is a table fewer seats can print. `--health` reads on and names that repository as
+ * a gap (INCOMPLETE). A seat of such a repository passes `--repos` with the repositories it reads; one body holds one
+ * run's repositories, so a `--write` drops the rows of every repository that run did not name.
  * objectui is not here: its code is `ui/` in objectstack and no seat runs that repository.
  */
 export const DEFAULT_REPOS = Object.freeze(['objectstack-ai/objectstack', 'objectstack-ai/hotcrm', 'objectstack-ai/mobile']);
