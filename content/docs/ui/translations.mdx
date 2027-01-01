@@ -489,6 +489,27 @@ meaning), or `--no-include-platform` to keep it out even though you ship part
 of it. The command prints how many keys it left out, and `--json` carries the
 same two numbers as `platformMetadataForms`.
 
+### Languages your project does not list
+
+`supportedLocales` is about your own content. The platform's own text (the
+Setup, Account and Workbench apps, the platform's objects, and the system
+fields on your objects, such as Owner and Created At) is translated into every
+language the Console offers, and a reader gets it in the language they picked
+whether or not your project lists it. Your own labels follow your declaration
+in that session: a bundle you ship for a language you left out of
+`supportedLocales` is not served on your objects, views and apps. List the
+language to serve it.
+
+Because every reader sees the system fields in their own language, give a field
+of yours a label that is not the platform's name for one of them in any of these
+languages. A visible field labelled `Eigentümer` beside `owner_id` is refused as
+`field-label-duplicate` by `os validate` and `os build`: a German reader would
+see two columns of that name. Relabel either field, or set `hidden: true` on the
+one readers should not see. If only that language clashes, you can relabel in a
+translation bundle; then also list the language in `supportedLocales`. Without
+that the check passes, but the translation is not served and the reader still
+sees both columns under one name.
+
 ### Which locales get checked
 
 Your project decides, and the tooling never assumes. `os lint`, `os i18n check`
