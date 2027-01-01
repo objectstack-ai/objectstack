@@ -724,7 +724,7 @@ const CALLERS: Record<string, Classification> = {
       "the sample-data purge's guard (`refusingReferences`) names the object a reference field points at only to find " +
       'the records whose reference refuses the delete of a sample row. As the system, it reads the `id` and the ' +
       'reference value of the record that HOLDS the reference, and no field of the target; the purge and the count ' +
-      'before it answer what the guard found as numbers only (`kept: { count, holdingRecords, needed }`)',
+      'before it answer what the guard found as numbers only (`kept: { count, holdingRecords, needed, unclear? }`)',
   },
 };
 

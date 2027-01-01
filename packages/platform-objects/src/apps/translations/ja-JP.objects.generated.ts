@@ -5081,6 +5081,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "シードキー",
         help: "シード行の自然キー。データセットの externalId 項目名と、行の照合に使った値を JSON で表します（`[[\"name\",\"Acme\"]]`）。"
       },
+      record_id: {
+        label: "レコード ID",
+        help: "シードデータが作成したレコード。同じキーのレコードがすでにあった場合と、この情報を記録する前に投入された場合は空です。"
+      },
       organization_id: {
         label: "組織",
         help: "シード行を投入した組織。組織を削除すると、その行も削除されます。"

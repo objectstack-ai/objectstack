@@ -5209,7 +5209,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         if (problem.kind === 'read') failedReads.push(`${problem.object}: ${problem.detail}`);
                     },
                 });
-                if (match.rows.length > 0) present.add(entry.manifestId);
+                if (match.rows.length + match.unclear.length > 0) present.add(entry.manifestId);
                 else if (failedReads.length > 0) unread(entry.manifestId, failedReads.join('; '));
             } catch (err: any) {
                 unread(entry.manifestId, String(err?.message ?? err));
@@ -9858,7 +9858,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const locales: string[] = [];
             for (const [locale, sets] of byLocale) {
                 const match = await matchSeedRows({ engine: ql, datasets: sets, graph: await graphOf(sets), organizationId, report: quiet, firstOnly: true });
-                if (match.rows.length > 0) locales.push(locale);
+                if (match.rows.length + match.unclear.length > 0) locales.push(locale);
             }
             return { count, locales, ...(kept ? { kept } : {}) };
         } catch (err: any) {

@@ -535,6 +535,10 @@ export {
   // datasets through it, so its receipt reports `landed` as this package's does.
   seedLoadPartialWrites,
   type SeedLoadPartialWrites,
+  // [#47862] How the sample-data purge tells the rows a seed created.
+  SEED_LANDED_KEY_OBJECT,
+  seedLandedKey,
+  isSeedRecordAsCreated,
 } from './seed-loader.js';
 export type { SeedRowsWithoutOwner } from './seed-load-owner.js';
 export { publishedItemReader, runBuildProbes } from './build-probes.js';

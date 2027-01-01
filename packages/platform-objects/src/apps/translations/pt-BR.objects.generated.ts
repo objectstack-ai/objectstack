@@ -5081,6 +5081,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Chave de seed",
         help: "A chave natural da linha de seed: os nomes dos campos externalId do seu conjunto de dados com os valores usados para localizar a linha, em JSON (`[[\"name\",\"Acme\"]]`)."
       },
+      record_id: {
+        label: "ID do registro",
+        help: "O registro que os dados iniciais criaram. Vazio quando já havia um registro com a mesma chave ou quando ele foi carregado antes de esta informação ser guardada."
+      },
       organization_id: {
         label: "Organização",
         help: "A organização em que a linha de seed foi carregada. Excluir a organização exclui suas linhas."

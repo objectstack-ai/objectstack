@@ -5081,6 +5081,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "种子键",
         help: "种子行的自然键：其数据集的 externalId 字段名，以及匹配该行时所用的值，以 JSON 编码（`[[\"name\",\"Acme\"]]`）。"
       },
+      record_id: {
+        label: "记录 ID",
+        help: "种子数据创建的那条记录。如果同名的记录原本就在，或者记录是在开始保存此信息之前写入的，则为空。"
+      },
       organization_id: {
         label: "组织",
         help: "种子行写入的组织。删除该组织会同时删除其行。"

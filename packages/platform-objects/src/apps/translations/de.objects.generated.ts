@@ -5081,6 +5081,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Seed-Schlüssel",
         help: "Der natürliche Schlüssel der Seed-Zeile: die Namen der externalId-Felder ihres Datasets mit den Werten, über die die Zeile zugeordnet wurde, als JSON (`[[\"name\",\"Acme\"]]`)."
       },
+      record_id: {
+        label: "Datensatz-ID",
+        help: "Der Datensatz, den die Seed-Daten angelegt haben. Leer, wenn schon ein Datensatz mit demselben Schlüssel vorhanden war oder wenn er geladen wurde, bevor diese Angabe gespeichert wurde."
+      },
       organization_id: {
         label: "Organisation",
         help: "Die Organisation, in der die Seed-Zeile angekommen ist. Wird die Organisation gelöscht, werden auch ihre Zeilen gelöscht."

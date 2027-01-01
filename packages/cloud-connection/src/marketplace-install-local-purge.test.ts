@@ -45,15 +45,21 @@ type Row = Record<string, unknown> & { id: string };
 /**
  * An in-memory engine over `tables`. `refuse` names an `object#id` the engine
  * throws on, the way a hook or a `restrict` reference refuses a delete.
+ *
+ * The record of landed seed rows names every row `tables` opens with as the
+ * seed's, save the `u…` ids, which are people's. Its reads are not in `reads`.
  */
 function makeEngine(tables: Record<string, Row[]>, refuse: Record<string, string> = {}) {
     const reads: Array<{ object: string; query: any }> = [];
     const deletes: Array<{ object: string; id: string; context: unknown }> = [];
+    const landed = Object.entries(tables).flatMap(([object, rows]) => rows.filter((row) => !row.id.startsWith('u')).map((row) => ({
+        id: `landed-${row.id}`, object_name: object, seed_key: `[["id","${row.id}"]]`, record_id: row.id, organization_id: row.organization_id,
+    })));
     const engine = {
         async find(object: string, query?: any): Promise<any[]> {
-            reads.push({ object, query });
+            if (object !== 'sys_seed_landed_key') reads.push({ object, query });
             const where: Record<string, unknown> = query?.where ?? {};
-            const rows = (tables[object] ?? []).filter((row) => Object.entries(where).every(([k, v]) => {
+            const rows = ((object === 'sys_seed_landed_key' ? landed : tables[object]) ?? []).filter((row) => Object.entries(where).every(([k, v]) => {
                 // Scalar equality only; anything else is refused, never guessed.
                 if (k.startsWith('$') || (v !== null && typeof v === 'object')) {
                     throw new Error(`only scalar equality is implemented here (got '${k}')`);
@@ -299,6 +305,7 @@ describe('matchSeedRows — the identification, read-only', () => {
         const match = await matchSeedRows({ engine, datasets: DATASETS, graph: GRAPH, report: vi.fn() });
         expect(match).toEqual({
             rows: [{ object: 'acc', id: 'a1' }, { object: 'acc', id: 'a2' }, { object: 'con', id: 'c1' }],
+            unclear: [],
             absent: 0,
             unidentified: 0,
         });
@@ -306,14 +313,14 @@ describe('matchSeedRows — the identification, read-only', () => {
         expect(tables.acc).toHaveLength(3);
     });
 
-    it('`firstOnly` stops at the first identified row: one object read when the first parent matches', async () => {
+    it('`firstOnly` stops at the first object that holds a seed row: one object read when the first parent matches', async () => {
         const tables: Record<string, Row[]> = {
             acc: [{ id: 'a1', name: 'Acme' }, { id: 'a2', name: 'Globex' }],
             con: [{ id: 'c1', email: 'ada@acme.test', account: 'a1' }],
         };
         const { engine, reads } = makeEngine(tables);
         const match = await matchSeedRows({ engine, datasets: DATASETS, graph: GRAPH, report: vi.fn(), firstOnly: true });
-        expect(match.rows).toEqual([{ object: 'acc', id: 'a1' }]);
+        expect(match.rows).toEqual([{ object: 'acc', id: 'a1' }, { object: 'acc', id: 'a2' }]);
         expect(reads.map((r) => r.object)).toEqual(['acc']);
     });
 

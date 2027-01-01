@@ -5081,6 +5081,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Clé d’amorçage",
         help: "La clé naturelle de la ligne d’amorçage : les noms des champs externalId de son jeu de données avec les valeurs ayant servi à identifier la ligne, en JSON (`[[\"name\",\"Acme\"]]`)."
       },
+      record_id: {
+        label: "ID de l'enregistrement",
+        help: "L'enregistrement créé par les données initiales. Vide si un enregistrement de même clé existait déjà, ou s'il a été chargé avant que cette information soit conservée."
+      },
       organization_id: {
         label: "Organisation",
         help: "L’organisation dans laquelle la ligne d’amorçage a été chargée. Supprimer l’organisation supprime ses lignes."

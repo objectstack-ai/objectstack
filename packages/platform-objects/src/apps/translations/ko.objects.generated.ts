@@ -5081,6 +5081,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "시드 키",
         help: "시드 행의 자연 키입니다. 데이터세트의 externalId 필드 이름과 행을 찾을 때 쓴 값을 JSON으로 나타냅니다(`[[\"name\",\"Acme\"]]`)."
       },
+      record_id: {
+        label: "레코드 ID",
+        help: "시드 데이터가 만든 레코드입니다. 같은 키의 레코드가 이미 있었거나 이 정보를 기록하기 전에 넣은 레코드이면 비어 있습니다."
+      },
       organization_id: {
         label: "조직",
         help: "시드 행이 반영된 조직입니다. 조직을 삭제하면 해당 행도 삭제됩니다."

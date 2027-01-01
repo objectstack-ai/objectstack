@@ -25,7 +25,13 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * id the seed AUTHORED, not the per-organization id a replay may give the row
  * (#21665), so it reads the same in every organization.
  *
- * Writer and reader: `SeedLoaderService` (`@objectstack/metadata-protocol`)
+ * `record_id` (#47862) is the row the load CREATED for the key, and the one thing
+ * that tells it from a row a person entered under the same key after the seed's
+ * own was deleted. A load that only matched a row writes none, and a load that
+ * creates the row again writes the new id. The sample-data purge, count and
+ * listing of `@objectstack/cloud-connection` read it.
+ *
+ * Writer: `SeedLoaderService` (`@objectstack/metadata-protocol`)
  * alone, under the seed write context, on the loads that ask for this record
  * (`landedKeys`): the boot seed, the per-organization replay and the dev
  * hot-reload seeder of `@objectstack/runtime`'s AppPlugin, and the install,
@@ -81,6 +87,15 @@ export const SysSeedLandedKey = ObjectSchema.create({
       readonly: true,
       description:
         'The seed row\'s natural key: its dataset\'s externalId field names with the values the row was matched by, JSON-encoded (`[["name","Acme"]]`).',
+    }),
+
+    record_id: Field.text({
+      label: 'Record ID',
+      required: false,
+      readonly: true,
+      maxLength: 255,
+      description:
+        'The record the seed data created for the key. Empty when a record with the same key was already there, and for records loaded before this was kept.',
     }),
 
     organization_id: Field.lookup('sys_organization', {
