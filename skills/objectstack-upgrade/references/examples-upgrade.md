@@ -99,16 +99,15 @@ parses the result against the current schema to prove the output is valid. Its
 
 ### Stored rows: rehydration replays what the release carries
 
-A deployment's `sys_metadata` rows are the other subject. At read time the
-metadata loader and the ObjectQL plugin pass each stored row through
+At read time the metadata loader and the ObjectQL plugin pass each stored
+`sys_metadata` row through
 `applyConversionsToStoredItem`, which replays every conversion the release still
 carries, **including entries retired from the load path**.
 
-The rows on disk keep their old shape. The stored pass is read-only by
-default; `--type view --type object` narrows it.
+The rows on disk keep their old shape. `--type view --type object` narrows
+the stored pass.
 
-`--stored` takes no `--from`: a stored row carries its own history, so the
-pass replays the whole chain.
+`--stored` takes no `--from`: a stored row carries its own history.
 
 ### A withdrawn field
 
@@ -126,12 +125,14 @@ is left. No run rewrites them, and which field each meant is the owner's call:
 
 Edit a row in Studio (a row rule: the permission set's Record Scope Rules)
 or with a `PUT /api/v1/meta/{type}/{name}`; for a row listed as `draft`,
-add `?mode=draft`.
+add `?mode=draft`, for one listed with `package=ID`, `?package=ID`: without
+it an override of an installed package's item is refused. A row over such
+a package's permission set cannot be saved: delete it.
 
 ## 2 · Semantic residue
 
 A conversion can rename a key, drop a dead one, or lift a value onto its
-declared block. It cannot make a decision. Everything it cannot do lands here.
+declared block. It cannot make a decision.
 
 ### 2.1 Harvest the instruction sources — all of them ship
 
@@ -139,7 +140,7 @@ The prescriptions ship inside the installed package, offline:
 
 | Source | Where, in a consumer project | Carries |
 |:--|:--|:--|
-| **Chain result** | `os migrate meta --from N --json` → `.specChanges` | The conversions + semantic entries for exactly the majors you cross. **Start here**: computed from the installed spec, so never stale. |
+| **Chain result** | `os migrate meta --from N --json` → `.specChanges` | The conversions + semantic entries for exactly the majors you cross. **Start here**: computed from the installed spec. |
 | **D4 projection** | `node_modules/@objectstack/spec/spec-changes.json` | The same data for every major, offline: `perMajor[].converted` and `perMajor[].migrated`. |
 | **Tombstone prescriptions** | `node_modules/@objectstack/spec/json-schema/**` and `src/**/*.zod.ts` | Every retired key's `[REMOVED] …` fix-it text, greppable. |
 | **FROM → TO tables** | `node_modules/@objectstack/spec/CHANGELOG.md` | The per-retirement narrative, including the "what to write instead" table. |
@@ -163,7 +164,7 @@ node -e "
 grep -n -B4 -A20 'transform' node_modules/@objectstack/spec/CHANGELOG.md | less
 ```
 
-> **Not reachable from a consumer project**, so do not send anyone there: the
+> **Not reachable from a consumer project**: the
 > conversion and migration registries (`src/conversions/registry.ts`,
 > `src/migrations/registry.ts`) and the platform repo's generated upgrade guide
 > are **not** in the published package — only `src/**/*.zod.ts` is.
