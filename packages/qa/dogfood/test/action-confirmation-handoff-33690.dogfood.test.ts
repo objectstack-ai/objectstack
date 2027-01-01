@@ -30,6 +30,9 @@
 //      in the app) is refused 409 `RESOURCE_CONFLICT` with the run left on
 //      the next screen. CONTROL: a single-screen run approved with its
 //      screen completes.
+//   ⭐ the same item approved twice where the run's next form has the SAME node
+//      id (a flow and the flow it calls): the hand-off names the one showing
+//      too (`run.screenVisitId`), and the second approval is refused 409.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
@@ -39,7 +42,7 @@ import { dispatchActionResume } from '@objectstack/runtime';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { PermissionSetSchema, type PermissionSet } from '@objectstack/spec/security';
-import { ACTION_CONFIRMATION_SERVICE, AI_ACTION_CONFIRMATION_MEMBER } from '@objectstack/spec/contracts';
+import { ACTION_CONFIRMATION_SERVICE, AI_ACTION_CONFIRMATION_MEMBER, type ActionConfirmationHandOff } from '@objectstack/spec/contracts';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 import { catalogPermissionSet } from './catalog-permission-set.js';
 
@@ -51,6 +54,10 @@ const WIZARD_ACTION = 'achoff_close_wizard';
 const WIZARD_FLOW = 'achoff_close_wizard';
 const ONE_SCREEN_ACTION = 'achoff_close_one_screen';
 const ONE_SCREEN_FLOW = 'achoff_close_one_screen';
+/** A gated flow action whose flow shows a form and then calls a flow whose form has the SAME node id, as Studio draws them. */
+const CALLING_ACTION = 'achoff_close_calling';
+const CALLING_FLOW = 'achoff_close_calling';
+const CALLED_FLOW = 'achoff_close_called';
 const PERSON = 'achoff-person@verify.test';
 const SYS = { context: { isSystem: true } } as const;
 const N = 3;
@@ -81,6 +88,10 @@ const ticket = ObjectSchema.create({
       name: ONE_SCREEN_ACTION, label: 'Close Ticket (one screen)', objectName: OBJECT, type: 'flow', target: ONE_SCREEN_FLOW,
       ai: { exposed: true, description: 'Close this ticket after asking for a comment on one screen.', requiresConfirmation: true },
     },
+    {
+      name: CALLING_ACTION, label: 'Close Ticket (calls a flow)', objectName: OBJECT, type: 'flow', target: CALLING_FLOW,
+      ai: { exposed: true, description: 'Close this ticket after a comment here and a comment in the flow it calls.', requiresConfirmation: true },
+    },
   ],
 } as never);
 
@@ -89,7 +100,7 @@ const commentScreen = (id: string, title: string) => ({
   id, type: 'screen', label: title, config: { title, fields: [{ name: 'comment', label: 'Comment', type: 'text' }] },
 });
 /** A screen flow walking `screens` in order, start to end. */
-const screenFlow = (name: string, screens: Array<ReturnType<typeof commentScreen>>) => {
+const screenFlow = (name: string, screens: Array<{ id: string }>) => {
   const path = ['start', ...screens.map((n) => n.id), 'end'];
   return {
     name, label: name, type: 'screen', status: 'active', runAs: 'user',
@@ -112,6 +123,11 @@ const stackConfig = defineStack({
   flows: [
     screenFlow(WIZARD_FLOW, [commentScreen('step_1', 'Step 1: reason'), commentScreen('step_2', 'Step 2: final sign-off')]),
     screenFlow(ONE_SCREEN_FLOW, [commentScreen('step_1', 'Comment')]),
+    screenFlow(CALLING_FLOW, [
+      commentScreen('step_1', 'Comment'),
+      { id: 'call', type: 'subflow', label: 'Sign-off', config: { flowName: CALLED_FLOW } } as { id: string },
+    ]),
+    screenFlow(CALLED_FLOW, [commentScreen('step_1', 'Sign-off comment')]),
   ],
 } as never);
 
@@ -245,17 +261,16 @@ describe('[#33690] a confirmation-gated action over MCP is handed to the person,
     expect(result?.status, JSON.stringify(body)).toBe('paused');
     return String(result.runId);
   };
+  type HandedOffRun = NonNullable<ActionConfirmationHandOff['run']>;
   /** The agent's `resume_run`, handed to the person: the hand-off it recorded. */
   const handOffOf = async (runId: string, comment: string) => {
     const held = await tool('resume_run', { runId, values: { comment } });
     expect(held.payload, held.text).toMatchObject({ status: 'pending_confirmation' });
-    return handOffs.at(-1)!.handOff.run as { runId: string; values: Record<string, unknown>; screenNodeId?: string };
+    return handOffs.at(-1)!.handOff.run as HandedOffRun;
   };
-  /** The host's approve door: the approving person, through `dispatchActionResume`, with the item's screen. */
-  const approve = (run: { runId: string; values: Record<string, unknown>; screenNodeId?: string }) =>
-    dispatchActionResume(stack.kernel as never, {
-      executionContext: { userId: personId } as never, runId: run.runId, values: run.values, screenNodeId: run.screenNodeId, confirm: true,
-    });
+  /** The host's approve door: the approving person, through `dispatchActionResume`, with the item's run. */
+  const approve = (run: HandedOffRun) =>
+    dispatchActionResume(stack.kernel as never, { executionContext: { userId: personId } as never, ...run, confirm: true });
 
   it('⭐ [#34515] the same item approved twice on a two-screen wizard: the first resumes step 1, the second is refused 409', async () => {
     const runId = await startPaused(WIZARD_ACTION, await openTicket('wizard-twice'));
@@ -282,6 +297,22 @@ describe('[#33690] a confirmation-gated action over MCP is handed to the person,
     const refused = await approve(run);
     expect({ status: refused.status, code: refused.body.error?.code }, JSON.stringify(refused.body)).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
     expect(await screenOf(runId)).toBe('step_2');
+  }, 120_000);
+
+  it('⭐ the same item approved twice, where the flow it calls shows a form with the same node id: the second is refused 409', async () => {
+    const runId = await startPaused(CALLING_ACTION, await openTicket('calls-a-flow'));
+    const run = await handOffOf(runId, 'meant for the first form');
+
+    const first = await approve(run);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    const next = await automation().getSuspendedScreen(runId);
+    expect(next).toMatchObject({ nodeId: run.screenNodeId, title: 'Sign-off comment' });
+
+    const second = await approve(run);
+    expect({ status: second.status, code: second.body.error?.code }, JSON.stringify(second.body)).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+    expect((await automation().getRun(runId))?.status).toBe('paused');
+    expect((await automation().getSuspendedScreen(runId))?.visitId, 'the refused approval moved the run').toBe(next.visitId);
+    expect(run.screenVisitId).not.toBe(next.visitId);
   }, 120_000);
 
   it('CONTROL [#34515]: a single-screen run approved with its screen completes', async () => {
