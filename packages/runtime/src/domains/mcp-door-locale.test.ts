@@ -22,7 +22,7 @@ const SALES = {
     name: 'sales_margin',
     label: 'Sales margin',
     object: 'sale',
-    dimensions: [{ name: 'stage', label: 'Stage', field: 'stage', type: 'string' }],
+    dimensions: [{ name: 'stage', label: 'Stage', field: 'stage', type: 'string', nullLabel: { en: 'No stage', 'zh-CN': '未分阶段' } }],
     measures: [{ name: 'margin', label: 'Margin', aggregate: 'sum', field: 'amount' }],
 };
 const SALE = {
@@ -30,7 +30,7 @@ const SALE = {
     label: 'Sale',
     sharingModel: 'public_read_write',
     fields: {
-        stage: { name: 'stage', type: 'text', label: 'Stage' },
+        stage: { name: 'stage', type: 'select', label: 'Stage', options: [{ value: 'open', label: 'Open' }] },
         amount: { name: 'amount', type: 'number', label: 'Amount' },
     },
 };
@@ -44,7 +44,7 @@ const DOC = {
 /** Under the tag the platform writes Simplified Chinese with: `zh-CN` reaches it by the locale ladder alone. */
 const ZH_HANS = {
     datasets: { sales_margin: { label: '销售毛利', measures: { margin: { label: '毛利' } } } },
-    objects: { sale: { label: '销售单', fields: { stage: { label: '阶段' }, amount: { label: '金额' } } } },
+    objects: { sale: { label: '销售单', fields: { stage: { label: '阶段', options: { open: '进行中' } }, amount: { label: '金额' } } } },
 };
 
 interface Company {
@@ -60,10 +60,10 @@ interface Ask { header?: string; query?: string; ec?: Record<string, unknown> }
 
 const EC = { userId: 'u1', tenantId: 'org_1', positions: [], permissions: [], systemPermissions: [], principalKind: 'human' };
 
-async function analyticsService(): Promise<unknown> {
+async function analyticsService(i18n: unknown): Promise<unknown> {
     const registered: Record<string, unknown> = {
         data: {
-            execute: async () => ({ rows: [] }),
+            execute: async () => ({ rows: [{ stage: 'open', margin: 1 }] }),
             hasObjectMiddleware: () => false,
             getObject: (name: string) => (name === 'sale' ? SALE : undefined),
             resolveEffectiveDatasource: () => undefined,
@@ -75,6 +75,7 @@ async function analyticsService(): Promise<unknown> {
             getQueryableFields: async () => Object.keys(SALE.fields),
         },
     };
+    registered.i18n = i18n;
     await new AnalyticsServicePlugin({ queryCapabilities: () => ({ nativeSql: true, objectqlAggregate: false, inMemory: false }) }).init({
         getService: (name: string) => registered[name],
         registerService: (name: string, svc: unknown) => { registered[name] = svc; },
@@ -97,17 +98,18 @@ async function door(company: Company, ask: Ask = {}) {
     };
     const find = vi.fn(async (object: string, query: any) =>
         object === 'sys_user' && query?.where?.id === 'u1' ? [{ id: 'u1', locale: company.saved ?? null }] : []);
+    const i18n = {
+        getLocales: () => ['en', 'zh-Hans'],
+        getTranslations: (locale: string) => (locale === 'zh-Hans' ? ZH_HANS : {}),
+        getDefaultLocale: () => company.appDefault ?? 'en',
+    };
     let bridge: any;
     const services: Record<string, unknown> = {
         protocol: { getMetaItems: async ({ type }: { type: string }) => ({ type, items: items[type] ?? [] }) },
-        analytics: await analyticsService(),
+        analytics: await analyticsService(i18n),
         settings,
         objectql: { find, getSchema: (name: string) => (name === 'sys_user' ? { name } : undefined), registry: { getObject: () => undefined } },
-        i18n: {
-            getLocales: () => ['en', 'zh-Hans'],
-            getTranslations: (locale: string) => (locale === 'zh-Hans' ? ZH_HANS : {}),
-            getDefaultLocale: () => company.appDefault ?? 'en',
-        },
+        i18n,
         mcp: {
             handleHttpRequest: async (_req: Request, o: any) => {
                 bridge = o.bridge;
@@ -184,6 +186,23 @@ describe('[#47682] the HTTP MCP door answers every tool in one language', () => 
     ])('%s', async (_name, company, ask, expected) => {
         const { bridge } = await door(company, ask);
         expect(await languagesOf(bridge)).toEqual(expected);
+    });
+
+    it.each<[string, Company, Ask, boolean]>([
+        ['header zh-CN', {}, { header: 'zh-CN' }, true],
+        ['?locale=zh-CN, no header', {}, { query: '?locale=zh-CN' }, true],
+        ['the person\'s saved zh-CN', { chosen: 'en-US', saved: 'zh-CN' }, {}, true],
+        ['the app default zh-CN', { appDefault: 'zh-CN' }, {}, true],
+        ['the person\'s saved en before the company\'s zh-CN', { chosen: 'zh-CN', saved: 'en' }, {}, false],
+        ['no language named anywhere', {}, {}, false],
+    ])('[#47780] query_dataset labels the values in its rows in that language: %s', async (_name, company, ask, chinese) => {
+        const { bridge } = await door(company, ask);
+        const answer = await bridge.queryDataset({ datasetName: 'sales_margin', selection: { measures: ['margin'], dimensions: ['stage'] } }, { maxRows: 5 });
+        const column = answer.fields.find((field: { name: string }) => field.name === 'stage');
+        expect({ source: answer.provenance.dataset.label, option: answer.rows[0].stage, nullLabel: column.nullLabel })
+            .toEqual(chinese
+                ? { source: '销售毛利', option: '进行中', nullLabel: '未分阶段' }
+                : { source: 'Sales margin', option: 'Open', nullLabel: 'No stage' });
     });
 
     it('reads the person and the setting once per request, and neither when the request names a language', async () => {

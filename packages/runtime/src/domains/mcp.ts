@@ -2120,6 +2120,8 @@ export interface McpDatasetToolsService {
     datasetTools(deps: {
         loadDatasets: (context: unknown) => Promise<readonly unknown[] | { items: readonly unknown[]; warning?: string; translationWarning?: string }>;
         translationLocale?: (context: unknown) => Promise<string | undefined>;
+        /** [#47780] The rows' option and no-value labels are in that locale too. */
+        rowsInAnswerLocale?: boolean;
         diagnoseDelegation?: (object: string, context: unknown) => Promise<{ narrowed: boolean; statement?: string } | undefined>;
         /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale, [#45539] with its select options in it. */
         readFieldLabel?: (object: string, field: string, context: unknown) => Promise<{ authored?: unknown; translated?: unknown; options?: ReadonlyArray<{ value?: unknown; label?: unknown }> } | undefined>;
@@ -2282,7 +2284,9 @@ function fieldOfObject(def: any, field: string): { label?: unknown; options?: an
  *   are handed over untranslated, with the fault's sentence as their `translationWarning` (#35707).
  * - [#35083] `translationLocale` is the locale that translation reads
  *   ([#47682] the door's one reading), so the executor's labels and its
- *   sentences speak one language.
+ *   sentences speak one language. [#47780] `rowsInAnswerLocale` has the rows
+ *   speak it too: the envelope names another one for `?locale=`, a person's
+ *   saved language and an app default that is not English.
  * - The narrowing probe is the bridge's own `diagnoseDelegation` read, asked
  *   of this request's security service, so `query_dataset` states a narrowing
  *   exactly where `query_records` does.
@@ -2329,6 +2333,7 @@ function datasetToolMembers(
         service.datasetTools({
             loadDatasets,
             translationLocale,
+            rowsInAnswerLocale: true,
             diagnoseDelegation,
             ...(readFieldLabel ? { readFieldLabel } : {}),
             ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}),
