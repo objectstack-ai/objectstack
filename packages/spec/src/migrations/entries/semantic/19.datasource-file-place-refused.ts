@@ -22,7 +22,8 @@ export const entry: SemanticMigration = {
     + '`.env.*`). It names its file by the path, with no `file:` in a SQLite `filename` and one in a turso `url`. A memory '
     + 'datasource writes only to a new file or to one it wrote before, and an installed package\'s file stays inside '
     + 'the server\'s data directory. The path is judged where it leads, links and `..` included. A connection test '
-    + 'and a save in Setup are refused with the setting and what to write. A datasource already stored or installed '
+    + 'and a save in Setup are refused with the setting and what to write, and so is a save over the metadata API '
+    + '(`PUT /api/v1/meta/datasource/:name`), a draft included. A datasource already stored or installed '
     + 'is left unconnected with the same reason in the datasource list, and the start goes on. What the project the '
     + 'server runs declares in its own configuration is not judged.',
   acceptanceCriteria:
