@@ -48,8 +48,9 @@ view / page / dashboard / report metadata.
   warning a param dialog draws before submit (`notices`), a gated call given
   the capability token its refusal names, an identity-assignment write
   kept out of an action body, a navigation `url` kept to its admitted
-  set (a `tel:` entry not written), and a result table whose cell opens the
-  record the action created (`recordLink`).
+  set (a `tel:` entry not written), a result table whose cell opens the
+  record the action created (`recordLink`), and a work queue whose rows each
+  draw an Approve button (`selection: { type: 'none' }` with a `primary` action).
 - `triggers.json` — trigger cases: requests that should load this skill
   (`should_trigger: true`) and near misses that should not (`false`), graded
   on whether the skill was loaded, never on the answer.
