@@ -163,6 +163,12 @@ const zh = {
           unfitBadge: '与当前系统不兼容',
           details: '技术详情',
           platformVersion: '它面向平台版本 {{requiredRange}}，而本系统运行的是 {{protocolVersion}}。请向应用提供方索取适用的版本；如果本系统有新版本，也可以先升级系统。',
+          // objectstack#47767 — `engines.platform`: the release the app needs or supports, before the install and, in the two Running lines, on an app that runs here.
+          platformMinimum: '需要 ObjectStack {{minimumVersion}} 或更高版本，当前是 {{platformVersion}}。请先升级平台，再安装。',
+          platformRange: '此应用支持的 ObjectStack 版本是 {{requiredRange}}，当前是 {{platformVersion}}。请安装适用于当前版本的应用版本。',
+          platformAskedBy: '提出此要求的软件包：{{packages}}。',
+          platformRunningMinimum: '此应用需要 ObjectStack {{minimumVersion}} 或更高版本，当前是 {{platformVersion}}。它仍在运行，但部分功能可能无法正常使用。请升级平台。',
+          platformRunningRange: '此应用支持的 ObjectStack 版本是 {{requiredRange}}，当前是 {{platformVersion}}。它仍在运行，但部分功能可能无法正常使用。请安装适用于当前版本的应用版本。',
           unfit: '该应用使用了本系统不接受的设置。请向应用提供方索取更新版本，再安装新版本。',
           unfitOrInstalled: '此版本或本系统中已安装的副本使用了本系统不接受的设置，技术详情中会说明是哪一个。如果是此版本，请向应用提供方索取更新版本；如果是已安装的副本，请先卸载它，再重新安装。',
           registerFailed: '本系统无法加载该应用，可能是其他应用已使用了相同的名称。请将技术详情发给应用提供方。',

@@ -336,6 +336,13 @@ import {
     protocolIncompatibleAnswer,
     ProtocolIncompatibleError,
     type ProtocolIncompatibleDiagnostic,
+    // `engines.platform` against the running release, right after the handshake.
+    assertPlatformRelease,
+    checkPlatformRelease,
+    describePlatformUnmetAtStart,
+    isPlatformIncompatibleError,
+    platformIncompatibleAnswer,
+    platformUnmetOf,
     // [ADR-0131 D3 · D12 items 7–8] The walled refusal's one predicate: the
     // same sentence, the same rung, as every environment-metadata write door.
     walledCatalogWriteVerdict,
@@ -2620,6 +2627,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     this.reportProtocolIncompatibleEntry(ctx, entry, compat.diagnostic);
                     continue;
                 }
+                // A release the app does not declare is said, never enforced, at
+                // a start (#47767); the listing says it too ({@link handleList}).
+                const unmetAtStart = describePlatformUnmetAtStart(entry.manifest, entry.manifestId);
+                if (unmetAtStart !== undefined) ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${unmetAtStart}`);
                 // ADR-0087 D2 — the ledger entry is data at rest: the body is
                 // converted forward ONCE here ({@link convertPackageBodyForward}),
                 // and that converted body is what registers, what the binder
@@ -3637,6 +3648,22 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         } catch (err) {
             if (!isProtocolIncompatibleError(err)) throw err;
             const refusal = protocolIncompatibleAnswer(err);
+            return c.json({
+                success: false,
+                error: { code: refusal.code, message: refusal.message, details: refusal.details },
+            }, refusal.status);
+        }
+
+        // 1c″. `engines.platform`, of the app and of each of its packages,
+        //      against the running release, minor and patch included (#47767):
+        //      ahead of every read of the content, so a package built for a
+        //      newer minor is refused with the two versions and not for the
+        //      first key this release does not know.
+        try {
+            assertPlatformRelease(manifest, undefined, (m) => ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${m}`));
+        } catch (err) {
+            if (!isPlatformIncompatibleError(err)) throw err;
+            const refusal = platformIncompatibleAnswer(err);
             return c.json({
                 success: false,
                 error: { code: refusal.code, message: refusal.message, details: refusal.details },
@@ -5050,6 +5077,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             data: {
                 items: entries.map(e => {
                     const marker = notLoaded.get(e.manifestId);
+                    const platformUnmet = marker ? undefined : platformUnmetOf(checkPlatformRelease(e.manifest));
                     return {
                         packageId: e.packageId,
                         versionId: e.versionId,
@@ -5064,6 +5092,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         ...(!marker && e.sampleDataNotLoaded && !withSampleData.has(e.manifestId)
                             ? { sampleDataNotLoaded: e.sampleDataNotLoaded }
                             : {}),
+                        // [#47767] The app runs here, and declares a release this
+                        // one is not: the values its page words it from. Omitted
+                        // otherwise, so that entry's key set is unchanged.
+                        ...(platformUnmet ? { platformUnmet } : {}),
                         ...(operator ? { installedBy: e.installedBy } : {}),
                         // [#43415] The addresses the package opens now to callers
                         // who are not signed in, to every caller like the marker:

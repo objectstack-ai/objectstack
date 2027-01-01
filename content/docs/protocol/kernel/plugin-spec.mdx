@@ -192,6 +192,12 @@ constructor in `defineStack({ plugins: [...] })`; and metadata globs are the
 top-level `objects` / `datasources` arrays, not a `metadata` block.
 </Callout>
 
+`engines.protocol` is compared by major at every load. `engines.platform` is
+compared with the running release at every install, minor and patch included, and
+an install outside it is refused with `OS_PLATFORM_INCOMPATIBLE`. Without
+`engines.protocol`, `engines.platform` also stands in for it, by major. See
+[State the release your app needs](/docs/deployment/marketplace-handbook#platform-release).
+
 ## Directory Structure
 
 A well-organized plugin follows this **standard structure**:

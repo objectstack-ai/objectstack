@@ -66,10 +66,13 @@ import { packagePatchBodyKeyRefusal, packagePatchBodyTypeRefusal } from './packa
 // (`@objectstack/cloud-connection`) gives too: imported, never restated.
 import {
     assertDeclaredDependencies,
+    assertPlatformRelease,
     assertProtocolCompat,
     dependencyMissingAnswer,
     isDependencyMissingError,
+    isPlatformIncompatibleError,
     isProtocolIncompatibleError,
+    platformIncompatibleAnswer,
     protocolIncompatibleAnswer,
     type InstalledDependencyRecord,
     // [ADR-0146 D3 · ruling record 6691022506] The pair of a package, looked up
@@ -3195,6 +3198,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     // the primitive's, so no-range and unparsed ranges warn the
                     // same way on both arms.
                     assertProtocolCompat(manifestToStore);
+                    assertPlatformRelease(manifestToStore);
                     // ADR-0141 D2 — and the SAME pre-install dependency check,
                     // through the one predicate, before the registry write:
                     // this arm is an install act exactly as the primitive is.
@@ -3221,6 +3225,15 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     // lands in `error.code` (ADR-0112 D5) and `error.details`
                     // carries the answer's five members and nothing else.
                     const refusal = protocolIncompatibleAnswer(err);
+                    return {
+                        handled: true,
+                        response: deps.error(refusal.message, refusal.status, { code: refusal.code, ...refusal.details }),
+                    };
+                }
+                // `engines.platform` is not met: the two versions are in
+                // `details`, which the shared resolver would drop.
+                if (isPlatformIncompatibleError(err)) {
+                    const refusal = platformIncompatibleAnswer(err);
                     return {
                         handled: true,
                         response: deps.error(refusal.message, refusal.status, { code: refusal.code, ...refusal.details }),

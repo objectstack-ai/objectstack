@@ -107,7 +107,7 @@ import { EarlierSampleDataPrompt, SampleDataNotLoadedNotice, type EarlierSampleD
 import { UnmanagedCopyAction, UnmanagedCopyBadge } from './UnmanagedCopyInstalled.js';
 import { useInstallRefusal, type InstallRefusal } from './installRefusal.js';
 import { useInstallCheck } from './installCheck.js';
-import { InstallRefusalText, VersionUnfitBadge, VersionUnfitNote } from './InstallRefusalNote.js';
+import { InstallRefusalText, PlatformUnmetNote, VersionUnfitBadge, VersionUnfitNote } from './InstallRefusalNote.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
 import { OpenAddressesNote } from './OpenAddressesNote.js';
@@ -1648,6 +1648,10 @@ function MarketplacePackagePageBody() {
       onLoad={() => { void doReseedLocalSampleData(); }}
     />
   ) : null;
+  // objectstack#47767 — the app runs on a release it does not declare.
+  const platformUnmetNotice = localInstall && !localInstall.notLoaded
+    ? <PlatformUnmetNote platformUnmet={localInstall.platformUnmet} />
+    : null;
   // objectstack#43415 — the addresses the installed app opens to callers who
   // are not signed in, from the installed-apps listing. The result of an
   // install just made says its own: a list, or that it could not be read, in
@@ -1923,6 +1927,7 @@ function MarketplacePackagePageBody() {
           </div>
         </div>
       )}
+      {platformUnmetNotice}
       {notLoadedNotice}
       {openAddressesNow}
       {marketplaceEnabled && hereId && hostedOpenAddresses}
@@ -2380,6 +2385,7 @@ function MarketplacePackagePageBody() {
 
       {/* Not beside the refusal of an install just tried, which says the same. */}
       {unfitVersion && !localResult?.refusal && <VersionUnfitNote refusal={unfitVersion} />}
+      {platformUnmetNotice}
       {notLoadedNotice}
       {openAddressesNow}
       {!installOpen && hostedOpenAddresses}

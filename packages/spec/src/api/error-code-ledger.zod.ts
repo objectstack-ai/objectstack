@@ -990,6 +990,15 @@ export const ERROR_CODE_LEDGER = {
     // runtime's protocol, or bringing the metadata to the floor by another
     // path and then running `--from 16`.
     'OS_PROTOCOL_INCOMPATIBLE',
+    // [#47767] The app's `engines.platform`, or that of one of its packages,
+    // does not admit the running platform release, minor and patch included
+    // (`PlatformIncompatibleError`, `platform-release.ts`). 422 for the reason
+    // the protocol refusal gives. A code of its own: that one's details are
+    // about protocol majors and its remedy is often a migration, here it is
+    // always the release. `error.details` carries `platformVersion`, `unmet`
+    // (each package and its range) and, when a newer release would do,
+    // `minimumVersion`.
+    'OS_PLATFORM_INCOMPATIBLE',
   ],
   '@objectstack/objectql': [
     // [ADR-0142 D4] A by-id write carrying the engine-internal precondition

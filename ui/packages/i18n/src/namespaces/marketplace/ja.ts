@@ -199,6 +199,12 @@ const ja = {
         unfitBadge: 'このシステムに非対応',
         details: '技術的な詳細',
         platformVersion: 'このバージョンはプラットフォームのバージョン {{requiredRange}} 向けですが、このシステムは {{protocolVersion}} です。アプリの発行元に対応するバージョンを依頼するか、新しいリリースがあればこのシステムを更新してください。',
+        // objectstack#47767 — `engines.platform`: the release the app needs or supports, before the install and, in the two Running lines, on an app that runs here.
+        platformMinimum: 'ObjectStack {{minimumVersion}} 以降が必要ですが、このシステムは {{platformVersion}} です。先にプラットフォームをアップグレードしてから、インストールしてください。',
+        platformRange: 'このアプリが対応する ObjectStack のバージョンは {{requiredRange}} ですが、このシステムは {{platformVersion}} です。このリリースに対応するバージョンのアプリをインストールしてください。',
+        platformAskedBy: 'この条件を指定しているパッケージ: {{packages}}',
+        platformRunningMinimum: 'このアプリには ObjectStack {{minimumVersion}} 以降が必要ですが、このシステムは {{platformVersion}} です。アプリは引き続き動作しますが、一部の機能が正しく動作しない可能性があります。プラットフォームをアップグレードしてください。',
+        platformRunningRange: 'このアプリが対応する ObjectStack のバージョンは {{requiredRange}} ですが、このシステムは {{platformVersion}} です。アプリは引き続き動作しますが、一部の機能が正しく動作しない可能性があります。このリリースに対応するバージョンのアプリをインストールしてください。',
         unfit: 'このアプリは、このシステムが受け付けない設定を使用しています。アプリの発行元に更新版を依頼し、それをインストールしてください。',
         unfitOrInstalled: 'このバージョン、またはすでにインストールされているコピーが、このシステムが受け付けない設定を使用しています。どちらかは技術的な詳細に示されています。このバージョンの場合は、アプリの発行元に更新版を依頼してください。インストール済みのコピーの場合は、アンインストールしてからもう一度インストールしてください。',
         registerFailed: 'このシステムはアプリを読み込めませんでした。別のアプリが同じ名前をすでに使用している可能性があります。技術的な詳細をアプリの発行元に送ってください。',

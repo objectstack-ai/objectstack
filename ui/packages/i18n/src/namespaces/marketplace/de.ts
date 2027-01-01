@@ -199,6 +199,12 @@ const de = {
         unfitBadge: 'Passt nicht zu diesem System',
         details: 'Technische Details',
         platformVersion: 'Sie ist für die Plattformversion {{requiredRange}} gemacht, dieses System läuft mit {{protocolVersion}}. Bitten Sie den Herausgeber der App um eine passende Version, oder aktualisieren Sie dieses System, falls es eine neuere Version gibt.',
+        // objectstack#47767 — `engines.platform`: the release the app needs or supports, before the install and, in the two Running lines, on an app that runs here.
+        platformMinimum: 'Die App benötigt ObjectStack {{minimumVersion}} oder höher, dieses System läuft mit {{platformVersion}}. Aktualisieren Sie zuerst die Plattform und installieren Sie dann die App.',
+        platformRange: 'Diese App unterstützt ObjectStack {{requiredRange}}, dieses System läuft mit {{platformVersion}}. Installieren Sie eine Version der App, die zu dieser Plattformversion passt.',
+        platformAskedBy: 'Pakete mit dieser Anforderung: {{packages}}.',
+        platformRunningMinimum: 'Diese App benötigt ObjectStack {{minimumVersion}} oder höher, dieses System läuft mit {{platformVersion}}. Sie läuft weiter, aber Teile davon funktionieren möglicherweise nicht. Aktualisieren Sie die Plattform.',
+        platformRunningRange: 'Diese App unterstützt ObjectStack {{requiredRange}}, dieses System läuft mit {{platformVersion}}. Sie läuft weiter, aber Teile davon funktionieren möglicherweise nicht. Installieren Sie eine Version der App, die zu dieser Plattformversion passt.',
         unfit: 'Die App verwendet Einstellungen, die dieses System nicht akzeptiert. Bitten Sie den Herausgeber der App um eine aktualisierte Version und installieren Sie dann diese.',
         unfitOrInstalled: 'Entweder diese Version oder die hier bereits installierte Kopie verwendet Einstellungen, die dieses System nicht akzeptiert. Die technischen Details nennen, welche es ist. Ist es diese Version, bitten Sie den Herausgeber der App um eine aktualisierte. Ist es die installierte Kopie, deinstallieren Sie sie und installieren Sie dann erneut.',
         registerFailed: 'Dieses System konnte die App nicht laden. Möglicherweise verwendet eine andere App bereits dieselben Namen. Senden Sie die technischen Details an den Herausgeber der App.',
