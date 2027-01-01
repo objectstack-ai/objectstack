@@ -4,6 +4,7 @@
 · **Amended** (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588), maintainer, verbatim: 「认所有者，配套恢复」) — dated note under D2's permissions: `allowRestoreOwnDeleted` is the grant paired with [ADR-0090](./0090-permission-model-v2-concept-convergence.md)'s own-row delete bit, and `everyone` may carry it. D1 to D7 are left as written.
 · **Amended** (2026-12-26, [#45882](https://github.com/objectstack-ai/objectstack/issues/45882), maintainer, verbatim: 「加恢复前、恢复后两个事件」) — dated note at the end of D2: a restore dispatches two hook events, `beforeRestore` and `afterRestore`, so an app's rule can refuse a restore. A restore is still not a create, and no insert hook runs. D1 to D7 are left as written.
 · **Amended** (2026-12-27, [#46263](https://github.com/objectstack-ai/objectstack/pull/46263)) — a dated note at the end of D2's permissions ([#46140](https://github.com/objectstack-ai/objectstack/pull/46140)): listing an object's entries and reading a detail row's values follow read on the object; and a dated sentence in [D5](#d5--the-readers-that-will-exist-and-the-keys-that-stay-retired)'s bin-admin grant row, that `manageRecycleBin` is a high-privilege bit refused on an anchor binding ([ADR-0090](./0090-permission-model-v2-concept-convergence.md) D5). D1 to D7 are left as written.
+· **Amended** (2027-01-01, [#47088](https://github.com/objectstack-ai/objectstack/issues/47088), maintainer, the option chosen, verbatim: 「还原成功,该字段清空并提示」) — dated note at the end of D2, on a row that names a record that is gone when it is restored: an optional reference comes back empty, and the restore's answer says so; a required lookup refuses the restore ([#47079](https://github.com/objectstack-ai/objectstack/issues/47079), maintainer, verbatim: 「两项都同意」). It adds one refusal to D2's list and one exception to "a restore writes each row as the snapshot holds it" in the note of 2026-12-26. D1 to D7 are left as written.
 - **Date**: 2026-11-05
 - **Card**: [#30234](https://github.com/objectstack-ai/objectstack/issues/30234) (#3146 slice 1), the first of the
   four children. The card restates the ruling; where the two differ in words, the ruling binds.
@@ -269,6 +270,35 @@ this record keeps.
 > entry follows read on the object.** Listing an object's entries needs the read of that object, its
 > `requiredPermissions` included. A detail row's values need the read of the row's own object by a
 > grant, and that object's API to expose `get`; otherwise the row keeps its `id` alone.
+
+> **Note (2027-01-01, [#47088](https://github.com/objectstack-ai/objectstack/issues/47088)) — a row that names a record
+> that is gone.** A delete clears the references that live rows hold to the record it removes. A row that was itself in the
+> bin then is passed by, so its snapshot can name a record that no longer exists. A record is gone when it is
+> neither live nor a row of the same entry.
+>
+> **A required lookup refuses the restore.** The maintainer, 2026-12-30, verbatim: 「两项都同意」 (ruling record
+> [`8205423233`](https://github.com/objectstack-ai/objectstack/issues/47079#issuecomment-8205423233)). The refusal names the
+> field and, when another entry holds the record, that entry: restoring it first lets this one through. A multi-valued
+> field is refused when none of its records is left; with one left, it comes back as it was.
+>
+> **An optional `lookup` or `tree` reference comes back empty**, and the restore goes through. The maintainer, 2027-01-01,
+> the option chosen, verbatim: 「还原成功,该字段清空并提示」 (ruling record
+> [`8278682247`](https://github.com/objectstack-ai/objectstack/issues/47088#issuecomment-8278682247)). A multi-valued field loses
+> the records that are gone and keeps the rest. The restore's answer lists each field that lost a record in `emptied`, as
+> `{ object, id, field }`; the key is absent when there is none. A field the person who restores may not query is emptied
+> too, and the answer leaves it out. This is the exception to "a restore writes each row as the snapshot holds it" in the
+> note of 2026-12-26: the hooks, the rollups and the `restored` event read the row with the field empty.
+>
+> **When another entry holds the record**, the emptied reference joins the references that entry re-links, so restoring
+> that record later fills the field again, under the rule of **Lookups** above. A record deleted by its own id is found by
+> key. One that went as a line of another record is looked for in at most 2,000 entries of the bin; past that the restore
+> goes through, and that field is not filled again.
+>
+> **Left as the snapshot holds it, and not in `emptied`**: the platform's own columns (who created a record, who owns it,
+> its organization); a `user` field; a required `tree`; a field whose column refuses null; the lookup that an amount's
+> `homeAmount.rateFrom` reads, because an empty one would convert the amount at another rate
+> ([ADR-0144](./0144-multi-currency-record-currency-dated-rates-write-time-home-projection.md) D5); and a reference whose
+> object is not registered or cannot be read.
 
 ### D3 — Retention in days, default 30, through a host resolver hook; open source owns the mechanism
 
