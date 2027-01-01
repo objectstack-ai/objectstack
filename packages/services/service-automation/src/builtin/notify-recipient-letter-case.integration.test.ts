@@ -115,6 +115,22 @@ describe('[#47530] an address in a notify step, spelled in another letter case',
             .toEqual({ success: true, message: '', inbox: ['u_mail'], mailed: ['mail@example.com'] });
     });
 
+    it('reads the accounts of a whole list at once: one read for the check, one for each of the two deliveries', async () => {
+        const run = await boot();
+        const engine = ql!;
+        const find = engine.find.bind(engine);
+        const asked: unknown[] = [];
+        engine.find = (async (object: string, query: any, options: any) => {
+            if (object === 'sys_user' && query?.where?.email !== undefined) asked.push(query.where.email);
+            return find(object, query, options);
+        }) as typeof engine.find;
+        const out = await run({
+            recipients: ['Mail@Example.com', 'nobody@example.com', 'elsewhere@example.com'], channels: ['inbox', 'email'],
+        });
+        expect(out).toMatchObject({ success: true, inbox: ['u_mail'] });
+        expect(asked).toHaveLength(3);
+    });
+
     it.each([['inbox'], ['email']])('names a user when an expression computes it, on %s', async (channel) => {
         const run = await boot();
         const out = await run({ recipients: CEL('record.owner_email'), channels: channel }, { id: 'l1', owner_email: 'Mail@Example.com' });

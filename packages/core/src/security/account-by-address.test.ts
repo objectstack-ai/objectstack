@@ -71,6 +71,11 @@ describe('accountIdsByAddress — the account an e-mail address names for a reci
     expect(reads).toHaveLength(2);
   });
 
+  it('finds an account stored in mixed case by another spelling where its exact one is in the same list', async () => {
+    const both = await accountIdsByAddress(['max.mixed@example.com', 'Max.Mixed@Example.com'], store(ACCOUNTS).read);
+    expect([...both.values()]).toEqual(['u_mixed', 'u_mixed']);
+  });
+
   it('answers a row without an id, or a read without rows, as no account, and passes a failed read on', async () => {
     expect(await accountIdByAddress('a@b.example', async () => [{ id: '', email: 'a@b.example' }])).toBeUndefined();
     expect(await accountIdByAddress('a@b.example', async () => undefined)).toBeUndefined();

@@ -17,7 +17,9 @@
  * index on `sys_user.email` answers. That is the whole look-up, on purpose: most
  * addresses a notification names belong to no user, and reading every account
  * in any letter case for each of them costs a scan of the table. So an account
- * stored in mixed case (written past sign-up) answers its exact spelling only.
+ * stored in mixed case (written past sign-up) is sure to answer its exact
+ * spelling only. Another spelling finds it where the read returned it anyway,
+ * because the store ignores case or the same list holds its exact spelling.
  *
  * ⛔ Not the rule for who may decide an approval. `accountsOfAddress` in
  * `@objectstack/plugin-approvals` reads every letter case, and names nobody
