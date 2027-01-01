@@ -428,7 +428,12 @@ const INERT_CONDITION_NODE_TYPES = new Set([
 ]);
 
 /** Node types that perform a data operation — the ones `flow.runAs` governs (#1888). */
-const DATA_NODE_TYPES = new Set(['get_record', 'create_record', 'update_record', 'delete_record']);
+const DATA_NODE_TYPES = new Set([
+  'get_record', 'create_record', 'update_record', 'delete_record',
+  // [#47724] `approval-reassign-node.ts` resolves the same run identity
+  // (`AutomationEngine.dataContextOf`) and is refused the same way without one.
+  APPROVAL_REASSIGN_NODE_TYPE,
+]);
 
 /**
  * #14394 — node types whose executor can end a run: it returns `success: false`

@@ -197,7 +197,7 @@ export const FLOW_PAUSE_CAPABLE_NODE_TYPES: readonly string[] = [
  * `decision` branch list the executor cannot read. A builtin VALUE rule with
  * it (#21898): a value a builtin node's executor contract refuses, where the
  * build can know what the run will parse. And KEY MEMBERSHIP: the declared
- * `approval` contract is judged whole (#21850), and a key a builtin's executor
+ * `approval` and `approval_reassign` contracts are judged whole (#21850), and a key a builtin's executor
  * contract does not declare is refused (#21982) for every builtin
  * `builtinNodeConfigKeysJudged` names — every one, `try_catch` included since
  * its `retry` closed (#22343) — so this parse is the one judge of those keys at
@@ -1848,9 +1848,9 @@ export const FlowSchema = lazySchema(() => strictObject(
   //    in `flow-value-slot-template.ts` ("The doors that run it"). A KEY its
   //    contract does not declare is refused too (#21982), for every builtin
   //    `builtinNodeConfigKeysJudged` names (every one, `try_catch` included
-  //    since #22343), a body-less legacy `loop` included. The one plugin node contract the spec declares, `approval`
-  //    (#21850), is judged WHOLE — its executor refuses the node on any
-  //    contract finding — so its undeclared keys are refused here too;
+  //    since #22343), a body-less legacy `loop` included. The plugin node contracts the spec declares, `approval`
+  //    (#21850) and `approval_reassign`, are judged WHOLE — their executors
+  //    refuse the node on any contract finding — so undeclared keys are refused here too;
   //  - a `decision` branch list the executor cannot read — `conditions` not an
   //    array, a branch that is not an object, and a branch whose `label` is
   //    absent, blank or not text. The last one never failed a run at all: the

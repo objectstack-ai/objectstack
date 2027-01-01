@@ -561,6 +561,7 @@ describe('what is told from the definition', () => {
     ['one that does not say', 'decision', [undefined], false],
     ['the first of an approval', 'approval', ['plugin'], true],
     ['the first of a revise window', 'approval_revise', ['plugin'], true],
+    ['the first of a hand-over', 'approval_reassign', ['plugin'], true],
     ['the approvals plugin\'s, after one of another plugin', 'approval', ['plugin', 'plugin'], false],
     ['any, of a type that is not known', 'of_a_plugin', ['plugin', 'plugin'], true],
     ['none', 'decision', [], true],
