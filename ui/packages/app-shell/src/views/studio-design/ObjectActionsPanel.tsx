@@ -38,7 +38,8 @@
  * that gives it a target writes it to the draft; from then on it is an ordinary
  * action. Same hold, and same known cost, as a new validation rule waiting for
  * its condition (objectui#11820, `ObjectValidationsPanel.tsx`): leaving the
- * view or the object first drops it, and Publish does not wait for it.
+ * view or the object drops it, once the person has said so (objectstack#46635),
+ * and Publish does not wait for it.
  *
  * ## An action name is taken once
  *
@@ -95,6 +96,8 @@ import {
 import { StudioEmptyState, StudioEmptyStateAction } from './StudioEmptyState.js';
 import type { PairActionsDoor, PairObjectActions } from './pairObjectActions.js';
 import { RailCustomizationFilter, RailCustomizationMark, useRailCustomizationsOnly } from './StudioRailCustomizations.js';
+import { ReadOnlyReason } from './ReadOnlyReason.js';
+import { useRegisterUnsavedEdits } from '../../chrome/unsavedEdits.js';
 import { FlowLedgerSwitch } from './FlowLedgerSwitch.js';
 import { StudioAiDraftNotice } from './StudioAiDraftNotice.js';
 import { useActionLedger } from '../setup/packagedActionLedger.js';
@@ -280,6 +283,9 @@ export function ObjectActionsPanel({
     () => held.filter((h) => h.on === objectName).map((h) => h.action),
     [held, objectName],
   );
+  // objectstack#46635 — it lives in this panel alone, so the menu, another tab,
+  // the close button and a reload ask before it is dropped.
+  useRegisterUnsavedEdits(heldHere.length > 0, t('engine.edit.unsavedLeaveConfirm', locale), true);
   const addedListed = React.useMemo(() => added.rows.map((r) => ({ ...r.body, name: r.name }) as ActionItem), [added.rows]);
   const allListed = React.useMemo(
     // A held action is listed once: from the moment its write lands, as the pair's.
@@ -833,18 +839,24 @@ export function ObjectActionsPanel({
                 className="m-2 mb-0"
               />
             )}
-            {/* eslint-disable-next-line react-hooks/static-components -- useRegisteredMetadataDefaultInspector returns a registered component (stable), not one created during render */}
-            <Inspector
-              type="action"
-              name={String(sel.name ?? '')}
-              draft={(selRow ? selRow.body : sel) as Record<string, unknown>}
-              onPatch={patchSelected}
-              readOnly={!editable(sel.name)}
-              locale={locale}
-              serverSchema={actionSchema}
-              serverForm={actionForm}
-              onBlockingIssuesChange={(count) => reportCel(String(sel.name ?? ''), count)}
-            />
+            {/* objectstack#46635 — an action this panel may not edit: every control below is disabled for one reason. */}
+            <ReadOnlyReason
+              reason={editable(sel.name) ? null : t('engine.studio.pkg.readonlyHint', locale)}
+              label={labelText(sel.label, String(sel.name ?? ''), locale)}
+            >
+              {/* eslint-disable-next-line react-hooks/static-components -- useRegisteredMetadataDefaultInspector returns a registered component (stable), not one created during render */}
+              <Inspector
+                type="action"
+                name={String(sel.name ?? '')}
+                draft={(selRow ? selRow.body : sel) as Record<string, unknown>}
+                onPatch={patchSelected}
+                readOnly={!editable(sel.name)}
+                locale={locale}
+                serverSchema={actionSchema}
+                serverForm={actionForm}
+                onBlockingIssuesChange={(count) => reportCel(String(sel.name ?? ''), count)}
+              />
+            </ReadOnlyReason>
           </>
         ) : (
           /* objectui#6795 part C — this branch used to render the action's own

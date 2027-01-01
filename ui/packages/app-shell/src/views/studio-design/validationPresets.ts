@@ -67,6 +67,8 @@ export interface PresetFieldOpt {
   type?: string;
   hidden?: boolean;
   system?: boolean;
+  /** Written by the platform or a calculation, never typed by a person. */
+  readonly?: boolean;
 }
 
 /**
@@ -118,7 +120,10 @@ export const VALIDATION_PRESETS: ReadonlyArray<ValidationPreset> = [
     type: 'cross_field',
     labelKey: 'engine.studio.rules.preset.endAfterStart',
     plan: (fields, locale) => {
-      const own = ownFields(fields);
+      // objectstack#46635 — dates a person enters: the message asks them to
+      // correct one. Users offered "Ban Expires" with "Locked Until" here, two
+      // dates the platform writes.
+      const own = ownFields(fields).filter((f) => !f.readonly);
       for (const type of DATE_TYPES) {
         const dates = own.filter((f) => f.type === type);
         if (dates.length < 2) continue;
