@@ -57,7 +57,6 @@ import {
 } from './bundledReads.js';
 import { KeyedReads } from './keyedReads.js';
 import { recordPagesOf } from './recordPagesRead.js';
-import { packageOf } from '../utils/deriveRelatedLists.js';
 
 // `MetadataTypeStatus` is `@object-ui/react`'s, the one authority: the status
 // `MetadataContextValue.getTypeStatus` returns is the same four words this
@@ -671,6 +670,18 @@ function applyViewItem(bucket: ViewBucket, view: any, from: string | undefined):
   bucket.listViews[key] = entry;
   bucket.packages.add(from);
   if (view.isDefault) bucket.primary = entry;
+}
+
+/**
+ * The package a served object or view belongs to, or `undefined` for none: the
+ * key is absent or empty, or `sys_metadata`, the server's stamp for a
+ * definition bound to no package. `deriveRelatedLists` reads it the same way;
+ * it is not imported from there, because this provider loads with every page
+ * and that module's graph must not.
+ */
+function packageOf(served: { _packageId?: unknown } | null | undefined): string | undefined {
+  const id = served?._packageId;
+  return typeof id === 'string' && id !== '' && id !== 'sys_metadata' ? id : undefined;
 }
 
 const newViewBucket = (): ViewBucket => ({ listViews: {}, packages: new Set() });

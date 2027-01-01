@@ -397,8 +397,8 @@ interface MergedObjectLike {
   _packageId?: unknown;
 }
 
-/** The package a served object or view belongs to, or `undefined` for none (absent, empty, or bound to no package). */
-export function packageOf(object: { _packageId?: unknown } | null | undefined): string | undefined {
+/** The package an object belongs to, or `undefined` for none (absent, empty, or bound to no package). */
+function packageOf(object: MergedObjectLike | null | undefined): string | undefined {
   const id = object?._packageId;
   return typeof id === 'string' && id !== '' && id !== NO_PACKAGE ? id : undefined;
 }
