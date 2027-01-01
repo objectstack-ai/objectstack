@@ -134,9 +134,10 @@ const USER_OBJECT = 'sys_user';
 /**
  * Audience-spec prefixes the messaging service would EXPAND; a mention names
  * one person. Kept in step with the messaging `RecipientResolver`'s selector
- * prefixes: `org:` is its organization-wide namespace (`org:members`).
+ * prefixes: `org:` is its organization-wide namespace (`org:members`), and
+ * `queue:` / `queue_of:` name the members of an ownership queue.
  */
-const NON_USER_PREFIXES = ['role:', 'team:', 'owner_of:', 'org:'];
+const NON_USER_PREFIXES = ['role:', 'team:', 'owner_of:', 'org:', 'queue:', 'queue_of:'];
 
 /**
  * The mentioned users who may be notified about this comment: each resolved
@@ -287,8 +288,8 @@ type MentionedUser = { ok: true; id: string } | { ok: false; reason: MentionWith
  * One `mentions` entry → the user it names. The field holds user ids; an
  * email-shaped entry is looked up to its user (identity only — whether that
  * user may be notified is the read check's question, never this lookup's).
- * An audience expansion (`role:` / `team:` / `owner_of:` / `org:`) names no
- * single person and is not a mention.
+ * An audience expansion (`role:` / `team:` / `owner_of:` / `org:` / `queue:` /
+ * `queue_of:`) names no single person and is not a mention.
  *
  * An email is looked up the way sign-in looks one up: identity stores
  * `sys_user.email` lowercased, and sign-in queries the lowercased address, so

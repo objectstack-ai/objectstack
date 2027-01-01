@@ -1,7 +1,8 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { accountIdsByAddress, hasPlatformAdminStanding } from '@objectstack/core';
-import type { IDataEngine } from '@objectstack/spec/contracts';
+import type { IDataEngine, IOwnershipQueueService } from '@objectstack/spec/contracts';
+import { resolveInjectedColumnProvenance } from '@objectstack/spec/data';
 import { createRecordWallOrganizationResolver, type RecordOrganizationResolver } from '@objectstack/metadata-core';
 import { isObjectAbsentError } from '@objectstack/types';
 import type { Audience, AudienceSpec } from './messaging-service.js';
@@ -52,6 +53,14 @@ export const ORGANIZATION_MEMBERS_AUDIENCE = 'org:members';
 /** The selector namespace {@link ORGANIZATION_MEMBERS_AUDIENCE} lives in; reserved whole. */
 export const ORGANIZATION_AUDIENCE_PREFIX = 'org:';
 
+/** The prefix of a `queue:NAME` audience — the members of that ownership queue (ADR-0142) in the emitting organization. */
+const QUEUE_AUDIENCE_PREFIX = 'queue:';
+/** The prefix of a `queue_of:OBJECT:ID` audience — the members of the ownership queue that record sits in. */
+const QUEUE_OF_AUDIENCE_PREFIX = 'queue_of:';
+/** The two columns that say which queue a record sits in (ADR-0142 D3): `queue` names it, and `owner_id` is empty. */
+const QUEUE_FIELD = 'queue';
+const QUEUE_OWNER_FIELD = 'owner_id';
+
 /** The prefix of a `role:NAME` audience — the holders of that role in the emitting organization. */
 export const ROLE_AUDIENCE_PREFIX = 'role:';
 
@@ -90,6 +99,13 @@ export interface RecipientResolverOptions {
     /** Resolve the runtime data engine. `undefined` on a minimal/test stack. */
     getData(): IDataEngine | undefined;
     logger: RecipientResolverLogger;
+    /**
+     * The `ownership-queue` service `queue:` and `queue_of:` expand through,
+     * asked on every use. Absent, or answering `undefined` (a composition
+     * without `@objectstack/plugin-sharing`), there is no queue: both name
+     * nobody, with a warning that says so.
+     */
+    getOwnershipQueues?(): QueueMemberSource | undefined;
     /** Identity object for email→id resolution (default {@link USER_OBJECT}). */
     userObject?: string;
     /** Membership object for `role:` (default {@link MEMBER_OBJECT}). */
@@ -102,10 +118,20 @@ export interface RecipientResolverOptions {
     membershipPageSize?: number;
 }
 
+/** The one member of the ownership-queue service the resolver reads, looked up structurally. */
+export type QueueMemberSource = Pick<IOwnershipQueueService, 'expandMembers'>;
+
 export interface ResolveContext {
     /**
-     * The emitting organization: the one organization `role:` and
-     * `org:members` resolve in — both resolve to nobody without it — the one
+     * The package the audience was written in, which a `queue:` name is read
+     * from (ADR-0150 D3, `OwnershipQueueCallerPackage`); absent, the
+     * environment-wide read. No other spec reads it.
+     */
+    callerPackageId?: string;
+    /**
+     * The emitting organization: the one organization `role:`, `queue:`,
+     * `queue_of:` and `org:members` resolve in — each resolves to nobody
+     * without it — the one
      * a `team:` team and an `owner_of:` record are read in, and the one every
      * recipient the audience resolves to must be a member of, whatever spec
      * produced it.
@@ -173,6 +199,12 @@ interface ResolvedRecipient {
  *   - `'team:<id>'`           → `sys_team_member` where `team_id = id`, for a team of the emitting organization
  *   - `'owner_of:<obj>:<id>'` → the owner field of that record, read in the emitting organization
  *   - `{ ownerOf: { object, id } }` → same, structured form
+ *   - `'queue:<name>'`        → the members of that ownership queue in the emitting organization (nobody without one)
+ *   - `'queue_of:<obj>:<id>'` → the members of the queue that record sits in (`owner_id` empty, `queue` set); nobody when it sits in none
+ *
+ * The two queue specs (ADR-0142) are expanded by the `ownership-queue` service,
+ * the one reader of who is in a queue, which the queue's access path and a
+ * `queue` approver also ask. This package reads no queue table of its own.
  *
  * Every recipient an emit resolves is a member of its organization
  * ({@link ResolveContext.organizationId}), whatever spec produced it: the
@@ -279,6 +311,17 @@ export class RecipientResolver {
             const sep = rest.indexOf(':');
             if (sep > 0) return ids(await this.resolveOwnerOf(rest.slice(0, sep), rest.slice(sep + 1), data, ctx));
             this.opts.logger.warn(`[recipients] malformed owner_of spec '${value}'; skipped`);
+            return [];
+        }
+        if (value.startsWith(QUEUE_AUDIENCE_PREFIX)) {
+            return ids(await this.resolveQueue(value.slice(QUEUE_AUDIENCE_PREFIX.length).trim(), ctx, ctx.callerPackageId));
+        }
+        if (value.startsWith(QUEUE_OF_AUDIENCE_PREFIX)) {
+            // Split as `owner_of:` is: the id may itself contain ':'.
+            const rest = value.slice(QUEUE_OF_AUDIENCE_PREFIX.length);
+            const sep = rest.indexOf(':');
+            if (sep > 0) return ids(await this.resolveQueueOf(rest.slice(0, sep), rest.slice(sep + 1), data, ctx));
+            this.opts.logger.warn(`[recipients] malformed queue_of spec '${value}'; skipped`);
             return [];
         }
         if (looksLikeEmail(value)) {
@@ -631,15 +674,8 @@ export class RecipientResolver {
     ): Promise<string[]> {
         if (!object || !id || !data) return [];
         try {
-            const organizationId = ctx.organizationId;
-            const wall = organizationId ? this.wallFor(data).organizationFieldFor(object) : null;
-            const rec = await data.findOne(
-                object,
-                { where: { id }, fields: ['id', ...this.ownerFields, ...(wall ? [wall] : [])] },
-                { context: organizationId ? { ...FAN_OUT_SYSTEM_CONTEXT, tenantId: organizationId } : FAN_OUT_SYSTEM_CONTEXT },
-            );
+            const rec = await this.recordInOrganization(object, id, this.ownerFields, data, ctx.organizationId);
             if (!rec) return [];
-            if (wall && rec[wall] !== organizationId) return [];
             for (const f of this.ownerFields) {
                 const v = rec[f];
                 if (typeof v === 'string' && v.length > 0) return [v];
@@ -649,6 +685,123 @@ export class RecipientResolver {
             this.opts.logger.warn(`[recipients] owner_of '${object}:${id}' lookup failed (${msg(err)}); 0 recipients`);
             return [];
         }
+    }
+
+    /**
+     * `fields` of one record, read in `organizationId` (see
+     * {@link resolveOwnerOf}), or `null` when it is missing or is another
+     * organization's. A read that fails throws to the caller.
+     */
+    private async recordInOrganization(
+        object: string,
+        id: string,
+        fields: readonly string[],
+        data: IDataEngine,
+        organizationId: string | undefined,
+    ): Promise<Record<string, unknown> | null> {
+        const wall = organizationId ? this.wallFor(data).organizationFieldFor(object) : null;
+        const rec = await data.findOne(
+            object,
+            { where: { id }, fields: ['id', ...fields, ...(wall ? [wall] : [])] },
+            { context: organizationId ? { ...FAN_OUT_SYSTEM_CONTEXT, tenantId: organizationId } : FAN_OUT_SYSTEM_CONTEXT },
+        );
+        if (!rec || (wall && rec[wall] !== organizationId)) return null;
+        return rec;
+    }
+
+    /**
+     * `queue:` → the members of the ownership queue of that name in the
+     * emitting organization, each named once however many member rows reach
+     * them: the answer of `IOwnershipQueueService.expandMembers`, the reader
+     * the queue's access path and a `queue` approver share.
+     *
+     * Asked as the approver slate asks it (ADR-0142 D2, D6): on the
+     * `'addressing'` purpose, because a message tells people of work and
+     * confers no access, and with `onFailedRead: 'refuse'`, so a membership
+     * read that failed is logged as one and ⛔ never as an empty queue. An
+     * empty queue and a name no queue has are one answer, 0 recipients, with a
+     * warning naming the queue.
+     *
+     * With no emitting organization there is no read, as for `role:`: an
+     * organization's own queue is its own.
+     */
+    private async resolveQueue(name: string, ctx: ResolveContext, callerPackageId?: string): Promise<string[]> {
+        const organizationId = ctx.organizationId;
+        if (!name) {
+            this.opts.logger.warn(`[recipients] '${QUEUE_AUDIENCE_PREFIX}' names no queue; skipped`);
+            return [];
+        }
+        if (!organizationId) {
+            this.opts.logger.warn(
+                `[recipients] queue '${name}' names the members of that queue in the emitting organization, and this `
+                + 'emit names no organization; 0 recipients — pass organizationId to emit()',
+            );
+            return [];
+        }
+        const queues = this.opts.getOwnershipQueues?.();
+        if (typeof queues?.expandMembers !== 'function') {
+            this.opts.logger.warn(
+                `[recipients] queue '${name}' cannot be expanded: no ownership-queue service is registered, so this `
+                + 'deployment has no queues; 0 recipients — @objectstack/plugin-sharing registers it',
+            );
+            return [];
+        }
+        try {
+            const users = await queues.expandMembers(name, organizationId, {
+                purpose: 'addressing',
+                onFailedRead: 'refuse',
+                ...(callerPackageId ? { callerPackageId } : {}),
+            });
+            if (users.length === 0) {
+                this.opts.logger.warn(
+                    `[recipients] queue '${name}' has no members in organization '${organizationId}', or no queue of `
+                    + 'that name exists there; 0 recipients',
+                );
+            }
+            return users;
+        } catch (err) {
+            this.opts.logger.warn(`[recipients] the members of queue '${name}' could not be read (${msg(err)}); 0 recipients`);
+            return [];
+        }
+    }
+
+    /**
+     * `queue_of:` → the members of the queue the referenced record SITS IN
+     * (ADR-0142 D3): its `queue` column names one and its `owner_id` is empty.
+     * A record with an owner sits in no queue, whatever home queue `queue`
+     * still names, and a record in no queue is an empty answer.
+     *
+     * The record is read as `owner_of:` reads one ({@link resolveOwnerOf}), its
+     * two columns and nothing else: a record of another organization answers as
+     * a missing one. Only the platform's own `queue` column says so, never a
+     * field an author named `queue`. The queue name is the record's, written by
+     * no package, so it is read environment-wide, as the access path reads it.
+     */
+    private async resolveQueueOf(
+        object: string,
+        id: string,
+        data: IDataEngine | undefined,
+        ctx: ResolveContext,
+    ): Promise<string[]> {
+        if (!object || !id || !data) return [];
+        const schema = (data as unknown as { getSchema?: (name: string) => unknown }).getSchema?.(object);
+        if (schema && resolveInjectedColumnProvenance(schema, QUEUE_FIELD) !== 'injected-provisioned') {
+            this.opts.logger.warn(
+                `[recipients] queue_of '${object}:${id}': a record of '${object}' sits in no ownership queue, because `
+                + 'the object carries no queue column of the platform; 0 recipients',
+            );
+            return [];
+        }
+        let queue: unknown;
+        try {
+            const rec = await this.recordInOrganization(object, id, [QUEUE_OWNER_FIELD, QUEUE_FIELD], data, ctx.organizationId);
+            if (!rec || rec[QUEUE_OWNER_FIELD]) return [];
+            queue = rec[QUEUE_FIELD];
+        } catch (err) {
+            this.opts.logger.warn(`[recipients] queue_of '${object}:${id}' lookup failed (${msg(err)}); 0 recipients`);
+            return [];
+        }
+        return typeof queue === 'string' && queue ? this.resolveQueue(queue, ctx) : [];
     }
 
     /** The wall-column reader for `data`, built once per engine. */
