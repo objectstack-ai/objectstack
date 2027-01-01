@@ -80,9 +80,10 @@ import {
   mssqlAsciiLowerSql,
   mssqlCaseExactSql,
   mysqlAsciiLowerBinarySql,
+  phoneDigitsMatchSql,
   textMatchLikePattern,
 } from '@objectstack/core';
-import { expandEmptyOperator, likePatternToGlobPattern } from '@objectstack/spec/data';
+import { expandEmptyOperator, isPhoneDigits, likePatternToGlobPattern, type PhoneDigits } from '@objectstack/spec/data';
 import type { SqlDialectName } from './schema-drift.js';
 import {
   type isMultiValuedColumn,
@@ -770,9 +771,28 @@ export function applyNullSafeNegative(builder: any, method: string, field: strin
   });
 }
 
+/**
+ * A `PhoneDigits` comparand as `{sql, bindings}` for knex's `whereRaw`: the
+ * knex half of `@objectstack/core`'s `phoneDigitsMatchSql`, as
+ * {@link textMatchPredicate} is of `dialectTextMatchSql`.
+ */
+function phoneDigitsPredicate(dialect: SqlDialectName, field: string, comparand: PhoneDigits): { sql: string; bindings: unknown[] } {
+  const bindings: unknown[] = [];
+  const sql = phoneDigitsMatchSql(dialect, comparand, {
+    column: () => { bindings.push(field); return '??'; },
+    value: (v) => { bindings.push(v); return '?'; },
+  });
+  return { sql, bindings };
+}
+
 /** The body of `SqlDriver#applyLike`; the method's docblock there is its contract. */
 export function applyLike(this: Pick<PredicateEmitterHost, 'dialectName'>, builder: any, method: string, field: string, value: unknown, shape: TextMatchShape, negate = false, fold = false, guidColumn = false): void {
   const rawMethod = method.startsWith('or') ? 'orWhereRaw' : 'whereRaw';
+  if (isPhoneDigits(value)) {
+    const match = phoneDigitsPredicate(this.dialectName, field, value);
+    builder[rawMethod](match.sql, match.bindings);
+    return;
+  }
   const { sql, bindings } = guidColumn && this.dialectName === 'mssql'
     ? mssqlGuidTextMatch(field, value, shape, negate, fold)
     : textMatchPredicate(this.dialectName, field, value, shape, negate, fold);

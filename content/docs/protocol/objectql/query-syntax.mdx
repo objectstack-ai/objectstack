@@ -1382,6 +1382,16 @@ find `ACME Corp` — search is case-insensitive.
 `status` option *labels* are matched case-insensitively too, by a separate
 label→value mapping in the expansion rather than by the operator.
 
+A `phone` field is matched by its digits: ordinary spaces, hyphens, brackets, dots and a leading
+`+` or `00` make no difference, in what is typed and in what is stored. `(202) 555 0133`
+finds `+12025550133`, in records saved before this too, and the stored text is not
+changed. Words next to each other that hold only telephone characters are also looked for
+joined, as one number, beside the word-by-word reading above, so the two readings together
+find it. Two numbers in a row still mean a record that holds both. A term with any other character (`x12`) or with fewer than three digits is
+matched as text. The SQL drivers compare digits; on a driver that does not declare
+`supports.phoneDigitsMatch`, `driver-memory` and `driver-mongodb` among them, a `phone`
+field is searched as text.
+
 <Callout type="info">
   **Measured today: both operators mean one thing on every driver.** The `$contains` alignment
   is complete: `SqlDriver` is
