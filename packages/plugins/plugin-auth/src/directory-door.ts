@@ -218,7 +218,8 @@ export interface DirectoryDoor {
    * A platform administrator drops the removed ids of one provider, one with no
    * entry here any more included. `unreadable`: those made under another crypto
    * key or under none, which stop every creation; the others stay removed. `all`:
-   * every one, so that the next run may create each of these people again.
+   * every one. What is dropped is forgotten, so the sync that offers this makes
+   * its next run a first run again: it creates nobody before its list is confirmed.
    */
   dropRemovedIds(input: { providerId: string; which: 'unreadable' | 'all'; by: DirectoryActor }): Promise<{ ok: true } | DirectoryRefused>;
   /**
@@ -933,7 +934,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       await assertActor(engine, input.by, { administratorOnly: true });
       await acting(input.providerId, input.by, () => (input.which === 'all'
         ? forgetProvidersIds(engine, input.providerId)
-        : reading('The crypto key of the removed ids', () => forgetUnreadableIds(engine, input.providerId))));
+        : reading('The removed ids', () => forgetUnreadableIds(engine, input.providerId))));
       await audit(engine, { action: 'delete', providerId: input.providerId, userId: null, by: input.by, event: 'directory.removed_ids_dropped', detail: { which: input.which } });
       return { ok: true };
     }),

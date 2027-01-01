@@ -531,6 +531,30 @@ describe('every removal leaves the record', () => {
     }
   });
 
+  it('for want of its audit row neither, which is written once the removal is committed', async () => {
+    const s = await boot();
+    for (const id of ['m-1', 'm-2']) await created(s, id);
+    vi.spyOn(s.engine as any, 'getKeyedDigest').mockReturnValue(undefined);
+    const order: string[] = [];
+    const insert = s.engine.insert.bind(s.engine);
+    vi.spyOn(s.engine, 'insert').mockImplementation(async (object: string, ...rest: any[]) => {
+      if (object === 'sys_audit_log' && String(rest[0]?.metadata).includes('removed_id_unreadable')) {
+        order.push('audit');
+        throw new Error('read-only');
+      }
+      return (insert as any)(object, ...rest);
+    });
+    const remove = (id: string, then: () => void) => s.engine.transaction(async () => {
+      await s.engine.delete('sys_account', { where: { provider_id: CORP, account_id: id }, multi: true, context: { isSystem: true } } as never);
+      then();
+    }, undefined, { require: true });
+    await expect(remove('m-1', () => { throw new Error('undo'); })).rejects.toThrow('undo');
+    expect(order).toEqual([]);
+    await remove('m-2', () => order.push('removed'));
+    expect(order).toEqual(['removed', 'audit']);
+    expect(await binding(s.knex, 'm-2')).toBeUndefined();
+  });
+
   it('the operator\'s reset, in a process that reads no sign-in configuration', async () => {
     const s = await boot();
     const email = 'member@acme.example.test';

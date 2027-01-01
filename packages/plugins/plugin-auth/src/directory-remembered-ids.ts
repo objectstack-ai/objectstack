@@ -78,6 +78,8 @@ export interface RememberedIdEngine {
   delete(object: string, options?: unknown): Promise<unknown>;
   getKeyedDigest?(): ((plain: string) => Promise<string>) | undefined;
   getSchema?(object: string): unknown;
+  /** `ObjectQL.runAwaitedAfterOpenUnitsCommit`. */
+  runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>): Promise<void>;
 }
 
 const providerPrefix = (providerId: string): string => `${PREFIX}:${encodeURIComponent(providerId)}:`;
@@ -119,7 +121,7 @@ async function assertOneKey(engine: RememberedIdEngine, providerId: string): Pro
   if (other.length > 0) {
     throw new Error(
       `the ids removed from '${providerId}' were recorded under another crypto key, or under none, and cannot be compared any more; `
-        + 'a platform administrator has to drop these records (dropRemovedIds, which: unreadable) and look at the next list of people',
+        + 'put the former key back, or a platform administrator has to drop these records (dropRemovedIds, which: unreadable), and the run after that is a first run again, whose list is confirmed',
     );
   }
 }
@@ -177,36 +179,44 @@ async function rememberId(engine: RememberedIdEngine, providerId: string, accoun
     unreadable = true;
     identifier = `${providerPrefix(providerId)}${NO_KEY}:`;
     logger?.warn(
-      '[auth] a sign-in method was removed and its id could not be recorded: the data engine has no crypto provider, or the one it has did not answer. A directory sync of this provider creates nobody until a platform administrator drops the records it cannot read.',
+      `[auth] a sign-in method of '${providerId}' was removed and its id could not be recorded: there is no crypto key to digest it with, or its provider did not answer. A directory sync of '${providerId}' creates nobody until a platform administrator drops the records it cannot read.`,
       { providerId, error: (error as Error)?.message ?? String(error) },
     );
   }
   if ((await writeRecord(engine, providerId, identifier)) && unreadable) await auditUnreadable(engine, providerId, logger);
 }
 
-/** The one record that stops a provider's creations, in the audit log: when it came, for whoever has to drop it. */
+/**
+ * The record that stops a provider's creations, in the audit log: when the
+ * first one came, for whoever has to drop it. Written once the removal's unit
+ * of work is committed, because a refused insert inside it would undo the
+ * removal on PostgreSQL, whoever catches it.
+ */
 async function auditUnreadable(engine: RememberedIdEngine, providerId: string, logger: RememberedIdHookOptions['logger']): Promise<void> {
   if (!engine.getSchema?.(AUDIT)) return;
-  try {
-    const userId = await resolveAttributedUserId();
-    await engine.insert(
-      AUDIT,
-      {
-        action: 'create',
-        user_id: userId ?? null,
-        ...(userId ? { actor: userId } : {}),
-        object_name: VERIFICATION,
-        record_id: null,
-        metadata: JSON.stringify({ event: 'directory.removed_id_unreadable', provider_id: providerId }),
-      },
-      SYSTEM,
-    );
-  } catch (error) {
-    logger?.warn(`[auth] the ${AUDIT} row 'directory.removed_id_unreadable' was NOT written; treat this line as the record`, {
-      providerId,
-      error: (error as Error)?.message,
-    });
-  }
+  const userId = await resolveAttributedUserId();
+  const write = async (): Promise<void> => {
+    try {
+      await engine.insert(
+        AUDIT,
+        {
+          action: 'create',
+          user_id: userId ?? null,
+          ...(userId ? { actor: userId } : {}),
+          object_name: VERIFICATION,
+          record_id: null,
+          metadata: JSON.stringify({ event: 'directory.removed_id_unreadable', provider_id: providerId }),
+        },
+        SYSTEM,
+      );
+    } catch (error) {
+      logger?.warn(`[auth] the ${AUDIT} row 'directory.removed_id_unreadable' was NOT written; treat this line as the record`, {
+        providerId,
+        error: (error as Error)?.message,
+      });
+    }
+  };
+  await (engine.runAwaitedAfterOpenUnitsCommit ? engine.runAwaitedAfterOpenUnitsCommit(write) : write());
 }
 
 /** Answers whether the record is new. */
