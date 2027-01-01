@@ -336,8 +336,9 @@ function securityPluginRefusal(what: string, err: unknown): Error {
 /** `DefaultDatasourcePlugin`'s name: this stack's own, or the one a host mounts. */
 const DEFAULT_DATASOURCE_PLUGIN = 'com.objectstack.runtime.default-datasource';
 
-/** Is a plugin of this name mounted on the kernel, initialised or not? */
-function kernelMounts(ctx: PluginContext, name: string): boolean {
+/** Does the host mount a plugin of this name, on the kernel or in `extraPlugins`, initialised or not? */
+function hostMounts(ctx: PluginContext, extraPlugins: readonly Plugin[] | undefined, name: string): boolean {
+  if (extraPlugins?.some((plugin) => plugin.name === name)) return true;
   const kernel = ctx.getKernel?.() as
     | { hasPlugin?(name: string): boolean; getPlugins?(): Map<string, unknown> }
     | undefined;
@@ -350,11 +351,11 @@ function kernelMounts(ctx: PluginContext, name: string): boolean {
  * platform's tables and are left out: an OData service, and the `telemetry`
  * store that stands beside a database.
  */
-function hostDriverService(ctx: PluginContext): string | undefined {
+function hostDriverService(ctx: PluginContext, extraPlugins: readonly Plugin[] | undefined): string | undefined {
   return [...(ctx.getServices?.().keys() ?? [])].find((service) => {
     if (!service.startsWith('driver.')) return false;
     const name = service.slice('driver.'.length);
-    return name !== 'telemetry' && !kernelMounts(ctx, `com.objectstack.driver-odata.${name}`);
+    return name !== 'telemetry' && !hostMounts(ctx, extraPlugins, `com.objectstack.driver-odata.${name}`);
   });
 }
 
@@ -600,9 +601,7 @@ export class DevPlugin implements Plugin {
     //    loop below (`initDatabase`), which is where it is reported.
     //    A host that mounts a database gets none from here, connected or not:
     //    records must not go to memory because the host's database is down.
-    const hostMountsDatabase = kernelMounts(ctx, DEFAULT_DATASOURCE_PLUGIN)
-      || (this.options.extraPlugins ?? []).some((plugin) => plugin.name === DEFAULT_DATASOURCE_PLUGIN);
-    if (hostMountsDatabase) {
+    if (hostMounts(ctx, this.options.extraPlugins, DEFAULT_DATASOURCE_PLUGIN)) {
       ctx.logger.info('  ✔ Database: the host mounts its own, DevPlugin opens none');
     } else if (enabled('driver')) {
       try {
@@ -1188,7 +1187,7 @@ export class DevPlugin implements Plugin {
   private async initDatabase(ctx: PluginContext): Promise<boolean> {
     const engine = this.readEngine(ctx);
     if (!engine.present) return false;
-    const hosts = engine.defaultDriver || hostDriverService(ctx);
+    const hosts = engine.defaultDriver || hostDriverService(ctx, this.options.extraPlugins);
     if (hosts) {
       ctx.logger.info(`  ✔ Database: the host brings one (${hosts}), DevPlugin opens none`);
       return false;

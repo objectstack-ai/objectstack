@@ -235,7 +235,7 @@ describe('DevPlugin stores records in an in-memory SQLite', () => {
     it.each([
       ['an OData service', 'erp', 'com.objectstack.driver-odata.erp'],
       ['the telemetry store', 'telemetry', 'com.objectstack.driver.telemetry'],
-    ])('but %s is no database of the host', async (_what, service, plugin) => {
+    ])('but %s is no database of the host, on the kernel or in extraPlugins', async (_what, service, plugin) => {
       const driver = await sqliteDriver(file);
       Object.defineProperty(driver, 'name', { value: service });
       const auxiliary = {
@@ -243,9 +243,16 @@ describe('DevPlugin stores records in an in-memory SQLite', () => {
         version: '1.0.0',
         init: async (ctx: any) => ctx.registerService(`driver.${service}`, driver),
       };
-      const ql = await boot({}, [auxiliary]);
-      expect(ql.getDefaultDriverName()).not.toBe(service);
-      expect(ql.getDriverForObject('notes_note')).not.toBe(driver);
+      for (const start of [
+        () => boot({}, [auxiliary]),
+        () => boot({ services: bare, extraPlugins: [auxiliary, new ObjectQLPlugin()] }),
+      ]) {
+        const ql = await start();
+        expect(ql.getDefaultDriverName()).toBeDefined();
+        expect(ql.getDefaultDriverName()).not.toBe(service);
+        expect(ql.getDriverForObject('notes_note')).not.toBe(driver);
+        await kernel!.shutdown();
+      }
     }, 60_000);
   });
 

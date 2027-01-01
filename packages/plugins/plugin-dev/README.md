@@ -60,7 +60,7 @@ plugins: [
 | Service | Package | Description |
 |---------|---------|-------------|
 | ObjectQL | `@objectstack/objectql` | Data engine (query, CRUD, hooks, metadata) |
-| Database | `@objectstack/runtime` | In-memory SQLite: the native build, or wasm SQLite where that cannot load. Empty at every start. Not opened where the host mounts a `DefaultDatasourcePlugin`, whether or not that one connects, or a `DriverPlugin` before this one; `services: { driver: false }` turns it off |
+| Database | `@objectstack/runtime` | In-memory SQLite: the native build, or wasm SQLite where that cannot load. Empty at every start. Not opened where the host mounts a `DefaultDatasourcePlugin`, whether or not that one connects, or a `DriverPlugin` before this one (an OData service and the `telemetry` store do not count); `services: { driver: false }` turns it off |
 | App/Metadata | `@objectstack/runtime` | Project metadata (objects, views, apps, dashboards) |
 | Auth | `@objectstack/plugin-auth` | Authentication with dev credentials |
 | Security | `@objectstack/plugin-security` | RBAC, RLS, field-level masking |
