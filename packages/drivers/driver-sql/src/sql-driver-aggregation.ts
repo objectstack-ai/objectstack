@@ -46,6 +46,10 @@ import { objectOf } from './builder-object.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 import { pgZoneName, pgZoneNamesRead, readPgZoneNames } from './pg-zone-names.js';
+import {
+  aggregateGroupConditionColumns, aggregateGroupConditionSql, isAggregateGroupCondition,
+  type AggregateGroupCondition,
+} from './sql-driver-aggregate-having.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link AggregationFacet} read — every one of
@@ -580,7 +584,9 @@ export class AggregationFacet {
     // over the derived table runs ahead of its ORDER BY and LIMIT: one
     // statement, one round trip. A NULL ranks last in either direction; a
     // column that folds to an identity over nothing (`sum`, the counts) ranks
-    // as that identity, the value its row is served with.
+    // as that identity, the value its row is served with. [#47176] A `having`
+    // the engine hands along is the WHERE over that derived table, which the
+    // window and the cut both run after: they are of the groups it kept.
     let statement: Knex.QueryBuilder = builder;
     if (orderCut !== undefined) {
       const unknown = orderCut.orderBy.find((k) => !projected.has(k.column));
@@ -597,6 +603,14 @@ export class AggregationFacet {
         .select(this.knex.raw(`count(*) over () as ${this.aliasIdentifierSql(orderCut.totalGroupsColumn)}`))
         .from(builder.as('__os_groups'));
       if (options?.transaction) outer = outer.transacting(options.transaction as Knex.Transaction);
+      if (orderCut.having !== undefined) {
+        const unprojected = aggregateGroupConditionColumns(orderCut.having).find((column) => !projected.has(column));
+        if (unprojected !== undefined) {
+          throw aggregateOrderCutFault(`its \`having\` reads '${unprojected}', which the grouped statement does not project`);
+        }
+        const kept = aggregateGroupConditionSql(orderCut.having, this.dialectName, derivedRef, foldedOutput);
+        outer.whereRaw(kept.sql, kept.bindings);
+      }
       for (const key of orderCut.orderBy) {
         const ref = derivedRef(key.column);
         const identity = foldedOutput.get(key.column);
@@ -690,6 +704,8 @@ export interface AggregateOrderCutDirective {
   readonly limit?: number;
   /** How many groups of that order to skip before `limit` counts; absent = none. */
   readonly offset?: number;
+  /** [#47176] Which of the groups to keep before the order, the cut and the count; absent = all. */
+  readonly having?: AggregateGroupCondition;
   /** The column every row answers the pre-cut group count under. */
   readonly totalGroupsColumn: string;
 }
@@ -716,6 +732,7 @@ export function aggregateOrderCutOf(query: DriverQuery): AggregateOrderCutDirect
         && k.rank.every((v: unknown) => typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))))))
     && (d.limit === undefined || (typeof d.limit === 'number' && Number.isInteger(d.limit) && d.limit >= 1))
     && (d.offset === undefined || (typeof d.offset === 'number' && Number.isSafeInteger(d.offset) && d.offset >= 0))
+    && (d.having === undefined || isAggregateGroupCondition(d.having))
     && typeof d.totalGroupsColumn === 'string' && d.totalGroupsColumn !== '';
   if (!ok) throw aggregateOrderCutFault('malformed');
   return d as AggregateOrderCutDirective;

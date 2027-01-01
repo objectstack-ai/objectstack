@@ -91,6 +91,7 @@ import {
 // [ADR-0150 D3/D5] The one 409 answer to a refused name, the envelope the
 // `/actions` execution door answers its own refusal with.
 import { refusedNameAnswer } from './catalog-activation.js';
+import { ENVIRONMENT_OWNER, sharedActionNameAdvice, type ActionOwner } from '../action-shared-name-advice.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
@@ -394,7 +395,7 @@ function shippingPackageOf(declaration: { action: unknown; obj: unknown }): stri
  * service misses declarations: no package door writes an installed package's
  * standalone action there, so a switch answered 200 and its one row stopped the
  * other package's action too. A served declaration counts only where it has
- * ANOTHER owner than the action being switched ({@link otherOwnersObjects}).
+ * ANOTHER owner than the action being switched ({@link otherOwnersDeclarations}).
  * One owner's action on several of its own objects keeps the metadata service's
  * answer: on a kernel with an `environmentId` that is 200 for the platform's
  * `invite_user`, whose objects that service holds no copy of.
@@ -421,20 +422,24 @@ async function refuseAmbiguousActionActivation(
 ): Promise<HttpDispatcherResult | undefined> {
     const { declaration, actionName, objectName, enabled } = flip;
     let owners: string[] = [];
+    /** Who owns each counted declaration, asked only where the refusal gives advice. */
+    let declaredBy: () => Promise<ActionOwner[]> = async () => [];
     try {
         const meta = await deps.resolveService(context, 'metadata', context?.environmentId);
         if (meta) {
             const held = await actionExec.collectActionDeclarations(deps, meta);
-            owners = [...new Set(held.filter((d) => d.action?.name === actionName).map((d) => d.objectName))];
+            const named = held.filter((d) => d.action?.name === actionName);
+            owners = [...new Set(named.map((d) => d.objectName))];
+            declaredBy = () => Promise.all(named.map((d) => actionOwnerOf(flip.ql, actionName, d.packageId, d.objectName)));
         }
     } catch {
         owners = []; // that service cannot enumerate → it asserts no conflict
     }
     if (owners.length < 2) {
         const own = declaration.ownerKey ?? objectName;
-        let others: string[];
+        let others: Awaited<ReturnType<typeof otherOwnersDeclarations>>;
         try {
-            others = await otherOwnersObjects(deps, context, { ql: flip.ql, declaration, actionName, own });
+            others = await otherOwnersDeclarations(deps, context, { ql: flip.ql, declaration, actionName, own });
         } catch (err: any) {
             return {
                 handled: true,
@@ -446,9 +451,13 @@ async function refuseAmbiguousActionActivation(
                 ),
             };
         }
-        if (others.length === 0) return undefined;
-        owners = [...new Set([own, ...owners, ...others])];
+        if (others.declared.length === 0) return undefined;
+        owners = [...new Set([own, ...owners, ...others.declared.map((d) => d.objectName)])];
+        const { switched, declared } = others;
+        declaredBy = async () => [switched, ...declared.map((d) => d.owner)];
     }
+    // The refusal stands whatever the advice reads: an owner that cannot be read is one that cannot be told.
+    const advice = enabled ? '' : sharedActionNameAdvice(flip.ql, actionName, await declaredBy().catch(() => []));
 
     return {
         handled: true,
@@ -460,21 +469,18 @@ async function refuseAmbiguousActionActivation(
             // Each half names only a request this door answers.
             (enabled
                 ? `No stored switch turns this name off, so there is nothing to switch on.`
-                : `To switch one of them alone, give the actions distinct machine names. If the name is already ` +
-                  `switched off, { "enabled": true } switches it on again.`),
+                : `${advice} If the name is already switched off, { "enabled": true } switches it on again.`),
             409,
             { code: 'RESOURCE_CONFLICT' },
         ),
     };
 }
 
-/** The owner of an action the environment authored, where every other owner is a package id. */
-const ENVIRONMENT_OWNER = Symbol('environment');
-
 /**
- * [#43414] The objects, other than `own`, on which the server serves an action
- * of this name that belongs to ANOTHER owner than the one being switched. Empty
- * where the host serves no merged listing.
+ * [#43414] The declarations, on other objects than `own`, of an action of this
+ * name that the server serves and that belongs to ANOTHER owner than the one
+ * being switched, each with its owner; and the owner being switched. None where
+ * the host serves no merged listing.
  *
  * An owner is a package (the platform's own objects are a package's too), or
  * the environment. It is read as {@link actionExec.collectActionDeclarations}
@@ -488,45 +494,48 @@ const ENVIRONMENT_OWNER = Symbol('environment');
  * action that host code registered with no package in the same shape. The owner
  * of such an action cannot be told, so it neither counts nor is counted against.
  */
-async function otherOwnersObjects(
+async function otherOwnersDeclarations(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
     args: { ql: any; declaration: actionExec.RouteActionDeclaration; actionName: string; own: string },
-): Promise<string[]> {
+): Promise<{ switched: ActionOwner; declared: Array<{ objectName: string; owner: ActionOwner }> }> {
     const { ql, declaration, actionName, own } = args;
+    const none = { switched: undefined, declared: [] };
     let protocol: any;
     try {
         protocol = await deps.resolveService(context, 'protocol', context?.environmentId);
     } catch {
-        return []; // no such service: there is no listing to ask
+        return none; // no such service: there is no listing to ask
     }
     let elsewhere: Awaited<ReturnType<typeof actionExec.collectActionDeclarations>>;
     try {
         const objects = await actionExec.readMergedItems(protocol, 'object');
         const actions = await actionExec.readMergedItems(protocol, 'action');
-        if (!objects || !actions) return [];
+        if (!objects || !actions) return none;
         elsewhere = (await actionExec.collectActionDeclarations(deps, undefined, objects, actions))
             .filter((d) => d.action?.name === actionName && d.objectName !== own);
     } catch (err: unknown) {
-        if (metadataStoreAbsent(err)) return [];
+        if (metadataStoreAbsent(err)) return none;
         throw err;
     }
-    if (elsewhere.length === 0) return [];
+    if (elsewhere.length === 0) return none;
 
-    const ownerOf = async (packageId: string | undefined, key: string) => {
-        if (packageId !== undefined && packageId !== 'sys_metadata') return packageId;
-        const stored = await actionExec.environmentStoredActionNames(ql, { actionName, objectName: key })?.();
-        const held = `${key}:${actionName}`;
-        return stored?.actions.has(held) || stored?.embedded.has(held) ? ENVIRONMENT_OWNER : undefined;
-    };
-    const switched = await ownerOf(actionExec.actionDeclaringPackage(declaration.action, declaration.obj), own);
-    if (switched === undefined) return [];
-    const others: string[] = [];
-    for (const d of elsewhere) {
-        const owner = await ownerOf(d.packageId, d.objectName);
-        if (owner !== undefined && owner !== switched) others.push(d.objectName);
+    const switched = await actionOwnerOf(ql, actionName, actionExec.actionDeclaringPackage(declaration.action, declaration.obj), own);
+    if (switched === undefined) return none;
+    const declared: Array<{ objectName: string; owner: ActionOwner }> = [];
+    for (const { packageId, objectName } of elsewhere) {
+        const owner = await actionOwnerOf(ql, actionName, packageId, objectName);
+        if (owner !== undefined && owner !== switched) declared.push({ objectName, owner });
     }
-    return others;
+    return { switched, declared };
+}
+
+/** The owner of one declaration, by the rule {@link otherOwnersDeclarations} states. */
+async function actionOwnerOf(ql: any, actionName: string, packageId: string | undefined, key: string): Promise<ActionOwner> {
+    if (packageId !== undefined && packageId !== 'sys_metadata') return packageId;
+    const stored = await actionExec.environmentStoredActionNames(ql, { actionName, objectName: key })?.();
+    const held = `${key}:${actionName}`;
+    return stored?.actions.has(held) || stored?.embedded.has(held) ? ENVIRONMENT_OWNER : undefined;
 }
 
 /**
