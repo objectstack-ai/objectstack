@@ -118,6 +118,10 @@ it('a wheel over something that lies on the page does not scroll the page', () =
   const { outer, inner } = mount();
   enter();
   expect(wheel(screen.getByTestId('panel'), 250, 150)).toBe(false);
+  // An open menu takes the pointer from the whole document, the page with it
+  // (said on the page here: happy-dom does not inherit the property).
+  outer.parentElement!.style.pointerEvents = 'none';
+  expect(wheel(document.documentElement, 250, 150)).toBe(false);
   expect([inner.scrollTop, outer.scrollTop]).toEqual([0, 0]);
 });
 

@@ -134,9 +134,12 @@ function scrollHeldPage(page: HTMLElement): () => void {
   // lies on the page (a panel, a menu) it lands there, and is not ours.
   const around = (target: EventTarget | null) =>
     target instanceof Node && target !== page && target.contains(page);
+  // An open menu or dialog takes the pointer from everything under it.
+  const over = (target: EventTarget | null) =>
+    around(target) && getComputedStyle(page).pointerEvents !== 'none';
 
   const onWheel = (event: WheelEvent) => {
-    if (!around(event.target) || event.defaultPrevented || event.ctrlKey) return;
+    if (!over(event.target) || event.defaultPrevented || event.ctrlKey) return;
     pointed = boxesAt(page, event.clientX, event.clientY);
     const inner = pointed[0];
     if (!inner) return;
@@ -148,13 +151,13 @@ function scrollHeldPage(page: HTMLElement): () => void {
   };
 
   const onPointerDown = (event: PointerEvent) => {
-    if (around(event.target)) pointed = boxesAt(page, event.clientX, event.clientY);
+    if (over(event.target)) pointed = boxesAt(page, event.clientX, event.clientY);
   };
 
   const onTouchStart = (event: TouchEvent) => {
     const finger = event.touches[0];
     touch = null;
-    if (event.touches.length !== 1 || !finger || !around(finger.target)) return;
+    if (event.touches.length !== 1 || !finger || !over(finger.target)) return;
     pointed = boxesAt(page, finger.clientX, finger.clientY);
     touch = { id: finger.identifier, x: finger.clientX, y: finger.clientY, ours: null };
   };
