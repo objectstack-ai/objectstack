@@ -62,7 +62,9 @@ type SaveMetaItemRequest = {
      */
     packagelessCreateProvenance?: 'organization-ownership-ceremony',
     /**
-     * This save carries a body over that its caller did not author. Two uses:
+     * This save carries over a body that is stored or packaged already, whoever
+     * wrote it: an install states it also when the file is the installer's own.
+     * Two uses:
      *
      *  - Any type: it writes back an item the same step removed from another
      *    address (the package move-in), and creates none. Read by the held-name
