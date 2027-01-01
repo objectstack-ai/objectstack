@@ -24,7 +24,7 @@ const result = RecycleBinClearedReferenceSchema.parse(data);
 
 ## RecycleBinClearedReference
 
-A set_null reference the delete cleared, re-linked on restore when still empty
+A reference to a row of this entry that the delete, or a later restore of the row holding it, cleared; re-linked on restore when still empty
 
 ### Properties
 
@@ -32,7 +32,7 @@ A set_null reference the delete cleared, re-linked on restore when still empty
 | :--- | :--- | :--- | :--- |
 | **object** | `string` | ✅ | Object of the live row whose reference was cleared |
 | **id** | `string` | ✅ | Id of the live row whose reference was cleared |
-| **field** | `string` | ✅ | The lookup field the delete cleared |
+| **field** | `string` | ✅ | The lookup or tree field that was cleared |
 | **value** | `string` | ✅ | The id the field held, a row in this entry |
 
 
@@ -61,7 +61,7 @@ One recycle-bin entry: one delete operation
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **rows** | `{ object: string; id: string; values: Record<string, any> }[]` | ✅ | The removed rows, the master first, then its details in cascade order |
-| **clearedReferences** | `{ object: string; id: string; field: string; value: string }[]` | ✅ | The set_null references the delete cleared |
+| **clearedReferences** | `{ object: string; id: string; field: string; value: string }[]` | ✅ | The references to these rows that the delete cleared, and those a later restore of another record came back without |
 
 
 ---
@@ -93,7 +93,7 @@ The cascade set a recycle-bin entry holds
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **rows** | `{ object: string; id: string; values: Record<string, any> }[]` | ✅ | The removed rows, the master first, then its details in cascade order |
-| **clearedReferences** | `{ object: string; id: string; field: string; value: string }[]` | ✅ | The set_null references the delete cleared |
+| **clearedReferences** | `{ object: string; id: string; field: string; value: string }[]` | ✅ | The references to these rows that the delete cleared, and those a later restore of another record came back without |
 
 ### Nested Shape: `RecycleBinSnapshot.rows[number]`
 
@@ -107,13 +107,13 @@ One snapshotted row of a recycle-bin entry
 
 ### Nested Shape: `RecycleBinSnapshot.clearedReferences[number]`
 
-A set_null reference the delete cleared, re-linked on restore when still empty
+A reference to a row of this entry that the delete, or a later restore of the row holding it, cleared; re-linked on restore when still empty
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **object** | `string` | ✅ | Object of the live row whose reference was cleared |
 | **id** | `string` | ✅ | Id of the live row whose reference was cleared |
-| **field** | `string` | ✅ | The lookup field the delete cleared |
+| **field** | `string` | ✅ | The lookup or tree field that was cleared |
 | **value** | `string` | ✅ | The id the field held, a row in this entry |
 
 

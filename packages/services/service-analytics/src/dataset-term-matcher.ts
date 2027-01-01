@@ -40,8 +40,9 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
  * `list_datasets.candidates`): for a term with no hit anywhere, the members
  * offered for a clarifying question. It never changes what a hit is. Which
  * members are near enough to offer is the executor's rule (the note of
- * 2026-11-17): containment of the term, and, for a term near nothing, of the
- * same phrase without its total words ("total", 合计), its joining words and
+ * 2026-11-17): containment of the term on whole words ({@link containsWords};
+ * inside a word only in the scripts that do not space their words), and, for a
+ * term near nothing, of the same phrase without its total words ("total", 合计), its joining words and
  * what follows "by", "per"…, put to measures only. Nothing else is taken off:
  * a phrase that keeps another word beside its noun ("overdue balance") is
  * never read by that noun alone (the note of 2026-12-03).
@@ -201,18 +202,76 @@ function targetsOf(member: MatchableMember): string[] {
 }
 
 /**
+ * The scripts whose words are found INSIDE a run of letters: Chinese,
+ * Japanese, Thai, Lao, Khmer and Burmese put no space between words. Korean
+ * does, but it writes compounds and particles closed up (금액 in 계약금액, 매출 in
+ * 매출은), so a whole-word test would lose what 金额 in 合同金额 keeps; it is read
+ * as the unspaced scripts are.
+ */
+const UNSPACED_LETTER =
+  '[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Hangul}'
+  + '\\p{scx=Thai}\\p{scx=Lao}\\p{scx=Khmer}\\p{scx=Myanmar}]';
+/** A letter, digit or combining mark of any other script: what its words are made of. */
+const SPACED_LETTER = `(?!${UNSPACED_LETTER})[\\p{L}\\p{N}\\p{M}]`;
+const ENDS_IN_SPACED_LETTER = new RegExp(`${SPACED_LETTER}$`, 'u');
+const STARTS_WITH_SPACED_LETTER = new RegExp(`^${SPACED_LETTER}`, 'u');
+
+/** Whether a word of a spaced script runs on across the place where `left` meets `right`. */
+function insideWord(left: string, right: string): boolean {
+  return ENDS_IN_SPACED_LETTER.test(left) && STARTS_WITH_SPACED_LETTER.test(right);
+}
+
+/**
+ * Whether `rest`, what follows `words` in a text, only finishes the last word
+ * as its plain English plural: "s" ("booking" in "bookings"; not after an "s",
+ * "acces" in "access"), or "es" after s, x, z, ch, sh or o ("box" in "boxes";
+ * not "not" in "notes").
+ */
+function endsPlural(words: string, rest: string): boolean {
+  if (rest.startsWith('s') && !words.endsWith('s') && !insideWord('s', rest.slice(1))) return true;
+  return rest.startsWith('es') && /(?:[sxzo]|[cs]h)$/.test(words) && !insideWord('s', rest.slice(2));
+}
+
+/**
+ * Whether `text` contains `words`, both normalized, without cutting a word of
+ * a spaced script: "orders" is in "sales orders", "counts" is not in "accounts
+ * receivable" and "still" is not in "standstills". Judged at each end of each
+ * place found, by the two characters that meet there and not by the phrase, so
+ * a mixed text keeps its matches: "vip" and `客户` are both in "vip客户", `金额` in
+ * "q3 合同金额".
+ *
+ * One ending is allowed after the last of `words`: the plain plural
+ * ({@link endsPlural}), so "booking" is in "bookings" and "contract amount" in
+ * "contract amounts". Not covered: a plural in the text's favour ("bookings"
+ * is not in "booking count"), "-y/-ies" ("category" in "categories") and
+ * irregular plurals, none of which plain containment found either; and, which
+ * plain containment did find, other word forms ("claim" in "claimed", "bill"
+ * in "billing") and closed compounds of a spaced script (German "umsatz" in
+ * "gesamtumsatz", an Arabic article). An app that wants one of these declares a `synonym`. So
+ * this is never wider than `text.includes(words)`.
+ */
+function containsWords(text: string, words: string): boolean {
+  for (let at = text.indexOf(words); at !== -1; at = text.indexOf(words, at + 1)) {
+    const rest = text.slice(at + words.length);
+    if (!insideWord(text.slice(0, at), words) && (!insideWord(words, rest) || endsPlural(words, rest))) return true;
+  }
+  return false;
+}
+
+/**
  * Whether `member` is NEAR `normalizedTerm`: after the one normalization, one
- * of its match targets contains the term, or the term contains the target,
- * both at least {@link DATASET_TERM_NEAR_MIN_CODE_POINTS} code points long.
- * `金额` is near `合同金额` and `合同金额` is near `金额`. No edit distance, stem or
- * embedding: a containment test is a string comparison a unit test can pin
- * (ADR-0149 D3), and every consumer gets the same answer.
+ * of its match targets contains the term, or the term contains the target, on
+ * whole words ({@link containsWords}), both at least
+ * {@link DATASET_TERM_NEAR_MIN_CODE_POINTS} code points long. `金额` is near
+ * `合同金额` and `合同金额` is near `金额`. No edit distance, stem or embedding: a
+ * containment test is a string comparison a unit test can pin (ADR-0149 D3),
+ * and every consumer gets the same answer.
  */
 function isNear(normalizedTerm: string, member: MatchableMember): boolean {
   for (const target of targetsOf(member)) {
     const t = normalizeDatasetTerm(target);
     if (codePoints(t) < DATASET_TERM_NEAR_MIN_CODE_POINTS) continue;
-    if (t.includes(normalizedTerm) || normalizedTerm.includes(t)) return true;
+    if (containsWords(t, normalizedTerm) || containsWords(normalizedTerm, t)) return true;
   }
   return false;
 }
@@ -245,6 +304,18 @@ const PHRASE_ENDING_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Words that name no thing measured: a phrase of which only these are left
+ * has no second reading. "still to deliver" is cut at "to", where the thing
+ * asked for comes after it, and "still" alone would offer every measure that
+ * stands still. "bookings to date" is cut at the same word and keeps its
+ * noun, so the cut alone cannot tell the two apart, and the list does. Such a
+ * word beside another stays ("still open" is tested as those two words). A
+ * closed list, held to the adverbs that open such a phrase ("left to bill",
+ * "currently on order").
+ */
+const FILLER_WORDS: ReadonlySet<string> = new Set(['still', 'yet', 'already', 'now', 'currently', 'left']);
+
+/**
  * The total words of {@link STRIPPED_WORDS}, in scripts written without
  * spaces between words (Chinese, Japanese): a phrase there is one token, so
  * such a word is cut once from the end of the phrase, or else from its start,
@@ -261,8 +332,9 @@ const UNSPACED_TOTAL_WORDS: readonly string[] = [
  * its {@link STRIPPED_WORDS}, and with one unspaced total word
  * ({@link UNSPACED_TOTAL_WORDS}) cut from its end or else its start.
  * `undefined` when what remains is shorter than
- * {@link DATASET_TERM_NEAR_MIN_CODE_POINTS}, or is the whole term (nothing
- * was taken off, and the term was tested first, by itself).
+ * {@link DATASET_TERM_NEAR_MIN_CODE_POINTS}, is only {@link FILLER_WORDS}, or
+ * is the whole term (nothing was taken off, and the term was tested first, by
+ * itself).
  *
  * Only those words are taken off, and what remains is tested WHOLE, never by
  * its last word. "booking total" gives "booking" and "claimed so far" gives
@@ -279,7 +351,7 @@ function strippedPhrase(normalizedTerm: string): string | undefined {
   const cut = words.findIndex((word) => PHRASE_ENDING_WORDS.has(word));
   const kept = (cut === -1 ? words : words.slice(0, cut))
     .filter((word) => !STRIPPED_WORDS.has(word) && !UNSPACED_TOTAL_WORDS.includes(word));
-  if (kept.length === 0) return undefined;
+  if (kept.every((word) => FILLER_WORDS.has(word))) return undefined;
   const last = kept.length - 1;
   for (const total of UNSPACED_TOTAL_WORDS) {
     if (kept[last].endsWith(total)) { kept[last] = kept[last].slice(0, kept[last].length - total.length); break; }
@@ -311,13 +383,15 @@ export function isNearDatasetTerm(term: string, member: MatchableMember): boolea
 /**
  * [ADR-0149 D3, amendment note of 2026-12-01] Whether `normalizedTerm` NAMES
  * `field`: it equals, or is contained in, one of the field's labels given
- * (the authored one and the bundle one for the answer's locale), or its name, both sides normalized as rule 1 normalizes. The
- * containment runs one way, the term inside the label or the name. A test put
- * to a candidate, never a hit.
+ * (the authored one and the bundle one for the answer's locale), or its name,
+ * both sides normalized as rule 1 normalizes. The containment runs one way,
+ * the term inside the label or the name, on whole words as near is
+ * ({@link containsWords}): "count" does not name the field "account". A test
+ * put to a candidate, never a hit.
  */
 function namesField(normalizedTerm: string, field: AggregatedField): boolean {
   const targets = [field.name, ...field.labels];
-  return targets.some((target) => normalizeDatasetTerm(target).includes(normalizedTerm));
+  return targets.some((target) => containsWords(normalizeDatasetTerm(target), normalizedTerm));
 }
 
 /** What {@link readDatasetTerms} answers: the candidates, and the terms answered by a named field. */
@@ -339,8 +413,8 @@ export interface DatasetTermReading {
  * - Only for a term with NO hit in any dataset given, judged by the same
  *   equality {@link matchDatasetTerms} reports as `matches`: a candidate is
  *   never a hit, and a term with a hit anywhere has no candidate.
- * - Near is {@link isNear}: containment either way after normalization, both
- *   sides at least two code points. A term near no member of any dataset
+ * - Near is {@link isNear}: containment either way after normalization, on
+ *   whole words, both sides at least two code points. A term near no member of any dataset
  *   given is read a second time, as its stripped phrase
  *   ({@link strippedPhrase}): a MEASURE near that phrase is near the term.
  *   The phrase names the thing measured, so the second reading offers no

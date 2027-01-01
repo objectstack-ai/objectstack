@@ -20,6 +20,19 @@
  * this package read the same one. The two declarations of its shape change
  * together, and `installed-app-drift-report-45343.integration.test.ts` in the
  * CLI goes red when they part.
+ *
+ * ## [#46638] The engine's own wait, before the host's
+ *
+ * A boot syncs the schema twice: the first pass creates `sys_metadata`, and only
+ * then are the fields people saved in Studio read from it. The first pass
+ * therefore found their columns declared by nothing. `ObjectQLPlugin` marks each
+ * driver for the time between ({@link AuthoredFieldsHold}), on every host and
+ * with no app installed. Both waits can be open: what the engine releases goes to
+ * the host's hold when there is one. The mark is on the driver's own warned-set,
+ * never process-wide, because several kernels can boot in one process at once.
+ * The other declaration of its shape is `authored-fields-drift-hold.ts` in
+ * `@objectstack/objectql`; `studio-field-drift-advice-46638.integration.test.ts`
+ * in the runtime package goes red when they part.
  */
 
 import type { ManagedDriftEntry } from './schema-drift.js';
@@ -38,6 +51,20 @@ export interface HeldDriftTable {
 /** Per driver (by the identity of its own warned-set), its tables by name. */
 export type DriftReportHold = Map<object, Map<string, HeldDriftTable>>;
 
+/** The property the engine sets on a driver's warned-set while saved fields are not read yet. */
+const AUTHORED_FIELDS_KEY = Symbol.for('objectstack.driverSql.authoredFieldsHold');
+
+/** One driver's tables by name, each with the two ways the engine can settle it. */
+export type AuthoredFieldsHold = Map<string, {
+  /** The saved fields are known: report what the table's latest sync still could not explain. */
+  report(): Promise<void>;
+  /** They are not known: name each finding with this reason to keep it, and no drop. */
+  keep(because: string): void;
+}>;
+
+/** How the finding on an undeclared column or index ends: the command this report must not give while unsure. */
+const DROP_REMEDY = ' — "os migrate apply --allow-destructive" to drop it.';
+
 function openHold(): DriftReportHold | undefined {
   return (globalThis as Record<symbol, unknown>)[HOLD_KEY] as DriftReportHold | undefined;
 }
@@ -51,6 +78,18 @@ function isUndeclaredEntry(d: ManagedDriftEntry): boolean {
   return d.category === 'destructive' && (d.op.type === 'drop_column' || d.op.type === 'drop_index');
 }
 
+type Reporting = Pick<HeldDriftTable, 'report' | 'say'>;
+
+/** Put the undeclared entries in the host's hold, when one is open, and return the rest. */
+function holdForHost(driver: object, table: string, drift: readonly ManagedDriftEntry[], reporting: Reporting): readonly ManagedDriftEntry[] {
+  const hold = openHold();
+  if (!hold) return drift;
+  const tables = hold.get(driver) ?? new Map<string, HeldDriftTable>();
+  hold.set(driver, tables);
+  tables.set(table, { entries: drift.filter(isUndeclaredEntry), ...reporting });
+  return drift.filter((d) => !isUndeclaredEntry(d));
+}
+
 /**
  * Keep back what has to wait, and return the rest. A later sync of the same
  * table replaces what an earlier one held, so what the host finds is each
@@ -60,12 +99,19 @@ export function holdUndeclared(
   driver: object,
   table: string,
   drift: ManagedDriftEntry[],
-  reporting: Pick<HeldDriftTable, 'report' | 'say'>,
-): ManagedDriftEntry[] {
-  const hold = openHold();
-  if (!hold) return drift;
-  const tables = hold.get(driver) ?? new Map<string, HeldDriftTable>();
-  hold.set(driver, tables);
-  tables.set(table, { entries: drift.filter(isUndeclaredEntry), ...reporting });
+  reporting: Reporting,
+): readonly ManagedDriftEntry[] {
+  const authored = (driver as Record<symbol, unknown>)[AUTHORED_FIELDS_KEY] as AuthoredFieldsHold | undefined;
+  if (!authored) return holdForHost(driver, table, drift, reporting);
+  const undeclared = drift.filter(isUndeclaredEntry);
+  authored.set(table, {
+    report: () => reporting.report(holdForHost(driver, table, undeclared, reporting)),
+    keep: (because) => {
+      for (const d of undeclared) {
+        const finding = d.message.endsWith(DROP_REMEDY) ? d.message.slice(0, -DROP_REMEDY.length) : d.message;
+        reporting.say(d, `${finding}. Keep it for now: ${because}`);
+      }
+    },
+  });
   return drift.filter((d) => !isUndeclaredEntry(d));
 }

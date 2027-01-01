@@ -852,11 +852,12 @@ Available in the seed CEL context:
 - **Functions:** `now()`, `today()`, `daysFromNow(n)`, `daysAgo(n)`,
   `isBlank(v)`, `coalesce(v, fallback)`. `today()`, `daysFromNow(n)` and
   `daysAgo(n)` count from the day a field default of the same row names: the day
-  in the time zone of the organization the load writes for, else the one set for
-  the whole deployment, else UTC. A new organization has no time zone of its own
-  when its seed loads, and a load that names no organization where there are
-  several (a publish is one) uses none of theirs, even for a record that names
-  its organization, so set the deployment's time zone where they are away from UTC.
+  in the time zone of the organization the record is written for, else the one set
+  for the whole deployment, else UTC. That organization is the one the record
+  names, else the one the load writes for. So a load that names no organization
+  where there are several (a publish is one) uses, for a record that names its
+  organization, that one's time zone. A new organization has no time zone of its
+  own when its seed loads, so set the deployment's time zone where it is away from UTC.
 - **Scope:** `os.user`, `os.org`, `os.env`
 
 ### Owner-style fields (`owner_id`, `created_by`, `assigned_to`)
@@ -904,7 +905,8 @@ same way. A row someone already owns is never touched.
   the same as for a row written through the API (a row that supplies its own
   `organization_id` is written as that organization). Under a walled tenancy
   posture its `ctx.api` reads, and every engine read the write triggers, are
-  scoped to that organization. A load with no organization gives hooks none.
+  scoped to that organization. On a load with no organization, a hook sees one
+  only on a row that supplies its own.
 
 ### Failure is loud, not silent
 

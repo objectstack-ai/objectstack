@@ -1732,8 +1732,8 @@ export type ReportChartPlan =
  *   (`column` is its documented vertical-bar alias; `horizontal-bar` stays
  *   horizontal instead of silently flipping vertical);
  * - the single-value families (`gauge` / `solid-gauge` / `metric` / `kpi` /
- *   `bullet`) render the measure as a number — the spec's own comment calls
- *   them "honest single-value variants pending a real dial/target renderer";
+ *   `bullet`) render the measure as a plain number, with no dial and no
+ *   target band, as the spec's own comment says;
  * - `table` / `pivot` add no duplicate chart: the table that always renders
  *   beside the chart slot is exactly the tabular presentation;
  * - anything else is out-of-spec and gets a visible notice.

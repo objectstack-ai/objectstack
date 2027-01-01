@@ -32,7 +32,7 @@ export const SysAttachment = ObjectSchema.create({
   icon: 'paperclip',
   isSystem: true,
   managedBy: 'platform',
-  description: 'Polymorphic link between a sys_file and any other record',
+  description: 'Links a file to the record it is attached to.',
   // [ADR-0079] The record title: the file's name, the field the registry
   // stamped when the retired `titleFormat` template stood here (an object
   // definition that declares one is refused at save and by `os validate`).
