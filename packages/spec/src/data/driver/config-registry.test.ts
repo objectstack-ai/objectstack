@@ -238,13 +238,13 @@ describe('DATABASE_DRIVER_SELECTION_IDS — what a boot flag may offer, derived 
 
   it('is the selectable subset of the ids the platform ships a contract for', () => {
     // Different questions (see the export's docstring), and now different
-    // contents: exactly TWO shipped ids are withheld from the flag — `memory`,
-    // the in-memory (mingo) engine, retired as a boot store and withdrawn on its
-    // row, and `oracle` and `mssql`, the federation-only dialects, which were
+    // contents: the two retired drivers are withheld from the flag — `memory`,
+    // the in-memory (mingo) engine, and `mongodb`, each withdrawn on its row —
+    // and so are `oracle` and `mssql`, the federation-only dialects, which were
     // never a platform store. Stated out loud so a further withheld id is a
     // deliberate, visible change here rather than something inferred from a diff.
     const withheld = BUILTIN_DRIVER_IDS.filter((id) => !(DATABASE_DRIVER_SELECTION_IDS as readonly string[]).includes(id));
-    expect(withheld).toEqual(['memory', 'oracle', 'mssql']);
+    expect(withheld).toEqual(['memory', 'mongodb', 'oracle', 'mssql']);
     for (const id of DATABASE_DRIVER_SELECTION_IDS) expect(BUILTIN_DRIVER_IDS).toContain(id);
   });
 
@@ -283,18 +283,17 @@ describe('the `memory` row: contract face kept, selection face withdrawn', () =>
     }
   });
 
-  it('moved no other row: the selection face is exactly the six other drivers\' spellings', () => {
-    // `mongo` left this face at 18 for the `mongodb` row's retired column
-    // (pinned in its own describe below); no other spelling moved.
+  it('moved no other row: the selection face is exactly the five drivers a server can run on', () => {
+    // `mongodb` left this face at 19.2 with its driver, `mongo` at 18
+    // (both pinned in the describe below); no other spelling moved.
     expect([...DATABASE_DRIVER_SELECTION_ALIASES]).toEqual([
       'sqlite', 'sql',
       'sqlite-wasm', 'wasm-sqlite', 'wasm',
       'postgres', 'postgresql', 'pg',
       'mysql', 'mysql2',
-      'mongodb',
       'turso', 'libsql',
     ]);
-    expect([...DATABASE_DRIVER_SELECTION_IDS]).toEqual(['sqlite', 'sqlite-wasm', 'postgres', 'mysql', 'mongodb', 'turso']);
+    expect([...DATABASE_DRIVER_SELECTION_IDS]).toEqual(['sqlite', 'sqlite-wasm', 'postgres', 'mysql', 'turso']);
     expect([...BUILTIN_DRIVER_IDS]).toEqual([
       'memory', 'sqlite', 'sqlite-wasm', 'postgres', 'mysql', 'mongodb', 'turso', 'oracle', 'mssql',
     ]);
@@ -402,7 +401,7 @@ describe('the `oracle` row: federation only', () => {
 describe('the retired `mongo` spelling: authoring refused, selection withdrawn, contract kept', () => {
   const VALID_CONFIG = { url: 'mongodb://db.internal:27017/events' };
 
-  it('is refused at authoring with the prescription naming `mongodb`, as the only issue', () => {
+  it('is refused at authoring with the prescription naming the databases to use, as the only issue', () => {
     for (const driver of ['mongo', 'Mongo', '  MONGO ']) {
       const result = DatasourceSchema.safeParse({ name: 'events', driver, config: VALID_CONFIG });
       expect(result.success, driver).toBe(false);
@@ -415,7 +414,8 @@ describe('the retired `mongo` spelling: authoring refused, selection withdrawn, 
       expect(issue!.message, driver).toMatch(
         /^Datasource `driver: 'mongo'` was removed in @objectstack\/spec 18 \(ADR-0087 D2\)/,
       );
-      expect(issue!.message, driver).toContain("Use `driver: 'mongodb'`");
+      expect(issue!.message, driver).toContain("use `driver: 'postgres'` or `driver: 'mysql'`");
+      expect(issue!.message, driver).toContain('https://objectstack.ai/docs/deployment/move-from-mongodb');
     }
   });
 
@@ -428,10 +428,13 @@ describe('the retired `mongo` spelling: authoring refused, selection withdrawn, 
     expect(result.error!.issues[1]!.message).toContain('hostname');
   });
 
-  it('is offered by no boot selection', () => {
-    expect(DATABASE_DRIVER_SELECTION_ALIASES).not.toContain('mongo');
-    expect(resolveDatabaseDriverId('mongo')).toBeUndefined();
-    expect(resolveDatabaseDriverId('mongodb')).toBe('mongodb');
+  it('is offered by no boot selection, and neither is `mongodb`', () => {
+    for (const spelling of ['mongo', 'mongodb']) {
+      expect(DATABASE_DRIVER_SELECTION_ALIASES).not.toContain(spelling);
+      expect(resolveDatabaseDriverId(spelling), spelling).toBeUndefined();
+      // …and keeps its contract, which a stored row is read by.
+      expect(resolveDriverId(spelling), spelling).toBe('mongodb');
+    }
   });
 
   it('keeps the contract face, so a stored legacy row is judged, redacted and converged as `mongodb`', () => {

@@ -58,7 +58,7 @@ import { recordOperatorNamedDatabase } from './operator-named-database.js';
  * drivers — it is no longer how the standalone default boots.
  */
 export interface DefaultDatasourceDefinition {
-  /** Driver id the (injected or shared) factory can build (`sqlite`, `sqlite-wasm`, `postgres`, `mongodb`, `memory`). */
+  /** Driver id the (injected or shared) factory can build (`sqlite`, `sqlite-wasm`, `postgres`, `mysql`, `turso`). */
   driver: string;
   config?: Record<string, unknown>;
   /**
@@ -349,7 +349,7 @@ export class DefaultDatasourcePlugin implements Plugin {
    *
    * Empty rather than `this.def.config` because this registration is a
    * deliberately NON-SECRET projection. The host's real config carries
-   * connection credentials (`user` / `password` for postgres/mongo), and
+   * connection credentials (`user` / `password` for postgres/mysql), and
    * `DatasourceSchema` itself refuses an inlined `password` — publishing it
    * here would put those credentials on `GET /api/v1/meta/datasources` for
    * every metadata reader. `{}` states exactly what this row has always

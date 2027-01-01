@@ -67,13 +67,3 @@ export async function mysqlResolved(spec: Record<string, unknown>): Promise<any>
     try { await handle.disconnect?.(); } catch { /* the pool was never opened */ }
   }
 }
-
-/** The options `MongoClient` resolves; its constructor parses and opens nothing. */
-export async function mongoResolved(url: string, options?: Record<string, unknown>): Promise<any> {
-  const handle: any = await createDefaultDatasourceDriverFactory({ dev: false }).create({ name: 'm', driver: 'mongodb', config: { url, ...(options ? { options } : {}) } } as any);
-  try {
-    return (handle.driver ?? handle).client.options;
-  } finally {
-    try { await handle.disconnect?.(); } catch { /* never connected */ }
-  }
-}
