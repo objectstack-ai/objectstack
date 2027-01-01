@@ -16,6 +16,8 @@
  * their own text.
  */
 
+// Loaded at collection, never inside a clocked case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect } from 'vitest';
 import type { ReactNode } from 'react';
 import { renderHook } from '@testing-library/react';

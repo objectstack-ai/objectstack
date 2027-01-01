@@ -20,6 +20,10 @@
  * `t` echoes the KEY, so a hardcoded string fails here.
  */
 
+// Loaded at collection, never inside a clocked case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // Pays the lint package's first load during collection, not inside a clocked case (check:test-source-alias).

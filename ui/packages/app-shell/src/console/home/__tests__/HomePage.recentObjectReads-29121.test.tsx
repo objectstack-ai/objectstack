@@ -17,6 +17,10 @@
  * `HomePage.recentlyAccessed-12604` (what the rows print is pinned there).
  */
 
+// Loaded at collection, never inside a clocked case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
