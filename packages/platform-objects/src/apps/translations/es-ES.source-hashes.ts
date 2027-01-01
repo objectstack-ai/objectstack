@@ -123,7 +123,6 @@ export const esESSourceHashes: Readonly<Record<string, string>> = {
   'apps.setup.navigation.nav_http_deliveries.label': '340f81dc6ea64987',
   'apps.setup.navigation.nav_datasources.label': '2f0648ce23158e6f',
   'apps.setup.navigation.nav_oauth_apps.label': '1b26cce61a4c10eb',
-  'apps.setup.navigation.nav_standard_unit_settings.label': '12782f7dd0f875f7',
   'apps.setup.navigation.nav_work_calendar_exceptions.label': '39a8569ad96c3b76',
   'apps.setup.navigation.nav_queues.label': '50e575093410fc8c',
   'apps.studio.label': '479a1bf587b5965e',

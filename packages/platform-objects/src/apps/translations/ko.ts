@@ -84,8 +84,7 @@ export const ko: TranslationData = {
 
         nav_sharing_rules: { label: '공유 규칙' },
         nav_record_shares: { label: '공유 내역', keywords: ['레코드 공유'] },
-        nav_queues: { label: '작업 대기열', keywords: ['대기열'] },
-        nav_queue_members: { label: '대기열 구성원' },
+        nav_queues: { label: '작업 대기열', keywords: ['대기열', '대기열 구성원'] },
         nav_assignment_rules: { label: '배정 규칙' },
         // Conditionally contributed by `@objectstack/plugin-auth` (only when an
         // external IdP is wired), so `check:app-nav-i18n` cannot see it — see
@@ -118,8 +117,7 @@ export const ko: TranslationData = {
         // reads as sys_http_delivery's ko object label.
         nav_settings_localization: { label: '언어 및 지역', keywords: ['현지화'] },
         nav_exchange_rates: { label: '환율' },
-        nav_units_of_measure: { label: '측정 단위' },
-        nav_standard_unit_settings: { label: '표준 단위 소수 자릿수', keywords: ['표준 단위 설정'] },
+        nav_units_of_measure: { label: '측정 단위', keywords: ['표준 단위 소수 자릿수', '표준 단위 설정'] },
         nav_work_calendars: { label: '근무 캘린더' },
         nav_work_calendar_exceptions: { label: '공휴일 및 대체 근무일', keywords: ['캘린더 예외'] },
         nav_settings_company: { label: '회사 정보', keywords: ['회사'] },
@@ -136,8 +134,7 @@ export const ko: TranslationData = {
         nav_search_terms: { label: '검색어' },
         nav_settings_lifecycle: { label: '데이터 보존', keywords: ['데이터 수명 주기'] },
         nav_recycle_bin: { label: '휴지통' },
-        nav_job_runs: { label: '작업 실행' },
-        nav_settings_failing_jobs: { label: '작업 실패 알림' },
+        nav_job_runs: { label: '작업 실행', keywords: ['작업 실패 알림'] },
         nav_public_forms: { label: '공개 양식' },
         nav_notification_preferences: { label: '알림 기본 설정' },
         nav_notification_templates: { label: '알림 템플릿' },

@@ -84,8 +84,7 @@ export const jaJP: TranslationData = {
 
         nav_sharing_rules: { label: '共有ルール' },
         nav_record_shares: { label: '共有の明細', keywords: ['レコード共有'] },
-        nav_queues: { label: '作業キュー', keywords: ['キュー'] },
-        nav_queue_members: { label: 'キューメンバー' },
+        nav_queues: { label: '作業キュー', keywords: ['キュー', 'キューメンバー'] },
         nav_assignment_rules: { label: '割り当てルール' },
         // Conditionally contributed by `@objectstack/plugin-auth` (only when an
         // external IdP is wired), so `check:app-nav-i18n` cannot see it — see
@@ -109,8 +108,7 @@ export const jaJP: TranslationData = {
         nav_approval_delegations: { label: '承認の委任', keywords: ['委任 (不在時)'] },
         nav_settings_localization: { label: '言語と地域', keywords: ['ローカリゼーション'] },
         nav_exchange_rates: { label: '為替レート' },
-        nav_units_of_measure: { label: '計量単位' },
-        nav_standard_unit_settings: { label: '標準単位の小数桁数', keywords: ['標準単位の設定'] },
+        nav_units_of_measure: { label: '計量単位', keywords: ['標準単位の小数桁数', '標準単位の設定'] },
         nav_work_calendars: { label: '稼働カレンダー' },
         nav_work_calendar_exceptions: { label: '祝日と振替出勤', keywords: ['カレンダー例外'] },
         nav_settings_company: { label: '会社情報', keywords: ['会社'] },
@@ -127,8 +125,7 @@ export const jaJP: TranslationData = {
         nav_search_terms: { label: '検索語' },
         nav_settings_lifecycle: { label: 'データ保持', keywords: ['データライフサイクル'] },
         nav_recycle_bin: { label: 'ごみ箱' },
-        nav_job_runs: { label: 'ジョブ実行' },
-        nav_settings_failing_jobs: { label: 'ジョブ失敗の通知' },
+        nav_job_runs: { label: 'ジョブ実行', keywords: ['ジョブ失敗の通知'] },
         nav_public_forms: { label: '公開フォーム' },
         nav_notification_preferences: { label: '通知設定' },
         nav_notification_templates: { label: '通知テンプレート' },
