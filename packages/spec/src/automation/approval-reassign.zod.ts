@@ -73,8 +73,8 @@ const ToSlotSchema = textValueSlot(
 );
 const FromSlotSchema = textValueSlot(
   'from',
-  'Whose place is handed over, in the spelling the request holds: a user id, an email or `position:<name>`, as text '
-  + 'or as a CEL value envelope (`previous.approver`). Left out, the one person waiting; with several waiting the '
+  'Whose place is handed over: a user id or an email, whichever of the two the request holds, or `position:<name>`, '
+  + 'as text or as a CEL value envelope (`previous.approver`). Left out, the one person waiting; with several waiting the '
   + 'step fails and asks for it. When nobody by that name is waiting, nothing moves',
 );
 const RecordIdSlotSchema = textValueSlot(

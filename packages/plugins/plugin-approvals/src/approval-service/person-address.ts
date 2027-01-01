@@ -72,14 +72,34 @@ export async function accountOfAddress(deps: CurrentMembersDeps, address: string
   return accounts.length === 1 ? accounts[0] : undefined;
 }
 
+/**
+ * The account `address` names, by its id or by an e-mail address
+ * ({@link accountOfAddress}); `undefined` where it names none. A `kind:value`
+ * address names no account. A failed read throws.
+ */
+export async function accountNamedBy(deps: CurrentMembersDeps, address: string): Promise<AddressedAccount | undefined> {
+  const named = address.trim();
+  if (!named || named.includes(':')) return undefined;
+  return isEmailAddress(named) ? accountOfAddress(deps, named) : (await accountsBy(deps, { id: named }, 1))[0];
+}
+
 /** The accounts whose `email` answers `email`, an exact value or an operator. */
-async function accountsWhere(
+function accountsWhere(
   deps: CurrentMembersDeps,
   email: string | { $in: string[] } | { $icontains: string },
   limit: number,
 ): Promise<AddressedAccount[]> {
+  return accountsBy(deps, { email }, limit);
+}
+
+/** The accounts that answer `where`. */
+async function accountsBy(
+  deps: CurrentMembersDeps,
+  where: { id: string } | { email: string | { $in: string[] } | { $icontains: string } },
+  limit: number,
+): Promise<AddressedAccount[]> {
   const rows = await deps.engine.find('sys_user', {
-    where: { email }, fields: ['id', 'email'], limit, context: deps.systemContext,
+    where, fields: ['id', 'email'], limit, context: deps.systemContext,
   } satisfies EngineQueryOptions);
   return ((Array.isArray(rows) ? rows : []) as Array<Record<string, unknown>>)
     .filter((row) => row?.id != null && String(row.id) !== '')

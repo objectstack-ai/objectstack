@@ -15,6 +15,8 @@
  *    request, which a flow reacting to a stale value never means. The door
  *    itself tests it ({@link SlotNotWaitingError}), on the slate it then claims
  *    its write on, so a slate that moves meanwhile is judged again;
+ *  - a `from` names a person by their user id or their email, and moves the
+ *    place that person holds under either;
  *  - an omitted `from` with several people waiting is refused, never read as
  *    all of them.
  */
@@ -50,8 +52,8 @@ export interface StepReassignHost {
   pendingRow(object: string, recordId: string): Promise<any | undefined>;
   /** Whether `context` may read the request. */
   mayRead(raw: any, context: ExecutionContext): Promise<boolean>;
-  /** The spelling a slate holds `address` in. */
-  storedSlotAddress(address: string): Promise<string>;
+  /** Every address a slate can hold the person `address` names under: a user id and an email name one person. */
+  personSlotAddresses(address: string): Promise<readonly string[]>;
   reassign(
     requestId: string,
     input: { actorId: string; to: string; from: string; comment?: string; onlyWaitingSlot: true },
@@ -67,31 +69,33 @@ export async function reassignWaitingOnRecord(
   const raw = await host.pendingRow(input.object, input.recordId);
   if (!raw || !(await host.mayRead(raw, context))) return skipped('no_pending_request');
   const requestId = String(raw.id);
-  const waiting = pendingSlateOf(raw);
+  const pending = pendingSlateOf(raw);
 
   let from: string;
   if (input.from === undefined) {
-    if (waiting.length === 0) {
+    if (pending.length === 0) {
       throw new Error(
         `INVALID_STATE: the request waiting on ${input.object}/${input.recordId} names nobody, so there is no place to `
         + 'hand over. An administrator can give it an approver with Reassign. Nothing was reassigned.',
       );
     }
-    if (waiting.length !== 1) {
+    if (pending.length !== 1) {
       throw new Error(
-        `VALIDATION_FAILED: ${waiting.length} approvers wait on ${input.object}/${input.recordId}, so the step `
+        `VALIDATION_FAILED: ${pending.length} approvers wait on ${input.object}/${input.recordId}, so the step `
         + 'cannot tell whose place to hand over. Set `from` to the one it replaces. Nothing was reassigned.',
       );
     }
-    from = waiting[0]!;
+    from = pending[0]!;
   } else {
     const named = input.from?.trim();
     if (!named) return skipped('from_not_waiting');
-    from = waiting.includes(named) ? named : await host.storedSlotAddress(named);
-    if (!waiting.includes(from)) return skipped('from_not_waiting');
+    const held = pending.includes(named)
+      ? named : (await host.personSlotAddresses(named)).find((address) => pending.includes(address));
+    if (held === undefined) return skipped('from_not_waiting');
+    from = held;
   }
   const to = input.to.trim();
-  if (to === from || await host.storedSlotAddress(to) === from) return skipped('same_approver');
+  if (to === from || (await host.personSlotAddresses(to)).includes(from)) return skipped('same_approver');
 
   // The person whose write started the run, else the flow itself: a system
   // call names its actor, and the history records the person alone.

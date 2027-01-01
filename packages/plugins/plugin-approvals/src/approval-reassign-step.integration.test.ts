@@ -185,6 +185,29 @@ describe('the hand-over', () => {
     expect(await moves(row.id)).toMatchObject([{ reassign_from: held }]);
   });
 
+  it.each([
+    ['a user id where the slate holds the email', 'ann@example.test', 'ann'],
+    ['an email where the slate holds the user id', 'ann', 'ann@example.test'],
+    ['an email in another letter case where the slate holds the user id', 'ann', 'ANN@example.test'],
+  ])('finds the place of the person `from` names: %s', async (_what, slot, was) => {
+    const row = await waiting(slot, 'cat');
+    const before = await slateOf(row.id);
+    expect(before).toContain(slot);
+    expect((await run('follow', row, { was })).ok).toBe(true);
+    expect((await slateOf(row.id)).sort()).toEqual(['bob', 'cat']);
+    expect(await moves(row.id)).toMatchObject([{ reassign_from: slot, reassign_to: 'bob' }]);
+  });
+
+  it.each([['ann', 'ann@example.test'], ['ann@example.test', 'ann']])(
+    'a place held as %s does not move to the same person named as %s', async (slot, now) => {
+      const row = await waiting(slot);
+      const spy = answers();
+      expect((await run('follow', row, { was: slot, now })).ok).toBe(true);
+      expect(await answerOf(spy)).toEqual({ reassigned: false, reason: 'same_approver' });
+      expect(await slateOf(row.id)).toEqual([slot]);
+    },
+  );
+
   it('takes the record from `objectName` and `recordId`, in a loop on another object', async () => {
     const [a, b] = [await waiting(), await waiting()];
     const result: any = await automation.execute('each', { params: { ids: [a.id, b.id] }, object: 'crm_batch', userId: 'owner', tenantId: ORG } as any);

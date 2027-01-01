@@ -6774,7 +6774,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       },
       mayRead: async (raw, caller) => this.actors.isOverrideActor(caller, raw.organization_id ?? null)
         || (await this.requestRowForCaller(String(raw.id), caller, true)) !== null,
-      storedSlotAddress: (address) => this.holders.storedSlotAddress(address),
+      personSlotAddresses: (address) => this.holders.personSlotAddresses(address),
       reassign: (...call) => this.reassign(...call),
     }, input, context);
   }

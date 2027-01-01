@@ -25,7 +25,10 @@
  */
 
 // Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -203,6 +206,29 @@ describe('objectui#12372 — the spec decides which positions are value slots', 
     renderField(fieldOf('loop', 'collection'), { type: 'loop', config: {} }, 'leadList');
     expect(screen.queryByRole('button', { name: TOGGLE })).toBeNull();
   });
+
+  it.each(['to', 'from', 'recordId', 'comment'])(
+    'a served approval_reassign %s (a plain string in the descriptor) takes a text or an expression (objectstack#47724)',
+    async (key) => {
+      const properties = Object.fromEntries(['to', 'from', 'objectName', 'recordId', 'comment'].map((k) => [k, { type: 'string', title: k }]));
+      const served = jsonSchemaToFlowFields({ type: 'object', properties }).find((f) => f.path[1] === key)!;
+      const node = { type: 'approval_reassign', config: { to: 'usr_1', objectName: 'invoice', recordId: 'inv_1' } };
+      const onCommit = renderField(served, node, undefined);
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'typed' } });
+      expect(onCommit).toHaveBeenLastCalledWith('typed');
+      cleanup();
+
+      const onExpression = renderField(served, node, undefined);
+      await userEvent.click(screen.getByRole('button', { name: TOGGLE }));
+      await userEvent.click(screen.getByRole('button', { name: PICK }));
+      await userEvent.click(await screen.findByRole('option'));
+      expect(onExpression).toHaveBeenLastCalledWith(env('customer'));
+      cleanup();
+
+      renderField(served, node, '{account.id}');
+      expect(screen.getByRole('alert').textContent).toContain("{ dialect: 'cel', source: 'account.id' }");
+    },
+  );
 
   it('a served notify sourceId and screen recordId (plain strings in the descriptor) get the value-slot control', async () => {
     const served = jsonSchemaToFlowFields({

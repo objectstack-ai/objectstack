@@ -1573,7 +1573,7 @@ longer decide, the new one is notified, and the history of the request holds a
 | Key | |
 | :--- | :--- |
 | `to` | Required. Who takes over: a user id, an email or `position:<name>`. |
-| `from` | Whose place moves, as the request holds it. Left out, it is the one person waiting. With several people waiting the step fails and asks for it. |
+| `from` | Whose place moves. A user id and an email name the same person, whichever of the two the request holds; `position:<name>` names a place held by a position. Left out, it is the one person waiting. With several people waiting the step fails and asks for it. |
 | `objectName`, `recordId` | The record whose approval moves. Left out, the record the flow runs on. `objectName` needs `recordId`. |
 | `comment` | A note for the history. |
 

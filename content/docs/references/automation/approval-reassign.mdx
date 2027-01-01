@@ -40,7 +40,7 @@ const result = ApprovalReassignNodeConfigSchema.parse(data);
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **to** | `string \| { dialect: 'cel'; source: string; ast?: any; meta?: object }` | ✅ | Who takes over: a user id, an email or `position:<name>`, as text or as a CEL value envelope `{ dialect: 'cel', source: 'record.approver' }`. Somebody the Reassign action refuses is refused here too |
-| **from** | `string \| { dialect: 'cel'; source: string; ast?: any; meta?: object }` | optional | Whose place is handed over, in the spelling the request holds: a user id, an email or `position:<name>`, as text or as a CEL value envelope (`previous.approver`). Left out, the one person waiting; with several waiting the step fails and asks for it. When nobody by that name is waiting, nothing moves |
+| **from** | `string \| { dialect: 'cel'; source: string; ast?: any; meta?: object }` | optional | Whose place is handed over: a user id or an email, whichever of the two the request holds, or `position:<name>`, as text or as a CEL value envelope (`previous.approver`). Left out, the one person waiting; with several waiting the step fails and asks for it. When nobody by that name is waiting, nothing moves |
 | **objectName** | `string` | optional | The object of the record named in `recordId`. Left out, the object the flow runs on |
 | **recordId** | `string \| { dialect: 'cel'; source: string; ast?: any; meta?: object }` | optional | The id of the record whose waiting approval moves, as text or as a CEL value envelope. Left out, the record the flow runs on |
 | **comment** | `string \| { dialect: 'cel'; source: string; ast?: any; meta?: object }` | optional | A note for the history of the request, as text or as a CEL value envelope |

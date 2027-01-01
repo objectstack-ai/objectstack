@@ -158,6 +158,7 @@ const STARTS: ReadonlyArray<{ seam: string; pattern: RegExp; prefilter: readonly
     prefilter: ['resolveRunDataContext('],
     rows: {
       'packages/services/service-automation/src/builtin/crud-nodes.ts': [5, "the data nodes, `create_record` once per form (one record, a list); the run's context carries `flowRunId`, the flow's own provenance"],
+      'packages/services/service-automation/src/engine.ts': [1, "`dataContextOf`: hands a plugin's step executor the context the data nodes write under, unchanged; the `approval_reassign` step acts under it"],
       'packages/services/service-automation/src/map-item-records.ts': [1, "the stored rows a `map` step's items name, read as the item's flow runs"],
       'packages/services/service-automation/src/plugin.ts': [1, "a run's own reads, under the same context"],
       'packages/services/service-automation/src/runtime-identity.ts': [1, 'its declaration'],
