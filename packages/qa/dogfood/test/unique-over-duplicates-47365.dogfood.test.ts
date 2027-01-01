@@ -43,6 +43,7 @@ const stackDef = defineStack({
     shipped('uod_shipped'),
     shipped('uod_installed'),
     shipped('uod_drafted'),
+    shipped('uod_extended_draft'),
   ],
 });
 
@@ -77,6 +78,28 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
     return ids;
   };
 
+  /** An extension of `extend` with the one field `badge__c`. */
+  const extension = (extend: string, unique: boolean, more: Record<string, unknown> = {}) =>
+    ({ extend, fields: { badge__c: { type: 'text', label: 'Badge', ...(unique ? { unique: 'global' } : {}) } }, ...more });
+  const putExtension = (body: { extend: string }, query = '', pkg = PKG) =>
+    call('PUT', `/meta/object_extension/${body.extend}?package=${pkg}${query}`, body);
+  const ql = async () => (await stack.kernel.getServiceAsync('objectql')) as any;
+  /** The groups the drift reading (the boot log line, `os migrate plan`) reports for `object`'s unique rules. */
+  const reported = async (object: string) => {
+    const engine = await ql();
+    const drift = await engine.getDriverForObject(object).detectManagedDrift([engine.registry.getObject(object)]);
+    return drift.filter((entry: any) => entry.uniqueConflict).map((entry: any) => entry.uniqueConflict.groups);
+  };
+  const install = (id: string, body: Record<string, unknown>) => call('POST', '/marketplace/install-local', {
+    manifest: { id, version: '0.1.0', name: 'Customization', ...body },
+  });
+  /** The paths of the rules an install's answer names as not in force. */
+  const unenforced = (answer: { json: any }) => ((answer.json?.data?.advisories ?? []) as any[])
+    .filter((entry) => entry.rule === 'unique-rule-not-in-force').map((entry) => entry.path).sort();
+  /** The log lines an install of `id` wrote for them. */
+  const warned: string[] = [];
+  const logged = (id: string) => warned.filter((line) => line.includes(`installed ${id}: `) && line.includes('unique'));
+
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'os-unique-'));
     stack = await bootStack(stackDef, {
@@ -85,6 +108,9 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
     });
     token = await stack.signIn();
     await ensurePair(stack, token, BASE);
+    const logger = (stack.kernel as any).logger;
+    const warn = logger.warn.bind(logger);
+    logger.warn = (message: string, ...rest: unknown[]) => { warned.push(String(message)); warn(message, ...rest); };
   }, 300_000);
 
   afterAll(async () => {
@@ -231,22 +257,173 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
     expect(live.json?.item?.fields?.phone?.unique ?? false).toBe(false);
   });
 
-  describe('a write that carries a stored or packaged body over is taken as before', () => {
-    const extension = (extend: string, unique: boolean, more: Record<string, unknown> = {}) =>
-      ({ extend, fields: { badge__c: { type: 'text', label: 'Badge', ...(unique ? { unique: 'global' } : {}) } }, ...more });
-    const putExtension = (body: { extend: string }, query = '', pkg = PKG) =>
-      call('PUT', `/meta/object_extension/${body.extend}?package=${pkg}${query}`, body);
-    const ql = async () => (await stack.kernel.getServiceAsync('objectql')) as any;
-    /** The groups the drift reading (the boot log line, `os migrate plan`) reports for `object`'s unique rules. */
-    const reported = async (object: string) => {
-      const engine = await ql();
-      const drift = await engine.getDriverForObject(object).detectManagedDrift([engine.registry.getObject(object)]);
-      return drift.filter((entry: any) => entry.uniqueConflict).map((entry: any) => entry.uniqueConflict.groups);
-    };
-    const install = (id: string, body: Record<string, unknown>) => call('POST', '/marketplace/install-local', {
-      manifest: { id, version: '0.1.0', name: 'Customization', ...body },
+  describe('publishing a draft asks the same question, over the rows of that moment', () => {
+    const publish = (name: string, query = '', type = 'object') => call('POST', `/meta/${type}/${name}/publish?package=${PKG}${query}`, {});
+    const draftOf = async (name: string, pkg = PKG) =>
+      (await call('GET', `/meta/object/${name}?package=${pkg}&state=draft`)).json?.item;
+
+    it('refuses a draft whose rule repeated rows now break, forced or not, and keeps the draft; publishes it once they are gone', async () => {
+      const object = 'uod_custom_published';
+      await seeded(object, [{ name: 'A', phone: PHONE }]);
+      expect((await save(object, definition(object, UNIQUE_PHONE), '&mode=draft')).status).toBe(200);
+      const second = await add(object, { name: 'B', phone: PHONE });
+      for (const query of ['', '&force=true']) {
+        const refused = await publish(object, query);
+        expect(refused.status, `${query}: ${refused.text}`).toBe(409);
+        expect(refused.json?.code, refused.text).toBe('DESTRUCTIVE_CHANGE');
+        expect(refused.json?.issues).toEqual([
+          { code: 'unique_over_duplicates', field: 'phone', message: expect.stringContaining('1 group of duplicates (2 rows)') },
+        ]);
+        expect(refused.text).not.toContain(PHONE);
+        expect(refused.text).not.toContain('?force=true');
+      }
+      expect((await call('GET', `/meta/object/${object}`)).json?.item?.fields?.phone?.unique ?? false).toBe(false);
+      expect((await draftOf(object))?.fields?.phone?.unique).toBe(true);
+
+      expect((await call('DELETE', `/data/${object}/${second}`)).status).toBeLessThan(300);
+      const published = await publish(object);
+      expect(published.status, published.text).toBe(200);
+      const again = await call('POST', `/data/${object}`, { name: 'C', phone: PHONE });
+      expect(again.status, again.text).toBeGreaterThanOrEqual(400);
+      expect(again.status, again.text).toBeLessThan(500);
     });
 
+    it('asks it for the draft of an extension', async () => {
+      expect((await putExtension(extension('uod_extended_draft', false))).status).toBe(200);
+      await add('uod_extended_draft', { name: 'A', badge__c: '7' });
+      expect((await putExtension(extension('uod_extended_draft', true), '&mode=draft')).status).toBe(200);
+      await add('uod_extended_draft', { name: 'B', badge__c: '7' });
+      const refused = await publish('uod_extended_draft', '', 'object_extension');
+      expect(refused.status, refused.text).toBe(409);
+      expect(refused.json?.issues?.map((i: any) => [i.code, i.field])).toEqual([['unique_over_duplicates', 'badge__c']]);
+    });
+
+    it('publishes a draft that makes nothing unique, over any rows', async () => {
+      const object = 'uod_custom_relabelled';
+      await seeded(object, [{ name: 'A', phone: PHONE }]);
+      expect((await save(object, definition(object, TEXT, { label: 'Guest' }), '&mode=draft')).status).toBe(200);
+      await add(object, { name: 'B', phone: PHONE });
+      const published = await publish(object);
+      expect(published.status, published.text).toBe(200);
+    });
+
+    it('a package publish with such a draft publishes none of its drafts and names the one it stopped at', async () => {
+      const pkg = 'com.dogfood.uod-batch';
+      const made = await call('POST', '/packages', { manifest: { id: pkg, name: 'Batch', version: '0.1.0', type: 'module', scope: 'project', namespace: 'uodbatch' } });
+      expect(made.status, made.text).toBeLessThan(300);
+      const put = (name: string, fields: Fields, more: Record<string, unknown> = {}, query = '') =>
+        call('PUT', `/meta/object/${name}?package=${pkg}${query}`, definition(name, fields, more));
+      for (const name of ['uodbatch_one', 'uodbatch_two']) expect((await put(name, TEXT)).status).toBe(200);
+      const first = await add('uodbatch_two', { name: 'A', phone: PHONE });
+      expect((await put('uodbatch_one', TEXT, { label: 'Guest' }, '&mode=draft')).status).toBe(200);
+      expect((await put('uodbatch_two', UNIQUE_PHONE, {}, '&mode=draft')).status).toBe(200);
+      await add('uodbatch_two', { name: 'B', phone: PHONE });
+
+      const publishAll = () => call('POST', `/packages/${pkg}/publish-drafts`, {});
+      const refused = await publishAll();
+      const answer = refused.json?.data ?? refused.json?.error?.details ?? refused.json;
+      const failed = answer?.failed ?? refused.json?.failed;
+      expect(failed?.map((f: any) => [f.name, f.code]).sort(), refused.text).toEqual([
+        ['uodbatch_one', 'BATCH_ABORTED'], ['uodbatch_two', 'DESTRUCTIVE_CHANGE'],
+      ]);
+      expect(refused.text).toContain('unique_over_duplicates');
+      expect(refused.text).not.toContain(PHONE);
+      expect((await call('GET', '/meta/object/uodbatch_one')).json?.item?.label).toBe('Visitor');
+      for (const name of ['uodbatch_one', 'uodbatch_two']) expect(await draftOf(name, pkg), name).toBeTruthy();
+
+      expect((await call('DELETE', `/data/uodbatch_two/${first}`)).status).toBeLessThan(300);
+      const published = await publishAll();
+      expect(published.status, published.text).toBe(200);
+      expect((await call('GET', '/meta/object/uodbatch_one')).json?.item?.label).toBe('Guest');
+      const again = await call('POST', '/data/uodbatch_two', { name: 'C', phone: PHONE });
+      expect(again.status, again.text).toBeGreaterThanOrEqual(400);
+    });
+  });
+
+  describe('a new unique field whose column the save itself fills', () => {
+    const grade = (unique: unknown): Fields => ({ ...TEXT, grade: { type: 'text', label: 'Grade', defaultValue: 'standard', unique } });
+
+    it('refuses a constant default over two records, within an organization or not, and takes it over one', async () => {
+      const object = 'uod_custom_defaulted';
+      await seeded(object, [{ name: 'A' }]);
+      const one = 'uod_custom_defaulted_one';
+      await seeded(one, [{ name: 'A' }]);
+      expect((await save(one, definition(one, grade(true)))).status).toBe(200);
+
+      await add(object, { name: 'B' });
+      for (const unique of [true, 'global']) {
+        for (const query of ['', '&force=true', '&mode=draft']) {
+          const refused = await save(object, definition(object, grade(unique)), query);
+          expect(refused.status, `${unique}${query}: ${refused.text}`).toBe(409);
+          expect(refused.json?.issues).toEqual([
+            { code: 'unique_over_duplicates', field: 'grade', message: expect.stringContaining('1 group of duplicates (2 rows)') },
+          ]);
+        }
+      }
+      // The same field without the rule is a save like any other.
+      const plain = await save(object, definition(object, grade(false)));
+      expect(plain.status, plain.text).toBe(200);
+    });
+
+    it('reads the whole key of an index over such a field', async () => {
+      const object = 'uod_custom_defaulted_index';
+      const [first] = await seeded(object, [{ name: 'A' }, { name: 'A' }, { name: 'B' }]);
+      const body = definition(object, grade(false), { indexes: [{ fields: ['name', 'grade'], unique: 'organization' }] });
+      const refused = await save(object, body);
+      expect(refused.status, refused.text).toBe(409);
+      expect(refused.json?.issues?.map((i: any) => i.code)).toEqual(['unique_over_duplicates']);
+      expect((await call('DELETE', `/data/${object}/${first}`)).status).toBeLessThan(300);
+      const saved = await save(object, body);
+      expect(saved.status, saved.text).toBe(200);
+    });
+
+    it('asks a draft of one again when it is published', async () => {
+      const object = 'uod_custom_defaulted_draft';
+      await seeded(object, [{ name: 'A' }]);
+      expect((await save(object, definition(object, grade(true)), '&mode=draft')).status).toBe(200);
+      await add(object, { name: 'B' });
+      const refused = await call('POST', `/meta/object/${object}/publish?package=${PKG}`, {});
+      expect(refused.status, refused.text).toBe(409);
+      expect(refused.json?.issues?.map((i: any) => [i.code, i.field])).toEqual([['unique_over_duplicates', 'grade']]);
+    });
+
+    it('refuses a rename made unique over repeated values of the old column, at the save and at the publish', async () => {
+      const mobile: Fields = { name: TEXT.name, mobile: { type: 'text', label: 'Mobile', renamedFrom: ['phone'], unique: true } };
+      const object = 'uod_custom_renamed_unique';
+      const [first] = await seeded(object, [{ name: 'A', phone: PHONE }, { name: 'B', phone: PHONE }]);
+      for (const query of ['', '&force=true', '&mode=draft']) {
+        const refused = await save(object, definition(object, mobile), query);
+        expect(refused.status, `${query}: ${refused.text}`).toBe(409);
+        expect(refused.json?.issues).toEqual([
+          { code: 'unique_over_duplicates', field: 'mobile', message: expect.stringContaining('1 group of duplicates (2 rows)') },
+        ]);
+        expect(refused.text).not.toContain(PHONE);
+      }
+      expect((await call('DELETE', `/data/${object}/${first}`)).status).toBeLessThan(300);
+      const drafted = await save(object, definition(object, mobile), '&mode=draft');
+      expect(drafted.status, drafted.text).toBe(200);
+      const again = await add(object, { name: 'C', phone: PHONE });
+      const refused = await call('POST', `/meta/object/${object}/publish?package=${PKG}`, {});
+      expect(refused.status, refused.text).toBe(409);
+      expect(refused.json?.issues?.map((i: any) => [i.code, i.field])).toEqual([['unique_over_duplicates', 'mobile']]);
+      expect((await call('DELETE', `/data/${object}/${again}`)).status).toBeLessThan(300);
+
+      const published = await call('POST', `/meta/object/${object}/publish?package=${PKG}`, {});
+      expect(published.status, published.text).toBe(200);
+      const taken = await call('POST', `/data/${object}`, { name: 'D', mobile: PHONE });
+      expect(taken.status, taken.text).toBeGreaterThanOrEqual(400);
+      expect(taken.status, taken.text).toBeLessThan(500);
+    });
+
+    it('takes the rename of a field that was unique already', async () => {
+      const object = 'uod_custom_renamed_kept';
+      await seeded(object, [{ name: 'A', phone: PHONE }, { name: 'B', phone: '1' }], UNIQUE_PHONE);
+      const saved = await save(object, definition(object, { name: TEXT.name, mobile: { type: 'text', label: 'Mobile', renamedFrom: ['phone'], unique: true } }));
+      expect(saved.status, saved.text).toBe(200);
+    });
+  });
+
+  describe('a write that carries a stored or packaged body over is taken as before', () => {
     it('an install of the app\'s customization package: its extension and its object', async () => {
       expect((await putExtension(extension('uod_installed', false))).status).toBe(200);
       for (const name of ['A', 'B']) await add('uod_installed', { name, badge__c: '7' });
@@ -261,6 +438,10 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
         objects: [definition(object, UNIQUE_PHONE)], objectExtensions: [extension('uod_installed', true)],
       });
       expect(installed.status, installed.text).toBeLessThan(300);
+      // It names each rule it left off, in the answer and in the log, and none of their values.
+      expect(unenforced(installed)).toEqual([`objects.${object}.fields.phone`, 'objects.uod_installed.fields.badge__c']);
+      expect(logged(PKG)).toHaveLength(2);
+      expect(installed.text).not.toContain(PHONE);
       expect(await reported('uod_installed')).toEqual([1]);
       expect(await reported(object)).toEqual([1]);
     });
@@ -276,7 +457,45 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
 
       const installed = await install(ORG_PKG, { name: 'Organization customization', namespace: 'org_customization', objectExtensions: [extension('sys_user', true)] });
       expect(installed.status, installed.text).toBeLessThan(300);
+      expect(unenforced(installed)).toEqual(['objects.sys_user.fields.badge__c']);
+      expect(logged(ORG_PKG)).toHaveLength(1);
       expect(await reported('sys_user')).toEqual([1]);
+    });
+
+    it('an upgrade of a package installed as code, and not the version before it', async () => {
+      const id = 'com.dogfood.uod-managed';
+      const version = (v: string, fields: Fields) => call('POST', '/marketplace/install-local', {
+        manifest: { id, version: v, name: 'Managed', type: 'app', namespace: 'uodm', objects: [definition('uodm_item', fields)] },
+      });
+      const first = await version('0.1.0', TEXT);
+      expect(first.status, first.text).toBeLessThan(300);
+      expect(unenforced(first)).toEqual([]);
+      for (const name of ['A', 'B']) await add('uodm_item', { name, phone: PHONE });
+      const upgraded = await version('0.2.0', UNIQUE_PHONE);
+      expect(upgraded.status, upgraded.text).toBeLessThan(300);
+      expect(unenforced(upgraded)).toEqual(['objects.uodm_item.fields.phone']);
+      expect(logged(id)).toHaveLength(1);
+      expect(upgraded.text).not.toContain(PHONE);
+    });
+
+    it('an unmanaged copy whose table an earlier package left behind with rows', async () => {
+      const earlier = 'com.dogfood.uod-earlier';
+      const made = await call('POST', '/packages', { manifest: { id: earlier, name: 'Earlier', version: '0.1.0', type: 'module', scope: 'project', namespace: 'uodu' } });
+      expect(made.status, made.text).toBeLessThan(300);
+      expect((await call('PUT', `/meta/object/uodu_item?package=${earlier}`, definition('uodu_item', TEXT))).status).toBe(200);
+      for (const name of ['A', 'B']) await add('uodu_item', { name, phone: PHONE });
+      const gone = await call('DELETE', `/packages/${earlier}?keepData=true`);
+      expect(gone.status, gone.text).toBeLessThan(300);
+
+      const id = 'com.dogfood.uod-unmanaged';
+      const copied = await call('POST', '/marketplace/install-local', {
+        installMode: 'unmanaged',
+        manifest: { id, version: '0.1.0', name: 'Unmanaged', type: 'app', namespace: 'uodu', objects: [definition('uodu_item', UNIQUE_PHONE)] },
+      });
+      expect(copied.status, copied.text).toBeLessThan(300);
+      expect(copied.json?.data?.installMode).toBe('unmanaged');
+      expect(unenforced(copied)).toEqual(['objects.uodu_item.fields.phone']);
+      expect(logged(id)).toHaveLength(1);
     });
 
     it('a second copy of a package over its first copy', async () => {
