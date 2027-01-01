@@ -28,8 +28,8 @@ type Marked = Record<symbol, HeldTables | undefined>;
 
 /**
  * Whether the changes saved in Studio are in the registry now: all of them, not
- * all of them (the store or a row could not be read), or the host asked not to
- * read them.
+ * all of them (the store or a row could not be read), or this kernel does not
+ * read them and there are some.
  */
 export type SavedChangesReading = 'read' | 'failed' | 'not-asked';
 

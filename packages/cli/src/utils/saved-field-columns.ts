@@ -69,6 +69,11 @@ export const KEPT_SAVED_FIELDS_WHY =
   + 'any other, the app itself can declare the field in its next version, or you add a field named <field>__c with a label of its own '
   + 'and copy the values into it ("os migrate unmapped-columns" reads them).';
 
+/** What is kept, in one line of a start's log. */
+export const keptSavedFieldsLine = (kept: readonly KeptSavedField[]): string =>
+  `${kept.length} column(s) and index(es) are KEPT, and this start does not refuse over them: `
+  + `${kept.map(({ table, column, index }) => `${table}.${index ?? column}`).join(', ')}. ${KEPT_SAVED_FIELDS_WHY}`;
+
 /** Print what is kept. Nothing to print when there is none. */
 export function printKeptSavedFields(kept: readonly KeptSavedField[]): void {
   if (kept.length === 0) return;

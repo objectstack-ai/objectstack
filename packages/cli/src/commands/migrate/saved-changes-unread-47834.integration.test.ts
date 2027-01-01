@@ -43,6 +43,7 @@ const CASE_TIMEOUT_MS = 180_000;
 const APP = 'com.example.sav';
 const DEAL = 'sav_deal';
 const SAVED = { type: 'object_extension', name: DEAL, packageId: `${APP}.custom` };
+const EVERYTHING = { state: 'read', reason: null, notRead: [], unservedObjects: [] };
 const COMMAND = 'os migrate apply --allow-destructive';
 const ENV_KEYS = ['OS_ARTIFACT_PATH', 'OS_DATABASE_URL', 'DATABASE_URL', 'OS_DATABASE_DRIVER', 'OS_HOME', 'NODE_ENV',
   'OS_AUTH_SECRET', 'AUTH_SECRET', 'BETTER_AUTH_SECRET', 'OS_ENVIRONMENT_ID', 'OS_TELEMETRY_DB'] as const;
@@ -117,13 +118,13 @@ async function run(command: Runnable, ...argv: string[]): Promise<{ payload: any
 }
 const DROP = ['--allow-destructive', '--yes'];
 
-/** The host's config. `ownEngine` gives it an `ObjectQLPlugin` of its own. */
-const writeHost = (ownEngine: boolean, more: Record<string, unknown> = {}): void => writeFileSync(join(dir, 'objectstack.config.ts'), [
+/** The host's config. `ownEngine` gives it an `ObjectQLPlugin` of its own, made by that expression. */
+const writeHost = (ownEngine: boolean | string, more: Record<string, unknown> = {}): void => writeFileSync(join(dir, 'objectstack.config.ts'), [
   ...(ownEngine ? ["import { ObjectQLPlugin } from '@objectstack/objectql';"] : []),
   'export default {',
   `  manifest: { id: '${APP}', name: 'sav', namespace: 'sav', version: '1.0.0', type: 'app' },`,
   `  objects: [{ name: '${DEAL}', label: 'Deal', sharingModel: 'private', fields: ${JSON.stringify({ title: { type: 'text', label: 'Title' }, ...more })} }],`,
-  ...(ownEngine ? ['  plugins: [new ObjectQLPlugin()],'] : []),
+  ...(ownEngine ? [`  plugins: [${ownEngine === true ? 'new ObjectQLPlugin()' : ownEngine}],`] : []),
   '};',
   '',
 ].join('\n'));
@@ -182,7 +183,7 @@ describe.each(HOSTS)('os migrate over fields added in Studio, %s (#47834)', (_na
 
   it('everything is read: the saved field is declared, and the column nothing declares is dropped as before', async () => {
     const plan = await run(MigratePlan, '--json');
-    expect(plan.payload.savedChanges).toEqual({ state: 'read', unread: [] });
+    expect(plan.payload.savedChanges).toEqual(EVERYTHING);
     expect(plan.payload.changes.map((c: any) => c.op)).toEqual([{ type: 'drop_column', table: DEAL, column: 'old_stage' }]);
 
     const applied = await run(MigrateApply, ...DROP, '--json');
@@ -199,7 +200,7 @@ describe.each(HOSTS)('os migrate over fields added in Studio, %s (#47834)', (_na
     const refused = await run(MigrateApply, ...DROP, '--json');
     expect(refused.exitCode).toBe(1);
     expect(refused.payload).toMatchObject({
-      message: 'refused_saved_changes_not_read', applied: [], created: [], savedChanges: { state: 'rows_unread', unread: [SAVED] },
+      message: 'refused_saved_changes_not_read', applied: [], created: [], savedChanges: { state: 'record_not_read', notRead: [SAVED] },
     });
     expect(refused.payload.skipped).toHaveLength(2);
     expect(await schema()).toEqual(before);
@@ -210,7 +211,7 @@ describe.each(HOSTS)('os migrate over fields added in Studio, %s (#47834)', (_na
     const before = await schema();
     const refused = await whileStoreFails(() => run(MigrateApply, ...DROP, '--json'));
     expect(refused.exitCode).toBe(1);
-    expect(refused.payload).toMatchObject({ message: 'refused_saved_changes_not_read', savedChanges: { state: 'store_unread', unread: [] } });
+    expect(refused.payload).toMatchObject({ message: 'refused_saved_changes_not_read', savedChanges: { state: 'store_not_read', notRead: [] } });
     expect(await schema()).toEqual(before);
   }, CASE_TIMEOUT_MS);
 });
@@ -257,13 +258,69 @@ describe('what the commands say while a saved definition is unread (#47834)', ()
     expect(printed).toContain(NAMED);
     expect(printed).toContain(`once every change saved in Studio can be read, run "${COMMAND}"`);
     const { payload } = await run(MigrateUnmappedColumns, '--object', DEAL, '--json');
-    expect(payload.savedChanges).toEqual({ state: 'rows_unread', unread: [SAVED] });
+    expect(payload.savedChanges).toEqual({ ...EVERYTHING, state: 'record_not_read', notRead: [SAVED] });
+  }, CASE_TIMEOUT_MS);
+
+  it.each(['NULL', "''"])('an extension whose package_id is %s is not registered, so it is not read', async (id) => {
+    await sql(`UPDATE sys_metadata SET package_id = ${id} WHERE id = 'm_ext'`);
+    const refused = await run(MigrateApply, ...DROP, '--json');
+    expect(refused.exitCode).toBe(1);
+    expect(refused.payload.savedChanges).toEqual({ ...EVERYTHING, state: 'record_not_read', notRead: [{ ...SAVED, packageId: null }] });
+    expect(await columns()).toContain('region__c');
   }, CASE_TIMEOUT_MS);
 
   it('a saved view that cannot be read declares no column, so nothing is refused', async () => {
     await damage('view');
     const applied = await run(MigrateApply, ...DROP, '--json');
-    expect(applied.payload.savedChanges).toEqual({ state: 'read', unread: [] });
+    expect(applied.payload.savedChanges).toEqual(EVERYTHING);
+    expect(applied.exitCode).toBe(0);
+    expect(await columns()).not.toContain('old_stage');
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('a healthy database, and a host that does not read the changes saved in Studio (#47834)', () => {
+  // An engine of a release before this reading has no answer on it.
+  const OLDER = `(() => {
+    const plugin = new ObjectQLPlugin();
+    const init = plugin.init;
+    plugin.init = async (ctx) => { await init.call(plugin, ctx); delete ctx.getService('objectql')[Symbol.for('objectstack.objectql.savedMetadata')]; };
+    return plugin;
+  })()`;
+
+  it.each([
+    ['engine_does_not_say', OLDER, 'Update @objectstack/objectql'],
+    ['hydration_off', "new ObjectQLPlugin({ environmentId: 'env_q', hydrateMetadataFromDb: false })", 'Set hydrateMetadataFromDb: true'],
+    ['hydration_off', "new ObjectQLPlugin({ environmentId: 'env_q' })", 'Set hydrateMetadataFromDb: true'],
+    ['no_protocol', 'new ObjectQLPlugin({ registerProtocol: false })', 'add createMetadataProtocolPlugin()'],
+  ])('%s: refused, and the sentence says what ends it', async (reason, plugin, remedy) => {
+    writeHost(plugin);
+    const refused = await run(MigrateApply, ...DROP, '--json');
+    expect(refused.exitCode).toBe(1);
+    expect(refused.payload).toMatchObject({
+      message: 'refused_saved_changes_not_read',
+      savedChanges: { state: 'not_asked', reason, notRead: reason === 'engine_does_not_say' ? [] : [SAVED] },
+    });
+    expect(refused.payload.detail).toContain(remedy);
+    expect(await sql(`SELECT region__c, old_stage FROM ${DEAL}`)).toEqual([{ region__c: 'EMEA', old_stage: 'won' }]);
+  }, CASE_TIMEOUT_MS);
+
+  it('the remedy ends it: with hydrateMetadataFromDb: true the saved field is part of the answer', async () => {
+    writeHost("new ObjectQLPlugin({ environmentId: 'env_q', hydrateMetadataFromDb: true })");
+    const applied = await run(MigrateApply, ...DROP, '--json');
+    expect(applied.payload.savedChanges).toEqual(EVERYTHING);
+    expect(applied.payload.applied).toHaveLength(1);
+    expect(await columns()).toContain('region__c');
+  }, CASE_TIMEOUT_MS);
+
+  it.each([
+    ["new ObjectQLPlugin({ environmentId: 'env_q' })"],
+    ['new ObjectQLPlugin({ registerProtocol: false })'],
+  ])('no field or object was saved there, so nothing is refused: %s', async (plugin) => {
+    await sql("DELETE FROM sys_metadata WHERE type = 'object_extension'");
+    await sql(`ALTER TABLE ${DEAL} DROP COLUMN region__c`);
+    writeHost(plugin);
+    const applied = await run(MigrateApply, ...DROP, '--json');
+    expect(applied.payload.savedChanges).toEqual(EVERYTHING);
     expect(applied.exitCode).toBe(0);
     expect(await columns()).not.toContain('old_stage');
   }, CASE_TIMEOUT_MS);
@@ -319,7 +376,7 @@ describe('a whole object record an earlier release saved over an app\'s object (
     await sql("UPDATE sys_metadata SET metadata = '{broken' WHERE id = 'm_obj'");
     const refused = await run(MigrateApply, ...DROP, '--json');
     expect(refused.payload).toMatchObject({
-      message: 'refused_saved_changes_not_read', savedChanges: { unread: [{ type: 'object', name: DEAL, packageId: null }] },
+      message: 'refused_saved_changes_not_read', savedChanges: { notRead: [{ type: 'object', name: DEAL, packageId: null }] },
     });
     expect(await columns()).toEqual(expect.arrayContaining(['zone', 'tier__c', 'old_stage']));
   }, CASE_TIMEOUT_MS);

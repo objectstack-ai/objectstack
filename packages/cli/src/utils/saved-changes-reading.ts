@@ -31,17 +31,24 @@ const SAVED_METADATA_SLOT = Symbol.for('objectstack.objectql.savedMetadata');
 /** The `savedChanges` member of the `--json` documents. */
 export interface SavedChangesReading {
   /**
-   * `read`: every saved object and object extension. `rows_unread`: all but the
-   * ones in `unread`. `store_unread`: `sys_metadata` could not be read.
-   * `not_asked`: this run did not read it.
+   * `read`: every saved object and object extension. `record_not_read`: all but the
+   * ones in `notRead`. `store_not_read`: `sys_metadata` could not be read.
+   * `not_asked`: this run did not read them, and `reason` says why.
    */
-  state: 'read' | 'rows_unread' | 'store_unread' | 'not_asked';
-  unread: Array<{ type: string; name: string; packageId: string | null }>;
-  /** The saved `object` rows that are read and not in effect, with the fields each declares. Absent when there is none. */
-  unservedObjects?: Array<{ name: string; packageId: string | null; fields: string[] }>;
+  state: 'read' | 'record_not_read' | 'store_not_read' | 'not_asked';
+  /**
+   * Beside `not_asked`, and `null` otherwise. The first three are the engine's
+   * answer: its host reads no saved change, and `notRead` lists what is there.
+   * `engine_does_not_say`: the host's engine is of a release before this reading.
+   */
+  reason: 'hydration_off' | 'no_protocol' | 'protocol_does_not_say' | 'engine_does_not_say' | null;
+  notRead: Array<{ type: string; name: string; packageId: string | null }>;
+  /** The saved `object` rows that are read and not in effect, with the fields each declares. */
+  unservedObjects: Array<{ name: string; packageId: string | null; fields: string[] }>;
 }
 
-type Slot = { reading(): SavedChangesReading | undefined; read(): Promise<SavedChangesReading> };
+type EngineReading = Pick<SavedChangesReading, 'state' | 'notRead'> & Partial<SavedChangesReading>;
+type Slot = { reading(): EngineReading | undefined; read(): Promise<EngineReading> };
 const slotOf = (engine: unknown): Slot | undefined =>
   (engine as Record<symbol, Slot | undefined> | null | undefined)?.[SAVED_METADATA_SLOT];
 
@@ -64,21 +71,44 @@ export function savedChangesOf(kernel: unknown): SavedChangesReading | null {
     engine = (kernel as { getService?: (name: string) => unknown } | null)?.getService?.('objectql');
   } catch { return null; }
   if (engine === undefined || engine === null) return null;
-  const reading = slotOf(engine)?.reading() ?? { state: 'not_asked', unread: [] };
-  if (reading.state !== 'rows_unread' || reading.unread.length === 0) return reading;
+  const slot = slotOf(engine);
+  const { state, reason = null, notRead, unservedObjects = [] }: EngineReading = slot?.reading()
+    ?? { state: 'not_asked', reason: slot === undefined ? 'engine_does_not_say' : null, notRead: [] };
   // A view or a flow that cannot be read declares no column.
-  const unread = reading.unread.filter((row) => DECLARES_COLUMNS.has(row.type));
-  return { ...reading, state: unread.length === 0 ? 'read' : 'rows_unread', unread };
+  const declaring = notRead.filter((row) => DECLARES_COLUMNS.has(row.type));
+  const settled = state === 'record_not_read' && notRead.length > 0 && declaring.length === 0;
+  return { state: settled ? 'read' : state, reason, notRead: declaring, unservedObjects };
 }
 
 const isComplete = (reading: SavedChangesReading | null): boolean => reading === null || reading.state === 'read';
 
-const nameOf = (row: SavedChangesReading['unread'][number]): string =>
+const nameOf = (row: SavedChangesReading['notRead'][number]): string =>
   `${row.type} '${row.name}'${row.packageId === null ? '' : ` of package ${row.packageId}`}`;
 
+/** Why this run read no saved change, and what ends it. */
+const NOT_ASKED: Record<NonNullable<SavedChangesReading['reason']> | 'unknown', { why: string; end: string }> = {
+  engine_does_not_say: {
+    why: 'the @objectstack/objectql this host uses is older than this command and does not say what it read',
+    end: 'Update @objectstack/objectql in the project to the version of @objectstack/cli, and run this again.',
+  },
+  protocol_does_not_say: {
+    why: 'the @objectstack/metadata-protocol this host uses is older than its @objectstack/objectql and does not say what it read',
+    end: 'Update @objectstack/metadata-protocol in the project to the version of @objectstack/objectql, and run this again.',
+  },
+  hydration_off: {
+    why: 'the ObjectQLPlugin of this host has an environmentId and does not set hydrateMetadataFromDb: true',
+    end: 'Set hydrateMetadataFromDb: true on that ObjectQLPlugin and run this again. The fields these definitions declare are then part of the answer.',
+  },
+  no_protocol: {
+    why: 'this host has registerProtocol: false on its ObjectQLPlugin and nothing in its place that reads them',
+    end: 'Remove registerProtocol: false, or add createMetadataProtocolPlugin() from @objectstack/metadata-protocol, and run this again.',
+  },
+  unknown: { why: 'its boot did not reach that step', end: 'The log above says why.' },
+};
+
 /** What was not read, as the subject of a sentence, and what to do about it. */
-function describe({ state, unread }: SavedChangesReading): { what: string; fix: string } {
-  if (state === 'store_unread') {
+function describe({ state, reason, notRead }: SavedChangesReading): { what: string; fix: string } {
+  if (state === 'store_not_read') {
     return {
       what: 'the changes saved in Studio (the table sys_metadata) could not be read',
       fix: 'The log above says why. Make the table readable again; where it is damaged, restore the database from a backup. '
@@ -86,20 +116,26 @@ function describe({ state, unread }: SavedChangesReading): { what: string; fix: 
     };
   }
   if (state === 'not_asked') {
+    const named = notRead.length === 0 ? '' : `, and there are some (${notRead.map(nameOf).join(', ')})`;
+    const { why, end } = NOT_ASKED[reason ?? 'unknown'];
     return {
-      what: 'this run did not read the changes saved in Studio',
-      fix: 'Do not drop the columns by hand: they may hold the values of fields that people added.',
+      what: `this run did not read the changes saved in Studio${named} (${why})`,
+      fix: `${end} Do not drop the columns by hand: they may hold the values of fields that people added.`,
     };
   }
   return {
-    what: unread.length === 0
+    what: notRead.length === 0
       ? 'some of the changes saved in Studio could not be read'
-      : `${unread.length} definition(s) saved in Studio could not be read (${unread.map(nameOf).join(', ')})`,
+      : `${notRead.length} definition(s) saved in Studio could not be read (${notRead.map(nameOf).join(', ')})`,
     fix: 'The log above says what is wrong with each one. Correct it, in Studio or through the metadata API, or restore it '
       + 'from a backup. Delete it only if the fields it declares are no longer wanted: their columns, and the values in them, '
       + 'can be dropped after that. Do not drop a column by hand.',
   };
 }
+
+/** The same, for a caller that words the rest itself; `null` when everything was read. */
+export const unreadSavedChanges = (reading: SavedChangesReading | null): { what: string; fix: string } | null =>
+  (isComplete(reading) ? null : describe(reading!));
 
 /** One warning for the head of a report, or `null` when everything was read. */
 export function describeUnreadSavedChanges(reading: SavedChangesReading | null): string | null {

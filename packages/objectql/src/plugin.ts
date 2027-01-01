@@ -42,7 +42,8 @@ import { residualNamespacePackageOf } from './namespace-co-owner-names.js';
 // and are judged as a body's are.
 import { equalByValue, objectExtensionContribution } from './engine-registration.js';
 import { StorageNameMapping } from '@objectstack/spec/system';
-import { applyProtection } from '@objectstack/spec/shared';
+import { applyProtection, pluralToSingular } from '@objectstack/spec/shared';
+import { isMissingTableError } from '@objectstack/metadata/errors';
 import { describeAtRestFinding } from '@objectstack/spec/automation';
 import { DATASOURCE_CONNECTING_SLOT, connectingInKernel } from './connecting-datasources.js';
 // [#21777] The ONE "is this schema the remote's?" predicate, shared with `ObjectQL.syncSchemas`.
@@ -137,17 +138,24 @@ export interface SavedMetadataRow {
 
 /**
  * [#47834] How much of what people saved in Studio this kernel has read.
- * `unread` lists the rows it could not read when `state` is `'rows_unread'`;
- * it can be empty then, where the protocol counts the rows and does not name them.
+ * `notRead` lists the rows it did not read. It can be empty beside
+ * `'record_not_read'`, where the protocol counts the rows and does not name them.
+ *
+ * `not_asked`: this kernel does not read them, and there are some. `reason` says why.
  */
 export interface SavedMetadataReading {
-  state: 'read' | 'rows_unread' | 'store_unread' | 'not_asked';
-  unread: SavedMetadataRow[];
+  state: 'read' | 'record_not_read' | 'store_not_read' | 'not_asked';
+  notRead: SavedMetadataRow[];
+  /**
+   * Beside `not_asked`. `hydration_off`: no `hydrateMetadataFromDb`. `no_protocol`: no protocol service to read
+   * them. `protocol_does_not_say`: one of an earlier release, which does not name the rows it left out.
+   */
+  reason?: 'hydration_off' | 'no_protocol' | 'protocol_does_not_say';
   /**
    * The object rows an earlier release stored over an object a package ships:
-   * read, and not in effect, with the fields each declares. Absent when there is none.
+   * read, and not in effect, with the fields each declares.
    */
-  unservedObjects?: UnservedObjectRow[];
+  unservedObjects: UnservedObjectRow[];
 }
 
 /** [#47834] See {@link SavedMetadataReading.unservedObjects}. */
@@ -194,9 +202,9 @@ interface ProtocolWithDbRestore {
      * verdict it could express before.
      */
     storeUnavailable?: boolean;
-    /** [#47834] The rows whose content is not in the registry after the load. Absent when there is none. */
-    unread?: SavedMetadataRow[];
-    /** [#47834] The object rows no read serves. Absent when there is none. */
+    /** [#47834] The rows whose content is not in the registry after the load. Absent on a protocol of an earlier release. */
+    notRead?: SavedMetadataRow[];
+    /** [#47834] The object rows no read serves. Absent as `notRead` is. */
     unservedObjects?: UnservedObjectRow[];
     /**
      * Answers the one line about stored row rules, views and flows that name a
@@ -731,8 +739,6 @@ export class ObjectQLPlugin implements Plugin {
   /** Serializes reload-time schema syncs so overlapping reloads can't race DDL. */
   private reloadSchemaSync: Promise<void> = Promise.resolve();
   private hydrateMetadataFromDb = false;
-  /** [#46638] The host said `hydrateMetadataFromDb: false`: what Studio saved stays unread. */
-  private hydrationDeclined = false;
   /** [#47834] `undefined` until this kernel reached the step. See {@link SAVED_METADATA_SLOT}. */
   private savedMetadata: SavedMetadataReading | undefined;
   /** [#46638] Open over the boot's two schema syncs. See `authored-fields-drift-hold.ts`. */
@@ -831,7 +837,6 @@ export class ObjectQLPlugin implements Plugin {
         ? opts.skipSchemaSync
         : process.env.OS_SKIP_SCHEMA_SYNC === '1';
     this.hydrateMetadataFromDb = opts.hydrateMetadataFromDb === true;
-    this.hydrationDeclined = opts.hydrateMetadataFromDb === false;
     this.registerProtocol = opts.registerProtocol !== false;
     this.lifecycleOptions = opts.lifecycle;
     this.recycleBinRetention = opts.recycleBinRetention;
@@ -3600,19 +3605,19 @@ export class ObjectQLPlugin implements Plugin {
       const service = ctx.getService('protocol');
       if (!service || !hasLoadMetaFromDb(service)) {
         ctx.logger.debug('Protocol service does not support loadMetaFromDb, skipping DB restore');
-        return { state: 'read', unread: [] }; // No such service, so nothing can have been saved through it.
+        return await this.savedRowsNotRead('no_protocol');
       }
       protocol = service;
     } catch (e: unknown) {
       ctx.logger.debug('Protocol service unavailable, skipping DB restore', {
         error: e instanceof Error ? e.message : String(e),
       });
-      return { state: 'read', unread: [] };
+      return await this.savedRowsNotRead('no_protocol');
     }
 
     // Phase 2: DB hydration (loads into SchemaRegistry)
     try {
-      const { loaded, errors, invalid = 0, storeUnavailable = false, unread = [], unservedObjects, retiredFieldNotice } = await protocol.loadMetaFromDb();
+      const { loaded, errors, invalid = 0, storeUnavailable = false, notRead, unservedObjects = [], retiredFieldNotice } = await protocol.loadMetaFromDb();
       this.retiredFieldNotice = retiredFieldNotice;
 
       if (storeUnavailable) {
@@ -3659,14 +3664,15 @@ export class ObjectQLPlugin implements Plugin {
         // Reachable store, nothing in it — the ordinary empty/first-boot case.
         ctx.logger.debug('No persisted metadata found in database');
       }
-      if (storeUnavailable) return { state: 'store_unread', unread: [] };
-      return { state: errors > 0 || unread.length > 0 ? 'rows_unread' : 'read', unread, ...(unservedObjects ? { unservedObjects } : {}) };
+      if (storeUnavailable) return { state: 'store_not_read', notRead: [], unservedObjects: [] };
+      if (notRead === undefined) return await this.savedRowsNotRead('protocol_does_not_say');
+      return { state: errors > 0 || notRead.length > 0 ? 'record_not_read' : 'read', notRead, unservedObjects };
     } catch (e: unknown) {
       // Non-fatal: first-run or in-memory driver may not have sys_metadata yet
       ctx.logger.debug('DB metadata restore failed (non-fatal)', {
         error: e instanceof Error ? e.message : String(e),
       });
-      return { state: 'store_unread', unread: [] };
+      return { state: 'store_not_read', notRead: [], unservedObjects: [] };
     }
   }
 
@@ -3681,19 +3687,42 @@ export class ObjectQLPlugin implements Plugin {
       return this.savedMetadata = await this.restoreMetadataFromDb(ctx);
     }
     ctx.logger.info('Project kernel — skipping sys_metadata hydration (metadata sourced from artifact)');
-    return this.savedMetadata = { state: this.hydrationDeclined ? 'not_asked' : 'read', unread: [] };
+    return this.savedMetadata = await this.savedRowsNotRead('hydration_off');
+  }
+
+  /**
+   * What a kernel that hydrates nothing leaves unread: the saved objects and
+   * object extensions in its own `sys_metadata`. With none there, nothing is
+   * missing. A table this kernel does not have holds none.
+   */
+  private async savedRowsNotRead(reason: NonNullable<SavedMetadataReading['reason']>): Promise<SavedMetadataReading> {
+    const nothing = { notRead: [], unservedObjects: [] };
+    if (!this.ql || this.sysMetadataHasNoStorage()) return { state: 'read', ...nothing };
+    try {
+      const rows = (await this.ql.find('sys_metadata', { where: { state: 'active' }, context: { isSystem: true } })) as
+        Array<{ type?: unknown; name?: unknown; package_id?: unknown }>;
+      const notRead = rows
+        .map((row) => ({
+          type: pluralToSingular(String(row.type)), name: String(row.name),
+          packageId: typeof row.package_id === 'string' && row.package_id !== '' ? row.package_id : null,
+        }))
+        .filter((row) => DECLARES_COLUMNS.has(row.type));
+      return notRead.length === 0 ? { state: 'read', ...nothing } : { state: 'not_asked', reason, notRead, unservedObjects: [] };
+    } catch (e: unknown) {
+      return { state: isMissingTableError(e, 'sys_metadata') ? 'read' : 'store_not_read', ...nothing };
+    }
   }
 
   /** What a reading says about the saved FIELDS, as {@link AuthoredFieldsDriftHold} asks it. */
-  private savedFieldsIn({ state, unread }: SavedMetadataReading): SavedChangesReading {
+  private savedFieldsIn({ state, notRead }: SavedMetadataReading): SavedChangesReading {
     if (state === 'read') return 'read';
     if (state === 'not_asked') return 'not-asked';
-    const bearing = state === 'store_unread' || unread.length === 0 || unread.some((row) => DECLARES_COLUMNS.has(row.type));
+    const bearing = state === 'store_not_read' || notRead.length === 0 || notRead.some((row) => DECLARES_COLUMNS.has(row.type));
     return bearing ? 'failed' : 'read';
   }
 
   /** [#47834] The tables with a field that only a stored object row no read serves declares. */
-  private tablesWithUnservedFields({ unservedObjects = [] }: SavedMetadataReading): ReadonlySet<string> {
+  private tablesWithUnservedFields({ unservedObjects }: SavedMetadataReading): ReadonlySet<string> {
     return new Set(unservedObjects
       .filter(({ name, fields }) => {
         const served = this.ql?.registry.getObject(name)?.fields ?? {};

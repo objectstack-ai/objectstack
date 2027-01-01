@@ -1674,7 +1674,7 @@ export class ProtocolDiffDeleteLoadFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#loadMetaFromDb`; the method's docblock there is its contract. */
-    static async loadMetaFromDb(host: Pick<ProtocolHost, 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureOverlayMembersBackfilled' | 'environmentId' | 'findEnvironmentRows' | 'hydrateOverlayIntoRegistry' | 'isArtifactBacked' | 'isHostCodeDatasource' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isUnservedSealedOverlay' | 'originGatedRemovalRefusal' | 'overlayPackageMismatchError' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'registryAllowsOverlay' | 'reportPageRequiresAbsentAtLoad' | 'reportSealedOverlayRows' | 'resolveSduiManifest' | 'shippedArtifactsOf' | 'storeHydratedIntoRegistry'>): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; unread?: Array<{ type: string; name: string; packageId: string | null }>; unservedObjects?: Array<{ name: string; packageId: string | null; fields: string[] }>; retiredFieldNotice?: () => string | undefined }> {
+    static async loadMetaFromDb(host: Pick<ProtocolHost, 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureOverlayMembersBackfilled' | 'environmentId' | 'findEnvironmentRows' | 'hydrateOverlayIntoRegistry' | 'isArtifactBacked' | 'isHostCodeDatasource' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isUnservedSealedOverlay' | 'originGatedRemovalRefusal' | 'overlayPackageMismatchError' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'registryAllowsOverlay' | 'reportPageRequiresAbsentAtLoad' | 'reportSealedOverlayRows' | 'resolveSduiManifest' | 'shippedArtifactsOf' | 'storeHydratedIntoRegistry'>): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; notRead: Array<{ type: string; name: string; packageId: string | null }>; unservedObjects: Array<{ name: string; packageId: string | null; fields: string[] }>; retiredFieldNotice?: () => string | undefined }> {
         let loaded = 0;
         let errors = 0;
         let invalid = 0;
@@ -1683,11 +1683,11 @@ export class ProtocolDiffDeleteLoadFacet {
          * each with its address, so a caller about to act on "nothing declares
          * this" can say which definition it did not read.
          */
-        const unread: Array<{ type: string; name: string; packageId: string | null }> = [];
+        const notReadRows: Array<{ type: string; name: string; packageId: string | null }> = [];
         const packageIdOf = (record: { package_id?: unknown }): string | null =>
             typeof record.package_id === 'string' && record.package_id !== '' ? record.package_id : null;
         const notRead = (record: { type?: unknown; name?: unknown; package_id?: unknown }): void => {
-            unread.push({ type: pluralToSingular(String(record.type)), name: String(record.name), packageId: packageIdOf(record) });
+            notReadRows.push({ type: pluralToSingular(String(record.type)), name: String(record.name), packageId: packageIdOf(record) });
         };
         /**
          * [#47834] The object rows this loop skips because a package ships the
@@ -2045,6 +2045,16 @@ export class ProtocolDiffDeleteLoadFacet {
                             )
                             : undefined;
                         if (kernelLine !== undefined) console.error(kernelLine);
+                        // [#47834] The registry takes no extension without a package. No door
+                        // stores such a row, so it is a damaged one, and its fields are missing.
+                        if (!hydrated && normalizedType === OBJECT_EXTENSION_TYPE) {
+                            notRead(record);
+                            console.error(
+                                `[Protocol] stored object_extension/${record.name} is NOT registered: its package_id is ` +
+                                'empty, and an extension belongs to a package. The fields it adds are missing from the ' +
+                                'object. Set package_id to the customization package it was saved in (<app id>.custom).',
+                            );
+                        }
                     }
                     loaded++;
                 } catch (e) {
@@ -2147,7 +2157,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 );
             }
         }
-        const notInRegistry = { ...(unread.length > 0 ? { unread } : {}), ...(unservedObjects.length > 0 ? { unservedObjects } : {}) };
+        const notInRegistry = { notRead: notReadRows, unservedObjects };
         if (namingRetired.length === 0) return { loaded, errors, invalid, storeUnavailable, ...notInRegistry };
         // There only when a row's text names a field the platform no longer adds.
         // Answers the one line to log about the row rules, views and flows whose

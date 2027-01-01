@@ -414,7 +414,7 @@ export default class MigratePlan extends Command {
           // `null` where no install record was looked at, which is not "none".
           installedPackages: installedPackagesOf(stack.composition),
           // [#47834] Whether every object and object extension saved in Studio was read, and
-          // the rows that were not (`unread`). While `state` is not `read`, a column in
+          // the rows that were not (`notRead`). While `state` is not `read`, a column in
           // `changes` can be one of theirs, and `apply` refuses each destructive change.
           savedChanges,
           // [#47834] Kept as `keptInstalledColumns` are, for a field that only a saved record not in effect declares.

@@ -318,7 +318,7 @@ const UNVERIFIED = { id: ORGANIZATION_OWNERSHIP_MIGRATION_ID, last_run_at: MARKE
 function engineAnswering(row: Record<string, unknown> | null | Error) {
   return {
     // [#47834] Every change saved in Studio was read.
-    [Symbol.for('objectstack.objectql.savedMetadata')]: { reading: () => ({ state: 'read', unread: [] }) },
+    [Symbol.for('objectstack.objectql.savedMetadata')]: { reading: () => ({ state: 'read', notRead: [] }) },
     getObject: (name: string) => (name === 'sys_migration' ? { name } : undefined),
     findOne: vi.fn(async (object: string, options: { where?: { id?: string } }) => {
       expect(object).toBe('sys_migration');

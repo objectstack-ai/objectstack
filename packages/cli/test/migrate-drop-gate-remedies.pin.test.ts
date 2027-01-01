@@ -279,7 +279,7 @@ const NOT_A_DROP_GATE = ['refused_unloadable_host_config', 'refused_installed_pa
 let flushSchemaDdl: ReturnType<typeof vi.fn>;
 let applyMigrationEntries: ReturnType<typeof vi.fn>;
 
-const SAVED_CHANGES_READ = { [Symbol.for('objectstack.objectql.savedMetadata')]: { reading: () => ({ state: 'read', unread: [] }) } };
+const SAVED_CHANGES_READ = { [Symbol.for('objectstack.objectql.savedMetadata')]: { reading: () => ({ state: 'read', notRead: [] }) } };
 
 /** Boot a stack whose drift is `drift` and whose `objectql` service reads `db`; answer the engine. */
 function bootOver(drift: Entry[], db: DatabaseState): Engine {

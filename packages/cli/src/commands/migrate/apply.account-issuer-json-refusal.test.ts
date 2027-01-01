@@ -113,7 +113,7 @@ function bootWithIssuerDrop(): void {
     driftApplyLimit: () => null,
     pendingSchemaWork: [],
     // [#47834] Every change saved in Studio was read.
-    kernel: { getService: () => ({ [Symbol.for('objectstack.objectql.savedMetadata')]: { reading: () => ({ state: 'read', unread: [] }) } }) },
+    kernel: { getService: () => ({ [Symbol.for('objectstack.objectql.savedMetadata')]: { reading: () => ({ state: 'read', notRead: [] }) } }) },
     flushSchemaDdl,
     applyMigrationEntries,
     shutdown: vi.fn(async () => {}),
