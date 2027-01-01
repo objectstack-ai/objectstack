@@ -544,17 +544,16 @@ describe('@objectstack/platform-objects', () => {
       }
     });
 
-    it('[#39053] has the ten ruled groups, in order, the first five open and the last five closed', () => {
+    it('[#39053] has the nine groups, in order, Company Settings and the last three closed (#47926)', () => {
       const parsed = AppSchema.parse(SETUP_APP);
       const groups = (parsed.navigation ?? []).filter((n) => n.type === 'group') as Array<{ id: string; expanded?: boolean }>;
       expect(groups.map((g) => [g.id, g.expanded])).toEqual([
         ['group_users_org', true],
+        ['group_company', false],
         ['group_access_sharing', true],
         ['group_apps_ai', true],
         ['group_routing_approvals', true],
         ['group_audit_data', true],
-        ['group_company', false],
-        ['group_currency_units', false],
         ['group_notifications', false],
         ['group_login_security', false],
         ['group_integrations_dev', false],
@@ -576,6 +575,7 @@ describe('@objectstack/platform-objects', () => {
         group_approvals: 'group_routing_approvals',
         group_diagnostics: 'group_audit_data',
         group_configuration: 'group_company',
+        group_currency_units: 'group_company',
         group_integrations: 'group_integrations_dev',
         group_advanced: 'group_integrations_dev',
       });

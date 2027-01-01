@@ -41,3 +41,16 @@ export function commentNoticePreview(body: unknown): string {
   const words = commentPlainText(source);
   return cutBetweenCharacters(words.trim() === '' ? source : words, COMMENT_NOTICE_PREVIEW_LENGTH);
 }
+
+/** The longest record title a notice's own title carries, in UTF-16 units. */
+export const COMMENT_NOTICE_RECORD_NAME_LENGTH = 120;
+
+/**
+ * A record's title as a notice's title carries it: one line (it is an e-mail's
+ * subject too), cut to {@link COMMENT_NOTICE_RECORD_NAME_LENGTH}. Empty for no title.
+ */
+export function commentNoticeRecordName(title: string | undefined): string {
+  const line = (title ?? '').replace(/\s+/g, ' ').trim();
+  const cut = cutBetweenCharacters(line, COMMENT_NOTICE_RECORD_NAME_LENGTH);
+  return cut.length < line.length ? `${cut.trimEnd()}…` : cut;
+}

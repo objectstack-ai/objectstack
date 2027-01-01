@@ -60,6 +60,7 @@ import { FLOW_TEMPLATE_PATHS_USER_TEXT } from './validate-flow-template-paths.us
 import { FLOW_NODE_WRITES_USER_TEXT } from './validate-flow-node-writes.user-text.js';
 import { FLOW_READ_SORTS_USER_TEXT } from './validate-flow-read-sorts.user-text.js';
 import { FLOW_CALLED_INPUTS_USER_TEXT } from './validate-flow-called-inputs.user-text.js';
+import { APPROVAL_OUTCOME_NOTICE_USER_TEXT } from './validate-approval-outcome-notice.user-text.js';
 import { READONLY_FLOW_WRITES_USER_TEXT } from './validate-readonly-flow-writes.user-text.js';
 import { APPROVAL_CLOSED_STATES_USER_TEXT } from './validate-approval-closed-states.user-text.js';
 import { DECIDER_WRITE_UNGRANTED_USER_TEXT } from './validate-decider-write-ungranted.user-text.js';
@@ -202,6 +203,7 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   FLOW_NODE_WRITES_USER_TEXT,
   FLOW_READ_SORTS_USER_TEXT,
   FLOW_CALLED_INPUTS_USER_TEXT,
+  APPROVAL_OUTCOME_NOTICE_USER_TEXT,
   READONLY_FLOW_WRITES_USER_TEXT,
   APPROVAL_CLOSED_STATES_USER_TEXT,
   DECIDER_WRITE_UNGRANTED_USER_TEXT,

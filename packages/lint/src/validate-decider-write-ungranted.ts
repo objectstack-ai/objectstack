@@ -51,6 +51,23 @@
  * A set this stack does not hold could grant anything. So a position that names
  * one is not judged, and nobody is when the `everyone` position names one.
  *
+ * ── Which set a name means ──────────────────────────────────────────────────
+ *
+ * Two packages may each hold a set of one name, so a position's set is found as
+ * a run finds it (ADR-0150 D3, D7), by the run's own rule
+ * (`resolvePackageScopedHolders`): the set of the package that declares the
+ * position, else the one holder in that package's dependencies; for
+ * `everyone`, `guest` and a position no package ships, the customer's own set,
+ * else the one holder there is. A set Setup added with its package is that
+ * package's set and no other. Where a run refuses the name because several hold
+ * it, the position is not judged. A name one package holds means that set,
+ * whoever asks.
+ *
+ * The save door states on each position (`_setScope`) who names the sets, what
+ * that package reaches, and the package of each set Setup added; each set
+ * carries its own package (`_packageId`). In the CLI both are read from the
+ * stack's `packages[]`.
+ *
  * An administrator changes an installed app's set or position in Setup, and the
  * change is stored as its own item (`permission_extension`,
  * `position_extension`). The save door joins it to the set or the position
@@ -98,12 +115,20 @@ import { APPROVAL_NODE_TYPE, APPROVAL_REVISE_NODE_TYPE, canonicalApproverType } 
 import { MCP_AGENT_PERMISSION_SETS } from '@objectstack/spec/ai';
 import {
   ADMIN_FULL_ACCESS,
+  AUDIENCE_ANCHOR_POSITIONS,
   EVERYONE_POSITION,
   ORGANIZATION_ADMIN,
   ORGANIZATION_ADMIN_NO_BYPASS,
 } from '@objectstack/spec/identity';
 import type { AccessMatrixEntry } from '@objectstack/spec/security';
+import { customizationBasePackageId } from '@objectstack/spec/kernel';
 import { isPlatformProvidedObjectName } from '@objectstack/spec/system';
+import {
+  packageResolutionClosure,
+  packageScopedHolderSource,
+  resolvePackageScopedHolders,
+  type PackageClosureRegistry,
+} from '@objectstack/metadata-core';
 import { buildAccessMatrix } from './build-access-matrix.js';
 import type { UserTextParams } from './finding-user-text.js';
 import { flowNodeLabel, walkFlowNodes, type WalkedFlowNode } from './flow-walk.js';
@@ -264,35 +289,95 @@ function actorsByNode(flow: AnyRec): Map<string, Map<string, Actor>> {
 /** One permission set, as this rule reads it. */
 interface SetRow {
   name: string;
+  /** Its label, else its name. */
+  shown: string;
+  /** The package that holds it; `null` for the environment's own set. */
+  holder: string | null;
   objects: Map<string, AccessMatrixEntry>;
   fields: AnyRec;
 }
 
+/** A set or a position, with the package that declares it (`null`: none). */
+interface Owned {
+  item: AnyRec;
+  owner: string | null;
+}
+
 /**
  * What a position gives: its sets, `unsaid` when its author names none, `unknown`
- * when it names one this stack does not hold.
+ * when it names one this stack does not hold, or one a run refuses.
  */
 type PositionSets = readonly SetRow[] | 'unsaid' | 'unknown';
 
+/** How a position's set names are read (the header's "Which set a name means"). */
+interface SetScope {
+  /** The package the names are read from; `null` for a caller with no package. */
+  caller: string | null;
+  /** The other packages `caller` may take a set from. */
+  reach: ReadonlySet<string>;
+  /** The sets Setup added, by name: the package written on each, `null` for none. */
+  added: ReadonlyMap<string, string | null>;
+}
+
+/** The package an item says it came from; a row restored from the store alone names none. */
+function packageOf(item: AnyRec): string | null {
+  const id = strName(item._packageId);
+  return id === undefined || id === 'sys_metadata' ? null : id;
+}
+
+/** The scope the save door stated on a position, or `undefined`. */
+function statedScope(position: AnyRec): SetScope | undefined {
+  const stated = position._setScope;
+  if (!isRec(stated)) return undefined;
+  const reach = Array.isArray(stated.reach) ? stated.reach.filter((id): id is string => typeof id === 'string') : [];
+  const added = isRec(stated.added) ? Object.entries(stated.added) : [];
+  return {
+    caller: strName(stated.caller) ?? null,
+    reach: new Set(reach),
+    added: new Map(added.map(([name, id]) => [name, strName(id) ?? null])),
+  };
+}
+
 /** The grants of the stack's permission sets and positions. */
 class Grants {
-  readonly sets = new Map<string, SetRow>();
+  /** Every set, two of one name included. */
+  readonly sets: readonly SetRow[];
   /** The sets everybody holds; `null` when one of them is not in this stack. */
   readonly everyone: readonly SetRow[] | null;
-  private readonly positions = new Map<string, AnyRec>();
+  /** The sets of each name, by holder. */
+  private readonly held = new Map<string, Map<string | null, SetRow>>();
+  private readonly positions = new Map<string, Owned>();
 
-  constructor(stack: AnyRec) {
+  constructor(sets: readonly Owned[], positions: readonly Owned[], private readonly packages: PackageClosureRegistry) {
     let appDefault: SetRow | undefined;
-    for (const set of recordsOf(stack.permissions)) {
+    for (const { item: set, owner } of sets) {
       const name = strName(set.name);
       if (!name) continue;
-      const row: SetRow = { name, objects: new Map(), fields: isRec(set.fields) ? set.fields : {} };
-      this.sets.set(name, row);
+      const row: SetRow = {
+        name,
+        shown: shownName(set, name),
+        holder: owner,
+        // One set at a time: the matrix names a set by its name alone.
+        objects: new Map(buildAccessMatrix({ permissions: [set] }).entries.map((entry) => [entry.object, entry])),
+        fields: isRec(set.fields) ? set.fields : {},
+      };
+      let holders = this.held.get(name);
+      if (!holders) this.held.set(name, (holders = new Map()));
+      holders.set(owner, row);
       if (set.isDefault === true) appDefault ??= row;
     }
-    for (const entry of buildAccessMatrix(stack).entries) this.sets.get(entry.permissionSet)?.objects.set(entry.object, entry);
-    for (const position of recordsOf(stack.positions)) {
-      const name = strName(position.name);
+    // A customer's override of a package's own set is that package's set, as it is in force.
+    for (const holders of this.held.values()) {
+      for (const [id, row] of holders) {
+        const base = id === null ? null : customizationBasePackageId(id);
+        if (base === null || !holders.has(base)) continue;
+        holders.delete(id);
+        holders.set(base, row);
+      }
+    }
+    this.sets = [...this.held.values()].flatMap((holders) => [...holders.values()]);
+    for (const position of positions) {
+      const name = strName(position.item.name);
       if (name) this.positions.set(name, position);
     }
     const named = this.positions.has(EVERYONE_POSITION) ? this.namedBy(EVERYONE_POSITION) : appDefault ? [appDefault] : [];
@@ -300,7 +385,7 @@ class Grants {
   }
 
   positionLabel(name: string): string {
-    return shownName(this.positions.get(name), name);
+    return shownName(this.positions.get(name)?.item, name);
   }
 
   /** Every position but `everyone`, whose sets are {@link everyone}. */
@@ -308,24 +393,56 @@ class Grants {
     return [...this.positions.keys()].filter((name) => name !== EVERYONE_POSITION);
   }
 
-  /** The names of the sets a position gives, held by this stack or not. */
-  setNamesOf(position: string): string[] {
-    const names = this.positions.get(position)?.permissionSets;
-    return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : [];
+  /** Every set a position may give: where a run refuses a name, each set that has it. */
+  setsNamedIn(position: string): SetRow[] {
+    const scope = this.scopeOf(position);
+    return this.namesIn(position).flatMap((name) => {
+      const row = typeof name === 'string' ? this.find(name, scope) : undefined;
+      return row ? [row] : [...this.held.get(name as string)?.values() ?? []];
+    });
   }
 
   namedBy(position: string): PositionSets {
-    const entry = this.positions.get(position);
-    const names = entry?.permissionSets;
+    const names = this.namesIn(position);
     // Emptied in Setup, it gives no set; authored empty, it does not say.
-    if (!Array.isArray(names) || names.length === 0) return isRec(entry?._adjustment) ? [] : 'unsaid';
+    if (names.length === 0) return isRec(this.positions.get(position)?.item._adjustment) ? [] : 'unsaid';
+    const scope = this.scopeOf(position);
     const rows: SetRow[] = [];
     for (const name of names) {
-      const row = typeof name === 'string' ? this.sets.get(name) : undefined;
+      const row = typeof name === 'string' ? this.find(name, scope) : undefined;
       if (!row) return 'unknown';
       rows.push(row);
     }
     return rows;
+  }
+
+  private namesIn(position: string): readonly unknown[] {
+    const names = this.positions.get(position)?.item.permissionSets;
+    return Array.isArray(names) ? names : [];
+  }
+
+  private scopeOf(position: string): SetScope {
+    const entry = this.positions.get(position);
+    const stated = entry && statedScope(entry.item);
+    if (stated) return stated;
+    const caller = (AUDIENCE_ANCHOR_POSITIONS as readonly string[]).includes(position) ? null : entry?.owner ?? null;
+    const reach = caller === null ? new Set<string>() : packageResolutionClosure(this.packages, caller);
+    return { caller, reach, added: new Map() };
+  }
+
+  /** The set a run gives for `name`, or `undefined` when this stack holds none or a run refuses the name. */
+  private find(name: string, scope: SetScope): SetRow | undefined {
+    const holders = this.held.get(name);
+    if (!holders) return undefined;
+    const from = scope.added.get(name);
+    if (typeof from === 'string') return holders.get(from);
+    if (holders.size === 1) return [...holders.values()][0];
+    const answer = resolvePackageScopedHolders<SetRow>(
+      { type: 'permission', name, callerPackageId: from === null ? null : scope.caller },
+      packageScopedHolderSource(holders),
+      () => scope.reach,
+    );
+    return answer.status === 'resolved' ? answer.item : undefined;
   }
 }
 
@@ -391,6 +508,8 @@ interface Refused extends Refusal {
   name: string;
   /** The label of the position or the set. */
   shown: string;
+  /** The package that holds the set, when `who` is `set`. */
+  holder?: string | null;
 }
 
 /** Who a write is refused for at one step. */
@@ -414,7 +533,7 @@ function refusedApprover(grants: Grants, position: string | undefined, write: Fl
   // through one more that they may hold.
   const holdings = [
     everyone,
-    ...[...grants.sets.values()].filter((set) => !NOT_AN_APPROVERS_SET.has(set.name)).map((set) => withEveryone([set], everyone)),
+    ...grants.sets.filter((set) => !NOT_AN_APPROVERS_SET.has(set.name)).map((set) => withEveryone([set], everyone)),
   ].filter((held) => allows(held, write.object, 'read'));
   if (!holdings.some((held) => held.some((set) => set.objects.has(write.object)))) return [];
   const refusal = refusedByEach(holdings, write);
@@ -428,7 +547,6 @@ function refusedSubmitters(
   grants: Grants,
   change: { object: string; verbs: readonly WriteVerb[] },
   write: FlowWrite,
-  setLabel: (name: string) => string,
 ): RefusedAt {
   const { everyone } = grants;
   if (everyone === null) return { named: [], people: [] };
@@ -436,9 +554,9 @@ function refusedSubmitters(
     sets.some((set) => change.verbs.some((verb) => set.objects.get(change.object)?.[verb] === true));
   const named: Refused[] = [];
   const people: Refused[] = [];
-  const throughPosition = new Set(everyone.map((set) => set.name));
+  const throughPosition = new Set<SetRow>(everyone);
   for (const name of grants.positionNames) {
-    for (const set of grants.setNamesOf(name)) throughPosition.add(set);
+    for (const set of grants.setsNamedIn(name)) throughPosition.add(set);
     const own = grants.namedBy(name);
     if (own === 'unsaid' || own === 'unknown') continue;
     const held = withEveryone(own, everyone);
@@ -448,12 +566,12 @@ function refusedSubmitters(
     named.push(person);
     people.push(person);
   }
-  for (const set of grants.sets.values()) {
+  for (const set of grants.sets) {
     const held = withEveryone([set], everyone);
     const refusal = starts(held) ? refusalOf(held, write) : null;
     if (!refusal) continue;
-    const person: Refused = { ...refusal, who: 'set', name: set.name, shown: setLabel(set.name) };
-    if (!throughPosition.has(set.name) && starts([set])) named.push(person);
+    const person: Refused = { ...refusal, who: 'set', name: set.name, shown: set.shown, holder: set.holder };
+    if (!throughPosition.has(set) && starts([set])) named.push(person);
     people.push(person);
   }
   // Refused for everybody, whom a position's holders are part of: naming each
@@ -496,6 +614,41 @@ function acrossPackages(stack: AnyRec, key: 'flows' | 'permissions' | 'positions
   return placed;
 }
 
+/** The packages of the stack, as the dependency walk reads them. */
+function packagesIn(stack: AnyRec): PackageClosureRegistry {
+  const byId = new Map<string, { manifest: AnyRec }>();
+  const own = isRec(stack.manifest) ? stack.manifest : undefined;
+  for (const manifest of [...packagesOf(stack).map((entry) => entry.manifest), own]) {
+    const id = isRec(manifest) ? strName(manifest.id) : undefined;
+    if (id !== undefined && !byId.has(id)) byId.set(id, { manifest: manifest as AnyRec });
+  }
+  return { getPackage: (id) => byId.get(id), getAllPackages: () => [...byId.values()] };
+}
+
+/**
+ * The sets or positions of the whole stack, in the order of
+ * {@link acrossPackages}, each with the package that declares it: the one it
+ * carries, else the body it stands in or is the copy of, else the stack's own.
+ */
+function ownedItems(stack: AnyRec, key: 'permissions' | 'positions'): Owned[] {
+  const own = (isRec(stack.manifest) ? strName(stack.manifest.id) : undefined) ?? null;
+  const bodies: Owned[] = packagesOf(stack).flatMap(({ manifest }) =>
+    (isRec(manifest) ? recordsOf(manifest[key]).map((item) => ({ item, owner: strName(manifest.id) ?? null })) : []));
+  return acrossPackages(stack, key).map(({ item }) => {
+    const carried = packageOf(item);
+    if (carried !== null || bodies.length === 0) return { item, owner: carried ?? own };
+    // The body itself, else the body item this is a copy of: the equal one, where two packages hold the name.
+    const named = bodies.filter((body) => body.item.name === item.name);
+    const text = named.length > 1 ? JSON.stringify(item) : '';
+    const source = named.find((body) => body.item === item)
+      ?? named.find((body) => text !== '' && JSON.stringify(body.item) === text)
+      ?? named[0];
+    if (source === undefined) return { item, owner: own };
+    bodies.splice(bodies.indexOf(source), 1);
+    return { item, owner: source.owner };
+  });
+}
+
 /**
  * Whether `stack` is the run over one package of several, which the CLI makes
  * after the run over the whole stack. It hands a rule one body as a stack whose
@@ -515,8 +668,7 @@ function refusedSteps(stack: AnyRec): RefusedStep[] {
   const steps: RefusedStep[] = [];
   if (!isRec(stack)) return steps;
   if (isOnePackageRun(stack)) return steps;
-  const itemsOf = (key: 'permissions' | 'positions'): AnyRec[] => acrossPackages(stack, key).map(({ item }) => item);
-  const permissionSets = itemsOf('permissions');
+  const permissionSets = ownedItems(stack, 'permissions');
   const flows = acrossPackages(stack, 'flows');
   if (permissionSets.length === 0 || flows.length === 0) return steps;
 
@@ -525,7 +677,6 @@ function refusedSteps(stack: AnyRec): RefusedStep[] {
     const name = strName(object.name);
     if (name && !objects.has(name)) objects.set(name, object);
   }
-  const setLabel = (name: string): string => shownName(permissionSets.find((set) => set.name === name), name);
   let grants: Grants | undefined;
 
   flows.forEach(({ item: flow, path: flowPath }, flowIndex) => {
@@ -542,7 +693,7 @@ function refusedSteps(stack: AnyRec): RefusedStep[] {
       const container = topLevelIdOf(walked, index);
       const actors = container === undefined ? undefined : reached.get(container);
       if (!actors) return;
-      grants ??= new Grants({ ...stack, permissions: permissionSets, positions: itemsOf('positions') });
+      grants ??= new Grants(permissionSets, ownedItems(stack, 'positions'), packagesIn(stack));
       const label = flowNodeLabel(node, index);
       const object = objects.get(write.object)!;
 
@@ -553,7 +704,7 @@ function refusedSteps(stack: AnyRec): RefusedStep[] {
           const people = refusedApprover(grants, actor.position, write);
           refused = { named: people, people };
         } else if (change) {
-          refused = refusedSubmitters(grants, change, write, setLabel);
+          refused = refusedSubmitters(grants, change, write);
         }
         if (!refused?.people.length) continue;
         steps.push({ ...refused, at: { flow, flowName, label, path, regionTrail, write, object, actor, started: change !== null } });
@@ -568,7 +719,7 @@ function refusedSteps(stack: AnyRec): RefusedStep[] {
  * not make. Returns findings (empty = clean).
  */
 export function validateDeciderWriteUngranted(stack: AnyRec): DeciderWriteUngrantedFinding[] {
-  return refusedSteps(stack).flatMap(({ at, named }) => named.map((person) => findingFor({ ...at, person })));
+  return refusedSteps(stack).flatMap(({ at, named }) => findingsFor(at, named));
 }
 
 /**
@@ -582,11 +733,20 @@ export function addedDeciderWriteFindings(before: AnyRec, after: AnyRec): Decide
   const steps = refusedSteps(after).filter(({ named }) => named.length > 0);
   if (steps.length === 0) return [];
   const key = ({ path, actor }: RefusedStep['at'], person: Refused): string =>
-    JSON.stringify([path, actorKey(actor), person.who, person.name]);
+    JSON.stringify([path, actorKey(actor), person.who, person.name, person.holder]);
   const known = new Set(refusedSteps(before).flatMap(({ at, people }) => people.map((person) => key(at, person))));
-  return steps.flatMap(({ at, named, people }) => named
-    .filter((person) => (person.who === 'position' && person.name === EVERYONE_POSITION ? people : [person]).some((one) => !known.has(key(at, one))))
-    .map((person) => findingFor({ ...at, person })));
+  return steps.flatMap(({ at, named, people }) => findingsFor(at, named
+    .filter((person) => (person.who === 'position' && person.name === EVERYONE_POSITION ? people : [person]).some((one) => !known.has(key(at, one))))));
+}
+
+/** One finding for each of `named`; two sets of one name are said once. */
+function findingsFor(at: RefusedStep['at'], named: readonly Refused[]): DeciderWriteUngrantedFinding[] {
+  const findings = new Map<string, DeciderWriteUngrantedFinding>();
+  for (const person of named) {
+    const finding = findingFor({ ...at, person });
+    if (!findings.has(finding.message)) findings.set(finding.message, finding);
+  }
+  return [...findings.values()];
 }
 
 function findingFor(at: {

@@ -144,6 +144,7 @@ import {
   type FilterOptionLabelRequest,
   type NotAnOptionRequest,
 } from './dimension-labels.js';
+import { answerReferenceValues } from './filter-reference-values.js';
 import { evaluateAnalyticsQueryOverRows, lowerPreviewRowFilters } from './preview-evaluator.js';
 import { assertDatasetGroupColumnsDistinct } from './dataset-group-column-door.js';
 import { assertDatasetDateBucketsTemporal, assertDatasetGroupTargetsStored } from './dataset-date-bucket-door.js';
@@ -2126,8 +2127,8 @@ export class AnalyticsService implements IAnalyticsService {
     this.labelResolver = config.labelResolver && (declarations || packageDisabled)
       ? withServedLabelTargets(
         config.labelResolver,
-        (target) => packageDisabled?.(target) !== true
-          && (!declarations || servesLabelTarget(target, declarations, this.logger)),
+        (target, operation) => packageDisabled?.(target) !== true
+          && (!declarations || servesLabelTarget(target, declarations, this.logger, operation)),
       )
       : config.labelResolver;
     this.getObjectDatasource = config.getObjectDatasource;
@@ -3964,7 +3965,8 @@ export class AnalyticsService implements IAnalyticsService {
    * [#45042] `options.filterOptionLabels` asks for the option labels of fields
    * the selection's filter names (`dimension-labels.ts`), answered once the
    * query ran, for the fields this caller may be told of. [#45413] So does
-   * `options.notAnOption`, for the filter's values that are none of their field's options.
+   * `options.notAnOption`, for the filter's values that are none of their field's options or, [#47764] on a
+   * reference field, the id of no record this caller can read (`filter-reference-values.ts`).
    */
   async queryDataset(
     dataset: Dataset,
@@ -4649,6 +4651,12 @@ export class AnalyticsService implements IAnalyticsService {
     }
     if (labelDeps && options?.notAnOption) {
       await answerNotAnOption(options.notAnOption, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
+      // [#47764] …and those that are the id of no record the caller can read.
+      await answerReferenceValues(
+        options.notAnOption,
+        { baseObject: dataset.object, dimensions: dataset.dimensions, columnObjectOfField },
+        labelDeps, resolveScope, context, mayTell, this.logger,
+      );
     }
 
     this.enrichResultColumns(result, dataset, selection, context);
