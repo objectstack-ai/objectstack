@@ -51,6 +51,7 @@ import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugi
 import { LocalManifestSource, type InstalledManifestEntry } from './local-manifest-source.js';
 import { answerDefaultOrganizationRead, installerGrantRows, INSTALLER_USER_ID, INSTALLER_SET } from './install-local-principal.fixtures.js';
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
+import { LANDED_KEY_OBJECT, landedSeedRows } from './landed-seed-rows.fixtures.js';
 
 type Handler = (c: any) => Promise<any>;
 type Row = Record<string, unknown> & { id: string };
@@ -140,7 +141,7 @@ async function restartWith(
             if (Object.prototype.hasOwnProperty.call(granted, object)) return granted[object]!;
             if (object === 'sys_organization') return answerDefaultOrganizationRead(object, query, []) ?? [];
             const where: Record<string, unknown> = query?.where ?? {};
-            const rows = known(object).filter((row) => Object.entries(where).every(([k, v]) => {
+            const rows = (object === LANDED_KEY_OBJECT ? landedSeedRows(tables) as Row[] : known(object)).filter((row) => Object.entries(where).every(([k, v]) => {
                 // Scalar equality only; anything else is refused, never guessed.
                 if (k.startsWith('$') || (v !== null && typeof v === 'object')) {
                     throw new Error(`only scalar equality is implemented here (got '${k}')`);

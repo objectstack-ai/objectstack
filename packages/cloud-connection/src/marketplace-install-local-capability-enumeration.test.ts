@@ -99,6 +99,7 @@ vi.mock('@objectstack/runtime', () => ({
 import { assertEngineDeleteDispatch } from '@objectstack/metadata-core';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { bindCatalogFromTables } from './__tests__/security-catalog.testkit.js';
+import { LANDED_KEY_OBJECT, landedSeedRows } from './landed-seed-rows.fixtures.js';
 
 const ROUTE_BASE = '/api/v1/marketplace/install-local';
 
@@ -225,7 +226,10 @@ async function mount(shape: Shape, storageDir: string) {
         },
         objectql: bindCatalogFromTables({
             syncSchemas,
-            find: async (object: string) => (object === 'widget' ? widgets.map((w) => ({ ...w })) : rows[object] ?? []),
+            find: async (object: string) => {
+                if (object === LANDED_KEY_OBJECT) return landedSeedRows({ widget: widgets });
+                return object === 'widget' ? widgets.map((w) => ({ ...w })) : rows[object] ?? [];
+            },
             delete: engineDelete,
         }, rows),
         metadata: { getObject: async () => ({ name: 'widget', fields: {} }) },

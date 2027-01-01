@@ -71,6 +71,7 @@ vi.mock('@objectstack/spec/data', async (importOriginal) => ({
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 import { LocalManifestSource } from './local-manifest-source.js';
+import { LANDED_KEY_OBJECT, landedSeedRows } from './landed-seed-rows.fixtures.js';
 import { recordSeedOutcome } from '@objectstack/runtime';
 import { assertEngineDeleteDispatch } from '@objectstack/metadata-core';
 
@@ -141,7 +142,10 @@ function makeServices(findRows: Record<string, any[]>) {
         auth: installerAuthService(),
         objectql: withInstallerGrants({
             syncSchemas: async () => undefined,
-            find: vi.fn(async (object: string) => findRows[object] ?? []),
+            // The rows are a seed load's, save the ones a case names 'Mine'.
+            find: vi.fn(async (object: string, query?: any) => (object === LANDED_KEY_OBJECT
+                ? landedSeedRows(findRows, (row) => row.name !== 'Mine').filter((row) => row.object_name === query?.where?.object_name)
+                : findRows[object] ?? [])),
             delete: vi.fn(async (object: string, options?: any) => {
                 const dispatch = assertEngineDeleteDispatch(options);
                 if (dispatch.kind !== 'by-id') throw new Error('fake engine: the purge deletes by primary key only');
