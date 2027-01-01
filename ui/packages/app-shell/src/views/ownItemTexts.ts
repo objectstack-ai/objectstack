@@ -49,7 +49,7 @@ import {
   type TranslationText,
 } from './metadata-admin/translationItemWrite.js';
 
-type Doc = Record<string, unknown>;
+type ItemDocument = Record<string, unknown>;
 type MapText = (path: TextPath, value: unknown) => unknown;
 
 /** The texts of the types `itemTextSlots.ts` does not list, by property. */
@@ -63,7 +63,7 @@ const OWN_TEXTS: Readonly<Record<string, readonly string[]>> = {
  * Where the item's texts stand in a translation item, or `null` for a type this
  * module does not edit. A view is one: its editor's document is not the stored one.
  */
-export function heldTextNode(type: string, name: string, doc: Doc): TextPath | null {
+export function heldTextNode(type: string, name: string, doc: ItemDocument): TextPath | null {
   if (type === 'view') return null;
   if (isTextItemType(type)) return translationNodePath(type, name, doc);
   if (type === 'object') return ['objects', name];
@@ -73,7 +73,7 @@ export function heldTextNode(type: string, name: string, doc: Doc): TextPath | n
 }
 
 /** `doc` with `key` set, or taken off for `undefined`; `doc` itself when nothing changes. */
-function withKey(doc: Doc, key: string, value: unknown): Doc {
+function withKey(doc: ItemDocument, key: string, value: unknown): ItemDocument {
   if (doc[key] === value) return doc;
   if (value !== undefined) return { ...doc, [key]: value };
   const { [key]: _was, ...rest } = doc;
@@ -110,7 +110,7 @@ function mapActionTexts(actions: unknown, text: MapText): unknown {
 }
 
 /** `doc` with the value `text` answers in place of each of its texts; `doc` itself when none changes. */
-function mapTexts(type: string, doc: Doc, text: MapText): Doc {
+function mapTexts(type: string, doc: ItemDocument, text: MapText): ItemDocument {
   if (isTextItemType(type)) return mapItemTexts(type, doc, text);
   let next = doc;
   for (const key of OWN_TEXTS[type] ?? []) next = withKey(next, key, text([key], doc[key]));
@@ -120,7 +120,7 @@ function mapTexts(type: string, doc: Doc, text: MapText): Doc {
 }
 
 /** Every text of `doc`, by `textKey`. */
-function textsOf(type: string, doc: Doc): Map<string, unknown> {
+function textsOf(type: string, doc: ItemDocument): Map<string, unknown> {
   const out = new Map<string, unknown>();
   mapTexts(type, doc, (path, value) => {
     const key = textKey(path);
@@ -151,7 +151,7 @@ export interface HeldTexts {
 /** Read what the package `packageId`, which can be written, stores of the item `doc` in `language`; `null` for a package with no translation. */
 export async function readHeldTexts(
   client: Pick<TranslationItemClient, 'list'>,
-  item: { readonly type: string; readonly name: string; readonly packageId: string; readonly language: string; readonly doc: Doc },
+  item: { readonly type: string; readonly name: string; readonly packageId: string; readonly language: string; readonly doc: ItemDocument },
   readLocales: () => Promise<DeploymentLocales | null> = fetchDeploymentLocales,
 ): Promise<HeldTexts | null> {
   const { type, name } = item;
@@ -171,7 +171,7 @@ export const NO_PENDING_TEXTS: PendingTexts = new Map();
 
 /** An item under edit: its document as it will be stored, and its pending translations. */
 export interface HeldBuffer {
-  readonly doc: Doc;
+  readonly doc: ItemDocument;
   readonly pending: PendingTexts;
 }
 
@@ -182,7 +182,7 @@ function textAt(held: HeldTexts, pending: PendingTexts, path: TextPath): string 
 }
 
 /** The document as readers of the author's language are served it: each translation in place of the text it covers. */
-export function shownHeld({ doc, pending }: HeldBuffer, held: HeldTexts | null): Doc {
+export function shownHeld({ doc, pending }: HeldBuffer, held: HeldTexts | null): ItemDocument {
   if (!held) return doc;
   return mapTexts(held.type, doc, (path, value) => (isPlain(value) ? textAt(held, pending, path) ?? value : value));
 }
@@ -191,7 +191,7 @@ const sameText = (a: unknown, b: unknown): boolean => (a ?? '') === (b ?? '');
 const asEdit = (value: string | null | undefined): string | null => (value?.trim() ? value : null);
 
 /** `buffer` after an edit that made `edited` of {@link shownHeld}. */
-export function editHeld(buffer: HeldBuffer, edited: Doc, held: HeldTexts | null): HeldBuffer {
+export function editHeld(buffer: HeldBuffer, edited: ItemDocument, held: HeldTexts | null): HeldBuffer {
   if (!held) return { ...buffer, doc: edited };
   const stored = textsOf(held.type, buffer.doc);
   const shown = textsOf(held.type, shownHeld(buffer, held));
@@ -248,7 +248,7 @@ function typedOver(opened: unknown, edited: unknown, language: string): string |
 
 /** `edited`, staged over the document `opened` with its names typed in `language`, as {@link editHeld} would leave it. */
 export function splitStagedHeld(
-  docs: { readonly opened: Doc; readonly edited: Doc; readonly language: string },
+  docs: { readonly opened: ItemDocument; readonly edited: ItemDocument; readonly language: string },
   held: HeldTexts | null,
 ): HeldBuffer {
   if (!held) return { doc: docs.edited, pending: NO_PENDING_TEXTS };
@@ -266,7 +266,7 @@ export function splitStagedHeld(
 }
 
 /** Whether every pending text typed in the source language is the one `saved` holds too: a refused save keeps both back. */
-export function pendingMatches(saved: Doc, pending: PendingTexts, held: HeldTexts): boolean {
+export function pendingMatches(saved: ItemDocument, pending: PendingTexts, held: HeldTexts): boolean {
   if (!held.source) return true;
   const texts = textsOf(held.type, saved);
   return [...pending].every(([key, { text }]) => sameText(asEdit(texts.get(key) as string | undefined), text));
@@ -307,7 +307,7 @@ export function useHeldTexts(options: {
   readonly type: string;
   readonly name: string;
   readonly packageId: string | null | undefined;
-  readonly doc: Doc;
+  readonly doc: ItemDocument;
   readonly reads: number;
 }): HeldTexts | null {
   const { client, type, name, packageId, doc, reads } = options;
@@ -336,7 +336,7 @@ export function useHeldTexts(options: {
 }
 
 /** Whether a translation stands in for one of `doc`'s texts, those `which` picks when given. */
-export function holdsTexts(doc: Doc, held: HeldTexts | null, which: (path: TextPath) => boolean = () => true): boolean {
+export function holdsTexts(doc: ItemDocument, held: HeldTexts | null, which: (path: TextPath) => boolean = () => true): boolean {
   if (!held) return false;
   let found = false;
   mapTexts(held.type, doc, (path, value) => {
@@ -362,9 +362,9 @@ export function useHeldEdits(options: Parameters<typeof useHeldTexts>[0] & { rea
   readonly held: HeldTexts | null;
   readonly pending: PendingTexts;
   /** The document to draw for `options.doc`. */
-  readonly shown: Doc;
+  readonly shown: ItemDocument;
   /** Take `edited`, made from `shown` of `doc`, apart: the pending translations are kept here, the document is answered, and the one to draw for it. */
-  readonly edit: (doc: Doc, edited: Doc) => { readonly doc: Doc; readonly shown: Doc };
+  readonly edit: (doc: ItemDocument, edited: ItemDocument) => { readonly doc: ItemDocument; readonly shown: ItemDocument };
   readonly cancel: () => void;
   /** Write what is pending; nothing for what was typed since. */
   readonly save: (client: TranslationItemClient, said: TranslationItemTexts) => Promise<void>;
@@ -388,7 +388,7 @@ export function useHeldEdits(options: Parameters<typeof useHeldTexts>[0] & { rea
     [of],
   );
   const edit = React.useCallback(
-    (from: Doc, edited: Doc) => {
+    (from: ItemDocument, edited: ItemDocument) => {
       const next = editHeld({ doc: from, pending: latest.current }, edited, held);
       if (next.pending !== latest.current) keep(next.pending);
       return { doc: next.doc, shown: shownHeld(next, held) };
