@@ -6334,7 +6334,7 @@ const de = {
     alreadySubmitted: 'Ihre vorherige Eingabe wurde übernommen. Der Flow ist zu diesem Schritt weitergegangen.',
     noLongerWaiting: 'Dieser Schritt wurde möglicherweise bereits verarbeitet. Schließen Sie diesen Dialog und prüfen Sie den Datensatz, bevor Sie es erneut versuchen.',
     answerNotUsed: 'Der Flow wurde fortgesetzt, aber Ihre Eingaben in diesem Schritt wurden nicht verwendet.',
-    recordsNotCreated: 'Nicht erstellte Datensätze: {{refused}} von {{total}}',
+    recordsNotCreated: 'Nicht erstellte Datensätze ({{object}}): {{refused}} von {{total}}',
     firstRefusedRecord: 'Der erste: {{reason}}',
     savedRecordHidden: 'Ihr Datensatz wurde gespeichert, aber Sie haben keinen Zugriff darauf. Der Flow kann daher nicht fortgesetzt werden. Wenden Sie sich an Ihren Administrator.',
     invalidScreenInput: 'Einige Werte in diesem Schritt wurden nicht akzeptiert. Prüfen Sie sie und versuchen Sie es erneut.',
