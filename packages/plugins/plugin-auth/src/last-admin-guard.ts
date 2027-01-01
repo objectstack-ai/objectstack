@@ -1628,7 +1628,7 @@ export function registerLastAdminGuard(
     if (out.size === 0 || !engine.getSchema?.(SystemObjectName.ACCOUNT)?.fields?.held_at) return out;
     const ways = await scan(op, SystemObjectName.ACCOUNT, {
       where: { user_id: { $in: [...out] } },
-      fields: ['id', 'user_id', 'held_at'],
+      fields: ['id', 'user_id', 'provider_id', 'held_at'],
     });
     return withoutFullyHeld(out, ways);
   };

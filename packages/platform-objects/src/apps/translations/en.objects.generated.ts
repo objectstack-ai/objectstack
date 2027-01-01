@@ -46,7 +46,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "Ban Cause",
-        help: "Why the platform disabled this user, when it did. AI service account suspended: the account was suspended, and the ban reason holds the words it was suspended with, if any. Accountable owner left the organization, deactivated by the directory, or banned by an administrator: the account was suspended because of its accountable owner. Deactivated by the directory: the organization's directory (SCIM) deactivated or deleted the user. Disabled by the directory sync: the sync of a connected organization directory found that the person has left. Empty for a ban an administrator placed, whose reason is the ban reason.",
+        help: "Why the platform disabled this user, when it did. AI service account suspended: the account was suspended, and the ban reason holds the words it was suspended with, if any. Accountable owner left the organization, deactivated by the directory, or banned by an administrator: the account was suspended because of its accountable owner. Deactivated by the directory: the organization's directory (SCIM) deactivated or deleted the user. Disabled by the directory sync: the sync of a connected organization directory found that the person has left or is disabled there, or did not find them for a day. Empty for a ban an administrator placed, whose reason is the ban reason.",
         options: {
           service_account_suspended: "AI service account suspended",
           owner_left: "Accountable owner left the organization",
@@ -66,7 +66,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_lifted_at: {
         label: "Ban Lifted By Hand",
-        help: "When someone lifted the last ban by hand. Empty when that ban ran out by itself, and cleared by the next ban."
+        help: "When someone lifted the last ban by hand. Empty when that ban ran out by itself, and cleared by the next ban that the directory sync did not place."
       },
       directory_disable_lifted_at: {
         label: "Directory Disable Lifted",

@@ -59,7 +59,7 @@ import { emitAuthSessionAuditEvent, type AuthEventAuditSurface } from './auth-se
 import { instantOf, runAsBanLiftHand } from './directory-ban-history.js';
 import { creatingSources, type CreatingSource } from './directory-creating-sources.js';
 import { directorySyncPrincipal, runAsDirectorySync } from './directory-sync-actor.js';
-import { forgetId, forgetProvidersIds, readRememberedId, withoutRememberingIds, type RememberedIdEngine } from './directory-remembered-ids.js';
+import { forgetId, forgetProvidersIds, readRememberedId, readRememberedIds, withoutRememberingIds, type RememberedIdEngine } from './directory-remembered-ids.js';
 import type { EnvironmentUserHostAccessor } from './environment-user-host.js';
 import { revokeSessionsAndApiKeys } from './forced-reset-revocation.js';
 import { linkByIdentityProviderIds, type IdentityLinkConfig } from './identity-link.js';
@@ -595,13 +595,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
     },
 
     async removedIds(providerId, accountIds) {
-      const engine = engineOf();
-      const removed = new Map<string, Date>();
-      for (const accountId of accountIds) {
-        const at = await readRememberedId(engine, providerId, accountId);
-        if (at) removed.set(accountId, at);
-      }
-      return removed;
+      return readRememberedIds(engineOf(), providerId, accountIds);
     },
 
     createPerson: (input) => answering(async () => {

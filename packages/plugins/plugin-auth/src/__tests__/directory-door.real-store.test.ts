@@ -407,6 +407,12 @@ describe('an id whose binding was removed here (rules 5 and 11)', () => {
   });
 });
 
+const adminUnlink = (s: Stack, userId: string, accountId: string) => runAdminUnlinkAccount(
+  { getAuthContext: () => s.manager.getAuthContext() as never, getDataEngine: () => s.engine, getAuditSink: () => undefined, getMessaging: () => undefined, providerDisplayName: (p) => p },
+  { id: s.admin.id } as never,
+  new Request(ORIGIN, { method: 'POST', body: JSON.stringify({ userId, accountId }) }),
+);
+
 describe('every removal leaves the record', () => {
   const removed = async (s: Stack, id: string) => (await s.door.removedIds(CORP, [id])).size;
   const bind = (s: Stack, userId: string, id: string) =>
@@ -438,8 +444,36 @@ describe('every removal leaves the record', () => {
     const s = await boot();
     await created(s, 'm-1');
     s.engine.setCryptoProvider({ ...crypto, keyedDigest: async () => { throw new Error('no key'); } } as never);
-    await expect(s.engine.delete('sys_account', { where: { provider_id: CORP }, multi: true, context: { isSystem: true } } as never)).rejects.toThrow('no key');
+    await expect(s.engine.delete('sys_account', { where: { provider_id: CORP }, multi: true, context: { isSystem: true } } as never))
+      .rejects.toMatchObject({ statusCode: 503, body: { code: 'SERVICE_UNAVAILABLE' } });
     expect(await binding(s.knex, 'm-1')).toBeDefined();
+  });
+
+  it('answers 503 at both unlink doors on an engine with no crypto provider, and the log says what to do', async () => {
+    const s = await boot();
+    const member = await signUp(s.manager, s.knex, 'member@acme.example.test');
+    await bind(s, member.id, 'm-1');
+    vi.spyOn(s.engine as any, 'getKeyedDigest').mockReturnValue(undefined);
+    const own = await post(s.manager, 'unlink-account', { accountId: 'row-m-1' }, member.cookies);
+    expect([own.status, await own.json()]).toMatchObject([503, { code: 'SERVICE_UNAVAILABLE' }]);
+    const answer = await adminUnlink(s, member.id, 'row-m-1');
+    expect(answer).toMatchObject({ status: 503, body: { error: { code: 'SERVICE_UNAVAILABLE', message: expect.stringContaining('was not removed') } } });
+    expect(await binding(s.knex, 'm-1')).toBeDefined();
+  });
+
+  it('a person\'s own password reset', async () => {
+    const s = await boot();
+    const sent: any[] = [];
+    s.manager.setEmailService({ sendTemplate: async (mail: unknown) => (sent.push(mail), { status: 'sent' }) } as never);
+    const email = 'member@acme.example.test';
+    const member = await signUp(s.manager, s.knex, email);
+    await bind(s, member.id, 'by-own-reset');
+    expect((await post(s.manager, 'request-password-reset', { email, redirectTo: `${ORIGIN}/reset` })).status).toBe(200);
+    await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0));
+    const reset = await post(s.manager, 'reset-password', { token: String(sent[0].data.token), newPassword: 'An0ther-Str0ng-Pass!' });
+    expect(reset.status, await reset.clone().text()).toBe(200);
+    expect(await binding(s.knex, 'by-own-reset')).toBeUndefined();
+    expect(await removed(s, 'by-own-reset')).toBe(1);
   });
 
   it('a sign-in by an id nobody is bound to still creates no one', async () => {
@@ -481,6 +515,33 @@ describe('a hold (rule 10)', () => {
     await expectRefused(s.door.disable({ ...target('m-1'), kind: 'left' }), 'no_other_way_in');
     expect(banned(await userRow(s.knex, userId))).toBe(false);
     expect((await binding(s.knex, 'm-1')).held_at).toBeNull();
+  });
+
+  it('closes the person\'s other link of that provider too, so that one is no way in either', async () => {
+    const s = await boot();
+    const userId = await created(s, 'm-1');
+    for (const [id, provider] of [['again', CORP], ['gh', 'github']] as const) {
+      await s.engine.insert('sys_account', { id, user_id: userId, provider_id: provider, account_id: id } as never, { context: { isSystem: true } } as never);
+    }
+    await s.door.hold(target('m-1'));
+    expect((await signIn(s, 'again')).location.searchParams.get('error')).toBe('SIGN_IN_METHOD_HELD');
+    expect(await adminUnlink(s, userId, 'gh')).toMatchObject({ status: 409 });
+    await s.door.restore(target('m-1'));
+    expect(await adminUnlink(s, userId, 'gh')).toMatchObject({ status: 200 });
+  });
+
+  it('a hold, a disable and a restore need one unit of work; a notice needs a hold', async () => {
+    const s = await boot();
+    await created(s, 'm-1');
+    await expectRefused(s.door.noticeGiven(target('m-1') as never), 'not_held');
+    const unit = vi.spyOn(s.engine as any, 'canRequireTransaction').mockReturnValue(false);
+    await expectRefused(s.door.hold(target('m-1')), 'no_unit_of_work');
+    await expectRefused(s.door.disable({ ...target('m-1'), kind: 'left' }), 'no_unit_of_work');
+    expect((await binding(s.knex, 'm-1')).held_at).toBeNull();
+    unit.mockRestore();
+    await s.door.hold(target('m-1'));
+    vi.spyOn(s.engine as any, 'canRequireTransaction').mockReturnValue(false);
+    await expectRefused(s.door.restore(target('m-1')), 'no_unit_of_work');
   });
 
   it('is no way in for an unlink, nor for the guard of the last administrator', async () => {

@@ -160,7 +160,7 @@ describe('LoginPage — a refused single sign-on names its own cause (objectstac
         "Signing in this way is on hold for this account, because your organization's directory did not find you. " +
         'Ask an administrator of this system.',
       sentence:
-        "Signing in this way is on hold for your account, because your organization's directory did not find you. Ask an administrator of this system.",
+        "Signing in this way is on hold for your account. Ask an administrator of this system.",
     },
     {
       code: 'INVALID_EMAIL',

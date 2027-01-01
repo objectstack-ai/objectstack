@@ -46,7 +46,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "Sperrursache",
-        help: "Warum die Plattform diesen Benutzer deaktiviert hat, sofern sie es getan hat. KI-Dienstkonto gesperrt: Das Konto wurde gesperrt; der Sperrgrund enthält die dabei angegebenen Worte, falls vorhanden. Verantwortliche Person hat die Organisation verlassen, wurde vom Verzeichnis deaktiviert oder von einem Administrator gesperrt: Das Konto wurde wegen seiner verantwortlichen Person gesperrt. Vom Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Benutzer deaktiviert oder gelöscht. Von der Verzeichnissynchronisierung deaktiviert: Die Synchronisierung eines verbundenen Organisationsverzeichnisses hat festgestellt, dass die Person ausgeschieden ist. Leer bei einer Sperre durch einen Administrator, deren Grund der Sperrgrund ist.",
+        help: "Warum die Plattform diesen Benutzer deaktiviert hat, sofern sie es getan hat. KI-Dienstkonto gesperrt: Das Konto wurde gesperrt; der Sperrgrund enthält die dabei angegebenen Worte, falls vorhanden. Verantwortliche Person hat die Organisation verlassen, wurde vom Verzeichnis deaktiviert oder von einem Administrator gesperrt: Das Konto wurde wegen seiner verantwortlichen Person gesperrt. Vom Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Benutzer deaktiviert oder gelöscht. Von der Verzeichnissynchronisierung deaktiviert: Die Synchronisierung eines verbundenen Organisationsverzeichnisses hat festgestellt, dass die Person ausgeschieden oder dort deaktiviert ist, oder hat sie einen Tag lang nicht gefunden. Leer bei einer Sperre durch einen Administrator, deren Grund der Sperrgrund ist.",
         options: {
           service_account_suspended: "KI-Dienstkonto gesperrt",
           owner_left: "Verantwortliche Person hat die Organisation verlassen",
@@ -66,7 +66,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_lifted_at: {
         label: "Sperre von Hand aufgehoben",
-        help: "Wann jemand die letzte Sperre von Hand aufgehoben hat. Leer, wenn sie von selbst abgelaufen ist; die nächste Sperre leert das Feld."
+        help: "Wann jemand die letzte Sperre von Hand aufgehoben hat. Leer, wenn sie von selbst abgelaufen ist; die nächste Sperre, die nicht von der Verzeichnissynchronisierung stammt, leert das Feld."
       },
       directory_disable_lifted_at: {
         label: "Deaktivierung durch Synchronisierung aufgehoben",

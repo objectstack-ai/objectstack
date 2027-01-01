@@ -1361,9 +1361,12 @@ sync ships with the platform. What an administrator sees of it:
   changes a ban an administrator placed, and restores a person by itself only within 30 days.
 - **A removed link stays removed.** After an unlink, a password reset that removes sign-in methods
   or a deletion, the sync creates nobody for that directory id until a platform administrator allows
-  it.
-- **One source creates people.** The door creates nobody while a SCIM credential is in force, or
-  while another provider creates accounts on first sign-in, and no SCIM credential can be minted
+  it. This holds for every link of a `linkByIdentity` provider, with a sync or without one, so
+  removing one needs a crypto provider on the data engine, as secret fields do. `os serve` supplies
+  it; a host that composes the kernel in code calls `engine.setCryptoProvider(provider)`. Without
+  one the removal is refused with `503 SERVICE_UNAVAILABLE`.
+- **One source creates people.** The door creates nobody while SCIM is switched on and one of its
+  credentials is in force, or while another provider creates accounts on first sign-in, and no SCIM credential can be minted
   while a sync is on (`409 RESOURCE_CONFLICT`).
 
 Its writes carry the audit actor `svc:directory-sync:<providerId>`, or the platform administrator

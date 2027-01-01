@@ -117,7 +117,7 @@ const ACCOUNT_DISABLED: RefusalCopy = {
 const SIGN_IN_METHOD_HELD: RefusalCopy = {
   key: 'auth.login.errors.signInMethodHeld',
   defaultValue:
-    "Signing in this way is on hold for your account, because your organization's directory did not find you. Ask an administrator of this system.",
+    "Signing in this way is on hold for your account. Ask an administrator of this system.",
 };
 
 /** For a refused address only ({@link isRefusedAddress}), on the sign-in service's own login page. */

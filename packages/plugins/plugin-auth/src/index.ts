@@ -231,4 +231,5 @@ export type {
   DirectoryRefusal,
   DirectoryRefused,
 } from './directory-door.js';
+export type { BanEnded } from './admin-ban-endpoints.js';
 export type { CreatingSource } from './directory-creating-sources.js';

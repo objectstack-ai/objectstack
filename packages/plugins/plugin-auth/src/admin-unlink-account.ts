@@ -100,6 +100,7 @@
 import type { AdminActor } from './admin-user-endpoints.js';
 import { emitAuthSessionAuditEvent, type AuthEventAuditSurface, type SignInClientFingerprint } from './auth-session-audit.js';
 import { hasOtherWayIn } from './directory-hold.js';
+import { REMOVAL_NOT_RECORDED_MESSAGE } from './directory-remembered-ids.js';
 import { PLATFORM_IDP_PROVIDER_ID, writeUnlinkTombstone, type LinkingDbAdapter } from './implicit-account-linking.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { sendIdentityUnlinkNotice, type IdentityUnlinkMessagingSurface } from './identity-unlink-notice.js';
@@ -267,7 +268,22 @@ export async function runAdminUnlinkAccount(
 
   // 2. The delete, through the vendor so the account hooks run; then read
   //    whether a host hook kept the row.
-  await ctx.internalAdapter.deleteAccount(accountId);
+  try {
+    await ctx.internalAdapter.deleteAccount(accountId);
+  } catch (error) {
+    // The record a directory sync reads could not be written (`directory-remembered-ids.ts`, which logs why).
+    if ((error as Error)?.message !== REMOVAL_NOT_RECORDED_MESSAGE) throw error;
+    return {
+      status: 503,
+      body: {
+        success: false,
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: `${REMOVAL_NOT_RECORDED_MESSAGE} The unlink record written before the delete stays.`,
+        },
+      },
+    };
+  }
   const after = await ctx.internalAdapter.findAccounts(userId);
   if (after.some((a) => str(a.id) === accountId)) {
     return conflict(

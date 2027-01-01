@@ -4,7 +4,7 @@
  * Who acts when the directory door writes (ADR-0166 D8 rule 9): a service name
  * with no user, `svc:directory-sync:PROVIDER`, the form a SCIM connection's
  * writes carry (`svc:scim:CONNECTION`, `scim-connection-service.ts`). Inside the
- * scope every system write of the auth store names it
+ * scope every write through the auth store's adapter names it
  * (`auth-actor-attribution.ts`), and so does the audit row of a binding the door
  * creates (`auth-session-audit.ts`).
  *

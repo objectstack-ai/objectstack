@@ -27,8 +27,7 @@ const SYSTEM = { context: { isSystem: true, positions: [], permissions: [] } } a
 export const SIGN_IN_METHOD_HELD = 'SIGN_IN_METHOD_HELD';
 
 export const SIGN_IN_METHOD_HELD_DESCRIPTION =
-  'Signing in this way is on hold for this account, because your organization\'s directory did not find you. '
-  + 'Ask an administrator of this system.';
+  'Signing in this way is on hold for this account. Ask an administrator of this system.';
 
 /** The engine surface these reads use. */
 export interface HoldReader {
@@ -37,8 +36,8 @@ export interface HoldReader {
 
 const isHeld = (row: Record<string, unknown>): boolean => row.held_at !== undefined && row.held_at !== null && row.held_at !== '';
 
-async function accounts(engine: HoldReader | undefined, where: Record<string, unknown>): Promise<Array<Record<string, unknown>>> {
-  const found = engine ? await engine.find(ACCOUNT, { where, fields: ['id', 'user_id', 'provider_id', 'held_at'] }, SYSTEM) : undefined;
+async function accounts(engine: HoldReader, where: Record<string, unknown>): Promise<Array<Record<string, unknown>>> {
+  const found = await engine.find(ACCOUNT, { where, fields: ['id', 'user_id', 'provider_id', 'held_at'] }, SYSTEM);
   if (!Array.isArray(found)) throw new Error(`[auth] ${ACCOUNT} could not be read`);
   return found as Array<Record<string, unknown>>;
 }
@@ -65,15 +64,26 @@ export async function refuseHeldSignIn(
   return { error: SIGN_IN_METHOD_HELD, errorDescription: SIGN_IN_METHOD_HELD_DESCRIPTION };
 }
 
-/** Whether the person keeps a way in that is not held when the `sys_account` row `removedId` goes. Throws when it cannot be read. */
+/** The rows that sign someone in. A held one closes the other bindings of its provider too, as {@link refuseHeldSignIn} does. */
+function waysIn(rows: ReadonlyArray<Record<string, unknown>>): Array<Record<string, unknown>> {
+  const method = (row: Record<string, unknown>): string => JSON.stringify([row.user_id, row.provider_id]);
+  const closed = new Set(rows.filter(isHeld).map(method));
+  return rows.filter((row) => !closed.has(method(row)));
+}
+
+/**
+ * Whether the person keeps a way in that is not held when the `sys_account` row
+ * `removedId` goes. Throws when it cannot be read. A composition without a data
+ * engine has no hold, so nothing is refused for one there.
+ */
 export async function hasOtherWayIn(engine: HoldReader | undefined, userId: string, removedId: string): Promise<boolean> {
-  return (await accounts(engine, { user_id: userId })).some((row) => row.id !== removedId && !isHeld(row));
+  if (!engine) return true;
+  return waysIn((await accounts(engine, { user_id: userId })).filter((row) => row.id !== removedId)).length > 0;
 }
 
 /** Of these people, the ones who do not have every sign-in method held. One with no method at all is kept: nothing is held. */
 export function withoutFullyHeld(userIds: ReadonlySet<string>, accountRows: ReadonlyArray<Record<string, unknown>>): Set<string> {
-  const held = new Set<string>();
-  const open = new Set<string>();
-  for (const row of accountRows) (isHeld(row) ? held : open).add(String(row.user_id));
+  const held = new Set(accountRows.filter(isHeld).map((row) => String(row.user_id)));
+  const open = new Set(waysIn(accountRows).map((row) => String(row.user_id)));
   return new Set([...userIds].filter((id) => open.has(id) || !held.has(id)));
 }

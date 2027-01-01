@@ -51,6 +51,9 @@ const PREFIX = 'directory-id-removed';
 /** As the unlink record's: the vendor library's sweep deletes by expiry, so it has to be finite. */
 const TTL_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 
+/** How many ids one read asks for. */
+const ID_PAGE = 500;
+
 /** The engine surface this module uses. */
 export interface RememberedIdEngine {
   find(object: string, query?: unknown, options?: unknown): Promise<unknown>;
@@ -81,6 +84,37 @@ export async function readRememberedId(engine: RememberedIdEngine, providerId: s
   const identifier = await identifierFor(engine, providerId, accountId);
   const [row] = rows(await engine.find(VERIFICATION, { where: { identifier }, fields: ['id', 'created_at'], limit: 1 }, SYSTEM));
   return row ? new Date(row.created_at as string | number | Date) : null;
+}
+
+/**
+ * Of these ids, the ones whose binding was removed here, with the time. Throws
+ * when they cannot be read. `identifier` is never read back (the object keeps it
+ * internal), so an answer does not say which id it is for: a page with an answer
+ * is halved until it is one id. Few ids are ever removed, so most pages are one read.
+ */
+export async function readRememberedIds(engine: RememberedIdEngine, providerId: string, accountIds: readonly string[]): Promise<Map<string, Date>> {
+  const removed = new Map<string, Date>();
+  const ask = async (page: ReadonlyArray<readonly [accountId: string, identifier: string]>): Promise<void> => {
+    if (page.length === 0) return;
+    const found = rows(await engine.find(
+      VERIFICATION,
+      { where: { identifier: { $in: page.map(([, identifier]) => identifier) } }, fields: ['id', 'created_at'], limit: 1 },
+      SYSTEM,
+    ));
+    if (found.length === 0) return;
+    if (page.length === 1) {
+      removed.set(page[0]![0], new Date(found[0]!.created_at as string | number | Date));
+      return;
+    }
+    const half = page.length >> 1;
+    await ask(page.slice(0, half));
+    await ask(page.slice(half));
+  };
+  for (let from = 0; from < accountIds.length; from += ID_PAGE) {
+    const ids = accountIds.slice(from, from + ID_PAGE);
+    await ask(await Promise.all(ids.map(async (id) => [id, await identifierFor(engine, providerId, id)] as const)));
+  }
+  return removed;
 }
 
 /** Record the id, unless it is recorded already. Throws when it cannot. */
@@ -136,6 +170,31 @@ export interface RememberedIdHookOptions {
   logger?: { warn(message: string, meta?: Record<string, unknown>): void };
 }
 
+/** What a person is told when a removal is refused because its record cannot be written. */
+export const REMOVAL_NOT_RECORDED_MESSAGE =
+  'This sign-in method was not removed, because the system could not record the removal. Ask whoever runs this system to read its log.';
+
+/**
+ * The refusal of a removal, as the vendor's own error, so that every door that
+ * deletes the row answers 503 with a sentence. What to do is in the log: the
+ * person who asked can rarely do it.
+ */
+async function unrecorded(
+  engine: RememberedIdEngine,
+  providerId: string,
+  cause: unknown,
+  logger: RememberedIdHookOptions['logger'],
+): Promise<Error> {
+  logger?.warn(
+    engine.getKeyedDigest?.()
+      ? '[auth] a sign-in method was not removed: its record could not be written. Check that the auth store (sys_verification) is writable and that the crypto provider answers, then remove it again.'
+      : '[auth] a sign-in method was not removed: no crypto provider is wired on the data engine, so there is no key to record its id with. Hand the engine one with `engine.setCryptoProvider(provider)`, then remove it again.',
+    { providerId, error: (cause as Error)?.message ?? String(cause) },
+  );
+  const { APIError } = await import('better-auth/api');
+  return new APIError('SERVICE_UNAVAILABLE', { code: 'SERVICE_UNAVAILABLE', message: REMOVAL_NOT_RECORDED_MESSAGE });
+}
+
 /** Register the record and its end on an ObjectQL engine. */
 export function registerRememberedIds(
   engine: RememberedIdEngine & {
@@ -158,7 +217,12 @@ export function registerRememberedIds(
       const ctx = raw as HookContext;
       if (ctx.object !== ACCOUNT || silent.getStore()) return;
       const binding = bindingOf(ctx.previous);
-      if (binding) await rememberId(engine, binding.providerId, binding.accountId);
+      if (!binding) return;
+      try {
+        await rememberId(engine, binding.providerId, binding.accountId);
+      } catch (error) {
+        throw await unrecorded(engine, binding.providerId, error, opts.logger);
+      }
     },
     options,
   );

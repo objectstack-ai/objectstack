@@ -46,7 +46,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "Causa do banimento",
-        help: "Por que a plataforma desativou este usuário, quando foi ela que o fez. Conta de serviço de IA suspensa: a conta foi suspensa, e o motivo do banimento traz as palavras com que foi suspensa, se houver. O responsável saiu da organização, foi desativado pelo diretório ou foi banido por um administrador: a conta foi suspensa por causa do seu responsável. Desativado pelo diretório: o diretório da organização (SCIM) desativou ou excluiu o usuário. Desativado pela sincronização do diretório: a sincronização de um diretório de organização conectado constatou que a pessoa saiu. Vazio em um banimento feito por um administrador, cujo motivo é o motivo do banimento.",
+        help: "Por que a plataforma desativou este usuário, quando foi ela que o fez. Conta de serviço de IA suspensa: a conta foi suspensa, e o motivo do banimento traz as palavras com que foi suspensa, se houver. O responsável saiu da organização, foi desativado pelo diretório ou foi banido por um administrador: a conta foi suspensa por causa do seu responsável. Desativado pelo diretório: o diretório da organização (SCIM) desativou ou excluiu o usuário. Desativado pela sincronização do diretório: a sincronização de um diretório de organização conectado constatou que a pessoa saiu ou está desativada lá, ou não a encontrou durante um dia. Vazio em um banimento feito por um administrador, cujo motivo é o motivo do banimento.",
         options: {
           service_account_suspended: "Conta de serviço de IA suspensa",
           owner_left: "O responsável saiu da organização",
@@ -66,7 +66,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_lifted_at: {
         label: "Banimento removido manualmente",
-        help: "Quando alguém removeu manualmente o último banimento. Vazio se ele venceu sozinho; limpo no próximo banimento."
+        help: "Quando alguém removeu manualmente o último banimento. Vazio se ele venceu sozinho; limpo no próximo banimento que não venha da sincronização do diretório."
       },
       directory_disable_lifted_at: {
         label: "Desativação pela sincronização removida",

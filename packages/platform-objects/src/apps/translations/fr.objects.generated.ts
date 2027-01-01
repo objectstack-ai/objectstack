@@ -46,7 +46,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "Cause du bannissement",
-        help: "Pourquoi la plateforme a désactivé cet utilisateur, lorsque c’est elle qui l’a fait. Compte de service IA suspendu : le compte a été suspendu, et le motif du bannissement contient les mots donnés lors de la suspension, le cas échéant. Le responsable a quitté l’organisation, a été désactivé par l’annuaire ou a été banni par un administrateur : le compte a été suspendu à cause de son responsable. Désactivé par l’annuaire : l’annuaire de l’organisation (SCIM) a désactivé ou supprimé l’utilisateur. Désactivé par la synchronisation de l’annuaire : la synchronisation d’un annuaire d’organisation connecté a constaté le départ de la personne. Vide pour un bannissement prononcé par un administrateur, dont le motif est le motif du bannissement.",
+        help: "Pourquoi la plateforme a désactivé cet utilisateur, lorsque c’est elle qui l’a fait. Compte de service IA suspendu : le compte a été suspendu, et le motif du bannissement contient les mots donnés lors de la suspension, le cas échéant. Le responsable a quitté l’organisation, a été désactivé par l’annuaire ou a été banni par un administrateur : le compte a été suspendu à cause de son responsable. Désactivé par l’annuaire : l’annuaire de l’organisation (SCIM) a désactivé ou supprimé l’utilisateur. Désactivé par la synchronisation de l’annuaire : la synchronisation d’un annuaire d’organisation connecté a constaté que la personne est partie ou y est désactivée, ou ne l’a pas trouvée pendant un jour. Vide pour un bannissement prononcé par un administrateur, dont le motif est le motif du bannissement.",
         options: {
           service_account_suspended: "Compte de service IA suspendu",
           owner_left: "Le responsable a quitté l’organisation",
@@ -66,7 +66,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_lifted_at: {
         label: "Bannissement levé à la main",
-        help: "Date à laquelle quelqu’un a levé à la main le dernier bannissement. Vide s’il a expiré de lui-même ; effacé au bannissement suivant."
+        help: "Date à laquelle quelqu’un a levé à la main le dernier bannissement. Vide s’il a expiré de lui-même ; effacé au bannissement suivant qui ne vient pas de la synchronisation de l’annuaire."
       },
       directory_disable_lifted_at: {
         label: "Désactivation de la synchronisation levée",

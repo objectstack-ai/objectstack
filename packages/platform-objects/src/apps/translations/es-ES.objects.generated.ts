@@ -46,7 +46,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "Causa del bloqueo",
-        help: "Por qué la plataforma deshabilitó a este usuario, cuando fue ella quien lo hizo. Cuenta de servicio de IA suspendida: la cuenta se suspendió, y el motivo del bloqueo recoge las palabras con que se suspendió, si las hubo. El responsable dejó la organización, fue desactivado por el directorio o fue bloqueado por un administrador: la cuenta se suspendió por causa de su responsable. Desactivado por el directorio: el directorio de la organización (SCIM) desactivó o eliminó al usuario. Desactivado por la sincronización del directorio: la sincronización de un directorio de organización conectado detectó que la persona se ha ido. Vacío en un bloqueo hecho por un administrador, cuyo motivo es el motivo del bloqueo.",
+        help: "Por qué la plataforma deshabilitó a este usuario, cuando fue ella quien lo hizo. Cuenta de servicio de IA suspendida: la cuenta se suspendió, y el motivo del bloqueo recoge las palabras con que se suspendió, si las hubo. El responsable dejó la organización, fue desactivado por el directorio o fue bloqueado por un administrador: la cuenta se suspendió por causa de su responsable. Desactivado por el directorio: el directorio de la organización (SCIM) desactivó o eliminó al usuario. Desactivado por la sincronización del directorio: la sincronización de un directorio de organización conectado detectó que la persona se ha ido o está desactivada allí, o no la encontró durante un día. Vacío en un bloqueo hecho por un administrador, cuyo motivo es el motivo del bloqueo.",
         options: {
           service_account_suspended: "Cuenta de servicio de IA suspendida",
           owner_left: "El responsable dejó la organización",
@@ -66,7 +66,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_lifted_at: {
         label: "Bloqueo retirado a mano",
-        help: "Cuándo alguien retiró a mano el último bloqueo. Vacío si venció por sí solo; se borra con el siguiente bloqueo."
+        help: "Cuándo alguien retiró a mano el último bloqueo. Vacío si venció por sí solo; se borra con el siguiente bloqueo que no proceda de la sincronización del directorio."
       },
       directory_disable_lifted_at: {
         label: "Desactivación por sincronización retirada",
