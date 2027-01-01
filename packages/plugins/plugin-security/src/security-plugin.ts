@@ -131,6 +131,7 @@ import {
 import {
   composeWriteTenantWall,
   organizationWallRefusal,
+  scopeRefusalOfAddressedUpdate,
   writeWallVerdict,
   type WriteTenantWallHost,
 } from './security-plugin-write-tenant-wall.js';
@@ -4918,6 +4919,14 @@ export class SecurityPlugin implements Plugin {
   private async callerCannotReadAddressedRow(opCtx: any, id: unknown): Promise<boolean> {
     const answer = await readUnlessRefused(() => this.getCallerPreImage(opCtx, id));
     if (answer.refused) throw answer.error;
+    // [#47409] Asked only of a write no row matched. An update the wall refuses
+    // for the session itself is told that, not "no such record" or "no access".
+    const host: ThisParameterType<typeof scopeRefusalOfAddressedUpdate> = {
+      composeWriteTenantWall: (...a) => this.composeWriteTenantWall(...a),
+      resolveOperationPrincipals: (...a) => this.resolveOperationPrincipals(...a),
+    };
+    const scopeRefusal = await scopeRefusalOfAddressedUpdate.call(host, opCtx);
+    if (scopeRefusal) this.raiseWriteWallRefusal(scopeRefusal);
     return answer.value == null;
   }
 
