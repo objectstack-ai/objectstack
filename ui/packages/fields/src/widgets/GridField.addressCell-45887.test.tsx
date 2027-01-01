@@ -117,7 +117,7 @@ describe('the address cell of a line grid', () => {
     part('Street').focus();
     fireEvent.keyDown(part('Street'), { key: 'Tab' });
     expect(panel()).toBeTruthy();
-    const last = within(panel()).getAllByRole('textbox').at(-1)!;
+    const last = part('Country');
     last.focus();
     fireEvent.keyDown(last, { key: 'Tab' });
     expect(screen.queryByTestId('line-items-address-panel')).toBeNull();

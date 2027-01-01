@@ -377,6 +377,11 @@ export async function loadViewOverrides(
  *   Used only when the object declares no views at all, and until the list it
  *   draws is itself kept as a shared view ({@link builtInListName},
  *   objectstack#45521), which then takes its place.
+ * @param onlyAddedListsOf - the object's name when every list it has was added
+ *   by another package or saved in the environment (`_onlyAddedLists`, set by
+ *   `mergeViewsIntoObjects`; objectstack#46897). Adding a list takes none
+ *   away: the generated tab, or the shared view kept in its place, comes ahead
+ *   of them, after the one list that may be marked as the default.
  */
 export function buildViewTabs({
     definedViews,
@@ -385,6 +390,7 @@ export function buildViewTabs({
     savedViews,
     viewOverrides,
     fallbackTab,
+    onlyAddedListsOf,
 }: {
     definedViews: Record<string, any>;
     primary?: any;
@@ -392,6 +398,7 @@ export function buildViewTabs({
     savedViews: readonly any[];
     viewOverrides: Record<string, any>;
     fallbackTab: () => Record<string, any> & { id: string };
+    onlyAddedListsOf?: string;
 }): Array<Record<string, any> & { id: string }> {
     const viewList = Object.entries(definedViews || {}).map(([key, value]: [string, any]) => {
         const override = viewOverrides[key];
@@ -429,7 +436,17 @@ export function buildViewTabs({
     }
 
     const keptBuiltIn = savedViews.find((sv) => sv?.object && viewRowId(sv) === builtInListName(String(sv.object)));
-    if (viewList.length === 0 && !keptBuiltIn) viewList.push(fallbackTab());
+    if (viewList.length === 0 && !keptBuiltIn) {
+        viewList.push(fallbackTab());
+    } else if (viewList.length > 0 && onlyAddedListsOf) {
+        const keptName = builtInListName(onlyAddedListsOf);
+        const at = viewList.findIndex((v) => v.id === keptName);
+        const [kept] = at >= 0 ? viewList.splice(at, 1) : [];
+        // A kept one only the overlay read holds yet takes its body from the
+        // merge below.
+        const builtIn = kept ?? (keptBuiltIn ? viewEntry(keptName) : fallbackTab());
+        viewList.splice(kept?.isDefault || !viewList[0]?.isDefault ? 0 : 1, 0, builtIn as (typeof viewList)[number]);
+    }
 
     // Merge user-defined views (overlay rows) after metadata-defined views.
     // Dedup by id so a saved view that shadows a metadata view wins.

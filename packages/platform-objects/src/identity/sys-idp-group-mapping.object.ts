@@ -262,7 +262,7 @@ export const SysIdpGroupMapping = ObjectSchema.create({
       label: 'Group External ID',
       required: false,
       maxLength: 255,
-      description: 'The group\'s externalId as the identity provider sends it. Set this or the display name, not both.',
+      description: "The group's ID as the identity provider sends it. Fill in this or “Group Display Name”, not both.",
       group: 'Group',
     }),
 
@@ -270,7 +270,7 @@ export const SysIdpGroupMapping = ObjectSchema.create({
       label: 'Group Display Name',
       required: false,
       maxLength: 255,
-      description: 'The group\'s displayName, matched exactly. Used when the mapping names no external ID.',
+      description: "The group's name as the identity provider sends it, matched exactly. Used when “Group External ID” is empty.",
       group: 'Group',
     }),
 

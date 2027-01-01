@@ -57,7 +57,7 @@
 import type { BucketGranularity } from '@objectstack/core';
 import type { AnalyticsQuery, DatasetSelection } from '@objectstack/spec/contracts';
 import type { Cube, FilterCondition } from '@objectstack/spec/data';
-import type { Dataset } from '@objectstack/spec/ui';
+import { judgeBalanceSplit, type Dataset } from '@objectstack/spec/ui';
 import { datasetInvalidError, invalidMemberError } from './dataset-refusal.js';
 import type { BalanceAxis } from './balance-buckets.js';
 import { assertWindowInOrder } from './date-range-order.js';
@@ -140,38 +140,50 @@ const balancesNamed = (cube: Cube, measures: readonly string[]) =>
   `Balance measure${measures.length > 1 ? 's' : ''} ${measures.map((m) => `"${m}"`).join(', ')} of dataset "${cube.name}"`;
 
 /**
- * [#46472] The grid column that holds the buckets of these balances' date, if the
- * grid is split by it; `undefined` when it is not. Refused: a split by the bare
- * date, one line per day that has a record, which says nothing of the days
- * between; and two columns of that date.
+ * [#46472] The grid column that holds the buckets of each balance's date, for
+ * the balances whose date is one of the grid's columns. Refused are the splits
+ * {@link judgeBalanceSplit} (`@objectstack/spec/ui`) refuses; the authoring rule
+ * `balance-measure-split-refused` asks the same function when a report or a
+ * widget is saved ([#46940]), so what it warns about is what is refused here.
  *
+ * @param measures - The measures of the pass; those without a balance are not judged.
  * @param columns - Every column the grid is grouped by.
  */
-export function balanceAxisOf(
+export function balanceAxesOf(
   cube: Cube,
-  balance: BalanceMeasureSpec,
+  balances: Readonly<Record<string, BalanceMeasureSpec>> | undefined,
   measures: readonly string[],
   columns: readonly string[],
   granularityOf: (dimension: string) => BucketGranularity | undefined,
-): BalanceAxis | undefined {
-  const column = cubeMemberColumn(cube, balance.dimension);
-  const own = columns.filter((d) => cubeMemberColumn(cube, d) === column);
-  if (own.length === 0) return undefined;
-  if (own.length > 1) {
+): Map<string, BalanceAxis> {
+  const verdict = judgeBalanceSplit<BucketGranularity>({
+    balances: measures.flatMap((measure) => {
+      const balance = balances?.[measure];
+      return balance ? [{ measure, dimension: balance.dimension }] : [];
+    }),
+    columns,
+    columnOf: (dimension) => cubeMemberColumn(cube, dimension),
+    granularityOf,
+  });
+  if (verdict.ok) return verdict.axes;
+  if (verdict.reason === 'date-twice') {
     throw datasetInvalidError(
-      `[dataset-executor] ${balancesNamed(cube, measures)} cannot be split by ${own.map((d) => `"${d}"`).join(' and ')} at once: they `
+      `[dataset-executor] ${balancesNamed(cube, [verdict.measure])} cannot be split by ${verdict.columns.map((d) => `"${d}"`).join(' and ')} at once: they `
       + 'are one date, the one the balance is taken on. Keep one of them.',
     );
   }
-  const granularity = granularityOf(own[0]);
-  if (granularity === undefined) {
+  if (verdict.reason === 'no-bucket-size') {
     throw datasetInvalidError(
-      `[dataset-executor] ${balancesNamed(cube, measures)} cannot be split by "${own[0]}" with no bucket size: that is the date the `
+      `[dataset-executor] ${balancesNamed(cube, [verdict.measure])} cannot be split by "${verdict.column}" with no bucket size: that is the date the `
       + 'balance is taken on. Set `dateGranularity` (day, week, month, quarter or year) for a balance in each bucket, or take '
       + 'that date out of the dimensions for one balance.',
     );
   }
-  return { dimension: own[0], granularity };
+  const { measures: [one, other], columns: [first, second] } = verdict;
+  throw datasetInvalidError(
+    `[dataset-executor] Balance measures "${one}" and "${other}" of dataset "${cube.name}" are taken on two dates, `
+    + `"${first}" and "${second}", and the selection is split by both. Split by one of them.`,
+  );
 }
 
 /**
@@ -182,7 +194,7 @@ export function balanceAxisOf(
  * @param dayWindow - A `dateRange` as its two inclusive bounds, resolved as
  *   `compareTo` resolves the window it shifts.
  *
- * The date itself is not among the columns of this query: {@link balanceAxisOf}
+ * The date itself is not among the columns of this query: {@link balanceAxesOf}
  * says when it is one of the grid's, and the caller has taken it out.
  */
 export function balanceQueryOf(

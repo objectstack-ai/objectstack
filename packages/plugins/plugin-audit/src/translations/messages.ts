@@ -21,6 +21,8 @@
  * [#36074] `repliedToYourComment` titles the reply notice to a thread's
  * starter, `repliedInYourThread` the one to an earlier replier, and
  * `repliedAnonymous` either when the reply names no author.
+ * `commentNoticeOnRecord` is any of those titles, and the mention's, followed
+ * by the title of the record the comment is on.
  *
  * The `collab…Topic…` entries are the names, descriptions and variable
  * descriptions of the two topics this package registers with the messaging
@@ -47,6 +49,7 @@ export const enMessages: Messages = {
   repliedToYourComment: '{{actor}} replied to your comment',
   repliedInYourThread: '{{actor}} replied in a comment thread you are in',
   repliedAnonymous: 'Someone replied to a comment',
+  commentNoticeOnRecord: '{{notice}}: {{record}}',
   activityValueTrue: 'Yes',
   activityValueFalse: 'No',
   collabMentionTopicLabel: 'Mentioned in a comment',
@@ -75,6 +78,7 @@ export const zhCNMessages: Messages = {
   repliedToYourComment: '{{actor}} 回复了你的评论',
   repliedInYourThread: '{{actor}} 回复了你参与的评论',
   repliedAnonymous: '有人回复了评论',
+  commentNoticeOnRecord: '{{notice}}：{{record}}',
   activityValueTrue: '是',
   activityValueFalse: '否',
   collabMentionTopicLabel: '在评论中被提及',
@@ -103,6 +107,7 @@ export const jaJPMessages: Messages = {
   repliedToYourComment: '{{actor}}さんがあなたのコメントに返信しました',
   repliedInYourThread: '{{actor}}さんがあなたも参加しているコメントに返信しました',
   repliedAnonymous: 'コメントに返信がありました',
+  commentNoticeOnRecord: '{{notice}}：{{record}}',
   activityValueTrue: 'はい',
   activityValueFalse: 'いいえ',
   collabMentionTopicLabel: 'コメントでのメンション',
@@ -131,6 +136,7 @@ export const esESMessages: Messages = {
   repliedToYourComment: '{{actor}} respondió a tu comentario',
   repliedInYourThread: '{{actor}} respondió en una conversación en la que participas',
   repliedAnonymous: 'Alguien respondió a un comentario',
+  commentNoticeOnRecord: '{{notice}}: {{record}}',
   activityValueTrue: 'Sí',
   activityValueFalse: 'No',
   collabMentionTopicLabel: 'Mención en un comentario',
@@ -159,6 +165,7 @@ export const zhHantMessages: Messages = {
   repliedToYourComment: '{{actor}} 回覆了你的留言',
   repliedInYourThread: '{{actor}} 回覆了你參與的留言',
   repliedAnonymous: '有人回覆了留言',
+  commentNoticeOnRecord: '{{notice}}：{{record}}',
   activityValueTrue: '是',
   activityValueFalse: '否',
   collabMentionTopicLabel: '在留言中被提及',
@@ -187,6 +194,7 @@ export const arMessages: Messages = {
   repliedToYourComment: 'ردّ {{actor}} على تعليقك',
   repliedInYourThread: 'ردّ {{actor}} في محادثة تعليقات تشارك فيها',
   repliedAnonymous: 'ردّ أحدهم على تعليق',
+  commentNoticeOnRecord: '{{notice}}: {{record}}',
   activityValueTrue: 'نعم',
   activityValueFalse: 'لا',
   collabMentionTopicLabel: 'إشارة في تعليق',
@@ -215,6 +223,7 @@ export const frMessages: Messages = {
   repliedToYourComment: '{{actor}} a répondu à votre commentaire',
   repliedInYourThread: '{{actor}} a répondu dans une discussion à laquelle vous participez',
   repliedAnonymous: 'Quelqu\'un a répondu à un commentaire',
+  commentNoticeOnRecord: '{{notice}} : {{record}}',
   activityValueTrue: 'Oui',
   activityValueFalse: 'Non',
   collabMentionTopicLabel: 'Mention dans un commentaire',
@@ -243,6 +252,7 @@ export const ptBRMessages: Messages = {
   repliedToYourComment: '{{actor}} respondeu ao seu comentário',
   repliedInYourThread: '{{actor}} respondeu em uma conversa da qual você participa',
   repliedAnonymous: 'Alguém respondeu a um comentário',
+  commentNoticeOnRecord: '{{notice}}: {{record}}',
   activityValueTrue: 'Sim',
   activityValueFalse: 'Não',
   collabMentionTopicLabel: 'Menção em um comentário',
@@ -271,6 +281,7 @@ export const ruMessages: Messages = {
   repliedToYourComment: '{{actor}} ответил(а) на ваш комментарий',
   repliedInYourThread: '{{actor}} ответил(а) в обсуждении, в котором вы участвуете',
   repliedAnonymous: 'Кто-то ответил на комментарий',
+  commentNoticeOnRecord: '{{notice}}: {{record}}',
   activityValueTrue: 'Да',
   activityValueFalse: 'Нет',
   collabMentionTopicLabel: 'Упоминание в комментарии',
@@ -299,6 +310,7 @@ export const deMessages: Messages = {
   repliedToYourComment: '{{actor}} hat auf Ihren Kommentar geantwortet',
   repliedInYourThread: '{{actor}} hat in einer Diskussion geantwortet, an der Sie beteiligt sind',
   repliedAnonymous: 'Jemand hat auf einen Kommentar geantwortet',
+  commentNoticeOnRecord: '{{notice}}: {{record}}',
   activityValueTrue: 'Ja',
   activityValueFalse: 'Nein',
   collabMentionTopicLabel: 'Erwähnung in einem Kommentar',
@@ -327,6 +339,7 @@ export const koMessages: Messages = {
   repliedToYourComment: '{{actor}}님이 회원님의 댓글에 답글을 남겼습니다',
   repliedInYourThread: '{{actor}}님이 회원님이 참여한 댓글에 답글을 남겼습니다',
   repliedAnonymous: '누군가 댓글에 답글을 남겼습니다',
+  commentNoticeOnRecord: '{{notice}}: {{record}}',
   activityValueTrue: '예',
   activityValueFalse: '아니요',
   collabMentionTopicLabel: '댓글에서 멘션됨',

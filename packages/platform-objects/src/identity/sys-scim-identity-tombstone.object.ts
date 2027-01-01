@@ -80,7 +80,7 @@ export const SysScimIdentityTombstone = ObjectSchema.create({
       label: 'External ID',
       required: true,
       maxLength: 255,
-      description: 'The IdP-assigned externalId of the deleted identity',
+      description: 'The ID the identity provider had given the deleted identity.',
       group: 'Identity',
     }),
 
@@ -89,7 +89,7 @@ export const SysScimIdentityTombstone = ObjectSchema.create({
       required: true,
       readonly: true,
       maxLength: 512,
-      description: 'Derived externalId uniqueness key maintained by @better-auth/scim; do not write directly.',
+      description: 'Built from the external ID. The system uses it to prevent duplicate external IDs; do not edit it.',
       group: 'System',
     }),
 

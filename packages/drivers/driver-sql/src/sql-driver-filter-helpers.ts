@@ -47,7 +47,7 @@ import { StorageNameMapping } from '@objectstack/spec/system';
 import { emitBalancedGroup } from './sql-driver-balanced-group.js';
 import { assertInListWithinRequestCeiling, emitInList, emitNotInValueTest } from './sql-driver-in-list-ceiling.js';
 import { applyInstantGrainEquality, applyInstantGrainOrdering, isInstantGrainOperator, isInstantGrainOrderingOperator } from './sql-driver-instant-grain.js';
-import { answersRecords, findMisplacedFixedReadLeaf, misplacedFixedReadLeafMessage } from './fixed-read-leaf-compile.js';
+import { answersRecords, besideAnotherArm, findMisplacedFixedReadLeaf, misplacedFixedReadLeafMessage } from './fixed-read-leaf-compile.js';
 import { presentBitText, presentStoredBoolean, sqliteBooleanBinding } from './sql-driver-sqlite-serialisation.js';
 import { filterHelpersHost } from './sql-driver-facet-hosts.js';
 import { needsBooleanTextCellRead, sqliteBooleanCellSql, SQLITE_BOOLEAN_CELL_EXPR_REFS } from './sql-driver-boolean-text-cell.js';
@@ -75,6 +75,7 @@ import { jsonMembershipUnsupportedOnOracleError } from './sql-driver-predicate-e
 import { oneTypeList, presentRecordKey } from './exact-integer-read.js';
 import { assertExactKeyText, binaryFormOf, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
 import { binaryUuidBytes, binaryUuidLookup, writtenUuidBytes } from './mysql-binary-uuid.js';
+import { bitsComparand, bitsTextExpression, presentBits, textBitsOf, textOperatorColumn, writtenBits } from './external-bit-text.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { assertFilterFieldHasRemoteColumn } from './sql-driver-field-mapping.js';
 import { integerColumnComparand } from './sql-driver-integer-column-comparand.js';
@@ -180,12 +181,16 @@ function isExternalPostgresBoolean(
 /** The bodies of the "Filter helpers" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
 export class FilterHelpersFacet {
   /** The body of `SqlDriver#oracleUuidBinding`; the method's docblock there is its contract. */
-  static oracleUuidBinding(this: Pick<FilterHelpersHost, 'isMysql' | 'isOracle' | 'knex' | 'oracleRawUuidFieldsByObject' | 'remoteColumn'>, object: string | null | undefined, field: string, value: unknown, role: OracleUuidBindingRole): unknown {
+  static oracleUuidBinding(this: Pick<FilterHelpersHost, 'booleanFields' | 'isMysql' | 'isOracle' | 'knex' | 'numericFields' | 'oracleRawUuidFieldsByObject' | 'remoteColumn'>, object: string | null | undefined, field: string, value: unknown, role: OracleUuidBindingRole): unknown {
     // [#43139] MySQL's uuid kept as bytes, for the same callers: a `BINARY(16)`
     // column is bound the 16 bytes. A comparand that is no uuid was refused
     // before this (`assertExactKeys`, `assertExactKeyText`).
     if (this.isMysql && object && value !== null && value !== undefined) {
-      if (!isBinaryUuidColumn(this.knex.client, object, this.remoteColumn(object, field, field))) return value;
+      const column = this.remoteColumn(object, field, field);
+      // [#45994] A column of several bits, read as their text: a key that is bound to it, and a value that is stored.
+      const width = textBitsOf(this, object, field, column)?.width;
+      if (width !== undefined) return role === 'write' ? writtenBits(field, value, width) : bitsComparand(this.knex, value, width);
+      if (!isBinaryUuidColumn(this.knex.client, object, column)) return value;
       return role === 'write' ? writtenUuidBytes(field, value) : binaryUuidBytes(value) ?? value;
     }
     if (!this.isOracle || !object || value === null || value === undefined) return value;
@@ -223,7 +228,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#coerceFilterValue`; the method's docblock there is its contract. */
-  static coerceFilterValue(this: Pick<FilterHelpersHost, 'booleanFields' | 'coerceFilterValue' | 'isMssql' | 'isMysql' | 'isOracle' | 'isSqlite' | 'knex' | 'managedObjectFields' | 'oracleRawUuidFieldsByObject' | 'oracleUuidBinding' | 'storageDatetimeValue' | 'temporalFieldKind' | 'toDateOnly'>, table: string | null, field: string, value: any): any {
+  static coerceFilterValue(this: Pick<FilterHelpersHost, 'booleanFields' | 'coerceFilterValue' | 'isMssql' | 'isMysql' | 'isOracle' | 'isSqlite' | 'knex' | 'managedObjectFields' | 'numericFields' | 'oracleRawUuidFieldsByObject' | 'oracleUuidBinding' | 'remoteColumn' | 'storageDatetimeValue' | 'temporalFieldKind' | 'toDateOnly'>, table: string | null, field: string, value: any): any {
     if (value == null || !table) return value;
     if (Array.isArray(value)) {
       const members = value.map((v) => this.coerceFilterValue(table, field, v));
@@ -253,8 +258,9 @@ export class FilterHelpersFacet {
     }
 
     // [#43139] MySQL: uuid text against a `BINARY(16)` column binds as its bytes. A
-    // pattern operator's text is computed here too, and is left as it is.
-    if (this.isMysql) {
+    // pattern operator's text is computed here too, and is left as it is. [#45994] A
+    // column of several bits is compared as text (`filterColumnExpr`), so its is left too.
+    if (this.isMysql && textBitsOf(this, table, field, this.remoteColumn(table, field, field)) === undefined) {
       const bound = this.oracleUuidBinding(table, field, value, 'comparand');
       if (bound !== value) return bound;
     }
@@ -370,6 +376,8 @@ export class FilterHelpersFacet {
     if (!table) return null;
     // [#43139] By the column, not the declared type: `formatOutput` asks it first too.
     if (this.isMysql && isBinaryUuidColumn(this.knex.client, table, this.remoteColumn(table, field, field))) return 'binary_uuid';
+    const width = this.isMysql ? textBitsOf(this, table, field, this.remoteColumn(table, field, field))?.width : undefined;
+    if (width !== undefined) return `bits:${width}`;
     const temporal = this.temporalFieldKind(table, field);
     if (temporal) return temporal;
     if ((AUDIT_TIMESTAMP_COLUMNS as readonly string[]).includes(field)) return 'audit_timestamp';
@@ -438,6 +446,9 @@ export class FilterHelpersFacet {
       case 'binary_uuid':
         // [#43139] The 16 bytes as uuid text, as `formatOutput` presents them.
         return oracleRaw16AsUuid(value);
+      default:
+        // [#45994] The bits of a MySQL column as text, as `formatOutput` presents them.
+        return presentBits(value, Number(kind.slice('bits:'.length)));
     }
   }
 
@@ -460,7 +471,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#filterColumnExpr`; the method's docblock there is its contract. */
-  static filterColumnExpr(this: Pick<FilterHelpersHost, 'booleanFields' | 'canonicalBooleanFields' | 'dateFields' | 'dateFieldsOnInstantColumn' | 'isMysql' | 'isSqlite' | 'jsonFields' | 'needsLegacyDatetimeRepair' | 'needsLegacyTimeRepair' | 'sqliteCanonicalDatetimeSql' | 'sqliteCanonicalTimeSql'>, table: string | null | undefined, field: string, column: string): { sql: string; bindings: any[] } | null {
+  static filterColumnExpr(this: Pick<FilterHelpersHost, 'booleanFields' | 'canonicalBooleanFields' | 'dateFields' | 'dateFieldsOnInstantColumn' | 'isMysql' | 'isSqlite' | 'jsonFields' | 'knex' | 'needsLegacyDatetimeRepair' | 'needsLegacyTimeRepair' | 'numericFields' | 'sqliteCanonicalDatetimeSql' | 'sqliteCanonicalTimeSql'>, table: string | null | undefined, field: string, column: string): { sql: string; bindings: any[] } | null {
     // [#32851] A `Field.date` on a Postgres `timestamptz` column compares as its
     // UTC calendar day, the day the read door presents — never cast in the
     // session's zone. [#33002] On SQLite and MySQL such a column compares as
@@ -492,7 +503,8 @@ export class FilterHelpersFacet {
     if (needsBooleanTextCellRead(this, table, field)) {
       return { sql: sqliteBooleanCellSql('??'), bindings: Array(SQLITE_BOOLEAN_CELL_EXPR_REFS).fill(column) };
     }
-    return null;
+    // [#45994] An external column of several bits is compared as the text it reads as.
+    return bitsTextExpression(this, table, field, column);
   }
 
   /** The body of `SqlDriver#temporalFilterValue`; the method's docblock there is its contract. */
@@ -812,7 +824,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#applyFilterCondition`; the method's docblock there is its contract. */
-  static applyFilterCondition(this: Pick<FilterHelpersHost, 'applyContainsLike' | 'applyCrossFieldComparison' | 'applyEmptyOperator' | 'applyFalseConstant' | 'applyFilterCondition' | 'applyJsonMembership' | 'applyLike' | 'applyLikePattern' | 'applyNormalizedComparison' | 'applyNowAnchorComparison' | 'applyNullSafeNegative' | 'applyTextOperatorOverNonTextColumn' | 'assertOperatorAppliesToColumn' | 'booleanFields' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'fixedReadLeafSubquery' | 'isJsonColumn' | 'isMssql' | 'isMysql' | 'isNonTextColumn' | 'isOracle' | 'knex' | 'managedObjectFields' | 'mapSortField' | 'mssqlGuidColumnsByObject' | 'oracleRawUuidFieldsByObject' | 'readableIdsDriverName' | 'readableIdsSubquery' | 'remoteColumn' | 'temporalFieldKind' | 'valueShapeFields' | 'withWithheldFilterLog'>,
+  static applyFilterCondition(this: Pick<FilterHelpersHost, 'applyContainsLike' | 'applyCrossFieldComparison' | 'applyEmptyOperator' | 'applyFalseConstant' | 'applyFilterCondition' | 'applyJsonMembership' | 'applyLike' | 'applyLikePattern' | 'applyNormalizedComparison' | 'applyNowAnchorComparison' | 'applyNullSafeNegative' | 'applyTextOperatorOverNonTextColumn' | 'assertOperatorAppliesToColumn' | 'booleanFields' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'fixedReadLeafSubquery' | 'isJsonColumn' | 'isMssql' | 'isMysql' | 'isNonTextColumn' | 'isOracle' | 'knex' | 'managedObjectFields' | 'mapSortField' | 'mssqlGuidColumnsByObject' | 'numericFields' | 'oracleRawUuidFieldsByObject' | 'readableIdsDriverName' | 'readableIdsSubquery' | 'remoteColumn' | 'temporalFieldKind' | 'valueShapeFields' | 'withWithheldFilterLog'>,
     builder: Knex.QueryBuilder,
     condition: any,
     logicalOp: 'and' | 'or' = 'and',
@@ -888,8 +900,9 @@ export class FilterHelpersFacet {
           // gates OR one branch per registered parent object, and a flat chain
           // of them passed SQLite's expression-depth limit on hosted libSQL
           // (sql-driver-balanced-group.ts).
+          const armOptions = branches.length > 1 ? besideAnotherArm(options) : options;
           emitBalancedGroup(qb, branches, 'orWhere', (subQb: any, sub) => {
-            this.withWithheldFilterLog(root, () => this.applyFilterCondition(subQb, sub, 'and', table, root, options));
+            this.withWithheldFilterLog(root, () => this.applyFilterCondition(subQb, sub, 'and', table, root, armOptions));
           });
         });
       } else if (key === '$not') {
@@ -950,6 +963,8 @@ export class FilterHelpersFacet {
         // it as its lower-case text, the form a read answers.
         const guidColumn =
           this.isMssql && table !== null && this.mssqlGuidColumnsByObject.get(table)?.has(field) === true;
+        // [#45994] What the text operators match: the column, or its text where it holds none.
+        const textColumn = textOperatorColumn(this, table, localField, field);
         for (const [rawOp, opValue] of Object.entries(value as Record<string, any>)) {
           const method = logicalOp === 'or' ? 'orWhere' : 'where';
           // [ADR-0139 D3] The composed `ReadableIds` leaf — the one non-list a
@@ -1044,7 +1059,9 @@ export class FilterHelpersFacet {
           // normalised-column emitter: its flag is not a value of the column,
           // so neither applies.
           if (rawOp === '$empty') {
-            this.applyEmptyOperator(builder, logicalOp, table, localField, field, opValue === true, value);
+            const holdsText = table !== null && this.valueShapeFields[table]?.[localField] !== undefined
+              && !this.isJsonColumn(table, localField) && !this.isNonTextColumn(table, localField);
+            this.applyEmptyOperator(builder, logicalOp, table, localField, holdsText ? textColumn : field, opValue === true, value);
             continue;
           }
           // [ADR-0053 D-D1 items 5 and 9, as amended — #20822] No calendar-day
@@ -1148,7 +1165,7 @@ export class FilterHelpersFacet {
             // which is the other half of the sentence the spec now states.
             case '$contains':
               if (!this.applyJsonMembership(builder, method, table, localField, field, opValue, false, value)) {
-                this.applyContainsLike(builder, method, field, opValue, guidColumn);
+                this.applyContainsLike(builder, method, textColumn, opValue, guidColumn);
               }
               break;
             // [#5702] The case-INSENSITIVE twin of `$contains`, and the
@@ -1158,7 +1175,7 @@ export class FilterHelpersFacet {
             // only the comparand compares a folded needle against a raw column
             // and matches just the rows that were already lower-case.
             case '$icontains':
-              this.applyLike(builder, method, field, opValue, 'contains', false, true, guidColumn);
+              this.applyLike(builder, method, textColumn, opValue, 'contains', false, true, guidColumn);
               break;
             case '$notContains':
               // [commit e04a0aff2] The exact complement of the arm above, on the same
@@ -1172,15 +1189,15 @@ export class FilterHelpersFacet {
                 // [#5298] NULL-safe: `NOT LIKE` is UNKNOWN for a NULL column, and
                 // "does not contain" is true of a value that is not there.
                 this.applyNullSafeNegative(builder, method, field, (qb) =>
-                  this.applyLike(qb, 'orWhere', field, opValue, 'contains', true, false, guidColumn),
+                  this.applyLike(qb, 'orWhere', textColumn, opValue, 'contains', true, false, guidColumn),
                 );
               }
               break;
             case '$startsWith':
-              this.applyLike(builder, method, field, opValue, 'starts', false, false, guidColumn);
+              this.applyLike(builder, method, textColumn, opValue, 'starts', false, false, guidColumn);
               break;
             case '$endsWith':
-              this.applyLike(builder, method, field, opValue, 'ends', false, false, guidColumn);
+              this.applyLike(builder, method, textColumn, opValue, 'ends', false, false, guidColumn);
               break;
             // [#7536] The pattern pair. NOT `applyLike`: that method escapes the
             // comparand and wraps it in the shape's wildcards, which is the
@@ -1195,10 +1212,10 @@ export class FilterHelpersFacet {
             // and a pattern is not a value of that type — coercing it would
             // rewrite the pattern text.
             case '$like':
-              this.applyLikePattern(builder, method, field, opValue as string, false, guidColumn);
+              this.applyLikePattern(builder, method, textColumn, opValue as string, false, guidColumn);
               break;
             case '$ilike':
-              this.applyLikePattern(builder, method, field, opValue as string, true, guidColumn);
+              this.applyLikePattern(builder, method, textColumn, opValue as string, true, guidColumn);
               break;
             case '$between': {
               const arr = Array.isArray(coerced) ? coerced : [];

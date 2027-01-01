@@ -413,11 +413,17 @@ export function assertDefinitionExposed(
  * way, and a provider that THROWS answers it too — no label is read on a
  * declaration nobody could read (fail-closed, reported at `warn`: a display
  * degradation, not a refused query).
+ *
+ * [#47764] The values a filter compares a reference field with are read through
+ * the same face: which of them are ids is that `get`. The record a NAME belongs
+ * to is a match against the target's records, so it asks `list` as well, as the
+ * import door does for a cell it matches by name.
  */
 export function servesLabelTarget(
   target: string,
   provider: ObjectDeclarationProvider,
   logger?: ExposureLogger,
+  operation: 'get' | 'list' = LABEL_TARGET_OPERATION,
 ): boolean {
   let enable: EnableLike | null | undefined;
   try {
@@ -429,7 +435,7 @@ export function servesLabelTarget(
     );
     return false;
   }
-  return apiExposureDenialReason(enable, LABEL_TARGET_OPERATION) === null;
+  return apiExposureDenialReason(enable, operation) === null;
 }
 
 /** The declared type of `field` when it is a credential type, else `undefined`. */

@@ -2,6 +2,11 @@
   "$comment": "GENERATED — the RETAINED ledger of check-engine-double-contract.mjs (#9680). Regenerate with `node scripts/check-engine-double-contract.mjs --write`; never hand-edit. Each row is one (file, verb) whose engine double routes through the producer's dispatch predicate. This is the OPPOSITE polarity to engine-double-contract.baseline.json: that ledger records DEBT and may only shrink, this one records COVERAGE and may only grow. A row that disappears is a pinned double that left the population — the blind spot #9680 measured, where deleting a double's delete() member took 319 pinned to 318 with the gate green. Read a removal in this file's diff as a coverage loss and check it was intended.",
   "entries": [
     {
+      "file": "packages/cli/src/commands/migrate/owning-companies.remote-posture.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/cli/src/commands/migrate/recompute-base-quantities.test.ts",
       "verb": "update",
       "pinned": 1
@@ -78,6 +83,11 @@
     },
     {
       "file": "packages/cloud-connection/src/marketplace-install-local-sample-data-not-loaded.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/cloud-connection/src/marketplace-install-local-sample-origin.test.ts",
       "verb": "delete",
       "pinned": 1
     },
@@ -737,6 +747,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.audit-read-failure-propagation.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.batch-atomic.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -1299,6 +1314,11 @@
     {
       "file": "packages/metadata-protocol/src/protocol.diff-missing-version.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.draft-object-binding-46735.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {
@@ -4249,6 +4269,11 @@
     {
       "file": "packages/objectql/src/registry-tenant-index-follows-wall.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/objectql/src/sealed-overlay-report-after-packages-45525.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {

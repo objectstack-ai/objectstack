@@ -207,18 +207,23 @@ function readObjectFilter(queryParams: Record<string, unknown> | undefined): str
 
 /**
  * A restore's answer, read off the engine's report field by field: the entry,
- * the master row's id, every row written back as `{ object, id }`, and the
- * re-linked count. A receipt, never a record body (#8497): whatever else the
+ * the master row's id, every row written back as `{ object, id }`, the
+ * re-linked count, and, only when there is one, each reference that lost
+ * a record that is gone, as `{ object, id, field }` (#47088). A receipt, never a record body (#8497): whatever else the
  * engine's report carries is not served.
  */
 function restoreReceipt(report: any): Record<string, unknown> {
     const rows = Array.isArray(report?.rows) ? report.rows : [];
+    const emptied = Array.isArray(report?.emptied) ? report.emptied : [];
     return {
         entryId: report?.entryId,
         object: report?.object,
         recordId: report?.recordId,
         rows: rows.map((row: any) => ({ object: row?.object, id: row?.id })),
         relinked: report?.relinked,
+        ...(emptied.length > 0
+            ? { emptied: emptied.map((e: any) => ({ object: e?.object, id: e?.id, field: e?.field })) }
+            : {}),
     };
 }
 

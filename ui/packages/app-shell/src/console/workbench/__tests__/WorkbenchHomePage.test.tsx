@@ -42,6 +42,7 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
     objectLabel: (o: any) => String(o?.label || o?.name || ''),
     objectPluralLabel: (o: any) => String(o?.label || o?.name || ''),
     dashboardLabel: (d: any) => String(d?.label || d?.name || ''),
+    pageLabel: (p: any) => String(p?.label || p?.name || ''),
   }),
 }));
 
@@ -324,7 +325,7 @@ describe('WorkbenchHomePage', () => {
     expect(screen.queryByTestId('workbench-dock-all-apps')).not.toBeInTheDocument();
   });
 
-  it('from 1024 px up the recent rows sit on the right of the activity feed, and nothing is drawn before the first one (objectstack#46560)', () => {
+  it('from 1024 px up the recent rows sit on the right of the activity feed, and so does its empty line before the first one (objectstack#46560, #47340)', () => {
     setViewportWidth(1024);
     viewer.activityReadable = true;
     const { unmount } = render(<WorkbenchHomePage />);
@@ -336,7 +337,50 @@ describe('WorkbenchHomePage', () => {
     render(<WorkbenchHomePage />);
     expect(Array.from(screen.getByTestId('workbench-activity-line').children).map((n) => n.getAttribute('data-testid'))).toEqual([
       'home-activity',
+      'home-recent',
     ]);
+    expect(screen.getByTestId('home-recent')).toHaveTextContent('«home.continueEmpty»');
+  });
+
+  describe('「Recent」 lists no object and no list view: an app’s menu opens them in one click (objectstack#47340)', () => {
+    const at = Date.now();
+    const OBJECT = { id: 'object:account', type: 'object', name: 'account', href: '/apps/com.acme.crm/account', visitedAt: at };
+    const VIEW = { id: 'view:account:mine', type: 'view', object: 'account', name: 'mine', href: '/apps/com.acme.crm/account/view/mine', visitedAt: at };
+    const PAGE = { id: 'page:intro', type: 'page', name: 'intro', label: 'Intro', href: '/apps/com.acme.crm/page/intro', visitedAt: at };
+    const record = (i: number) => ({
+      id: `record:account:${i}`, type: 'record', label: `Record ${i}`, href: `/apps/com.acme.crm/account/record/${i}`, visitedAt: at,
+    });
+    const rowTypes = () => screen.getAllByTestId('home-recent-row').map((row) => row.getAttribute('data-recent-type'));
+
+    it.each([767, 1024])('%i px: a record, a dashboard and a page stay, the object and its view are left out', (width) => {
+      setViewportWidth(width);
+      recentFixture = [VIEW, record(1), OBJECT, SALES_DASHBOARD, PAGE];
+      render(<WorkbenchHomePage />);
+      expect(rowTypes()).toEqual(['record', 'dashboard', 'page']);
+    });
+
+    it('they are left out before the six are taken, so older records keep their place', () => {
+      setViewportWidth(767);
+      recentFixture = [...Array.from({ length: 6 }, (_, i) => ({ ...OBJECT, id: `object:o${i}`, name: `o${i}` })), record(1), record(2)];
+      render(<WorkbenchHomePage />);
+      expect(rowTypes()).toEqual(['record', 'record']);
+    });
+
+    it.each([767, 1024])('%i px: with nothing else opened the section says what will show up there', (width) => {
+      setViewportWidth(width);
+      recentFixture = [OBJECT, VIEW];
+      render(<WorkbenchHomePage />);
+      expect(screen.getByTestId('home-recent')).toHaveTextContent('«home.continueEmpty»');
+      expect(screen.queryByTestId('home-recent-row')).not.toBeInTheDocument();
+    });
+
+    it('between a phone and the desktop home an empty list draws nothing either: the sidebar has Recent there', () => {
+      setViewportWidth(DOCK_WIDTH);
+      recentFixture = [];
+      render(<WorkbenchHomePage />);
+      expect(screen.getByTestId('workbench-today')).toBeInTheDocument();
+      expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
+    });
   });
 
   it('Customize home ends the greeting line on a desktop, only for who may save a customization (objectstack#46560)', () => {
@@ -500,16 +544,17 @@ describe('WorkbenchHomePage', () => {
     expect(screen.getByTestId('home-work-summary')).not.toHaveTextContent('«home.summary.approvals»');
   });
 
-  it('draws no 「Recent」 strip on a phone until there is a recent item', () => {
+  it('on a phone, before the first recent item, 「Recent」 says what will show up there (objectstack#47340)', () => {
     recentFixture = [];
     setViewportWidth(767);
     render(<WorkbenchHomePage />);
-    expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
+    expect(screen.getByTestId('home-recent')).toHaveTextContent('«home.continueEmpty»');
     expect(sectionOrder()).toEqual([
       'home-work-summary',
       'workbench-ask-slot',
       'workbench-app-dock',
       'workbench-today',
+      'home-recent',
       'workbench-start-wizard',
     ]);
   });

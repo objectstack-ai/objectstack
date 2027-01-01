@@ -519,13 +519,18 @@ export const DatasetProvenanceSchema = lazySchema(() => z.object({
 }));
 
 /**
- * One choice field a filter compares with a value that is none of its options:
- * an entry of `notAnOption`, the member `query_dataset` answers and the object
- * tools (`query_records`, `aggregate_records`, a `delete_records` preview)
- * answer in the same shape (card #45413).
+ * One field a filter compares with a value it is not known to hold: a choice
+ * field and a value that is none of its options, or a reference field and a
+ * value that is the id of no record the caller can read, such as the record's
+ * name (card #47764). An entry of `notAnOption`, the member `query_dataset`
+ * answers and the object tools (`query_records`, `aggregate_records`, a
+ * `delete_records` preview) answer in the same shape for choice fields (card
+ * #45413).
  *
  * A note, not a refusal and not a verdict on the figure: a stored row may hold
- * a value its field no longer offers, and a filter on it is right.
+ * a value its field no longer offers, or the id of a record the caller cannot
+ * read, and a filter on it is right. ⛔ An entry never says which: a record
+ * hidden from the caller and no record at all are told alike.
  */
 export const NotAnOptionSchema = lazySchema(() => z.object({
   field: z.string().describe('The field, as the filter spells the key'),
@@ -533,17 +538,26 @@ export const NotAnOptionSchema = lazySchema(() => z.object({
     value: z.union([z.string(), z.number(), z.boolean()]).describe('The value, as the filter sent it'),
     storedValue: z.string().optional().describe(
       'The stored value of the one option the value names: by its label at the caller\'s locale, or by its label or '
-      + 'stored value with letter case, character width, spaces, `_` and `-` aside. Absent when it names no option, or more than one',
+      + 'stored value with letter case, character width, spaces, `_` and `-` aside. Absent when it names no option, or more than one. '
+      + 'On a reference field, the id of the one record, of those the caller can read, that has the value as its exact name. Absent when none has it, '
+      + 'or more than one, when the caller may not read the name or the name is computed, and when the object\'s `enable` block does not serve '
+      + '`list`: its records are then not looked for by name',
     ),
-  })).min(1).describe('The values that are none of the field\'s options, in the order the filter first names them'),
+  })).min(1).describe(
+    'The values that are none of the field\'s options or, on a reference field, the id of no record the caller can read, in the order the filter first names them',
+  ),
   options: z.array(z.object({
     value: z.string().describe('Stored value: what a filter compares'),
     label: z.string().describe('The option\'s label at the caller\'s locale'),
   })).min(1).optional().describe(
     'The field\'s options in declared order, from the first, up to the tool\'s cap. Present exactly when one of '
-    + '`values` has no `storedValue`',
+    + '`values` has no `storedValue`. Never on a reference field',
   ),
   truncated: z.literal(true).optional().describe('Present, and `true`, when the field has more options than `options` lists'),
+  reference: z.string().optional().describe(
+    'On a reference field, the object its records are of: where to find the record by its name. Absent on a choice field, '
+    + 'and when the caller may not read that object at all or this door does not serve it',
+  ),
 }));
 
 /**
@@ -575,8 +589,11 @@ export const QueryDatasetOutputSchema = lazySchema(() => AnalyticsResultResponse
     ),
     notAnOption: z.array(NotAnOptionSchema).min(1).optional().describe(
       'The choice fields `selection.runtimeFilter` compares with a value that is none of their options, such as an '
-      + 'option\'s label in place of its stored value. Read from a plain value, `$eq`, `$ne`, `$in` and `$nin`, and '
-      + 'from `$contains` and `$notContains` on a field that stores a list, at any depth of `$and` / `$or` / `$not`. '
+      + 'option\'s label in place of its stored value, then the reference fields it compares with a value that is the id '
+      + 'of no record the caller can read, such as a record\'s name. Read from a plain value, `$eq`, `$ne`, `$in` and `$nin`, and '
+      + 'from `$contains` and `$notContains` on a field that stores a list, at any depth of `$and` / `$or` / `$not`; on a '
+      + 'reference field from `$contains`, `$notContains`, `$icontains`, `$startsWith` and `$endsWith` too. '
+      + 'The records are read as the caller, up to 500 values an object; a read that fails is no entry. '
       + 'A condition nested on a related record is not read. The query ran on the filter as sent. Absent when there is '
       + 'none, never an empty list',
     ),

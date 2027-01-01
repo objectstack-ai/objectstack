@@ -1082,7 +1082,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     const objects = scoped
       ? [...scoped]
       : [this.extractObjectName(cube), ...Object.keys(cube.joins ?? {}).map((alias) => cube.joins?.[alias]?.name ?? alias)];
-    return objects.some((object) => findReadableIdsLeaf(ctx.getReadScope!(object)) !== null);
+    return this.statementReadsOneOf(query, ctx, cube, objects.filter((object) => findReadableIdsLeaf(ctx.getReadScope!(object)) !== null));
   }
 
   /**
@@ -1102,7 +1102,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
       ? [...scoped]
       : [this.extractObjectName(cube), ...Object.keys(cube.joins ?? {}).map((alias) => cube.joins?.[alias]?.name ?? alias)];
     const classOf = (ctx as DatasetScopedStrategyContext).fixedReadLeafClassOf;
-    return objects.some((object) => {
+    return this.statementReadsOneOf(query, ctx, cube, objects.filter((object) => {
       const leaves = fixedReadLeavesIn(ctx.getReadScope!(object));
       if (leaves.length === 0) return false;
       // The subquery's blank-id guard is spelled per dialect (Oracle stores
@@ -1116,7 +1116,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
           return true;
         }
       });
-    });
+    }));
   }
 
   /**
@@ -1205,7 +1205,8 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
    * every object a relationship path reaches), or, for a context built
    * without that set, the cube's base object and declared joins, as
    * {@link crossFieldComparisonIn} reads them. Each is asked of the context's
-   * `hasObjectMiddleware`; `true` and `undefined` both decline.
+   * `hasObjectMiddleware`; `true` and `undefined` both decline, where the
+   * statement reads the object ({@link statementReadsOneOf}).
    *
    * A context with no hook asks nothing: it is one a host built without the
    * engine's answer, and `AnalyticsService` says so once when it wires raw SQL.
@@ -1218,7 +1219,29 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     const objects = scopedCtx.readScopedObjects
       ? [...scopedCtx.readScopedObjects]
       : [this.extractObjectName(cube), ...Object.keys(cube.joins ?? {}).map((alias) => cube.joins?.[alias]?.name ?? alias)];
-    return objects.some((object) => scopedCtx.hasObjectMiddleware!(object) !== false);
+    return this.statementReadsOneOf(query, ctx, cube, objects.filter((object) => scopedCtx.hasObjectMiddleware!(object) !== false));
+  }
+
+  /**
+   * [#47749] Does the statement of this query read one of `objects`, the ones
+   * only the engine may serve? A join the dataset declares and the query never
+   * walks is in the set the door scoped and in no statement (joins are
+   * registered by the member that walks them, {@link compileStatement}), so it
+   * declines nothing: no row of it is read.
+   *
+   * The joins are the compiler's own, from the compile it runs first. It fails
+   * closed: a query that does not compile, and one that reads an SQL expression,
+   * whose tables no join names, count as reading every object of `objects`.
+   */
+  private statementReadsOneOf(query: AnalyticsQuery, ctx: StrategyContext, cube: Cube, objects: readonly string[]): boolean {
+    if (objects.length === 0) return false;
+    if (objects.includes(this.extractObjectName(cube))) return true;
+    try {
+      const { joins } = this.compileClauses(query, ctx, cube, null);
+      return joins.readsExpression || [...joins.values()].some((join) => objects.includes(join.object));
+    } catch {
+      return true;
+    }
   }
 
   /**

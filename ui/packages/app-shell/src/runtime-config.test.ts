@@ -517,6 +517,34 @@ describe('runtime-config cloudHomeUrl (objectstack#34622)', () => {
     });
 });
 
+describe('runtime-config branding.saved (objectstack#44786)', () => {
+    const serve = (branding: unknown) => vi.stubGlobal('fetch', vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ branding }),
+    })) as any);
+
+    it('is absent before init and on a runtime that predates the field', async () => {
+        expect(getRuntimeConfig().branding.saved).toBeUndefined();
+        serve({ productName: 'Acme CRM' });
+        await initRuntimeConfig();
+        expect(getRuntimeConfig().branding.saved).toBeUndefined();
+    });
+
+    it('takes each part only on the literal true', async () => {
+        serve({ productName: 'Acme CRM', saved: { productName: true, logoUrl: 'yes' } });
+        await initRuntimeConfig();
+        expect(getRuntimeConfig().branding.saved).toEqual({ productName: true, logoUrl: false });
+    });
+
+    it('withdraws it when a later fetch no longer serves it', async () => {
+        serve({ productName: 'Acme CRM', saved: { productName: true, logoUrl: true } });
+        await initRuntimeConfig();
+        serve({ productName: 'Env Product' });
+        await initRuntimeConfig();
+        expect(getRuntimeConfig().branding.saved).toBeUndefined();
+    });
+});
+
 describe('runtime-config platform stage', () => {
     it('defaults to preview before init (badge shows out of the box)', () => {
         resetRuntimeConfigForTesting();

@@ -164,18 +164,21 @@ describe('ObjectGantt reschedule confirmed after a colleague moved a task', () =
     expect(s.dates('b')).toEqual(['2024-01-20', '2024-01-22']);
   });
 
-  it.each([['after', false], ['before', true]])('pushes back a task dragged by hours over date fields, confirmed %s the drag was answered', async (_name, early) => {
+  it.each([['at once', false], ['late', true]])('pushes back a task dragged by hours over date fields, the drag answered %s', async (_name, late) => {
     const s = makeStore();
     s.theirs('a', { end: '2024-01-02' });
     s.theirs('b', { start: '2024-01-04', end: '2024-01-05' });
     const bands = [{ label: 'Day', start: '00:00', end: '12:00' }, { label: 'Night', start: '12:00', end: '00:00' }];
     await mount(s, { timeSegments: { bands } });
     // Half days: B lands at noon, and the field keeps only the day.
-    const answer = early ? holdAnswer(s) : undefined;
+    const answer = late ? holdAnswer(s) : undefined;
     await dragDays('b', -1.5);
     expect(s.dates('b')[0]).toBe('2024-01-02');
+    if (answer) {
+      expect(screen.getByTestId('gantt-conflict-confirm')).toBeDisabled();
+      await answer();
+    }
     await confirm('gantt-conflict-confirm');
-    await answer?.();
     await waitFor(() => expect(s.dates('b')[0]).toBe('2024-01-03'));
     expect(toast.error).not.toHaveBeenCalled();
   });

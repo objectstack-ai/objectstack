@@ -56,14 +56,14 @@ describe('AddressField with no i18n configured (objectui#4028)', () => {
     expect(container.textContent).not.toMatch(/fields\.address/);
   });
 
-  it('carries no placeholder on any of the five boxes', () => {
+  it('carries no placeholder on any of the four boxes, and only a prompt on the country', () => {
     const { container } = render(
       <AddressField value={{}} onChange={vi.fn()} field={addressField} />,
     );
     const boxes = Array.from(container.querySelectorAll('input'));
-    expect(boxes).toHaveLength(5);
+    expect(boxes).toHaveLength(4);
+    expect(screen.getByLabelText('Country')).toHaveTextContent('Select…');
     expect(boxes.map((b) => b.getAttribute('placeholder'))).toEqual([
-      null,
       null,
       null,
       null,
