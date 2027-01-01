@@ -98,6 +98,12 @@ interface ServedViewer {
   can_send_back: boolean;
   /** Recall as a colleague who may edit the record (#46496): false here, the step does not say so. */
   can_recall_as_editor: boolean;
+  /** A step left to its named approvers (#47665): false here, and with it the next one. */
+  named_approvers_only: boolean;
+  /** Hand such a step on without deciding it (#47665): only where the step is left to its named approvers. */
+  can_override_reassign: boolean;
+  /** Decide as a stand-by approver (#47725): false here, the step names none. */
+  can_decide_as_standby: boolean;
 }
 
 interface ServedAction {
@@ -167,6 +173,9 @@ describe('approval override composite (#16679)', () => {
           superseded: false,
           can_send_back: false,
           can_recall_as_editor: false,
+          named_approvers_only: false,
+          can_override_reassign: false,
+          can_decide_as_standby: false,
         };
         expect(String(listRow.submitter_id)).not.toBe('');
         expect(listRow.viewer).toEqual(expectedViewer);
@@ -342,6 +351,9 @@ describe('the override never approves its actor\'s own request, through the appr
       superseded: false,
       can_send_back: false,
       can_recall_as_editor: false,
+      named_approvers_only: false,
+      can_override_reassign: false,
+      can_decide_as_standby: false,
     });
     const meta = await call(adminToken, 'GET', '/meta/object/sys_approval_request');
     const actions = ((meta.body.item as { actions?: ServedAction[] } | undefined)?.actions ?? []);
