@@ -2,6 +2,7 @@
 "@objectstack/objectql": patch
 "@objectstack/rest": patch
 "@objectstack/client": patch
+"@objectstack/spec": patch
 "@object-ui/core": patch
 "@object-ui/app-shell": patch
 "@object-ui/i18n": patch
@@ -18,12 +19,12 @@ Metadata-protocol: none
 A record in the recycle bin kept its links while the records they point at were deleted. Restoring it brought back an optional link to a record that no longer exists, and nothing said so.
 
 - An optional `lookup` or `tree` field whose record is gone now comes back empty. A `lookup` with `multiple: true` loses only the records that are gone. A required lookup refuses the restore when none of its records is left, and comes back as it was otherwise, as before.
-- If the other record is in the recycle bin too, restoring it fills the link again, unless somebody changed the field since.
-- The answer of a restore has a new optional key, `emptied`: a list of `{ object, id, field }`. It is present only when a field came back empty, and it leaves out a field the caller may not query. `RecycleBinRestoreReport` in `@objectstack/client` declares it.
-- In the Console, the message after a restore names the fields that came back empty.
+- If the other record is in the recycle bin too, restoring it fills the link again, unless somebody changed the field since. The bin is searched up to 2,000 entries for a record that went as a line of another one.
+- The answer of a restore has a new optional key, `emptied`: a list of `{ object, id, field }`, one for each field that lost a record, also a multi-valued one that still holds others. It is absent when there is none, and it leaves out a field the caller may not query. `RecycleBinRestoreReport` in `@objectstack/client` declares it.
+- In the Console, the message after a restore names those fields.
 - `beforeRestore` and `afterRestore` hooks, roll-ups and the `data.record.restored` event read the record with those fields empty.
 
-Columns the platform fills in (who created a record, who owns it, its organization) and `user` fields come back as they were, and so does an optional link whose store cannot be read at that moment. Records restored by an earlier version are not changed.
+Columns the platform fills in (who created a record, who owns it, its organization) and `user` fields come back as they were, and so do an optional link whose store cannot be read at that moment and the lookup of an amount's `homeAmount.rateFrom`, since emptying it would change the exchange rate of the amount. Records restored by an earlier version are not changed.
 
 The strings of Setup's Cloud Connection panel (`cloudConnection.*`) left the language packs (all eleven) for the lazy namespace `@object-ui/i18n/namespaces/settings-pages`, to keep the Console's first load under its size limit: the English pack's chunk goes from 80,606 to 80,182 gzipped bytes. The panel shows a skeleton until its strings are in. Every string is still in every language and no text changed.
 

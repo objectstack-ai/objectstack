@@ -5176,7 +5176,7 @@ const zhHant = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: '確定要刪除此記錄嗎？',
     restoredNamed: '{{label}}“{{name}}”已恢復',
-    restoredEmptied: '以下欄位關聯的記錄已被刪除，恢復後為空：{{fields}}。',
+    restoredEmptied: '以下欄位中指向已刪除記錄的關聯已清除：{{fields}}。',
     restoreSuccess: '{{label}}已恢復',
     restoreFailed: '恢復{{label}}失敗',
     deleteConfirmTitle: '刪除{{label}}“{{name}}”？',

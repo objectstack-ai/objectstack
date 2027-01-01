@@ -4779,7 +4779,7 @@ const ko = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: "이 레코드를 삭제하시겠습니까?",
     restoredNamed: '{{label}} "{{name}}" 복원됨',
-    restoredEmptied: "연결된 레코드가 삭제되어 다음 필드는 비어 있는 상태로 복원되었습니다: {{fields}}.",
+    restoredEmptied: "삭제된 레코드에 대한 링크를 다음 필드에서 제거했습니다: {{fields}}.",
     restoreSuccess: "{{label}} 복원 성공",
     restoreFailed: "{{label}} 복원 실패",
     deleteConfirmTitle: "{{label}} \"{{name}}\"을(를) 삭제하시겠습니까?",

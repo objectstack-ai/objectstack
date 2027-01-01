@@ -153,8 +153,11 @@ A record in the recycle bin keeps its links while the records they point at are 
 it and one of those records is gone, a required lookup refuses the restore, and an optional lookup or `tree`
 field comes back empty. An optional lookup with `multiple: true` loses only the records that are gone. A
 required one comes back as it was while one of its records is left, and refuses the restore when none is. The answer of
-the restore lists the emptied fields under `emptied`, and the Console names them in its message. If the other
+the restore lists each field that lost a record under `emptied`, without those you may not query, and the
+Console names them in its message. If the other
 record is in the recycle bin too, restoring it fills the link again, unless somebody changed the field since.
+The lookup of an amount's [`rateFrom`](/docs/data-modeling/currency#reversals-and-corrections) is not emptied:
+it comes back as it was, and a write that converts the amount is refused until you clear or correct it.
 
 ### Related Lists
 

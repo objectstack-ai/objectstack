@@ -1679,9 +1679,13 @@ describe('a restore whose optional reference names a record that is gone', () =>
       parent: { name: 'parent', type: 'tree' as const, label: 'Parent', deleteBehavior: 'set_null' },
       related: lookup('related', 'ticket', { deleteBehavior: 'set_null' }),
       plugin_record: lookup('plugin_record', 'gone_object'),
+      unit: lookup('unit', 'sys_unit_double'),
       reporter: { name: 'reporter', type: 'user' as const },
       owner_id: lookup('owner_id', 'person'),
       filed_by: lookup('filed_by', 'person', { storage: { notNull: true } }),
+      // The amount takes over the rate of the ticket it corrects.
+      corrects: lookup('corrects', 'ticket', { deleteBehavior: 'restrict' }),
+      cost: { name: 'cost', type: 'currency' as const, currencyConfig: { currencyMode: 'record', currencyField: 'code', homeAmount: { field: 'cost_home', rateDate: 'day', rateField: 'cost_rate', rateFrom: 'corrects.cost' } } },
       organization_id: text('organization_id'),
     },
   };
@@ -1701,7 +1705,7 @@ describe('a restore whose optional reference names a record that is gone', () =>
   async function deleteTicket(values: Row, notes: Row[] = []) {
     const made = await makeEngine();
     const { engine, driver } = made;
-    for (const o of [person, ticket, ticketNote]) engine.registry.registerObject(o as any, '__test__');
+    for (const o of [person, ticket, ticketNote, { ...person, name: 'sys_unit_double' }]) engine.registry.registerObject(o as any, '__test__');
     for (const id of ['p1', 'p2', 'p3']) driver.seed('person', { id, name: id, organization_id: 'org_1' });
     driver.seed('ticket', { id: 't0', organization_id: 'org_1' });
     driver.seed('ticket', { id: 't1', organization_id: 'org_1', ...values });
@@ -1819,6 +1823,30 @@ describe('a restore whose optional reference names a record that is gone', () =>
     const result = await made.engine.restore(made.entryId, ORG1_USER);
     expect(result?.emptied).toEqual([{ object: 'ticket', id: 't1', field: 'agent' }]);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('was cut off'), expect.anything());
+  });
+
+  it('reads a bounded part of a large recycle bin, and nothing of it for an object the bin never takes', async () => {
+    const reads = async (values: Row) => {
+      const made = await deleteTicket(values);
+      await made.erase('person', 'p1');
+      for (let i = 0; i < 2_500; i++) await made.driver.create('sys_recycle_bin', { id: `x${i}`, object_name: 'other', record_id: `o${i}`, snapshot: { rows: [], clearedReferences: [] } });
+      const find = vi.spyOn(made.driver, 'find');
+      const warn = vi.spyOn((made.engine as any).logger, 'warn');
+      const result = await made.engine.restore(made.entryId, ORG1_USER);
+      const pages = (find.mock.calls as any[]).filter(([o, ast]) => o === 'sys_recycle_bin' && ast?.orderBy);
+      return { emptied: result?.emptied?.map((e) => e.field), pages: pages.length, cutOff: warn.mock.calls.some(([m]) => String(m).includes('was cut off')) };
+    };
+    expect(await reads({ agent: 'p1' })).toEqual({ emptied: ['agent'], pages: 10, cutOff: true });
+    expect(await reads({ unit: 'u_gone' })).toEqual({ emptied: ['unit'], pages: 0, cutOff: false });
+  }, 30_000);
+
+  it('the lookup an amount takes its exchange rate through is left as it was', async () => {
+    const made = await deleteTicket({ agent: 'p1', corrects: 't0', cost: -10 });
+    await made.erase('person', 'p1');
+    await made.erase('ticket', 't0');
+    const result = await made.engine.restore(made.entryId, ORG1_USER);
+    expect(result?.emptied).toEqual([{ object: 'ticket', id: 't1', field: 'agent' }]);
+    expect(made.ticket()).toMatchObject({ agent: null, corrects: 't0', cost: -10 });
   });
 
   it('a field the restorer may not query is emptied and not named', async () => {

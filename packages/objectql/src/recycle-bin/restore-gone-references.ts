@@ -9,9 +9,9 @@
  *
  * A delete empties every live reference to the record it removes. A row that
  * was itself in the recycle bin then was not live, so that delete passed it by.
- * The restore does to it what the delete would have done: a single-valued field
- * becomes `null`, and a multi-valued one loses that member and keeps the rest,
- * `null` when none is left.
+ * The restore clears it as a `set_null` delete clears a live one, whatever the
+ * delete rule of the field: a single-valued field becomes `null`, and a
+ * multi-valued one loses that member and keeps the rest, `null` when none is left.
  *
  * Gone is neither live nor a row of the same entry, as it is for a required
  * lookup. When ANOTHER entry holds the target, the emptied reference is added to
@@ -24,24 +24,29 @@
  *
  * `lookup` and `tree` fields that are not `required`. Left as they stood:
  *
- *   - a `master_detail`, and a required `lookup`: they refuse;
+ *   - a `master_detail`, and a required `lookup`: they refuse. A required `tree`
+ *     does neither, and is written as it was;
  *   - a `user` field, which a delete leaves alone unless it declares otherwise;
  *   - the platform's own columns (`created_by`, `owner_id`, the organization and
  *     its siblings): who made a record, and whose it is, comes back as it was;
  *   - a field whose column refuses `null` (`storage.notNull`): an empty value
  *     would keep the whole entry from coming back;
+ *   - the lookup of an amount's `homeAmount.rateFrom`: empty, it would convert the
+ *     amount at another rate, and the engine never falls back to that rate by
+ *     itself ([ADR-0144 D5]). A write that converts the amount refuses until
+ *     somebody clears or corrects the lookup;
  *   - a reference whose target cannot be checked: its object is not registered,
  *     or the read of it fails, which is logged. An optional field refuses
  *     nothing, so the restore goes on.
  */
 
-import { injectedSystemColumnDefs, type RecycleBinClearedReference, type RecycleBinSnapshotRow } from '@objectstack/spec/data';
+import { homeAmountRateFromOf, injectedSystemColumnDefs, type RecycleBinClearedReference, type RecycleBinSnapshotRow } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { Logger } from '@objectstack/core';
 import { redactBoundStatement } from '@objectstack/types';
 import { resolveTenantFieldName } from '../tenancy/system-write-organization.js';
 
-/** A field that came back empty because the record it named is gone. */
+/** A field that came back empty, or without one of its records, because that record is gone. */
 export interface EmptiedReference {
   readonly object: string;
   readonly id: string;
@@ -126,9 +131,10 @@ export async function emptyGoneReferences(
     const fields = (schema as { fields?: Record<string, { type?: unknown; reference?: unknown; required?: unknown; storage?: { notNull?: unknown } } | undefined> } | undefined)?.fields ?? {};
     const platformColumns = injectedSystemColumnDefs(schema);
     const tenantField = resolveTenantFieldName(schema);
+    const rateSources = new Set(Object.values(fields).flatMap((def) => homeAmountRateFromOf(def)?.via ?? []));
     for (const [field, def] of Object.entries(fields)) {
       if ((def?.type !== 'lookup' && def?.type !== 'tree') || def.required === true || def.storage?.notNull === true) continue;
-      if (Object.prototype.hasOwnProperty.call(platformColumns, field) || field === tenantField) continue;
+      if (Object.prototype.hasOwnProperty.call(platformColumns, field) || field === tenantField || rateSources.has(field)) continue;
       // A `tree` names its own object, spelled or not.
       const target = typeof def.reference === 'string' ? def.reference : def.type === 'tree' ? row.object : undefined;
       if (target === undefined || !host._registry.getObject(target)) continue;

@@ -70,7 +70,7 @@
  * for any row. A multi-valued field is refused when none of its targets is left.
  *
  * [#47088] An OPTIONAL lookup to a record that is gone refuses nothing: the row
- * comes back with that field empty, and the answer names it
+ * comes back with that field empty (a multi-valued one without that record), and the answer names it
  * ({@link RecycleBinRestoreResult.emptied}). `restore-gone-references.ts` holds
  * the rule. Every step after the checks reads the rows with those fields empty.
  *
@@ -136,6 +136,7 @@ import { displayLabels } from '../duplicate-record-error.js';
 import { ValidationError, resolveFieldLabel, type ValidationMessageContext } from '../validation/record-validator.js';
 import { resolveTenantFieldName } from '../tenancy/system-write-organization.js';
 import { treeParentGuard, type TreeRelink } from '../tree-parent-cycle.js';
+import { recycleBinTakesObject } from './capture.js';
 import { recycleBinCallRefusal, recycleBinWallDenies } from './purge.js';
 import { emptyGoneReferences, liveTargets, storedReferenceIds, type EmptiedReference, type GoneReferences } from './restore-gone-references.js';
 import { restoreHooksFor, type RestoreHookHost, type RestoreHooks } from './restore-hooks.js';
@@ -240,9 +241,9 @@ export interface RecycleBinRestoreResult {
   /** How many cleared references were re-linked. */
   readonly relinked: number;
   /**
-   * [#47088] The optional references that came back empty, because the record
-   * they named is gone. Absent when there is none to tell. A field the caller
-   * may not query is emptied too and left out here.
+   * [#47088] The optional references that lost a record that is gone: the field
+   * came back empty, or, multi-valued, without that record. Absent when there is
+   * none to tell. A field the caller may not query is left out here.
    */
   readonly emptied?: readonly EmptiedReference[];
 }
@@ -962,6 +963,9 @@ async function pendingRelink(
 /** How many entries one page of {@link parentEntriesOf}'s snapshot walk reads. */
 const PARENT_SCAN_PAGE_SIZE = 200;
 
+/** How many entries that walk reads at most for a restore that goes through whatever it finds. */
+const OPTIONAL_SCAN_MAX = 2_000;
+
 /**
  * The OTHER entries that hold the given parents, as their master or as a row
  * of their cascade, keyed `object\u0000id`; a parent no entry holds is absent.
@@ -977,10 +981,12 @@ const PARENT_SCAN_PAGE_SIZE = 200;
  *
  * It runs where a row names a record that is gone: before a refusal, and, for an
  * optional reference (#47088), on a restore that goes through. A record removed
- * for good is in no entry, so such a restore reads every entry of the bin once.
+ * for good is in no entry, so that walk reads {@link OPTIONAL_SCAN_MAX} entries at
+ * most: a large bin must not keep the entry from coming back. An object the bin
+ * never takes is not looked for.
  *
- * `cutOff` says what a walk that could not finish does. A refusal needs the
- * answer, so the restore fails. An optional reference refuses nothing: it takes
+ * `cutOff` says what a walk that did not finish does. A refusal needs the
+ * answer, so that walk has no bound and the restore fails. An optional reference refuses nothing: it takes
  * the entries found, and the log says that the walk was cut off.
  */
 async function parentEntriesOf(
@@ -1008,7 +1014,7 @@ async function parentEntriesOf(
       if (!held.has(key)) held.set(key, String(entry.id));
     }
   }
-  const wanted = new Set(parents.map((p) => keyOf(p.object, p.id)).filter((k) => !held.has(k)));
+  const wanted = new Set(parents.filter((p) => recycleBinTakesObject(p.object)).map((p) => keyOf(p.object, p.id)).filter((k) => !held.has(k)));
   if (wanted.size === 0) return held;
   const walk = keysetWalk<Record<string, unknown>>(
     async (q) => ((await driver.find(
@@ -1016,7 +1022,7 @@ async function parentEntriesOf(
       { object: RECYCLE_BIN_OBJECT, ...(q.where !== undefined ? { where: q.where } : {}), orderBy: q.orderBy, limit: q.limit, fields: ['id', 'snapshot'] },
       driverOptions,
     )) ?? []) as Array<Record<string, unknown>>,
-    { pageSize: PARENT_SCAN_PAGE_SIZE },
+    { pageSize: PARENT_SCAN_PAGE_SIZE, ...(cutOff === 'answer' ? { max: OPTIONAL_SCAN_MAX } : {}) },
   );
   for await (const page of walk.pages()) {
     for (const entry of page) {

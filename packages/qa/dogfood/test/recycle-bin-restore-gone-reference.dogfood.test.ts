@@ -3,13 +3,15 @@
 // [#47088] A record restored over HTTP does not name a record that is gone: the
 // optional reference comes back empty, the answer names it, and restoring the
 // other record afterwards links the two again. On the real SQL store, where a
-// multi-valued reference and an entry's snapshot are stored text. The cases of
+// multi-valued reference and an entry's snapshot are stored text. A caller who
+// may not read one of the fields is not told of it, with the security plugin on. The cases of
 // the rule are in `@objectstack/objectql` `recycle-bin/restore.test.ts`.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 // Pays the first load at collection, never inside a clocked hook or case.
 import '@objectstack/objectql';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { SecurityPlugin, appSecurityPluginOptions } from '@objectstack/plugin-security';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
@@ -32,14 +34,22 @@ const stackDef = defineStack({
       },
     } as never),
   ],
+  permissions: [{
+    name: 'rgr_clerk', label: 'Clerk',
+    objects: {
+      rgr_ticket: { allowRead: true, manageRecycleBin: true },
+      rgr_person: { allowRead: true },
+    },
+    fields: { 'rgr_ticket.agent': { readable: false, editable: false } },
+  }],
 } as never);
 
 describe('a restore over HTTP of a record that names a record that is gone', () => {
   let stack: VerifyStack;
   let token: string;
 
-  const call = async (method: string, path: string, body?: unknown) => {
-    const res = await stack.apiAs(token, method, path, body);
+  const call = async (method: string, path: string, body?: unknown, as = token) => {
+    const res = await stack.apiAs(as, method, path, body);
     const text = await res.text();
     return { status: res.status, text, json: JSON.parse(text) as any };
   };
@@ -54,7 +64,7 @@ describe('a restore over HTTP of a record that names a record that is gone', () 
     expect(gone.status, gone.text).toBe(200);
     return (gone.json.data ?? gone.json).recycleBinEntryId;
   };
-  const restore = (object: string, entryId: string) => call('POST', `/data/${object}/recycle-bin/${entryId}/restore`);
+  const restore = (object: string, entryId: string, as = token) => call('POST', `/data/${object}/recycle-bin/${entryId}/restore`, undefined, as);
   const ticket = async (id: string) => {
     const got = await call('GET', `/data/rgr_ticket/${id}`);
     const { agent, watchers } = got.json.data?.record ?? got.json.record;
@@ -62,7 +72,9 @@ describe('a restore over HTTP of a record that names a record that is gone', () 
   };
 
   beforeAll(async () => {
-    stack = await bootStack(stackDef as never);
+    stack = await bootStack(stackDef as never, {
+      security: new SecurityPlugin(appSecurityPluginOptions(stackDef as never)),
+    } as never);
     token = await stack.signIn();
   }, 120_000);
 
@@ -97,5 +109,24 @@ describe('a restore over HTTP of a record that names a record that is gone', () 
 
     expect((await restore('rgr_ticket', entry)).json.data.emptied).toEqual([{ object: 'rgr_ticket', id, field: 'agent' }]);
     expect(await ticket(id)).toMatchObject({ agent: null });
+  });
+  it('names only the fields the caller may read, and empties the others too', async () => {
+    const SYSTEM = { context: { isSystem: true } };
+    const email = 'clerk@rgr.test';
+    const clerk = await stack.signUp(email);
+    const ql = await stack.kernel.getServiceAsync<any>('objectql');
+    const user = await ql.findOne('sys_user', { where: { email }, ...SYSTEM });
+    await ql.insert('sys_user_permission_set', { user_id: user.id, permission_set: 'rgr_clerk' }, SYSTEM);
+
+    const p1 = await create('rgr_person', {});
+    const id = await create('rgr_ticket', { agent: p1, watchers: [p1] });
+    const entry = await remove('rgr_ticket', id);
+    await remove('rgr_person', p1);
+
+    const back = await restore('rgr_ticket', entry, clerk);
+    expect(back.status, back.text).toBe(200);
+    expect(back.json.data.emptied).toEqual([{ object: 'rgr_ticket', id, field: 'watchers' }]);
+    expect(back.text).not.toContain('agent');
+    expect(await ticket(id)).toEqual({ agent: null, watchers: null });
   });
 });

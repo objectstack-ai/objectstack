@@ -697,7 +697,7 @@ const VIEW_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'actions.undo': 'Undo',
   'objectActions.restoredNamed': '{{label}} "{{name}}" restored',
   'objectActions.restoreSuccess': '{{label}} restored',
-  'objectActions.restoredEmptied': 'Came back empty, because the linked record was deleted: {{fields}}.',
+  'objectActions.restoredEmptied': 'Links to deleted records were removed from: {{fields}}.',
   'objectActions.restoreFailed': 'Failed to restore {{label}}',
   'recycleBin.refusal.uniqueValueTaken': "Can't restore: another record now has the same {{field}} value. Change that record first, then restore.",
   'recycleBin.refusal.parentPurged': "Can't restore: the {{parent}} record it belonged to has been permanently deleted.",

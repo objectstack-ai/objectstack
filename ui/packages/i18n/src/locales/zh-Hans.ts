@@ -5176,7 +5176,7 @@ const zh = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: '确定要删除此记录吗？',
     restoredNamed: '{{label}}“{{name}}”已恢复',
-    restoredEmptied: '以下字段关联的记录已被删除，恢复后为空：{{fields}}。',
+    restoredEmptied: '以下字段中指向已删除记录的关联已清除：{{fields}}。',
     restoreSuccess: '{{label}}已恢复',
     restoreFailed: '恢复{{label}}失败',
     deleteConfirmTitle: '删除{{label}}“{{name}}”？',

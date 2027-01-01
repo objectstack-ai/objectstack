@@ -861,9 +861,10 @@ holds the missing record is not available, the restore answers that fault, as a 
 sent again.
 
 An optional `lookup` or `tree` field whose record is gone does not refuse the restore. It comes back
-empty, and the answer lists it in `emptied`, as `{ object, id, field }`; the key is absent when nothing
-was emptied. An optional multi-valued field loses only the records that are gone. A field you
-may not query is emptied and not listed. When the store that holds the missing record is not available,
+empty; a multi-valued one loses only the records that are gone. The answer lists each field that lost a
+record in `emptied`, as `{ object, id, field }`, also a multi-valued one that still holds others; the key
+is absent when there is none. A field you may not query is not listed. The lookup of an amount's
+[`rateFrom`](/docs/data-modeling/currency#reversals-and-corrections) comes back as it was. When the store that holds the missing record is not available,
 the link comes back as it was, unchecked.
 
 A parent loop is a `400` too. When the object, or an object of the
