@@ -1,5 +1,5 @@
 ---
-'@object-ui/app-shell': minor
+'@object-ui/app-shell': patch
 ---
 
 feat(app-shell): in Studio, a list of record fields on a flow step is picked from the record's fields instead of typed from memory
