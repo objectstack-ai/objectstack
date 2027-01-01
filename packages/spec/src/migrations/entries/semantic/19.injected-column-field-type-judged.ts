@@ -12,7 +12,7 @@ export const entry: SemanticMigration = {
   id: 'injected-column-field-type-judged',
   surface:
     'A CEL expression that reads a system column the object does not declare itself (created_at, updated_at; '
-    + 'owner_id, created_by, updated_by, organization_id, owning_business_unit_id, queue; the _sync_ columns of a '
+    + 'owner_id, created_by, updated_by, organization_id, queue; the _sync_ columns of a '
     + 'synced object) in a way a declared field of its type is refused for. (1) Date arithmetic on a date column '
     + '(updated_at - created_at, created_at + 1), a date column ordered against a number (created_at > 5) or read '
     + 'through a date method (created_at.getFullYear()). (2) A date column ordered against text that is computed or '

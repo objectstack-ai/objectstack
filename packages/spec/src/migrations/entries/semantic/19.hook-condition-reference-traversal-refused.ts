@@ -14,7 +14,7 @@ export const entry: SemanticMigration = {
     + '`hooks[N].condition`, located `hook \'H\' (O) condition`), also refused by the runtime publish gate on a '
     + '`hook` write and in a `publish-drafts` batch: a hook with a write event whose `condition` reads THROUGH a '
     + 'reference field of a named target — a declared `lookup`, `master_detail`, `user` or `tree` field, or an '
-    + 'injected one (`owner_id`, `created_by`, `updated_by`, `organization_id`, `owning_business_unit_id`) — on '
+    + 'injected one (`owner_id`, `created_by`, `updated_by`, `organization_id`) — on '
     + 'the `record` or `previous` root, in any spelling (`record.parent.name`, `record.parent.?name`, '
     + '`record.parent[\'name\']`, `has(record.parent.name)`). A read of the reference as a value '
     + '(`record.parent == \'acc_1\'`, `record.parent != null`) is not judged, nor is a hook on read events '
