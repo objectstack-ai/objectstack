@@ -796,8 +796,10 @@ export function refuseWithoutAppObjects(composition: ReadComposition, loaded: re
  * stored text, so an empty list stored as `'[]'` was not found.
  *
  * On a transport that cannot hold DDL back both modes skip the sync, and each
- * object is still bound, but no table or column is created
- * ({@link REWRITE_SKIPPED_SCHEMA_SYNC_NOTE}). [#47248] ⛔ Never one mode alone: a
+ * object is still bound, but this boot creates no table or column
+ * ({@link REWRITE_SKIPPED_SCHEMA_SYNC_NOTE}). Only an `--apply` that rewrites
+ * rows of a sealed object syncs the tables it writes, under the seal lock
+ * (`syncRewrittenTables`, `./redaction-seal-boot.ts`). [#47248] ⛔ Never one mode alone: a
  * dry run that is refused where `--apply` runs leaves a write whose counts
  * nobody could read first. The skipped sync sends no DDL and none of the
  * in-place datetime rewrites of a remote sync, so the dry run writes nothing.
@@ -814,11 +816,14 @@ export function rewritingBoot(apply: boolean): {
 }
 
 /**
- * What a run booted by {@link rewritingBoot} did NOT do, a dry run and an
- * `--apply` run alike, when the primary's transport cannot hold DDL back (the
+ * What the start of a run booted by {@link rewritingBoot} did NOT do, a dry run's
+ * and an `--apply` run's alike, when the primary's transport cannot hold DDL back (the
  * Turso REMOTE transport): its boot skipped schema sync
  * (`SchemaStack.schemaSync` `'skipped'`), so no table or column was created or
- * looked for, and {@link flushBeforeWriting} had none to run. Printed
+ * looked for, and {@link flushBeforeWriting} had none to run. The one exception
+ * comes later and says so itself: an `--apply` that rewrites rows of a sealed
+ * object first brings those tables and the one of the amendments up to date
+ * (`skippedSyncOfSealedRewrite`). Printed
  * right after the boot, before any work, so a run whose walk then fails (a
  * declared column the database lacks) says it too; every `--json` document of
  * such a run, the error included, carries the same fact as
@@ -827,7 +832,8 @@ export function rewritingBoot(apply: boolean): {
  */
 export const REWRITE_SKIPPED_SCHEMA_SYNC_NOTE =
   'Schema sync was SKIPPED: this database\'s transport (the Turso REMOTE transport) cannot hold schema DDL back, '
-  + 'so this run neither creates a table or column nor lists one that is missing. If the database lacks one that '
+  + 'so the start of this run created no table or column, and lists none that is missing. Only an --apply that '
+  + 'rewrites rows of a sealed object brings the tables it writes up to date first, and says so. If the database lacks one that '
   + 'this release declares, this run ends with an error, or its answer about that table is not to be relied on. On '
   + 'this transport the serving boot (os serve / os start) creates it: start the deployment on this release, then '
   + 'run this command, first without --apply.';

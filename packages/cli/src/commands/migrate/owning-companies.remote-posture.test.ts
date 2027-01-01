@@ -42,6 +42,8 @@ vi.mock('../../utils/migrate-occupancy-gate.js', () => ({
   OCCUPANCY_HINT: 'occupancy hint',
   probeMigrationTarget: vi.fn(async () => ({ status: 'not_applicable' })),
 }));
+/** A sealed object makes the command end its process: not this one. */
+vi.mock('../../utils/one-shot-exit.js', () => ({ exitOneShotCommand: vi.fn(async () => {}) }));
 
 type OwningCompaniesCommand = (typeof import('./owning-companies.js'))['default'];
 type CommandClass = { run(argv: string[], opts: { root: string }): Promise<unknown> } & typeof Command;
@@ -228,6 +230,40 @@ it.each(['files-to-references', 'value-shapes'])('%s --apply, refused over what 
   const { payload } = await run(['--json', '--apply', '--yes'], command);
   expect(payload).toMatchObject({ error: 'host_config_unloadable', schemaSync: 'skipped' });
   expect((await run(['--apply', '--yes'], command)).printed).toContain(reading.REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
+}, CASE_TIMEOUT_MS);
+
+it.each(['files-to-references', 'value-shapes'])('%s --apply, refused over an app its boot could not read, says that the boot may have created tables only where it may', async (name) => {
+  const command = await commandOf(name);
+  const notRead = [{ id: 'app.os46134', version: '1.0.0', file: '/ledger/app.os46134.json', reason: 'unreadable_file', message: 'not JSON' }];
+  for (const [schemaSync, mayHave] of [['skipped', false], ['deferred', true]] as const) {
+    const stack = stackWith(schemaSync, { objects: OBJECTS });
+    boot.mockImplementation(async () => ({ ...stack, composition: { ...NO_COMPOSITION, installedPackages: { reading: { ledger: '/ledger', read: [], notRead } } } }));
+    const { payload } = await run(['--json', '--apply', '--yes'], command);
+    expect(payload).toMatchObject({ error: 'installed_packages_not_read' });
+    expect(String(payload!.message).includes('may have created missing tables and columns')).toBe(mayHave);
+    expect((await run(['--apply', '--yes'], command)).printed.includes('may have created missing tables and columns')).toBe(mayHave);
+  }
+}, CASE_TIMEOUT_MS);
+
+it('--apply over a sealed object: the note leaves room for the tables that run brings up to date, which its own note then names', async () => {
+  const command = await commandOf('blank-single-values');
+  const stack = stackWith('skipped', { objects: ['os46134_log'] });
+  const sealed = { name: 'os46134_log', lifecycle: { seal: {} }, fields: { status: { type: 'select' } } };
+  const engine = { ...stack.kernel.getService(), getConfigs: () => ({ os46134_log: sealed }), getObject: () => sealed,
+    find: async () => [{ id: 'r1', status: '' }] };
+  stack.kernel.getService = () => engine as unknown as ReturnType<typeof stack.kernel.getService>;
+  boot.mockImplementation(async () => stack);
+  const argv = ['--apply', '--yes', '--sealer-stopped'];
+  const { payload } = await run(['--json', ...argv], command);
+  // Two boots: the command's own, and the one of the sealed object, which ends here because this stack holds no ledger.
+  expect(boot).toHaveBeenCalledTimes(2);
+  expect(payload).toMatchObject({ error: expect.any(String), schemaSync: 'skipped' });
+  const { printed } = await run(argv, command);
+  const own = printed.indexOf(reading.REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
+  const ofTheSealedRun = printed.indexOf('this run brings the tables of os46134_log and of the amendments up to date before its first rewrite');
+  expect(own).toBeGreaterThan(-1);
+  expect(ofTheSealedRun).toBeGreaterThan(own);
+  expect(reading.REWRITE_SKIPPED_SCHEMA_SYNC_NOTE).toContain('Only an --apply that rewrites rows of a sealed object brings the tables it writes up to date first');
 }, CASE_TIMEOUT_MS);
 
 describe('every command that boots through rewritingBoot', () => {

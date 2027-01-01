@@ -186,13 +186,14 @@ export default class MigrateValueShapes extends Command {
     // twice: before the writing boot, when nothing was written, and after it,
     // when its schema flush may have created missing tables and columns.
     type Composition = Awaited<ReturnType<typeof compositionBeforeWriting>>;
-    const refusal = (composition: Composition, beforeWriting: boolean) =>
+    const refusal = (composition: Composition, beforeWriting: boolean, booted: { schemaSync?: string } = {}) =>
       apply && !narrowed
         ? verifiedRunRefusal(composition, 'their tables cannot be scanned, and the flag would vouch for them.',
             describeUnloadableHostConfig(composition, { noDdlExecuted: beforeWriting }),
             beforeWriting
               ? 'Nothing was written.'
-              : 'No flag was recorded, and no table was scanned; the boot before this check may have created missing tables and columns.')
+              : 'No flag was recorded, and no table was scanned'
+                + (booted.schemaSync === 'skipped' ? '.' : '; the boot before this check may have created missing tables and columns.'))
         : null;
     const refuse = async (
       refused: { error: string; message: string },
@@ -265,7 +266,7 @@ export default class MigrateValueShapes extends Command {
       // would read as clean. Refused here, against the set the scan draws from.
       refuseUndeclaredObjects(flags.object, loadedObjects);
       // Asked again of what this boot read: the ledger may have changed since.
-      const refused = refusal(stack.composition, false);
+      const refused = refusal(stack.composition, false, stack);
       if (refused !== null) { await refuse(refused, stack.composition, stack); return; }
 
       const { scanValueShapes, valueShapeScanPassed, formatValueShapeScanReport } =

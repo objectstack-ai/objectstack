@@ -280,14 +280,14 @@ export default class MigrateFilesToReferences extends Command {
     // included. Asked twice: before the writing boot, when nothing was written,
     // and after it, when its schema flush may have created missing tables and columns.
     type Composition = Awaited<ReturnType<typeof compositionBeforeWriting>>;
-    const refusal = (composition: Composition, beforeWriting: boolean) =>
+    const refusal = (composition: Composition, beforeWriting: boolean, booted: { schemaSync?: string } = {}) =>
       apply && !narrowed
         ? verifiedRunRefusal(composition, 'their records cannot be checked, and the flag and the column step would vouch for them.',
             describeUnloadableHostConfig(composition, { noDdlExecuted: beforeWriting }),
             beforeWriting
               ? 'Nothing was written.'
-              : 'No value was converted, no column was moved and no flag was recorded; the boot before this check may have '
-                + 'created missing tables and columns.')
+              : 'No value was converted, no column was moved and no flag was recorded'
+                + (booted.schemaSync === 'skipped' ? '.' : '; the boot before this check may have created missing tables and columns.'))
         : null;
     const refuse = async (refused: { error: string; message: string }, composition: Composition, booted: { schemaSync?: string } = {}): Promise<void> => {
       if (flags.json) {
@@ -359,7 +359,7 @@ export default class MigrateFilesToReferences extends Command {
       // be dropped without a word, and the run would read as clean.
       refuseUndeclaredObjects(flags.object, loadedObjects);
       // Asked again of what this boot read, before the first conversion: the ledger may have changed since.
-      const refused = refusal(stack.composition, false);
+      const refused = refusal(stack.composition, false, stack);
       if (refused !== null) { await refuse(refused, stack.composition, stack); return; }
       const narrowedNote = isNarrowedRun(flags.object)
         ? narrowedFlagNote('files-to-references', flags.object, apply)
