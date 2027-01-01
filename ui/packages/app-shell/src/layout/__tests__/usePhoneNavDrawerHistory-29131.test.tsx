@@ -225,6 +225,25 @@ describe('Back with the phone nav drawer open (objectstack#29131)', () => {
     expect(probed?.openMobile).toBe(false);
   });
 
+  it('choosing the entry of the page shown opens it again in its own history entry (objectstack#47748)', async () => {
+    renderConsole(375, ['/home', '/apps/hotcrm/lead']);
+    await phoneReady();
+    const before = current().key;
+    await openDrawer();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Leads' }));
+
+    await waitFor(() => expect(probed?.openMobile).toBe(false));
+    // The page's own entry is returned to, then replaced: the router tells the page of both.
+    await waitFor(() => expect(committed.at(-2)?.key).toBe(before));
+    expect(current().pathname).toBe('/apps/hotcrm/lead');
+    expect(current().key).not.toBe(before);
+    expect(flagged(current())).toBe(false);
+
+    await back();
+    await waitFor(() => expect(current().pathname).toBe('/home'));
+  });
+
   it('the drawer\'s "All apps" link, which closes the drawer itself, does not pop as well', async () => {
     renderConsole(375);
     await phoneReady();
