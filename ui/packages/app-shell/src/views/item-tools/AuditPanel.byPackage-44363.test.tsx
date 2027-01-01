@@ -61,20 +61,19 @@ describe('AuditPanel reads the trail of the package the item is opened under (ob
     ['zh-CN', 3, '另有 3 条记录没有列出：它们没有写明属于哪个包。'],
   ])('%s: says that %i records were left out', async (locale, omittedWithoutPackage, sentence) => {
     mount({ events: [ENTRY], omittedWithoutPackage }, { locale });
-    expect(await screen.findByTestId('audit-omitted')).toHaveTextContent(sentence);
+    await waitFor(() => expect(screen.getByTestId('audit-omitted')).toHaveTextContent(sentence));
   });
 
   it('with no row of its own and some left out, never says that no attempt was recorded', async () => {
     mount({ events: [], omittedWithoutPackage: 2 });
-    const empty = await screen.findByTestId('audit-empty');
-    expect(empty).toHaveTextContent('No record names this package');
-    expect(empty).not.toHaveTextContent('No save, publish, rollback, delete or reset attempts');
+    await waitFor(() => expect(screen.getByTestId('audit-empty')).toHaveTextContent('No record names this package'));
+    expect(screen.getByTestId('audit-empty')).not.toHaveTextContent('No save, publish, rollback, delete or reset attempts');
     expect(screen.getByTestId('audit-omitted')).toBeInTheDocument();
   });
 
   it('CONTROL: nothing left out, nothing said, and the empty state is the one it was', async () => {
     mount({ events: [], omittedWithoutPackage: 0 });
-    expect(await screen.findByTestId('audit-empty')).toHaveTextContent('No audit events yet');
+    await waitFor(() => expect(screen.getByTestId('audit-empty')).toHaveTextContent('No audit events yet'));
     expect(screen.queryByTestId('audit-omitted')).toBeNull();
   });
 });
