@@ -742,6 +742,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.audit-read-failure-propagation.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.batch-atomic.test.ts",
       "verb": "delete",
       "pinned": 1

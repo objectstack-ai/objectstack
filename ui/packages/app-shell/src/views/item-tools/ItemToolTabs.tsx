@@ -439,7 +439,7 @@ function ItemToolTabPanelFor({
         />
         {historyView === 'audit' ? (
           <div className="min-h-0 flex-1 overflow-hidden">
-            <AuditPanel type={type} name={name} client={client} locale={locale} />
+            <AuditPanel type={type} name={name} client={client} locale={locale} packageId={packageId ?? undefined} />
           </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-auto">

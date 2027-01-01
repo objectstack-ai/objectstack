@@ -74,6 +74,10 @@
  * ({@link RecycleBinRestoreResult.emptied}). `restore-gone-references.ts` holds
  * the rule. Every step after the checks reads the rows with those fields empty.
  *
+ * [#47716] A cleared reference whose row is itself in the bin by now is filled in
+ * the row as that row's entry holds it, so the row comes back with it:
+ * `restore-held-references.ts`. `relinked` counts live rows only, so not this one.
+ *
  * A re-link to a restored row the caller cannot read is refused 400 by the
  * `engine.update` that writes it, `reference_not_found` on the field, and what
  * the restore wrote before it is undone.
@@ -139,6 +143,7 @@ import { treeParentGuard, type TreeRelink } from '../tree-parent-cycle.js';
 import { recycleBinTakesObject } from './capture.js';
 import { recycleBinCallRefusal, recycleBinWallDenies } from './purge.js';
 import { emptyGoneReferences, liveTargets, storedReferenceIds, type EmptiedReference, type GoneReferences } from './restore-gone-references.js';
+import { referencesHeldInBin, rowsWithReferences } from './restore-held-references.js';
 import { restoreHooksFor, type RestoreHookHost, type RestoreHooks } from './restore-hooks.js';
 
 const OWNING_COMPANY = SystemFieldName.OWNING_COMPANY_ID;
@@ -238,7 +243,7 @@ export interface RecycleBinRestoreResult {
   readonly recordId: string;
   /** Every row written back, the master first: object and id. */
   readonly rows: ReadonlyArray<{ readonly object: string; readonly id: string }>;
-  /** How many cleared references were re-linked. */
+  /** How many cleared references of live rows were re-linked. */
   readonly relinked: number;
   /**
    * [#47088] The optional references that lost a record that is gone: the field
@@ -648,7 +653,8 @@ export async function restoreRecycleBinEntry(
     const { rows } = gone;
     const { told: emptied, untold } = await emptiedToTell.call(this, gone.emptied, opCtx.context);
     const hooks = await restoreHooksFor(this.hookHost, (event, object) => this.hasHooksFor(event, object), rows, opCtx.context);
-    const relinked = await writeBack.call(this, id, rows, snapshot.clearedReferences, gone.handedOver, hooks?.context ?? opCtx.context, hooks);
+    const heldInBin = await referencesHeldInBin(this, rows, snapshot.clearedReferences, (held) => parentEntriesOf.call(this, held, id, opCtx.context, 'answer'), opCtx.context);
+    const relinked = await writeBack.call(this, id, rows, snapshot.clearedReferences, { handedOver: gone.handedOver, heldInBin }, hooks?.context ?? opCtx.context, hooks);
     if (untold.length > 0) {
       this.logger.info('[recycle-bin] a restore emptied references to records that are gone, and its answer does not name these fields', {
         entryId: id, count: untold.length, fields: [...new Set(untold.map((e) => `${e.object}.${e.field}`))],
@@ -999,7 +1005,8 @@ const OPTIONAL_SCAN_MAX = 2_000;
  * rows searched, stopping once every parent is answered.
  *
  * It runs where a row names a record that is gone: before a refusal, and, for an
- * optional reference (#47088), on a restore that goes through. A record removed
+ * optional reference (#47088) or a cleared one whose row is gone (#47716), on a
+ * restore that goes through. A record removed
  * for good is in no entry, so that walk reads {@link OPTIONAL_SCAN_MAX} entries at
  * most: a large bin must not keep the entry from coming back. An object the bin
  * never takes is not looked for.
@@ -1022,11 +1029,15 @@ async function parentEntriesOf(
   const idsByObject = new Map<string, string[]>();
   for (const p of parents) idsByObject.set(p.object, [...(idsByObject.get(p.object) ?? []), p.id]);
   for (const [object, ids] of idsByObject) {
-    const asMaster = ((await driver.find(
-      RECYCLE_BIN_OBJECT,
-      { object: RECYCLE_BIN_OBJECT, where: { object_name: object, record_id: { $in: ids } }, fields: ['id', 'record_id'], limit: ids.length },
-      driverOptions,
-    )) ?? []) as Array<Record<string, unknown>>;
+    const asMaster: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < ids.length; i += PARENT_SCAN_PAGE_SIZE) {
+      const chunk = ids.slice(i, i + PARENT_SCAN_PAGE_SIZE);
+      asMaster.push(...((await driver.find(
+        RECYCLE_BIN_OBJECT,
+        { object: RECYCLE_BIN_OBJECT, where: { object_name: object, record_id: { $in: chunk } }, fields: ['id', 'record_id'], limit: chunk.length },
+        driverOptions,
+      )) ?? []));
+    }
     for (const entry of asMaster) {
       if (entry.id == null || entry.record_id == null || String(entry.id) === entryId) continue;
       const key = keyOf(object, String(entry.record_id));
@@ -1083,8 +1094,8 @@ interface Done {
 
 /**
  * Write the entry back in one unit of work: the `beforeRestore` hooks; the
- * rows, master first; the re-links; the emptied references other entries take
- * over; the `afterRestore` hooks; the entry's removal. Answers how many
+ * rows, master first; the re-links; the references other entries take over,
+ * emptied here or held there; the `afterRestore` hooks; the entry's removal. Answers how many
  * references were re-linked.
  */
 async function writeBack(
@@ -1092,7 +1103,8 @@ async function writeBack(
   entryId: string,
   rows: RecycleBinSnapshotRow[],
   clearedReferences: RecycleBinClearedReference[],
-  handedOver: GoneReferences['handedOver'],
+  /** The references other entries take over, by entry: to re-link later, and into the rows they hold. */
+  { handedOver, heldInBin }: Pick<GoneReferences, 'handedOver'> & { heldInBin: GoneReferences['handedOver'] },
   context: ExecutionContext | undefined,
   hooks: RestoreHooks | undefined,
 ): Promise<number> {
@@ -1162,7 +1174,7 @@ async function writeBack(
         )) ?? []) as Array<Record<string, unknown>>;
         if (after.length > 0 && relinkedValue(field, after[0][ref.field], ref.value) === undefined) relinked += 1;
       }
-      for (const [holder, references] of handedOver) {
+      for (const holder of new Set([...handedOver.keys(), ...heldInBin.keys()])) {
         const binOptions = this.buildDriverOptions(RECYCLE_BIN_OBJECT, writeContext);
         const [held] = ((await binDriver.find(
           RECYCLE_BIN_OBJECT,
@@ -1172,7 +1184,15 @@ async function writeBack(
         const snapshot = parseSnapshot(held?.snapshot);
         // Restored or purged since it was read: nothing is left to fill the field again.
         if (!snapshot) continue;
-        await binDriver.update(RECYCLE_BIN_OBJECT, holder, { snapshot: { ...snapshot, clearedReferences: [...snapshot.clearedReferences, ...references] } }, binOptions);
+        const references = handedOver.get(holder) ?? [];
+        const filled = rowsWithReferences(snapshot.rows, heldInBin.get(holder) ?? [], (ref, current) => {
+          const field = fieldsOf(this._registry.getObject(ref.object))[ref.field];
+          return field === undefined ? undefined : relinkedValue(field, current, ref.value);
+        });
+        if (references.length === 0 && filled === undefined) continue;
+        await binDriver.update(RECYCLE_BIN_OBJECT, holder, {
+          snapshot: { ...snapshot, rows: filled ?? snapshot.rows, clearedReferences: [...snapshot.clearedReferences, ...references] },
+        }, binOptions);
         done.push({
           covered: binOptions?.transaction != null,
           undo: async () => { await binDriver.update(RECYCLE_BIN_OBJECT, holder, { snapshot }, binOptions); },
