@@ -937,6 +937,14 @@
         "escalation.escalateTo"
       ]
     },
+    "automation/ApprovalReassignNodeConfig": {
+      "sites": [
+        "comment",
+        "from",
+        "recordId",
+        "to"
+      ]
+    },
     "automation/AssignmentConfig": {
       "sites": [
         "out",
