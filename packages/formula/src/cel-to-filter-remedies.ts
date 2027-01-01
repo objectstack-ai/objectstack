@@ -58,6 +58,15 @@ export function bareFieldRefusal(node: ASTNode, read: BareRead): string {
     `${read.negation ? '"has no value"' : '"has a value"'}`;
 }
 
+/** The refusal of a `!` over a test that reads no field of the record. Only a constant is called always true. */
+export function negatedConstantRefusal(node: ASTNode, alwaysTrue: boolean): string {
+  const written = sourceOf(node);
+  return alwaysTrue
+    ? `\`${written}\` is always true, so its negation matches nothing — remove it`
+    : `the negated \`${written}\` reads no field of the record, so it cannot run as a query filter — ` +
+        'compare a field of the record with a value';
+}
+
 /**
  * `'x' in record.tags` asks whether a list field holds a value. `in` lowers only
  * with a field on its left; `contains` is the form that lowers for a list, and
@@ -91,7 +100,7 @@ export function remedyFor(node: ASTNode): string {
   const counted = sizeSubject(node);
   if (counted !== null) {
     return ` — \`${written}\` counts, and a query filter cannot count. To test for no value write ` +
-      `\`${counted} == null\`; that does not match a list stored empty`;
+      `\`${counted} == null\`; that does not match an empty list or an empty text`;
   }
   if (node.op === 'call' && node.args[0] === 'date') {
     const [day] = node.args[1];

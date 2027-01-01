@@ -68,7 +68,7 @@ import { BOOLEAN_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 import { CEL_BOUNDS_MEASURE_CAP_FACTOR, parseCelToAstWithReason } from './cel-engine';
 import type { CelBoundsOverrun } from './cel-engine';
 import { celPushdownLimitsMode } from './cel-pushdown-limits';
-import { bareFieldRefusal, membershipRemedy, remedyFor, sourceOf } from './cel-to-filter-remedies';
+import { bareFieldRefusal, membershipRemedy, negatedConstantRefusal, remedyFor } from './cel-to-filter-remedies';
 import { WORKING_DAY_FUNCTIONS } from './working-day';
 
 // ---------------------------------------------------------------------------
@@ -452,17 +452,24 @@ function lowerNegated(node: ASTNode, ctx: Ctx, negation?: ASTNode): FilterCondit
     case '.?':
       return lowerBareField(node, false, ctx, negation);
     default: {
-      const positive = lowerCondition(node, ctx);
-      if (Object.keys(positive).length === 0) {
-        // A constant that is always true: its negation matches nothing, and a
-        // non-true constant is refused in every position.
-        throw new CompileError('unsupported', `\`${sourceOf(node)}\` is always true, so its negation matches nothing — remove it`);
+      // A test of no record field lowers to `{}` in shape mode, whatever it
+      // answers for a caller, so the shape finds it, in both modes alike.
+      if (Object.keys(lowerCondition(node, { ...ctx, mode: 'shape' })).length === 0) {
+        throw new CompileError('unsupported', negatedConstantRefusal(node, isConstantTrue(node, ctx)));
       }
+      const positive = lowerCondition(node, ctx);
       const negated = { $not: positive } as FilterCondition;
       const present = operandsThatMustHaveAValue(node, ctx).map((path) => ({ [path]: { $null: false } }) as FilterCondition);
       return present.length === 0 ? negated : ({ $and: [negated, ...present] } as FilterCondition);
     }
   }
+}
+
+/** Is a test that reads no record field `true` by its own text? A caller variable has no value of its own. */
+function isConstantTrue(node: ASTNode, ctx: Ctx): boolean {
+  if (node.op === 'value') return coerceLiteral(node.args) === true;
+  const [l, r] = (node.args as [ASTNode, ASTNode]).map((operand) => classify(operand, ctx));
+  return l.kind === 'literal' && r.kind === 'literal' && constFold(node.op, l.value, r.value) === true;
 }
 
 /** The fields an ordering or a string method reads: each faults when empty. */

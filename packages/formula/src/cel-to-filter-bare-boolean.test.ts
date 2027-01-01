@@ -185,6 +185,27 @@ describe('[#47507] a field that is not declared yes/no does not stand alone', ()
     expect(refusal(source, {})).toContain('`record.f == false` ("answered no")');
   });
 
+  // `refusal` holds the two modes to one sentence, whatever the variable resolves to.
+  it.each([
+    ['!(current_user.is_guest == true) && record.f', 'current_user.is_guest == true'],
+    ['record.f || !(current_user.is_guest == true || record.n == 1)', 'current_user.is_guest == true'],
+    ['!(1 == 2) && record.f', '1 == 2'],
+  ])('a negated test of no record field is named as that, never as always true: %s', (source, part) => {
+    for (const current_user of [{ is_guest: true }, { is_guest: false }, {}]) {
+      for (const fields of [FIELDS, undefined]) {
+        const detail = refusal(source, { fields, variables: { current_user } });
+        // The bare field is refused first where it is read first and has no declared type.
+        if (!fields && source.startsWith('record.f')) expect(detail).toContain('`record.f == true`');
+        else expect(detail).toContain(`the negated \`${part}\` reads no field of the record`);
+        expect(detail).not.toContain('always true');
+      }
+    }
+  });
+
+  it.each(['!true && record.f', '!(1 == 1) && record.f'])('only a constant is called always true: %s', (source) => {
+    expect(refusal(source)).toContain('is always true, so its negation matches nothing');
+  });
+
   it('refuses a caller variable and the whole record standing alone', () => {
     const variables = { current_user: { id: 'u_secret', is_admin: true } };
     for (const source of ['current_user', 'current_user.is_admin', '!current_user.is_admin', 'record']) {
