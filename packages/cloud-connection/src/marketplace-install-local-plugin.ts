@@ -3654,7 +3654,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }, refusal.status);
         }
 
-        // 1c″. `engines.platform`, of the app and of each of its packages,
+        // 1c-platform. `engines.platform`, of the app and of each of its packages,
         //      against the running release, minor and patch included (#47767):
         //      ahead of every read of the content, so a package built for a
         //      newer minor is refused with the two versions and not for the
