@@ -15,9 +15,8 @@ import { act, render, cleanup, screen, fireEvent, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router-dom';
 import { ComponentRegistry } from '@object-ui/core';
 import { I18nProvider } from '@object-ui/i18n';
-import arWords from '@object-ui/i18n/namespaces/setup-access/ar';
-import jaWords from '@object-ui/i18n/namespaces/setup-access/ja';
-import ruWords from '@object-ui/i18n/namespaces/setup-access/ru';
+import { loadSetupAccessCatalogue } from '@object-ui/i18n/namespaces/setup-access';
+import type enWords from '@object-ui/i18n/namespaces/setup-access/en';
 import { registerAllFields } from '@object-ui/fields';
 import { ObjectForm } from '@object-ui/plugin-form';
 import { MePermissionsProvider } from '@object-ui/permissions';
@@ -224,7 +223,8 @@ describe("Setup's assignment-rule form: the condition", () => {
 });
 
 describe("the condition's words", () => {
-  const CATALOGUES = { ja: jaWords, ar: arWords, ru: ruWords };
+  const wordsIn = async (language: string) =>
+    ((await loadSetupAccessCatalogue(language)) as unknown as typeof enWords).setupAccess.assignmentRule.condition;
   /** Latin text that is no word of a language: stored text and the expression language's name. */
   const SPELLED = /record\.\w+|CEL|'[^']*'|\b(?:in|record|subject|priority|(?:High|Low)?(?:high|low)|High|Low|Subject|Priority)\b/g;
   const said = (element: Element): string => {
@@ -239,7 +239,7 @@ describe("the condition's words", () => {
   const english = (element: Element): string[] => said(element).replace(SPELLED, '').match(/[A-Za-z]{2,}[\w.]*/g) ?? [];
 
   it.each(['ja', 'ar', 'ru'] as const)('follow the console language in the rows and their lists (%s)', async (language) => {
-    const words = CATALOGUES[language].setupAccess.assignmentRule.condition;
+    const words = await wordsIn(language);
     open({ object_name: 'crm_case', criteria: "record.priority == 'High' && record.subject == 'a'" }, 'edit', language);
     const field = await builder();
     expect(await within(field).findByTestId('condition-option-literal-warning')).toBeInTheDocument();
@@ -264,7 +264,7 @@ describe("the condition's words", () => {
   });
 
   it.each(['ja', 'ar', 'ru'] as const)('follow it in the expression editor too, a refusal included (%s)', async (language) => {
-    const words = CATALOGUES[language].setupAccess.assignmentRule.condition;
+    const words = await wordsIn(language);
     open({ object_name: 'crm_case', criteria: LIST }, 'edit', language);
     const field = await builder();
     const box = await within(field).findByDisplayValue(LIST);
@@ -286,7 +286,7 @@ describe("the condition's words", () => {
     ['least_loaded', 'required'],
     ['round_robin', 'none'],
   ] as const)('say what an empty "Open Work" means under %s, and an empty "Condition" still takes every record', async (strategy, key) => {
-    const words = CATALOGUES.ja.setupAccess.assignmentRule.condition;
+    const words = await wordsIn('ja');
     open({ object_name: 'crm_case', strategy }, 'edit', 'ja');
     expect(await within(await condition('load')).findByText(words[key])).toBeInTheDocument();
     expect(await within(await condition()).findByText(words.always)).toBeInTheDocument();
