@@ -454,6 +454,8 @@ const REMOVAL_MINUTES = 4;
 const BRANCH_READ_MS = 63_000;
 /** Then `dequeueAction`: the pull request, the queue, the job, the comment, the removal. */
 const REMOVAL_REQUESTS = 5;
+/** Then its read-back. The last round starts one interval after the window at most, and reads the queue, then the pull request twice, one interval apart. */
+const READ_BACK_MS = DEQUEUE_WINDOW_MS + 2 * DEQUEUE_POLL_MS + 3 * DEQUEUE_REQUEST_MS;
 const sha = (n) => String(n).padStart(40, '0');
 const MIN = 60_000;
 const NOW = Date.parse('2026-12-29T17:00:00Z');
@@ -802,14 +804,15 @@ async function selfTest() {
     t(B, 'it checks out the default branch only, the scripts and the workflows it reads', !/^\s+ref:/m.test(text) && text.includes('persist-credentials: false') && /sparse-checkout: \|\n\s+scripts\n\s+\.github\/workflows\n/.test(text));
     t(B, 'one look at a time, never stopped half way', /group: merge-queue-lost-machine$/m.test(text) && text.includes('cancel-in-progress: false'));
     // The job's limit should not fall between the comment and the removal. So every step before them has its own limit,
-    // and every request up to the removal too; 30 s stay for the runner, which sets the job up on the same clock.
+    // and every request of the removal too; 20 s stay for the runner, which sets the job up on the same clock (3 s at
+    // most in 20 runs).
     const minutes = (part) => Number(/^\s+timeout-minutes: (\d+)$/m.exec(part)?.[1] ?? NaN);
     const [head, ...steps] = text.split(/^ {6}- /m);
     const before = steps.filter((s) => !s.includes('end-lost-machine-group.mjs remove'));
     const spent = before.reduce((sum, s) => sum + minutes(s), 0);
     t(B, 'every step before the removal has its own limit, and the removal is the last step', before.length === steps.length - 1 && !before.includes(steps.at(-1)) && before.every((s) => minutes(s) >= 1) && Number.isNaN(minutes(steps.at(-1))));
     t(B, `the job's limit (${minutes(head)} min) less those steps (${spent}) leaves the removal ${REMOVAL_MINUTES}`, minutes(head) < 10 && minutes(head) - spent >= REMOVAL_MINUTES);
-    t(B, 'and each request up to the removal, and the read-back after it, end inside that, all of them hanging', (minutes(head) - spent) * MIN - 30_000 >= BRANCH_READ_MS + REMOVAL_REQUESTS * DEQUEUE_REQUEST_MS + DEQUEUE_WINDOW_MS + DEQUEUE_POLL_MS + DEQUEUE_REQUEST_MS);
+    t(B, 'and each request up to the removal, and the read-back after it, end inside that, all of them hanging', (minutes(head) - spent) * MIN - 20_000 >= BRANCH_READ_MS + REMOVAL_REQUESTS * DEQUEUE_REQUEST_MS + READ_BACK_MS);
     t(B, 'no event text reaches a shell line', !/run:.*\$\{\{/.test(text));
     const names = new Map([...texts].map(([f, body]) => [f, /^name: (.+)$/m.exec(body)[1]]));
     t(B, 'it wakes on the workflows that hold the required checks\' long jobs, by their names', text.includes(`workflows: [${names.get('ci.yml')}, ${names.get('lint.yml')}]`));
