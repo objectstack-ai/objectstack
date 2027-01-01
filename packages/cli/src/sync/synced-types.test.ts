@@ -455,6 +455,22 @@ it('says in the plan when a form takes submissions from people who are not signe
     "change form 'leave_request.ask' (anyone who has the address /forms/leave can submit it, without signing in; /forms/ask-for-leave takes no more submissions)",
   ]);
   expect(await push(FOLDER)).toEqual(["change form 'leave_request.ask' (/forms/leave takes no more submissions)"]);
+
+  // Deleted while it is open, and deleted while another form takes its address.
+  const without = (files: FolderFiles): FolderFiles => {
+    const rest = new Map(files);
+    for (const name of [file, 'forms/index.ts']) rest.delete(name);
+    return rest.set('index.ts', files.get('index.ts')!.replace(/^.*\bforms\b.*\n/gm, ''));
+  };
+  const renamed = new Map(withForm(on, ["'leave_request.ask'", "'leave_request.apply'"]));
+  renamed.set('forms/leave_request.apply.form.ts', renamed.get(file)!).delete(file);
+  renamed.set('forms/index.ts', renamed.get('forms/index.ts')!.replace('leave_request.ask.form.js', 'leave_request.apply.form.js'));
+  await push(withForm(on));
+  expect(await push(renamed)).toEqual([
+    "add form 'leave_request.apply' (anyone who has the address /forms/ask-for-leave can submit it, without signing in)",
+    "delete form 'leave_request.ask'",
+  ]);
+  expect(await push(without(FOLDER))).toContain("delete form 'leave_request.apply' (/forms/ask-for-leave takes no more submissions)");
 });
 
 it('holds a form to its name, its object and its file', async () => {
