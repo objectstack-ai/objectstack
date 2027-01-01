@@ -10,7 +10,7 @@
  *   section at the top.
  * - The favorites that are not navigation entries (an object, a record) are
  *   rows of the same section, after the pinned entries. There is no Favorites
- *   group after Recent any more. A stored favorite renders there as stored:
+ *   group below the menu any more. A stored favorite renders there as stored:
  *   no migration, and the store is not rewritten.
  * - On a phone no navigation entry has a trigger, as before (objectui#1055).
  * - Object settings opens the entry's Studio surface in the app the sidebar draws, and
@@ -313,13 +313,12 @@ describe('UnifiedSidebar: the Favorites section sits at the top (objectui#12427)
     expect(localStorage.getItem(STORE_KEY)).toBe(before);
   });
 
-  it('the section comes before the menu and Recent, and no Favorites group follows Recent', async () => {
+  it('the section comes before the menu, and no Favorites group follows it', async () => {
     seed([RECORD_FAVORITE]);
-    recent.items = [RECENT];
     renderSidebar();
     await tick();
 
-    expect(groupLabels()).toEqual(['Favorites', 'Recent']);
+    expect(groupLabels()).toEqual(['Favorites']);
     const favorites = favoritesSection()!;
     const firstMenuRow = menuRows()[0];
     expect(favorites.compareDocumentPosition(firstMenuRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -414,7 +413,10 @@ describe('objectstack#36141 — Favorites, Recent and the menu draw one tile per
       { id: 'record:account:1', type: 'record', label: 'Acme', href: '/apps/crm/account/record/1', visitedAt: '2026-10-08T10:00:00.000Z' },
       RECENT,
     ];
+    // An app's sidebar has its Recent in the phone drawer alone (objectstack#47339).
+    setViewportWidth(375);
     renderSidebar();
+    fireEvent.keyDown(document.body, { key: 'b', metaKey: true });
     await tick();
     fireEvent.click(screen.getByText('Recent'));
     const group = screen.getByText('Recent').closest('[data-sidebar="group"]')!;

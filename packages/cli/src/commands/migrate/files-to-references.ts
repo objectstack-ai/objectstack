@@ -30,7 +30,11 @@ import {
   printInstalledPackages,
   flushBeforeWriting,
   refuseWithoutAppObjects,
+  type BootedSchema,
+  mayHaveCreatedTables,
+  REWRITE_SKIPPED_SCHEMA_SYNC_NOTE,
   rewritingBoot,
+  skippedSchemaSyncField,
   unexaminedFields,
   verifiedRunIncomplete,
   verifiedRunRecordedOver,
@@ -284,18 +288,18 @@ export default class MigrateFilesToReferences extends Command {
     // included. Asked twice: before the writing boot, when nothing was written,
     // and after it, when its schema flush may have created missing tables and columns.
     type Composition = Awaited<ReturnType<typeof compositionBeforeWriting>>;
-    const refusal = (composition: Composition, beforeWriting: boolean) =>
+    const refusal = (composition: Composition, beforeWriting: boolean, booted: BootedSchema = {}) =>
       apply && !narrowed
         ? verifiedRunRefusal(composition, 'their records cannot be checked, and the flag and the column step would vouch for them.',
             describeUnloadableHostConfig(composition, { noDdlExecuted: beforeWriting }),
             beforeWriting
               ? 'Nothing was written.'
-              : 'No value was converted, no column was moved and no flag was recorded; the boot before this check may have '
-                + 'created missing tables and columns.')
+              : 'No value was converted, no column was moved and no flag was recorded'
+                + (mayHaveCreatedTables(booted) ? '; the boot before this check may have created missing tables and columns.' : '.'))
         : null;
-    const refuse = async (refused: { error: string; message: string }, composition: Composition): Promise<void> => {
+    const refuse = async (refused: { error: string; message: string }, composition: Composition, booted: BootedSchema = {}): Promise<void> => {
       if (flags.json) {
-        await emitJson({ ...refused, installedPackages: installedPackagesOf(composition) }, 0, { compact: true });
+        await emitJson({ ...refused, ...skippedSchemaSyncField(booted), installedPackages: installedPackagesOf(composition) }, 0, { compact: true });
       } else {
         printInstalledPackages(composition, 'Its records are not converted or checked.');
         printError(refused.message);
@@ -340,6 +344,9 @@ export default class MigrateFilesToReferences extends Command {
       return;
     }
 
+    // Before any work: a declared column or table the database lacks can end the walk, so the note is printed first.
+    if (!flags.json && stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
+
     try {
       let engine: any = stack.kernel.getService('objectql');
       if (typeof engine?.getObject !== 'function' || !engine.getObject('sys_file')) {
@@ -360,8 +367,8 @@ export default class MigrateFilesToReferences extends Command {
       // be dropped without a word, and the run would read as clean.
       refuseUndeclaredObjects(flags.object, loadedObjects);
       // Asked again of what this boot read, before the first conversion: the ledger may have changed since.
-      const refused = refusal(stack.composition, false);
-      if (refused !== null) { await refuse(refused, stack.composition); return; }
+      const refused = refusal(stack.composition, false, stack);
+      if (refused !== null) { await refuse(refused, stack.composition, stack); return; }
       const narrowedNote = isNarrowedRun(flags.object)
         ? narrowedFlagNote('files-to-references', flags.object, apply)
         : null;
@@ -472,6 +479,7 @@ export default class MigrateFilesToReferences extends Command {
         await emitJson({
           database: reportedDatabase(stack).database,
           installedPackages: installedPackagesOf(stack.composition),
+          ...skippedSchemaSyncField(stack),
           // What the check did not cover, or `null`. A full-scope `--apply` is refused over it
           // (`verifiedRunRefusal`), or ends without a verified run (`dataInUseUnseen`), or names a leftover table.
           incomplete: incomplete?.error ?? null,
@@ -586,7 +594,7 @@ export default class MigrateFilesToReferences extends Command {
       if (!result.gatePassed || columnMove.failed || sealedRowsFail(result)) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
-      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
+      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error), ...skippedSchemaSyncField(stack) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
     } finally {

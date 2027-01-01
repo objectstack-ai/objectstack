@@ -560,11 +560,9 @@ export interface ApprovalServiceOptions {
    */
   getConsoleUrl?: ConsolePageComposer;
   /**
-   * [ADR-0105 D9] The tenancy posture in force. Cross-organization approver
-   * targeting is a `group`-posture capability; the resolver refuses the
-   * declaration under any other posture rather than silently ignoring it.
-   * Absent (a stack booted with no tenancy service) reads as "unknown" and the
-   * guard stands down.
+   * The tenancy posture in force: whether a wall stands between organizations,
+   * and so which organization a caller's claim is taken for. Absent (a stack
+   * booted with no tenancy service) reads as "unknown".
    */
   tenancyPosture?: () => string | undefined;
   /**

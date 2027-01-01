@@ -6,11 +6,10 @@
 // act was to warn that the package was "not installed". A package that IS
 // installed and threw while loading or constructing was therefore reported as
 // an absent one, and the operator went off to install something they already
-// had. The measured instance (#6915 / PR #7924): `InMemoryDriver`'s constructor
-// refuses a non-`single` tenancy posture with a message naming the detected
-// posture, both env knobs and the `@objectstack/driver-sql` remedy — and an
-// operator saw `✘ @objectstack/runtime or @objectstack/driver-memory not
-// installed — skipping driver` instead. Not one word of the refusal survived.
+// had. The measured instance (#6915 / PR #7924) was a database driver whose
+// constructor refused the configured tenancy posture with a message naming the
+// setting and the remedy: the operator read `not installed — skipping driver`
+// instead, and not one word of the refusal survived.
 //
 // ── What this file mocks, and why it must ──────────────────────────────────
 // "The package is present and it threw" cannot be observed without a present
@@ -32,7 +31,7 @@ import { DevPlugin } from './dev-plugin';
 
 /** How the mocked packages should misbehave for the current test. */
 const behaviour = vi.hoisted(() => ({
-  /** `driver-memory` resolves; its constructor throws (the #6915 shape). */
+  /** `runtime` resolves; its database plugin's constructor throws (the #6915 shape). */
   driverConstructorThrows: true,
   /** The constructor's refusal carries a module-not-found error as its cause. */
   driverErrorWrapsModuleNotFound: false,
@@ -46,13 +45,26 @@ const absent = (pkg: string) =>
     code: 'ERR_MODULE_NOT_FOUND',
   });
 
-// Present, and healthy enough to be constructed — the driver mock is what
-// fails, so `DriverPlugin` must exist for the failure to be attributable.
+// Present: its database plugin refuses in the constructor, and the rest of it
+// is healthy.
 vi.mock('@objectstack/runtime', () => ({
-  DriverPlugin: class {
-    name = 'com.objectstack.plugin.driver';
+  DefaultDatasourcePlugin: class {
+    name = 'com.objectstack.runtime.default-datasource';
     version = '1.0.0';
-    constructor(_driver: unknown, _name: string) {}
+    constructor() {
+      if (!behaviour.driverConstructorThrows) return;
+      throw Object.assign(
+        new Error("the database refuses to start: OS_SOME_SETTING is 'x'. Set OS_SOME_SETTING=y."),
+        {
+          code: 'DATABASE_REFUSED_SETTING',
+          cause: behaviour.driverErrorWrapsModuleNotFound
+            ? Object.assign(new Error("Cannot find package 'some-lazy-optional-peer'"), {
+              code: 'ERR_MODULE_NOT_FOUND',
+            })
+            : undefined,
+        },
+      );
+    }
     async init() {}
   },
   AppPlugin: class {
@@ -65,31 +77,6 @@ vi.mock('@objectstack/runtime', () => ({
     version: '1.0.0',
     init: async () => {},
   }),
-}));
-
-// PRESENT. Its constructor refuses, exactly as InMemoryDriver's tenancy guard
-// does under a walled posture (#6915 — `memory-tenancy-guard.ts`).
-vi.mock('@objectstack/driver-memory', () => ({
-  InMemoryDriver: class {
-    constructor(_opts: unknown) {
-      if (!behaviour.driverConstructorThrows) return;
-      throw Object.assign(
-        new Error(
-          "InMemoryDriver refuses to start under tenancy posture 'isolated': it has no "
-          + 'organization scoping. Set OS_TENANCY_POSTURE=single, or use @objectstack/driver-sql '
-          + "with connection: { filename: ':memory:' }.",
-        ),
-        {
-          code: 'MEMORY_MULTI_TENANT_UNSUPPORTED',
-          cause: behaviour.driverErrorWrapsModuleNotFound
-            ? Object.assign(new Error("Cannot find package 'some-lazy-optional-peer'"), {
-              code: 'ERR_MODULE_NOT_FOUND',
-            })
-            : undefined,
-        },
-      );
-    }
-  },
 }));
 
 // PRESENT, and throws while its module body is evaluated — the other flavour of
@@ -162,7 +149,7 @@ describe('DevPlugin — an optional service that is installed and fails to const
     const ctx = mockCtx();
     await new DevPlugin({ seedAdminUser: false }).init(ctx);
 
-    const driverLines = allLines(ctx).filter((l) => l.includes('driver-memory'));
+    const driverLines = allLines(ctx).filter((l) => l.includes('skipping driver'));
     expect(driverLines.length, 'the driver failure is reported exactly once').toBe(1);
 
     // The defect, stated as an assertion: this line used to be the absent-package
@@ -176,25 +163,23 @@ describe('DevPlugin — an optional service that is installed and fails to const
     const ctx = mockCtx();
     await new DevPlugin({ seedAdminUser: false }).init(ctx);
 
-    const line = errorLines(ctx).find((l) => l.includes('driver-memory'));
+    const line = errorLines(ctx).find((l) => l.includes('skipping driver'));
     expect(line, 'a present-but-failed load is reported at error level').toBeDefined();
-    expect(line).toContain('code: MEMORY_MULTI_TENANT_UNSUPPORTED');
+    expect(line).toContain('code: DATABASE_REFUSED_SETTING');
     // Every actionable fact the refusal carried reaches the operator: the
-    // posture it detected, the knob that produces it, and the remedy.
-    expect(line).toContain("tenancy posture 'isolated'");
-    expect(line).toContain('OS_TENANCY_POSTURE=single');
-    expect(line).toContain('@objectstack/driver-sql');
+    // setting it refused, and the remedy.
+    expect(line).toContain("OS_SOME_SETTING is 'x'");
+    expect(line).toContain('Set OS_SOME_SETTING=y');
     // …and it is named as the package's own words, not the framework's reading.
     expect(line).toContain('verbatim — the framework does not interpret it');
   });
 
-  it('names both packages the load needed, and what the stack does without it', async () => {
+  it('names the package the load needed, and what the stack does without it', async () => {
     const ctx = mockCtx();
     await new DevPlugin({ seedAdminUser: false }).init(ctx);
 
-    const line = errorLines(ctx).find((l) => l.includes('driver-memory'))!;
-    expect(line).toContain('@objectstack/runtime, @objectstack/driver-memory ARE installed');
-    expect(line).toContain('skipping driver');
+    const line = errorLines(ctx).find((l) => l.includes('skipping driver'))!;
+    expect(line).toContain('@objectstack/runtime IS installed');
   });
 
   it('classifies a module body that throws at evaluation time the same way', async () => {
@@ -242,7 +227,7 @@ describe('DevPlugin — an optional service that is installed and fails to const
   // The tie-break rule, pinned: the OUTERMOST error carrying a `code` decides.
   // A refusal is authoritative about itself, so a constructor that failed while
   // reaching for a lazy optional peer is still a construction failure — not a
-  // missing `@objectstack/driver-memory`. The chain walk exists because a
+  // missing `@objectstack/runtime`. The chain walk exists because a
   // wrapper without a code of its own must stay transparent (`@vitest/mocker`
   // wraps every factory throw exactly that way); it must not turn any nested
   // resolution error into a verdict about the package we asked for.
@@ -251,10 +236,10 @@ describe('DevPlugin — an optional service that is installed and fails to const
     const ctx = mockCtx();
     await new DevPlugin({ seedAdminUser: false }).init(ctx);
 
-    const line = errorLines(ctx).find((l) => l.includes('driver-memory'));
+    const line = errorLines(ctx).find((l) => l.includes('skipping driver'));
     expect(line, 'the outermost code decides — this is still a construction failure').toBeDefined();
     expect(line).not.toContain('not installed');
-    expect(line).toContain('code: MEMORY_MULTI_TENANT_UNSUPPORTED');
+    expect(line).toContain('code: DATABASE_REFUSED_SETTING');
     // …and the nested cause is still printed, because neither arm swallows it.
     expect(line).toContain('caused by');
     expect(line).toContain("Cannot find package 'some-lazy-optional-peer'");

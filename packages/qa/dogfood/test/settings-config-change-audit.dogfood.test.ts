@@ -225,4 +225,76 @@ describe('#8145: a settings write reaches sys_audit_log as config_change', () =>
     const body = (await res.json()) as any;
     expect(body.data.values.workspace_name.value).toBe(WORKSPACE_NAME);
   });
+
+  // ── C. Both ledgers name the request ─────────────────────────────────────
+
+  it('[#46348] a change and a reset record the id of their request on both ledgers, the id the answer carries', async () => {
+    const write = async (value: string | null, sent?: string): Promise<string> => {
+      const res = await stack.raw('/api/settings/branding', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...(sent ? { 'X-Request-Id': sent } : {}),
+        },
+        body: JSON.stringify({ workspace_name: value }),
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      return String(res.headers.get('x-request-id'));
+    };
+
+    const MINTED = /^req_[0-9a-f]{32}$/;
+    const set = await write('Named by the caller', 'caller-46348-set');
+    expect(set).toBe('caller-46348-set');
+    const unsent = await write('Named by the server');
+    const fits = await write('Sent 128 characters', 'a'.repeat(128));
+    expect(fits).toBe('a'.repeat(128));
+    // The audit row keeps a valid request id of up to 128 characters, or none.
+    const unfit = [await write('Sent 129 characters', 'b'.repeat(129)), await write('Sent 200 characters', 'c'.repeat(200))];
+    expect(unfit).toEqual(['b'.repeat(129), 'c'.repeat(200)]);
+    const replaced = await write('Sent 201 characters', 'd'.repeat(201));
+    for (const id of [unsent, replaced]) expect(id).toMatch(MINTED);
+    const reset = await write(null, 'caller-46348-reset');
+
+    const expected = [
+      [set, 'set'], [unsent, 'set'], [fits, 'set'], [replaced, 'set'], [reset, 'reset'],
+    ];
+    await waitForRows(
+      () => findRows(ql, 'sys_setting_audit', { request_id: reset }),
+      (r) => r.length >= 1,
+      'expected the reset to name its request in sys_setting_audit',
+    );
+    for (const [id, action] of expected) {
+      const rows = await findRows(ql, 'sys_setting_audit', { request_id: id });
+      expect(rows.map((r) => r.action), id).toEqual([action]);
+    }
+    // Every write has its row: the two that name no request are the two whose
+    // id did not fit (the file's first write was given a minted one).
+    const all = await findRows(ql, 'sys_setting_audit', { namespace: 'branding', key: 'workspace_name' });
+    expect(all).toHaveLength(1 + expected.length + unfit.length);
+    expect(all.filter((r) => r.request_id == null)).toHaveLength(unfit.length);
+    const ledger = await waitForRows(
+      () => findRows(ql, 'sys_audit_log', { action: 'config_change' }),
+      (rows) => rows.some((r) => JSON.parse(String(r.metadata)).requestId === reset),
+      'expected the reset to name its request in sys_audit_log',
+    );
+    for (const [id, action] of [...expected, ...unfit.map((id) => [id, 'set'])]) {
+      const events = ledger.map((r) => JSON.parse(String(r.metadata))).filter((m) => m.requestId === id);
+      expect(events.map((m) => m.event), id).toEqual([`settings.${action}`]);
+    }
+  }, 30_000);
+
+  it('[#46348] the audit row keeps a valid request id of up to 128 characters, or none, whoever hands it over', async () => {
+    const settings = await stack.kernel.getServiceAsync<any>('settings');
+    const where = { namespace: 'branding', key: 'workspace_name' };
+    const before = await findRows(ql, 'sys_setting_audit', where);
+    const known = new Set(before.map((r) => r.id));
+    const ctx = { userId: before[0].actor_id, tenantId: before[0].organization_id, permissions: ['setup.access', 'setup.write'] };
+    for (const requestId of ['e'.repeat(129), 'bell\u0007', 42, { id: 'x' }, 'unchecked-but-valid']) {
+      await settings.set('branding', 'workspace_name', `Sent ${typeof requestId} ${String(requestId).length}`, { ...ctx, requestId });
+    }
+    const added = (await findRows(ql, 'sys_setting_audit', where)).filter((r) => !known.has(r.id));
+    expect(added).toHaveLength(5);
+    expect(added.map((r) => r.request_id).filter((id) => id != null)).toEqual(['unchecked-but-valid']);
+  }, 30_000);
 });
