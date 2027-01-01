@@ -728,18 +728,8 @@ function InlineActions({
   onReject: (r: ApprovalRequestRow) => void;
   onHandOn: (r: ApprovalRequestRow) => void;
 }) {
-  if (mayOnlyHandOn(r)) {
-    const handOnLabel = tr('reassignBtn', 'Reassign');
-    return (
-      <div className="flex items-center justify-end whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-        <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => onHandOn(r)} aria-label={handOnLabel}>
-          <UserPlus className="h-4 w-4" aria-hidden="true" />
-          {handOnLabel}
-        </Button>
-      </div>
-    );
-  }
-  if (!actionable) return null;
+  const handsOn = mayOnlyHandOn(r);
+  if (!actionable && !handsOn) return null;
   // #2829: a request whose node declares decision outputs must go through
   // its page's decision dialog (the only place those fields are collected) —
   // render the quick buttons disabled with an explanation instead of hiding them.
@@ -749,6 +739,7 @@ function InlineActions({
   );
   const approveLabel = tr('approve', 'Approve');
   const rejectLabel = tr('reject', 'Reject');
+  const handOnLabel = tr('reassignBtn', 'Reassign');
   // objectstack#34587: the buttons are always shown, each with its word next
   // to its icon — they used to appear only on row hover or keyboard focus, so
   // a reviewer scanning the inbox saw no way to decide from the list. The
@@ -759,32 +750,41 @@ function InlineActions({
     <div
       className="flex items-center justify-end gap-1 whitespace-nowrap"
       onClick={(e) => e.stopPropagation()}
-      title={needsInputs ? needsInputsHint : undefined}
+      title={needsInputs && !handsOn ? needsInputsHint : undefined}
     >
-      <Button
-        size="sm"
-        variant="ghost"
-        className="h-7 gap-1 px-2 text-xs text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 dark:text-emerald-400"
-        disabled={busy || needsInputs}
-        onClick={() => onApprove(r)}
-        aria-label={approveLabel}
-        title={needsInputs ? needsInputsHint : undefined}
-      >
-        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-        {approveLabel}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="h-7 gap-1 px-2 text-xs text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400"
-        disabled={busy || needsInputs}
-        onClick={() => onReject(r)}
-        aria-label={rejectLabel}
-        title={needsInputs ? needsInputsHint : undefined}
-      >
-        <XCircle className="h-4 w-4" aria-hidden="true" />
-        {rejectLabel}
-      </Button>
+      {handsOn ? (
+        <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => onHandOn(r)} aria-label={handOnLabel}>
+          <UserPlus className="h-4 w-4" aria-hidden="true" />
+          {handOnLabel}
+        </Button>
+      ) : (
+        <>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 gap-1 px-2 text-xs text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 dark:text-emerald-400"
+            disabled={busy || needsInputs}
+            onClick={() => onApprove(r)}
+            aria-label={approveLabel}
+            title={needsInputs ? needsInputsHint : undefined}
+          >
+            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            {approveLabel}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 gap-1 px-2 text-xs text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400"
+            disabled={busy || needsInputs}
+            onClick={() => onReject(r)}
+            aria-label={rejectLabel}
+            title={needsInputs ? needsInputsHint : undefined}
+          >
+            <XCircle className="h-4 w-4" aria-hidden="true" />
+            {rejectLabel}
+          </Button>
+        </>
+      )}
     </div>
   );
 }
@@ -2031,35 +2031,36 @@ function ApprovalsQueue() {
                   <Clock className="h-3 w-3" />{formatRelative(submittedAt(r))}
                 </span>
               </div>
-              {isActionable(r) && (
+              {(isActionable(r) || mayOnlyHandOn(r)) && (
                 // #2829: outputs-declaring requests decide only via the
                 // request page's dialog — quick buttons disable with the hint.
                 <div
                   className="flex gap-2 pt-1"
                   onClick={(e) => e.stopPropagation()}
-                  title={needsDecisionInputs(r)
+                  title={isActionable(r) && needsDecisionInputs(r)
                     ? tr('needsDecisionInputs', 'This approval collects decision outputs — open it to decide.')
                     : undefined}
                 >
                   {/* objectstack#29070: the phone card's decision
                       buttons take the 44 px `lg` size (they were
                       28 px); `px-3` keeps two side by side. */}
-                  <Button size="lg" className="flex-1 px-3" disabled={inlineActing === r.id || needsDecisionInputs(r)} onClick={() => openApprove(r)}>
-                    <CheckCircle2 className="h-3.5 w-3.5 me-1" />{tr('approve', 'Approve')}
-                  </Button>
-                  <Button
-                    size="lg" variant="outline" className="flex-1 px-3 border-destructive text-destructive"
-                    disabled={inlineActing === r.id || needsDecisionInputs(r)} onClick={() => openReject(r)}
-                  >
-                    <XCircle className="h-3.5 w-3.5 me-1" />{tr('reject', 'Reject')}
-                  </Button>
-                </div>
-              )}
-              {mayOnlyHandOn(r) && (
-                <div className="pt-1" onClick={(e) => e.stopPropagation()}>
-                  <Button size="lg" variant="outline" className="w-full px-3" onClick={() => openRequest(r)}>
-                    <UserPlus className="h-3.5 w-3.5 me-1" />{tr('reassignBtn', 'Reassign')}
-                  </Button>
+                  {isActionable(r) ? (
+                    <>
+                      <Button size="lg" className="flex-1 px-3" disabled={inlineActing === r.id || needsDecisionInputs(r)} onClick={() => openApprove(r)}>
+                        <CheckCircle2 className="h-3.5 w-3.5 me-1" />{tr('approve', 'Approve')}
+                      </Button>
+                      <Button
+                        size="lg" variant="outline" className="flex-1 px-3 border-destructive text-destructive"
+                        disabled={inlineActing === r.id || needsDecisionInputs(r)} onClick={() => openReject(r)}
+                      >
+                        <XCircle className="h-3.5 w-3.5 me-1" />{tr('reject', 'Reject')}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button size="lg" variant="outline" className="w-full px-3" onClick={() => openRequest(r)}>
+                      <UserPlus className="h-3.5 w-3.5 me-1" />{tr('reassignBtn', 'Reassign')}
+                    </Button>
+                  )}
                 </div>
               )}
             </CardContent>

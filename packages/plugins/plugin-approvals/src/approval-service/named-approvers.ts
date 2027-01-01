@@ -89,9 +89,9 @@ export function decidingSlateOf(raw: StoredRequest): string[] {
  * where `to` was there to hand on a place that is not among those handed over
  * (`keepsPlace` false), that place is left to the others who stand in for it,
  * or open until somebody is handed it. A place stays open only on a request
- * that keeps how many approvals it asks (`excluded-places.ts`), as every one
- * does where people stand in for a part of the step. Where they stand in for
- * all of it, each of them holds the same places, so none is lost.
+ * that keeps how many approvals it asks (`excluded-places.ts`), as one that
+ * opens with people standing in for a part of it does. Where they stand in for
+ * all of the step, each of them holds the same places, so none is lost.
  */
 export function withReceiverDeciding(json: unknown, to: string, keepsPlace: boolean): string | undefined {
   const snapshot = parseJson<Record<string, unknown> | null>(json, null);

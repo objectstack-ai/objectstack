@@ -23,7 +23,7 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, within, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 
 const APP = 'com.objectstack.account';
 const HINT = 'This approval collects decision outputs — open it to decide.';
@@ -118,12 +118,17 @@ vi.mock('../../services/approvalsApi', async (importOriginal) => ({
 // Imported after the mocks so the page picks them up.
 import { ApprovalsInboxPage } from './ApprovalsInboxPage';
 
+function Where() {
+  return <output data-testid="where">{useLocation().pathname}</output>;
+}
+
 async function renderInbox() {
   render(
     <MemoryRouter initialEntries={[`/apps/${APP}/system/approvals`]}>
       <Routes>
         <Route path="/apps/:appName/system/approvals" element={<ApprovalsInboxPage />} />
       </Routes>
+      <Where />
     </MemoryRouter>,
   );
   await waitFor(() => expect(screen.getByRole('link', { name: 'Outputs Invoice' })).toBeInTheDocument());
@@ -190,6 +195,15 @@ describe('Approvals Inbox — inline Approve / Reject shown by default (objectst
         fireEvent.keyDown(window, { key });
         expect(screen.queryByRole('alertdialog')).toBeNull();
       }
+
+      // In the table and on the phone card, a click beside the button is none on the row; the button opens the request.
+      const buttons = screen.getAllByRole('button', { name: 'Reassign' });
+      expect(buttons).toHaveLength(2);
+      const inbox = `/apps/${APP}/system/approvals`;
+      for (const button of buttons) fireEvent.click(button.parentElement!);
+      expect(screen.getByTestId('where').textContent).toBe(inbox);
+      fireEvent.click(buttons[1]!);
+      expect(screen.getByTestId('where')).toHaveTextContent(/\/sys_approval_request\/record\/req_quick$/);
     } finally {
       approvalsApiStub.listRequests.mockResolvedValue({ data: rows });
     }
