@@ -37,12 +37,13 @@ import { useRecordQuery } from './useRecordQuery.js';
 import { mergeFilterNodes, toFilterNodeSafely, type FilterNodeResult } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { lookupFiltersToRecord } from './RecordPickerDialog.js';
-import { getPersonId, getPersonNameFields } from './personDisplay.js';
+import { getPersonId, getPersonName, getPersonNameFields } from './personDisplay.js';
 import { PersonRow } from './PersonRow.js';
 import { SelectionTray } from './SelectionTray.js';
 import { getRecentLookupIds, pushRecentLookupId } from './recentLookups.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import { isImeKey } from './imeKey.js';
+import { soleFit, type SoleFitTarget } from './soleFit.js';
 
 /**
  * PeoplePicker — the Tier 0, search-first user picker (issue #2112).
@@ -54,7 +55,8 @@ import { isImeKey } from './imeKey.js';
  *
  * Container is responsive: a centered Dialog on desktop, a bottom Sheet on
  * mobile (<768px). Interaction: full keyboard model (↑/↓ move the cursor, ↵
- * toggles/commits, Backspace on an empty search removes the last chip, Esc
+ * toggles/commits its row, or with no row active the one person the typed text
+ * settles on, see {@link soleFit}; Backspace on an empty search removes the last chip, Esc
  * closes), matched-term highlighting in rows, skeletons on first load with no
  * flash-to-empty on refetch, and friendly empty / error+retry states.
  *
@@ -136,6 +138,12 @@ export interface PeoplePickerProps {
    * like any typed search.
    */
   initialSearch?: string;
+  /** `objectName`'s definition: it names the codes an Enter may match whole, such as the email. */
+  targetSchema?: SoleFitTarget | null;
+  /** That definition is still being read: an Enter on a typed text waits for it. */
+  targetSchemaPending?: boolean;
+  /** The field takes no value now: an Enter on a typed text chooses nobody. */
+  disabled?: boolean;
 }
 
 const DEFAULT_PAGE_SIZE = 25;
@@ -165,6 +173,9 @@ export function PeoplePicker({
   searchInputProps,
   trigger,
   initialSearch,
+  targetSchema,
+  targetSchemaPending = false,
+  disabled = false,
 }: PeoplePickerProps) {
   const { t } = useFieldTranslation();
   const isMobile = useIsMobile();
@@ -514,36 +525,69 @@ export function PeoplePicker({
     setActiveIndex(i => (i >= navList.length ? navList.length - 1 : i));
   }, [navList.length]);
 
-  const onSearchKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLInputElement>) => {
-      // The input method owns a key pressed while it composes: Enter picks a
-      // candidate there, and the arrows move between candidates, not rows.
-      if (isImeKey(e)) return;
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setActiveIndex(i => (navList.length ? Math.min(navList.length - 1, i + 1) : -1));
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setActiveIndex(i => Math.max(0, i - 1));
-      } else if (e.key === 'Enter') {
-        if (activeIndex >= 0 && activeIndex < navList.length) {
-          e.preventDefault();
-          // The list cell's editor would otherwise commit again with the
-          // value it held before this pick.
-          if (embedded) e.stopPropagation();
-          handleRowSelect(navList[activeIndex]);
-        }
-      } else if (
-        e.key === 'Backspace' &&
-        query.search.length === 0 &&
-        multiple &&
-        selectedRecords.length > 0
-      ) {
-        handleRemove(getPersonId(selectedRecords[selectedRecords.length - 1], idField));
+  // An Enter pressed with no row active, by the text it was pressed on: it takes
+  // the one person that text settles on (`soleFit`), at once or when the answer
+  // lands (objectstack#46837). Anything the user does next drops it: another
+  // text, another key, leaving the box, closing the picker.
+  const enteredText = useRef<string | null>(null);
+  const settleEnter = () => {
+    if (enteredText.current === null) return;
+    if (!open || disabled || enteredText.current !== query.search) {
+      enteredText.current = null;
+      return;
+    }
+    // A pick adds to the selection, so it also waits until the held people are in it.
+    const seeding = multiple && !seededRef.current;
+    if (query.loading || query.answeredSearch !== query.search || targetSchemaPending || seeding) return;
+    enteredText.current = null;
+    const fit = soleFit(
+      query.search,
+      query.records,
+      { name: r => getPersonName(r, readableNameFields), row: r => r },
+      targetSchema,
+      query.total <= query.records.length && query.records.length < pageSize,
+    );
+    // Choosing a selected person again would take them out.
+    if (!fit || (multiple && selectedIds.has(String(getPersonId(fit, idField))))) return;
+    handleRowSelect(fit);
+  };
+  useEffect(() => {
+    settleEnter();
+  });
+
+  const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // The input method owns a key pressed while it composes: Enter picks a
+    // candidate there, and the arrows move between candidates, not rows.
+    if (isImeKey(e)) return;
+    enteredText.current = null;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIndex(i => (navList.length ? Math.min(navList.length - 1, i + 1) : -1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIndex(i => Math.max(0, i - 1));
+    } else if (e.key === 'Enter') {
+      const onRow = activeIndex >= 0 && activeIndex < navList.length;
+      if (!onRow && !hasSearch) return;
+      e.preventDefault();
+      // The list cell's editor would otherwise commit again with the value it
+      // held before this pick, or close on a text that settles on nobody.
+      if (embedded) e.stopPropagation();
+      if (onRow) {
+        handleRowSelect(navList[activeIndex]);
+      } else {
+        enteredText.current = query.search;
+        settleEnter();
       }
-    },
-    [navList, activeIndex, handleRowSelect, query.search, multiple, selectedRecords, handleRemove, idField, embedded],
-  );
+    } else if (
+      e.key === 'Backspace' &&
+      query.search.length === 0 &&
+      multiple &&
+      selectedRecords.length > 0
+    ) {
+      handleRemove(getPersonId(selectedRecords[selectedRecords.length - 1], idField));
+    }
+  };
 
   // The candidate area's error: the main query's own failure, else the refusal
   // of the declared filter the recents merge could not lower (objectui#10789).
@@ -590,8 +634,15 @@ export function PeoplePicker({
           {...searchInputProps}
           autoFocus={!isMobile}
           value={query.search}
-          onChange={e => query.setSearch(e.target.value)}
+          onChange={e => {
+            enteredText.current = null;
+            query.setSearch(e.target.value);
+          }}
           onKeyDown={onSearchKeyDown}
+          onBlur={e => {
+            enteredText.current = null;
+            searchInputProps?.onBlur?.(e);
+          }}
           placeholder={t('table.search')}
           className="px-8"
           role="combobox"
