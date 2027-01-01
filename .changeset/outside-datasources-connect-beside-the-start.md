@@ -30,3 +30,8 @@ of a code package is bound to, one that a package names as its `defaultDatasourc
 
 Also fixed: changing the connection settings of an external datasource in Setup made its imported
 objects answer `500` until the next restart.
+
+Creating a managed datasource in Setup, or changing its connection settings there, now also creates the
+tables of the objects that a `datasourceMapping` rule routes to it. A change also creates those of a
+package that names it as its `defaultDatasource`; creating the datasource does not. Before, only
+objects bound by `object.datasource` got their tables.
