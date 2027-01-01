@@ -15,9 +15,9 @@ export const entry: SemanticMigration = {
     + 'record as `parent.FIELD`, names a field the header does not have or reads through one of its reference '
     + 'fields; a `readonlyWhen` or `requiredWhen` that reads a root other than `record` (the line) and `parent` '
     + '(the header), or a bare name; and any of the three that is not valid CEL or calls an unknown function. On an '
-    + 'object, in `fieldGroups[].formColumns[]` (`expression-invalid`, error): the same `readonlyWhen` and '
-    + '`requiredWhen`; `visibleWhen` was judged there already. Not the shape: the columns of a `grid` field in an '
-    + '`object-form`, and those of an `<ObjectForm subforms>` entry in a page source',
+    + 'object or an object extension, in `fieldGroups[].formColumns[]` (`expression-invalid`, error): the same '
+    + '`readonlyWhen` and `requiredWhen`; `visibleWhen` was judged there already. Not the shape: the columns of a '
+    + '`grid` field in an `object-form`, and those of an `<ObjectForm subforms>` entry in a page source',
   replacement:
     'Write a header field as `parent.FIELD` and, in `readonlyWhen` or `requiredWhen`, a field of the line as '
     + '`record.FIELD`. Move a rule about one line from `visibleWhen` to one of those two. Or remove the condition: '
@@ -31,5 +31,5 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     'os validate reports no page-grid-column-condition-invalid error and no expression-invalid error on a '
     + '`formColumns` entry; a save or publish of every page and object the package carries succeeds.',
-  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'pages'] },
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions', 'pages'] },
 };
