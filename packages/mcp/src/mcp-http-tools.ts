@@ -956,7 +956,7 @@ export interface McpFederationBridge {
   importObject(
     datasource: string,
     remoteName: string,
-    opts: Pick<ImportObjectOpts, 'name' | 'writable' | 'organizationScope'>,
+    opts: Pick<ImportObjectOpts, 'name' | 'writable' | 'organizationScope' | 'rename'>,
   ): Promise<ImportObjectResult>;
 }
 
@@ -4408,7 +4408,8 @@ export function registerFederationTools(
         'so import targets first; the result\'s review lists lossy columns, navigations left out, columns whose ' +
         'digits a field cannot declare, and the digits an import over an existing object narrows. The table\'s ' +
         'key column is saved as the field id; the review says so where the column has another name, or why ' +
-        'no column could be and what to do. ' +
+        'no column could be and what to do: where it names a rename, import again with that rename and, if an ' +
+        'object of the table is already saved, a new name. ' +
         'Requires the federation read and write capabilities.',
       inputSchema: strictToolInput(
         {
@@ -4441,18 +4442,27 @@ export function registerFederationTools(
                 'organization\'s rows. State one when the deployment keeps its organizations apart; do not ' +
                 'guess it, ask the user which one is true of the table.',
             ),
+          rename: z
+            .record(z.string().min(1), z.string().min(1))
+            .optional()
+            .describe(
+              'Remote column to field name, for the columns to name yourself: { "order_no": "id" } saves column ' +
+                'order_no as the field a record is opened by. Use it when the review asks for it. Columns left ' +
+                'out keep the names the import gives them.',
+            ),
         },
       ),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async (
-      args: { datasource: string; remoteName: string } & Pick<ImportObjectOpts, 'name' | 'writable' | 'organizationScope'>,
+      args: { datasource: string; remoteName: string } & Pick<ImportObjectOpts, 'name' | 'writable' | 'organizationScope' | 'rename'>,
     ) => {
       try {
         const result = await bridge.importObject(args.datasource, args.remoteName, {
           ...(args.name !== undefined ? { name: args.name } : {}),
           ...(args.writable !== undefined ? { writable: args.writable } : {}),
           ...(args.organizationScope !== undefined ? { organizationScope: args.organizationScope } : {}),
+          ...(args.rename !== undefined ? { rename: args.rename } : {}),
         });
         return textResult({ object: result });
       } catch (err) {

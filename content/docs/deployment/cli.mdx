@@ -667,8 +667,8 @@ file's header; [Data migrations](#data-migrations) says when. Pointed at a datab
 that lacks `sys_secret` (one that was never booted, or the wrong `--database-url`), it
 does not read the table, since a table that does not exist holds no row: it reports
 nothing to act on, names the tables it did not read, and exits 0. With no build output, no
-config and no database named, it [refuses instead](#data-migrations). Any other read it
-cannot make still refuses and exits 1 (under `--json`: `"error": "scan_failed"`).
+config, no database named and no `sys_metadata` table in the default local file, it
+[refuses instead](#data-migrations). Any other read it cannot make still refuses and exits 1 (under `--json`: `"error": "scan_failed"`).
 
 ```bash
 os secret orphans                                    # report (writes no rows)
@@ -2025,14 +2025,16 @@ database, or boot the deployment once first, to see what it holds.
 
 **Without build output, name the database or have a config.** The build output,
 `dist/objectstack.json`, names the database the project declares. Where it is missing and
-you name no database in `--database-url`, `OS_DATABASE_URL` or a `.env` file, a one-shot
+you name no database in `--database-url`, in `OS_DATABASE_URL`, `DATABASE_URL` or
+`TURSO_DATABASE_URL`, or in a `.env` file that sets one of these, a one-shot
 command (`os migrate`, `os secret`, `os user set-password` and the like) reads the database
 `objectstack.config.ts` declares. A config that declares none means the default local file.
 Two cases stop with exit 1, name what is missing and create no file, with `--apply` too:
 
 - The config does not load. Under `--json` the error is `host_config_unloadable` in most
   commands. A command that needs the deployment's data key stops earlier, with its own
-  error, which names the config.
+  error, which names the config. `os migrate plan` and `os migrate apply` print their report
+  first, and `apply` writes nothing: its `message` is `refused_unloadable_host_config`.
 - There is no config, and the default local file has no `sys_metadata` table
   (`no_build_output` under `--json`).
 

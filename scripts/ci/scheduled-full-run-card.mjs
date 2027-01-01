@@ -722,6 +722,20 @@ const SELF_TEST_CASES = [
     ],
   },
   {
+    label: 'judged already: a red run of a workflow that is tried twice asks for no jobs, and its card does not say that it never started',
+    run: watchedRun(),
+    judged: { run: watchedRun({ run_attempt: 2 }), overLimit: [], tries: ['Red on both tries.'] },
+    api: {
+      'actions.listWorkflowRuns': async () => previousGreenRun,
+      'repos.compareCommitsWithBasehead': async () => compareOf(1),
+      'issues.listForRepo': async () => ({ data: [] }),
+      'issues.create': async () => ({ data: { number: 524 } }),
+    },
+    calls: [LOOKUP, COMPARE, SCAN, createCall('CI')],
+    body: renderArgs({ commits: commitsOf(1), compareUrl: COMPARE_URL, tries: ['Red on both tries.'] }),
+    reports: created(524, 'CI'),
+  },
+  {
     label: 'cancelled: jobs that cannot be read stop the step',
     run: cutRun(),
     api: { 'actions.listJobsForWorkflowRunAttempt': async () => { throw httpError(503, 'No server is currently available'); } },
@@ -878,6 +892,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'never started: a run without a job that ended failure refreshes the open card with the same words': 1,
   'never started: a run without a job that ended cancelled refreshes the open card with the same words': 1,
   'a red run whose jobs cannot be read files its card all the same, and does not say that it never started': 1,
+  'judged already: a red run of a workflow that is tried twice asks for no jobs, and its card does not say that it never started': 1,
   'cancelled: jobs that cannot be read stop the step': 1,
   'cancelled: shards cut off by their own time limit file one card that names each of them': 1,
   'cancelled: a run that a newer run replaced files nothing and reads no board': 1,
@@ -906,7 +921,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'a pm:blocked card whose blocker is a PR closed unmerged is held: the PR shape reaches the judgement, no label write': 1,
 });
 // Deleting a roster entry silences its floor as surely as zeroing it.
-const SELF_TEST_BATTERY_FLOOR = 30;
+const SELF_TEST_BATTERY_FLOOR = 31;
 
 /** Doubles of what github-script hands the step, recording every call. */
 function doubles(caseDef) {
@@ -950,7 +965,7 @@ async function selfTest() {
     seen.set(c.label, (seen.get(c.label) ?? 0) + 1);
     const d = doubles(c);
     try {
-      await fileCardStep({ github: d.github, context: d.context, core: d.core, now: () => FIXED_NOW });
+      await fileCardStep({ github: d.github, context: d.context, core: d.core, now: () => FIXED_NOW, judged: c.judged ?? null });
       if (c.throws) fail(c.label, 'the step was expected to throw and returned');
     } catch (error) {
       if (!c.throws || !error.message.includes(c.throws)) {

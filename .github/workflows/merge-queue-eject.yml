@@ -76,8 +76,9 @@ jobs:
     runs-on: ubuntu-latest
     # 9 minutes: at most 5 for the four steps before the removal, each with its own
     # limit, so the removal keeps 4 for its requests and its read-back, less the
-    # seconds the runner takes to set the job up. ⛔ Without those limits a slow look could leave the audit comment standing and
-    # nothing removed. The self-test pins the sum.
+    # seconds the runner takes to set the job up. ⛔ Without those limits a slow look
+    # could leave the audit comment standing and nothing removed. The self-test pins
+    # the sum.
     timeout-minutes: 9
     permissions:
       actions: read # a red job's steps and its log

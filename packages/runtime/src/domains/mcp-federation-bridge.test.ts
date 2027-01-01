@@ -12,6 +12,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import '@objectstack/metadata'; // its first load is paid here, not inside a clocked case
 import { FEDERATION_READ_CAPABILITY, FEDERATION_WRITE_CAPABILITY } from '@objectstack/rest';
 import { walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 import { buildMcpBridge } from './mcp.js';
@@ -64,8 +65,8 @@ describe('the MCP federation bridge gates on the federation capabilities', () =>
   it('imports for a holder of the read AND write capabilities, with the options as sent', async () => {
     const service = fakeService();
     const { bridge } = bridgeFor([FEDERATION_READ_CAPABILITY, FEDERATION_WRITE_CAPABILITY], service);
-    await bridge.importObject('erp', 'Products', { writable: true });
-    expect(service.calls).toEqual([['importObject', 'erp', 'Products', { writable: true }]]);
+    await bridge.importObject('erp', 'Products', { writable: true, rename: { order_no: 'id' } });
+    expect(service.calls).toEqual([['importObject', 'erp', 'Products', { writable: true, rename: { order_no: 'id' } }]]);
   });
 
   it('refuses the import 403 without the write capability, before the service is looked up', async () => {

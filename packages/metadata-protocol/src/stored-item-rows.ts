@@ -57,6 +57,8 @@ export interface HeldItemRows {
      * through the repository the host answers.
      */
     readonly repo: SysMetadataRepository;
+    /** [#44622] The held rows themselves: every state, every package. */
+    readonly rows: () => Promise<readonly StoredItemRow[]>;
 }
 
 /**
@@ -116,5 +118,5 @@ export function holdItemRows(
                 ),
         },
     }) as ObjectStackProtocolImplementation;
-    return { host: protocolHost(facade), repo };
+    return { host: protocolHost(facade), repo, rows };
 }

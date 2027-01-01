@@ -925,7 +925,7 @@ export function renderBody({
           '',
           `GitHub ended this run as \`${conclusion}\` before any job of it started, so nothing it checks has a result.`,
           "Read GitHub's own message on the run page first: a run is kept from starting by its workflow file or by",
-          'a setting of the repository, not by a test.',
+          'a setting of the repository, or it was cancelled or replaced while it waited, not by a test.',
           '',
         ]
       : []),
@@ -1200,11 +1200,12 @@ export async function jobsOverTheirLimit({ github, owner, repo, run, jobs = null
 //      `main` cancel each other (62 of 100 `CI` push runs and 81 of 100
 //      `Lint & Type Check` push runs in the 2026-10-12 recording), so counting
 //      them would refuse nearly every release for a reason that says nothing
-//      about the tree. One kind is an answer: a SCHEDULED run that a job's own
-//      time limit cut off. GitHub calls it `cancelled` as well, nobody chose it,
-//      and what the job checks has no result, so it decides and is not green.
+//      about the tree. One kind is an answer, on both events: a run that a job's
+//      own time limit cut off. GitHub calls it `cancelled` as well, nobody chose
+//      it, and what the job checks has no result, so it decides and is not green.
 //      `jobsOverTheirLimit` tells the two apart, and the gate refuses while it
-//      cannot say which one a run is;
+//      cannot say which one a run is. A push run without a job was replaced while
+//      it waited (HALF 1), so no time limit cut it off;
 //   3. the NEAREST commit with a candidate decides, and on that commit the
 //      newest run (`run_started_at`, which a re-run moves) -- so an older
 //      green never outvotes a newer red, and a re-run that went green after a
@@ -1262,9 +1263,10 @@ export const RELEASE_PUBLISH_JOB = 'publish';
 
 // How many first-parent commits the window spans, and how many pages of 100
 // runs, in every state, per event per workflow are read. Generous against the 4-hourly
-// schedule (#25771): every merge's own push run carries a verdict since #25373,
-// so the nearest verdict is normally a handful of commits back, and 300
-// schedule runs are 50 days of them. Neither number is a clock: the gate never
+// schedule (#25771). More than half of the push runs are replaced while they wait
+// (HALF 1) and carry no verdict, but the run that starts next does, so the nearest
+// verdict is normally a handful of commits back, and 300 schedule runs are 50 days
+// of them. Neither number is a clock: the gate never
 // asks how OLD the deciding run is, only that it is the nearest one at or
 // before the release commit -- so the cadence moved no freshness window here.
 export const RELEASE_GATE_WINDOW = 400;
@@ -1277,9 +1279,9 @@ const laterTry = (run) => Number(run?.run_attempt) > 1;
 const wasCancelled = (run) => run?.status === 'completed' && NO_VERDICT_CONCLUSIONS.includes(run?.conclusion);
 // Rule 2. `overLimit` is `jobsOverTheirLimit`'s answer: the jobs that reached
 // their own limit, and none when a person or a newer run is on record. Without
-// it nobody has said yet why this scheduled run was cancelled.
+// it nobody has said yet why this run was cancelled.
 const cutOff = (run) => wasCancelled(run) && (run.overLimit ?? []).length > 0;
-const causeOwed = (run) => wasCancelled(run) && run.event === 'schedule' && run.overLimit === undefined;
+const causeOwed = (run) => wasCancelled(run) && run.overLimit === undefined;
 const hasVerdict = (run) => (run?.status === 'completed' && !wasCancelled(run)) || cutOff(run);
 
 // Rule 1-3 and 5: the run that decides for one workflow, or null when none
@@ -1306,7 +1308,7 @@ export function selectFullBatteryRun({ history, runs, workflowFile }) {
 
 // The key of a run's `earlier` record in the map that also holds its borrowed one.
 const earlierKey = (id) => `${id}/earlier`;
-// ...and of why a scheduled run was cancelled.
+// ...and of why a run was cancelled.
 const cancelKey = (id) => `${id}/cancelled`;
 
 /** Rule 2's words for the jobs that ran out of time. */
@@ -1363,7 +1365,7 @@ function withoutVerdict(run, where, earlier) {
 //
 // `borrowRecords` carries rule 5's reading too, under `earlierKey`: what the
 // newest attempt before a run's last one that answered ended with; and rule 2's,
-// under `cancelKey`: `{ overLimit }` or `{ error }` for a cancelled scheduled run.
+// under `cancelKey`: `{ overLimit }` or `{ error }` for a cancelled run.
 //
 // A deciding run whose record has NO entry refuses too and is listed in `pending`,
 // so the live half reads exactly those runs and asks again; nothing defaults a
@@ -1413,10 +1415,18 @@ export function releaseGateVerdict({ history, runsByWorkflow, workflows = RELEAS
     const place = (r) => `run ${r.id} (${r.event}, attempt ${r.run_attempt ?? 1}) on ${String(r.head_sha).slice(0, 10)}, ${distance} first-parent commit(s) before the release commit`;
     const where = `${place(run)}${run.stoppedTry ? `; its attempt ${run.stoppedTry} was cancelled` : ''}`;
     if (causeOwed(run)) {
+      // Distance zero asks for a green ON this commit. A cancelled run behind it, or
+      // one on its first try that is alone there, gives none whatever the reason, so
+      // the reason is not read: the snapshot lane walks past one replaced push after
+      // another. A later try on the commit is read: a green try before it stands (rule 5).
+      if (requireDistanceZero && (distance > 0 || !laterTry(run)) && !selectFullBatteryRun({ history: [releaseCommit], runs: runs.filter((r) => r.id !== run.id), workflowFile: file })) {
+        refusals.push(`${name}: distance zero is required, and no run on the release commit has a verdict: the nearest one was cancelled -- ${where}`);
+        continue;
+      }
       const record = recordOf(cancelKey(run.id));
       if (record === undefined) pending.push({ key: cancelKey(run.id), file, run });
       refusals.push(
-        `${name}: the deciding run was cancelled, and it could not be read whether a job of it was cut off at its own time limit ` +
+        `${name}: the deciding run was cancelled, and nothing on record says whether a time limit or a person ended it ` +
           `(${record?.error ?? 'not read yet'}) -- ${where}. An unread run is not a green one. Release again, and start that run again if it stays so`
       );
       continue;
@@ -1428,7 +1438,8 @@ export function releaseGateVerdict({ history, runsByWorkflow, workflows = RELEAS
       continue;
     }
     let borrowedFrom = null;
-    if (borrows === true && run.event === 'push') {
+    // A push run that was cut off refuses whatever it borrowed.
+    if (borrows === true && run.event === 'push' && !cutOff(run)) {
       const record = recordOf(run.id);
       if (record === undefined) {
         pending.push({ file, runId: run.id, headSha: String(run.head_sha), attempt: run.stoppedTry ? run.run_attempt : null });
@@ -2042,12 +2053,18 @@ function cancelReads({ token, fetchImpl, budget }) {
   };
 }
 
-const overLimitOf = ({ repo, run, ...api }) => {
+// A waiting push run that a newer push replaced ends `cancelled` with no job at all
+// (every one of the 354 cancelled push runs in the gate's listing of 2027-01-01), and
+// no job can have run out of time. On any other event that is a cancel nobody explains.
+const overLimitOf = async ({ repo, run, ...api }) => {
   const [owner, name] = repo.split('/');
-  return jobsOverTheirLimit({ github: cancelReads(api), owner, repo: name, run });
+  const github = cancelReads(api);
+  const jobs = await attemptJobs({ github, owner, repo: name, run });
+  if (run.event === 'push' && jobs.length === 0) return [];
+  return jobsOverTheirLimit({ github, owner, repo: name, run, jobs });
 };
 
-// Rule 2's record of one cancelled scheduled run. A failed read, and a run that
+// Rule 2's record of one cancelled run. A failed read, and a run that
 // nobody explains, is a record too, `{ error }`, which the verdict refuses.
 export async function readCancelRecord({ repo, token, run, fetchImpl = fetch, budget = boardReadBudget() }) {
   try {
@@ -2058,7 +2075,7 @@ export async function readCancelRecord({ repo, token, run, fetchImpl = fetch, bu
 }
 
 // Rule 5's record: the newest attempt before `before` that answered. A cancelled
-// one did when it is a scheduled run's and a time limit cut it off.
+// one did when a time limit cut it off. `event` is the run's.
 export async function readEarlierAnswer({ repo, token, runId, before, event, fetchImpl = fetch, budget = boardReadBudget() }) {
   try {
     for (let attempt = before - 1; attempt >= 1; attempt -= 1) {
@@ -2068,7 +2085,7 @@ export async function readEarlierAnswer({ repo, token, runId, before, event, fet
       const conclusion = read.body?.conclusion;
       if (!conclusion) throw new Error(`GET ${url} answered no conclusion`);
       const stopped = NO_VERDICT_CONCLUSIONS.includes(conclusion);
-      const overLimit = stopped && event === 'schedule' ? await overLimitOf({ repo, token, run: { ...read.body, id: runId, run_attempt: attempt }, fetchImpl, budget }) : [];
+      const overLimit = stopped ? await overLimitOf({ repo, token, run: { ...read.body, id: runId, run_attempt: attempt, event: event ?? read.body.event }, fetchImpl, budget }) : [];
       if (stopped && overLimit.length === 0) continue;
       const startedAt = read.body.run_started_at;
       if (!startedAt) throw new Error(`GET ${url} answered no start time`);
@@ -2086,7 +2103,10 @@ export const readGateRecord = (wanted) =>
 
 // Asks `decide(records)` until its answer lists no `pending` record, reading
 // each pending one once. Every round reads at least one new record, so it ends;
-// the cap turns a runaway into NOT MEASURED rather than a slow gate.
+// the cap turns a runaway into NOT MEASURED rather than a slow gate. What fills it on
+// an ordinary day is a line of pushes that were replaced while they waited, one record
+// each (rule 2). The way out: the line shortens when the run in progress ends, or a run
+// started again on the release commit itself decides without it.
 export const BORROW_RECORD_READS = 50;
 export async function withBorrowRecords(decide, readRecord, cap = BORROW_RECORD_READS) {
   const records = new Map();
@@ -2096,7 +2116,10 @@ export async function withBorrowRecords(decide, readRecord, cap = BORROW_RECORD_
     if ((result?.pending ?? []).length === 0) return { result, records };
     if (pending.length === 0) throw new Error('a record was read and is still pending');
     for (const wanted of pending) {
-      if (records.size >= cap) throw new Error(`more than ${cap} records would be read`);
+      if (records.size >= cap) throw new Error(
+        `more than ${cap} records would be read: too many cancelled runs stand between the release commit and the nearest answer, most often pushes ` +
+          'that were replaced while they waited. Try again when the run in progress on main has ended, or start the run on the release commit again'
+      );
       records.set(wanted.key ?? wanted.runId, await readRecord(wanted));
     }
   }
@@ -2418,12 +2441,12 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'scheduled-full-run card identity and de-dup': 47,
   'card refresh: a stale pm:blocked (the measured #23885 sequence)': 22,
   'release gate: the selection rule on the recorded 2026-10-12 listing': 8,
-  'release gate: the selection rule on synthetic runs': 30,
+  'release gate: the selection rule on synthetic runs': 31,
   'release gate: the read path retries a transient answer, inside one budget per run': 18,
   'release gate: release.yml wiring': 7,
-  'release gate: distance zero and the snapshot commit, machine-readable': 14,
+  'release gate: distance zero and the snapshot commit, machine-readable': 17,
   'the next snapshot card: identity, case and body': 14,
-  'release gate: a borrowed push verdict': 16,
+  'release gate: a borrowed push verdict': 18,
   'queue verdict: the push probe': 19,
   'push base: the commit a push run diffs from': 15,
 });
@@ -3132,6 +3155,9 @@ async function selfTest() {
     if (!renderBody({ ...args, neverStarted: true }).includes('## The run never started\nGitHub ended this run as `startup_failure` before any job of it started')) {
       throw new Error('body: a run that never started is not said to have');
     }
+    if (!renderBody({ ...args, neverStarted: true }).includes('or it was cancelled or replaced while it waited, not by a test')) {
+      throw new Error('body: a run that never started does not say that it may have been cancelled or replaced');
+    }
     if (renderBody(args).includes('never started')) throw new Error('body: a run is said to have never started and nobody read that');
   });
 
@@ -3564,6 +3590,9 @@ async function selfTest() {
   const recorded = JSON.parse(
     readFileSync(fileURLToPath(new URL('../fixtures/release-full-battery/runs-2026-10-12.json', import.meta.url)), 'utf8')
   );
+  // A listing does not say why a run was cancelled: every one recorded here was stopped
+  // by a newer push, as rule 2's reader would answer.
+  for (const r of Object.values(recorded.runs).flat()) if (r.conclusion === 'cancelled') r.overLimit = [];
   // The recording holds runs of exactly the two workflows the roster names.
   // The cases below judge those two, EXPLICITLY -- the roster, not the
   // fixture, decides what a release reads -- and the firing control after the
@@ -3793,28 +3822,29 @@ async function selfTest() {
       if (!v.ok || v.chosen[0].runId !== decides) throw new Error(`second try: ${label} changed the verdict (${v.refusals.join(' | ')})`);
     }
   });
-  // RULE 2, a cancelled SCHEDULED run: asked for, and an answer when a job of it was
-  // cut off at its own time limit. A push run is passed over unasked.
+  // RULE 2, a cancelled run, scheduled or pushed: asked for, and an answer when a job of
+  // it was cut off at its own time limit.
   const CUT_OFF = [{ id: 7, name: 'Test UI (2/16)', detail: 'The job has exceeded the maximum execution time of 30m0s' }];
   const cancelledFirst = (record, extra = {}, others = [OLDER_GREEN]) => {
     const runs = [run(1, 1, 'cancelled', { overLimit: undefined, ...extra }), ...others];
-    return withEarlier(runs, undefined, { borrowRecords: new Map([['1/cancelled', record], [1, { record: 'full' }]].filter(([, r]) => r)) });
+    return withEarlier(runs, undefined, { borrowRecords: new Map([['1/cancelled', record]].filter(([, r]) => r)) });
   };
-  await check(() => {
-    const asked = cancelledFirst(undefined);
-    if (asked.ok || asked.pending.length !== 1 || asked.pending[0].key !== '1/cancelled' || asked.pending[0].run?.id !== 1 || !asked.refusals[0].includes('not read yet')) throw new Error(`cut off: a cancelled scheduled run must be asked for and refused: ${JSON.stringify(asked)}`);
-    const cut = cancelledFirst({ overLimit: CUT_OFF });
-    const want = `CI: the newest full-battery run at or before the release commit was cut off: the job \`Test UI (2/16)\` reached its own time limit, so what it checks has no result -- run 1 (schedule, attempt 1) on ${H[1].slice(0, 10)}`;
+  for (const event of FULL_BATTERY_EVENTS) await check(() => {
+    const asked = cancelledFirst(undefined, { event });
+    if (asked.ok || asked.pending.length !== 1 || asked.pending[0].key !== '1/cancelled' || asked.pending[0].run?.id !== 1 || !asked.refusals[0].includes('not read yet')) throw new Error(`cut off: a cancelled ${event} run must be asked for and refused: ${JSON.stringify(asked)}`);
+    // `pending` is empty: what a cut-off push run borrowed is not asked, for it refuses either way.
+    const cut = cancelledFirst({ overLimit: CUT_OFF }, { event });
+    const want = `CI: the newest full-battery run at or before the release commit was cut off: the job \`Test UI (2/16)\` reached its own time limit, so what it checks has no result -- run 1 (${event}, attempt 1) on ${H[1].slice(0, 10)}`;
     if (cut.ok || cut.pending.length !== 0 || cut.refusals.length !== 1 || !cut.refusals[0].startsWith(want)) throw new Error(`cut off: the older green carried the release: ${cut.refusals.join(' | ')}`);
-    const two = cancelledFirst({ overLimit: [...CUT_OFF, ...CUT_OFF] });
+    const two = cancelledFirst({ overLimit: [...CUT_OFF, ...CUT_OFF] }, { event });
     if (!two.refusals[0]?.includes('cut off: 2 jobs reached their own time limit (the first is `Test UI (2/16)`)')) throw new Error(`cut off: two jobs are told as ${two.refusals.join(' | ')}`);
-    const unread = cancelledFirst({ error: 'HTTP 403' });
-    if (unread.ok || unread.pending.length !== 0 || !unread.refusals[0].includes('it could not be read whether a job of it was cut off at its own time limit (HTTP 403)')) throw new Error(`cut off: an unread reason must refuse and say so: ${unread.refusals.join(' | ')}`);
+    const unread = cancelledFirst({ error: 'HTTP 403' }, { event });
+    if (unread.ok || unread.pending.length !== 0 || !unread.refusals[0].includes('the deciding run was cancelled, and nothing on record says whether a time limit or a person ended it (HTTP 403)')) throw new Error(`cut off: an unread reason must refuse and say so: ${unread.refusals.join(' | ')}`);
   });
   await check(() => {
     for (const [label, v, decides] of [
       ['a run that a person stopped', cancelledFirst({ overLimit: [] }), 2],
-      ['a push run', cancelledFirst(undefined, { event: 'push' }), 2],
+      ['a push run that a newer one replaced', cancelledFirst({ overLimit: [] }, { event: 'push' }), 2],
       ['a cut-off run behind the answer', cancelledFirst(undefined, {}, [run(5, 0, 'success')]), 5],
       ['a newer green of the same commit', cancelledFirst(undefined, {}, [run(5, 1, 'success')]), 5],
     ]) {
@@ -4079,7 +4109,7 @@ async function selfTest() {
     const gate = (latest, attempts, why = {}) => readPathGate((at) => {
       if (at.event === 'attempt') return at.file === `run ${latest.id}` && attempts[at.page - 1] ? attempts[at.page - 1] : { status: 500 };
       if (at.event === 'jobs' || at.event === 'annotations') return why[at.event]?.(at) ?? null;
-      return at.file === 'ci.yml' && at.event === 'schedule' ? { body: { workflow_runs: [latest, older] } } : null;
+      return at.file === 'ci.yml' ? { body: { workflow_runs: at.event === latest.event ? [latest, older] : [] } } : null;
     });
     const ended = (conclusion, startedAt = '2026-10-19T07:00:00Z') => ({ body: { conclusion, run_started_at: startedAt } });
     const LIMIT = 'The job has exceeded the maximum execution time of 30m0s';
@@ -4092,6 +4122,8 @@ async function selfTest() {
     const CUT = 'was cut off: the job `Test Core (1/2)` reached its own time limit, so what it checks has no result -- run 4100';
     const first = newest('completed', 'cancelled', 1);
     const second = newest('completed', 'cancelled');
+    const pushed = (latest) => ({ ...latest, event: 'push' });
+    const noJob = { jobs: () => ({ body: { jobs: [] } }) };
     for (const [label, latest, attempts, exit, requests, want, why] of [
       ['under way after a red', newest('in_progress', null), [ended('failure')], EXIT_FINDINGS, 5, 'release refused -- CI: the gate waits for run 4100'],
       ['under way, first try unread', newest('in_progress', null), [{ status: 404 }], EXIT_FINDINGS, 5, 'could not be read'],
@@ -4108,11 +4140,21 @@ async function selfTest() {
       ['cut off at a job\'s limit', first, [], EXIT_FINDINGS, 6, CUT, limit],
       ['cut off on the second try, after a green', second, [ended('success')], EXIT_FINDINGS, 6, CUT, limit],
       ['cancelled after a cut-off', second, [ended('cancelled')], EXIT_FINDINGS, 9, `${CUT} (schedule, attempt 1)`, firstCut],
-      ['cancelled, its jobs unread', first, [], EXIT_FINDINGS, 5, 'it could not be read whether a job of it was cut off at its own time limit (GET https://api.github.com/repos/o/r/actions/runs/4100/attempts/1/jobs?per_page=100&page=1 -> HTTP 404', { jobs: () => ({ status: 404 }) }],
+      ['cancelled, its jobs unread', first, [], EXIT_FINDINGS, 5, 'nothing on record says whether a time limit or a person ended it (GET https://api.github.com/repos/o/r/actions/runs/4100/attempts/1/jobs?per_page=100&page=1 -> HTTP 404', { jobs: () => ({ status: 404 }) }],
       ['cancelled, the reason of a job unread', first, [], EXIT_FINDINGS, 6, 'check-runs/900/annotations?per_page=100 -> HTTP 403', { annotations: () => ({ status: 403 }) }],
       ['cancelled, an answer with no list', first, [], EXIT_FINDINGS, 5, 'answered no list', { jobs: () => ({ body: {} }) }],
       ['cancelled, and no job says why', first, [], EXIT_FINDINGS, 6, 'was cancelled and no job says why', { annotations: () => ({ body: [] }) }],
       ['cancelled every time, the first for no stated reason', second, [ended('cancelled')], EXIT_FINDINGS, 9, 'run 4100 was cancelled and no job says why', { ...firstCut, annotations: (at) => (at.file === 'run 901' ? { body: [] } : null) }],
+      // ...and the same answers on a push run.
+      ['a push cut off', pushed(first), [], EXIT_FINDINGS, 6, `${CUT} (push, attempt 1)`, limit],
+      ['a push stopped by a person', pushed(first), [], 0, 6, 'CI: success -- run 4000'],
+      ['a push cancelled after a cut-off', pushed(second), [ended('cancelled')], EXIT_FINDINGS, 9, `${CUT} (push, attempt 1)`, firstCut],
+      ['a push cancelled, its jobs unread', pushed(first), [], EXIT_FINDINGS, 5, 'nothing on record says whether a time limit or a person ended it (GET', { jobs: () => ({ status: 404 }) }],
+      ['a push cancelled, and no job says why', pushed(first), [], EXIT_FINDINGS, 6, 'was cancelled and no job says why', { annotations: () => ({ body: [] }) }],
+      // A push that was replaced while it waited has no job. No other event has that reason.
+      ['a push replaced while it waited', pushed(first), [], 0, 5, 'CI: success -- run 4000', noJob],
+      ['a push with no job on either try', pushed(second), [ended('cancelled')], EXIT_FINDINGS, 7, 'which is no answer', noJob],
+      ['a scheduled run with no job', first, [], EXIT_FINDINGS, 5, 'The run lists no cancelled job', noJob],
     ]) {
       const g = await gate(latest, attempts, why);
       if (g.exit !== exit || g.calls.length !== requests || !g.said.includes(want)) throw new Error(`read path: ${label}: exit ${g.exit} after ${g.calls.length} requests: ${g.said}`);
@@ -4307,6 +4349,42 @@ async function selfTest() {
     if (head(undefined)?.pending?.[0]?.key !== '5/cancelled') throw new Error('snapshot: a cancelled scheduled run on the head was not asked for');
     if (head({ overLimit: CUT_OFF })?.commit !== H[1]) throw new Error('snapshot: a head whose scheduled run was cut off was named');
     if (head({ overLimit: [] })?.commit !== H[0]) throw new Error('snapshot: a scheduled run that a person stopped took the head away');
+  });
+  await check(() => {
+    // A replaced push alone on its commit, or behind it, cannot make the commit green whatever
+    // ended it, so the distance-zero walk asks for nothing. The stable gate asks.
+    const runsByWorkflow = {
+      'ci.yml': [0, 1].map((at) => run(8 + at, at, 'cancelled', { event: 'push', overLimit: undefined })).concat(run(2, 2, 'success')),
+      'lint.yml': [run(3, 0, 'success'), run(4, 2, 'success')].map((r) => ({ ...r, path: '.github/workflows/lint.yml' })),
+    };
+    const picked = selectSnapshotCommit({ history: H, runsByWorkflow });
+    if (picked?.commit !== H[2]) throw new Error(`snapshot: a replaced push alone on its commit was asked for: ${JSON.stringify(picked?.pending)}`);
+    const strict = releaseGateVerdict({ history: H, runsByWorkflow, requireDistanceZero: true });
+    if (strict.ok || strict.pending.length !== 0 || !strict.refusals[0].includes('no run on the release commit has a verdict')) throw new Error(`distance zero: a cancelled run alone on the commit: ${JSON.stringify(strict)}`);
+    const behind = { ...runsByWorkflow, 'ci.yml': [run(9, 1, 'cancelled', { run_attempt: 2, overLimit: undefined })] };
+    if (releaseGateVerdict({ history: H, runsByWorkflow: behind, requireDistanceZero: true }).pending.length !== 0) throw new Error('distance zero: a later try behind the commit was asked for');
+    if (releaseGateVerdict({ history: H, runsByWorkflow }).pending[0]?.key !== '8/cancelled') throw new Error('distance zero: the stable gate stopped asking why the nearest run was cancelled');
+  });
+  for (const event of FULL_BATTERY_EVENTS) await check(async () => {
+    // A later try alone on the head, cancelled, is read all the same: the green try before
+    // it stands (rule 5), and the head is named. In the live order, so both records are asked for.
+    const asked = [];
+    const { result } = await withBorrowRecords(
+      (borrowRecords) => selectSnapshotCommit({
+        history: H,
+        borrowRecords,
+        runsByWorkflow: {
+          'ci.yml': [run(1, 0, 'cancelled', { event, run_attempt: 2, overLimit: undefined }), run(2, 1, 'success')],
+          'lint.yml': [run(3, 0, 'success'), run(4, 1, 'success')].map((r) => ({ ...r, path: '.github/workflows/lint.yml' })),
+        },
+      }),
+      async (wanted) => {
+        asked.push(wanted.key ?? wanted.runId);
+        return wanted.run ? { overLimit: [] } : wanted.before ? GREEN_BEFORE : { record: 'full' };
+      }
+    );
+    const want = ['1/cancelled', '1/earlier', ...(event === 'push' ? [1] : [])];
+    if (result?.commit !== H[0] || asked.join() !== want.join()) throw new Error(`snapshot: a green before a cancelled ${event} try, alone on the head: named ${result?.commit?.slice(0, 4)}, asked for ${asked.join()}`);
   });
   await check(() => {
     // Two runs on the head, one tried again and cancelled: the newer answer names it or not.
@@ -4554,8 +4632,28 @@ async function selfTest() {
     // borrowed record is read on that attempt too, not on the cancelled one.
     const stopped = { ...pushRun(11, 0), conclusion: 'cancelled', run_attempt: 2 };
     const route = liveRoute({ ciRuns: [stopped] });
-    const g = await liveGate((url) => (url.endsWith('/actions/runs/11/attempts/1') ? { body: { conclusion: 'success', run_started_at: '2026-10-12T01:00:00Z' } } : route(url)));
+    const g = await liveGate((url) => (url.endsWith('/actions/runs/11/attempts/1') ? { body: { conclusion: 'success', run_started_at: '2026-10-12T01:00:00Z' } }
+      : url.includes('/actions/runs/11/attempts/2/jobs?') ? { body: { jobs: [] } } : route(url)));
     if (g.exit !== 0 || g.verdict.chosen[0].attempt !== 1 || g.verdict.chosen[0].borrowedFrom !== 21 || !g.calls.some((u) => u.includes('/actions/runs/11/attempts/1/jobs'))) throw new Error(`borrowed live: a green first try before a cancelled one: exit ${g.exit}, ${g.lines.join(' | ')}`);
+  });
+  await check(async () => {
+    // A line of pushes that were replaced while they waited, one record each: as many as the
+    // cap are read and passed over, and one more is NOT MEASURED, with what fills it and the way out.
+    const inLine = (length) => {
+      const line = [H[0], ...Array.from({ length }, (_, i) => String(i + 1).padStart(40, 'a'))];
+      const replaced = line.slice(0, length).map((head_sha, i) => ({ ...pushRun(1000 + i, 0), head_sha, conclusion: 'cancelled' }));
+      return liveGate(liveRoute({ ciRuns: [...replaced, { ...run(1, 0, 'success'), head_sha: line[length] }], jobs: [] }), { readHistory: () => line });
+    };
+    const full = await inLine(BORROW_RECORD_READS);
+    if (full.exit !== 0 || full.verdict.chosen[0].distance !== BORROW_RECORD_READS) throw new Error(`cap: ${BORROW_RECORD_READS} replaced pushes: exit ${full.exit}, ${full.lines.join(' | ')}`);
+    const over = await inLine(BORROW_RECORD_READS + 1);
+    if (over.exit !== EXIT_PREREQUISITE_NOT_MET || !over.lines[0].includes('pushes that were replaced while they waited. Try again when the run in progress on main has ended')) throw new Error(`cap: one more: exit ${over.exit}, ${over.lines.join(' | ')}`);
+  });
+  await check(async () => {
+    // A caller that names no event gets the attempt's own: a push without a job was replaced.
+    const { fetchImpl } = stubApi((url) => ({ body: url.includes('/jobs?') ? { jobs: [] } : { conclusion: 'cancelled', event: 'push' } }));
+    const earlier = await readEarlierAnswer({ repo: 'o/r', token: 't', runId: 11, before: 2, fetchImpl });
+    if (earlier.attempt !== null) throw new Error(`borrowed live: an earlier attempt read without its event: ${JSON.stringify(earlier)}`);
   });
   await check(async () => {
     // The jobs read fails: REFUSED (exit 1, naming the read), not passed and not NOT MEASURED.

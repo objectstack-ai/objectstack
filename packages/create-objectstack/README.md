@@ -28,7 +28,7 @@ npx create-objectstack my-app --skip-install
 
 | Template | Source | Description |
 | --- | --- | --- |
-| `starter` *(default, recommended)* | bundled (offline) | Companies, contacts and help articles, with tasks and notes from the platform in the menu — ready to extend |
+| `starter` *(default, recommended)* | bundled (offline) | Sample companies, contacts and help articles, with an overview dashboard — ready to extend |
 | `blank` | bundled (offline) | An empty project: no app, no objects, ready for your own |
 
 Without `--template`, a terminal run asks which one to start from; a
@@ -113,8 +113,8 @@ my-app/
     │                            # contacts, a grid for articles
     ├── data/                    # sample companies, contacts and articles
     ├── datasets/, dashboards/   # company and contact counts, the Overview
-    ├── apps/starter.app.ts      # the menu: companies, contacts, articles,
-    │                            # the platform's tasks and notes, the Overview
+    ├── apps/starter.app.ts      # the menu: companies, contacts, articles
+    │                            # and the Overview
     ├── knowledge/               # the help articles, searchable by meaning
     ├── security/                # the member and staff permission sets
     ├── translations/            # one file per chosen language

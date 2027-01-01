@@ -1057,14 +1057,22 @@ export class SharingServicePlugin implements Plugin {
     // the `kernel:ready` mount finds none and the doors would be served nowhere.
     const doors: SharingHttpDoors = { mount: (http) => this.mountHttpDoorsOn(http, ctx) };
     ctx.registerService(SHARING_HTTP_DOORS_SERVICE, doors);
-    // [ADR-0117 D9] Bound in `init`, before any plugin starts: seed data is
+    // [ADR-0117 D9] Both bound in `init`, before any plugin starts: seed data is
     // written while they do. Bound again in a transaction at `kernel:ready`.
     let engine: unknown;
     try { engine = ctx.getService('objectql'); } catch { /* none yet: `kernel:ready` looks again */ }
+    this.bindParentCycle(ctx, engine, { starting: true });
     this.bindCompanyLimit(ctx, engine, { starting: true });
     // [#46525] The watch on writes is in place before the first request.
     if (engine) watchHeldReads(engine as OwnershipQueueEngine);
     ctx.logger.info('SharingServicePlugin: schema registered');
+  }
+
+  /** Bind the refusal of a unit that would sit under itself (`business-unit-parent-cycle-guard.ts`). */
+  private bindParentCycle(ctx: PluginContext, engine: unknown, when: { starting?: boolean; requireTransaction?: boolean }): void {
+    const host = engine as Partial<IObjectQLEngine> | null | undefined;
+    if (typeof host?.registerHook !== 'function' || typeof host.unregisterHooksByPackage !== 'function') return;
+    bindBusinessUnitParentCycleGuard(host as any, { ...when, logger: ctx.logger as any });
   }
 
   /** Bind the guard on how many companies an organization may have (`company-limit-guard.ts`). */
@@ -1312,11 +1320,10 @@ export class SharingServicePlugin implements Plugin {
       // A business-unit parent change that would make a unit its own ancestor
       // is refused (`business-unit-parent-cycle-guard.ts`). Bound here because
       // this plugin registers `sys_business_unit`, so the guard is present
-      // wherever the table is, for every writer of it.
+      // wherever the table is, for every writer of it. The second binding, for
+      // the reason the company limit has one below.
       try {
-        if (typeof engine.registerHook === 'function' && typeof engine.unregisterHooksByPackage === 'function') {
-          bindBusinessUnitParentCycleGuard(engine as any);
-        }
+        this.bindParentCycle(ctx, engine, { requireTransaction: engine.canRequireTransaction?.('sys_business_unit') === true });
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: business-unit parent-loop guard not bound', { error: err?.message });
       }

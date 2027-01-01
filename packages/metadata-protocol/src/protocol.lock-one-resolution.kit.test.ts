@@ -48,6 +48,7 @@
  * is neither a shard file nor this one is refused loudly.
  */
 
+import './lint-root-preload.testkit.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -173,12 +174,14 @@ export const POSITIONS: ReadonlyArray<{
  * that varies it, or `'one item'` for the name every row addresses. Keyed by
  * `ItemAddressField`, so a field added to the address without an entry here
  * fails the typecheck, and the completeness check below fails the run, naming
- * it.
+ * it. [#44622] `object` is an action's alone, and this table's item is a view:
+ * its axis is the action pair's own table (`lock-action-object.testkit.ts`).
  */
-export const ADDRESS_AXES: { readonly [F in ItemAddressField]: AxisName | 'one item' } = {
+export const ADDRESS_AXES: { readonly [F in ItemAddressField]: AxisName | 'one item' | 'the action pair' } = {
     type: 'requestSpelling',
     name: 'one item',
     packageId: 'requestPackage',
+    object: 'the action pair',
 };
 
 interface Row {
