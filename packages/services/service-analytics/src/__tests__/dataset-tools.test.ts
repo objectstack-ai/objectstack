@@ -1573,73 +1573,6 @@ describe('[#34919] list_datasets nextStep on examples/app-crm — the decision e
   });
 });
 
-describe('list_datasets with terms: a dataset the terms lead to nothing in comes back short', () => {
-  async function ask(input: Record<string, unknown>, ctx: ExecutionContext = ADMIN, load: () => Promise<unknown> = loadCrm) {
-    const { service } = await bootWired();
-    const out = await service.datasetTools({ loadDatasets: load as never }).listDatasets(input, ctx);
-    expect(ListDatasetsOutputSchema.parse(out)).toEqual(out);
-    // `shortNote` is there exactly when an entry is short.
-    expect('shortNote' in out).toBe(out.datasets.some((d) => d.short !== undefined));
-    return out;
-  }
-  const shortNames = (out: ListOut) => out.datasets.filter((d) => d.short !== undefined).map((d) => d.name);
-  const SHORT_LINE_ITEMS = {
-    name: 'crm_line_item_metrics',
-    label: 'Line Item Metrics',
-    object: 'crm_opportunity_line_item',
-    short: { measures: ['Line Amount', 'Quantity'] },
-    dimensions: [],
-    measures: [],
-    matches: [],
-  };
-
-  it('the matched dataset is the entry a call without terms lists; the other keeps its object and its measures\' labels', async () => {
-    const whole = await ask({});
-    expect(shortNames(whole)).toEqual([]);
-    const out = await ask({ terms: ['商机数'] });
-    expect(out.datasets).toEqual([{ ...whole.datasets[0], matches: [{ term: '商机数', member: 'measures.opp_count', matchedOn: 'synonym' }] }, SHORT_LINE_ITEMS]);
-  });
-
-  it('a match on a dimension alone keeps its dataset whole: the answer may be grouped by it', async () => {
-    const out = await ask({ terms: ['product'] });
-    expect(shortNames(out)).toEqual(['crm_opportunity_metrics']);
-    expect(out.datasets[1].dimensions.map((d) => d.name)).toEqual(['product']);
-  });
-
-  it('a dataset with a candidate is whole, so the question can list what each reading is', async () => {
-    const out = await ask({ terms: ['明细'] });
-    expect(out.nextStep!.decision).toBe('candidates_only');
-    expect(shortNames(out)).toEqual(['crm_opportunity_metrics']);
-  });
-
-  it('a term that leads nowhere leaves the client the object and the measures of every dataset, for the line the fallback adds', async () => {
-    const out = await ask({ terms: ['库存周转'] });
-    expect(out.nextStep!.decision).toBe('no_measure');
-    expect(out.datasets.map((d) => [d.name, d.object, d.short!.measures])).toEqual([
-      ['crm_opportunity_metrics', 'crm_opportunity', ['Opportunities', 'Total Amount', 'Avg Deal Size']],
-      ['crm_line_item_metrics', 'crm_opportunity_line_item', ['Line Amount', 'Quantity']],
-    ]);
-  });
-
-  it('a short entry says that members are withheld and names none of them', async () => {
-    const [pipeline] = (await ask({ terms: ['库存周转'] }, ME, loadSaved)).datasets;
-    expect(pipeline.membersWithheld).toBe(true);
-    expect(pipeline.short).toEqual({ measures: ['营收', 'Deals'] });
-    expect(JSON.stringify(pipeline)).not.toMatch(/Margin|Secret/);
-  });
-
-  it('an empty list of terms asks for the whole catalogue', async () => {
-    expect(shortNames(await ask({ terms: [] }))).toEqual([]);
-  });
-
-  it('the note names the call that lists every entry whole, in each language the next step is written in', async () => {
-    const notes = [];
-    for (const ctx of FOUR_LOCALES) notes.push((await ask({ terms: ['商机数'] }, ctx)).shortNote!);
-    expect(new Set(notes).size).toBe(FOUR_LOCALES.length);
-    for (const note of notes) for (const word of ['`short`', 'list_datasets', 'terms']) expect(note).toContain(word);
-  });
-});
-
 describe('[#34919] list_datasets nextStep — the precedence among mixed cases', () => {
   async function decide(terms: string[]) {
     const { service } = await bootWired();
@@ -1918,6 +1851,73 @@ describe('[#34919] list_datasets nextStep — an incomplete catalogue says so (N
     const out = await service.datasetTools({ loadDatasets: loadCrm }).listDatasets({ terms: ['商机数'] }, ADMIN);
     expect(out).toMatchObject({ partial: true, nextStep: { decision: 'no_measure' } });
     expect(out.nextStep!.note).toContain('incomplete');
+  });
+});
+
+describe('list_datasets with terms: a dataset the terms lead to nothing in comes back short', () => {
+  async function ask(input: Record<string, unknown>, ctx: ExecutionContext = ADMIN, load: () => Promise<unknown> = loadCrm) {
+    const { service } = await bootWired();
+    const out = await service.datasetTools({ loadDatasets: load as never }).listDatasets(input, ctx);
+    expect(ListDatasetsOutputSchema.parse(out)).toEqual(out);
+    // `shortNote` is there exactly when an entry is short.
+    expect('shortNote' in out).toBe(out.datasets.some((d) => d.short !== undefined));
+    return out;
+  }
+  const shortNames = (out: ListOut) => out.datasets.filter((d) => d.short !== undefined).map((d) => d.name);
+  const SHORT_LINE_ITEMS = {
+    name: 'crm_line_item_metrics',
+    label: 'Line Item Metrics',
+    object: 'crm_opportunity_line_item',
+    short: { measures: ['Line Amount', 'Quantity'] },
+    dimensions: [],
+    measures: [],
+    matches: [],
+  };
+
+  it('the matched dataset is the entry a call without terms lists; the other keeps its object and its measures\' labels', async () => {
+    const whole = await ask({});
+    expect(shortNames(whole)).toEqual([]);
+    const out = await ask({ terms: ['商机数'] });
+    expect(out.datasets).toEqual([{ ...whole.datasets[0], matches: [{ term: '商机数', member: 'measures.opp_count', matchedOn: 'synonym' }] }, SHORT_LINE_ITEMS]);
+  });
+
+  it('a match on a dimension alone keeps its dataset whole: the answer may be grouped by it', async () => {
+    const out = await ask({ terms: ['product'] });
+    expect(shortNames(out)).toEqual(['crm_opportunity_metrics']);
+    expect(out.datasets[1].dimensions.map((d) => d.name)).toEqual(['product']);
+  });
+
+  it('a dataset with a candidate is whole, so the question can list what each reading is', async () => {
+    const out = await ask({ terms: ['明细'] });
+    expect(out.nextStep!.decision).toBe('candidates_only');
+    expect(shortNames(out)).toEqual(['crm_opportunity_metrics']);
+  });
+
+  it('a term that leads nowhere leaves the client the object and the measures of every dataset, for the line the fallback adds', async () => {
+    const out = await ask({ terms: ['库存周转'] });
+    expect(out.nextStep!.decision).toBe('no_measure');
+    expect(out.datasets.map((d) => [d.name, d.object, d.short!.measures])).toEqual([
+      ['crm_opportunity_metrics', 'crm_opportunity', ['Opportunities', 'Total Amount', 'Avg Deal Size']],
+      ['crm_line_item_metrics', 'crm_opportunity_line_item', ['Line Amount', 'Quantity']],
+    ]);
+  });
+
+  it('a short entry says that members are withheld and names none of them', async () => {
+    const [pipeline] = (await ask({ terms: ['库存周转'] }, ME, loadSaved)).datasets;
+    expect(pipeline.membersWithheld).toBe(true);
+    expect(pipeline.short).toEqual({ measures: ['营收', 'Deals'] });
+    expect(JSON.stringify(pipeline)).not.toMatch(/Margin|Secret/);
+  });
+
+  it('an empty list of terms asks for the whole catalogue', async () => {
+    expect(shortNames(await ask({ terms: [] }))).toEqual([]);
+  });
+
+  it('the note names the call that lists every entry whole, in each language the next step is written in', async () => {
+    const notes = [];
+    for (const ctx of FOUR_LOCALES) notes.push((await ask({ terms: ['商机数'] }, ctx)).shortNote!);
+    expect(new Set(notes).size).toBe(FOUR_LOCALES.length);
+    for (const note of notes) for (const word of ['`short`', 'list_datasets', 'terms']) expect(note).toContain(word);
   });
 });
 
