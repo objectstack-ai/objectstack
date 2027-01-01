@@ -205,30 +205,31 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
   const navRow = (item: NavigationItem) => {
     const Icon = getIcon(resolveNavKindIcon(item) ?? resolveNavItemIcon(item));
     const label = resolveNavItemLabel(item, t, undefined, language);
+    const unknownName = item.type === 'action' ? undefined : resolveHref(item, basePath, templateContext).unknownName;
+    if (unknownName !== undefined) {
+      // Not `disabled`: the keyboard would skip the row, and its reason with it.
+      return (
+        <DropdownMenuItem
+          key={item.id}
+          aria-disabled="true"
+          onSelect={(event) => event.preventDefault()}
+          className="cursor-not-allowed items-start"
+          data-testid={`account-menu-item-${item.id}`}
+        >
+          <Icon className="me-2 mt-0.5 h-4 w-4 opacity-50" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate opacity-50">{label}</span>
+            <span className="block text-xs text-muted-foreground">{describeUnknownNavName(unknownName)}</span>
+          </span>
+        </DropdownMenuItem>
+      );
+    }
     let open: () => void;
     let leaves = false;
     if (item.type === 'action') {
       open = () => dispatchNavAction(item);
     } else {
-      const { href, external, server, unknownName } = resolveHref(item, basePath, templateContext);
-      if (unknownName !== undefined) {
-        // Not `disabled`: the keyboard would skip the row, and its reason with it.
-        return (
-          <DropdownMenuItem
-            key={item.id}
-            aria-disabled="true"
-            onSelect={(event) => event.preventDefault()}
-            className="cursor-not-allowed items-start"
-            data-testid={`account-menu-item-${item.id}`}
-          >
-            <Icon className="me-2 mt-0.5 h-4 w-4 opacity-50" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate opacity-50">{label}</span>
-              <span className="block text-xs text-muted-foreground">{describeUnknownNavName(unknownName)}</span>
-            </span>
-          </DropdownMenuItem>
-        );
-      }
+      const { href, external, server } = resolveHref(item, basePath, templateContext);
       // A server path leaves the console by a document load, by the url action's rule (objectstack#40204).
       leaves = external || Boolean(server) || ABSOLUTE_HREF.test(href);
       open = external
