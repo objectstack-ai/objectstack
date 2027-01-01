@@ -429,6 +429,8 @@ describe('the rule, with no server', () => {
       ["enum('s','Y')", general, ['ß', 'S'], ['zz', '1']],
       ["enum('q','Ü')", 'latin1_swedish_ci', ['y', 'Ü'], ['1']],
       ["enum('2²')", 'utf8mb4_0900_ai_ci', ['22'], []],
+      // MySQL skips six plain spaces before a place. U+FEFF has no weight, so it is the member `2` to the server.
+      ["enum('1','2','3')", 'utf8mb4_0900_ai_ci', ['\ufeff2', '\u00a02', '\u20032'], [' \t\n\v\f\r2', '\t+2']],
       ["enum('E','y')", 'big5_chinese_ci', ['`', '~'], ['zz']],
       ["enum('i','u')", 'utf8mb4_lt_0900_ai_ci', ['y'], ['1']],
       ["enum('i','u')", 'utf8mb4_uca1400_roman_ai_cs', ['J', 'V'], ['1']],

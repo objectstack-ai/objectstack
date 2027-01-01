@@ -152,19 +152,21 @@ const OWN_LETTERS = /lithuanian|_l[tv]_|hungarian|_hu_|roman|_la_|^macce/;
 const NOT_PLAIN = /[^\x20-\x7e]|[`~]/;
 
 /**
- * Whether the server may take `text` for `member`: never `false` where it does.
+ * Whether the server may take `text` for a member: never `false` where it does.
  * Two plain texts differ by more than their case in every collation of MySQL 8.0 and
  * MariaDB 10.11 but those of {@link OWN_LETTERS}, and a digit is no other plain
  * character in any. The rest, such as `\u00df` for `s`, is in the server's own tables
- * and is left to it.
+ * and is left to it. The text is read once, not for each member.
  */
-function mayBeMember(text: string, member: string, collation: string): boolean {
-  if (text === member) return true;
+function mayBeMember(text: string, { members, collation }: StoredMembers): boolean {
+  if (members.includes(text)) return true;
   if (/_bin$/.test(collation)) return false;
-  // Read as a place where it is no member, with spaces or a sign before it too.
-  if (/^\s*[-+]?\d+$/.test(text)) return NOT_PLAIN.test(member) && /\p{N}/u.test(member);
-  if (NOT_PLAIN.test(text) || NOT_PLAIN.test(member) || OWN_LETTERS.test(collation)) return true;
-  return !/^binary$|_cs$/.test(collation) && text.toLowerCase() === member.toLowerCase();
+  // Read as a place where it is no member, with a sign or the six plain spaces MySQL skips (space, tab to carriage return) before it too.
+  if (/^[ \t-\r]*[-+]?\d+$/.test(text)) return members.some((member) => NOT_PLAIN.test(member) && /\p{N}/u.test(member));
+  if (OWN_LETTERS.test(collation) || NOT_PLAIN.test(text) || members.some((member) => NOT_PLAIN.test(member))) return true;
+  if (/^binary$|_cs$/.test(collation)) return false;
+  const near = members.filter((member) => member.length === text.length);
+  return near.length > 0 && near.map((member) => member.toLowerCase()).includes(text.toLowerCase());
 }
 
 /**
@@ -185,7 +187,7 @@ export function isNoMember(value: unknown, stored: StoredMembers, json = false):
   const text = collation === 'binary' ? sent : withoutPadding(sent);
   if (text === '') return false;
   const parts = many ? [...new Set(text.split(','))] : [text];
-  return !parts.every((part) => members.some((member) => mayBeMember(part, member, collation)));
+  return !parts.every((part) => mayBeMember(part, stored));
 }
 
 /** How a door stores its rows: a statement for each, or one for several. */
