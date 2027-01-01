@@ -455,10 +455,9 @@ the same way. Under a wall-enforcing
 it, refused before this door's ownership and parent-read checks are consulted:
 
 - an API key **stamped with an organization its owner has left** — refused
-  under both `group` and `isolated`, the two postures that enforce a wall;
+  under `isolated`, the posture that enforces a wall;
 - an API key carrying **no organization at all** — refused under `isolated`
-  only. `group` reads across the caller's whole membership set, so a key with
-  no organization is still admitted there.
+  too.
 
 Under `single` neither applies — there is no organization wall for a key to be
 walled out of. Both refusals deliberately tell the caller nothing more than the

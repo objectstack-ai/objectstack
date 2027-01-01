@@ -798,7 +798,9 @@ when the read is dispatched, outside any unit, whatever the unit does next.
 
 ## A restore from the recycle bin — `beforeRestore` and `afterRestore`
 
-Restoring an entry of the recycle bin writes its records back as they stood. No
+Restoring an entry of the recycle bin writes its records back as they stood,
+except that an optional `lookup` or `tree` field comes back empty when the record
+it names is gone. No
 insert hook runs, so a rule that lives in `beforeInsert` alone is not asked, and
 a record that breaks it comes back. Put a rule about a restored record on these
 two events. An app that lists neither has its records restored without being
@@ -840,8 +842,8 @@ export default defineHook({
   [declared refusal](#refusing-in-the-users-language--refusals) keeps its code,
   its status and its sentence in the caller's language. Nothing is written, and
   the entry stays in the recycle bin.
-- **`beforeRestore` cannot change the record.** A restore writes a record back
-  as it was deleted. A hook that leaves another value on `ctx.input` refuses the
+- **`beforeRestore` cannot change the record.** A restore writes the record back
+  as the hook is handed it. A hook that leaves another value on `ctx.input` refuses the
   restore with `ERR_HOOK_CHANGED_RESTORED_ROW`, which names the fields. The hook
   needs the fix, not the caller, so a request is answered `500` and the reason
   is in the server's log. A body shared with `beforeInsert` makes its change

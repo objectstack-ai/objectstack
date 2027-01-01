@@ -3887,7 +3887,9 @@ const ListViewShapeSchema = lazySchema(() => strictObject({
   ),
 
   /** Row & Bulk Actions */
-  rowActions: z.array(z.string()).optional().describe('Actions available for individual row items'),
+  rowActions: z.array(z.string()).optional().describe(
+    "Row actions, by name. A list page shows them once a row is ticked; `selection: { type: 'none' }` and a `variant: 'primary'` action put a button on the row",
+  ),
   /**
    * [#36496] REMOVED in protocol 19 (maintainer rulings on the card: actions
    * are arranged on the object, split by list and record; all three kinds are
