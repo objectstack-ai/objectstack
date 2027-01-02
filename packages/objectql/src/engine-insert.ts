@@ -64,6 +64,7 @@ import { withRowRuns } from './unit-row-runs.js';
 import { openTransactionKind } from './open-transaction.js';
 import { homeAmountOutputs, planHomeAmounts, projectHomeAmounts, readRateSources } from './home-amount-projection.js';
 import { currencyDigitsOver } from './stored-currency-rounding.js';
+import { currencyDecimalsOver } from './validation/currency-decimals.js';
 import { baseQuantityOutputs, planBaseQuantities, projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
 import { planComputedSteps, type Conversions } from './computed-write-steps.js';
 import { stripSearchCompanion } from './search-companion.js';
@@ -1493,6 +1494,12 @@ export class InsertFacet {
         }
         await convert(steps.finish);
         const followCodes = await parentCodes();
+        // [#48129] The currencies of the amounts a field limits to their decimals: one read for the batch.
+        const assertDecimals = await currencyDecimalsOver(
+          (schemaForValidation as { fields?: unknown } | undefined)?.fields,
+          rows.map((row, i) => (rowErrors[i] === undefined && row && typeof row === 'object' ? { image: row as Record<string, unknown> } : undefined)),
+          () => homeServing, unitOrganizationOf, msgCtx,
+        );
         // [ADR-0158 U5] The organization units the rows' unit codes name: ONE
         // read per organization for the whole batch, before the validation
         // loop judges each row against it (`assertUnitCodes`). Free (nothing
@@ -1600,6 +1607,8 @@ export class InsertFacet {
             // currency code, or the row is refused (`ERR_CURRENCY_CODE_REQUIRED`).
             // [ADR-0144 D2, amended] A child amount's code is its parent's, laid on a copy of the row.
             assertRecordCurrencyCodes(object, (schemaForValidation as { fields?: unknown } | undefined)?.fields, rows[i] && typeof rows[i] === 'object' ? followCodes(rows[i]) : rows[i], 'insert', undefined, undefined, msgCtx, parentCodeFieldServingOf(this._registry));
+            // [#48129] …and no more decimals than that currency has, where the field asks for it.
+            assertDecimals(i);
             // [ADR-0158 U5, Open item 9] Each unit code the row stores is a
             // standard code or one of its organization's non-retired units, of
             // the declared dimension, and no quantity stands beside a blank one.

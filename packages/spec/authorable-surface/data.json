@@ -122,6 +122,7 @@
     "data/CurrencyConfig:currencyMode",
     "data/CurrencyConfig:defaultCurrency",
     "data/CurrencyConfig:homeAmount",
+    "data/CurrencyConfig:maxDecimals",
     "data/DataEngineAggregateOptions:aggregations",
     "data/DataEngineAggregateOptions:context",
     "data/DataEngineAggregateOptions:filter",

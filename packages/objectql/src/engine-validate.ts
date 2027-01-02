@@ -71,6 +71,7 @@ import { assertUnitCodes, isUnitCodeRefusal, organizationUnitRowsOf, readOrganiz
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
 import { homeAmountOutputs, homeAmountsTouched, isHomeAmountRefusal, planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
 import { currencyDigitsOver } from './stored-currency-rounding.js';
+import { currencyDecimalsOver } from './validation/currency-decimals.js';
 import { fieldsMovedBy, planComputedSteps, planConversions, type Conversions } from './computed-write-steps.js';
 import { treeParentGuard } from './tree-parent-cycle.js';
 import { judgeNamedOwningCompany } from './owning-company-stamp.js';
@@ -988,6 +989,14 @@ export async function validate(
           ));
           if (!blank || !blank.amountField) break;
           codesImage = { ...codesImage, [blank.amountField]: null };
+        }
+        // [#48129] The write's decimals check, on the same image.
+        if (currencyImage) {
+          (await currencyDecimalsOver(
+            currencyFields, [{ image: currencyImage, ...(mode === 'insert' ? {} : { payload: row, stored: storedRows[i] }) }],
+            () => this.homeAmountServing(options?.context),
+            (image) => ObjectQLStatics.homeAmountOrganizationOf(image, options?.context), messages,
+          ))(0);
         }
         // [ADR-0158 U5, Open item 9] The write's unit check, on the same image
         // and under the same condition: a code the write would refuse as no

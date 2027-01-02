@@ -466,13 +466,16 @@ export const LocationCoordinatesSchema = lazySchema(() => z.object({
 /**
  * Why `currencyConfig` has no decimal-places key — the one reason, shared by the
  * tombstone for the removed key and the answers for its two natural spellings.
+ * `maxDecimals` is no such key: it takes no number, it says what a write with
+ * more decimals than the currency's own gets (record 8296609929 on #48129).
  */
 const CURRENCY_DECIMAL_PLACES_ARE_THE_CURRENCYS =
   'a currency amount\'s decimal places are its currency\'s CLDR fraction digits (2 for USD, '
   + '0 for JPY, 3 for KWD), which every display face derives from the currency itself, so '
   + 'there is no decimal-places setting to declare. Do not move the number to the '
   + 'field-level `precision`: that key is the amount\'s TOTAL digit count (a DECIMAL(18,2) '
-  + 'amount declares `precision: 18`), not its decimal places.';
+  + 'amount declares `precision: 18`), not its decimal places. To refuse an amount with more '
+  + 'decimals than its currency has, declare `currencyConfig.maxDecimals: \'currency\'`.';
 
 /**
  * Prescriptions for the decimal-places spellings this surface refuses.
@@ -778,13 +781,22 @@ export const CurrencyConfigSchema = lazySchema(() => strictObject({
   // and the object's `superRefine` (`refuseDishonestHomeAmount`,
   // object.zod.ts) checks what its three pointers name.
   homeAmount: HomeAmountSchema.optional().describe('`record` mode only, optional: where the engine stores this amount converted into the organization\'s home currency (the `localization.currency` setting) at write, at the rate of the record\'s document date, and the rate it used. `field` names a `dynamic`-mode `currency` field, `rateDate` a `date` / `datetime` field and `rateField` a `number` field, all on the same object; these three are required, and the home and rate fields declare `readonly: true` because only the engine writes them. Optional `rateFrom` lets a record that reverses or corrects another take over that record\'s stored rate. Consolidated totals aggregate the home field. Refused under `dynamic` and `fixed`.'),
+  // #48129 (record 8296609929) — what a write with more decimals than the
+  // currency's own gets. It changes rulings 5791803339 and 5805782503 (a
+  // currency write's decimals are unconstrained) for a field declaring
+  // `'currency'` only: absent, they stand. No default, so a form that treats
+  // an undeclared field its own way can still tell it from `'any'`. A word and
+  // never a number: the limit is the currency's, and a record-mode field has
+  // as many limits as currencies. `FieldSchema`
+  // refuses it where the engine stores no amount a caller sent.
+  maxDecimals: z.enum(['currency', 'any']).optional().describe('What happens to an amount with more decimals than its currency has (CLDR fraction digits: 2 for USD, 0 for JPY, 3 for KWD). `currency`: the write is refused (`VALIDATION_FAILED`, `max_scale` on the field), never rounded, and so is a write that changes only the currency of a stored amount the new currency cannot hold; an amount that stays as it is stored, in its currency, passes, and with no currency known, or one CLDR does not list, there is no limit. `any`: more decimals are meant, and stored as sent, e.g. a unit price of 0.0125 USD. Absent: the server stores the amount as sent. Only on a `currency` field without an `expression`; a `readonly` field is not judged.'),
   // #19992 — no `.overwrite()` here any more: the #7918 ISO 4217 contradiction
   // check and the #11423 default-materializing `.overwrite()` both existed only
   // for the removed `precision` key (see CURRENCY_CONFIG_DECIMAL_PLACES_GUIDANCE
   // above). #27157 — `fixed` ⇒ a code; ADR-0144 D2 — `record` ⇔ a pointer and
   // no code; ADR-0144 D5 — `homeAmount` under `record` only; all below. Parse
-  // output is `{ currencyMode }` plus the `defaultCurrency`, `currencyField`
-  // and `homeAmount` the author wrote.
+  // output is `{ currencyMode }` plus the `defaultCurrency`, `currencyField`,
+  // `homeAmount` and `maxDecimals` the author wrote.
 }).superRefine(refuseFixedCurrencyWithoutCode).superRefine(refuseRecordModeKeyMismatch));
 
 /**
@@ -2286,7 +2298,7 @@ export const FieldSchema = lazySchema(() => {
   // (batch #218 item 2, letter 乙) words. The describe names the type set the
   // key still applies to, for the same reason as above.
   scale: z.number().int().min(0).max(MAX_RENDERABLE_SCALE, { message: SCALE_UPPER_BOUND_MESSAGE }).optional()
-    .describe('Decimal places (integer 0-100). Applies to `number`, `percent`, `rating` and `slider` fields, where it is enforced on writes, and to a `formula` field, whose computed result is rounded to it — a `formula` whose `returnType` is `percent` counts the places of its displayed percentage, as a `percent` field does, so a fraction result is rounded to `scale + 2` places. REFUSED on a `currency` field — delete it there: a currency amount\'s decimal places are its currency\'s, so the currency\'s CLDR fraction digits decide how the amount displays, and a currency write\'s decimal places stay unconstrained. OMITTED on a `percent` field ⇒ 0 decimal places, so a stored 0.25 reads `25%` on every face; omitted on any OTHER numeric type declares NO fixed width — the value keeps its natural precision, and a DECLARED `scale: 0` (a year, a fiscal period, an ordinal) stays distinguishable from having declared nothing, so nothing is defaulted there. Consumers resolve the effective width by calling `resolveFieldScale` from `@objectstack/spec/data`, the single source for an absent `scale`: a renderer that spells its own fallback is a width no other face can see, and that is how one stored 0.25 came to read `25%` on the read-only cell and `25.00%` in the edit widget. On a `percent` field this is the number of decimal places of the PERCENTAGE-POINT value as displayed and entered — `scale: 2` means 12.34% — and the STORED precision derives from the field\'s storage scale rather than being declared again: a fraction-stored percent (no `max`, or a `max` at or below 1) stores 12.34% as 0.1234 and is allowed `scale + 2` decimal places at the write seam, while a whole-percent field (`max` above 1) stores the displayed number itself and is allowed exactly `scale`. `number`, `rating` and `slider` are allowed exactly `scale`. The upper bound is the platform\'s, not a policy: renderers turn `scale` into fraction digits through `toFixed` and `Intl.NumberFormat`\'s `maximumFractionDigits`, both of which throw a RangeError above 100 — so a larger declaration is unrenderable by any conforming consumer.'),
+    .describe('Decimal places (integer 0-100). Applies to `number`, `percent`, `rating` and `slider` fields, where it is enforced on writes, and to a `formula` field, whose computed result is rounded to it — a `formula` whose `returnType` is `percent` counts the places of its displayed percentage, as a `percent` field does, so a fraction result is rounded to `scale + 2` places. REFUSED on a `currency` field — delete it there: a currency amount\'s decimal places are its currency\'s, so the currency\'s CLDR fraction digits decide how the amount displays, and a currency write\'s decimal places stay unconstrained unless `currencyConfig.maxDecimals` is `currency`. OMITTED on a `percent` field ⇒ 0 decimal places, so a stored 0.25 reads `25%` on every face; omitted on any OTHER numeric type declares NO fixed width — the value keeps its natural precision, and a DECLARED `scale: 0` (a year, a fiscal period, an ordinal) stays distinguishable from having declared nothing, so nothing is defaulted there. Consumers resolve the effective width by calling `resolveFieldScale` from `@objectstack/spec/data`, the single source for an absent `scale`: a renderer that spells its own fallback is a width no other face can see, and that is how one stored 0.25 came to read `25%` on the read-only cell and `25.00%` in the edit widget. On a `percent` field this is the number of decimal places of the PERCENTAGE-POINT value as displayed and entered — `scale: 2` means 12.34% — and the STORED precision derives from the field\'s storage scale rather than being declared again: a fraction-stored percent (no `max`, or a `max` at or below 1) stores 12.34% as 0.1234 and is allowed `scale + 2` decimal places at the write seam, while a whole-percent field (`max` above 1) stores the displayed number itself and is allowed exactly `scale`. `number`, `rating` and `slider` are allowed exactly `scale`. The upper bound is the platform\'s, not a policy: renderers turn `scale` into fraction digits through `toFixed` and `Intl.NumberFormat`\'s `maximumFractionDigits`, both of which throw a RangeError above 100 — so a larger declaration is unrenderable by any conforming consumer.'),
   min: z.number().optional().describe('Minimum value. Checked on the WRITTEN value only — the same transition-gate class as `requiredWhen`: an UPDATE validates just the fields the payload carries, so a stored value below a bound declared later is never re-read and survives unrelated edits; only a write that carries an out-of-bound value is refused, and a repairing write is accepted. For an invariant re-checked on every write, declare a `validations[]` `script` rule instead.'),
   max: z.number().optional().describe('Maximum value. Checked on the WRITTEN value only — the same transition-gate class as `min`: a stored value above a bound declared later is never re-read and survives unrelated edits; only a write that carries an out-of-bound value is refused. For an invariant re-checked on every write, declare a `validations[]` `script` rule instead.'),
   /**
@@ -4402,7 +4414,24 @@ export const FieldSchema = lazySchema(() => {
         'USD, 0 for JPY, 3 for KWD) decide how the amount displays, and the field\'s write allowance ' +
         'stays unconstrained — a currency write is accepted with the decimals it carries, as it always ' +
         'was on a currency field that declared no `scale`. The key\'s one enforced effect was refusing ' +
-        'writes with more decimals, which this field type no longer does.',
+        'writes with more decimals, which this field type no longer does by itself: to refuse an amount ' +
+        'with more decimals than its currency has, declare `currencyConfig.maxDecimals: \'currency\'`.',
+    });
+  }
+
+  // #48129 — `maxDecimals` is read where a caller's amount is stored. A roll-up
+  // and a formula store or answer what the engine computed, and a stored
+  // `expression` is rounded to its currency, so the key would be read by
+  // nothing there, `'any'` included (ADR-0078).
+  if (field.currencyConfig?.maxDecimals !== undefined && (field.type !== 'currency' || field.expression !== undefined)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['currencyConfig', 'maxDecimals'],
+      message:
+        '`currencyConfig.maxDecimals` is read only on a `currency` field whose amount is written by a person, a client or ' +
+        'an automation, and this field is ' +
+        (field.type !== 'currency' ? `a \`${field.type}\` field` : 'computed from its `expression` and rounded to its currency') +
+        ': delete the key.',
     });
   }
 
