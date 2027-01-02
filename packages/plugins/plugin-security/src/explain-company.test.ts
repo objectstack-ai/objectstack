@@ -155,6 +155,32 @@ describe('[ADR-0117 D7] the reason of one record', () => {
     expect((await ask(unreadable, story))!.reason).toEqual({ kind: 'sharing_rule', rule: { name: 'r1' } });
   });
 
+  it('a rule with no row the asker reads is named as the list of rules shows it to them', async () => {
+    const asker = { asker: true, locale: 'zh-CN' };
+    const declared = { id: 'r1', name: 'r1', label: 'Managers', managed_by: 'package', recipient_type: 'position', within_record_company: true };
+    const i18n = {
+      getLocales: () => ['en', 'zh-CN'], getDefaultLocale: () => 'en',
+      getTranslations: (locale: string) => (locale === 'zh-CN' ? { sharingRules: { r1: { label: '经理' } } } : {}),
+    };
+    const ruleSaid = async (answer: () => Promise<unknown>, more: Row = {}, ruleId = 'r1') => {
+      const w = world();
+      const getRule = vi.fn(answer);
+      const host = { ql: w.ql, permissionEvaluator: evaluator, companyDepth: w.companyDepth, askerContext: asker, askerRow: null, sharingRules: { getRule }, ...more };
+      const { reason } = await explainStory(host as never, storyOf([plain], { shares: [{ kind: 'sharing_rule', rule: 'r1', ruleId }] }));
+      expect(getRule).toHaveBeenCalledExactlyOnceWith(ruleId, asker);
+      return reason!.rule;
+    };
+    expect(await ruleSaid(async () => declared)).toEqual({ name: 'r1', label: 'Managers', withinRecordCompany: true });
+    expect(await ruleSaid(async () => declared, { i18n })).toMatchObject({ label: '经理' });
+    expect(await ruleSaid(async () => declared, { i18n: { ...i18n, getTranslations: () => { throw new Error('down'); } } })).toMatchObject({ label: 'Managers' });
+    // An organization's own rule carries a minted id, and its label is data.
+    expect(await ruleSaid(async () => ({ ...declared, id: 'srule_1' }), { i18n }, 'srule_1')).toMatchObject({ label: 'Managers' });
+    // The list refuses the asker, has no such rule, or answers another rule of that name.
+    expect(await ruleSaid(async () => { throw new Error('PERMISSION_DENIED'); })).toEqual({ name: 'r1' });
+    expect(await ruleSaid(async () => null)).toEqual({ name: 'r1' });
+    expect(await ruleSaid(async () => ({ ...declared, id: 'srule_1' }))).toEqual({ name: 'r1' });
+  });
+
   it('a share counts where it opens the operation', () => {
     const rule = (kind: ExplainMatchedRule['kind'], more: Partial<ExplainMatchedRule> = {}): ExplainMatchedRule => ({ kind, name: 'n', effect: 'admits', ...more });
     const rules = [rule('record_share', { grants: 'read' }), rule('sharing_rule', { grants: 'edit' }), rule('record_share', { effect: 'neutral' }), rule('record_share', { grants: 'read' }), rule('queue_membership'), rule('queue_claim')];
