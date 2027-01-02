@@ -474,6 +474,8 @@ export async function assertReferencesResolve(
   storedRows?: StoredReferenceRows,
   wallJudgesOrganization?: boolean,
   treeLoops?: () => Promise<void>,
+  /** [#48372] What the caller sent, where `supplied` also holds what the before hooks wrote (an update's). */
+  sent: Record<string, unknown> | null | undefined = supplied,
 ): Promise<void> {
   // [#43730] An update's new `tree` parent must not put a record under itself.
   // Judged at every exit below that refuses no `tree` value, the system exit
@@ -521,7 +523,7 @@ export async function assertReferencesResolve(
       // adr0112-ok: D6 — a field-addressed FieldErrorCode; this entry becomes `{ field, code }` below
       else if (row !== null && isUserBanInForce(row)) refused.push({ name, def, value: v, target, code: 'reference_user_banned' });
       // [#48372] A found user who may not read the object is not handed the record.
-      else if (row !== null && namesAnotherOwner(name, v, supplied, context)
+      else if (row !== null && namesAnotherOwner(name, v, sent, context)
         // adr0112-ok: D6, a field-addressed FieldErrorCode, as the line above
         && await ownerCannotRead(this, schema, name, v, data, storedRows, context)) refused.push({ name, def, value: v, target, code: 'reference_owner_cannot_read' });
       continue;

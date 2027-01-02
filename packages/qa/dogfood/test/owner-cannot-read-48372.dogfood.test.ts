@@ -124,6 +124,9 @@ describe('[#48372] an owner who may not read the object is refused', () => {
     ql.registerHook('beforeInsert', async (ctx: any) => {
       if (ctx.input?.data?.name === DERIVED) ctx.input.data.owner_id = id.blind;
     }, { object: OBJECT });
+    ql.registerHook('beforeUpdate', async (ctx: any) => {
+      if (ctx.input?.data?.stage === DERIVED) ctx.input.data.owner_id = id.blind;
+    }, { object: OBJECT });
   }, 180_000);
 
   afterAll(async () => { await stack?.stop?.(); });
@@ -249,6 +252,9 @@ describe('[#48372] an owner who may not read the object is refused', () => {
     const derived = await call('seller', 'POST', DOOR, { name: DERIVED, owner_id: id.seller });
     expect(derived.status, JSON.stringify(derived.body)).toBeLessThan(300);
     expect((await named(DERIVED))[0].owner_id).toBe(id.blind);
+    const edited = await deal('derived on an edit');
+    expect((await call('seller', 'PATCH', `${DOOR}/${edited}`, { stage: DERIVED })).status).toBe(200);
+    expect((await stored(edited)).owner_id).toBe(id.blind);
 
     expect((await stored(await deal('system write', 'blind'))).owner_id).toBe(id.blind);
 

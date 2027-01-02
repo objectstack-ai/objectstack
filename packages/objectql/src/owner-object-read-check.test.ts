@@ -38,6 +38,7 @@ function stubDriver(): any {
     async create(name: string, data: any) { const row = { ...data, id: data.id ?? `r${next += 1}` }; table(name).set(row.id, row); return row; },
     async bulkCreate(name: string, rows: any[]) { return Promise.all(rows.map((row) => this.create(name, row))); },
     async update(name: string, id: string, data: any) { const row = { ...table(name).get(id), ...data, id }; table(name).set(id, row); return row; },
+    async updateMany(name: string, ast: any, data: any) { const rows = await this.find(name, { where: ast?.where }); for (const row of rows) await this.update(name, row.id, data); return rows.length; },
     async delete(name: string, id: string) { return table(name).delete(id); },
   };
 }
@@ -85,6 +86,25 @@ describe('[#48372] an owner who may not read the object, at the engine', () => {
     expect(await codeOf(hand('u_blind', ALICE))).toBe('reference_owner_cannot_read');
     expect(await codeOf(engine.transaction((trx: any) => hand('u_blind', { context: { ...ALICE.context, ...trx } }), ALICE.context))).toBe('reference_owner_cannot_read');
     expect((await engine.findOne('ocr_deal', { where: { id: 'd1' }, ...SYS }))?.owner_id).toBe('u_alice');
+  });
+
+  it('an owner a before hook puts in an update is the app\'s: beside the change, or in the place of the one that was sent', async () => {
+    await engine.insert('ocr_deal', { id: 'd1', name: 'a', owner_id: 'u_alice' }, SYS);
+    engine.registerHook('beforeUpdate', async (ctx: any) => {
+      if (String(ctx.input.data.name).startsWith('derived')) ctx.input.data.owner_id = 'u_blind';
+    }, { object: 'ocr_deal' } as any);
+    const sends: Array<[Record<string, unknown>, Record<string, unknown>]> = [
+      [{ id: 'd1', name: 'derived 1' }, ALICE],
+      [{ id: 'd1', name: 'derived 2', owner_id: 'u_reader' }, ALICE],
+      [{ name: 'derived 3' }, { ...ALICE, where: { id: { $in: ['d1'] } }, multi: true }],
+    ];
+    for (const [data, options] of sends) {
+      await engine.update('ocr_deal', { id: 'd1', owner_id: 'u_alice' }, SYS);
+      expect(await codeOf(engine.update('ocr_deal', data, options as any)), String(data.name)).toBe('stored');
+      expect((await engine.findOne('ocr_deal', { where: { id: 'd1' }, ...SYS }))?.owner_id, String(data.name)).toBe('u_blind');
+    }
+    await engine.update('ocr_deal', { id: 'd1', owner_id: 'u_alice' }, SYS);
+    expect(await codeOf(engine.update('ocr_deal', { id: 'd1', name: 'sent', owner_id: 'u_blind' }, ALICE))).toBe('reference_owner_cannot_read');
   });
 
   it('a list of rows in one insert, and the writes of one door, ask about a person once', async () => {

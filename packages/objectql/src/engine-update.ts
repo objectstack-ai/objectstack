@@ -722,6 +722,7 @@ export class UpdateFacet {
        );
        const references = referenceCheckOfUpdate(updateSchema, (payload, storedRows, messages) => this.assertReferencesResolve(
          updateSchema, payload, opCtx.data as Record<string, unknown>, opCtx.context, messages, storedRows,
+         undefined, undefined, undefined, undefined, suppliedValues, // [#48372] An owner a before hook put in is the app's.
        ));
        // [#44795] The parents whose totals the write moves, held before the row: those it has and those it is given.
        // [#48270] Not for a row that holds totals itself, which is locked before its parents.
