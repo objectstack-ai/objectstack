@@ -45,6 +45,7 @@ const SAMPLES: Row = {
   formColumns: [{ name: 'amount' }],
   inlineEdit: 'form',
   amountField: 'amount',
+  detailEditableWhilePendingReason: 'A hook refuses the change',
   visibleWhen: 'record.name != null',
   requiresFeature: 'multiOrgEnabled',
   collapse: 'expanded',
@@ -157,8 +158,10 @@ describe('ObjectGroupInspector — the settings of the placed table (objectstack
       expect(settings().getAllByText(row.label).length, key).toBeGreaterThan(0);
       expect(settings().getByText(row.helpText), key).toBeInTheDocument();
     }
-    // No row falls back to the JSON box.
-    expect(screen.getByTestId('group-table-settings').querySelector('textarea')).toBeNull();
+    // No row falls back to the JSON box, which shows a text in quotes.
+    for (const box of screen.getByTestId('group-table-settings').querySelectorAll('textarea')) {
+      expect(box).toHaveValue(SAMPLES.detailEditableWhilePendingReason);
+    }
     for (const other of ['Key', 'Icon', 'Related List']) expect(settings().queryByText(other)).toBeNull();
   });
 
@@ -171,6 +174,15 @@ describe('ObjectGroupInspector — the settings of the placed table (objectstack
     fireEvent.change(amount, { target: { value: '' } });
     fireEvent.blur(amount);
     expect(panel.group()).toEqual({ key: 'lines', label: 'Lines', relatedList: 'quote_line', icon: 'list', inlineEdit: 'form' });
+  });
+
+  it('a reason typed in the text box is stored as the text it is', () => {
+    const panel = open({ relatedList: 'quote_line' });
+    const reason = settings().getByLabelText(/Editable While Pending Reason/);
+    fireEvent.change(reason, { target: { value: 'A hook refuses it' } });
+    fireEvent.blur(reason);
+    expect(panel.group().detailEditableWhilePendingReason).toBe('A hook refuses it');
+    expect(panel.saves()).toBe(true);
   });
 
   it('an emptied list of columns is not set, so the object can still be saved', () => {

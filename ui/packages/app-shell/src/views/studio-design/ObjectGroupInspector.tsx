@@ -51,7 +51,14 @@ import {
  * `ObjectGroupInspector.tableSettings-48268.test.tsx` holds this list to the
  * keys `ObjectFieldGroupSchema` refuses there.
  */
-const PLACED_TABLE_KEYS = ['initialRows', 'tableColumns', 'formColumns', 'inlineEdit', 'amountField'] as const;
+const PLACED_TABLE_KEYS = [
+  'initialRows',
+  'tableColumns',
+  'formColumns',
+  'inlineEdit',
+  'amountField',
+  'detailEditableWhilePendingReason',
+] as const;
 
 /** The patch that takes every setting of the placed table off. */
 const NO_TABLE_SETTINGS = Object.fromEntries(PLACED_TABLE_KEYS.map((key) => [key, undefined]));
@@ -211,7 +218,7 @@ export function ObjectGroupInspector({
  */
 function rowsSchema(rows: readonly FormFieldSpec[]): Record<string, unknown> {
   const node = (row: FormFieldSpec): Record<string, unknown> => {
-    if (row.type === 'text') return { type: 'string' };
+    if (row.type === 'text' || row.type === 'textarea') return { type: 'string' };
     if (row.type === 'number') return { type: 'number' };
     if (row.type === 'repeater') {
       const columns = (row.fields ?? []).map((f) => (typeof f === 'string' ? { field: f } : f));
