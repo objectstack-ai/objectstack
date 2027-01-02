@@ -210,6 +210,12 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           comment: {
             label: "Comentario"
+          },
+          handOver: {
+            label: "Traspaso mostrado"
+          },
+          seenApprovers: {
+            label: "Aprobadores mostrados"
           }
         }
       },

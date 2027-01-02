@@ -92,6 +92,7 @@ import {
   isOverrideOnlyViewer,
   waitsOnNoOne,
 } from '../utils/approvalOverride.js';
+import { statedHandOver } from '../utils/statedHandOver.js';
 import { currentStepNumber, isActingApprover, isLeadDecision } from '../utils/approvalDecisionFold.js';
 import {
   approverCopyFrom,
@@ -643,6 +644,11 @@ const DeclaredActionButton: React.FC<{
         objectName,
         params: { _rowRecord: record },
       };
+      // objectstack#48274: a reassign says which hand-over this page showed, so
+      // the server can refuse one that no longer fits the request's approvers.
+      if (routeVerb === 'reassign') {
+        dispatch.params = { ...statedHandOver(recordData, rawParams), _rowRecord: record };
+      }
       if (overrideNotice) {
         // objectui#5178 — an override decision must SAY so before it runs, and
         // it gets exactly ONE dialog to say it in.

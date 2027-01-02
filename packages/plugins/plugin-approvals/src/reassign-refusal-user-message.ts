@@ -138,3 +138,19 @@ export function reassignFromNotPendingRefusal(
     { userMessage: (render ? render(approvalMessageKey(id), {}) : undefined) ?? interpolate(enMessages[id], {}) },
   );
 }
+
+/**
+ * [#48274] The refusal of a reassign whose stated hand-over no longer fits the
+ * request: its approvers changed after the caller read them
+ * (`approval-service/stated-hand-over.ts`). It names no one.
+ */
+export function reassignListChangedRefusal(render?: ApprovalSentenceRender): Error & { userMessage: string } {
+  const id: ApprovalMessageId = 'approvalReassignRefusedListChanged';
+  return Object.assign(
+    new Error(
+      'INVALID_STATE: the approvers waiting on this request are not the ones this hand-over was made for, and nothing '
+      + 'was changed. Reload it and choose again',
+    ),
+    { userMessage: (render ? render(approvalMessageKey(id), {}) : undefined) ?? interpolate(enMessages[id], {}) },
+  );
+}

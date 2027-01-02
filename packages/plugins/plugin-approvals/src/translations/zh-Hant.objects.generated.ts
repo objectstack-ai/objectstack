@@ -210,6 +210,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           comment: {
             label: "備註"
+          },
+          handOver: {
+            label: "頁面顯示的轉簽方式"
+          },
+          seenApprovers: {
+            label: "頁面顯示的核准人"
           }
         }
       },

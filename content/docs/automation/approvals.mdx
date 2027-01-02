@@ -1448,7 +1448,7 @@ continuity levers on the same request. All are `POST
 | Verb | Route | Who | Effect |
 |:---|:---|:---|:---|
 | `approve` / `reject` | `/approve` `/reject` | pending approver | Records the decision (finalizes per `behavior`). Accepts `comment` (a reject's reason — required at every human door, see below), `attachments`, and — when the node declares `decisionOutputs` — structured `outputs` handed to the flow as `<nodeId>.<key>` variables. |
-| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. A `from` that names nobody waiting on the request is refused for them too, `409 INVALID_STATE`, and the approvers stay as they are: reload the request and choose again. An administrator who holds no slot and names no `from` hands over every pending slot, and the new approver's one approval finishes the step. A flow does the same with the [`approval_reassign` step](#reassign-step). |
+| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. A `from` that names nobody waiting on the request is refused for them too, `409 INVALID_STATE`, and the approvers stay as they are: reload the request and choose again. An administrator who holds no slot and names no `from` hands over every pending slot, and the new approver's one approval finishes the step. A page that showed the request first says which of the two it means: see [below](#stated-hand-over). A flow does the same with the [`approval_reassign` step](#reassign-step). |
 | `revise` (send back) | `/revise` | pending approver | Ends this round as **`returned`**, unlocks the record for rework. Not through an OAuth-delegated agent: see below. |
 | `request-info` | `/request-info` | pending approver | Asks the submitter for more info; the request **stays pending**. `comment` required. |
 | `remind` | `/remind` | submitter | Nudges the pending approvers (publishes a notification topic). |
@@ -1576,6 +1576,23 @@ refused at runtime. Changing the node's `type` and publishing opens `revise` for
 the requests opened afterwards. A request already waiting keeps the refusal while
 the version its run started on can still be found; otherwise it is judged on the
 registered flow, the changed one. Approve and reject are unaffected.
+
+#### Saying which hand-over a reassign means [#stated-hand-over]
+
+The approvers can change between
+the moment a person opens a request and the moment they press Reassign. A client
+that shows the request first sends `handOver`, in place of `from`:
+
+- `"own_place"` hands over the caller's own place, and nothing else. It is
+  refused when they hold none any more.
+- `"whole_request"` hands over every place still waiting, for an administrator
+  who holds none. With `seenApprovers`, the `pending_approvers` the client
+  showed, it is refused when those are no longer the ones waiting. It is refused
+  as well when the administrator holds a place by now.
+
+The refusal is `409 INVALID_STATE`, the approvers stay as they are, and its
+`userMessage` asks the person to reload the request. The Console's Reassign
+sends `handOver`. A call without it follows the rules in the table.
 
 ### Let a flow reassign a waiting approval [#reassign-step]
 

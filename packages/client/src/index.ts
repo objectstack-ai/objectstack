@@ -195,6 +195,7 @@ import type {
 // bundle, so the client links none of that tree.
 import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assembled';
 import type {
+  ApprovalHandOver,
   ApprovalRequestRow,
   ApprovalActionRow,
   ApprovalStatus,
@@ -7920,12 +7921,18 @@ export class ObjectStackClient {
      */
     reassign: async (
       requestId: string,
-      input: { to: string; from?: string; actorId?: string; comment?: string },
+      input: {
+        to: string; from?: string; actorId?: string; comment?: string;
+        handOver?: ApprovalHandOver; seenApprovers?: string[];
+      },
     ): Promise<{ request: ApprovalRequestRow }> => {
       const route = this.getRoute('approvals');
       const res = await this.fetch(`${this.baseUrl}${route}/requests/${encodeURIComponent(requestId)}/reassign`, {
         method: 'POST',
-        body: JSON.stringify({ to: input.to, from: input.from, actorId: input.actorId, comment: input.comment })
+        body: JSON.stringify({
+          to: input.to, from: input.from, actorId: input.actorId, comment: input.comment,
+          handOver: input.handOver, seenApprovers: input.seenApprovers,
+        })
       });
       return this.unwrapResponse<{ request: ApprovalRequestRow }>(res);
     },
@@ -10588,6 +10595,7 @@ export type {
 // Approval runtime types (ADR-0019) — surfaced so SDK consumers can type the
 // `client.approvals` namespace without reaching into `@objectstack/spec`.
 export type {
+  ApprovalHandOver,
   ApprovalRequestRow,
   ApprovalActionRow,
   ApprovalStatus,

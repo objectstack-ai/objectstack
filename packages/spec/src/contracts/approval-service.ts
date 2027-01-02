@@ -1579,6 +1579,21 @@ export interface ApprovalSendBackResult {
   restore?: ApprovalRestoreOutcome;
 }
 
+/**
+ * Which hand-over a reassign means, where the caller states it
+ * ({@link IApprovalService.reassign}'s `handOver`):
+ *
+ *  - `own_place`: the place the caller holds. Refused when they hold none any
+ *    more; it never replaces another approver.
+ *  - `whole_request`: every place still waiting, by an administrator who holds
+ *    none. Refused when the administrator holds one by now, or when the
+ *    approvers waiting are not the `seenApprovers` the call names.
+ */
+export const APPROVAL_HAND_OVERS = ['own_place', 'whole_request'] as const;
+
+/** What a reassign may state as its `handOver`, derived from {@link APPROVAL_HAND_OVERS}. */
+export type ApprovalHandOver = (typeof APPROVAL_HAND_OVERS)[number];
+
 /** Input for resubmitting a returned request after rework (ADR-0044). */
 export interface ApprovalResubmitInput {
   /** Must be the request's submitter (or a system context). */
@@ -1995,10 +2010,24 @@ export interface IApprovalService {
    * be a pending approver (or system); `from` defaults to the actor's own
    * matching identity. Audits a `reassign` action and notifies the new
    * approver when a messaging service is attached.
+   *
+   * `handOver` states which hand-over the caller means, for a caller that
+   * showed a person the request first: a hand-over that no longer fits the
+   * request's approvers is refused `INVALID_STATE` (409) and changes nothing.
+   * It takes the place of `from`, so the two together are refused. Without it
+   * the call is read by the rules above.
    */
   reassign(
     requestId: string,
-    input: { actorId: string; to: string; from?: string; comment?: string },
+    input: {
+      actorId: string;
+      to: string;
+      from?: string;
+      comment?: string;
+      handOver?: ApprovalHandOver;
+      /** The approvers the caller was shown as waiting; read with `handOver: 'whole_request'`. */
+      seenApprovers?: string[];
+    },
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow }>;
 

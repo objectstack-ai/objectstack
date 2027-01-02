@@ -297,6 +297,7 @@ import { refuseWhileResubmitted, underResubmitMark } from './approval-service/re
 import {
   reassignWaitingOnRecord, SlotNotWaitingError, type StepReassignInput, type StepReassignOutcome,
 } from './approval-service/step-reassign.js';
+import { assertHandOverStillFits } from './approval-service/stated-hand-over.js';
 import {
   attachCanRecallAsEditor, recordEditorQuestion, requestRowAlone, requestsSeenAsRecordEditor, type RecordEditorQuestion,
 } from './approval-service/record-editor-recall.js';
@@ -6624,12 +6625,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * An administrator who holds no slot and names no `from` hands over every
    * pending slot, never one of their own. A named `from` that is not on the
    * slate is refused: it never replaces approvers the call did not name.
+   * A stated `handOver` is held to what it says (`approval-service/stated-hand-over.ts`).
    * Audits `reassign`, one row per slot handed over, and notifies the new
    * approver.
    */
   async reassign(
     requestId: string,
-    input: { actorId: string; to: string; from?: string; comment?: string; onlyWaitingSlot?: boolean },
+    input: Parameters<IApprovalService['reassign']>[1] & { onlyWaitingSlot?: boolean },
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow }> {
     const actorId = await this.actors.resolveActor(input?.actorId, context);
@@ -6663,11 +6665,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // reassign is the other action #3424 lets an admin take over a slate they
     // are not on, so it carries the same fact.
     const viaOverride = isOverride && slot === undefined;
+    assertHandOverStillFits(
+      input, { pending, holdsPlace: slot !== undefined, mayOverride: isOverride }, this.display.readerLabels(context)?.sentence,
+    );
     // An administrator who holds no slot and names none replaces everyone still
     // pending, so the slots handed over are theirs. The administrator's own id
     // is not one of them. A system caller is not a person moving a request: its
-    // `from` stays the actor it names.
-    const replaced = viaOverride && !bySystem && input.from == null ? [...new Set(pending)] : undefined;
+    // `from` stays the actor it names, unless it says `whole_request`.
+    const replaced = viaOverride && (!bySystem || input.handOver === 'whole_request') && input.from == null ? [...new Set(pending)] : undefined;
     const from = String(input.from ?? slot ?? (replaced?.length === 1 ? replaced[0] : actorId)).trim();
     /** [#46497] The whole request changes hands, so the places nobody holds go with it. */
     let wholeRequest = replaced !== undefined;

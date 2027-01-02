@@ -850,6 +850,7 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
         return svc.reassign(id, {
             actorId: body.actorId ?? body.actor_id ?? context?.userId,
             to: body.to, from: body.from, comment: body.comment,
+            handOver: body.handOver, seenApprovers: body.seenApprovers,
         }, context);
     });
     threadRoute('remind', (svc, id, body, context) => {

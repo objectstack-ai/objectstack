@@ -210,6 +210,12 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           },
           comment: {
             label: "Примечание"
+          },
+          handOver: {
+            label: "Показанная передача"
+          },
+          seenApprovers: {
+            label: "Показанные согласующие"
           }
         }
       },

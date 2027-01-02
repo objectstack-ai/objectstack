@@ -210,6 +210,12 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           comment: {
             label: "Observação"
+          },
+          handOver: {
+            label: "Transferência exibida"
+          },
+          seenApprovers: {
+            label: "Aprovadores exibidos"
           }
         }
       },

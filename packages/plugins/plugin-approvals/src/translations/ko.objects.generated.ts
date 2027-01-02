@@ -210,6 +210,12 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           comment: {
             label: "메모"
+          },
+          handOver: {
+            label: "표시된 인계 방식"
+          },
+          seenApprovers: {
+            label: "표시된 승인자"
           }
         }
       },
