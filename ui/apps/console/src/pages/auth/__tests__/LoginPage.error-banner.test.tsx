@@ -153,6 +153,15 @@ describe('LoginPage — a refused single sign-on names its own cause (objectstac
         'is not on the list. Use your organization email, or ask an administrator for an invitation.',
       sentence: EMAIL_DOMAIN_SENTENCE,
     },
+    // plugin-auth `directory-hold.ts`: the directory sync holds the sign-in method.
+    {
+      code: 'SIGN_IN_METHOD_HELD',
+      description:
+        "Signing in this way is on hold for this account, because your organization's directory did not find you. " +
+        'Ask an administrator of this system.',
+      sentence:
+        "Signing in this way is on hold for your account. Ask an administrator of this system.",
+    },
     {
       code: 'INVALID_EMAIL',
       description:
