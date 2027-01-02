@@ -146,10 +146,10 @@ function withoutInlineNumbers(text: string): string {
     if (first.n !== 1 || !first.named || !/^(?:|[:：.。!?！？]|are|分别[是为])$/.test(first.before)) continue;
     const run = [first];
     for (let next = all[i + run.length]; next && next.n === run.length + 1 && next.named && next.style === first.style; next = all[i + run.length]) {
-      if (/[:：]/.test(next.before) || next.before === first.before || /\n|[.。!?！？]\s+\S/.test(text.slice(run.at(-1)!.end, next.at))) break;
+      if (/[:：]/.test(next.before) || next.before === first.before || /\n|[.。!?！？]\s+\S/.test(text.slice(run[run.length - 1]!.end, next.at))) break;
       run.push(next);
     }
-    const last = run.at(-1)!;
+    const last = run[run.length - 1]!;
     const after = all[i + run.length];
     const label = after && !after.named && !/[:：]/.test(after.before) && !text.slice(last.end, after.at).includes('\n'); // `…, 2. Rejected, 3.`
     if (run.length < 2 || label) continue;
