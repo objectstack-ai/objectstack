@@ -25,7 +25,9 @@
  *  - A delete a person asked for. A child the engine's own cascade deletes is
  *    judged by the child's grant, or by the rule for the record's own lines the
  *    engine carries on the operation (`cascadeDelete.line`): that a caller owns
- *    a cascaded child is not a grant to delete it.
+ *    a cascaded child is not a grant to delete it. [#48183] A line held to its
+ *    own company (`withinRecordCompany`) that the caller does not read is not
+ *    covered by that rule either: it takes the line's own delete grant.
  *  - A record the recycle bin keeps. The key comes with the way back
  *    (`allowRestoreOwnDeleted`), so a platform object, which the bin does not
  *    take, and a composition that registers no bin stay with `allowDelete`.

@@ -599,6 +599,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Leer el registro principal basta para escribir",
         helpText: "Activado: quien pueda leer el registro principal puede insertar, actualizar y eliminar filas de detalle, según lo permitan los permisos propios del detalle, la seguridad a nivel de fila y la seguridad a nivel de campo. Desactivado (el predeterminado): cada escritura de un detalle necesita acceso de edición a su registro principal. No lo active junto con «El propietario puede editar», que esta opción ya cubre."
       },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "Dentro de la empresa del registro",
+        helpText: "Para un grupo de empresas que comparten el registro principal. Activado: entre quienes pueden leer el registro principal, solo leen una fila de detalle las personas cuyos puestos les dan este objeto en la empresa de la propia fila, y su propietario. Ver todos los registros, o el alcance de registros 'org', en este objeto lo levanta. Desactivado (valor predeterminado): quien pueda leer el registro principal lee todas las filas de detalle. No cambia nada mientras la organización tenga menos de dos empresas."
+      },
       access: {
         label: "Acceso",
         helpText: "Postura ante las concesiones comodín (ADR-0066 D2). Si se omite, se resuelve como public. Decide si la concesión de objeto '*' de un conjunto de permisos cubre este objeto; la visibilidad de registros entre usuarios la decide sharingModel."

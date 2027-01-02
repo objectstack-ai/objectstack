@@ -599,6 +599,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "La lecture du maître suffit pour écrire",
         helpText: "Activé : toute personne pouvant lire le maître peut insérer, mettre à jour et supprimer des lignes de détail, dans la mesure où les autorisations propres du détail, la sécurité au niveau des lignes et la sécurité au niveau des champs le permettent. Désactivé (par défaut) : toute écriture d’un détail nécessite un accès en modification à son maître. Ne l’activez pas avec « Le propriétaire peut modifier », que cette option couvre déjà."
       },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "Dans l’entreprise de l’enregistrement",
+        helpText: "Pour un groupe d’entreprises qui partagent l’enregistrement principal. Activé : parmi ceux qui peuvent lire l’enregistrement principal, une ligne de détail n’est lue que par les personnes dont les postes leur donnent cet objet dans l’entreprise de la ligne, et par son propriétaire. « Tout afficher » ou la portée d’enregistrements 'org' sur cet objet lève cette limite. Désactivé (par défaut) : quiconque peut lire l’enregistrement principal lit toutes les lignes de détail. Ne change rien tant que l’organisation a moins de deux entreprises."
+      },
       access: {
         label: "Accès",
         helpText: "Position vis-à-vis des octrois génériques (ADR-0066 D2). En l’absence de valeur, public s’applique. Détermine si l’octroi d’objet '*' d’un ensemble d’autorisations couvre cet objet ; la visibilité des enregistrements entre utilisateurs relève de sharingModel."

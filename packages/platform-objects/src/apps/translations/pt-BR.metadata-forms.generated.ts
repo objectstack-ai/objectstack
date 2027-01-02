@@ -599,6 +599,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Ler o mestre basta para gravar",
         helpText: "Ativado: quem pode ler o mestre pode inserir, atualizar e excluir linhas de detalhe, conforme as permissões do próprio detalhe, a segurança em nível de linha e a segurança em nível de campo permitirem. Desativado (o padrão): toda gravação de um detalhe precisa de acesso de edição ao mestre dele. Não ative junto com \"Proprietário pode editar\", que esta opção já cobre."
       },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "Dentro da empresa do registro",
+        helpText: "Para um grupo de empresas que compartilham o registro mestre. Ativado: entre quem pode ler o mestre, uma linha de detalhe só é lida pelas pessoas cujos cargos lhes dão este objeto na empresa da própria linha, e pelo proprietário dela. Ver todos os registros, ou o escopo de registros 'org', neste objeto remove o limite. Desativado (padrão): quem pode ler o mestre lê todas as linhas de detalhe. Não muda nada enquanto a organização tiver menos de duas empresas."
+      },
       access: {
         label: "Acesso",
         helpText: "Postura de concessão curinga (ADR-0066 D2). Ausente equivale a public. Decide se a concessão de objeto '*' de um conjunto de permissões cobre este objeto; a visibilidade de registros entre usuários é o sharingModel."
