@@ -40,7 +40,7 @@ import { adminRescueNoteOf, adminRescueNoteText, adminRescuePositions } from '..
 import { noteRequestOfActionRow } from '../approval-activity-feed.js';
 import { approvalMessageKey } from '../approval-notification-text.js';
 import { isPlatformAdminAddress } from '../approver-address.js';
-import { ACTED_FOR_THEMSELVES, requestDisplayLabels, slateLabelOf, type ActedAs } from '../display-labels.js';
+import { ACTED_FOR_THEMSELVES, prettifyMachineName, requestDisplayLabels, slateLabelOf, type ActedAs } from '../display-labels.js';
 import { noApproverNotesOf, noApproverNoteText, noApproverPositions } from '../no-approver-note.js';
 import {
   HELD_READING_KEYS,
@@ -426,7 +426,8 @@ export class ApprovalDisplay {
    *
    *  - `step_label` — the request's step label by `requestDisplayLabels`: its
    *    `current_step_label`, else (a row opened before that column) the same
-   *    chain the approvals door serves;
+   *    chain the approvals door serves, else the action's own `step_name`,
+   *    humanized;
    *  - `object_name` + `record_id` — the request's pointer pair;
    *  - `acted_as_label` — {@link actedAsLabels}: whom the actor stood in for,
    *    empty when the slot is their own; null when `acted_as` is, or when the
@@ -443,7 +444,8 @@ export class ApprovalDisplay {
   async actionRow(request: any, action: Record<string, unknown>): Promise<Record<string, unknown>> {
     noteRequestOfActionRow(this.engine, request);
     const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
-    const stepLabel = request ? requestDisplayLabels(request).current_step_label ?? null : null;
+    const stepLabel = (request ? requestDisplayLabels(request).current_step_label : undefined)
+      ?? prettifyMachineName(action.step_name) ?? null;
     return {
       ...action,
       step_label: stepLabel,

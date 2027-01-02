@@ -30,8 +30,8 @@
  *    `slateLabels`, the live writers' own labeller;
  *  - action `step_label` / `object_name` / `record_id` — from its request
  *    (filled first), exactly what `actionRow` copies on a new action; an
- *    action whose request no longer exists keeps a null pointer, and its step
- *    label is its own humanized `step_name`;
+ *    action whose request no longer exists keeps a null pointer; where no
+ *    request gives a step label, it is the action's own humanized `step_name`;
  *  - action `acted_as_label` — `actedAsLabels`, the live writers' own rule: whom
  *    the actor stood in for, and the empty string where the slot was their own.
  *    A row that already holds a label keeps it, also one an earlier release
@@ -266,7 +266,8 @@ export async function backfillApprovalDisplayLabels(
       const parent = parents.get(nonEmpty(row.request_id) ?? '');
       const patch: Record<string, unknown> = {};
       if (!nonEmpty(row.step_label)) {
-        const stepLabel = parent ? requestDisplayLabels(parent).current_step_label : prettifyMachineName(row.step_name);
+        const stepLabel = (parent ? requestDisplayLabels(parent).current_step_label : undefined)
+          ?? prettifyMachineName(row.step_name);
         if (stepLabel) patch.step_label = stepLabel;
       }
       if (parent && !nonEmpty(row.object_name) && nonEmpty(parent.object_name)) patch.object_name = parent.object_name;

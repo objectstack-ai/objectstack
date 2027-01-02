@@ -244,6 +244,19 @@ describe('#23889 — the boot-time display-label backfill', () => {
       .toEqual({ requestsFilled: 0, actionsFilled: 0 });
   });
 
+  it('(c1) an action whose request names no step is labelled from its own step name', async () => {
+    await engine.insert('sys_approval_request', legacyRequest('stepless', {
+      status: 'approved', pending_approvers: null, current_step: null, node_config_json: JSON.stringify({ approvers: [] }),
+    }), { context: SYSTEM } as any);
+    await engine.insert('sys_approval_action', legacyAction('a_stepless', 'areq_stepless', {
+      action: 'approve', step_name: 'final_check', actor_id: 'u_alice',
+    }), { context: SYSTEM } as any);
+    await boot(engine);
+    expect(await row('sys_approval_action', 'a_stepless')).toMatchObject({
+      step_label: 'Final Check', object_name: 'crm_deal', record_id: 'D_stepless',
+    });
+  });
+
   it('(c2) a row an earlier release labelled with the actor\'s own name keeps it; an unlabelled one is marked once', async () => {
     await engine.update('sys_approval_action', { id: 'a_vote', acted_as_label: 'Alice' }, { context: SYSTEM } as any);
     // The actor's own slot, spelled as their email, on a request that is gone:

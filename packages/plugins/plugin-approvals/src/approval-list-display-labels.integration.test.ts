@@ -39,7 +39,8 @@
  *      and the finalizing decision clears the column with the slate;
  *  (c) a reassign and the SLA sweep's reassign rewrite the waiting-on column;
  *  (d) an action on a request opened before the label columns copies the step
- *      label from that request's config snapshot;
+ *      label from that request's config snapshot, and where the request names
+ *      no step, from its own step name; its page shows that label alone;
  *  (e) read discipline: each name the waiting-on column holds is one the
  *      approvals door serves the same reader for the same request;
  *  (f) the declaration: the list views show the display columns in place of
@@ -50,7 +51,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import type { EngineQueryOptions } from '@objectstack/spec/data';
+import { resolveSearchFields, type EngineQueryOptions } from '@objectstack/spec/data';
 import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
@@ -256,6 +257,29 @@ describe('#23889 — the approval lists read engine-written display columns', ()
     // The row itself is not rewritten by a thread entry: it gains its waiting-on
     // column on its next slate write.
     expect((await requestRow('areq_legacy')).pending_approver_labels).toBeNull();
+  });
+
+  it('(d2) an action on a request that names no step is labelled from its own step name', async () => {
+    const id = await open('d2', [{ type: 'user', value: 'u_alice' }]);
+    await engine.update('sys_approval_request', {
+      id, current_step: null, current_step_label: null, node_config_json: JSON.stringify({ approvers: [] }),
+    }, { context: SYSTEM } as any);
+    await svc.comment(id, { actorId: 'u_alice', comment: 'looking' }, asUser('u_alice'));
+    expect((await actionsOf(id)).find((a) => a.action === 'comment')).toMatchObject({
+      step_name: 'review', step_label: 'Review',
+    });
+  });
+
+  it('(d3) an action\'s own page names the step once, by its label; the list search still matches its machine name', () => {
+    const act: any = SysApprovalAction;
+    expect(act.highlightFields).toContain('step_label');
+    expect(act.highlightFields).not.toContain('step_name');
+    expect(act.fields.step_name.hidden).toBe(true);
+    expect(act.fields.step_label.hidden).not.toBe(true);
+    for (const name of act.highlightFields) expect(act.fields[name].hidden, name).not.toBe(true);
+    const searched = resolveSearchFields({ fields: act.fields, searchableFields: act.searchableFields });
+    expect(searched).toContain('step_name');
+    expect(searched).toContain('step_label');
   });
 
   it('(e) every name the waiting-on column holds is one the approvals door serves the same reader for the same request', async () => {

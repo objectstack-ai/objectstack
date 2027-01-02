@@ -34,7 +34,10 @@ export const SysApprovalAction = ObjectSchema.create({
   // `os validate`); `sys-approval-display-title.test.ts` holds the text.
   displayNameField: 'display_title',
   nameField: 'display_title', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
-  highlightFields: ['request_id', 'step_name', 'action', 'actor_id', 'acted_as', 'via_override', 'created_at'],
+  // [ADR-0085] The step is named by its label, `step_label`, never by the
+  // machine name `step_name`, as the lists below and the request's own
+  // `highlightFields` name it.
+  highlightFields: ['request_id', 'step_label', 'action', 'actor_id', 'acted_as', 'via_override', 'created_at'],
 
   // ADR-0104 D3 wave 2. `attachments` is a media field, so the files it holds
   // are OWNED by this row — and the storage service would otherwise authorize
@@ -124,17 +127,24 @@ export const SysApprovalAction = ObjectSchema.create({
       group: 'Target',
     }),
 
+    // The step's machine name: what the translated label and the title's
+    // fallback are keyed by, never a text a person reads. Hidden, so the record
+    // page shows the step once, as `step_label`; a read or a filter that names
+    // the column is served as before, and `searchable` keeps it in the list
+    // search, which leaves a hidden column out by default.
     step_name: Field.text({
       label: 'Step',
       required: false,
       maxLength: 100,
+      hidden: true,
+      searchable: true,
       description: 'Machine name of the step at the time of the action',
       group: 'Target',
     }),
 
     // The step's authored label at the time of the action, copied from the
     // request's `current_step_label` (the node label the engine snapshotted
-    // when the request opened). Filled on rows written before this column by
+    // when the request opened), else the row's own `step_name`, humanized. Filled on rows written before this column by
     // the boot backfill (`display-label-backfill.ts`).
     step_label: Field.text({
       label: 'Approval Step',
