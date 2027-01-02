@@ -545,6 +545,11 @@ the package, or change the rule or the objects that name it. `DELETE /api/v1/met
 answers with the same status, code and sentence: the number of objects and the package, without the
 list of objects.
 
+**Uninstalling the package that brought the datasource** is refused in the same way, before anything is
+removed, while objects of another package, or objects of no package, are on it. The answer names the
+datasource and the first ten of the objects, each with its package. The package's own objects do not
+count.
+
 **A package created in Studio or through `POST /api/v1/packages`** follows the same table, unless
 records of it are in the main database already. Nothing moves them, so:
 
@@ -561,14 +566,18 @@ records of it are in the main database already. Nothing moves them, so:
 
 Where the records are is asked when the server starts. Until that has an answer, because a database
 could not be read, requests to the package's objects get `503 ERR_DATASOURCE_UNAVAILABLE`, and
-nothing is read from or written to either database. The server asks again on a later request, so
-this ends without a restart.
+nothing is read from or written to either database. When it is the named datasource that could not be
+read, an object with records in the main database is still served from there, and only the objects
+whose place is not known get the `503`. The server asks again on a later request, so this ends without
+a restart.
 
 To make such a package use its datasource, stop every server process, move the records there,
 remove them from the main database, and start again. A process that still runs would go on saving
 records in the main database. Installing the package again with another `defaultDatasource`, or without one,
 changes it only while the datasource it has now holds no records of the package. Until then the
-package keeps the one it has, and `defaultDatasourceNotFollowed` says so.
+package keeps the one it has, and `defaultDatasourceNotFollowed` says so. If the default datasource is
+unchanged after an install and you do not see that field, ask a deployment administrator or look in
+the server log.
 
 The platform's own packages (sign-in, permissions, settings) are an exception in one case: when
 the datasource they name failed to connect, was refused by the host's connect policy, or is

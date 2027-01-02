@@ -361,7 +361,7 @@ function openingClause(d: ExplainDecision, reason: Reason, w: ExplainWording, na
     case 'sharing_rule': return named(!reason.rule?.label ? 'ruleUnnamed' : reason.rule.withinRecordCompany ? 'ruleWithin' : 'rule');
     case 'parent': return say('parent');
     case 'owner': case 'share': case 'approval': case 'queue': return named(reason.kind);
-    case 'read_missing': case 'none': return null;
+    case 'read_missing': case 'other_company': case 'none': return null;
     default: return d.record?.visible ? named('other') : null;
   }
 }
@@ -392,6 +392,7 @@ function companySentence(d: ExplainDecision, w: ExplainWording): string | null {
   const say = reasonWords(reason, w);
   const why = (): string | null => {
     if (reason.kind === 'read_missing') return say('readMissing');
+    if (reason.kind === 'other_company') return say('otherCompany');
     if (reason.kind !== 'none') return openingClause(d, reason, w, say);
     // The person's own companies count only where the default goes by company for this operation.
     const owd = layerOf(d, 'owd_baseline')?.owd;

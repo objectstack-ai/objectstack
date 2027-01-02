@@ -599,6 +599,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Lesezugriff auf den Master genügt zum Schreiben",
         helpText: "Ein: Wer den Master lesen kann, darf Detailzeilen einfügen, aktualisieren und löschen, soweit die eigenen Berechtigungen, die Sicherheit auf Zeilenebene und die Sicherheit auf Feldebene des Details es erlauben. Aus (Standard): Jeder Schreibvorgang auf einem Detail benötigt Bearbeitungszugriff auf seinen Master. Nicht zusammen mit „Eigentümer darf bearbeiten“ einschalten, das hiervon bereits abgedeckt ist."
       },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "Innerhalb des Unternehmens des Datensatzes",
+        helpText: "Für eine Unternehmensgruppe, die den Master gemeinsam nutzt. Ein: Unter denen, die den Master lesen können, lesen eine Detailzeile nur die Personen, deren Positionen ihnen dieses Objekt im Unternehmen der Zeile geben, und ihr Besitzer. „Alle anzeigen“ oder der Datensatzbereich 'org' auf diesem Objekt hebt das auf. Aus (Standard): Wer den Master lesen kann, liest jede Detailzeile. Ändert nichts, solange die Organisation weniger als zwei Unternehmen hat."
+      },
       access: {
         label: "Zugriff",
         helpText: "Haltung zu Platzhalterzuweisungen (ADR-0066 D2). Fehlt sie, gilt public. Sie entscheidet, ob die Objektzuweisung '*' eines Berechtigungssatzes dieses Objekt abdeckt; die Sichtbarkeit von Datensätzen zwischen Benutzern regelt sharingModel."
@@ -4233,7 +4237,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Funktionen",
-        helpText: "Was das Skript verwenden darf: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append oder calendar.read."
+        helpText: "Was das Skript verwenden darf: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read oder notification.send."
       },
       "body.memoryMb": {
         label: "Speicherlimit (MB)",

@@ -26,13 +26,12 @@ export const SysApprovalAction = ObjectSchema.create({
   isSystem: true,
   managedBy: 'append-only',
   description: 'Append-only audit trail for approval actions',
-  // [ADR-0079] The record title is `display_title`, a text formula over the
-  // same two columns `titleFormat` named. The pointer used to be `id`: once a
+  // [ADR-0079] The record title is `display_title`, a text formula that names
+  // the action and its step. The pointer used to be `id`: once a
   // renderer honours ADR-0079's order (an explicit `nameField` wins over
   // `titleFormat`), that made the record page's H1 the raw id. The retired
   // `titleFormat` template beside it is gone (refused at save and by
-  // `os validate`); `sys-approval-display-title.test.ts` holds the formula to
-  // the text that template drew.
+  // `os validate`); `sys-approval-display-title.test.ts` holds the text.
   displayNameField: 'display_title',
   nameField: 'display_title', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['request_id', 'step_name', 'action', 'actor_id', 'acted_as', 'via_override', 'created_at'],
@@ -98,12 +97,16 @@ export const SysApprovalAction = ObjectSchema.create({
     id: Field.text({ label: 'Action ID', required: true, readonly: true, group: 'System' }),
 
     // [ADR-0079] The record title (`nameField` above). A formula is computed on
-    // read and has no stored column. `step_name` is nullable, so a row without
-    // one is titled by its action alone rather than failing to evaluate.
+    // read and has no stored column. The action reads by its option's label in
+    // the reader's language (`label()`), the step by `step_label`, the name its
+    // author gave it; where a flow's translation names the step,
+    // `ApprovalService.localizeActionRows` puts that name here as it does in
+    // `step_label`. A row with no step label falls back to `step_name`, and one
+    // with no step at all is titled by its action alone.
     display_title: Field.formula({
       label: 'Title',
       returnType: 'text',
-      expression: F`record.step_name != null ? record.action + ' · ' + record.step_name : record.action`,
+      expression: F`label(record.action) + (!isBlank(record.step_label) ? ' · ' + record.step_label : !isBlank(record.step_name) ? ' · ' + record.step_name : '')`,
       description: 'Record title: the action and, when recorded, its step (computed on read)',
       group: 'Action',
     }),

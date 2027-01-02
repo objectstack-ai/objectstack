@@ -55,6 +55,7 @@ import {
   DropdownMenuTrigger,
   Button,
   cn,
+  HorizontalOverflowBox,
   Table,
   TableBody,
   TableCell,
@@ -375,6 +376,9 @@ export function ResultField({
  * paths to read, so its row draws the element itself as compact JSON text in
  * the first cell and leaves the others empty. `[]` draws the header row over
  * an empty-state line.
+ *
+ * On a phone a column keeps a readable width, and a table wider than its box
+ * scrolls sideways and shows that it does (objectstack#48249).
  */
 function TableBlock({
   rows,
@@ -388,12 +392,16 @@ function TableBlock({
   const { t, language } = useObjectTranslation();
   const headers = columns.map((column) => resolveInlineI18nLabel(column.label, language) || column.path);
   return (
-    <div className="max-h-96 overflow-auto rounded-md border" data-testid="result-table">
-      <Table>
+    <HorizontalOverflowBox
+      outerClassName="overflow-hidden rounded-md"
+      className="max-h-96 overflow-auto rounded-md border"
+      data-testid="result-table"
+    >
+      <Table containerClassName="overflow-visible">
         <TableHeader>
           <TableRow>
             {columns.map((column, index) => (
-              <TableHead key={`${column.path}-${index}`}>{headers[index]}</TableHead>
+              <TableHead key={`${column.path}-${index}`} className={phoneCellWidth(headers[index]!)}>{headers[index]}</TableHead>
             ))}
           </TableRow>
         </TableHeader>
@@ -410,19 +418,27 @@ function TableBlock({
                 {columns.map((column, columnIndex) => {
                   if (!isPlainObject(element)) {
                     return (
-                      <TableCell key={`${column.path}-${columnIndex}`} className="align-top">
+                      <TableCell
+                        key={`${column.path}-${columnIndex}`}
+                        className={cn('align-top', columnIndex === 0 && phoneCellWidth(compactJson(element), true))}
+                      >
                         {columnIndex === 0 ? <CompactJson value={element} /> : null}
                       </TableCell>
                     );
                   }
                   const cellName = label ? `${label}, ${headers[columnIndex]}` : headers[columnIndex]!;
+                  const value = readPath(element, column.path);
+                  const format = column.format ?? 'text';
                   return (
-                    <TableCell key={`${column.path}-${columnIndex}`} className="align-top">
+                    <TableCell
+                      key={`${column.path}-${columnIndex}`}
+                      className={cn('align-top', phoneValueWidth(value, format))}
+                    >
                       <TableCellValue
-                        value={readPath(element, column.path)}
+                        value={value}
                         link={column.recordLink}
                         row={element}
-                        format={column.format ?? 'text'}
+                        format={format}
                         copyName={t('actions.resultDialog.copyFieldItem', { label: cellName, index: rowIndex + 1 })}
                       />
                     </TableCell>
@@ -433,8 +449,36 @@ function TableBlock({
           )}
         </TableBody>
       </Table>
-    </div>
+    </HorizontalOverflowBox>
   );
+}
+
+/** What `min-w-40` holds beside a cell's padding, in Latin letters. */
+const READABLE_LETTERS = 18;
+
+/**
+ * The phone width of a cell that holds `text`. Text without spaces between its
+ * words (Chinese, Japanese, and JSON, which breaks anywhere: `anywhere`) may
+ * shrink to one character a line, as a table sees it. A short one stays on its
+ * line, so its column is as wide as the text and no wider; a long one, in any
+ * script, wraps at a readable width.
+ */
+function phoneCellWidth(text: string, anywhere = false): string | undefined {
+  const wide = text.match(/[\u2e80-\udbff\uf900-\ufaff\uff00-\uffef]/g)?.length ?? 0;
+  if (text.length + wide > READABLE_LETTERS) return 'max-sm:min-w-40';
+  return wide > 0 || anywhere ? 'max-sm:whitespace-nowrap' : undefined;
+}
+
+/** {@link phoneCellWidth} for the value {@link TableCellValue} draws. */
+function phoneValueWidth(value: unknown, format: Exclude<FieldFormat, 'table'>): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (format === 'json' || !valueFitsFormat(format, value)) return phoneCellWidth(compactJson(value), true);
+  if (format === 'text') return phoneCellWidth(value as string);
+  if (format === 'datetime') return 'max-sm:whitespace-nowrap';
+  // The value stands beside its two buttons.
+  if (format === 'secret') return 'max-sm:min-w-56';
+  if (format === 'qrcode') return undefined;
+  return phoneCellWidth((value as string[]).reduce((longest, code) => (code.length > longest.length ? code : longest), ''));
 }
 
 /**

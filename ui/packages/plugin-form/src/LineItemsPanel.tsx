@@ -26,7 +26,7 @@ import {
   CardTitle,
   cn,
 } from '@object-ui/components';
-import { computeRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
+import { computeRow, lineAmountRefusals, refusedLinesText, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import type { GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { createSafeTranslation, pickLocalized, useLocalization } from '@object-ui/i18n';
 import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, serverFaultMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useInlineEdit, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
@@ -115,12 +115,15 @@ const useLineItemsTranslation = createSafeTranslation(
  * more changes than one save takes (objectstack#45358), and a crash the server
  * withheld (objectstack#46557). The operation
  * `total` is the parent's total alone: its lines are saved (objectstack#45942).
+ * `refusedAmounts` is a save the panel did not send: the banner names the lines
+ * the grid marks, and goes once none is (objectstack#48064).
  */
 type PanelError =
   | { message: string; failedSave?: unknown }
   | { op: 'load' | 'save' | 'total' }
   | { notExecuted: unknown }
-  | { outcome: unknown };
+  | { outcome: unknown }
+  | { refusedAmounts: true };
 
 function panelError(e: unknown, op: 'load' | 'save'): PanelError {
   // The environment was still starting and executed nothing: the lines stay,
@@ -1236,6 +1239,24 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     if (settled !== rows) setRows((prev) => (prev === rows ? settled : prev));
   }, [rows, saving, linesRead, childSchema, schema.relationshipField, schema.childObject, defaultsFacts, gridField, offGridColumns, perms, tenantCurrency, followedCurrencies, lineCurrencyFields, fieldAccess]);
 
+  // An amount with more decimal places than its currency has is never sent:
+  // Save says which line holds one (objectstack#48064).
+  const refusedAmounts = lineAmountRefusals({
+    columns: gridField.columns ?? [],
+    rows,
+    storedRows: original,
+    tenantCurrency,
+    columnCurrencies: followedCurrencies,
+    columnFields: lineCurrencyFields,
+    fieldAccess,
+    t,
+  });
+  const saveOrRefuse = () => {
+    if (refusedAmounts.length > 0) setError({ refusedAmounts: true });
+    else void save();
+  };
+  const bannerShown = error && !('refusedAmounts' in error && refusedAmounts.length === 0);
+
   // Lines nobody edits here store no total, and a reader who is not sent the
   // lines' currency writes none: the note is for whose save empties the field.
   const noTotal = parentObject && schema.totalField && gridField.totalField && !schema.readonly
@@ -1290,7 +1311,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               <Button
                 type="button"
                 size="sm"
-                onClick={save}
+                onClick={saveOrRefuse}
                 disabled={saving || loading || !dirty || !linesRead || uploadGate.uploading}
               >
                 {uploadGate.uploading
@@ -1304,9 +1325,9 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         )}
       </CardHeader>
       <CardContent>
-        {error && (
+        {bannerShown && (
           <p
-            role={'notExecuted' in error || 'outcome' in error ? 'alert' : undefined}
+            role={'notExecuted' in error || 'outcome' in error || 'refusedAmounts' in error ? 'alert' : undefined}
             className={cn(
               'mb-2 text-sm',
               'notExecuted' in error || 'outcome' in error
@@ -1318,6 +1339,8 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               ? notExecutedSaveMessage(error.notExecuted, t)
               : 'outcome' in error
               ? saveOutcomeMessage(error.outcome, t, { inForm: true })
+              : 'refusedAmounts' in error
+              ? refusedLinesText(refusedAmounts, t)
               : 'message' in error
                 ? saveTooLargeMessage(error.failedSave, t) ?? serverFaultMessage(error.failedSave, t) ?? error.message
                 : t(PANEL_ERROR_KEY[error.op])}

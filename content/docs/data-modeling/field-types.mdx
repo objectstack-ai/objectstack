@@ -274,6 +274,7 @@ what a record-currency amount refuses.
 | `currencyConfig.defaultCurrency` | `string` | — | The column's currency code under `fixed`, where it is required; not the displayed currency under `dynamic`; refused under `record` |
 | `currencyConfig.currencyField` | `string` | — | `record` only, and required there: the field on the same object holding each record's ISO 4217 code, a `text` field with `valueDomain: 'iso_4217_currency'` (conventionally `currency_code`); refused under `dynamic` and `fixed` |
 | `currencyConfig.homeAmount` | `object` | — | `record` only, and optional there: where the engine stores the amount converted into the home currency (the `localization.currency` setting) and the rate it used. Three required pointers into the same object: `field`, a `dynamic`-mode `currency` field declaring `readonly: true`; `rateDate`, a `date` or `datetime` field holding the document date that picks the rate; `rateField`, a `number` field declaring `readonly: true`. An optional fourth, `rateFrom`, takes over the rate another record stored; see [Reversals and corrections](/docs/data-modeling/currency#reversals-and-corrections). Refused under `dynamic` and `fixed`. See [Declaring the home amount](/docs/data-modeling/currency#declaring-the-home-amount) |
+| `currencyConfig.maxDecimals` | `'currency' \| 'any'` | — | An amount with more decimals than its currency has: `currency` refuses it, `any` says it is meant. Not declared: stored as sent. Refused on a field with an `expression`. See [Typed amounts](/docs/data-modeling/currency#typed-amounts) |
 
 ```typescript
 { name: 'price', label: 'Price', type: 'currency', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'USD' } }
@@ -284,11 +285,15 @@ A currency amount's decimal places are its currency's CLDR fraction digits
 sixteen codes such as IQD, 0 in CLDR and 3 in ISO 4217: see
 [Currency fields](/docs/data-modeling/currency)), not a field setting, and they
 are declared nowhere. A `currency` field takes no `scale`, and `currencyConfig` has no
-decimal-places key: publish-time validation refuses `scale` on the field and
+key for a number of decimal places: publish-time validation refuses `scale` on the field and
 `currencyConfig.precision` (removed in `@objectstack/spec` 17.5.0 — no renderer
 or runtime ever read it), each with a prescription to delete the key. The
 field-level `precision` is the amount's total digit count — a DECIMAL(18,2)
 amount declares `precision: 18` — and is never compared with the currency.
+
+The server stores a written amount with the decimals it carries. To refuse one with more
+decimals than its currency has, declare `currencyConfig.maxDecimals: 'currency'`; `'any'` says
+that more decimals are meant. See [Typed amounts](/docs/data-modeling/currency#typed-amounts).
 
 **In the Console:** a numeric input with the currency's symbol. The read-only display, the
 grid cell, the input's `step` and the rounding applied when the input loses focus all use the

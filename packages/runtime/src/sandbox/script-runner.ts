@@ -565,6 +565,11 @@ export interface ScriptContext {
    * capability. The organization whose calendar is read is the host's.
    */
   workCalendar?: { workingDays: (input: unknown) => Promise<unknown> };
+  /**
+   * The notification door (`body-doors.ts`): `ctx.notification.send(input)`,
+   * behind the `notification.send` capability. Same provenance as {@link email}.
+   */
+  notification?: { send: (input: unknown) => Promise<unknown> };
 }
 
 /**
