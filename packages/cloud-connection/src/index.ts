@@ -36,6 +36,8 @@ export { MarketplaceProxyPlugin } from './marketplace-proxy-plugin.js';
 export type { MarketplaceProxyPluginConfig } from './marketplace-proxy-plugin.js';
 export { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 export type { MarketplaceInstallLocalPluginConfig } from './marketplace-install-local-plugin.js';
+// [#47976] The bound the install door reads a package under, so a client can name it before it sends one.
+export { MAX_INSTALL_BODY_BYTES } from './request-json-body.js';
 // [#32176] The install-local doors' multi-replica refusal message, spelled once,
 // so `os package install`'s pin reads the same text the door answers.
 export { multiReplicaInstallLocalRefusalMessage } from './marketplace-install-local-plugin.js';

@@ -144,7 +144,7 @@ export default class Start extends Command {
     // Storage
     database: Flags.string({
       char: 'd',
-      description: 'Database URL: file:./db.sqlite | :memory: | libsql://... | postgres://... | mongodb://... (overrides $OS_DATABASE_URL; defaults to file:<home>/data/objectstack.db)',
+      description: 'Database URL: file:./db.sqlite | :memory: | libsql://... | postgres://... | mysql://... (overrides $OS_DATABASE_URL; defaults to file:<home>/data/objectstack.db)',
     }),
     // Choices AND the enumerated list in the description come from the shared
     // driver table in `@objectstack/spec` (#6969) — this command states no driver

@@ -57,6 +57,14 @@
  * was always `sqlite` (SQLite's in-memory mode), and it is now the way to ask
  * for an in-memory database at all.
  *
+ * ## MongoDB is refused the same way
+ *
+ * The platform no longer supports it. Its spellings left the selection face in
+ * the same table, and the two doors here refuse them and the `mongodb://` /
+ * `mongodb+srv://` schemes in the runtime's words
+ * (`retiredMongodbDriverMessage`), which name PostgreSQL, MySQL and the page on
+ * moving the data.
+ *
  * ## #5602 — `libsql://` is now WIRED, through an optional package
  *
  * `turso`/libSQL used to be the mirror image of the #3276 bug: recognized as a
@@ -104,8 +112,10 @@ import {
   devAutoMigrateConfig,
   loadTursoDriverFactory as loadRuntimeTursoDriverFactory,
   namesRetiredMemoryEngine,
+  namesRetiredMongodbDriver,
   normalizeDatabaseUrl,
   retiredMemoryEngineMessage,
+  retiredMongodbDriverMessage,
   sqliteFilenameFromUrl,
   type LoadTursoDriverFactoryOptions,
 } from '@objectstack/runtime';
@@ -146,7 +156,6 @@ export type SqliteFamilyEngine = 'better-sqlite3' | 'sqlite-wasm';
 const MISSING_URL_EXAMPLES: Readonly<Partial<Record<BuiltinDriverId, string>>> = {
   postgres: 'postgres://user:password@host:5432/dbname',
   mysql: 'mysql://user:password@host:3306/dbname',
-  mongodb: 'mongodb://host:27017/dbname (or mongodb+srv://…)',
   turso:
     'libsql://my-db.turso.io with OS_DATABASE_AUTH_TOKEN / --database-auth-token, '
     + 'or file:./data/objectstack.db for a local libSQL file',
@@ -186,15 +195,14 @@ function missingUrlMessage(kind: BuiltinDriverId): string {
  *
  *  - a spelling no builtin claims (`--database-driver sqlite3`), which used to
  *    fall through to the dev SQLite default while `os migrate` refused the same
- *    value by name. A spelling of the retired in-memory engine (`memory`,
- *    `mingo`, `in-memory`) is this case too, with the retirement's own wording,
- *    and so is its `memory://` / `mingo://` scheme, which
+ *    value by name. A spelling of a retired engine (`memory`, `mingo`,
+ *    `in-memory`, `mongodb`, `mongo`) is this case too, with the retirement's own
+ *    wording, and so are their URL schemes, which
  *    {@link inferDriverTypeFromUrl} refuses — as it refuses every
  *    `<scheme>://` it does not recognise, naming the scheme only;
  *  - a recognized kind with **no local default** selected with **no URL**
- *    (`postgres` / `mysql` / `mongodb` / `turso`). Only `turso` refused before;
- *    the other three guessed — `url: undefined` into `pg`, an invented
- *    `mongodb://localhost:27017/objectstack` — and connected an operator to a
+ *    (`postgres` / `mysql` / `turso`). Only `turso` refused before;
+ *    the others guessed — `url: undefined` into `pg` — and connected an operator to a
  *    database they never named. The ruling generalizes the refusal instead.
  *
  * Not the "package missing" case: that is {@link MissingDriverPackageError}, which
@@ -254,7 +262,7 @@ export class UnsupportedDriverError extends Error {
  * URLs and holds their verdicts equal.
  */
 const RECOGNISED_DATABASE_URL_SCHEMES =
-  'postgres:// (or postgresql://, pg://), mysql:// (or mysql2://), mongodb:// (or mongodb+srv://), '
+  'postgres:// (or postgresql://, pg://), mysql:// (or mysql2://), '
   + 'libsql:// or an https:// *.turso.* URL (optional @objectstack/driver-turso), wasm-sqlite://, '
   + 'file: (or sqlite:), or a file path with no scheme; :memory: is SQLite\'s in-memory database';
 
@@ -285,6 +293,8 @@ function unsupportedUrlSchemeMessage(scheme: string): string {
  * {@link resolveStorageDefinition}, whose spelling refusal names
  * `OS_DATABASE_DRIVER`, a variable this operator never set.
  *
+ * Throws it for `mongodb://` and `mongodb+srv://` too, for the same two reasons.
+ *
  * Throws it too for any other `<scheme>://` no arm below recognises
  * (`redis://…`), for the same two reasons. That URL used to answer `''`, so
  * `serve --dev` booted the SQLite `:memory:` default and threw away the database
@@ -306,7 +316,6 @@ export function inferDriverTypeFromUrl(url: string | undefined): string {
   // Blank is absent, as the runtime host's URL resolution reads it — never a
   // file path named by whitespace (the scheme-less arm below would take it).
   if (!u) return '';
-  if (/^mongodb(\+srv)?:\/\//i.test(u)) return 'mongodb';
   // `pg://` is the runtime host's spelling too (`detectDriverFromUrl`).
   if (/^(postgres(ql)?|pg):\/\//i.test(u)) return 'postgres';
   if (/^mysql2?:\/\//i.test(u)) return 'mysql';
@@ -346,6 +355,16 @@ export function inferDriverTypeFromUrl(url: string | undefined): string {
       retiredMemoryEngineMessage(`An OS_DATABASE_URL with the "${retiredScheme}" scheme`),
       // Not a kind this resolver can produce — `database-driver-allowlist.pin`
       // reads `recognized` to tell the two apart.
+      { recognized: false },
+    );
+  }
+  // MongoDB's two schemes, by the same rules: recognised, refused, and named by
+  // the scheme alone, because this URL is where its credentials ride.
+  const mongoScheme = /^mongodb(\+srv)?:\/\//i.exec(u)?.[0];
+  if (mongoScheme) {
+    throw new UnsupportedDriverError(
+      mongoScheme,
+      retiredMongodbDriverMessage(`An OS_DATABASE_URL with the "${mongoScheme}" scheme`),
       { recognized: false },
     );
   }
@@ -486,6 +505,13 @@ export function resolveStorageDefinition(
       { recognized: false },
     );
   }
+  if (driverType && !kind && namesRetiredMongodbDriver(driverType)) {
+    throw new UnsupportedDriverError(
+      driverType,
+      retiredMongodbDriverMessage(`OS_DATABASE_DRIVER / --database-driver "${driverType}"`),
+      { recognized: false },
+    );
+  }
   if (driverType && !kind) {
     throw new UnsupportedDriverError(
       driverType,
@@ -503,26 +529,11 @@ export function resolveStorageDefinition(
   // Fork 2 (commit e2798fab7): a kind with NO local default, selected with no URL. Every
   // such selection used to be answered by a guess, differently on each side:
   // postgres/mysql got `config.url === undefined` and the `pg`/`mysql2` client
-  // then connected to ITS own localhost; mongodb got an invented
-  // `mongodb://localhost:27017/objectstack`. Both connect an operator to a
-  // database they never named, which is the #3276 class. `turso` already had
-  // this refusal; the maintainer's ruling generalizes it rather than leaving
-  // one kind honest and three guessing.
+  // then connected to ITS own localhost, a database the operator never named,
+  // which is the #3276 class. `turso` already had this refusal; the
+  // maintainer's ruling generalizes it rather than leaving one kind honest.
   if (kind && !(databaseUrl ?? '').trim() && !driverHasLocalDefault(kind)) {
     throw new UnsupportedDriverError(kind, missingUrlMessage(kind));
-  }
-
-  if (kind === 'mongodb') {
-    const url = databaseUrl!;
-    return {
-      driverId: 'mongodb',
-      // The shared self-heal decision answers `{}` for this kind: its
-      // contract declares no `autoMigrate`.
-      config: { url, ...devAutoMigrateConfig('mongodb', isDev) },
-      trackName: 'MongoDBDriver',
-      label: 'MongoDBDriver',
-      displayUrl: url,
-    };
   }
 
   if (kind === 'sqlite') {

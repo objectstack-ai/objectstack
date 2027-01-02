@@ -679,3 +679,107 @@ describe('listRecycleBinOverview() (#39474)', () => {
     expect(resolver).not.toHaveBeenCalled();
   });
 });
+
+describe('a listed entry carries the name its record had, though the name field is a formula (#48102)', () => {
+  const employee = { name: 'employee', label: 'Employee', fields: { id: text('id'), name: text('name'), organization_id: text('organization_id') } };
+  const bankAccount = {
+    name: 'bank_account',
+    label: 'Bank Account',
+    nameField: 'title',
+    fields: {
+      id: text('id'),
+      bank_name: text('bank_name'),
+      employee: { name: 'employee', type: 'lookup' as const, reference: 'employee' },
+      title: { name: 'title', type: 'formula' as const, returnType: 'text', expression: "record.employee.?name.orValue('')" },
+      shout: { name: 'shout', type: 'formula' as const, returnType: 'text', expression: 'record.bank_name + "!"' },
+      organization_id: text('organization_id'),
+    },
+  };
+  const MANAGES = {
+    bank_account: { allowRead: true, manageRecycleBin: true },
+    account: { allowRead: true, manageRecycleBin: true },
+  };
+  /** An entry as a delete wrote it: stored values alone, so no `title`. */
+  const bankEntry = (id: string, recordId: string, employeeId: string | null, deletedAt: string): Row => ({
+    ...entry(id, 'bank_account', recordId, deletedAt),
+    snapshot: {
+      rows: [{ object: 'bank_account', id: recordId, values: { id: recordId, bank_name: 'First Bank', employee: employeeId } }],
+      clearedReferences: [],
+    },
+  });
+
+  async function seeded() {
+    const made = await makeEngine();
+    for (const o of [employee, bankAccount]) made.engine.registry.registerObject(o as any, '__test__');
+    made.driver.seed('employee', { id: 'emp_1', name: 'Ada', organization_id: 'org_1' });
+    made.driver.seed('employee', { id: 'emp_2', name: 'Grace', organization_id: 'org_1' });
+    made.driver.seed('sys_recycle_bin', bankEntry('b1', 'ba_1', 'emp_1', '2026-11-02T00:00:00.000Z'));
+    made.driver.seed('sys_recycle_bin', bankEntry('b2', 'ba_2', 'emp_2', '2026-11-01T00:00:00.000Z'));
+    made.engine.registerEffectiveObjectPermissionsResolver(async () => MANAGES);
+    return made;
+  }
+  const titles = (entries: readonly any[]) => entries.map((e) => e.snapshot?.rows[0]?.values.title);
+
+  it('the listing tells two records apart that share every stored text, and leaves the stored entry as it is', async () => {
+    const { engine, driver } = await seeded();
+    const before = JSON.stringify(driver.rowsOf('sys_recycle_bin'));
+    const { entries } = await engine.listRecycleBin('bank_account', ORG1);
+    expect(titles(entries)).toEqual(['Ada', 'Grace']);
+    // The name field alone: the object's other formulas are not computed.
+    expect(entries[0].snapshot?.rows[0].values).not.toHaveProperty('shout');
+    expect(JSON.stringify(driver.rowsOf('sys_recycle_bin'))).toBe(before);
+  });
+
+  it('the overview does too, and leaves an object named by a stored field as it is', async () => {
+    const { engine, driver } = await seeded();
+    driver.seed('sys_recycle_bin', entry('e1', 'account', 'a1', '2026-10-01T00:00:00.000Z'));
+    const { entries } = await engine.listRecycleBinOverview(ORG1);
+    expect(entries.map((e) => e.id)).toEqual(['b1', 'b2', 'e1']);
+    expect(titles(entries)).toEqual(['Ada', 'Grace', undefined]);
+    expect(entries[2].snapshot?.rows[0].values).toEqual({ id: 'a1', name: 'n_a1' });
+  });
+
+  it('reads the related records once however many entries the page holds, as the caller', async () => {
+    const { engine, driver } = await seeded();
+    for (let i = 3; i <= 42; i += 1) {
+      driver.seed('employee', { id: `emp_${i}`, name: `Person ${i}`, organization_id: 'org_1' });
+      driver.seed('sys_recycle_bin', bankEntry(`m${i}`, `ba_${i}`, `emp_${i}`, '2026-10-01T00:00:00.000Z'));
+    }
+    const contexts: unknown[] = [];
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      if (opCtx.object === 'employee') contexts.push(opCtx.context?.userId);
+      await next();
+    });
+    /** Every read the store answered for a page of `limit`, and how many names it served. */
+    const readsOf = async (limit: number) => {
+      driver.finds.length = 0;
+      const { entries } = await engine.listRecycleBin('bank_account', { ...ORG1, limit });
+      return { reads: driver.finds.map((f: any) => f.object).sort(), names: new Set(titles(entries)).size };
+    };
+    const reads = ['employee', 'sys_recycle_bin'];
+    expect(await readsOf(2)).toEqual({ reads, names: 2 });
+    expect(await readsOf(42)).toEqual({ reads, names: 42 });
+    expect(contexts).toEqual(['u_alice', 'u_alice']);
+  });
+
+  it('carries no name where the related record is gone or the caller may not read it', async () => {
+    const { engine, driver } = await seeded();
+    driver.seed('sys_recycle_bin', bankEntry('b3', 'ba_3', 'emp_gone', '2026-10-01T00:00:00.000Z'));
+    expect(titles((await engine.listRecycleBin('bank_account', ORG1)).entries)).toEqual(['Ada', 'Grace', undefined]);
+
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      if (opCtx.object === 'employee' && !opCtx.context?.isSystem) throw Object.assign(new Error('denied'), { code: 'PERMISSION_DENIED', status: 403 });
+      await next();
+    });
+    const { entries } = await engine.listRecycleBin('bank_account', ORG1);
+    expect(titles(entries)).toEqual([undefined, undefined, undefined]);
+    expect(JSON.stringify(entries)).not.toMatch(/Ada|Grace/);
+  });
+
+  it('lists an entry whose snapshot does not parse, beside the named ones', async () => {
+    const { engine, driver } = await seeded();
+    driver.seed('sys_recycle_bin', { ...bankEntry('b4', 'ba_4', 'emp_1', '2026-10-01T00:00:00.000Z'), snapshot: '{not json' });
+    const { entries } = await engine.listRecycleBin('bank_account', ORG1);
+    expect(titles(entries)).toEqual(['Ada', 'Grace', undefined]);
+  });
+});

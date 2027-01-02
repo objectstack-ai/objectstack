@@ -411,7 +411,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   // the effect below while the form is pristine, and is held while it is dirty.
   // `isDirty` stays this drawer's close guard; the bus hears the same channel.
   const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved, reload: loadStoredRecord } =
-    useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create');
+    useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create', { dataSource, setObjectSchema });
   const handleDirtyChange = useCallback((dirty: boolean) => {
     setIsDirty(dirty);
     onBusDirtyChange(dirty);

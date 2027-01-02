@@ -271,14 +271,14 @@ export class UnscopedRunDataAccessError extends Error {
 export interface RunDataContext extends RunIdentityContext {
   /**
    * The run's {@link AutomationContext.locale} — the language of the person
-   * who started it — carried as `ExecutionContext.locale`, the field a record
+   * who started it, or of the one who resumed the leg — carried as `ExecutionContext.locale`, the field a record
    * door's write carries. The engine words a refused write in it through its
    * one translation hook (an authored rule's
    * `objects.<o>._validations.<rule>.message`, the built-in catalog, a
    * `DELETE_RESTRICTED` sentence's labels), so a flow's write node meets the
    * refusal the same request's record save would, and hands it to the run's
-   * caller as `innerRefusal.message`. Nothing here translates: absent on a run
-   * no person started, which keeps the authored text. Presentation, not
+   * caller as `innerRefusal.message`. Nothing here translates: absent on a leg
+   * no person started or resumed, which keeps the authored text. Presentation, not
    * identity: no security middleware keys on it, on either `runAs` arm.
    */
   locale?: string;
@@ -673,7 +673,8 @@ export function runPrincipalKind(context: AutomationContext | undefined): 'agent
  *
  * Both principal arms also carry the run's `locale` when it has one
  * ({@link RunDataContext.locale}), so a refused write is worded for the
- * person who started the run, as their own record save would be.
+ * person who started the run, or resumed this leg of it, as their own record
+ * save would be.
  *
  * The engine sets {@link AutomationContext.runAs} on the run context at setup;
  * this function is the single place that maps it to an ObjectQL context, shared
@@ -697,7 +698,7 @@ function principalDataContext(context: AutomationContext | undefined): RunDataCo
   // [ADR-0162 D5, "the hold"] The root run the engine stamps on every run of a
   // tree (`root-run.ts`), beside the run id and only beside it.
   const flowRootRunId = flowRunId ? readRootRun(context)?.runId : undefined;
-  // The starter's language rides into every write, on both arms — see
+  // The language of whoever waits for the answer rides into every write, on both arms — see
   // RunDataContext.locale.
   const locale = typeof context?.locale === 'string' && context.locale.length > 0 ? context.locale : undefined;
   // The administrator at the keyboard of the impersonation session whose write

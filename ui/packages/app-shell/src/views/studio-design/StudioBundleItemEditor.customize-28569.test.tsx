@@ -175,6 +175,7 @@ vi.mock('@monaco-editor/react', () => {
 vi.mock('@object-ui/plugin-editor', () => ({ configureBundledMonaco: () => Promise.resolve() }));
 
 import { StudioBundleItemEditor } from './StudioBundleItemEditor';
+import { emitMetadataRefresh } from '../../assistant/assistantBus';
 import type { StudioBaseCustomization } from './StudioDesignSurface';
 import { ensureCustomizationPackage } from './packages-io';
 import { registerMetadataPreview } from '../metadata-admin/preview-registry';
@@ -486,6 +487,78 @@ describe('a writable package (objectstack#28569)', () => {
     fireEvent.click(screen.getByTestId('studio-detail-close'));
     expect(screen.getByTestId('where').textContent).toBe(`/studio/${WRITABLE}/metadata/email_template?package=${WRITABLE}`);
   }, 20000);
+});
+
+/**
+ * objectstack#48074 — `os push` publishes an item past the open editor and
+ * leaves no draft: the editor reads it in on the live-metadata pulse.
+ */
+describe('what is published past the editor shows on the pulse (objectstack#48074)', () => {
+  const push = (subject: string) =>
+    at(srv.rows, WRITABLE).set(slot('email_template', 'welcome', 'zh-CN'), { ...clone(WELCOME_ZH), subject, _packageId: WRITABLE });
+  const pulse = () => act(async () => emitMetadataRefresh());
+  const open = async () => {
+    mount({ type: 'email_template', name: 'welcome', member: 'zh-CN', packageId: WRITABLE });
+    return field('Subject');
+  };
+  /** The next layered read waits for the answer: `null` fails it. */
+  const holdNextRead = () => {
+    let answer!: (ok: true | null) => void;
+    const answered = new Promise<true | null>((ok) => { answer = ok; });
+    const served = mockClient.layered.getMockImplementation()!;
+    let read: Promise<unknown> | undefined;
+    mockClient.layered.mockImplementationOnce((...args) => {
+      const late = answered.then((ok) => {
+        if (!ok) throw new Error('503 Service Unavailable');
+        return served(...args);
+      });
+      read = late;
+      return late;
+    });
+    return (ok: true | null) => act(async () => { answer(ok); await read?.catch(() => {}); });
+  };
+
+  it('the open item, and an edit goes on from it', async () => {
+    const subject = await open();
+    push('推送的主题');
+    await pulse();
+    await waitFor(() => expect(subject).toHaveValue('推送的主题'));
+    fireEvent.change(subject, { target: { value: '接着改' } });
+    await waitFor(() => expect(srv.saves).toHaveLength(1), { timeout: 5000 });
+    expect(srv.saves[0].body).toMatchObject({ subject: '接着改' });
+  });
+
+  it('⛔ an edit made while the read is out is not replaced', async () => {
+    const subject = await open();
+    push('推送的主题');
+    const answer = holdNextRead();
+    await pulse();
+    fireEvent.change(subject, { target: { value: '我写的' } });
+    await answer(true);
+    expect(subject).toHaveValue('我写的');
+    await waitFor(() => expect(srv.saves).toHaveLength(1), { timeout: 5000 });
+    expect(srv.saves[0].body).toMatchObject({ subject: '我写的' });
+  });
+
+  it('⛔ under a pending draft nothing is read: its publish stays pinned to what was read before it', async () => {
+    at(srv.drafts, WRITABLE).set(slot('email_template', 'welcome', 'zh-CN'), { ...clone(WELCOME_ZH), subject: '草稿' });
+    const subject = await open();
+    expect(subject).toHaveValue('草稿');
+    const reads = srv.reads.length;
+    push('推送的主题');
+    await pulse();
+    expect(srv.reads).toHaveLength(reads);
+    expect(subject).toHaveValue('草稿');
+  });
+
+  it('a read that fails leaves the item as it is, open for edits', async () => {
+    const subject = await open();
+    const answer = holdNextRead();
+    await pulse();
+    await answer(null);
+    expect(subject).toHaveValue('欢迎使用 HotCRM');
+    expect(subject).not.toHaveAttribute('readonly');
+  });
 });
 
 describe('Customize a read-only base’s email template, one locale (objectstack#28569)', () => {

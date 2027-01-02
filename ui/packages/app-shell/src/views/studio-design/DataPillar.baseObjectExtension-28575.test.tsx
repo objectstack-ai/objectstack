@@ -46,7 +46,7 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 // Module scope as well as in the `vi.mock` factory below: the cold transform is paid
 // during collection, which no test or hook timeout clocks (AGENTS.md, flaky-test discipline).
 import '@object-ui/components';
@@ -713,6 +713,34 @@ describe('a base object follows an extension draft the copilot writes (objectsta
 
     await waitFor(() => expect(cardOf('Region')).toHaveLength(1), { timeout: 8000 });
     expect(extensionDraftReads()).toBe(before + 1);
+  });
+
+  it('a second pulse before the first re-read has landed keeps the extension\'s open field (objectstack#48074)', async () => {
+    srv.draftExt = { extend: OBJECT, fields: { region__c: { type: 'text', label: 'Region' } } };
+    await renderBase();
+    await openForm();
+    await waitFor(() => expect(cardOf('Region')).toHaveLength(1), { timeout: 8000 });
+    await userEvent.click(cardOf('Region')[0]!);
+    const open = () => within(screen.getByTestId('data-field-inspector')).getByTestId('field-label-input');
+    await waitFor(() => expect(open()).toHaveValue('Region'), { timeout: 8000 });
+
+    const read = mockClient.getDraft.getMockImplementation()!;
+    onTestFinished(() => void mockClient.getDraft.mockImplementation(read));
+    const held: Array<() => void> = [];
+    mockClient.getDraft.mockImplementation(async (type, name, opts) => {
+      if (type === 'object_extension') await new Promise<void>((resolve) => held.push(resolve));
+      return read(type, name, opts);
+    });
+    srv.draftExt = { extend: OBJECT, fields: { region__c: { type: 'text', label: 'Sales region' } } };
+    for (const pulses of [1, 2]) {
+      await act(async () => {
+        emitMetadataRefresh();
+      });
+      await waitFor(() => expect(held).toHaveLength(pulses));
+    }
+    expect(open()).toHaveValue('Region');
+    await act(async () => held.forEach((land) => land()));
+    await waitFor(() => expect(open()).toHaveValue('Sales region'));
   });
 });
 

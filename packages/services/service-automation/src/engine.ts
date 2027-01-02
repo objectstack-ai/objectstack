@@ -33,20 +33,16 @@ import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 // calls their bodies itself. [#38905 item 4] Edge traversal, regions and run
 // attempts are the run module's (./engine-run.ts); [#38905 item 5] the
 // suspension bodies are the suspension module's.
-// [#25222] The flow definitions' option and row shapes the engine's
-// signatures name; the bodies are the modules' (the flow catalogue's and the
-// enablement module's), which call them themselves.
-import type {
-    FlowRegistrationOptions,
-    FlowRuntimeStateRow,
-    StoredFlowCanonicalizeOptions,
-} from './flow-definitions.js';
+// [#25222] The flow definitions' option and row shapes the engine's signatures
+// name; the bodies are the flow catalogue's and the enablement module's.
+import type { FlowRegistrationOptions, FlowRuntimeStateRow, StoredFlowCanonicalizeOptions } from './flow-definitions.js';
 // [ADR-0150 D3/D4] The one package-scoped resolver's answer, read through the
 // reader the host attaches (`setFlowNameResolver`).
 import type { PackageScopedRefusal, PackageScopedResolution } from '@objectstack/objectql';
 // [ADR-0150 D4, #31696] The engine holds flows by `(package, name)` slot.
 import type { FlowSlot } from './flow-slots.js';
 import type { RecordRun, RootRun } from './root-run.js';
+import { resolveRunDataContext, type RunDataContext } from './runtime-identity.js';
 import type { ConnectorInstanceOptions } from './plugin-extension-api.js';
 
 // [#38667] The top-level declarations that moved whole to the `engine-*.ts` leaf
@@ -1447,14 +1443,18 @@ export class AutomationEngine implements IAutomationService {
         return this.catalog.getRunFlow(context);
     }
 
+    /** [#47724] The identity the run's data steps act under, for a plugin's executor; throws for a run that names nobody. */
+    dataContextOf(context: AutomationContext | undefined): RunDataContext | undefined {
+        return resolveRunDataContext(context);
+    }
+
     /**
      * [ADR-0162 Execution item 7] The root run of the run `context` belongs
      * to: the run its tree was started on, at any depth, as the engine
      * stamped it (`root-run.ts`). `undefined` where the run carries none: a
      * run parked before root runs were stamped whose chain of parents the
      * resume could not read whole, a child of such a run, or a context that is
-     * no run's. A node
-     * executor reads it here, as it reads {@link flowKeyOfRun}. Engine-local.
+     * no run's. A node executor reads it here, as {@link flowKeyOfRun}. Engine-local.
      */
     rootRunOf(context: AutomationContext | undefined): RootRun | undefined {
         return this.suspension.rootRunOf(context);
@@ -2740,8 +2740,8 @@ export class AutomationEngine implements IAutomationService {
      * locale on the run (a record-change or schedule trigger, code calling
      * `execute` directly), no service, no entry (`t()` echoes the key on a
      * miss; an empty skeleton slot reads as none), or a service that throws. A
-     * resumed leg renders in the locale the run was STARTED in — the context is
-     * persisted with the suspended run and a resume carries none of its own.
+     * resumed leg renders in the locale of whoever resumed it, else (a timer)
+     * in the one the run was STARTED in, which the run keeps (`./answer-language.ts`).
      *
      * A translation is a text slot like the template it translates: the
      * single-brace `{token}` is refused at every door that reads the bundle

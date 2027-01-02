@@ -25,8 +25,9 @@
  * block added in the same edit has no text another reader could lose and is
  * stored as typed.
  *
- * Only an item saved into a customization package is split. A package that
- * can be written is the author's own, and its text is stored as typed.
+ * Only an item saved into a customization package is split here. A package
+ * that can be written is the author's own, and its text is stored as typed,
+ * with any translation of it that package stores (`ownItemTexts.ts`).
  *
  * @module
  */

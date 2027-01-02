@@ -179,16 +179,14 @@ async function signUpMember(who: { email: string; password: string }, n: number)
 }
 
 /**
- * The drivers that declare `supports.readableIdsLeaf` and can be booted here.
- * The arm is an OR-position leaf the driver itself answers, so each boot runs
- * every surface. The organization wall is pinned on the SQL driver alone: the
- * in-memory driver refuses to start under a walled posture (it scopes nothing
- * by tenant), so the two drivers are compared where both boot, under `single`.
+ * The boots, all on the SQL driver: the one driver that declares
+ * `supports.readableIdsLeaf` and that the platform still opens. The arm is an
+ * OR-position leaf the driver itself answers, so each boot runs every surface,
+ * with the organization wall and without it.
  */
 const BOOTS = [
   ['sqlite-wasm, isolated', 'sqlite-wasm', { filename: ':memory:' }, 'isolated'],
   ['sqlite-wasm, single', 'sqlite-wasm', { filename: ':memory:' }, 'single'],
-  ['memory, single', 'memory', {}, 'single'],
 ] as const;
 const SERVED: Record<string, Record<string, string[]>> = {};
 /** The ids of the rows an answer lists, whatever its envelope. */
@@ -389,13 +387,11 @@ describe.each(BOOTS)('ADR-0139 D7 on %s', (boot, driver, config, posture) => {
   });
 });
 
-describe('ADR-0139 D7: the two drivers that compile the leaf serve the same rows', () => {
-  it('every caller is served the same tasks and notes on the SQL driver and on the in-memory driver', () => {
+describe('ADR-0139 D7: with no organization wall, the leaf alone decides', () => {
+  it('every caller is served the tasks and notes their primary records give them', () => {
     const sql = SERVED['sqlite-wasm, single'];
-    const memory = SERVED['memory, single'];
     expect(Object.keys(sql ?? {})).toHaveLength(6);
-    expect(memory).toEqual(sql);
-    // Not an agreement of two empty answers: the creator reads every row, the others the derived ones.
+    // The creator reads every row, the others the derived ones.
     expect(sql!['creator sys_task']).toEqual(expect.arrayContaining([READABLE, UNREADABLE, 'tsk_prs_home_project']));
     expect(sql!['reader sys_task']).toEqual(expect.arrayContaining([READABLE, 'tsk_prs_home_project']));
     expect(sql!['reader sys_task']).not.toContain(UNREADABLE);
