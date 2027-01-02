@@ -167,6 +167,7 @@ describe('the menu on a hosted environment', () => {
     await boot({ count: [count] });
     expect(await screen.findByText(`«${D}.installedV»`)).toBeInTheDocument();
     await waitFor(() => expect(sampleCalls()).toHaveLength(1));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the answer, once read, draws nothing
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByRole('button', { name: `«${D}.moreOptions»` })).not.toBeInTheDocument();
     expect(screen.queryByText(/SERVER|Failed to fetch/)).not.toBeInTheDocument();
@@ -219,6 +220,6 @@ describe('a server of one\'s own', () => {
     const note = await screen.findByText(`«${D}.purgeSuccess|count=9» «${D}.purgeErrors|count=3»`);
     expect(note.closest('[role="status"]')).toHaveClass('text-destructive');
     fireEvent.keyDown(await menuButton(), { key: 'Enter' });
-    expect(await screen.findByRole('menuitem', { name: `«${D}.purgeSampleData»` })).not.toHaveAttribute('aria-disabled');
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: `«${D}.purgeSampleData»` })).not.toHaveAttribute('aria-disabled'));
   });
 });
