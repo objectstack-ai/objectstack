@@ -286,6 +286,9 @@ export const ENRICHED_FIELD_METADATA_KEYS = [
   // and display decimal places from it. Without it a quantity read as a bare
   // number on the record page.
   'unitConfig',
+  // The list a text value is taken from: a country code reads as its name, and
+  // its in-place editor is the country picker.
+  'valueDomain',
   'precision',
   'scale',
   // The author's digit-grouping hint, which overrides `scale`'s scale-0

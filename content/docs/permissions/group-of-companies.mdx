@@ -368,6 +368,11 @@ An administrator can only set apart what the app allows. In an app for a group:
   ([source documents](/docs/data-modeling/objects#source-documents)).
 - **A number that each company counts for itself** is
   [`unique: 'company'`](/docs/data-modeling/indexing#one-holder-per-company).
+- **A flow that tells a position about a record** tells its holders in every company, and the
+  message carries what the flow puts into its text. With `withinRecordCompany: true` on the
+  `notify` step, or **Only within the record's company** in the flow designer, only the
+  holders in that company, in its departments and above it are told
+  ([details](/docs/automation/flows#notify-within-record-company)).
 - **No total over several companies on a shared record**, see
   [What cannot be done](#8-what-cannot-be-done).
 

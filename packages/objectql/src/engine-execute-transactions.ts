@@ -57,6 +57,7 @@ import type { TransactionScope } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
 import { runWhenOpenUnitSettles } from './unit-detach.js';
 import { countWriteInTransaction } from './write-epoch.js';
+import { markOpened } from './unit-rollback.js';
 
 /**
  * [#35028] The owner of every transaction `ScopedContext`'s discrete
@@ -97,6 +98,7 @@ export function recordTrioTransactionScope(handle: unknown, scope: TransactionSc
     trioTransactionScopes.set(handle, scope);
     // [#35149] A driver that hands the same object out again opened it again.
     closedTrioHandles.delete(handle);
+    markOpened(handle);
   }
 }
 

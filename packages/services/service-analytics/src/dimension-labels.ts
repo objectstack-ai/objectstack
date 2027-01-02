@@ -54,6 +54,7 @@ import {
 import { bucketDateKey, bucketKeyToCalendarRange, filterValuesNotAnOption, isBucketGranularity } from '@objectstack/core';
 import type { MayTellOfField } from './field-read-admission.js';
 import type { ReferenceValueReader } from './filter-reference-values.js';
+import { isReadRefusal, type DeclaredReferenceNameReader } from './declared-reference-names.js';
 
 /** The minimal field shape this resolver needs. */
 export interface FieldMetaLite {
@@ -71,6 +72,8 @@ export interface FieldMetaLite {
   multiple?: boolean;
   /** The unit declaration (ADR-0158 U4) of a quantity or of a unit code field. */
   unitConfig?: unknown;
+  /** Whether a reader refused the referenced record may still see its name ({@link referenceLabels}). */
+  referenceNameVisible?: boolean;
 }
 
 /** The object an organization's own units of measure are rows of (ADR-0158 U3). */
@@ -167,6 +170,12 @@ export interface DimensionLabelDeps {
    * Without it no reference value is judged.
    */
   readReferenceValues?: ReferenceValueReader;
+  /**
+   * [#48227] The names a field's `referenceNameVisible` serves this caller of
+   * records they are refused (`declared-reference-names.ts`). Without it their
+   * ids stay.
+   */
+  fetchDeclaredReferenceNames?: DeclaredReferenceNameReader;
 }
 
 /**
@@ -201,6 +210,57 @@ export type LabelScopeResolver = (
  */
 function referenceLabelTarget(meta: FieldMetaLite | undefined): string | undefined {
   return meta ? referenceTargetOf(meta) : undefined;
+}
+
+/**
+ * The name each of `values`, ids of `target` held by the column `col`, is shown
+ * by: the one reading the display pass and the sort-key pass both make, so an
+ * order is the order of what the reader sees. A value absent from the map is
+ * shown, and sorts, as stored.
+ *
+ * - A record the caller can read: its name, read inside the target's own read
+ *   scope (#3602).
+ * - [#48227] A record they are refused, on a field that declares
+ *   `referenceNameVisible`: the name the engine serves on `$expand`.
+ *
+ * `undefined` when the target's scope cannot be resolved (fail closed: no name
+ * is read).
+ */
+async function referenceLabels(
+  col: { object: string; column: string; meta: FieldMetaLite | undefined },
+  target: string,
+  values: unknown[],
+  deps: DimensionLabelDeps,
+  resolveScope: LabelScopeResolver | undefined,
+  context: ExecutionContext | undefined,
+): Promise<Map<unknown, string> | undefined> {
+  let scope: Record<string, unknown> | null | undefined;
+  try {
+    scope = await resolveScope?.(target);
+  } catch {
+    return undefined;
+  }
+  let labels: Map<unknown, string>;
+  try {
+    labels = new Map(await deps.fetchRecordLabels(target, values, scope ?? undefined, context));
+  } catch (error) {
+    // A caller refused the whole object can read none of its records.
+    if (!isReadRefusal(error)) throw error;
+    labels = new Map();
+  }
+  if (col.meta?.referenceNameVisible !== true || !deps.fetchDeclaredReferenceNames) return labels;
+
+  const unnamed = values.filter((id) => id != null && !labels.has(id));
+  if (unnamed.length === 0) return labels;
+  let sourceScope: Record<string, unknown> | null | undefined;
+  try {
+    sourceScope = await resolveScope?.(col.object);
+  } catch {
+    return labels;
+  }
+  const names = await deps.fetchDeclaredReferenceNames(col.object, col.column, target, unnamed, sourceScope ?? undefined, context);
+  for (const [id, name] of names) labels.set(id, name);
+  return labels;
 }
 
 /**
@@ -535,7 +595,8 @@ export interface OrderLabelResolver {
  *   grouped values, scoped to the REFERENCED object's own RLS (#3602). Fail
  *   closed: an unresolvable scope degrades to sorting by the stored id rather
  *   than fetching unscoped — consistent with the display pass, which renders
- *   the raw id in that case too.
+ *   the raw id in that case too. A record the caller cannot read sorts by what
+ *   its row shows ({@link referenceLabels}), never by a name withheld.
  * - a unit code dimension sorts by the unit's label ({@link unitCodeLabels}).
  */
 export function createOrderLabelResolver(
@@ -572,17 +633,7 @@ export function createOrderLabelResolver(
       const optionLabels = optionLabelsOf(col, deps, locale);
       if (optionLabels) return optionLabels;
       const target = referenceLabelTarget(meta);
-      if (target) {
-        let scope: Record<string, unknown> | null | undefined;
-        if (resolveScope) {
-          try {
-            scope = await resolveScope(target);
-          } catch {
-            return undefined;
-          }
-        }
-        return deps.fetchRecordLabels(target, values, scope ?? undefined, context);
-      }
+      if (target) return referenceLabels(col, target, values, deps, resolveScope, context);
       if (col.holdsUnitCode) return unitCodeLabels(values, deps, resolveScope, context, locale);
       return undefined;
     },
@@ -606,26 +657,40 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
   const cache = new Map<string, Map<unknown, string | null>>();
   // Every pass that labels unit codes asks for the same whole set, once.
   let unitLabels: Promise<Map<unknown, string>> | undefined;
+  // Per source field: id → the name its declaration serves, `null` for none.
+  const declaredNames = new Map<string, Map<unknown, string | null>>();
+  /** `ids` out of `known`, which is asked `fetch` for the ones it does not hold yet. */
+  const through = async (
+    known: Map<unknown, string | null>,
+    ids: readonly unknown[],
+    fetch: (missing: unknown[]) => Promise<Map<unknown, string>>,
+  ): Promise<Map<unknown, string>> => {
+    const missing = ids.filter((id) => !known.has(id));
+    if (missing.length > 0) {
+      const fetched = await fetch(missing);
+      for (const id of missing) known.set(id, fetched.get(id) ?? null);
+    }
+    const out = new Map<unknown, string>();
+    for (const id of ids) {
+      const label = known.get(id);
+      if (label != null) out.set(id, label);
+    }
+    return out;
+  };
+  const held = (store: Map<string, Map<unknown, string | null>>, key: string) => {
+    let known = store.get(key);
+    if (!known) store.set(key, known = new Map());
+    return known;
+  };
   return {
     getObjectFields: (objectName) => deps.getObjectFields(objectName),
-    async fetchRecordLabels(targetObject, ids, scope, context) {
-      let known = cache.get(targetObject);
-      if (!known) {
-        known = new Map();
-        cache.set(targetObject, known);
-      }
-      const missing = ids.filter((id) => !known.has(id));
-      if (missing.length > 0) {
-        const fetched = await deps.fetchRecordLabels(targetObject, missing, scope, context);
-        for (const id of missing) known.set(id, fetched.get(id) ?? null);
-      }
-      const out = new Map<unknown, string>();
-      for (const id of ids) {
-        const label = known.get(id);
-        if (label != null) out.set(id, label);
-      }
-      return out;
-    },
+    fetchRecordLabels: (targetObject, ids, scope, context) =>
+      through(held(cache, targetObject), ids, (missing) => deps.fetchRecordLabels(targetObject, missing, scope, context)),
+    fetchDeclaredReferenceNames: deps.fetchDeclaredReferenceNames
+      ? (source, field, target, ids, scope, context) =>
+          through(held(declaredNames, `${source}.${field}`), ids, (missing) =>
+            deps.fetchDeclaredReferenceNames!(source, field, target, missing, scope, context))
+      : undefined,
     fetchOrganizationUnitLabels: deps.fetchOrganizationUnitLabels
       ? (scope, context) => (unitLabels ??= deps.fetchOrganizationUnitLabels!(scope, context))
       : undefined,
@@ -685,6 +750,12 @@ export function withServedLabelTargets(
       ? async (targetObject, values, scope, context) => (serves(targetObject)
           ? deps.readReferenceValues!(targetObject, values, scope, context, serves(targetObject, 'list'))
           : { refused: true, ids: new Set(), idByName: new Map() })
+      : undefined,
+    // [#48227] A target this door does not serve is not named, whatever a field declares.
+    fetchDeclaredReferenceNames: deps.fetchDeclaredReferenceNames
+      ? async (source, field, targetObject, ids, scope, context) => (serves(targetObject)
+          ? deps.fetchDeclaredReferenceNames!(source, field, targetObject, ids, scope, context)
+          : new Map())
       : undefined,
     translateStandardUnit: deps.translateStandardUnit
       ? (code, locale) => deps.translateStandardUnit!(code, locale)
@@ -855,15 +926,7 @@ export async function resolveDimensionLabels(
       // #16390 — this is the belt that makes resolving a `user` dimension safe:
       // turning a user id into a name IS a read of `sys_user`, and it travels
       // the SAME scoped path every other member of the class travels.
-      let scope: Record<string, unknown> | null | undefined;
-      if (resolveScope) {
-        try {
-          scope = await resolveScope(target);
-        } catch {
-          continue;
-        }
-      }
-      const labelById = await deps.fetchRecordLabels(target, ids, scope ?? undefined, context);
+      const labelById = await referenceLabels(col, target, ids, deps, resolveScope, context);
       if (!labelById || labelById.size === 0) continue;
       for (const row of rows) {
         const label = labelById.get(row[dim.name]);

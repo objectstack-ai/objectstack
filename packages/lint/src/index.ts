@@ -109,6 +109,13 @@ export {
 } from './validate-dataset-member-translations.js';
 export type { DatasetMemberTranslationFinding } from './validate-dataset-member-translations.js';
 
+// [#48415] A dataset synonym that hides another member's published translated label.
+export {
+  validateDatasetSynonymTranslations,
+  DATASET_SYNONYM_HIDES_TRANSLATED_LABEL,
+} from './validate-dataset-synonym-translations.js';
+export type { DatasetSynonymTranslationFinding } from './validate-dataset-synonym-translations.js';
+
 // [#46940] A report, widget or chart that groups a balance measure in a way its
 // query is refused for.
 export { validateBalanceSplits, BALANCE_MEASURE_SPLIT_REFUSED } from './validate-balance-splits.js';
@@ -1385,6 +1392,7 @@ export { BODY_UNRUNNABLE_READ } from './validate-body-unrunnable-reads.js';
 export { HOOK_ASYNC_RESULT_WRITE } from './validate-async-hook-result-writes.js';
 export { HOOK_INSERT_RESULT_NOT_RECORD } from './validate-hook-insert-results.js';
 export { HOOK_AFTER_FIND_RELATION_CAP } from './validate-after-find-relation-cap.js';
+export { HELD_READ_NEEDS_DATABASE, HELD_READ_UNSUPPORTED } from './held-read-support.js';
 // [#38690] The sandbox's gate census the capability rule judges by, exported so
 // the CLI's hook-body extractor pins its inference against this table itself
 // rather than a copy: the rule judges a lowered body, so every gate it reads

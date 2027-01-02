@@ -15,26 +15,32 @@
  * there (`ApproverResolver` in `@objectstack/plugin-approvals`).
  */
 
+import type { ComponentType, ReactNode } from 'react';
 import {
+  AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
+  AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@object-ui/components';
 import { formatDateTime, toDisplayDate } from '@object-ui/core';
+import { WriteCancelledError, type PendingWrite } from '@object-ui/data-objectstack';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { useBlockWordsNamespace } from '@object-ui/i18n/namespaces/block-words';
 import type { FormSave, FormSaveQuestion, FormSaveQuestionProps } from '@object-ui/plugin-form/core';
 import type { DataSource } from '@object-ui/types';
-import type { SaveQuestionUser } from './consoleFormSaveQuestion.js';
+import { DELEGATION_OBJECT, leavesDelegationOpen, type SaveQuestionUser } from './consoleFormSaveQuestion.js';
 
 interface Words {
   /** Both people by name; `null` where one of them has none this person may read. */
   names: { delegator: string; delegate: string } | null;
   /** When the delegation starts, where that is still to come. */
   start: string | null;
+  /** More than one delegation is left open by this save. */
+  several?: boolean;
 }
 
 /** A person's name, or the email where there is none: how the delegation's own title names them. */
@@ -49,7 +55,13 @@ function idOf(value: unknown): string | null {
   return typeof id === 'string' && id !== '' ? id : null;
 }
 
-function Question({ names, start, onSave, onReturn }: Words & FormSaveQuestionProps) {
+/** Is the delegation another person's? */
+function ofSomeoneElse({ values, before }: FormSave, user: SaveQuestionUser | null): boolean {
+  const delegatorId = idOf(values.delegator_id ?? before?.delegator_id);
+  return !!delegatorId && !!user && delegatorId !== user.id;
+}
+
+function Question({ names, start, several, onSave, onReturn }: Words & FormSaveQuestionProps) {
   const { t } = useObjectTranslation();
   const locale = useDisplayLocale();
   const from = start && formatDateTime(start, { locale, style: 'compact' });
@@ -58,7 +70,9 @@ function Question({ names, start, onSave, onReturn }: Words & FormSaveQuestionPr
       <AlertDialogHeader>
         <AlertDialogTitle>{t('delegationSaveQuestion.title', { defaultValue: 'Save without an end date?' })}</AlertDialogTitle>
         <AlertDialogDescription>
-          {names
+          {several
+            ? t('delegationSaveQuestion.several', { defaultValue: 'These delegations will have no end date. New approvals assigned to you personally go to the delegates you chose, until you end the delegations.' })
+            : names
             ? from
               ? t('delegationSaveQuestion.from', { ...names, start: from, defaultValue: 'From {{start}}, every new approval assigned to {{delegator}} personally goes to {{delegate}}, until you end this delegation.' })
               : t('delegationSaveQuestion.now', { ...names, defaultValue: 'From now on, every new approval assigned to {{delegator}} personally goes to {{delegate}}, until you end this delegation.' })
@@ -76,17 +90,26 @@ function Question({ names, start, onSave, onReturn }: Words & FormSaveQuestionPr
   );
 }
 
+/** ⛔ The namespace is asked in the PARENT of what reads its keys: it joins the translator while this renders. */
+function questionOf(words: Words): ComponentType<FormSaveQuestionProps> {
+  return function DelegationSaveQuestion(answers) {
+    return useBlockWordsNamespace().status === 'loading' ? null : <Question {...words} {...answers} />;
+  };
+}
+
 /**
  * The question for `save`, or `null` where the delegation is someone else's: the
  * server takes only an earlier end on that one, and its refusal is the answer.
+ * `onAgreed` is told when the person saves without an end.
  */
 export async function delegationSaveQuestion(
-  { values, before }: FormSave,
+  save: FormSave,
   dataSource: Pick<DataSource, 'findOne'> | null | undefined,
   user: SaveQuestionUser | null,
+  onAgreed?: () => void,
 ): Promise<FormSaveQuestion | null> {
-  const delegatorId = idOf(values.delegator_id ?? before?.delegator_id);
-  if (delegatorId && user && delegatorId !== user.id) return null;
+  if (ofSomeoneElse(save, user)) return null;
+  const { values, before } = save;
 
   const stored = values.delegate_id ?? before?.delegate_id;
   const delegateId = idOf(stored);
@@ -99,11 +122,65 @@ export async function delegationSaveQuestion(
     names: delegator && delegate ? { delegator, delegate } : null,
     start: typeof start === 'string' && toDisplayDate(start).getTime() > Date.now() ? start : null,
   };
+  const Asked = questionOf(words);
   return {
     returnToField: 'valid_until',
-    /** ⛔ The namespace is asked in the PARENT of what reads its keys: it joins the translator while this renders. */
-    Content: function DelegationSaveQuestion(answers) {
-      return useBlockWordsNamespace().status === 'loading' ? null : <Question {...words} {...answers} />;
-    },
+    Content: ({ onSave, onReturn }) => <Asked onSave={() => { onAgreed?.(); onSave(); }} onReturn={onReturn} />,
   };
+}
+
+/** How many ids one filter names. */
+const IDS = 200;
+
+/** The question about an update that no form asked about, or `null` where it leaves none of this person's delegations newly open. */
+async function writeQuestion(
+  records: PendingWrite['records'],
+  dataSource: Pick<DataSource, 'find' | 'findOne'>,
+  user: SaveQuestionUser | null,
+): Promise<ComponentType<FormSaveQuestionProps> | null> {
+  const stored = new Map<string, Record<string, unknown>>();
+  for (let at = 0; at < records.length; at += IDS) {
+    const ids = records.slice(at, at + IDS).map(({ id }) => id);
+    const { data } = await dataSource.find(DELEGATION_OBJECT, { $filter: { id: { $in: ids } }, $top: ids.length });
+    for (const row of data as Array<Record<string, unknown>>) stored.set(String(row.id), row);
+  }
+  const opened = records
+    .map(({ id, data }): FormSave => ({ objectName: DELEGATION_OBJECT, mode: 'edit', values: data, before: stored.get(id) ?? null }))
+    .filter((save) => leavesDelegationOpen(save) && !ofSomeoneElse(save, user));
+  if (opened.length > 1) return questionOf({ names: null, start: null, several: true });
+  return opened.length === 1 ? (await delegationSaveQuestion(opened[0], dataSource, user))?.Content ?? null : null;
+}
+
+/** Settles when the dialog is free again: one question at a time. */
+let free: Promise<unknown> = Promise.resolve();
+
+/**
+ * Asks before `records` are sent, and resolves when they may be. Rejects with a
+ * `WriteCancelledError`, whose words the place the edit was made in shows, when
+ * the person goes back or the app is left.
+ */
+export async function askBeforeDelegationWrite(records: PendingWrite['records'], { dataSource, user, draw, leaving, notSaved }: {
+  dataSource: Pick<DataSource, 'find' | 'findOne'>;
+  user: SaveQuestionUser | null;
+  /** Takes the dialog as it stands, or `null` while nothing is asked. */
+  draw: (dialog: ReactNode) => void;
+  leaving: AbortSignal;
+  notSaved: () => string;
+}): Promise<void> {
+  const Content = await writeQuestion(records, dataSource, user);
+  if (!Content) return;
+  const answer = free.then(() => new Promise<boolean>((resolve) => {
+    if (leaving.aborted) { resolve(false); return; }
+    const settle = (save: boolean) => { draw(null); resolve(save); };
+    leaving.addEventListener('abort', () => settle(false), { once: true });
+    draw(
+      <AlertDialog open onOpenChange={(open) => { if (!open) settle(false); }}>
+        <AlertDialogContent data-testid="write-save-question">
+          <Content onSave={() => settle(true)} onReturn={() => settle(false)} />
+        </AlertDialogContent>
+      </AlertDialog>,
+    );
+  }));
+  free = answer;
+  if (!await answer) throw new WriteCancelledError(notSaved());
 }

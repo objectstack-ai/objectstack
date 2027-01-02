@@ -14,10 +14,13 @@ export function MissingCapabilitiesNote({ missing }: { missing: MissingCapabilit
   const { t } = useObjectTranslation();
   if (!missing) return null;
   const k = 'marketplace.install.missingServices';
-  const { turnOn, notInEdition } = missing;
+  const { restart, turnOn, notInEdition } = missing;
+  const off = [...restart, ...turnOn];
   const lines = [
-    ...(turnOn.includes('automation') ? [t(`${k}.flows`)] : turnOn.includes('triggers') ? [t(`${k}.flowStarts`)] : []),
-    ...(turnOn.includes('approvals') ? [t(`${k}.approvals`)] : []),
+    ...(off.includes('automation') ? [t(`${k}.flows`)] : off.includes('triggers') ? [t(`${k}.flowStarts`)] : []),
+    ...(off.includes('approvals') ? [t(`${k}.approvals`)] : []),
+    ...(restart.length > 0 ? [t(`${k}.restart`, { names: restart.join(', ') })] : []),
+    ...(restart.some((name) => name === 'automation' || name === 'triggers') ? [t(`${k}.scheduled`)] : []),
     ...(turnOn.length > 0 ? [t(`${k}.turnOn`, { names: turnOn.join(', ') })] : []),
     ...(notInEdition.length > 0 ? [t(`${k}.notInEdition`, { names: notInEdition.join(', ') })] : []),
   ];

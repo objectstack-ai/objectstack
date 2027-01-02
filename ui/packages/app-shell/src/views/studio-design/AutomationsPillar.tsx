@@ -92,7 +92,7 @@ import {
 } from '../metadata-admin/draftVerdict.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
-import { publishSavedItem, publishedPinOfLayers, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
+import { publishSavedItem, publishedPinOfLayers, renamedTo, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
 import {
   flowHeldEdit,
   flowSaveRefusal,
@@ -659,6 +659,7 @@ export function AutomationsPillar({
         setError(null);
         setDraft(shown);
         flowStoredRef.current = shown;
+        flowOpenedRef.current = shown;
         setDraftFor(`flow:${openFlow.name}`);
         // What a pulse finds gone is not left selected.
         setSelection((open) => (open && !flowHolds(shown, open) ? null : open));
@@ -718,6 +719,8 @@ export function AutomationsPillar({
   // saved): what the enable switch writes its status onto, so a flip never
   // carries an edit Save has not sent.
   const flowStoredRef = React.useRef<Record<string, unknown>>({});
+  // The flow as its last load installed it, which the page's title names.
+  const flowOpenedRef = React.useRef<Record<string, unknown> | null>(null);
   const flowDraftRef = React.useRef(draft);
   React.useLayoutEffect(() => {
     flowDraftRef.current = draft;
@@ -824,8 +827,8 @@ export function AutomationsPillar({
       // toast says the flow is saved (the header's 已保存 badge retired with it).
       if (JSON.stringify(flowDraftRef.current) === JSON.stringify(body)) setAutoDirty(false);
       // objectstack#47388 — a switched-off flow is saved, not running: decided as the header's switch is.
-      const { status } = liveFlowBody('flow', current.name, target.packageId) ?? body;
-      return { kind: 'saved', off: !isFlowSwitchedOn(status, ledgerRow) };
+      const nowLive = liveFlowBody('flow', current.name, target.packageId) ?? body;
+      return { kind: 'saved', off: !isFlowSwitchedOn(nowLive.status, ledgerRow), label: renamedTo(flowOpenedRef.current, nowLive, locale) };
     } catch (e) {
       // objectui#11785 — read against `body`, the body this save sent.
       const refusal = flowSaveRefusal(e, body, locale);

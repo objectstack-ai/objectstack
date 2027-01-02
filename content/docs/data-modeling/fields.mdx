@@ -141,9 +141,9 @@ Both keys are judged when the metadata is authored, not when a view renders it:
 - Either key on any other field type is refused, and so is `settledWhen`
   without `dueLike: true` — a settle condition on a date that is no deadline
   would change nothing.
-- `settledWhen` is checked exactly like `visibleWhen`: it must parse, read
-  fields as `record.<field>`, name fields the object declares, and read no root
-  but `record` (plus `previous`, and `parent` on a master-detail line item).
+- `settledWhen` is checked as `visibleWhen` is, over the row alone: it must
+  parse, read fields as `record.<field>`, name fields the object declares, and
+  read no root but `record`. No screen binds `previous` or `parent` for it.
   `objectstack validate`, `objectstack build` and saving the object all refuse
   anything else, naming the field.
 
@@ -369,6 +369,11 @@ applies to it. When the delete is first, the save is refused with
 `reference_not_found`, as any link to a missing record is. The later of the two
 waits until the other is done. If the database ends that wait, the request is
 refused with `LOCK_CONFLICT` (409) and can be sent again.
+
+This can happen when a record is deleted while a save changes a record under it
+that holds roll-up totals itself: a region is deleted while one of its orders
+gets a new total. The save locks the order and then the region, and the delete
+goes from the region down to its orders.
 
 When two records that one multi-value link names are deleted at the same moment,
 PostgreSQL can refuse one of the two deletes with `LOCK_CONFLICT` (409). Nothing of

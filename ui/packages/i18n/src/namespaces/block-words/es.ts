@@ -109,6 +109,7 @@ const es = {
     from: "Desde {{start}}, cada aprobación nueva asignada personalmente a {{delegator}} pasa a {{delegate}}, hasta que finalice esta delegación.",
     nowUnnamed: "Desde ahora, cada aprobación nueva asignada personalmente a usted pasa al delegado que eligió, hasta que finalice esta delegación.",
     fromUnnamed: "Desde {{start}}, cada aprobación nueva asignada personalmente a usted pasa al delegado que eligió, hasta que finalice esta delegación.",
+    several: "Estas delegaciones no tendrán fecha de fin. Las aprobaciones nuevas asignadas personalmente a usted pasan a los delegados que eligió, hasta que finalice las delegaciones.",
     save: "Guardar sin fecha de fin",
     setEnd: "Definir fecha de fin",
   },

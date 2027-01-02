@@ -112,7 +112,7 @@ import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 import { DataPillar } from './StudioDesignSurface';
 import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarness';
-import { t } from '../metadata-admin/i18n';
+import { t, tFormat } from '../metadata-admin/i18n';
 import { registerMetadataDefaultInspector } from '../metadata-admin/default-inspector-registry';
 import { ObjectDefaultInspector } from '../metadata-admin/inspectors/ObjectDefaultInspector';
 
@@ -132,6 +132,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+const told = vi.spyOn(toast, 'success');
 const saved = (type: string) => srv.saves.filter((s) => s.type === type);
 
 /** Opens the object's Settings tab, its console reading `language`, and answers its Label box. */
@@ -155,6 +156,9 @@ async function openSettings(language: Language) {
   const label = t('designer.object.label', language);
   return panel.getByLabelText(label) as HTMLInputElement;
 }
+/** What the Save says is live: the name each item has after it (objectstack#48358). */
+const expectLive = (items: string) =>
+  waitFor(() => expect(told.mock.calls.map(([title]) => title)).toEqual([tFormat('engine.studio.save.done', 'en', { items })]), { timeout: 8000 });
 const rename = (input: HTMLElement, text: string) => fireEvent.change(input, { target: { value: text } });
 
 describe('an object renamed on an app installed as a copy (objectstack#47973)', () => {
@@ -171,6 +175,8 @@ describe('an object renamed on an app installed as a copy (objectstack#47973)', 
     expected.objects[OBJECT]!.label = 'Case';
     expect(saved('translation')[0]!.body).toStrictEqual(expected);
     expect(srv.translations.find((item) => item.name === 'tiny_zh_cn')).toStrictEqual(itemOf('zh-CN'));
+    // The object and its translation: one item, named once.
+    await expectLive('Case');
   });
 
   it('in another language: the translation is shown and changed, and the object is not written', async () => {
@@ -182,12 +188,17 @@ describe('an object renamed on an app installed as a copy (objectstack#47973)', 
     await waitFor(() => expect(saved('translation')).toHaveLength(1), { timeout: 8000 });
     expect(saved('translation')[0]).toMatchObject({ name: 'tiny_zh_cn', body: { objects: { [OBJECT]: { label: '服务单' } } } });
     expect(saved('object')).toEqual([]);
+    await expectLive('服务单');
   });
 
   it('a refused object save holds the translation back', async () => {
     srv.refuseObject = true;
+    const refusal = vi.spyOn(toast, 'error');
     rename(await openSettings('en'), 'Case');
     await pressStudioSave();
+    // Not live, so the object is still named as it was.
+    await waitFor(() => expect(refusal.mock.calls[0]?.[0]).toBe(tFormat('engine.studio.save.refused', 'en', { items: 'Ticket' })), { timeout: 8000 });
+    refusal.mockRestore();
     await waitFor(() => expect(mockClient.save).toHaveBeenCalledWith('object', OBJECT, expect.anything(), expect.anything()), { timeout: 8000 });
     await waitFor(() => expect(screen.getByTestId('studio-save')).toBeEnabled(), { timeout: 8000 });
     expect(saved('translation')).toEqual([]);
@@ -195,6 +206,7 @@ describe('an object renamed on an app installed as a copy (objectstack#47973)', 
     await pressStudioSave();
     await waitFor(() => expect(saved('translation')).toHaveLength(1), { timeout: 8000 });
     expect(srv.saves.map(({ type }) => type)).toEqual(['object', 'translation']);
+    await expectLive('Case');
   });
 
   it.each([
@@ -248,6 +260,7 @@ describe('an object renamed on an app installed as a copy (objectstack#47973)', 
     }
     await waitFor(() => expect(saved('translation')).toHaveLength(1), { timeout: 8000 });
     expect(saved('object').map(({ body }) => body.label)).toEqual([label]);
+    await expectLive(label);
     expect(saved('translation')[0]!.body.objects[OBJECT].label).toBe(label);
   });
 
@@ -262,6 +275,7 @@ describe('an object renamed on an app installed as a copy (objectstack#47973)', 
     expect(saved('object')[0]!.body.label).toBe('Case');
     await waitFor(() => expect(screen.queryByTestId('studio-save')).toBeNull(), { timeout: 8000 });
     expect(saved('translation')).toEqual([]);
+    await expectLive('Case');
   });
 
   it('while the translations are still read, no name can be typed: the box opens on the stored translation', async () => {

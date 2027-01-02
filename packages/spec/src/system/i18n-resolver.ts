@@ -2864,6 +2864,25 @@ function lookupDatasetAttr(
   return undefined;
 }
 
+/** The dropped labels already logged in this process, at most {@link DROPPED_LABEL_LOG_LIMIT}. */
+const loggedDroppedLabels = new Set<string>();
+const DROPPED_LABEL_LOG_LIMIT = 500;
+
+/**
+ * [#48415] Log, once per process, a translated dataset member label that is not
+ * served because another member lists it as a synonym. A dataset save says so to
+ * its author (`dataset-synonym-hides-translated-label`, `@objectstack/lint`);
+ * this line covers a clash that no save made, such as a package upgrade that
+ * adds the synonym. Every read comes through here, hence the set, and the limit
+ * keeps both the set and the log bounded.
+ */
+function warnDroppedDatasetLabel(label: string, holder: NonNullable<ReturnType<typeof datasetSynonymHolder>>): void {
+  const line = `[i18n] ${label} is not served: it is the synonym "${holder.synonym}" of ${holder.group} "${holder.name}", and a word answers to one member. Translate the label with another word, or remove the synonym.`;
+  if (loggedDroppedLabels.size >= DROPPED_LABEL_LOG_LIMIT || loggedDroppedLabels.has(line)) return;
+  loggedDroppedLabels.add(line);
+  console.warn(line);
+}
+
 /**
  * `datasets.<name>.{dimensions,measures}.<member>.{label,description}` — the
  * member's `label`, and since ADR-0149 D1 its `description` (a business
@@ -2891,7 +2910,11 @@ function lookupDatasetMemberAttr(
       pickData(bundle, code)?.datasets?.[dataset.name]?.[group]?.[memberName]?.[attr];
     if (typeof candidate !== 'string' || candidate.length === 0) continue;
     if (attr === 'description' && candidate.length > DATASET_MEMBER_DESCRIPTION_MAX_LENGTH) continue;
-    if (attr === 'label' && datasetSynonymHolder(dataset, group, memberName, candidate)) continue;
+    const holder = attr === 'label' ? datasetSynonymHolder(dataset, group, memberName, candidate) : undefined;
+    if (holder) {
+      warnDroppedDatasetLabel(`dataset "${dataset.name}": the ${code} label "${candidate}" of ${group} "${memberName}"`, holder);
+      continue;
+    }
     return candidate;
   }
   return undefined;

@@ -12,6 +12,8 @@
 export const MISSING_CAPABILITY_RULE = 'required-capability-not-running';
 
 export interface MissingCapabilities {
+  /** Those the server turns on by itself at its next start. */
+  restart: string[];
   /** Those whoever runs the server can turn on. */
   turnOn: string[];
   /** Those this edition does not have. */
@@ -24,13 +26,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 /** What `answer` (an install answer) says is missing; `undefined` for nothing. */
 export function missingCapabilitiesOf(answer: unknown): MissingCapabilities | undefined {
   const advisories = isRecord(answer) && Array.isArray(answer.advisories) ? answer.advisories : [];
-  const out: MissingCapabilities = { turnOn: [], notInEdition: [] };
+  const out: MissingCapabilities = { restart: [], turnOn: [], notInEdition: [] };
   for (const advisory of advisories) {
     if (!isRecord(advisory) || advisory.rule !== MISSING_CAPABILITY_RULE || !Array.isArray(advisory.capabilities)) continue;
     for (const entry of advisory.capabilities) {
       if (!isRecord(entry) || typeof entry.capability !== 'string') continue;
-      (advisory.hosted === true || entry.edition === 'open' ? out.turnOn : out.notInEdition).push(entry.capability);
+      (entry.atRestart === true ? out.restart : advisory.hosted === true || entry.edition === 'open' ? out.turnOn : out.notInEdition).push(entry.capability);
     }
   }
-  return out.turnOn.length + out.notInEdition.length > 0 ? out : undefined;
+  return out.restart.length + out.turnOn.length + out.notInEdition.length > 0 ? out : undefined;
 }

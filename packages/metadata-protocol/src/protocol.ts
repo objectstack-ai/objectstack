@@ -19,6 +19,7 @@ import {
     type RuntimePendingDeclarations,
 } from './runtime-authoring-gate.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
+import type { DroppedObjectStorage } from './protocol-storage-left-notice.js';
 // [#6418] `sys_metadata`'s overlay-uniqueness indexes: probe-first DDL plus the
 // ADR-0120 D4 reporting that replaced this file's empty `catch` blocks.
 import {
@@ -8595,9 +8596,9 @@ export class ObjectStackProtocolImplementation implements
     }
 
     /** Docblock and body: {@link ProtocolRegistryHydrationFacet.dropObjectStorage} in `protocol-registry-hydration.ts` [#29985 codemod]. */
-    private async dropObjectStorage(type: string, name: string): Promise<void> {
+    private async dropObjectStorage(type: string, name: string, from?: DroppedObjectStorage): Promise<RuntimeAuthoringIssue | undefined> {
         // [#29985 codemod] The body moved to `protocol-registry-hydration.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolRegistryHydrationFacet.dropObjectStorage(protocolHost(this), type, name);
+        return ProtocolRegistryHydrationFacet.dropObjectStorage(protocolHost(this), type, name, from);
     }
 
     /**

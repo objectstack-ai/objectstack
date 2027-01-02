@@ -24,6 +24,7 @@
 import * as React from 'react';
 import type { PackageExportManifest, UninstallPackageApiResponse } from '@objectstack/spec/api';
 import { Copy } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -272,21 +273,36 @@ export type PackageDeleteMode = 'structure' | 'all';
  * (`WRITABLE_PACKAGE_REQUIRED`).
  *
  * Answers what the uninstall leaves for the person to know, one sentence each:
- * records of the package's sync jobs that another job still writes, say.
+ * records of the package's sync jobs that another job still writes, say, or,
+ * as a warning, an object's table that could not be dropped (objectstack#48252).
  */
-export async function deletePackage(id: string, mode: PackageDeleteMode): Promise<string[]> {
+export async function deletePackage(id: string, mode: PackageDeleteMode): Promise<PackageDeleteNotice[]> {
   const answer = await packagesApiJson<Partial<UninstallPackageApiResponse['data']> | null>(
     `${packagePath(id)}${mode === 'structure' ? '?keepData=true' : ''}`,
     { method: 'DELETE' },
   );
-  return (answer?.advisories ?? []).map((finding) => finding.userMessage || finding.message);
+  return (answer?.advisories ?? []).map((finding) => ({
+    text: finding.userMessage || finding.message,
+    warning: finding.severity === 'warning',
+  }));
 }
 
-/** The toast options that show what {@link deletePackage} answered under the title, long enough to be read; none for no notice. */
-export function packageNoticesToast(notices: readonly string[]) {
-  return notices.length > 0
-    ? [{ description: notices.join('\n'), classNames: { description: 'whitespace-pre-line' }, duration: 10_000 }]
-    : [];
+/** One sentence of {@link deletePackage}'s answer; a `warning` says the delete left something it was asked to remove. */
+export interface PackageDeleteNotice {
+  text: string;
+  warning: boolean;
+}
+
+/**
+ * Say that the package is deleted, with what {@link deletePackage} answered
+ * under the title. With a warning in it the toast is no success, and it stays
+ * until it is closed: it names a table the person has to remove elsewhere.
+ */
+export function showPackageDeleted(title: string, notices: readonly PackageDeleteNotice[]): void {
+  if (notices.length === 0) { toast.success(title); return; }
+  const options = { description: notices.map(({ text }) => text).join('\n'), classNames: { description: 'whitespace-pre-line' } };
+  if (notices.some(({ warning }) => warning)) toast.warning(title, { ...options, duration: Infinity });
+  else toast.success(title, { ...options, duration: 10_000 });
 }
 
 /**

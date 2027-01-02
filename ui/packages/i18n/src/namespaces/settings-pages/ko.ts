@@ -412,6 +412,11 @@ const ko = {
     nameHelp: "초대 이메일과 초대 페이지에 표시됩니다. 조직이 여러 개면 콘솔에도 표시됩니다.",
     logoHelp: "조직 자체의 로고입니다. 로그인 페이지와 홈 헤더의 로고는 별도의 설정입니다.",
     noLogo: "로고 없음",
+    openRecord: "조직 레코드 열기",
+  },
+  // The Organization role column of Setup → Users (objectstack#48186).
+  usersList: {
+    organizationRole: "조직 역할",
   },
 };
 

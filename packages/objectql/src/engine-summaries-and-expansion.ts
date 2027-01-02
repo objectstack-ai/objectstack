@@ -54,6 +54,7 @@ import { rowsSavedTogether, RowsToldApartError, type WriteBeside } from './inser
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { settleTotals, type WrittenTotals } from './summary-recompute-settle.js';
 import { heldUnmoved, NEWLY_INSERTED, seemUnmoved, sumsMovedByNewLines, type ComputedParent } from './summary-unmoved-parent.js';
+import { holdParentsInOrder } from './summary-parent-lock-order.js';
 import { asCallersWrite, inCallersWrite } from './callers-write.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, pendingRollUps, runAsEngineWork, runAsHookScope, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { holderIsHooked, hookCouldTell, mayRefuseToCompute, rulesCanRefuse, storesBesideTotals } from './summary-hook-scope.js';
@@ -1005,6 +1006,18 @@ export class SummariesAndExpansionFacet {
       }
     }
     if (writes.size === 0) return failures;
+    // [#48270] In an open transaction the parents, and those above them, are
+    // locked in the one order every save keeps, before the first is written.
+    // The check of the totals above (`above`) takes no lock.
+    if (!above) {
+      try {
+        await withTransientRetry(() => holdParentsInOrder(this.facade, [...writes.values()], systemCtx), this.summaryRetryOptions);
+      } catch (err) {
+        // None was written: told as the write of each would have told it.
+        for (const { parentId, descs } of writes.values()) for (const desc of descs) recordFailure(desc, parentId, err);
+        return failures;
+      }
+    }
 
     // Computing every value before the first write is sound only while no
     // write can move a row an aggregate read. The aggregates read
