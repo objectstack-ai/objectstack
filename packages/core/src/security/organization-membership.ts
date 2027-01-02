@@ -151,7 +151,6 @@ export function servedOrganizations(
   const wall = computeTenantLayer0Verdict({
     tenancyPosture: tenancyPosture ?? 'single',
     organizationId: typeof facts.tenantId === 'string' && facts.tenantId !== '' ? facts.tenantId : undefined,
-    accessibleOrgIds: members,
     outsideEveryOrganization: isOutsideEveryOrganization(context),
     objectHasOrgIdField: true,
     tenancyDisabled: false,

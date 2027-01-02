@@ -69,8 +69,14 @@ export class Doors {
   automation: boolean | undefined;
   /** The metadata history, an entry for each save, publish and delete, oldest first. Null where this key may not read it. */
   history: HistoryRow[] | null = [];
-  /** How many records each object holds, and how many deleted ones its recycle bin does, for a key that sees them all. No key sees all of an object that is not here. */
-  readonly records = new Map<string, { live: number; deleted: number }>();
+  /** How many records each object holds, for a key that sees them all. No key sees all of an object that is not here. */
+  readonly records = new Map<string, number>();
+  /** The recycle bin, an entry for each deletion: the object it was made in, and those of the records that went, its own first. No `rows` is an entry the server cannot read. */
+  readonly bin: Array<{ object: string; rows?: readonly string[] }> = [];
+  /** Objects whose recycle bin the server does not show to this key. Its list of every bin leaves them out without a word. */
+  readonly closedBins = new Set<string>();
+  /** Whether the server keeps organizations apart, in the words of its public configuration. */
+  posture = 'single';
   /** Items the server does not show to this key, as it does an app whose `requiredPermissions` the caller lacks. */
   readonly unseen = new Set<string>();
   /** The administrator that a development server seeded, and the keys it takes. Without it every key is good. */
@@ -129,7 +135,7 @@ export class Doors {
   /** The sign-in doors, and the refusal of a key that is not one of {@link seeded}. */
   private signing(path: string, body: any, headers: Headers): { status: number; body: unknown } | undefined {
     const { seeded } = this;
-    if (path === '/auth/config') return { status: 200, body: { data: seeded ? { devSeedAdmin: { email: seeded.email, password: seeded.password } } : {} } };
+    if (path === '/auth/config') return { status: 200, body: { data: { features: { tenancyPosture: this.posture }, ...(seeded ? { devSeedAdmin: { email: seeded.email, password: seeded.password } } : {}) } } };
     if (!seeded) return undefined;
     if (path === '/auth/sign-in/email') {
       const token = `session-${seeded.keys.size + 1}`;
@@ -159,10 +165,14 @@ export class Doors {
       const rows = [...this.items].map(([key, { version }]) => ({ id: key, type: key.split('/')[0], name: key.split('/')[1], checksum: version, state: 'active', package_id: this.others.has(key) ? 'com.acme.other' : this.id }));
       return ok({ records: listed([...rows, ...rows.filter(({ id }) => this.twice.has(id))], query) });
     }
-    if (root === 'data') {
-      const { live, deleted } = this.records.get(type!)!;
-      return ok(name === 'recycle-bin' ? { entries: deleted > 0 ? [{}] : [] } : { records: [], total: live });
+    if (root === 'data' && (type === 'recycle-bin' || name === 'recycle-bin')) {
+      if (this.closedBins.has(type!)) return no(403, 'PERMISSION_DENIED');
+      const [offset, limit] = [Number(query.get('offset') ?? 0), Number(query.get('limit') ?? 50)];
+      const shown = this.bin.filter(({ object }) => !this.closedBins.has(object) && (type === 'recycle-bin' || type === object))
+        .map(({ object, rows }) => ({ object, recordCount: rows?.length ?? 1, rows: (rows ?? []).map((of) => ({ object: of })) }));
+      return ok({ entries: shown.slice(offset, offset + limit), hasMore: shown.length > offset + limit });
     }
+    if (root === 'data') return ok({ records: [], total: this.records.get(type!) });
     if (root === 'packages') {
       if (!type) { this.manifest = body.manifest; return ok({ data: {} }); }
       if (!this.manifest) return no(404, 'RESOURCE_NOT_FOUND');
@@ -193,7 +203,8 @@ export class Doors {
     const [live, draft] = [this.items.get(key), this.drafts.get(key)];
     if (method === 'GET' && this.unseen.has(key)) return no(403, 'PERMISSION_DENIED');
     if (tail === 'layers') return ok({ overlay: live?.body, overlayVersion: live?.version, draft: draft?.body ?? null });
-    if (method === 'GET') return ok({ version: draft?.version });
+    if (method === 'GET' && query.get('state') === 'draft') return ok({ version: draft?.version });
+    if (method === 'GET') return live ? ok({ item: live.body }) : no(404, 'RESOURCE_NOT_FOUND');
     if (method === 'DELETE') {
       const map = query.get('state') === 'draft' ? this.drafts : this.items;
       if (map === this.items && this.undeletable.has(key)) return no(403, 'FORBIDDEN');
@@ -202,7 +213,8 @@ export class Doors {
       if (map === this.items) this.log(key, 'delete', null, pin, null);
       return ok({});
     }
-    if (query.get('createOnly') ? live || draft : live?.version !== pin) return no(409, 'METADATA_CONFLICT');
+    // A draft is saved over the one that is there, and a first one over what is live.
+    if (query.get('createOnly') ? live || draft : (draft ?? live)?.version !== pin) return no(409, 'METADATA_CONFLICT');
     if (this.repeated.has(key)) return no(409, 'DESTRUCTIVE_CHANGE', [{ code: 'unique_over_duplicates', message: 'Two rows repeat it.' }]); // adr0112-ok: D6 field-addressed finding code of the refusal's issues[], not an error.code
     const lost = type === 'object' && live && Object.keys(live.body.fields).find((f) => !body.fields[f]);
     if (lost && query.get('force') !== 'true') return no(409, 'DESTRUCTIVE_CHANGE', [{ message: `Field '${lost}' removed.` }]);

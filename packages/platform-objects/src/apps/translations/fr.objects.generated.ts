@@ -3999,6 +3999,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Tâches en échec"
+      },
       run_again: {
         label: "Relancer",
         confirmText: "Relancer {{ record.job_name }} maintenant ? Son exécution du {{ record.started_at | datetime }} n’a pas fait tout son travail. La tâche s’exécute à la date d’aujourd’hui, pas pour le jour de cette exécution. Un flux qui parcourt les enregistrements par date laisse de côté ceux qu’il a déjà traités. Toute autre tâche repart du début et peut donc répéter ce qu’elle avait fait avant l’échec.",
@@ -5221,6 +5224,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           title: "Aucune unité de mesure pour le moment",
           message: "Les unités standard, comme le kilogramme (KGM) et la pièce (H87), sont déjà disponibles. Ajoutez une unité ici uniquement lorsque votre organisation en a besoin d’une qu’elles ne couvrent pas."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Décimales des unités standard"
       }
     },
     _validations: {

@@ -40,11 +40,14 @@
  */
 
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+// Loaded here and not inside the first case's clocked window.
+import '@objectstack/metadata';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { resolveInstalledSpecVersion } from '@objectstack/metadata-core';
 import { ApiErrorSchema } from '@objectstack/spec/api';
 import { PROTOCOL_MAJOR, PROTOCOL_VERSION } from '@objectstack/spec/kernel';
 import { HttpDispatcher } from '../http-dispatcher.js';
@@ -230,4 +233,50 @@ describe('[#26480] POST /api/v1/packages: a package AHEAD of this runtime is tol
             expect(d.registry.getPackage(AHEAD.id)).toBeUndefined();
         });
     }
+});
+
+describe('[#47767] POST /api/v1/packages: `engines.platform` is checked against the running release', () => {
+    const engines = (platform: string) => ({ protocol: `^${PROTOCOL_MAJOR}`, platform });
+
+    it.each([
+        ['composed door', () => door()],
+        ['no protocol service', () => door({ protocol: null })],
+    ])('%s: a newer release is asked for → 422 with both versions, and nothing installed', async (_name, make) => {
+        const d = make();
+        const r: any = await install(d, { ...COMPATIBLE, engines: engines('>=999.1') });
+        expect(r.response.status).toBe(422);
+        const { error } = r.response.body;
+        expect(ApiErrorSchema.safeParse(error).success).toBe(true);
+        expect(error.code).toBe('OS_PLATFORM_INCOMPATIBLE');
+        expect(error.details).toEqual({
+            platformVersion: resolveInstalledSpecVersion(),
+            unmet: [{ packageId: COMPATIBLE.id, requiredRange: '>=999.1' }],
+            minimumVersion: '999.1.0',
+        });
+        expect(d.registry.getPackage(COMPATIBLE.id)).toBeUndefined();
+    });
+
+    it.each([[`>=${resolveInstalledSpecVersion()}`], ['latest']])('%s installs', async (platform) => {
+        const d = door();
+        await install(d, { ...COMPATIBLE, engines: engines(platform) });
+        expect(d.registry.getPackage(COMPATIBLE.id)).toBeDefined();
+    });
+
+    it('a duplicate of a loaded app this release does not meet gets the same answer, `details` included', async () => {
+        const d = door();
+        // As a start leaves it: loaded, whatever its range says.
+        d.registry.installPackage({ ...COMPATIBLE, engines: engines('>=999.1') } as any, 'authored');
+        const target = 'com.example.copy';
+        const r: any = await d.dispatcher.handlePackages(
+            `/${COMPATIBLE.id}/duplicate`, 'POST', { targetPackageId: target, targetNamespace: 'copied' }, {}, ADMIN(),
+        );
+        expect(r.response.status, JSON.stringify(r.response.body)).toBe(422);
+        expect(r.response.body.error.code).toBe('OS_PLATFORM_INCOMPATIBLE');
+        expect(r.response.body.error.details).toEqual({
+            platformVersion: resolveInstalledSpecVersion(),
+            unmet: [{ packageId: target, requiredRange: '>=999.1' }],
+            minimumVersion: '999.1.0',
+        });
+        expect(d.registry.getPackage(target)).toBeUndefined();
+    });
 });

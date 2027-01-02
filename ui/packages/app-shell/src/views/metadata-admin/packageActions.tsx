@@ -22,7 +22,7 @@
  */
 
 import * as React from 'react';
-import type { UninstallPackageApiResponse } from '@objectstack/spec/api';
+import type { PackageExportManifest, UninstallPackageApiResponse } from '@objectstack/spec/api';
 import { Copy } from 'lucide-react';
 import {
   AlertDialog,
@@ -138,12 +138,31 @@ export function revertPackage(id: string): Promise<unknown> {
   return packagesApiJson(packagePath(id, '/revert'), { method: 'POST' });
 }
 
+type LeftOut = NonNullable<PackageExportManifest['leftOut']>[number];
+type WithheldMap = NonNullable<PackageExportManifest['withheldMaps']>[number];
+
+/**
+ * What a package holds and its exported file does not carry, or carries only
+ * in part, as the export door names it.
+ */
+export interface PackageExportGaps {
+  leftOut: LeftOut[];
+  /** A connector's header and environment-variable maps, dropped whole because they may hold credentials. */
+  withheldMaps: WithheldMap[];
+}
+
+/** The entries of a served list; none for an answer without it, or for another shape. */
+const entriesOf = <T,>(list: readonly T[] | undefined): T[] =>
+  Array.isArray(list) ? list.filter((entry) => typeof entry === 'object' && entry !== null) : [];
+
 /**
  * Export: the package as the export door serves it, downloaded as
  * `<id>.package.json` — the file Import takes back.
+ *
+ * Answers what the file lacks, for the surface to show (objectstack#47741).
  */
-export async function exportPackageFile(id: string): Promise<void> {
-  const manifest = await packagesApiJson<unknown>(packagePath(id, '/export'));
+export async function exportPackageFile(id: string): Promise<PackageExportGaps> {
+  const manifest = await packagesApiJson<Partial<PackageExportManifest> | null>(packagePath(id, '/export'));
   const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -153,6 +172,72 @@ export async function exportPackageFile(id: string): Promise<void> {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+  return { leftOut: entriesOf(manifest?.leftOut), withheldMaps: entriesOf(manifest?.withheldMaps) };
+}
+
+/**
+ * Why something is not in an exported file and what to do about it: the words
+ * of `os package export` (`LEFT_OUT_WHY`, `packages/cli`). Keyed by the
+ * contract's own list, so a reason added there does not compile here until it
+ * has its words.
+ */
+export const LEFT_OUT_WHY_KEYS: Record<LeftOut['reason'], string> = {
+  connection_details: 'engine.packages.leftOut.connectionDetails',
+  database_snapshot: 'engine.packages.leftOut.databaseSnapshot',
+  customization_package: 'engine.packages.leftOut.customizationPackage',
+  no_language: 'engine.packages.leftOut.noLanguage',
+  code: 'engine.packages.leftOut.code',
+  deployment_settings: 'engine.packages.leftOut.deploymentSettings',
+  not_readable: 'engine.packages.leftOut.notReadable',
+  not_supported: 'engine.packages.leftOut.notSupported',
+  served_in_part: 'engine.packages.leftOut.servedInPart',
+};
+
+/** One thing an exported file lacks, in words. */
+export interface PackageExportGapLine {
+  what: string;
+  names: string;
+  why: string;
+}
+
+/**
+ * What an exported file lacks, one line per entry, in the order and the words
+ * of `leftOutLines` of `os package export`; empty when the file lacks nothing.
+ * A map is named by its connector and its place, never by what it held.
+ */
+export function packageExportGapLines({ leftOut, withheldMaps }: PackageExportGaps, locale: string): PackageExportGapLine[] {
+  return [
+    ...leftOut.map((entry) => leftOutLine(entry, locale)),
+    ...withheldMaps.map((map) => ({
+      what: String(map.path),
+      names: `${translateMetadataType(String(map.type), locale)}: ${map.name}`,
+      why: t('engine.packages.leftOut.withheldMap', locale),
+    })),
+  ];
+}
+
+/**
+ * One `leftOut` entry: a metadata type by its label, a manifest key as it is
+ * spelled, and a reason this console does not know (a newer server's) as the
+ * server sent it.
+ */
+function leftOutLine(entry: LeftOut, locale: string): PackageExportGapLine {
+  const type = String(entry.type);
+  const isKey = entry.reason === 'code' || entry.reason === 'deployment_settings' || type === 'syncable' || /[A-Z]/.test(type);
+  const why =
+    type === 'syncable' && entry.reason === 'not_supported'
+      ? t('engine.packages.leftOut.syncable', locale)
+      : Object.prototype.hasOwnProperty.call(LEFT_OUT_WHY_KEYS, entry.reason)
+        ? t(LEFT_OUT_WHY_KEYS[entry.reason], locale)
+        : tFormat('engine.packages.leftOut.unknownReason', locale, { reason: String(entry.reason) });
+  return {
+    what: tFormat('engine.packages.leftOut.what', locale, {
+      type: isKey ? type : translateMetadataType(type, locale),
+      count: entry.count,
+    }),
+    names: Array.isArray(entry.names) ? entry.names.join(', ') : '',
+    why,
+  };
 }
 
 /**

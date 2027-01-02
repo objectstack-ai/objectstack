@@ -300,9 +300,9 @@ describe('an operation’s driver tenant-scope check judges the bag the driver i
 describe('the tenant keys the engine fills itself are not judged as the bag’s', () => {
   const MEMBER: ExecutionContext = { userId: 'usr_1', tenantId: ORG, accessible_org_ids: [ORG, 'org_b'] } as unknown as ExecutionContext;
 
-  async function groupEngineWithRefusingCheck() {
+  async function walledEngineWithRefusingCheck() {
     const { engine, received } = await makeEngine();
-    engine.setTenancyPostureProvider(() => 'group');
+    engine.setTenancyPostureProvider(() => 'isolated');
     const asked: unknown[] = [];
     engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
       opCtx.driverTenantScopeCheck = {
@@ -316,8 +316,8 @@ describe('the tenant keys the engine fills itself are not judged as the bag’s'
     return { engine, received, asked };
   }
 
-  it('a bag-less by-id and predicate delete under group reach the driver, and the check is never asked', async () => {
-    const { engine, received, asked } = await groupEngineWithRefusingCheck();
+  it('a bag-less by-id and predicate delete under a wall reach the driver, and the check is never asked', async () => {
+    const { engine, received, asked } = await walledEngineWithRefusingCheck();
     const [a, b] = (await engine.insert('dopt_task', [{ title: 'a', status: 'x' }, { title: 'b', status: 'y' }], { context: MEMBER } as any)) as Array<
       Record<string, unknown>
     >;
@@ -329,8 +329,8 @@ describe('the tenant keys the engine fills itself are not judged as the bag’s'
     expect(asked).toEqual([]);
   });
 
-  it('every verb under group with no tenant key reaches the driver, and the check is never asked', async () => {
-    const { engine, received, asked } = await groupEngineWithRefusingCheck();
+  it('every verb under a wall with no tenant key reaches the driver, and the check is never asked', async () => {
+    const { engine, received, asked } = await walledEngineWithRefusingCheck();
     const [a] = (await engine.insert('dopt_task', [{ title: 'a', status: 'todo' }, { title: 'b', status: 'todo' }], { context: MEMBER } as any)) as Array<
       Record<string, unknown>
     >;
@@ -348,23 +348,8 @@ describe('the tenant keys the engine fills itself are not judged as the bag’s'
     expect(asked).toEqual([]);
   });
 
-  it('a bag a before-hook leaves naming only the caller’s memberships passes under group, unjudged', async () => {
-    const { engine, received, asked } = await groupEngineWithRefusingCheck();
-    let leave: Record<string, unknown> | undefined;
-    engine.registerHook('beforeFind', async (ctx: any) => {
-      if (leave) ctx.input.options = { ...(ctx.input.options ?? {}), ...leave };
-    }, { object: 'dopt_task' });
-    for (const keys of [{ tenantId: 'org_b' }, { tenantIds: [ORG, 'org_b'] }]) {
-      leave = keys;
-      await engine.find('dopt_task', { where: {}, context: MEMBER });
-      const find = received.filter((c) => c.method === 'find').at(-1)!;
-      for (const [k, v] of Object.entries(keys)) expect(find.options![k], k).toEqual(v);
-    }
-    expect(asked).toEqual([]);
-  });
-
   it('a tenantIds array that answers differently on a later read reaches the driver as it was judged', async () => {
-    const { engine, received, asked } = await groupEngineWithRefusingCheck();
+    const { engine, received, asked } = await walledEngineWithRefusingCheck();
     let reads = 0;
     // Reads the caller's own organization first and another organization after;
     // its own `every` claims every member is inside the projection.
@@ -382,7 +367,7 @@ describe('the tenant keys the engine fills itself are not judged as the bag’s'
   });
 
   it('a tenantIds array whose own every lies is judged by what it holds', async () => {
-    const { engine, asked } = await groupEngineWithRefusingCheck();
+    const { engine, asked } = await walledEngineWithRefusingCheck();
     const lying = [ORG, 'org_c'];
     Object.defineProperty(lying, 'every', { value: () => true });
     engine.registerHook('beforeFind', async (ctx: any) => {
@@ -394,7 +379,7 @@ describe('the tenant keys the engine fills itself are not judged as the bag’s'
 
   it('on a write, a cleared key, a superset of the projection and a non-array tenantIds are judged', async () => {
     for (const keys of [{ tenantId: null }, { tenantId: '' }, { tenantIds: [ORG, 'org_b', 'org_c'] }, { tenantIds: 'org_b' }]) {
-      const { engine, asked } = await groupEngineWithRefusingCheck();
+      const { engine, asked } = await walledEngineWithRefusingCheck();
       // The driver pass-through keys ride the bag at runtime; the typed options do not declare them.
       const bag = { where: { status: 'todo' }, multi: true, context: MEMBER, ...keys } as unknown as EngineUpdateOptions;
       await expect(engine.update('dopt_task', { status: 'done' }, bag)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
@@ -403,7 +388,7 @@ describe('the tenant keys the engine fills itself are not judged as the bag’s'
   });
 
   it('control: a bag that asks beyond the projected scope is still judged', async () => {
-    const { engine, asked } = await groupEngineWithRefusingCheck();
+    const { engine, asked } = await walledEngineWithRefusingCheck();
     // The driver pass-through keys ride the bag at runtime; the typed options do not declare them.
     const beyond = { where: {}, tenantId: 'org_c', context: MEMBER } as unknown as EngineQueryOptions;
     await expect(engine.find('dopt_task', beyond)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
@@ -458,12 +443,12 @@ describe('the hooks’ view of the driver’s tenantIds is never the driver’s 
   const MEMBER: ExecutionContext = { userId: 'usr_1', tenantId: ORG, accessible_org_ids: [ORG, 'org_b'] } as unknown as ExecutionContext;
 
   /**
-   * A `group` engine whose driver, as it reads, first runs `change` — an
+   * An engine whose driver, as it reads, first runs `change` — an
    * array changed after the build — with the hooks' view kept from `beforeFind`.
    */
-  async function groupEngineChangingAtRead(change: (keptInput: any) => void) {
+  async function engineChangingAtRead(change: (keptInput: any) => void) {
     const { engine } = await makeEngine();
-    engine.setTenancyPostureProvider(() => 'group');
+    engine.setTenancyPostureProvider(() => 'isolated');
     const kept: { input?: any } = {};
     const seen: unknown[] = [];
     engine.registerHook('beforeFind', async (ctx: any) => { kept.input = ctx.input; }, { object: 'dopt_task' });
@@ -477,15 +462,9 @@ describe('the hooks’ view of the driver’s tenantIds is never the driver’s 
     return { engine, seen };
   }
 
-  it('a change to the view’s array after the build does not change what the driver reads', async () => {
-    const { engine, seen } = await groupEngineChangingAtRead((input) => input.options.tenantIds.push('org_c'));
-    await engine.find('dopt_task', { where: {}, context: MEMBER });
-    expect(seen).toEqual([[ORG, 'org_b']]);
-  });
-
   it('a caller’s own tenantIds array is copied for the driver: a later change to it does not reach the driver', async () => {
     const asked = [ORG];
-    const { engine, seen } = await groupEngineChangingAtRead(() => asked.push('org_c'));
+    const { engine, seen } = await engineChangingAtRead(() => asked.push('org_c'));
     await engine.find('dopt_task', { where: {}, tenantIds: asked, context: MEMBER } as unknown as EngineQueryOptions);
     expect(seen).toEqual([[ORG]]);
   });
@@ -511,13 +490,13 @@ describe('a before-hook’s change to the context does not move the driver’s p
     expect(received.filter((c) => c.method === 'find' || c.method === 'findOne').map((c) => c.options!.tenantId)).toEqual([ORG, ORG]);
   });
 
-  it('an organization a hook adds to the context’s access set is not in the driver’s union', async () => {
+  it('an organization a hook adds to the context’s access set does not reach the driver', async () => {
     const { engine, received } = await makeEngine();
-    engine.setTenancyPostureProvider(() => 'group');
+    engine.setTenancyPostureProvider(() => 'isolated');
     engine.registerHook('beforeFind', async (ctx: any) => { ctx.input.options.context.accessible_org_ids.push('org_c'); }, { object: 'dopt_task' });
     const context = { userId: 'usr_1', tenantId: ORG, accessible_org_ids: [ORG, 'org_b'] } as unknown as ExecutionContext;
     await engine.find('dopt_task', { where: {}, context });
-    expect(received.filter((c) => c.method === 'find').map((c) => c.options!.tenantIds)).toEqual([[ORG, 'org_b']]);
+    expect(received.filter((c) => c.method === 'find').map((c) => [c.options!.tenantId, c.options!.tenantIds])).toEqual([[ORG, undefined]]);
   });
 });
 
@@ -615,7 +594,7 @@ describe('under a recorded union that does not hold the active organization, a r
 
   async function engineRecordingUnion(keys: Record<string, unknown> | undefined) {
     const { engine, received } = await makeEngine();
-    engine.setTenancyPostureProvider(() => 'group');
+    engine.setTenancyPostureProvider(() => 'isolated');
     engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
       if (opCtx.operation === 'find' || opCtx.operation === 'findOne') opCtx.tenantLayer0Verdict = UNION;
       await next();

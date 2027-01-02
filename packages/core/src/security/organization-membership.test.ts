@@ -103,12 +103,7 @@ describe('servedOrganizations — whose records a door that asks a grant serves'
     expect(servedOrganizations(person(['org_b'], { tenantId: 'org_a' }), 'isolated')).toEqual([]);
   });
 
-  it('under `group`, every organization of the caller, and no record that names none', () => {
-    expect(servedOrganizations(both('org_a'), 'group')).toEqual(['org_a', 'org_b']);
-    expect(servedOrganizations(person([]), 'group')).toEqual([]);
-  });
-
-  it.each(['single', 'group', 'isolated'] as const)('does not bound the system or platform standing (%s)', (posture) => {
+  it.each(['single', 'isolated'] as const)('does not bound the system or platform standing (%s)', (posture) => {
     expect(servedOrganizations(person([], { isSystem: true }), posture)).toBeUndefined();
     expect(servedOrganizations(person([], { posture: 'PLATFORM_ADMIN' }), posture)).toBeUndefined();
   });

@@ -1189,7 +1189,9 @@ describe('an operator on an optional read in a flow condition (#46194)', () => {
     }
     expect(errorsOf(at[site]!('record.?budget.?c > 1'))[0]).toContain('`record.?budget.?c.orValue(<default>)`');
     // CONTROL: both ways out are clean.
-    for (const source of ['record.?budget.orValue(0) > 5', 'has(record.budget) && record.budget != null && (record.budget > 5)']) {
+    // [#46878] `.orValue()` leaves a stored null, so it is refused as well.
+    expect(errorsOf(at[site]!('record.?budget.orValue(0) > 5'))).toEqual([expect.stringContaining('`record.?budget.orValue(0)`')]);
+    for (const source of ['coalesce(record.budget, 0) > 5', 'has(record.budget) && record.budget != null && (record.budget > 5)']) {
       expect(errorsOf(at[site]!(source)), source).toEqual([]);
     }
   });

@@ -145,20 +145,18 @@ describe('sys_standard_unit_setting — declaration (ADR-0158 U6, Open item 10)'
   });
 
   describe('Setup', () => {
-    // In Company Settings, which took Currency & Units in (#47926).
-    const items = SETUP_NAV_CONTRIBUTIONS.filter((c) => c.group === 'group_company').flatMap((c) => c.items) as any[];
-
-    it('lists the settings directly under the units of measure, opening the all-settings view', () => {
-      const at = items.findIndex((i) => i.id === 'nav_standard_unit_settings');
-      expect(at).toBeGreaterThan(0);
-      expect(items[at - 1].id).toBe('nav_units_of_measure');
-      expect(items[at]).toMatchObject({
-        type: 'object',
-        label: 'Standard Unit Decimals',
-        objectName: 'sys_standard_unit_setting',
-        viewName: 'all_settings',
+    it('opens from the toolbar of the Units of Measure list, and is no menu entry of its own (#47925)', () => {
+      const entries = SETUP_NAV_CONTRIBUTIONS.flatMap((c) => c.items) as any[];
+      expect(entries.filter((i) => i.objectName === 'sys_standard_unit_setting')).toEqual([]);
+      expect(entries.find((i) => i.objectName === 'sys_unit')?.keywords).toContain('Standard Unit Decimals');
+      const open = SysUnit.actions?.find((a) => a.name === 'open_standard_unit_decimals');
+      expect(open).toMatchObject({
+        type: 'url',
+        label: SysStandardUnitSetting.pluralLabel,
+        locations: ['list'],
+        target: `/apps/setup/${SysStandardUnitSetting.name}`,
       });
-      expect(items[at].requiredPermissions).toBeUndefined();
+      expect(open?.requiredPermissions).toBeUndefined();
     });
 
     it('names a view the object declares', () => {

@@ -190,17 +190,11 @@ describe('[ADR-0168 D3.1] own company as record sharing applies it', () => {
     expect(read).not.toContain('nobody_east');
   });
 
-  it('a request that reads several organizations judges each record by its own', async () => {
-    const svc = service({ tenancy: () => ({ posture: 'group', defaultOrgId: async () => ORG }) as never });
+  it('a member of two organizations has the companies of the active one alone', async () => {
+    const svc = service({ tenancy: () => ({ posture: 'isolated', defaultOrgId: async () => ORG }) as never });
     const context = as('ann', { accessible_org_ids: [ORG, OTHER] });
-    // OTHER has one company: all of it is one company's. ORG has two: only ann's.
-    expect(await svc.canEdit('oc_both', 'elsewhere', context)).toBe(true);
+    expect(await svc.canEdit('oc_both', 'elsewhere', context)).toBe(false);
     expect((await answers('oc_both', context, svc)).change).toEqual(union(ownedBy('ann'), inCompanies('east', 'group')));
-    expect(await svc.canEdit('oc_both', 'elsewhere', as('ann', { accessible_org_ids: [ORG] }))).toBe(false);
-    // A change of owner is judged the same way: open in the organization of one company, the owner's in the other.
-    const transfer = withOwnCompanyDefaultWithheldFromTransfer(context);
-    expect(await svc.canEdit('oc_both', 'elsewhere', transfer)).toBe(true);
-    expect((await answers('oc_both', transfer, svc)).change).toEqual(ownedBy('ann'));
   });
 
   it('units that cannot be read add nothing, and the log says so', async () => {

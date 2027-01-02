@@ -191,8 +191,7 @@ function makeFixture(): Fixture {
       }
       // ADR-0105 Layer 0 under `isolated`, as `tenant-layer.ts` computes it: a
       // HARD EQUALITY against the caller's active organization. It never reads
-      // `accessible_org_ids` — that is the `group` union branch — which is
-      // precisely why a key naming an organization its owner LEFT passes it.
+      // `accessible_org_ids`, which is precisely why a key naming an organization its owner LEFT passes it.
       const tenantId = contextOf(query, opts)?.tenantId;
       const visible = rows.filter(
         (row) => row.organization_id === tenantId && matchesWhere(row as never, query?.where),
@@ -439,11 +438,6 @@ describe('[#15348] §2 — an ex-member\'s org-stamped key on the stdio door und
     expect(lines[0]).not.toContain(hashApiKey(RAW_EXMEMBER_KEY));
   });
 
-  it('`group` refuses it too — the union scope is not a licence for a key naming an org its owner left', async () => {
-    const h = await boot(RAW_EXMEMBER_KEY, { kind: 'posture', posture: 'group' });
-    await expect(h.start()).rejects.toThrow(/did not resolve to a valid identity/);
-  });
-
   it('[ADR-0093 D8.1, as amended] `single` refuses it too — a current membership is required under every posture', async () => {
     const h = await boot(RAW_EXMEMBER_KEY, { kind: 'posture', posture: 'single' });
     await expect(h.start()).rejects.toThrow(/did not resolve to a valid identity/);
@@ -475,15 +469,6 @@ describe('[#15348] §3 — an organization-less key', () => {
     expect(lines[0]).toContain('organization_required');
     expect(lines[0]).toContain('key=key_orgless');
     expect(lines[0]).toContain('organization=<none>');
-  });
-
-  it('NARROWNESS · `group` admits it — `organization_required` is the `isolated` refusal only', async () => {
-    // `postureUsesUnionScope('group')` is true, so an org-less key still reads
-    // through the membership union. Asserted so the two refusals cannot be
-    // conflated into one broader rule than either declares.
-    const h = await boot(RAW_ORGLESS_KEY, { kind: 'posture', posture: 'group' });
-    const { bridge } = await h.start();
-    expect((await readAll(bridge)).total).toBe(0);
   });
 });
 

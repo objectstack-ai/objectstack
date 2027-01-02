@@ -3999,6 +3999,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Fehlschlagende Jobs"
+      },
       run_again: {
         label: "Erneut ausführen",
         confirmText: "{{ record.job_name }} jetzt erneut ausführen? Die Ausführung vom {{ record.started_at | datetime }} hat nicht alle Arbeit erledigt. Der Job läuft mit dem heutigen Stand, nicht für den Tag jener Ausführung. Ein Flow, der Datensätze nach Datum abarbeitet, lässt bereits erledigte aus. Jeder andere Job beginnt von vorn und kann wiederholen, was er vor dem Fehler getan hat.",
@@ -5221,6 +5224,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           title: "Noch keine Maßeinheiten",
           message: "Standardeinheiten wie Kilogramm (KGM) und Stück (H87) sind bereits verfügbar. Fügen Sie hier nur dann eine Einheit hinzu, wenn Ihre Organisation eine benötigt, die sie nicht abdecken."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Dezimalstellen der Standardeinheiten"
       }
     },
     _validations: {

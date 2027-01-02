@@ -419,6 +419,7 @@ describe.each(SYNCED_TYPES.map(({ type, folder, ending }) => ({ type, folder, en
     await push(FOLDER);
     const gone = [...doors.items.keys()].filter((key) => !(key in rest));
     expect(gone).toContain(item);
+    for (const key of gone) doors.records.set(key.slice(key.indexOf('/') + 1), 0);
     expect(await push(without)).toEqual(expect.arrayContaining(gone.map((key) => expect.stringContaining(`delete ${key.replace('/', " '")}'`))));
     expect(bodies()).toEqual(rest);
 

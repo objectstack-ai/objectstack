@@ -506,14 +506,14 @@ describe('[#46821] an id over a number key, with no server', () => {
     for (const client of ['mssql', 'oracledb'] as const) await expect(over(client, { id: NUMBER[client] }).filter('id', true), client).resolves.toBeUndefined();
   });
 
-  it('a filter on a number, by key or not, asks the types of a table for nothing', async () => {
+  it('a filter that holds no text asks the types of a table for nothing', async () => {
     const { host, raw } = over('pg', { id: NUMBER.pg, n: { type: 'varchar' } });
-    await primeKeyColumnTypes(host, 'ext', { n: 5, id: '5' });
+    await primeKeyColumnTypes(host, 'ext', { n: 5, id: 5 });
     expect(raw).not.toHaveBeenCalled();
   });
 
   // [#45994] The column may be one that is no text, which `LIKE` cannot read, or the bits of one.
-  it.each([{ n: 'abc' }, { id: { $contains: 'abc' } }])('a filter that looks for a text asks them once: %j', async (where) => {
+  it.each([{ n: 'abc' }, { id: '5' }, { id: { $contains: 'abc' } }])('a filter that looks for a text asks them once: %j', async (where) => {
     const { host, raw } = over('pg', { id: NUMBER.pg, n: { type: 'varchar' } });
     await primeKeyColumnTypes(host, 'ext', where);
     await primeKeyColumnTypes(host, 'ext', where);

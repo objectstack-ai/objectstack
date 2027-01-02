@@ -96,13 +96,71 @@ assign it to someone else, but it transfers no existing record. The
 `allowTransfer` bit `/me/permissions` serves gives the same answer: it reads
 `true` only with edit.
 
+## Why a person can open one record
+
+An answer about one record (`recordId`) carries `reason`: the one way the
+record opens to the person, or that none does. It is there in every
+organization, for another person and for **yourself**. Ola sees a deal because
+a sharing rule opens it:
+
+```json
+{
+  "allowed": true,
+  "object": "crm_deal",
+  "operation": "read",
+  "record": { "recordId": "d_204", "visible": true, "decidedBy": "sharing" },
+  "reason": { "kind": "sharing_rule", "rule": { "name": "large_deals", "label": "Large deals to finance" } }
+}
+```
+
+`reason.kind` is one of:
+
+| Kind | Why |
+|:---|:---|
+| `owner` | they own the record |
+| `default_everyone`, `default_own_company` | the object's default visibility opens it, to everyone or to the people of the record's company |
+| `scope` | the record scope of a permission set reaches it. `scope` says which one, and `permissionSets` names the sets. With `oneOf: true` the person holds scopes in several units, one of the named sets reaches the record, and the report does not tell which |
+| `view_all` | a permission set gives View All, or Modify All for a write |
+| `share` | the record is shared with them |
+| `sharing_rule` | a sharing rule opens it. `rule` names the rule, and carries `withinRecordCompany` when the rule stays within the record's company. Its label and this need a person asking who may read the rule |
+| `approval`, `queue` | a pending approval waits on them, or they are a member of the queue the record sits in |
+| `parent` | the record follows another record, and that one decides, whether it lets the person do it or refuses |
+| `read_missing` | refused: a way to write covers the record, but the person cannot read it, and a write takes both. Give the right to read. `permissionSets` and `scope` name what covers it for the write |
+| `none` | refused: nothing lets the person do it |
+
+Where several ways open a record, one is named. A record that follows another
+is `parent`, or `approval` where a pending approval opens it. Any other record
+names the owner first, then the default visibility, then a share, a sharing
+rule, an approval or a queue, then View All, and a record scope last.
+
+`record.decidedBy` names the layer the answer stopped at. That can be `rls`
+beside a reason: the ownership floor of a write stands there, and so does a
+row-level security rule that admits a record the person owns.
+
+A reason speaks of the record alone. An export and a transfer also take a right
+of their own, which the `object_crud` layer reports: the default visibility that
+lets everyone see a record lets nobody export it.
+
+`reason` is left out when any of this is so:
+
+- the person asking may not read the record, or there is none with that id;
+- the question names no single record (`recordIds` included);
+- something else decided: a row-level security rule, of the app or of the
+  platform's own objects, the wall between organizations, an object right, or a
+  check that failed. A default visibility that a row-level security rule narrows
+  is such a case: not everyone gets in;
+- the person's posts, units or memberships could not be read, and a record scope
+  may be what reached the record;
+- the report cannot name one way;
+- the principal names no user, or is an agent that acts for one.
+
 ## Which company a record belongs to, and why that matters
 
 In an organization with at least two companies, an answer about one record of
 **another** person also carries `companies`: the record's company, the companies
-that count for that person and why each does, and the one reason the row rules
-came to. Mei sells for South. She may change every quote of South, because her
-position carries a permission set whose `writeScope` on quotes is `company`:
+that count for that person and why each does, and the reason again. Mei sells
+for South. She may change every quote of South, because her position carries a
+permission set whose `writeScope` on quotes is `company`:
 
 ```json
 {
@@ -129,26 +187,7 @@ position carries a permission set whose `writeScope` on quotes is `company`:
 | `record` | The company the record is marked with, or `null` when it names none. A mark that names a group is every company of that group. |
 | `counted[]` | One entry for the person's own companies (`membership`), then one for each post held with the record scope `company` (`scope`). An empty `companies` list means that way covers none. |
 | `counted[].coversRecord` | Whether the record's company is among what that way covers. It is a fact beside the verdict: a company covered does not by itself admit the record. |
-| `reason` | Why the record's ownership, default visibility, scopes and shares, or the record it follows, let the person do it or refuse it. It is absent when something else decided: a row-level security rule of the app, the wall between organizations, an object right, or a check that failed. `record.decidedBy` names the layer the answer stopped at, and that can be `rls` beside a reason, because the ownership floor of a write stands there. |
-
-`reason.kind` is one of:
-
-| Kind | Why |
-|:---|:---|
-| `owner` | they own the record |
-| `default_everyone`, `default_own_company` | the object's default visibility opens it, to everyone or to the people of the record's company |
-| `scope` | the record scope of a permission set reaches it. `scope` says which one, and `permissionSets` names the sets. With `oneOf: true` the person holds scopes in several units, one of the named sets reaches the record, and the report does not tell which |
-| `view_all` | a permission set gives View All, or Modify All for a write |
-| `share` | the record is shared with them |
-| `sharing_rule` | a sharing rule opens it. `rule` names the rule, and carries `withinRecordCompany` when the rule stays within the record's company. Its label and this need a person asking who may read the rule |
-| `approval`, `queue` | a pending approval waits on them, or they are a member of the queue the record sits in |
-| `parent` | the record follows another record, and that one decides, whether it lets the person do it or refuses |
-| `read_missing` | refused: a way to write covers the record, but the person cannot read it, and a write takes both. Give the right to read. `permissionSets` and `scope` name what covers it for the write |
-| `none` | refused: nothing lets the person do it |
-
-A reason speaks of the record alone. An export and a transfer also take a right
-of their own, which the `object_crud` layer reports: the default visibility that
-lets everyone see a record lets nobody export it.
+| `reason` | The [reason](#why-a-person-can-open-one-record) of the decision. Here it names the default visibility also where a row-level security rule narrows it. `record.decidedBy` names the layer the answer stopped at, and that can be `rls` beside a reason, because the ownership floor of a write stands there. |
 
 `companies` is left out when any of this is so:
 

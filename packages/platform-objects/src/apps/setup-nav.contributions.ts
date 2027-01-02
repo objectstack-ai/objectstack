@@ -36,9 +36,8 @@
  *                                 AI entries of other packages; 300: AI Model
  *                                 Service; Connect an AI Assistant after it
  *   group_audit_data         200: after the Audit Log (plugin-audit, 100);
- *                                 300: Failing Jobs (service-job); then the
- *                                 logs opened when something went wrong
- *                                 (#47926): 310: Sharing Details
+ *                                 then the logs opened when something went
+ *                                 wrong (#47926): 310: Sharing Details
  *                                 (plugin-sharing); 320: Delivery Log, then
  *                                 Notification Events
  *   group_notifications      200: Email / SMS Channel, after Notification
@@ -228,16 +227,16 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // The runs of the background jobs (#45484): where the notice about a job
       // that keeps failing sends the administrators. `requiresObject` hides it
       // where the job service, which registers the object, is not mounted; the
-      // capability is the object's own. That service files its settings page,
-      // Failing Jobs, after this one.
-      { id: 'nav_job_runs', type: 'object', label: 'Job Runs', objectName: 'sys_job_run', viewName: 'recent', icon: 'history', requiresObject: 'sys_job_run', requiredPermissions: ['manage_platform_settings'] },
+      // capability is the object's own. The settings of that notice, Failing
+      // Jobs, open from this list's toolbar (#47925), so their name is a
+      // search word here.
+      { id: 'nav_job_runs', type: 'object', label: 'Job Runs', objectName: 'sys_job_run', viewName: 'recent', icon: 'history', requiresObject: 'sys_job_run', requiredPermissions: ['manage_platform_settings'], keywords: ['Failing Jobs'] },
     ],
   },
   {
     app: 'setup',
     group: 'group_audit_data',
-    // Last in the group, after Failing Jobs (`@objectstack/service-job`, 300)
-    // and Sharing Details (`@objectstack/plugin-sharing`, 310): logs opened
+    // Last in the group, after Sharing Details (`@objectstack/plugin-sharing`, 310): logs opened
     // when something went wrong (#47926). The slot carries no gate; each entry
     // has its own.
     priority: 320,
@@ -311,12 +310,10 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // exchange rates as the other per-organization reference table. No
       // `requiredPermissions`: the object grant decides (every member reads,
       // organization admins write), and Setup itself already needs `setup.access`.
-      { id: 'nav_units_of_measure', type: 'object', label: 'Units of Measure', objectName: 'sys_unit', viewName: 'all_units', icon: 'ruler' },
-      // [ADR-0158 U6, Open item 10] The decimal places each standard unit
-      // displays with in the organization, next to the organization's own
-      // units — which is what the new name says. No `requiredPermissions`, for
-      // the same reason as the entry above.
-      { id: 'nav_standard_unit_settings', type: 'object', label: 'Standard Unit Decimals', objectName: 'sys_standard_unit_setting', viewName: 'all_settings', icon: 'ruler', keywords: ['Standard Unit Settings'] },
+      // The decimal places of the STANDARD units (`sys_standard_unit_setting`,
+      // ADR-0158 U6) open from this list's toolbar (#47925), so their names are
+      // search words here.
+      { id: 'nav_units_of_measure', type: 'object', label: 'Units of Measure', objectName: 'sys_unit', viewName: 'all_units', icon: 'ruler', keywords: ['Standard Unit Decimals', 'Standard Unit Settings'] },
     ],
   },
   {
