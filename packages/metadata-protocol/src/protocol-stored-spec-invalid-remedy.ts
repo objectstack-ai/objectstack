@@ -16,16 +16,14 @@
  *
  * The text promises no result of the delete. What the door does depends on the
  * type, on the kernel and on packages that register after this load, and this
- * text reads none of them. A type that allows neither run-time creation nor an
+ * text reads no package and no kernel. A type that allows neither run-time creation nor an
  * overlay (`sharing_rule`, `field` and others) is refused on an environment
  * kernel (`403 NOT_CREATABLE`).
  *
  * For a row in no package a condition stands before the address. Where a package
  * ships an item of the name, the door can refuse (`403 NOT_OVERRIDABLE`). Where
  * a package holds a stored row of the name, the address can take that row
- * instead of this one. In some of these states the delete is the repair:
- * `[metadata_sealed_overlay_unserved]` or `os migrate packageless-overlays` then
- * says so.
+ * instead of this one.
  */
 
 import { OVERLAY_MEMBER_COLUMN } from './migrations/overlay-index.js';
@@ -51,5 +49,5 @@ export function storedSpecInvalidRemedy(
         + '. The server can refuse this DELETE, and its answer says why: some types take no change on a running server.'
         + (bound
             ? ` Where '${packageId}' takes no saves (it is read-only, or not installed), correct a copy in a package that accepts saves before you delete anything.`
-            : ' Where a package ships or holds an item of this name, do not send it unless another line of this log or os migrate packageless-overlays tells you to delete the stored item: it can be refused, or remove the item of the package and leave this one.');
+            : ' Where a package ships or holds an item of this name, do not send it: it can be refused, or remove the item of the package and leave this one.');
 }

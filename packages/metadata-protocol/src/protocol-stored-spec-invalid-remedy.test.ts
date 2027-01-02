@@ -47,7 +47,7 @@ describe('the start-up line of a stored item that fails the spec schema', () => 
 
     const CONDITION = 'If it is not needed, and no package ships or holds an item of this name, DELETE /api/v1/meta/';
     const REFUSED = ' The server can refuse this DELETE, and its answer says why: some types take no change on a running server.';
-    const OTHERWISE = 'Where a package ships or holds an item of this name, do not send it unless another line of this log or os migrate packageless-overlays tells you to delete the stored item: it can be refused, or remove the item of the package and leave this one.';
+    const OTHERWISE = 'Where a package ships or holds an item of this name, do not send it: it can be refused, or remove the item of the package and leave this one.';
 
     it('a row of no package: the condition stands before the address', async () => {
         const line = await bootLine(stored({ type: 'dashboard', name: 'acme_board' }, { label: 'B', widgets: 'broken' }));
@@ -59,7 +59,7 @@ describe('the start-up line of a stored item that fails the spec schema', () => 
         expect(line).toContain(`${CONDITION}flow/acme_x removes this stored item with everything changed in it.${REFUSED} ${OTHERWISE}`);
     });
 
-    it.each([null, 'app.acme'])('a type closed on a running server (package %s): says that the delete can be refused', async (package_id) => {
+    it.each([null, 'app.acme'])('a sharing_rule row (package %s): says that the delete can be refused', async (package_id) => {
         const line = await bootLine(stored({ type: 'sharing_rule', name: 'acme_x', package_id }, { label: 5 }));
         expect(line).toContain(`removes this stored item with everything changed in it.${REFUSED}`);
     });
@@ -85,7 +85,7 @@ describe('storedSpecInvalidRemedy', () => {
 
     it('a row in a package: says what to do where that package takes no saves', () => {
         expect(storedSpecInvalidRemedy('dashboard', { name: 'd', package_id: 'app.acme' }))
-            .toMatch(/DELETE \S+\?package=app\.acme removes .* Where 'app\.acme' takes no saves .* correct a copy in a package that accepts saves before you delete anything\./);
+            .toMatch(/DELETE \S+\?package=app\.acme removes .* Where 'app\.acme' takes no saves .* correct a copy in a package that accepts saves before you delete anything\.$/);
     });
 
     it('an object: says that its records are no longer served', () => {
