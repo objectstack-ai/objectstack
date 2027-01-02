@@ -46,18 +46,31 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "Sperrursache",
-        help: "Warum die Plattform diesen Benutzer deaktiviert hat, sofern sie es getan hat. KI-Dienstkonto gesperrt: Das Konto wurde gesperrt; der Sperrgrund enthält die dabei angegebenen Worte, falls vorhanden. Verantwortliche Person hat die Organisation verlassen, wurde vom Verzeichnis deaktiviert oder von einem Administrator gesperrt: Das Konto wurde wegen seiner verantwortlichen Person gesperrt. Vom Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Benutzer deaktiviert oder gelöscht. Leer bei einer Sperre durch einen Administrator, deren Grund der Sperrgrund ist.",
+        help: "Warum die Plattform diesen Benutzer deaktiviert hat, sofern sie es getan hat. KI-Dienstkonto gesperrt: Das Konto wurde gesperrt; der Sperrgrund enthält die dabei angegebenen Worte, falls vorhanden. Verantwortliche Person hat die Organisation verlassen, wurde vom Verzeichnis deaktiviert oder von einem Administrator gesperrt: Das Konto wurde wegen seiner verantwortlichen Person gesperrt. Vom Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Benutzer deaktiviert oder gelöscht. Von der Verzeichnissynchronisierung deaktiviert: Die Synchronisierung eines verbundenen Organisationsverzeichnisses hat festgestellt, dass die Person ausgeschieden oder dort deaktiviert ist, oder hat sie einen Tag lang nicht gefunden. Leer bei einer Sperre durch einen Administrator, deren Grund der Sperrgrund ist.",
         options: {
           service_account_suspended: "KI-Dienstkonto gesperrt",
           owner_left: "Verantwortliche Person hat die Organisation verlassen",
           owner_deactivated: "Verantwortliche Person vom Verzeichnis deaktiviert",
           owner_banned: "Verantwortliche Person von einem Administrator gesperrt",
-          scim_deactivated: "Vom Verzeichnis deaktiviert"
+          scim_deactivated: "Vom Verzeichnis deaktiviert",
+          directory_sync_disabled: "Von der Verzeichnissynchronisierung deaktiviert"
         }
       },
       ban_expires: {
         label: "Sperre läuft ab",
         help: "Wenn gesetzt, wird die Sperre zu diesem Zeitpunkt automatisch aufgehoben."
+      },
+      ban_ended_at: {
+        label: "Letzte Sperre beendet",
+        help: "Wann die letzte Sperre dieses Benutzers endete oder wann die aktuelle abläuft. Sperren der Verzeichnissynchronisierung zählen nicht."
+      },
+      ban_lifted_at: {
+        label: "Sperre von Hand aufgehoben",
+        help: "Wann jemand die letzte Sperre von Hand aufgehoben hat. Leer, wenn sie von selbst abgelaufen ist; die nächste Sperre, die nicht von der Verzeichnissynchronisierung stammt, leert das Feld."
+      },
+      directory_disable_lifted_at: {
+        label: "Deaktivierung durch Synchronisierung aufgehoben",
+        help: "Wann jemand eine Sperre der Verzeichnissynchronisierung von Hand aufgehoben hat. Die nächste Sperre, die nicht von ihr stammt, leert das Feld."
       },
       failed_login_count: {
         label: "Anzahl fehlgeschlagener Anmeldungen",
@@ -378,6 +391,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Vorgesetzten festlegen",
         description: "Legen Sie den Vorgesetzten dieses Benutzers fest. Die Berichtskette bestimmt, wer die Anträge dieses Benutzers genehmigt, und lässt Vorgesetzte die Datensätze ihrer Mitarbeitenden sehen.",
         successMessage: "Vorgesetzter aktualisiert",
+        outcomeMessages: {
+          manager_banned: "Vorgesetzter aktualisiert, aber der neue Vorgesetzte ist gesperrt. Solange die Sperre gilt, wird er nicht um die Genehmigung der Anträge dieses Benutzers gebeten."
+        },
         params: {
           managerId: {
             label: "Vorgesetzter",
@@ -713,6 +729,22 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       previous_password_hashes: {
         label: "Frühere Passwort-Hashes",
         help: "Hashes früherer Passwörter als JSON. Sie dienen nur dazu, eine Wiederverwendung zu verhindern; die Einstellung „Passwortverlauf (keine Wiederverwendung)“ begrenzt, wie viele aufbewahrt werden. Vom System verwaltet."
+      },
+      held_at: {
+        label: "Anmeldung ausgesetzt seit",
+        help: "Seit wann über diese Anmeldemethode niemand angemeldet wird, weil die Person im Organisationsverzeichnis möglicherweise nicht mehr geführt wird. Leer: nicht ausgesetzt."
+      },
+      held_by: {
+        label: "Anmeldung ausgesetzt von",
+        help: "Die ID des Plattformadministrators, der diese Anmeldemethode ausgesetzt hat. Leer, wenn die Verzeichnissynchronisierung sie selbst ausgesetzt hat."
+      },
+      hold_notice_at: {
+        label: "Hinweis zur Aussetzung gesendet",
+        help: "Wann die Verzeichnissynchronisierung die Plattformadministratoren zuletzt über diese Aussetzung informiert hat."
+      },
+      hold_return_from: {
+        label: "Rückkehrfrist zählt ab",
+        help: "Der Tag, ab dem die 30 Tage für eine automatische Rückkehr zählen, sobald die Verzeichnissynchronisierung das Konto während dieser Aussetzung deaktiviert hat."
       }
     },
     _views: {

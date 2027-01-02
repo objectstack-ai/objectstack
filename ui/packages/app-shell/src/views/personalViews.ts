@@ -328,7 +328,9 @@ export function withUnservedLevels(
  *   the view's own. A grouping the reader removed stays removed.
  * - **columns**: the view's and the ones the reader added, in the reader's
  *   dragged order, without the columns they hid (so `hiddenFields` and
- *   `fieldOrder` are applied, not carried), with the footer calculations the
+ *   `fieldOrder` are applied, not carried; a column declared `hidden: true`
+ *   keeps its entry, and loses the mark once they showed it,
+ *   objectstack#48000), with the footer calculations the
  *   draft holds (objectstack#36194). A column the reader's list did not draw
  *   keeps its place ({@link inReaderOrder}). **rowHeight**: the reader's density, else the view's.
  *
@@ -345,6 +347,20 @@ export function buildPersonalViewConfig(
   const laid = layListStateOverView(view, state);
   if (!laid.ok) return laid;
   return { ok: true, config: buildViewConfigSaveBody(objectName, laid.view).config };
+}
+
+/** A column entry the view declares `hidden: true`. */
+function isDeclaredHidden(column: unknown): column is Record<string, unknown> {
+  return isRecord(column) && column.hidden === true;
+}
+
+/** The fields a list of these columns draws: what a layout with a field list of its own starts from. */
+function drawnColumnNames(columns: readonly unknown[]): string[] {
+  return columns.filter((c) => !isDeclaredHidden(c)).map(columnName).filter((n): n is string => !!n);
+}
+
+function withoutHidden({ hidden: _hidden, ...rest }: Record<string, unknown>): Record<string, unknown> {
+  return rest;
 }
 
 /**
@@ -399,7 +415,14 @@ export function layListStateOverView(
       inFieldOrder(columns, view.fieldOrder),
       order?.length ? [...order, ...(pref?.addedFields ?? []).filter((field) => !order.includes(field))] : undefined,
     );
-    columns = columns.filter((c) => !hidden.has(columnName(c) ?? ''));
+    // objectstack#48000 — a column the view declares `hidden: true` stays in
+    // the body as it is, so its label and width are there when it is shown
+    // again. The reader's choice is the whole list of hidden names: one it
+    // leaves out is drawn in their list, and the body draws it too.
+    columns = columns.flatMap((c) => {
+      if (isDeclaredHidden(c)) return pref?.hiddenFields && !hidden.has(columnName(c) ?? '') ? [withoutHidden(c)] : [c];
+      return hidden.has(columnName(c) ?? '') ? [] : [c];
+    });
     // objectstack#36194 — and the footer calculations the reader picked, on
     // the columns the body keeps.
     columns = columnsWithSummaries(columns as Array<string | ListColumn>, state.summaries);
@@ -425,7 +448,7 @@ export function layListStateOverView(
     const mirrorKey = IN_PLACE_COLUMN_MIRRORS[display.viewType];
     const block = isRecord(view[display.viewType]) ? (view[display.viewType] as Record<string, unknown>) : undefined;
     if (mirrorKey && block && !(Array.isArray(block[mirrorKey]) && (block[mirrorKey] as unknown[]).length > 0)) {
-      const names = (columns ?? []).map(columnName).filter((n): n is string => !!n);
+      const names = drawnColumnNames(columns ?? []);
       if (names.length > 0) draft[display.viewType] = { ...block, [mirrorKey]: names };
     }
   }
@@ -675,9 +698,7 @@ export function buildInPlaceViewConfig(
     const block = isRecord(built.config[picks.type]) ? (built.config[picks.type] as Record<string, unknown>) : {};
     const held = block[mirrorKey];
     if (!Array.isArray(held) || held.length === 0) {
-      const names = (Array.isArray(built.config.columns) ? built.config.columns : [])
-        .map(columnName)
-        .filter((n): n is string => !!n);
+      const names = drawnColumnNames(Array.isArray(built.config.columns) ? built.config.columns : []);
       built.config[picks.type] = { ...block, [mirrorKey]: names };
     }
   }

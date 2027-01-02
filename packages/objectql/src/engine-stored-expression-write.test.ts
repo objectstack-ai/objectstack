@@ -138,6 +138,20 @@ describe('a stored field\'s declared expression is computed on write (#24619)', 
     .filter((r) => r.invoice === invoice)
     .reduce((sum, r) => sum + (r.amount ?? 0), 0);
 
+  it('[#48015] a text function on an optional read stores no text about the optional; with its default it stores the value', async () => {
+    const expression = (source: string) => ({ type: 'text', expression: { dialect: 'cel', source } });
+    engine.registry.registerObject({
+      name: 'site',
+      fields: {
+        addr: { type: 'json' },
+        bare: expression('upper(record.addr.?city)'),
+        defaulted: expression("upper(record.?addr.?city.orValue(''))"),
+      },
+    } as any);
+    await engine.insert('site', { id: 's1', addr: { city: 'Berlin' } });
+    expect(storeFor('site').get('s1')).toMatchObject({ bare: null, defaulted: 'BERLIN' });
+  });
+
   describe('on the paid invoice, neither of the card\'s writes moves the total', () => {
     it('the /batch update carrying quantity and amount: quantity is dropped, amount is the stored inputs\' product', async () => {
       const events: any[] = [];

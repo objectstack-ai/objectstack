@@ -30,7 +30,7 @@ metadata:
 3. **Read the contract** ([references/_index.md](./references/_index.md)); an endpoint is
    `node_modules/@objectstack/spec/src/api/endpoint.zod.ts`. Never recall a key or a code.
 4. **Verify**: `os validate` or `os build`. A declaration this runtime cannot serve is
-   rejected one gate at a time; each rejection carries the fix.
+   rejected one gate at a time, with the fix.
 
 ## Generated routes
 
@@ -58,7 +58,7 @@ No `/bulk` route, no `GET …/aggregate`.
   file. `client.data.export()` chooses by length.
 - **An import** takes `mapping` as `{ Column: field }` or as `FieldMappingEntry[]`
   (`api/export.zod.ts`). Only an entry, `{ sourceField, targetField, applyOn }`, takes
-  `applyOn: 'create'` (default `'always'`): the column is written only on create.
+  `applyOn: 'create'` (default `'always'`).
 
 ## API Methods (Operations)
 
@@ -97,7 +97,7 @@ rejected: compute the value in a flow or a formula field.
 
 1. **`authRequired: false` (default `true`) needs an ARMED budget**: it opens an anonymous
    entry point. Add `rateLimit: { enabled: true, windowMs: 60_000, maxRequests: 100 }`:
-   `enabled` defaults to `false`: `windowMs` / `maxRequests` alone meter nothing.
+   without `enabled: true` it meters nothing.
    `server.security.rateLimit` is metered apart.
 2. **An app never mounts on `http.server`**: a code-mounted route gets no caller identity,
    auth gate or rate limit. Handler code runs in a flow: a `type: 'flow'` endpoint's `target`
@@ -113,7 +113,8 @@ rejected: compute the value in a flow or a formula field.
    and answers `recycleBinEntryId`.
    `POST /api/v1/data/{object}/recycle-bin/:entryId/restore` restores it:
    `allowRestoreOwnDeleted` for your own deletes, `manageRecycleBin` for others' and to
-   list, purge or empty the bin. No soft-delete.
+   list, purge or empty the bin. An optional link loses a record that is gone:
+   the answer's `emptied` lists `{ object, id, field }`. No soft-delete.
 4. **An update with no version token skips the concurrency check.** Send `expectedVersion`,
    the `updated_at` you read. `PATCH`: in the body (it wins) or `If-Match`; a mismatch is
    `409 CONCURRENT_UPDATE`. `POST /api/v1/batch`: on an `update` or `delete` (`400` on a
@@ -130,8 +131,8 @@ rejected: compute the value in a flow or a formula field.
    On a walled posture a form on an organization-walled object is withheld too; save and
    publish only warn (`public-form-intake-unavailable`): declare
    `tenancy: { enabled: false }` where the rows belong to no organization.
-6. **`userMessage` is the sentence for a person**: render it as received, with no per-code
-   translation table. It is in the REQUEST's locale (platform text: `Accept-Language`, or
+6. **`userMessage` is the sentence for a person**: render it as received, no per-code
+   translation. It is in the REQUEST's locale (platform text: `Accept-Language`, or
    `?locale` on the REST door, else the workspace default, else `en`). On a batch publish's
    `probes.issues[]` (`POST /api/v1/packages/:id/publish-drafts`; `RuntimeBuildIssueSchema`,
    `api/protocol.zod.ts`; `Accept-Language` alone) `message` / `fix` are developer English,

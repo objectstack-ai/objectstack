@@ -96,6 +96,8 @@ import {
   registerIdentityWriteGuard,
   registerManagedUpdateWhitelist,
 } from './identity-write-guard.js';
+import { registerDirectoryBanHistory } from './directory-ban-history.js';
+import { registerRememberedIds } from './directory-remembered-ids.js';
 import { registerLastAdminGuard } from './last-admin-guard.js';
 import { registerApiKeyRestoreGuard } from './api-key-restore-guard.js';
 import {
@@ -1083,6 +1085,7 @@ export class AuthPlugin implements Plugin {
     this.declaredAuthOptions = captureDeclaredAuthOptions(authConfig);
     // Initialize auth manager with data engine
     this.authManager = new AuthManager(authConfig);
+    this.authManager.setEnvironmentUserHost(this.options.environmentUserHost);
     // The screen watermark's switch, on an edition that offers one. Looked up
     // per session answer: the service may register after this plugin.
     this.authManager.setScreenWatermarkSource(() => {
@@ -2511,6 +2514,15 @@ export class AuthPlugin implements Plugin {
         // for user-context callers. See last-admin-guard.ts.
         const lastAdminGuard = registerLastAdminGuard(engine, {
           packageId: 'com.objectstack.plugin-auth.last-admin-guard',
+          logger: ctx.logger,
+        });
+        // [ADR-0166 D8] What the directory door reads: when a ban ended and
+        // whether by hand, written in the ban's own write (rule 10), and the
+        // vendor ids whose binding was removed here (rules 5 and 11).
+        registerDirectoryBanHistory(engine, { packageId: 'com.objectstack.plugin-auth.directory-ban-history' });
+        registerRememberedIds(engine as never, {
+          packageId: 'com.objectstack.plugin-auth.directory-removed-ids',
+          bindOnlyProviderIds: () => this.authManager?.bindOnlyProviderIds() ?? new Set(),
           logger: ctx.logger,
         });
         // [#24948] The same question, asked before an organization delete's
@@ -5116,6 +5128,7 @@ export class AuthPlugin implements Plugin {
       const scimCredentialDeps = (actor: PlatformAdminActor): import('./scim-connection-admin.js').ScimCredentialAdminDeps => ({
         getDataEngine: () => this.authManager!.getDataEngine(),
         isScimEnabled: () => this.authManager!.isScimWired(),
+        isDirectorySyncOn: () => this.authManager!.directoryDoor().isAnySyncOn(),
         mint: (engine, input) => this.authManager!.mintScimConnectionCredential(engine, input),
         attributed: (fn) => runAttributedToUser(actor, fn),
         logger: { warn: (m) => ctx.logger.warn(m), error: (m) => ctx.logger.error(m) },

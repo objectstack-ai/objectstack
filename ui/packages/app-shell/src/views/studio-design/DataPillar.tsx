@@ -144,7 +144,6 @@ import {
 } from './metadataError.js';
 import { refusedRules, refusedSaveOf, standingDraftVerdict, standingRefusal, type RefusedSave } from './refusedPublishVerdict.js';
 import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
-import { createPreviewFormDataSource } from '../../utils/previewFormDataSource.js';
 import { type Surface } from './navSurface.js';
 import { useSurfaceActionDeepLink } from './useSurfaceDeepLink.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from '../metadata-admin/i18n.js';
@@ -514,15 +513,6 @@ export function DataPillar({
   const [hasDraft, setHasDraft] = React.useState(false);
   const [saving, setSaving] = React.useState<false | 'draft' | 'publish'>(false);
   const [gridVer, setGridVer] = React.useState(0);
-  // objectstack#46911 — the records grid reads the object once per data source
-  // it is given, so a Save that went live hands it a new face of the adapter:
-  // the labels and types just saved are read in place. ⛔ Not a remount, which
-  // drops the reader's scroll, sort, filters and a cell open for editing.
-  const [gridReads, setGridReads] = React.useState(0);
-  const gridSource = React.useMemo(
-    () => (adapter && gridReads > 0 ? createPreviewFormDataSource(adapter, async () => null) : adapter),
-    [adapter, gridReads],
-  );
   // Records grid ⇄ Field layout ⇄ Validations ⇄ … — views of the SAME
   // object. Grid/Form are the runtime renderer (same-renderer principle);
   // Validations edits `validations` rules; Settings edits object basics +
@@ -816,7 +806,8 @@ export function DataPillar({
     // objectstack#32610 — a re-read of the same object on the pulse alone
     // keeps what the author has open (the selected field, the canvas): only
     // what it shows is replaced. Any other load starts the object afresh.
-    const refreshOnly = loadedNameRef.current?.startsWith(`${baseKey}#`) === true;
+    const loadedBefore = loadedNameRef.current;
+    const refreshOnly = loadedBefore?.startsWith(`${baseKey}#`) === true;
     loadedNameRef.current = loadKey;
     let cancelled = false;
     // objectui#11331 — whether this run's load has settled (see the cleanup).
@@ -952,9 +943,11 @@ export function DataPillar({
       // load rather than bail as if it had, which left the object on
       // "Loading…" for good. A load that settled keeps its claim, so a client
       // change after it still never clobbers the draft being edited.
+      // A re-read on the pulse alone goes back to the load before it, so the
+      // next pulse keeps what the author has open too (objectstack#48074).
       if (!settled) {
         setLoading(false);
-        loadedNameRef.current = null;
+        loadedNameRef.current = refreshOnly ? loadedBefore : null;
       }
     };
   }, [client, current, packageId, publishNonce, objReloadNonce, objRefreshNonce, recordObjRead, recordObjPublished]);
@@ -975,7 +968,8 @@ export function DataPillar({
     if (extLoadedRef.current === loadKey) return;
     // objectstack#32610 — a re-read on the pulse alone keeps the extension
     // shown until its answer replaces it (see the object load above).
-    const refreshOnly = extLoadedRef.current?.startsWith(`${baseKey}#`) === true;
+    const loadedBefore = extLoadedRef.current;
+    const refreshOnly = loadedBefore?.startsWith(`${baseKey}#`) === true;
     extLoadedRef.current = loadKey;
     let cancelled = false;
     let settled = false;
@@ -1044,7 +1038,7 @@ export function DataPillar({
     return () => {
       cancelled = true;
       // A load cancelled before it settled takes its claim back (see the object load above).
-      if (!settled) extLoadedRef.current = null;
+      if (!settled) extLoadedRef.current = refreshOnly ? loadedBefore : null;
     };
   }, [client, current, packageId, extendsBase, publishNonce, extReloadNonce, objRefreshNonce, recordExtRead, recordExtPublished]);
 
@@ -1327,7 +1321,6 @@ export function DataPillar({
       setHasDraft(false);
       setObjRefused(null);
       recordObjRead('object', name, to, { ifNoneMatch: '*' });
-      setGridReads((n) => n + 1);
       if (JSON.stringify(objDraftRef.current) === JSON.stringify(draft)) setDirty(false);
       return { kind: 'saved' };
     } catch (e) {
@@ -1484,7 +1477,6 @@ export function DataPillar({
       setExtHasDraft(false);
       setExtRefused(null);
       recordExtRead(OBJECT_EXTENSION_TYPE, name, pair, { ifNoneMatch: '*' });
-      setGridReads((n) => n + 1);
       if (JSON.stringify(extBodyRef.current) === JSON.stringify(body)) setExtDirty(false);
       return { kind: 'saved' };
     } catch (e) {
@@ -2674,7 +2666,7 @@ export function DataPillar({
                   {/* Provide the adapter as the dataSource context so the object-grid's
                     * inline-edit save can write back: the ListView only fetches and
                     * passes data inline, leaving the grid itself without a write dataSource. */}
-                  <SchemaRendererProvider dataSource={gridSource as never}>
+                  <SchemaRendererProvider dataSource={adapter as never}>
                     <PluginObjectView
                       key={`${current.name}:${gridVer}`}
                       schema={
@@ -2699,7 +2691,7 @@ export function DataPillar({
                           },
                         } as never
                       }
-                      dataSource={gridSource as never}
+                      dataSource={adapter as never}
                       renderListView={renderStudioGridList}
                     />
                   </SchemaRendererProvider>

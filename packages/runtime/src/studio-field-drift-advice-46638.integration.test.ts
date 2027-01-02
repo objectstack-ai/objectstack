@@ -105,6 +105,12 @@ async function addFields(kernel: any): Promise<void> {
   });
 }
 
+async function execute(path: string, statement: string): Promise<void> {
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: path }, useNullAsDefault: true });
+  await driver.execute(statement);
+  await driver.disconnect();
+}
+
 /** Each of the four findings is said once, as something to keep, and no line names the command. */
 function expectAllKept(lines: string[]): void {
   for (const finding of [`${ACCOUNT}.old_stage:`, `${ACCOUNT}.region__c:`, `${ACCOUNT}.code__c:`, 'code__c\' UNIQUE']) {
@@ -162,10 +168,38 @@ describe('the drift report of a start, over fields added in Studio (#46638)', ()
 
   it('the one saved row that adds the fields is damaged: no drop is advised', async () => {
     const path = database();
-    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: path }, useNullAsDefault: true });
-    await driver.execute("UPDATE sys_metadata SET metadata = '{broken' WHERE type = 'object_extension'");
-    await driver.disconnect();
+    await execute(path, "UPDATE sys_metadata SET metadata = '{broken' WHERE type = 'object_extension'");
     expectAllKept(await boot(path));
+  }, 60_000);
+
+  it('the saved row declares a field of a type that does not exist, and is not registered: no drop is advised (#47834)', async () => {
+    const path = database();
+    await execute(path, `UPDATE sys_metadata SET metadata = replace(metadata, '"type":"text"', '"type":"no_such_type"') WHERE type = 'object_extension'`);
+    expectAllKept(await boot(path));
+  }, 60_000);
+
+  it('an earlier release saved a field in a whole object row, which no longer takes effect: its column is something to keep (#47834)', async () => {
+    const path = database();
+    await execute(path, `ALTER TABLE ${ACCOUNT} ADD COLUMN zone__c text`);
+    await execute(path, `INSERT INTO sys_metadata (id, type, name, state, version, created_at, updated_at, metadata) VALUES ('old', 'object', '${ACCOUNT}',
+      'active', 1, '2026-01-01', '2026-01-01', '${JSON.stringify({ name: ACCOUNT, label: 'Account', fields: { ...text('name'), ...text('zone__c') } })}')`);
+    const zone = (lines: string[]) => lines.filter((line) => line.includes(`${ACCOUNT}.zone__c:`));
+    const lines = await boot(path, {
+      onReady: async (kernel) => {
+        await kernel.getService('protocol').saveMetaItem({
+          type: 'object_extension', name: ACCOUNT, packageId: `${CRM}.custom`, mode: 'publish',
+          item: { extend: ACCOUNT, fields: { region__c: { type: 'text', label: 'Region' }, code__c: { type: 'text', label: 'Code', unique: true }, zone__c: { type: 'text', label: 'Zone' } } },
+        });
+      },
+    });
+    expect(zone(lines)).toEqual([expect.stringContaining('Keep it for now: an earlier release saved fields on this object')]);
+    for (const line of lines) expect(line).not.toContain(ADVICE);
+
+    // Saved again where it takes effect, the field is declared, and the real orphan is reported as before.
+    const after = await boot(path);
+    expect(zone(after)).toEqual([]);
+    expect(after).toEqual([expect.stringContaining(`${ACCOUNT}.old_stage: column exists`)]);
+    expect(after[0]).toContain(ADVICE);
   }, 60_000);
 
   it('a run told not to read them advises no drop either', async () => {

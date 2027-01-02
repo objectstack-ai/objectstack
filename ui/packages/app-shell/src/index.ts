@@ -751,8 +751,11 @@ export {
 
 
 // AI assistant bus — connects the metadata designers to the global chat.
+// `emitMetadataRefresh` says that published definitions changed: everything
+// open reads again in place (objectstack#48074, the development server's stream).
 export {
   assistantBus,
+  emitMetadataRefresh,
 } from './assistant/assistantBus.js';
 export type {
   AssistantSnapshot,

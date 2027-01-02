@@ -8,6 +8,9 @@
  * answer changes what it says of the open item: the page's own read must wait
  * for the edit to be saved or dropped, never replace it.
  *
+ * objectstack#48074 — so it does for an item published past the tab (`os
+ * push`): the list says its new text, and the open page follows.
+ *
  * The REAL sections, `useStudioAccessSets`, `useMetadataClient` and
  * `MetadataClient` over a fake `fetch`.
  */
@@ -71,23 +74,27 @@ const PAGES = [
 const server = { listsUp: false, itemReads: 0 };
 /** The open item's label in the list, when a case gives it its own. */
 let listedLabel: string | null = null;
+/** What was published of the open item since the page was opened. */
+let published: Record<string, unknown> = {};
 
 describe.each(PAGES)('$page keeps an edit when its list is read again (objectstack#44285)', ({ type, body, at, section, edited, dirty, drop }) => {
   beforeEach(() => {
     server.listsUp = false;
     server.itemReads = 0;
     listedLabel = null;
+    published = {};
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         const path = new URL(String(input), 'http://console.test').pathname;
         if (path === `/api/v1/meta/${type}/${body.name}/layers`) {
           server.itemReads += 1;
-          return json({ type, name: body.name, code: body, effective: body, draft: null, overlayVersion: null });
+          const now = { ...body, ...published };
+          return json({ type, name: body.name, code: now, effective: now, draft: null, overlayVersion: null });
         }
         if (path === `/api/v1/meta/${type}/${body.name}`) return json({ error: { code: 'NO_DRAFT', message: 'absent' } }, 404);
         if (!server.listsUp) return starting();
-        return json(path === `/api/v1/meta/${type}` ? { items: [{ ...body, label: listedLabel ?? body.label, _packageId: PKG }] } : { items: [] });
+        return json(path === `/api/v1/meta/${type}` ? { items: [{ ...body, label: listedLabel ?? body.label, ...published, _packageId: PKG }] } : { items: [] });
       }),
     );
   });
@@ -136,5 +143,29 @@ describe.each(PAGES)('$page keeps an edit when its list is read again (objectsta
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(screen.getByTestId(dirty)).toBeInTheDocument();
     expect(screen.getByTestId(edited).getAttribute('aria-checked')).not.toBe(before);
+  });
+
+  it('shows what is published past the tab, and under an edit once that is dropped (objectstack#48074)', async () => {
+    server.listsUp = true;
+    render(<MemoryRouter initialEntries={[at]}>{section}</MemoryRouter>);
+    await screen.findByTestId(edited);
+    await screen.findAllByText(body.label);
+    published = { label: 'Pushed once' };
+    await act(async () => emitMetadataRefresh());
+    expect((await screen.findAllByText('Pushed once')).length).toBeGreaterThan(0);
+
+    const control = await screen.findByTestId(edited);
+    await waitFor(() => expect(control).toBeEnabled());
+    const reads = server.itemReads;
+    fireEvent.click(control);
+    expect(await screen.findByTestId(dirty)).toBeInTheDocument();
+    published = { label: 'Pushed twice' };
+    await act(async () => emitMetadataRefresh());
+    // The list beside it has the new text; the page's own read waits.
+    await screen.findAllByText('Pushed twice');
+    expect(server.itemReads).toBe(reads);
+    expect(screen.getByTestId(dirty)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId(drop));
+    await waitFor(() => expect(server.itemReads).toBe(reads + 1));
   });
 });
