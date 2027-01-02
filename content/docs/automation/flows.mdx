@@ -1756,6 +1756,43 @@ that never retries.
 names belong to the engine: any other `$` name is refused at
 `objectstack validate`, and so is a `$`-named `outputVariable` on any node.
 
+**Showing the reason to a person.** `message` is the technical text: it names
+the step and the operation. When the step was refused, the caught error also
+carries the two members a failed run answers, and either may be absent:
+
+| Member | Present when | Holds |
+|:---|:---|:---|
+| `userMessage` | the refusal's producer marked a sentence for people, such as a hook that sets `userMessage` on its error | that sentence, word for word |
+| `innerRefusal` | the step was refused: by a validation rule, a state machine, a hook, a permission or a duplicate, for instance | `code` and `message` of the refusal, without the step's name in front |
+
+A validation rule, a state machine and a hook's plain `throw` mark nothing, so
+their sentence is `innerRefusal.message`. For a permission refusal that text is
+the platform's diagnostic line, not a sentence for people, so give that case a
+sentence of your own. A crash or an unreachable service carries neither member,
+nor does a refusal met inside a `parallel` block, so keep a last sentence too:
+
+```typescript
+// in the `catch` region, with `errorVariable: 'caught'`
+{
+  id: 'reason',
+  type: 'assignment',
+  label: 'Reason to show',
+  config: {
+    assignments: {
+      reason: {
+        dialect: 'cel',
+        source:
+          "has(caught.userMessage) ? caught.userMessage : !has(caught.innerRefusal) ? 'This record could not be saved.' : caught.innerRefusal.code == 'PERMISSION_DENIED' ? 'You may not change this record.' : caught.innerRefusal.message",
+      },
+    },
+  },
+}
+```
+
+The platform's texts are in the run's language, that of the person who started
+or resumed the run; a sentence your app writes is served as you wrote it. The
+`$error` a `fault` edge's handler reads has neither member.
+
 `catch` is optional in the schema, and omitting it is the trap: with no `catch`
 the container **fails** when the `try` region fails, so the failure propagates
 exactly as if nothing had been wrapped (measured — the no-`catch` run and the
