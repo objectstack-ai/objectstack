@@ -4,7 +4,7 @@
 
 fix(cli): one `os migrate apply` finishes the upgrade of `sys_user_position`
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 Skills-docs: follow-up #47945
 
