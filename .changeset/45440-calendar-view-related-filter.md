@@ -6,7 +6,7 @@ feat(lint): a calendar view may be filtered by a field of a related record
 
 Clause-②: yes (widening)
 Metadata-protocol: added
-Skills-docs: follow-up owed — skills/objectstack-ui/rules/list-views.md
+Skills-docs: follow-up #48242
 
 `list-view-field-dotted` refused a condition such as `account.industry` in the `filter` of a `calendar` view, because the view's subscription link sent the condition in a form the server refuses. Since 19.1.0 the link serves it, so the refusal had no reason left.
 
