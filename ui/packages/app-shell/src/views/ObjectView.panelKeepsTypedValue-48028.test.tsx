@@ -68,12 +68,13 @@ vi.mock('./MetadataInspector', () => ({
 // saves once its click has ended. `refused`: a value nothing saves.
 const held = vi.hoisted(() => ({ kind: 'none' as 'none' | 'saves' | 'refused', saved: [] as string[] }));
 vi.mock('./RecordDetailView', async () => {
-  const { createElement, useEffect } = await import('react');
-  const { registerUnsavedEdits } = await import('../chrome/unsavedEdits');
+  const { createElement, useContext, useEffect } = await import('react');
+  const { HeldByPaneContext, registerUnsavedEdits } = await import('../chrome/unsavedEdits');
   const RecordDetailView = ({ recordIdOverride: id }: { recordIdOverride?: string }) => {
+    const inPane = useContext(HeldByPaneContext);
     useEffect(() => {
       if (held.kind === 'none' || id !== 'r1') return undefined;
-      const release = registerUnsavedEdits('Leave? Unsaved changes.');
+      const release = registerUnsavedEdits('Leave? Unsaved changes.', { inPane });
       const save = () => setTimeout(() => {
         held.saved.push(id);
         release();
@@ -83,7 +84,7 @@ vi.mock('./RecordDetailView', async () => {
         document.removeEventListener('click', save, { capture: true });
         release();
       };
-    }, [id]);
+    }, [id, inPane]);
     return createElement('p', null, `body of ${id}`);
   };
   return { RecordDetailView };

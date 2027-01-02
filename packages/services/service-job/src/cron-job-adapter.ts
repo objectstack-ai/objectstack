@@ -9,6 +9,7 @@ import type {
   JobScheduleOptions,
   JobRunTrigger,
 } from '@objectstack/spec/contracts';
+import { followsOrganizationZone, type OrganizationZones } from './organization-zone.js';
 import { runWithPolicy, JobTimeoutError } from './run-with-policy.js';
 import {
   armAt,
@@ -79,6 +80,11 @@ export interface CronJobAdapterOptions {
    */
   leaseMs?: number;
   /**
+   * Serves `timezone: 'organization'`. Without it such a schedule is refused
+   * by the cron library, which knows no zone of that name.
+   */
+  organizationZones?: OrganizationZones;
+  /**
    * Human-readable label folded into this adapter's entry in croner's
    * process-global name registry — an environment id, a kernel id, anything
    * that makes `scheduledJobs` readable while debugging a multi-tenant
@@ -130,6 +136,9 @@ export class CronJobAdapter implements IJobService {
    */
   private readonly scheduledInFlight = new Map<string, ScheduledFire>();
   private readonly shutdownDrainMs: number;
+  private readonly zones?: OrganizationZones;
+  /** job name → its latest `schedule()` since its last `cancel()`, while its zone is being read. */
+  private readonly turns = new Map<string, object>();
 
   /**
    * This instance's prefix in croner's PROCESS-GLOBAL name registry.
@@ -150,6 +159,7 @@ export class CronJobAdapter implements IJobService {
     this.cluster = options.cluster;
     this.leaseMs = options.leaseMs ?? 60_000;
     this.logger = options.logger;
+    this.zones = options.organizationZones;
     this.shutdownDrainMs = options.shutdownDrainMs ?? DEFAULT_SHUTDOWN_DRAIN_MS;
     this.registryNamespace = `${sanitizeNamespaceLabel(options.namespace)}#${++ADAPTER_SEQUENCE}.${Math.random()
       .toString(36)
@@ -167,8 +177,49 @@ export class CronJobAdapter implements IJobService {
   }
 
   async schedule(name: string, schedule: JobSchedule, handler: JobHandler, options?: TimerOptions): Promise<void> {
+    if (this.zones && followsOrganizationZone(schedule)) {
+      return this.scheduleInOrganizationZone(this.zones, name, schedule, handler, options);
+    }
     await this.cancel(name);
+    this.arm(name, schedule, handler, options);
+  }
 
+  /**
+   * {@link schedule} for a cron that follows its organization's time zone. Only
+   * where this adapter is the job service: under `DbJobAdapter` the zone is a
+   * real one by the time a schedule arrives here.
+   */
+  private async scheduleInOrganizationZone(
+    zones: OrganizationZones,
+    name: string,
+    schedule: JobSchedule,
+    handler: JobHandler,
+    options?: TimerOptions,
+  ): Promise<void> {
+    await this.cancel(name);
+    const turn = {};
+    this.turns.set(name, turn);
+    const zoned = await zones.resolve(name, schedule);
+    // Cancelled or scheduled again meanwhile: no timer is owed.
+    if (this.turns.get(name) !== turn) return;
+    const arm = (now: JobSchedule): void => this.arm(name, now, async (ctx) => {
+      try {
+        return await handler({ ...ctx, schedule: now });
+      } finally {
+        void zones.refresh();
+      }
+    }, options);
+    arm(zoned.armed);
+    zones.follow(name, schedule, zoned, async (now) => {
+      const executions = this.jobs.get(name)?.executions;
+      this.jobs.get(name)?.task?.stop();
+      arm(now);
+      const record = this.jobs.get(name);
+      if (record && executions) record.executions = executions;
+    });
+  }
+
+  private arm(name: string, schedule: JobSchedule, handler: JobHandler, options?: TimerOptions): void {
     const record: CronJobRecord = { name, schedule, handler, options, executions: [] };
 
     if (schedule.type === 'cron') {
@@ -200,6 +251,8 @@ export class CronJobAdapter implements IJobService {
   }
 
   async cancel(name: string): Promise<void> {
+    this.turns.delete(name);
+    this.zones?.forget(name);
     const rec = this.jobs.get(name);
     if (rec?.task) {
       try { rec.task.stop(); } catch { /* ignore */ }
@@ -265,6 +318,8 @@ export class CronJobAdapter implements IJobService {
    * `trigger()` runs are not waited for: their caller awaits them.
    */
   async destroy(): Promise<void> {
+    this.turns.clear();
+    await this.zones?.close();
     for (const rec of this.jobs.values()) {
       try { rec.task?.stop(); } catch { /* ignore */ }
     }

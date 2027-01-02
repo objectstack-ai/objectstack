@@ -19,7 +19,7 @@
  * the SQLite dialects (case-exact, carrying GLOB's own `[*]` / `[?]` / `[[]`
  * escapes because SQLite's grammar gives it no `ESCAPE` clause), keeps `LIKE`
  * on Postgres (already case-exact) with the `$icontains` fold moved off the
- * Unicode-folding `LOWER()` onto an ASCII-only `translate()`, and compares over
+ * Unicode-folding `LOWER()` onto an ASCII-only fold, and compares over
  * `CAST(… AS BINARY)` on MySQL. The per-dialect reasoning and the measurements
  * behind each cell live on that function.
  *
