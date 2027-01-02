@@ -2,7 +2,7 @@
 //
 // [#43834] A key of a list view's own filter may be `<lookup>.<field>` where a
 // related column may, except in a view whose filter another reader sends as it
-// is stored: the calendar feed, the audit log page, and a page that names it.
+// is stored: the audit log page, and a page that names it.
 
 import { describe, expect, it } from 'vitest';
 import { LIST_VIEW_FIELD_DOTTED, validateListViewFieldRefs } from './validate-list-view-field-refs.js';
@@ -98,9 +98,20 @@ describe('a view whose stored filter another reader sends', () => {
     expect(findings[0].message).toContain(reader);
   };
 
-  it('is refused as a calendar, which has a subscription feed, and as no other kind of list', () => {
-    refusedBy('subscription feed', judge({ filter: INDUSTRY, type: 'calendar', calendar: { startDateField: 'title', titleField: 'title' } }));
-    for (const type of ['kanban', 'gallery', 'timeline', 'gantt', 'map', 'tree', 'timesheet']) expect(judge({ filter: INDUSTRY, type }), type).toEqual([]);
+  it('CONTROL: is no kind of list, a calendar with its subscription link included (#45440)', () => {
+    for (const type of ['calendar', 'kanban', 'gallery', 'timeline', 'gantt', 'map', 'tree', 'timesheet']) expect(judge({ filter: INDUSTRY, type }), type).toEqual([]);
+  });
+
+  it('judges a calendar as a list: what a grid refuses, and what a page that names it refuses, stays refused (#45440)', () => {
+    const calendar = { type: 'calendar', calendar: { startDateField: 'title', titleField: 'title' } };
+    const closed = OBJECTS.map((o) => (o.name === 'crm_account' ? { ...o, enable: { apiEnabled: false } } : o));
+    for (const [filter, objects] of [[INDUSTRY, closed], [[{ field: 'account.score', operator: 'equals', value: 'x' }], OBJECTS]] as const) {
+      const asCalendar = judge({ ...calendar, filter }, [], 'crm_deal', objects);
+      expect(asCalendar).toEqual([DOTTED_ERROR]);
+      expect(asCalendar).toEqual(judge({ filter }, [], 'crm_deal', objects));
+    }
+    refusedBy('page "p"', judge({ ...calendar, filter: INDUSTRY }, page({ type: 'object-calendar', dataSource: BOUND })));
+    refusedBy('audit log', judge({ type: 'calendar', filter: INDUSTRY }, [], 'sys_audit_log'));
   });
 
   it('is refused on the audit log, whose page reads the views itself', () => {

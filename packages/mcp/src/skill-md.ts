@@ -281,7 +281,8 @@ const NEW_RECORD_UPLOAD_LINK_LINES = `  For a record you have not created yet (a
 const DATASET_TOOL_LINES = `- **list_datasets({ terms? })** — the governed datasets (business metrics)
   you may query: each dataset's measures and dimensions with their business
   labels, descriptions and synonyms, and, for the \`terms\` you pass, the
-  \`matches\` each word made.
+  \`matches\` each word made. With \`terms\`, a dataset they do not lead to
+  lists only its measures' labels, under \`short\`.
 - **query_dataset({ datasetName, selection })** — compute a governed metric
   by the names \`list_datasets\` gives; the answer carries \`provenance\`.
   When to call these two, and how to read their answers: the section

@@ -242,10 +242,10 @@
  * ## The second row whose token carries `actions: write` — `run_rerun_failed`
  *
  * `POST /repos/{repo}/actions/runs/{run_id}/rerun-failed-jobs` starts a new
- * ATTEMPT of a completed run in which the jobs that failed, and the jobs that
- * need them, run again, and the jobs that passed are carried over as they
- * were. Measured on run 39713789453's attempt 2: the passed jobs were listed
- * in it at once as `completed`, keeping attempt 1's start times; the failed
+ * ATTEMPT of a completed run in which the jobs that failed or were cancelled,
+ * and the jobs that need them, run again, and the jobs that passed are carried
+ * over as they were. Measured on run 39713789453's attempt 2: the passed jobs
+ * were listed at once as `completed`, keeping attempt 1's start times; the failed
  * shard was listed at once and started two seconds later; and the aggregate
  * job that needs every shard was listed only when its need finished, 16
  * minutes later. It spends the `actions: write` `workflow_dispatch` spends, so
@@ -263,7 +263,23 @@
  *     schedule, release or `workflow_dispatch` run is refused;
  *   - ONCE: the run's `run_attempt` is 1. A second failure is real, and a
  *     re-send after a landing meets attempt 2 here and is refused;
- *   - FAILED: the run is `completed` with `conclusion` `failure`;
+ *   - FAILED: the run is `completed` with `conclusion` `failure`, or
+ *     `cancelled` where EVERY cancelled job was ended by its own time limit and
+ *     no later run of the workflow stands on the same head.
+ *     GitHub gives a run the word `cancelled` for both, so the proof is what it
+ *     wrote on that job's check run (`rerunCancelCauses`): never a duration,
+ *     never a step that still reads `in_progress`. A job that a person or a
+ *     newer run stopped is a refusal by name, beside a job at its limit too.
+ *     A cancel can also leave NO mark on any job: run 53212721342 was replaced
+ *     while only its aggregate job ran, and that job ended `success`. So the
+ *     later run is looked for itself (`rerunLaterRuns`), since a re-run would
+ *     cancel it through the concurrency group: `ready_for_review` and
+ *     `reopened` start one on the same head, where the head fence holds.
+ *     ⚠️ A PERSON's cancel in that same window cannot be proven from the jobs:
+ *     such a run, with a job at its limit before it, is re-run.
+ *     Measured on nine runs of `ci.yml` whose attempt 1 read `cancelled` (run
+ *     48169793335 the first): every job at its limit ran again, and a job that
+ *     needed one read `skipped` or `failure`, never `cancelled`;
  *   - the HEAD: the run's `head_sha` is its pull request's CURRENT head. The
  *     pull is the run's `pull_requests[0].number`, and its head is read with
  *     the pull's own `GET /repos/{repo}/pulls/{n}`, never from the copy the
@@ -295,7 +311,7 @@
  * The 201 the POST answers is an acceptance, not a landing. The executor reads
  * the run again until it shows `run_attempt` 2, then that attempt's job list,
  * and the action LANDS only on what `rerunFailedReadBack` judges there. Every
- * job that concluded `failure` in attempt 1 and is listed in attempt 2 must be
+ * job that failed or met its time limit in attempt 1 and is listed in attempt 2 must be
  * `queued` or `in_progress`, and at least one must be. A failed job not yet
  * listed is NAMED, not failed: a job is created when its needs finish
  * (measured above). A read-back that never sees attempt 2 inside its window is
@@ -1308,6 +1324,7 @@
 
 import { createCipheriv, createDecipheriv, createHash, createHmac, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
 
+import { CANCEL_CAUSE_SUPERSEDED, classifyCancelAnnotations } from '../../check-shard-attestation.mjs';
 import { GOVERNED_REPOS, HUMAN_MERGE_LINE_THRESHOLD } from '../check-governed-merges.mjs';
 
 /**
@@ -1475,9 +1492,23 @@ const rerunFailedWorkflowsText = () =>
 export const RERUN_FAILED_EVENT = 'pull_request';
 /** The one attempt it may re-run — once: a second failure is real. The read-back wants the attempt after it. */
 export const RERUN_FAILED_ATTEMPT = 1;
-/** The state the run must be in: completed, and failed. */
+/** The state the run must be in: completed, and failed — or cancelled where its jobs name nothing but their own time limits (`RERUN_CANCEL_KINDS`). */
 export const RERUN_FAILED_STATUS = 'completed';
 export const RERUN_FAILED_CONCLUSION = 'failure';
+export const RERUN_CANCELLED_CONCLUSION = 'cancelled';
+/** What ended a cancelled job, and how a refusal says it. `limit` alone is re-run. */
+export const RERUN_CANCEL_KINDS = Object.freeze({
+  limit: 'ended by its own time limit',
+  replaced: 'replaced by a newer run',
+  person: 'cancelled by a person',
+  unexplained: 'cancelled with no reason on record',
+});
+/** What GitHub writes on a job when a person, or a token acting for one, cancels its run. */
+const CANCELLED_BY_SOMEONE = 'The run was canceled by';
+/** The page size of one check run's annotations. A job carries 50 at most, so a full page is not a whole reading. */
+const RERUN_ANNOTATIONS_PAGE_SIZE = 100;
+/** The page size of the runs on one head. A head carries a handful per workflow, so a list that says it has more is not a whole reading. */
+const RERUN_HEAD_RUNS_PAGE_SIZE = 100;
 /** The job states the read-back accepts for a job attempt 1 failed — the ruling's two, nothing beside them. */
 export const RERUN_FAILED_RERUN_STATES = Object.freeze(['queued', 'in_progress']);
 /** The shape of the re-run call — the other `actions/*` path the table reaches; the run id is digits alone. */
@@ -1500,16 +1531,82 @@ export function rerunFailedPullNumber(run) {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
+/** What one cancelled job's annotations name as its end: a key of `RERUN_CANCEL_KINDS`. A job that names two is not `limit`. Pure. */
+export function rerunCancelKind(annotations) {
+  const says = (text) => annotations.some((a) => String(a?.message ?? '').trim().startsWith(text));
+  if (says(CANCEL_CAUSE_SUPERSEDED)) return 'replaced';
+  if (says(CANCELLED_BY_SOMEONE)) return 'person';
+  return classifyCancelAnnotations(annotations).kind === 'timeout' ? 'limit' : 'unexplained';
+}
+
+/**
+ * Why each cancelled job of attempt 1 ended: `{ causes: [{ id, name, kind }] }`, or `{ fail }` — the sentence — when one
+ * job's annotations could not be read whole, which is a refusal, ⛔ never a pass. A job's id is its check run's id.
+ * `read(path)` is the caller's own GET, answering `{ status, json, detail, call }`: the executor's and the seat's.
+ * ⚠️ NOT PROVEN: whether the relay's token may read it. It carries no `checks` grant; the endpoint's page asks none for a
+ * public repository, and `check-shard-attestation.mjs` holds that its own gates need one. A refused read is a refusal here.
+ */
+export async function rerunCancelCauses(repo, jobs, read) {
+  const causes = [];
+  for (const job of jobs.filter((j) => j?.conclusion === RERUN_CANCELLED_CONCLUSION)) {
+    const r = await read(`/repos/${repo}/check-runs/${job.id}/annotations?per_page=${RERUN_ANNOTATIONS_PAGE_SIZE}`);
+    if (r.status !== 200 || !Array.isArray(r.json) || r.json.length >= RERUN_ANNOTATIONS_PAGE_SIZE) {
+      return { fail: `GET /repos/${repo}/check-runs/${job.id}/annotations -> HTTP ${r.status}${r.detail ? ` (${r.detail})` : ''}: why \`${job.name}\` was cancelled could not be read` };
+    }
+    causes.push({ id: job.id, name: job.name, kind: rerunCancelKind(r.json) });
+  }
+  return { causes };
+}
+
+/**
+ * The OTHER runs of this run's workflow for a pull request on its head that started no earlier than it did: `{ later: [id] }`,
+ * or `{ fail }` — the sentence — when the list could not be read whole, does not hold the run itself, or gives no start time.
+ * By the start time and not the number: an older run that was re-run later holds the concurrency group just the same.
+ */
+export async function rerunLaterRuns(repo, run, read) {
+  const path = `/repos/${repo}/actions/workflows/${run?.workflow_id}/runs`;
+  const r = await read(`${path}?event=${RERUN_FAILED_EVENT}&head_sha=${run?.head_sha}&per_page=${RERUN_HEAD_RUNS_PAGE_SIZE}`);
+  const runs = r.status === 200 && Array.isArray(r.json?.workflow_runs) ? r.json.workflow_runs : [];
+  const startOf = (x) => Date.parse(x?.run_started_at ?? '');
+  const whole = r.json?.total_count === runs.length && runs.some((x) => x?.id === run?.id) && [run, ...runs].every((x) => Number.isFinite(startOf(x)));
+  if (!whole) return { fail: `GET ${path} -> HTTP ${r.status}${r.detail ? ` (${r.detail})` : ''}: whether a later run stands on head ${shortHead(run?.head_sha)} could not be read` };
+  return { later: runs.filter((x) => x.id !== run.id && startOf(x) >= startOf(run)).map((x) => x.id) };
+}
+
+/**
+ * What the failed fence needs beside the run, read AFTER a run that reads `completed`, so that no job can still change:
+ * `{ causes, later }`, `later` null on a run that does not read `cancelled` (nothing asks it there), or `{ fail }`.
+ */
+export async function rerunCancelReading(repo, run, jobs, read) {
+  const why = await rerunCancelCauses(repo, jobs, read);
+  if (why.fail || run?.conclusion !== RERUN_CANCELLED_CONCLUSION) return why.fail ? why : { causes: why.causes, later: null };
+  const on = await rerunLaterRuns(repo, run, read);
+  return on.fail ? on : { causes: why.causes, later: on.later };
+}
+
+/** The kinds of cancel a run's jobs carry, each with its jobs: the part of a refusal that says what was seen. Pure. */
+export function rerunCancelText(causes) {
+  if (!causes) return 'why was not read';
+  if (!causes.length) return 'no cancelled job listed';
+  return Object.entries(RERUN_CANCEL_KINDS)
+    .map(([kind, words]) => [words, causes.filter((c) => c.kind === kind).map((c) => c.name)])
+    .filter(([, names]) => names.length)
+    .map(([words, names]) => `${names.length} job(s) ${words} (${names.slice(0, 3).join(', ')}${names.length > 3 ? ', …' : ''})`)
+    .join(' and ');
+}
+
 const shortHead = (sha) => (typeof sha === 'string' ? sha.slice(0, 10) : null);
 
 /**
  * The five fences on the RUN and its pull (the header's `run_rerun_failed`
  * section): `fence` its name, `wants` what the relay re-runs, `reads` the
  * field(s) the failure sentence quotes, `holds` the predicate. Each takes
- * `(run, pull, repo)`: `run` the run's own answer, `pull` the answer of
+ * `(run, pull, repo, cancel)`: `run` the run's own answer, `pull` the answer of
  * `GET /repos/{repo}/pulls/{n}` for the pull `rerunFailedPullNumber` names,
  * or `null` when the run names none, and `repo` the repository both were read
- * from (the stroke's), which only the workflow fence reads. ⛔ The `head` fence never reads the copy
+ * from (the stroke's), which only the workflow fence reads, and `cancel` what
+ * `rerunCancelReading` answered, which only the failed fence reads:
+ * `null` when it was not read, and a cancelled run then fails it. ⛔ The `head` fence never reads the copy
  * of the pull the run embeds. The other two fences — alone in its stroke, the
  * stroke-scoped grant — are the validator's. The executor judges these on the
  * two reads taken immediately before the POST; the seat's wrapper judges them
@@ -1536,9 +1633,13 @@ export const RERUN_FAILED_FENCES = Object.freeze([
   }),
   Object.freeze({
     fence: 'failed',
-    wants: `status ${RERUN_FAILED_STATUS} with conclusion ${RERUN_FAILED_CONCLUSION}`,
-    reads: (run) => `status ${run?.status ?? null}, conclusion ${run?.conclusion ?? null}`,
-    holds: (run) => run?.status === RERUN_FAILED_STATUS && run?.conclusion === RERUN_FAILED_CONCLUSION,
+    wants: `status ${RERUN_FAILED_STATUS} with conclusion ${RERUN_FAILED_CONCLUSION}, or ${RERUN_CANCELLED_CONCLUSION} where every cancelled job was ${RERUN_CANCEL_KINDS.limit} and no later run of the workflow stands on its head`,
+    reads: (run, pull, repo, cancel) =>
+      `status ${run?.status ?? null}, conclusion ${run?.conclusion ?? null}` +
+      (run?.conclusion === RERUN_CANCELLED_CONCLUSION ? `: ${rerunCancelText(cancel?.causes)}${cancel?.later?.length ? `, and a later run on its head (${cancel.later.join(', ')})` : ''}` : ''),
+    holds: (run, pull, repo, cancel) =>
+      run?.status === RERUN_FAILED_STATUS &&
+      (run?.conclusion === RERUN_FAILED_CONCLUSION || (run?.conclusion === RERUN_CANCELLED_CONCLUSION && cancel?.causes?.length > 0 && cancel.causes.every((c) => c.kind === 'limit') && cancel.later?.length === 0)),
   }),
   Object.freeze({
     fence: 'head',
@@ -1561,10 +1662,11 @@ export const RERUN_FAILED_FENCES = Object.freeze([
 /**
  * The fences a run's answer and its pull's fail: `[{ fence, wants, got }]`, in `RERUN_FAILED_FENCES` order; `[]`
  * when all five hold. `pull` is the pull's own answer, or `null` when the run names no pull; `repo` is the
- * repository both were read from — absent, the workflow fence fails, since no repository lists anything. Pure.
+ * repository both were read from — absent, the workflow fence fails, since no repository lists anything; `cancel` is
+ * `rerunCancelReading`'s, or `null`. Pure.
  */
-export function rerunFailedFenceFailures(run, pull = null, repo = null) {
-  return RERUN_FAILED_FENCES.filter((f) => !f.holds(run, pull, repo)).map((f) => ({ fence: f.fence, wants: f.wants, got: f.reads(run, pull, repo) ?? null }));
+export function rerunFailedFenceFailures(run, pull = null, repo = null, cancel = null) {
+  return RERUN_FAILED_FENCES.filter((f) => !f.holds(run, pull, repo, cancel)).map((f) => ({ fence: f.fence, wants: f.wants, got: f.reads(run, pull, repo, cancel) ?? null }));
 }
 
 /** The sentence a fence refusal prints — every failing fence by name, what the run read and what the relay re-runs. Pure. */
@@ -1572,18 +1674,19 @@ export function rerunFailedFenceText(failures) {
   return failures.map((f) => `fence \`${f.fence}\`: the run reads ${JSON.stringify(f.got)}, and the relay re-runs only ${f.wants}`).join('; ');
 }
 
-/** The names of the jobs that concluded `failure` in one attempt's job list — the jobs the read-back looks for. Pure. */
-export function failedJobNames(jobs) {
+/** The names of the jobs that concluded `failure` or ended at their time limit (`causes`) in one attempt's job list — the jobs the read-back looks for. Pure. */
+export function failedJobNames(jobs, causes = []) {
   const out = [];
+  const atLimit = new Set(causes.filter((c) => c.kind === 'limit').map((c) => c.id));
   for (const j of Array.isArray(jobs) ? jobs : []) {
-    if (j?.conclusion === RERUN_FAILED_CONCLUSION && typeof j.name === 'string' && !out.includes(j.name)) out.push(j.name);
+    if ((j?.conclusion === RERUN_FAILED_CONCLUSION || atLimit.has(j?.id)) && typeof j.name === 'string' && !out.includes(j.name)) out.push(j.name);
   }
   return out;
 }
 
 /**
  * What LANDED means for a `run_rerun_failed` (the header's section): `failed`
- * the job names attempt 1 failed, `run` the run read again after the POST,
+ * the job names attempt 1 failed or ended at their time limit, `run` the run read again after the POST,
  * `jobs` its attempt-2 job list. Answers `{ ok, pending, attempt, rerun,
  * notListed, other, why }`:
  *

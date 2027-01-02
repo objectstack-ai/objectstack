@@ -416,6 +416,12 @@ The instructions scope that question about a candidate four ways:
 The `list_datasets` answer states which case the words are in as `nextStep`,
 and the instructions say to follow its `note`.
 
+With `terms`, only the datasets the words lead to come back whole. Every other
+dataset is an entry with `short`: its name, label and object, and the labels of
+its measures in `short.measures`. Its `dimensions` and `measures` are empty
+because they were left out. The answer's `shortNote` says so, and
+`list_datasets` without `terms` lists every dataset whole.
+
 The instructions also name the published skills package and the version to
 install, which is the server's own version
 (`Published skills: @objectstack/skills <version>`), with the command that

@@ -103,5 +103,8 @@ export function approverExpressionRefusal(raw: unknown): string | undefined {
   return foreign.length === 0 ? undefined : `reads ${foreign.join(', ')}, and an approver expression reads only ${[...roots].join(', ')}`;
 }
 
-/** Whether an RLS `using` lowers to a query filter, so its policy enforces (`isSupportedRlsExpression`). */
-export const rlsPredicateEnforces = (using: string): boolean => isSupportedRlsExpression(using);
+/** Whether an RLS `using` on the object `def` lowers to a query filter, so its policy enforces (`isSupportedRlsExpression`). */
+export const rlsPredicateEnforces = (using: string, def: Bag): boolean =>
+  isSupportedRlsExpression(using, {
+    fields: new Map(Object.entries(declaredFieldTypes(def)).map(([name, type]) => [name, { type }])),
+  });

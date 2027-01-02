@@ -418,7 +418,7 @@ describe('records-forms.encrypted-field-behavior — a credential column at the 
       expect(viaTool.text).toContain('INVALID_FIELD');
       expect(viaTool.text).not.toContain(PIN);
 
-      const listed = await tool(persona, 'list_datasets', { terms: ['mixed'] });
+      const listed = await tool(persona, 'list_datasets', {});
       expect(listed.isError, listed.text).toBe(false);
       expect(listed.text).toContain('efbd_mixed');
       expect(listed.text).not.toContain('sealed');
