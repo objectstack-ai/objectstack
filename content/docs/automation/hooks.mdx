@@ -1067,9 +1067,14 @@ export const OrderBanner: Hook = {
 - **A request that sends no `Accept-Language`** takes the Localization setting.
   When nobody set one, it takes the app's `i18n.defaultLocale`, and English in an
   app that declares none. Refusals follow the same rule.
-- **A run somebody else continues** keeps the language of the person who started
-  it. When a person starts a flow and another approves its step, the hooks of the
-  steps after it refuse, and answer a marked text, in the starter's language.
+- **A run somebody else continues** answers that person. When one person starts a
+  flow and another approves its step, the hooks of the steps after it refuse, and
+  answer a marked text, in the approver's language; a wizard's next screen is in
+  the language of whoever sent the one before it. The run's history keeps each
+  refusal as the person was told it. The run itself keeps the starter's
+  language: a screen it waits at reads in it for whoever opens the run next, and
+  so does everything it does later with nobody waiting for an answer, such as the
+  steps after a timed wait.
 - **Shown, never stored.** A marked text written into a record stays in the
   language of whoever happened to write it, for every later reader. Nothing
   refuses it: `ctx.text` answers a plain string. Leave the mark out for a
@@ -1078,10 +1083,10 @@ export const OrderBanner: Hook = {
 A value an `afterFind` hook adds can be kept without the hook writing it. A
 flow's `record` holds it, so a step that copies the field stores it, and an
 approval request keeps it in its snapshot of the record; both are in the language
-of the person who started the run, or the organization's when nobody did. The
-knowledge index reads rows as the system, so it holds the organization's. A list
-export carries the value in the language of the person who exports. The read audit
-keeps no values.
+of the person whose request ran that step, or the organization's when nobody's
+did. The knowledge index reads rows as the system, so it holds the
+organization's. A list export carries the value in the language of the person who
+exports. The read audit keeps no values.
 
 `locale` takes `'caller'` and nothing else: leave it out for the organization's
 language, and translate through the entry's key rather than naming a language.

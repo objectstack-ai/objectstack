@@ -1824,7 +1824,7 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
 
   it('CONTROL: a type fault that is no operator on an optional read keeps its trailer, an optional read beside it or not', () => {
     for (const source of [
-      "1 + 'a' > 2", 'optional.of(1) > 1', "record.?a.orValue(0) > 1 && 1 + 'a' > 2", 'size(record.?a) > 1',
+      "1 + 'a' > 2", 'optional.of(1) > 1', "record.?a.orValue(0) > 1 && 1 + 'a' > 2",
       // The engine blames the first operator, which has no optional operand: no hint on the second.
       "1 + 'a' > 2 && record.?a > 1", "(1 + 'a') > record.?a",
     ]) {

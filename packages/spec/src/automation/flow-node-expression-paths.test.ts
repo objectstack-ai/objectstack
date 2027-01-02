@@ -593,6 +593,11 @@ describe('every entry older than the value role resolves byte-identically (the r
       'delete_record.filter (value)',
       'connector_action.connectorConfig.input.* (value)',
       'create_record.collection (value)',
+      // [#47724] The step that hands a waiting approval to somebody else.
+      'approval_reassign.to (value)',
+      'approval_reassign.from (value)',
+      'approval_reassign.recordId (value)',
+      'approval_reassign.comment (value)',
     ]);
   });
 

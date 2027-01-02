@@ -1474,16 +1474,14 @@ export interface ResumeFailureReport extends ResumeFailureDetails {
   /**
    * [#34638] The producer-marked end-user text of that refusal — the engine's
    * `AutomationResult.userMessage`, verbatim. For a record hook that declares
-   * a `refusals` catalogue this is the declared sentence in the RUN's locale
-   * (`AutomationContext.locale`, `contracts/automation-service.ts`), while
-   * {@link innerRefusal}'s `message` keeps the diagnostic text. Every strand
-   * this report tells is a resumed leg, and a resumed leg renders in the
-   * language of whoever STARTED the run — usually the submitter, not this
-   * report's caller: a resume carries no locale of its own, and the decider's
-   * segment takes the decider's identity and grants and keeps the starter's
-   * locale. A run no person started (a record-change, schedule or webhook
-   * trigger) carries no locale, so there the sentence is the catalogue's
-   * authored message.
+   * a `refusals` catalogue this is the declared sentence in the language of
+   * this report's caller (`ResumeSignal.locale`,
+   * `contracts/automation-service.ts`), while {@link innerRefusal}'s `message`
+   * keeps the diagnostic text. Every strand this report tells is a resumed
+   * leg, and the caller's request is what resumed it. A call that carries no
+   * locale reads it in the language the run was started in, and the
+   * catalogue's authored message where the run has none (a record-change,
+   * schedule or webhook trigger).
    *
    * Same semantics as on every other channel that carries it (the record
    * save's error body, every flow door's `FLOW_FAILED`, the decision doors'

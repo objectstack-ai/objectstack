@@ -5,8 +5,11 @@ import {
   filterValuesNotAnOption,
   NOT_AN_OPTION_MAX_OPTIONS,
   notAnOptionMembers,
+  readReferenceValues,
   referenceValuesCompared,
+  referenceValuesNotRecords,
   type FilterFieldDefinition,
+  type ReferenceTargetReads,
 } from './filter-not-an-option.js';
 
 const STAGES = [
@@ -114,6 +117,73 @@ describe('[#47764] referenceValuesCompared', () => {
     ['a condition nested on the related record', { unit: { name: 'Sales' } }],
   ])('answers nothing for %s', (_case, filter) => {
     expect(compared(filter)).toEqual({});
+  });
+});
+
+describe('[#47902] the one judgement of a reference value, for the dataset tool and the object tools', () => {
+  /** Two records share a name; `hidden` is there and out of the caller's sight, so no read returns it. */
+  const VISIBLE = [{ id: 'd1', name: 'Sales' }, { id: 'd2', name: 'Twin' }, { id: 'd3', name: 'Twin' }, { id: 7, name: 'Seven' }];
+  const reads = (over: Partial<ReferenceTargetReads> = {}) => {
+    const asked: string[] = [];
+    const target: ReferenceTargetReads = {
+      async rowsBy(groupBy, condition) {
+        asked.push(groupBy.join());
+        const [[column, { $in }]] = Object.entries(condition) as Array<[string, { $in: unknown[] }]>;
+        const groups = new Map<string, Record<string, unknown>>();
+        for (const row of VISIBLE as Array<Record<string, unknown>>) {
+          if (!$in.includes(row[column]) && !$in.includes(String(row[column]))) continue;
+          const key = JSON.stringify(groupBy.map((name) => row[name]));
+          groups.set(key, { ...Object.fromEntries(groupBy.map((name) => [name, row[name]])), _c: Number(groups.get(key)?._c ?? 0) + 1 });
+        }
+        return [...groups.values()];
+      },
+      nameField: 'name',
+      isRefusal: (e) => (e as { status?: number }).status === 403,
+      nameReadFailed: () => {},
+      ...over,
+    };
+    return { target, asked };
+  };
+  const judge = async (filter: unknown, over?: Partial<ReferenceTargetReads>) => {
+    const { target, asked } = reads(over);
+    const failed: string[] = [];
+    const entries = await referenceValuesNotRecords([filter], {
+      targetOf: (key) => (key === 'unit' || key === 'payer' ? 'department' : undefined),
+      read: (_target, values) => readReferenceValues(values, target),
+      readFailed: (name) => { failed.push(name); },
+    });
+    return { entries, asked, failed };
+  };
+
+  it('asks an object once for every field that points at it, and offers the id of the one record a value names', async () => {
+    const { entries, asked } = await judge({ unit: { $in: ['d1', 'Sales', 7] }, payer: { $ne: 'Twin' } });
+    expect(entries).toEqual([
+      { field: 'unit', values: [{ value: 'Sales', storedValue: 'd1' }], reference: 'department' },
+      { field: 'payer', values: [{ value: 'Twin' }], reference: 'department' },
+    ]);
+    expect(asked).toEqual(['id', 'name', 'id,name']);
+    expect((await judge({ unit: 'd1' })).asked).toEqual(['id']);
+    expect((await judge({ title: 'Sales' })).asked).toEqual([]);
+  });
+
+  it('SECURITY: a record the read does not return and a made-up value are one case', async () => {
+    const entryOf = async (value: string) => JSON.stringify((await judge({ unit: value })).entries).replaceAll(value, 'VALUE');
+    expect(new Set(await Promise.all(['hidden', 'Night shift', 'made up'].map(entryOf))).size).toBe(1);
+    // A refused object: one answer whatever the value, and the object is not named.
+    const refused = async () => { throw Object.assign(new Error('no'), { status: 403 }); };
+    expect((await judge({ unit: { $in: ['d1', 'Sales'] } }, { rowsBy: refused })).entries).toEqual([{ field: 'unit', values: [{ value: 'd1' }, { value: 'Sales' }] }]);
+  });
+
+  it('a read that breaks makes no entry up, and one that breaks on the name costs the offer alone', async () => {
+    const broken = async () => { throw new Error('down'); };
+    expect(await judge({ unit: 'Sales' }, { rowsBy: broken })).toMatchObject({ entries: [], failed: ['department'] });
+    const faults: unknown[] = [];
+    const nameBreaks = reads({ nameReadFailed: (e) => { faults.push(e); } });
+    const { rowsBy } = nameBreaks.target;
+    const answer = await readReferenceValues(['d1', 'Sales'], { ...nameBreaks.target, rowsBy: (groupBy, condition) => (groupBy.includes('name') ? broken() : rowsBy(groupBy, condition)) });
+    expect([[...answer.ids], answer.idByName.size, faults.length]).toEqual([['d1'], 0, 1]);
+    // No name field to look by: no second read.
+    expect((await judge({ unit: 'Sales' }, { nameField: undefined })).asked).toEqual(['id']);
   });
 });
 

@@ -27,16 +27,18 @@ describe.each([['in a form', {}], ['in a list cell', { inCell: true }]])('Curren
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('rounds what was typed, once', () => {
+  it('hands over what was typed, never another amount (objectstack#47742)', () => {
     const { input, onChange } = box(1200, props);
     fireEvent.change(input, { target: { value: '3.456' } });
     fireEvent.blur(input);
-    expect(onChange.mock.calls).toEqual([[3.456], [3.46]]);
-    fireEvent.blur(input);
-    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange.mock.calls).toEqual([[3.456]]);
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    // The stored amount typed back is the record's own.
+    fireEvent.change(input, { target: { value: '1200' } });
+    expect(input).toHaveAttribute('aria-invalid', 'false');
   });
 
-  it('hands over a typed amount once when there is nothing to round', () => {
+  it('hands over a typed amount once', () => {
     const { input, onChange } = box(1200, props);
     fireEvent.change(input, { target: { value: '15.5' } });
     fireEvent.blur(input);

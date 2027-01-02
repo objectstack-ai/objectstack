@@ -45,8 +45,8 @@
  * command rather than a sentence shape.
  *
  * `driverType` is the engine that was asked for, not a libSQL-only field: the
- * `mongodb` and `sqlite-wasm` arms of the same factory answer the same class of
- * problem with an untyped `Error` today (#7385), and adopting this class is a
+ * `sqlite-wasm` arm of the same factory answers the same class of problem with
+ * an untyped `Error` today (#7385), and adopting this class is a
  * constructor call away when that lane takes it up.
  */
 export class MissingDriverPackageError extends Error {

@@ -104,6 +104,7 @@ import { useMetadataClient, useMetadataTypes } from '../metadata-admin/useMetada
 import { loadDraftPinSchemas, readDraftForSave, useDraftSaveGuard } from '../metadata-admin/DraftConflictDialog.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from '../metadata-admin/i18n.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
+import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
 import { plainRefusal, type StudioRefusal } from './metadataError.js';
 import { StudioRefusalStrip } from './StudioRefusalStrip.js';
 import { useDraftAutoSave, type DraftSend } from './useDraftAutoSave.js';
@@ -433,6 +434,15 @@ export function StudioBundleItemEditor({
   const [draftRefused, setDraftRefused] = React.useState<{ error: unknown } | null>(null);
   const [reloadNonce, setReloadNonce] = React.useState(0);
   const reload = React.useCallback(() => setReloadNonce((n) => n + 1), []);
+  // What is published past this tab (`os push`) is read on the live-metadata
+  // pulse (objectstack#48074), once no edit is waiting and no draft is pending:
+  // a draft's publish stays pinned to the published version read before it.
+  const metadataRefresh = useMetadataRefreshNonce(dirty || saving || hasDraft);
+  const readAtRef = React.useRef({ target: '', metadataRefresh });
+  const dirtyRef = React.useRef(dirty);
+  React.useLayoutEffect(() => {
+    dirtyRef.current = dirty;
+  });
   const guard = useDraftSaveGuard(client, reload);
   // Stable for the editor's life: the guard's own members.
   const { recordRead, recordPublished, forget } = guard;
@@ -452,8 +462,15 @@ export function StudioBundleItemEditor({
 
   React.useEffect(() => {
     let cancelled = false;
-    setLoadError(null);
-    setDraftRefused(null);
+    // On the pulse the item on screen stays until the read lands, and for good
+    // when that fails; an edit made meanwhile is not replaced.
+    const onPulse = readAtRef.current.target === target && readAtRef.current.metadataRefresh !== metadataRefresh;
+    readAtRef.current = { target, metadataRefresh };
+    const superseded = () => cancelled || (onPulse && dirtyRef.current);
+    if (!onPulse) {
+      setLoadError(null);
+      setDraftRefused(null);
+    }
     (async () => {
       const custom = readOnly ? customizationRef.current : null;
       // A read-only base's draft lives in its pair, when one is listed.
@@ -461,7 +478,7 @@ export function StudioBundleItemEditor({
       const draftRead = readAt
         ? await readDraftForSave<Record<string, unknown>>(client, type, name, readAt, member)
         : { answer: null, pin: null };
-      if (cancelled) return;
+      if (superseded()) return;
       // objectstack#29148 — a pending draft the server refused to read is no
       // absence: a buffer seeded from the published layer would be saved over
       // it, dropping its keys and its audience gate. Nothing is installed, so
@@ -482,7 +499,7 @@ export function StudioBundleItemEditor({
       const served = extractDraftBody(draftRead.answer);
       const authored =
         served && readAt ? (await readAuthoredDraft(client, type, name, served, { packageId: readAt, member })).buffer : null;
-      if (cancelled) return;
+      if (superseded()) return;
       if (authored?.kind === 'unserved') {
         setDraft({});
         installTexts(null);
@@ -499,7 +516,7 @@ export function StudioBundleItemEditor({
       const lay = body
         ? null
         : await client.layered<Record<string, unknown>>(type, name, { packageId, ...memberScope });
-      if (cancelled) return;
+      if (superseded()) return;
       // The published version at the address the item's own publish writes:
       // what a Publish of this buffer is pinned to. A read that fails pins nothing.
       const layAtDraft =
@@ -509,7 +526,7 @@ export function StudioBundleItemEditor({
             ? await client.layered(type, name, { packageId: readAt, ...memberScope }).catch(() => undefined)
             : undefined;
       const publishedPin = layAtDraft ? publishedPinOfLayers(await loadDraftPinSchemas(), layAtDraft) : null;
-      if (cancelled) return;
+      if (superseded()) return;
       const baseline = (lay?.effective ?? lay?.code ?? {}) as Record<string, unknown>;
       // objectstack#43802 — a base's names, as this language reads them. The
       // published document beside a pending draft is what was translated.
@@ -527,8 +544,10 @@ export function StudioBundleItemEditor({
           stored: body ?? baseline,
           published: (published?.effective ?? published?.code ?? null) as Record<string, unknown> | null,
         });
-        if (cancelled) return;
+        if (superseded()) return;
       }
+      setLoadError(null);
+      setDraftRefused(null);
       setDraft(body ?? baseline);
       setLoadedFor(target);
       setHasDraft(!!body || !!names?.drafted);
@@ -549,7 +568,7 @@ export function StudioBundleItemEditor({
         stored: JSON.stringify(body ?? baseline),
       };
     })().catch((e: unknown) => {
-      if (!cancelled) setLoadError(plainRefusal(e));
+      if (!cancelled && !onPulse) setLoadError(plainRefusal(e));
     });
     return () => {
       cancelled = true;
@@ -566,6 +585,7 @@ export function StudioBundleItemEditor({
     customizationKnown,
     publishNonce,
     reloadNonce,
+    metadataRefresh,
     recordRead,
     recordPublished,
     forget,

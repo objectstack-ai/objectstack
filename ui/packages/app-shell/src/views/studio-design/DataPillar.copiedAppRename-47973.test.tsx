@@ -206,6 +206,8 @@ describe('a field renamed on an app installed as a copy (objectstack#47973)', ()
     const panel = await openField('code', 'zh-CN');
     const input = panel.getByTestId('field-label-input');
     await waitFor(() => expect(input).toHaveValue('编号'), { timeout: 8000 });
+    // The panel is headed by the name its box shows.
+    expect(panel.getByText('编号')).toBeInTheDocument();
     await userEvent.clear(input);
     await userEvent.type(input, '工单号');
     expect(panel.getByTestId('field-label-translated-in')).toBeInTheDocument();

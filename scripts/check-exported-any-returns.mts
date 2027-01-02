@@ -400,7 +400,7 @@ function readLedger(target: Target): Ledger {
 // handshake is a flag rather than a returned sentinel.
 let selfTestReachedVerdict = false;
 
-function selfTest(): never {
+function selfTest(): void {
   const fail = (msg: string): never => {
     console.error(`✗ self-test: ${msg}`);
     process.exit(1);
@@ -500,13 +500,13 @@ function selfTest(): never {
       '`any`-containing types, or named data properties. Ledger is exact in both directions.',
   );
   selfTestReachedVerdict = true;
-  process.exit(0);
 }
 
 // ── Entry point ─────────────────────────────────────────────────────────────
 //
-// Both modes live behind the guard: `--self-test` calls `process.exit` too, so
+// Both modes live behind the guard: a red `--self-test` calls `process.exit` too, so
 // running it on import would be the same defect wearing a friendlier name.
+// No `process.exit(0)` on the green path: in Node 24 it can wait for ever (nodejs/node#64274).
 if (isEntrypoint(import.meta.url)) {
   if (SELF_TEST) {
     selfTest();
@@ -518,8 +518,12 @@ if (isEntrypoint(import.meta.url)) {
       );
       process.exit(1);
     }
+  } else {
+    main();
   }
+}
 
+function main(): void {
   const target = resolveTarget();
 
   // ── Audit ───────────────────────────────────────────────────────────────────
@@ -581,7 +585,7 @@ if (isEntrypoint(import.meta.url)) {
         `(${generics} caller-supplied generics, not counted as erasure), ` +
         `${anyReturns.size} ledgered site(s) still open.`,
     );
-    process.exit(0);
+    return;
   }
 
   if (unledgered.length > 0) {
@@ -613,6 +617,6 @@ if (isEntrypoint(import.meta.url)) {
     );
   }
 
-  process.exit(1);
+  process.exitCode = 1;
 
 }

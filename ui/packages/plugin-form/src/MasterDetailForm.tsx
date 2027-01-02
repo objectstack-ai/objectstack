@@ -47,12 +47,13 @@ import { usePermissions } from '@object-ui/permissions';
 import { dataChangeMatches, extractFieldErrors, notifyDataChanged, PredicateScopeProvider, subscribeDataChanges, usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
 import { ObjectForm } from './ObjectForm';
 import { collectionHeading } from './collectionHeading';
-import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fieldWriteGate';
+import { closedFormAffordance, fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { totalsToCorrect, type TotalledLines } from './storedTotals';
 import { amountCurrencyOf, amountsByCurrency, lineCurrencyServed, lineTotal, NoLineTotal, noLineTotalMessage, type CurrencyFieldDef, type LineAmountField } from './lineTotal';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { FormDirtyReportContext, SaveUnknownReportContext } from './formDirtyReport';
+import { RecordFieldAccessForForm } from './recordFieldAccess';
 import { underLineHeader, useHeldHeader, useHeldValue, type LineHeaderHandoff } from './lineHeader';
 import { headerAsStored, taxPercentOf, useHeaderAsStored, type StoredHeader } from './headerAsStored';
 import { MasterDetailFrameContext } from './masterDetailFrame';
@@ -1029,6 +1030,11 @@ interface MasterDetailLinesProps {
    * is held by the parent's hand lock.
    */
   formMode: 'create' | 'edit';
+  /**
+   * The header is locked as a whole, so no line is added, changed or removed
+   * and no row editor opens (objectstack#48083).
+   */
+  formClosed: boolean;
   /** Where the header form placed each collection (objectstack#35889, `formSlots.ts`). */
   slotStore: FormSlotStore;
   /**
@@ -1183,6 +1189,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   addableRef,
   parentObjectName,
   formMode,
+  formClosed,
   slotStore,
   newRowValuesByChild,
   childDefs,
@@ -1309,6 +1316,8 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
     });
   }, [formMode, parentHandLock, objectFields, parentRecord, loadedRecord, predicateScope, parentObjectName]);
 
+  const linesHeld = formClosed || parentHandLocked;
+
   // objectstack#44589 — a new line shows its child's computed defaults, and
   // each follows the cells it reads. After every change of the lines, whatever
   // made it, and in the same commit; a settled line settles to itself. Held
@@ -1404,7 +1413,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         // provider mounted both read open, as before.
         const lineSource = { objectSchema: null, objectName: d.childObject, perms };
         const lineAddGranted = resolveAffordance('relatedNew', lineSource).allowed && createVisible[entryIndex] !== 'n';
-        addableRef.current[entry.id] = lineAddGranted && !parentHandLocked;
+        addableRef.current[entry.id] = lineAddGranted && !linesHeld;
         const lineRemoveGranted =
           formMode === 'create' || resolveAffordance('relatedRowDelete', lineSource).allowed;
         // A column the caller may not read is left out above (`servedColumns`);
@@ -1524,7 +1533,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
             <LinesNotRead
               status={lineStatus}
               columns={gridColumns}
-              addLabel={lineAddGranted && !parentHandLocked ? (addLabel ?? '') : null}
+              addLabel={lineAddGranted && !linesHeld ? (addLabel ?? '') : null}
               onRetry={() => onRetryLines(entry.id)}
             />
           ) : (
@@ -1537,7 +1546,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
               // duplicate, remove or reorder while the save is in flight
               // (objectui#10631). Its row "expand" control stays; the editor it
               // opens is held by the same state in <MasterDetailForm>.
-              disabled={saving}
+              disabled={saving || formClosed}
               // The live header record — a line cell's readonlyWhen/requiredWhen
               // CEL rule evaluates against it as `parent` (e.g. lock when
               // parent.status == 'paid').
@@ -1570,7 +1579,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
               // collection's RESOLVED form factor and lists, authored or derived.
               // No row editor under the parent's hand lock (objectstack#38249):
               // it edits every child field, owned lock or not.
-              {...(!parentHandLocked && isInlineRowFormOffered({ inlineMode: d.inlineMode, formFields: d.formFields, columns: d.columns })
+              {...(!linesHeld && isInlineRowFormOffered({ inlineMode: d.inlineMode, formFields: d.formFields, columns: d.columns })
                 ? { onRowExpand: (rowIdx: number) => onRowExpand(entry.id, rowIdx) }
                 : {})}
               displayMode={d.inlineMode === 'form' ? 'list' : 'grid'}
@@ -1594,9 +1603,9 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
                   // `allowAdd`, its per-row Remove `allowDelete`.
                   // The parent's hand lock withholds all three, and reorder
                   // (objectstack#38249).
-                  allowAdd: lineAddGranted && !parentHandLocked,
-                  allowDelete: lineRemoveGranted && !parentHandLocked,
-                  ...(parentHandLocked ? { allowReorder: false } : {}),
+                  allowAdd: lineAddGranted && !linesHeld,
+                  allowDelete: lineRemoveGranted && !linesHeld,
+                  ...(linesHeld ? { allowReorder: false } : {}),
                   addLabel,
                   // Checked against the grid's published type (objectui#11610), so
                   // a key the grid does not declare, or one of its retired
@@ -1656,7 +1665,13 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = (props) => {
   // A new number mounts the document again, read from the server.
   const [reading, setReading] = useState(0);
   const readAgain = useCallback(() => setReading((n) => n + 1), []);
-  return <MasterDetailDocument key={reading} {...props} readAgain={readAgain} />;
+  // The record's own refusal reaches the lines and Save as it reaches the header
+  // (objectstack#48083); inside a form that asked already, its answer is reused.
+  return (
+    <RecordFieldAccessForForm schema={props.schema} dataSource={props.dataSource}>
+      <MasterDetailDocument key={reading} {...props} readAgain={readAgain} />
+    </RecordFieldAccessForForm>
+  );
 };
 
 const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => void }> = ({
@@ -3116,6 +3131,18 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     };
   }
   const { feed: headerRecord, dataSource: headerDataSource } = headerReadRef.current;
+  // objectstack#48083 — the verdict that locks the header locks the lines and
+  // Save with it. Read off the feed, so this form renders again only when the
+  // verdict changes.
+  const formClosed = useHeldValue(headerRecord, () => closedFormAffordance({
+    perms,
+    objectName: schema.objectName,
+    mode: schema.mode ?? 'create',
+    objectSchema: headerRecord.objectSchema as SchemaLike | undefined,
+  }) ?? '') !== '';
+  // A save already sent keeps its button: its outcome is still to be asked or
+  // opened, and the save itself may be what closed the record.
+  const offersSave = !formClosed || saving || saveOpen;
 
   const submitText = pickLocalized(schema.submitText, language) || (isEdit ? t('common.save') : t('form.create'));
   const cancelText = pickLocalized(schema.cancelText, language) || t('common.cancel');
@@ -3222,6 +3249,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         addableRef={addableRef}
         parentObjectName={schema.objectName}
         formMode={isEdit ? 'edit' : 'create'}
+        formClosed={formClosed}
         slotStore={slotStore}
         newRowValuesByChild={newRowValuesByChild}
         childDefs={childDefs}
@@ -3353,7 +3381,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
           sticky: it is the flex row below the body's own scroller, outside
           the scrolled content, so nothing the body holds can lift it off the
           frame's bottom edge. */}
-      {schema.showSubmit !== false && (
+      {schema.showSubmit !== false && (offersSave || schema.onCancel) && (
         <div
           className={cn(
             'border-t border-border bg-background',
@@ -3385,7 +3413,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
               <Button type="button" onClick={openStored} className="min-h-[44px] sm:min-h-0" data-testid="md-form-open-saved">
                 {t('form.saveOutcome.openSaved')}
               </Button>
-            ) : (
+            ) : offersSave && (
               <Button
                 type="button"
                 onClick={handleSave}

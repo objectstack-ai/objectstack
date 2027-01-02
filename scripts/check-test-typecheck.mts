@@ -1216,6 +1216,7 @@ function selfTest(): string {
   return SELF_TEST_VERDICT;
 }
 
+// No `process.exit(0)` on the green path: in Node 24 it can wait for ever (nodejs/node#64274).
 if (process.argv.includes('--self-test')) {
   if (selfTest() !== SELF_TEST_VERDICT) {
     console.error(
@@ -1225,33 +1226,36 @@ if (process.argv.includes('--self-test')) {
     );
     process.exit(1);
   }
-  process.exit(0);
+} else {
+  main();
 }
 
-const counts = parseDiagnostics(runTsc());
+function main(): void {
+  const counts = parseDiagnostics(runTsc());
 
-if (process.argv.includes('--update')) {
-  writeLedger(counts);
+  if (process.argv.includes('--update')) {
+    writeLedger(counts);
+    const total = [...counts.values()].reduce((a, sigs) => a + totalErrors(sigs), 0);
+    const signatures = [...counts.values()].reduce((a, sigs) => a + sigs.size, 0);
+    console.log(
+      `check:test-typecheck — re-recorded ${LEDGER_NAME}: ${counts.size} file(s), ${total} error(s), ` +
+        `${signatures} distinct signature(s).`,
+    );
+    return;
+  }
+
+  const problems = evaluate(counts, loadLedger().entries);
+  if (problems.length) {
+    console.error(`check:test-typecheck: ${problems.length} problem(s)\n`);
+    for (const p of problems) console.error('  • ' + p);
+    process.exit(1);
+  }
+
   const total = [...counts.values()].reduce((a, sigs) => a + totalErrors(sigs), 0);
   const signatures = [...counts.values()].reduce((a, sigs) => a + sigs.size, 0);
   console.log(
-    `check:test-typecheck — re-recorded ${LEDGER_NAME}: ${counts.size} file(s), ${total} error(s), ` +
-      `${signatures} distinct signature(s).`,
+    `check:test-typecheck: OK — ${PKG_NAME}'s test layer compiles under ${PKG_DIR}/${PROJECT}; ` +
+      `${counts.size} file(s) / ${total} error(s) / ${signatures} pinned signature(s) held in ` +
+      `${LEDGER_NAME} (shrink-only and identity-pinned, ${ISSUE}).`,
   );
-  process.exit(0);
 }
-
-const problems = evaluate(counts, loadLedger().entries);
-if (problems.length) {
-  console.error(`check:test-typecheck: ${problems.length} problem(s)\n`);
-  for (const p of problems) console.error('  • ' + p);
-  process.exit(1);
-}
-
-const total = [...counts.values()].reduce((a, sigs) => a + totalErrors(sigs), 0);
-const signatures = [...counts.values()].reduce((a, sigs) => a + sigs.size, 0);
-console.log(
-  `check:test-typecheck: OK — ${PKG_NAME}'s test layer compiles under ${PKG_DIR}/${PROJECT}; ` +
-    `${counts.size} file(s) / ${total} error(s) / ${signatures} pinned signature(s) held in ` +
-    `${LEDGER_NAME} (shrink-only and identity-pinned, ${ISSUE}).`,
-);
