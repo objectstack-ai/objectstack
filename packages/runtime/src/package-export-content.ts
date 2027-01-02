@@ -330,7 +330,8 @@ const MANIFEST_KEY_ROUTES: Readonly<Record<string, PackageExportKeyRoute>> = {
     packaging: CODE,
     integrity: CODE,
     devPlugins: CODE,
-    // Each script's function or its text.
+    // Hooks and jobs are carried, and these are not yet: the install door of this
+    // release refuses a package that has them, so the file could not be installed.
     upgradeScripts: CODE,
 
     // Read by the start of the server that declares them, by no install. The
