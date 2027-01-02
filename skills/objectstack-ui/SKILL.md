@@ -104,10 +104,10 @@ and a board over a field added in the same change opens empty:
 
 ## App Navigation
 
-One App per package: `defineStack` refuses a second, so audiences sharing a
-product are `requiredPermissions`-gated groups inside it. Hiding an app
-(`tabPermissions`) is not gating it: its URL still opens. Both, and each item
-type's keys: [Navigation](./rules/navigation.md).
+One App per package and product (`defineStack` refuses a second); audiences
+are `requiredPermissions`-gated groups inside it. One entry per object, none
+for approvals. Hiding it (`tabPermissions`) is not gating: its URL still
+opens. Keys: [Navigation](./rules/navigation.md).
 
 ### Navigation Item Types
 
