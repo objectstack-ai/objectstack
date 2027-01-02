@@ -1610,6 +1610,8 @@ safe. No flag skips these refusals:
   the run verified.
 - Every destructive change waits while an installed app could not be read. See
   [When this release cannot load an installed app](#when-this-release-cannot-load-an-installed-app).
+- Every destructive change waits while an object or a field saved in Studio was not read. See
+  [Changes saved in Studio that were not read](#changes-saved-in-studio-that-were-not-read).
 
 Each refusal holds the whole `--allow-destructive` run: nothing in it is
 created, applied or dropped, the run's other changes included. A run without
@@ -1918,6 +1920,84 @@ so use one on an empty database, with a copy of the install ledger:
 If the app has no version for the new release, uninstall it, or stay on the release
 you are running.
 
+#### Changes saved in Studio that were not read
+
+A field added in Studio is declared by its saved record in `sys_metadata` and by
+nothing else. `plan`, `apply` and `unmapped-columns` read these records. Where a saved
+object or object extension was not read, the column of a field it declares looks like
+one that nothing declares. So while the plan holds a destructive change,
+`os migrate apply --allow-destructive` refuses the whole run: it writes nothing, exits
+`1`, and answers `message: refused_saved_changes_not_read` with the reason in `detail`
+under `--json`. Without the flag the other changes are applied. `plan` and
+`unmapped-columns` are not refused: they say that the answer is incomplete, and
+name what was not read.
+
+| What was not read | `savedChanges` under `--json` | What ends the refusal |
+|---|---|---|
+| A saved record, named with its type, name and package: it is damaged, or it is an extension whose `package_id` is empty | `state: record_not_read`, the records in `notRead` | The log above the refusal says what is wrong with each one. Correct it, in Studio or through the metadata API, or restore it from a backup. For an empty `package_id`, set it to the customization package the extension was saved in (`<app id>.custom`). Delete a record only if the fields it declares are no longer wanted: their columns, and the values in them, can be dropped after that |
+| The table `sys_metadata` | `state: store_not_read` | Make the table readable again. Where it is damaged, restore the database from a backup |
+| Any saved record, because your config brings an `ObjectQLPlugin` of its own that does not read them | `state: not_asked`, with a `reason` | See the next table |
+
+Do not drop such a column by hand: it may hold values that people entered. A saved
+view, flow or other record that cannot be read declares no column, so it refuses
+nothing.
+
+With `state: not_asked` the database can be healthy. It is the project that does not
+read the records, or does not say what it read:
+
+| `reason` | The cause | What ends the refusal |
+|---|---|---|
+| `engine_does_not_say` | The project's `@objectstack/objectql` is older than the CLI. `notRead` is empty, and the run is refused even where nothing was saved in Studio | Update it to the version of `@objectstack/cli` |
+| `protocol_does_not_say` | The project's `@objectstack/metadata-protocol` is older than its `@objectstack/objectql` | Update it to the version of `@objectstack/objectql` |
+| `hydration_off` | The `ObjectQLPlugin` has an `environmentId` and does not set `hydrateMetadataFromDb: true` | Set it, if both conditions below hold |
+| `no_protocol` | The `ObjectQLPlugin` has `registerProtocol: false`, and nothing in its place reads the records | Remove that option, or add `createMetadataProtocolPlugin()` from `@objectstack/metadata-protocol` |
+
+The last three refuse only where `sys_metadata` holds a saved object or object
+extension, and name each one in `notRead`.
+
+Set `hydrateMetadataFromDb: true` only where `sys_metadata` is in this kernel's own
+database, not in that of a control plane, and where no other kernel shares its
+registry. Otherwise leave it out, and run the command on the host that the saved
+records belong to.
+
+##### Fields an earlier release saved on an app's object
+
+An earlier release saved a change to an app's object as a record of the whole object.
+Such a record can be read, but it no longer takes effect. `plan` lists the columns of
+the fields that only this record declares, and the indexes over them that would be
+dropped with them. `apply` keeps them, with `--allow-destructive` too, and makes every
+other change. Nothing is refused for them.
+
+The keeping ends once something in effect declares the field. There are two ways:
+
+- **The name ends in `__c`**: add the field under the same name to the object's
+  customization in Studio.
+- **Any other name** cannot be added there. The app declares the field in its next
+  version, or you add a field named `<field>__c` with a label of its own and copy the
+  values into it. [`os migrate unmapped-columns`](#os-migrate-unmapped-columns) reads
+  them. The old column stays.
+
+##### Under `--json`
+
+`plan`, `apply` and `unmapped-columns` carry `savedChanges`. It is `null` where the run
+started no data engine, and otherwise holds:
+
+- `state`: `read` when every saved object and object extension was read, or one of the
+  values above.
+- `reason`: one of the values above beside `not_asked`, and `null` beside every other
+  state. It is `null` beside `not_asked` too where the start ended before it read them;
+  the log says why.
+- `notRead`: the records not read, each with `type`, `name` and `packageId`
+  (`null` where the record names no package).
+- `unservedObjects`: the whole-object records that no longer take effect, each with
+  `name`, `packageId` and `fields`.
+
+`plan` and `apply` list what is kept in `keptSavedFields`, each with `table`, `column`,
+`index` (the name of the index where that is what is kept, otherwise `null`) and
+`object`. These are never in `changes`, `applied` or `skipped`. The `message` of an
+entry in `changes` still names the command that would drop its column, so read
+`savedChanges.state` before you act on one.
+
 #### `os migrate multi-value-columns`
 
 `os migrate apply` will **never** apply this drift op — and it isn't the only one: `manual_widen_varchar_to_text` (an unbounded text-family field left on a pre-existing `varchar` column) and `unbuildable_index` (see [Index drift](#index-drift)) are also never applied, and have no `os migrate` subcommand of their own. This section covers `manual_column_type_change`, the op that does.
@@ -2015,6 +2095,9 @@ them into the declared fields with your own script, then run
 `os migrate apply --allow-destructive` to drop the columns. For the table of an
 [app installed on the deployment](#apps-installed-on-the-deployment) the last
 step does not apply: `apply` keeps its leftover columns, and the command says so.
+Nor does it for the columns of
+[fields an earlier release saved on an app's object](#fields-an-earlier-release-saved-on-an-apps-object),
+which this command reads although `plan` lists them as kept.
 
 - **One column set.** It reads exactly the columns `os migrate plan` reports as
   `unmapped_column` for that object's table: the same differ, the same boot.
