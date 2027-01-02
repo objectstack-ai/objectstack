@@ -90,7 +90,6 @@ import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { errorCodeIs } from '@object-ui/types';
-import { toast } from 'sonner';
 import { RefusalMessage } from '../../components/RefusalMessage.js';
 import { forgetPackageListReads } from '../studio-design/packages-io.js';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
