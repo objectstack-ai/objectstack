@@ -379,7 +379,10 @@ export const ERROR_CODE_LEDGER = {
     // Second emitter: the MCP `delete_record` and `delete_records` tools' gate
     // (`deleteConfirmationRefusal`, `packages/mcp/src/mcp-http-tools.ts`)
     // answers this code, 428, with the same `details` shape for every record
-    // delete without the member; listed under `@objectstack/mcp` too.
+    // delete without the member, and for one a person had to confirm and did
+    // not (`details.reason`); listed under `@objectstack/mcp` too. This
+    // package's `dispatchRecordDelete` answers it for a request without the
+    // approval's own `confirm: true`.
     'ACTION_CONFIRMATION_REQUIRED',
     // [ADR-0126 §8 item 2] a packaged ACTION this installation switched off,
     // refused at dispatch — the activation-ledger consult in
@@ -1888,7 +1891,10 @@ export const ERROR_CODE_LEDGER = {
     // `details` shaped as `ActionConfirmationRequiredDetails` with `actionName`
     // the tool's name. `delete_record` refuses before any bridge is reached;
     // `delete_records` reads its selection first and answers a `preview`
-    // beside the refusal, deleting nothing. Rendered on both transports.
+    // beside the refusal, deleting nothing. With the member, a bulk delete,
+    // one the recycle bin does not keep and a single delete past the allowance
+    // are refused with it too, `details.reason` set, when the person did not
+    // confirm (`delete-confirmation.ts`). Rendered on both transports.
     // Second EMITTER of the code `@objectstack/runtime` registers for
     // `run_action`'s gate: provenance, not identity.
     'ACTION_CONFIRMATION_REQUIRED',

@@ -260,7 +260,8 @@ export interface AIToolDefinition {
  * that has not implemented the amendment (a host door under the `ai` posture)
  * still gates on the member as described above and in
  * {@link AIActionConfirmation}. The MCP `delete_record` and `delete_records`
- * gates are outside the amendment and keep reading it.
+ * tools keep the member: it asks for the delete, and "The second gate" there
+ * says which deletes a person confirms as well.
  */
 export const AI_ACTION_CONFIRMATION_MEMBER = 'confirm';
 
@@ -283,8 +284,7 @@ export const AI_ACTION_CONFIRMATION_MEMBER = 'confirm';
  * posture), and the FROM half of the MCP tools' breaking note; the
  * predicate section (the DECLARED flag, never the listing heuristic) and the
  * AI service account rule carry over unchanged. The MCP `delete_record` and
- * `delete_records` gates are outside the amendment and keep reading the
- * member as described below.
+ * `delete_records` tools keep the member, as "The second gate" below says.
  *
  * ## What the member means
  *
@@ -351,36 +351,27 @@ export const AI_ACTION_CONFIRMATION_MEMBER = 'confirm';
  * action body does not run, no record is read or written, and the refusal
  * carries no `status`.
  *
- * ## The second gate: the MCP `delete_record` tool
+ * ## The second gate: the MCP delete tools
  *
- * A record delete over MCP is permanent, so the same member gates it, by the
- * maintainer's decision, for every object and with no declared flag to
- * consult: `delete_record` (`packages/mcp/src/mcp-http-tools.ts`) refuses
- * EVERY call that does not carry the member as the boolean `true`, before
- * its data bridge is reached, so nothing is read or deleted. A non-boolean
- * member (the string `"true"`, `1`) is refused first by the tool's closed
- * input schema, with no code and no details, exactly as on `run_action`; an
- * absent or `false` member reaches the gate, and its refusal is the one above:
- * the same code and HTTP status, and `error.details` shaped as
- * {@link ActionConfirmationRequiredDetails}, whose `actionName` is the tool's
- * name, `delete_record`. A client that handles the action refusal confirms
- * with its human and retries the same call with the member set.
+ * `delete_record` and `delete_records` (`packages/mcp/src/mcp-http-tools.ts`)
+ * take the member for every object, with no declared flag to consult, and read
+ * it in two different ways (the maintainer's decisions):
  *
- * The gate's bounds are part of the decision: REST `DELETE /api/v1/data/...`
- * (the human path) and the `update_record` tool stay outside it, no object is
- * exempt, and any future bulk-delete tool takes the same gate.
+ * - **Without the member as the boolean `true`** both refuse the call and
+ *   delete nothing: the refusal above, whose `actionName` is the tool's own
+ *   name. `delete_record` reads nothing either; `delete_records` reads the
+ *   selection as the caller and answers a `preview` beside `error` (how many
+ *   records match, how many one call covers, sample ids). A non-boolean member
+ *   is refused first by the tool's closed input schema.
+ * - **With it**, a `delete_record` of one record the recycle bin keeps runs: a
+ *   request that names one record is that person's approval. For every other
+ *   delete the member only asks for the delete, and a person confirms it under
+ *   the amended contract ({@link AI_ACTION_CONFIRMATION_CAPABILITY}, "Deletes"):
+ *   every `delete_records`, a delete the recycle bin does not keep, and single
+ *   deletes past {@link SINGLE_DELETE_CONFIRMATION_WINDOW}.
  *
- * ## The third gate: the MCP `delete_records` tool
- *
- * The bulk delete (#30891) takes that gate, with the same member, code, HTTP
- * status and `details` shape, whose `actionName` is `delete_records`. One
- * difference, and it is the tool's reason to exist: its unconfirmed call READS
- * the selection (a filter or an id list), as the caller, and answers the
- * refusal with a `preview` member beside `error` (how many records match, how
- * many a confirmed call attempts, sample ids), so the human approves a count
- * rather than a filter. Nothing is deleted. A confirmed call deletes each
- * selected record as `delete_record` does, under the caller's permissions and
- * the object's delete rules, which no caller bypasses.
+ * REST `DELETE /api/v1/data/...` (the human path) and the `update_record` tool
+ * stay outside it, and no object is exempt.
  */
 export interface AIActionConfirmation {
     /**
@@ -412,10 +403,11 @@ export interface ActionConfirmationRequiredDetails {
      * caller reads the member's spelling off the refusal instead of restating
      * it. What the caller does with it depends on the gate that refused:
      *
-     * - A member gate (no `reason`: the MCP `delete_record` / `delete_records`
-     *   gate for every caller but an AI service account, or a door before the
-     *   amendment): a caller acting for a person sets it to `true` and retries,
-     *   once its human approves.
+     * - A member gate (no `reason`: an MCP `delete_record` / `delete_records`
+     *   call that did not carry it, or a door before the amendment): a caller
+     *   acting for a person sets it to `true` and retries, once its human
+     *   approves. On a delete that needs a person's confirmation the retry
+     *   asks that person.
      * - A refusal under the amended contract ({@link AI_ACTION_CONFIRMATION_CAPABILITY},
      *   `reason` set): the member confers nothing, and no retry with it runs
      *   the action; `reason` says what the caller can do. At the MCP
@@ -432,11 +424,12 @@ export interface ActionConfirmationRequiredDetails {
      * Which case of the amended contract refused the call; see
      * {@link ActionConfirmationRefusalReason}. Every door implementing that
      * contract sets it on a declared-gated refusal, the AI service account's
-     * included on every door. A refusal without it comes from a member gate:
-     * a door before the implementing change, or the MCP `delete_record` /
-     * `delete_records` gate. Those two tools refuse an AI service account
-     * acting for itself whatever it sends, with `service_account` (ADR-0151 D3
-     * rule 3, extended to them by the maintainer's decision).
+     * included on every door. The MCP `delete_record` / `delete_records` tools set
+     * it on a delete a person had to confirm and did not, and on every call of
+     * an AI service account acting for itself, which they refuse whatever it
+     * sends (`service_account`, ADR-0151 D3 rule 3, extended to them by the
+     * maintainer's decision). A refusal without it comes from a member gate: a
+     * door before the implementing change, or a delete call without the member.
      */
     reason?: ActionConfirmationRefusalReason;
 }
@@ -643,6 +636,24 @@ export interface ActionConfirmationRequiredDetails {
  * retired literal. A host that moves its queue's items into the service keeps
  * their ids, so a stored answer still names its item.
  *
+ * ## Deletes
+ *
+ * An AI door that deletes records for a person asks that person first, by rules
+ * 3, 4 and 6 above, when the delete is one of these (the maintainer's decision;
+ * today the MCP `delete_record` and `delete_records` tools):
+ *
+ * - every `delete_records` call;
+ * - a `delete_record` of a record the recycle bin does not keep;
+ * - a `delete_record` past {@link SINGLE_DELETE_CONFIRMATION_WINDOW}.
+ *
+ * The caller's `confirm: true` only asks for such a delete; it never stands in
+ * for the answer. The elicitation names the object, the records and whether
+ * they are gone for good; `accept` deletes exactly those records. The hand-off
+ * is {@link RecordDeleteConfirmationHandOff}, submitted only to a service whose
+ * {@link IActionConfirmationService.accepts} lists it; any other service is
+ * answered as none, `no_confirmation_service`. A selection that matches nothing
+ * asks nobody.
+ *
  * ## What an answer proves
  *
  * An elicited `accept` proves that the CLIENT answered, not that a person
@@ -661,9 +672,8 @@ export interface ActionConfirmationRequiredDetails {
  *
  * ## Its bounds
  *
- * - The MCP `delete_record` and `delete_records` gates are not declared-gated
- *   actions: they read the member, as {@link AIActionConfirmation} describes,
- *   until a decision moves them.
+ * - The MCP `delete_record` and `delete_records` tools are not declared-gated
+ *   actions: which of their calls a person confirms is under "Deletes" above.
  * - REST `/actions` stays outside the gate for a person, as before.
  * - Every AI door hands off to one pending-confirmation service
  *   ({@link IActionConfirmationService}); how the person is shown an item (an
@@ -736,11 +746,23 @@ export const ACTION_CONFIRMATION_REFUSAL_REASONS = [
 export type ActionConfirmationRefusalReason = (typeof ACTION_CONFIRMATION_REFUSAL_REASONS)[number];
 
 /**
+ * How many records one person may have an AI door delete one by one, in any
+ * stretch of `minutes`, before the next one asks them ("Deletes" of
+ * {@link AI_ACTION_CONFIRMATION_CAPABILITY}): many single deletes in a row are
+ * a bulk delete. Only deletes that happened without a confirmation count. One
+ * constant for every door, not a setting.
+ */
+export const SINGLE_DELETE_CONFIRMATION_WINDOW = { deletes: 5, minutes: 10 } as const;
+
+/**
  * The call an AI door hands to the host's pending-confirmation service (step 2
  * of {@link AI_ACTION_CONFIRMATION_CAPABILITY}): enough to show the person what
- * they are asked to approve, and to run it again, as them, once they do.
+ * they are asked to approve, and to run it again, as them, once they do. The
+ * action arm of {@link ConfirmationHandOff}.
  */
 export interface ActionConfirmationHandOff {
+    /** The arm. Absent reads as `action`. */
+    kind?: 'action';
     /** The declarative action name the call addressed. */
     actionName: string;
     /** The object the action operates on; omitted for object-less actions. */
@@ -816,10 +838,63 @@ export interface ActionConfirmationHandOff {
     };
 }
 
+/** One record of a {@link RecordDeleteConfirmationHandOff}. */
+export interface RecordDeleteTarget {
+    /** The record's id. */
+    id: string;
+    /**
+     * The record's `updated_at` (ISO 8601) as the asking person read it: the
+     * approval deletes the record only while it still holds it. Absent when the
+     * object stores none or the person may not read it; the record is then
+     * deleted without the check, and a surface says it could not be checked for
+     * changes.
+     */
+    version?: string;
+    /**
+     * The record's title as the asking person read it, on the first ten records
+     * at most; absent, a surface shows the id. Data, never markup. Shown to the
+     * person who decides the item and to nobody else.
+     */
+    name?: string;
+}
+
+/**
+ * A record delete an AI door hands to the host's pending-confirmation service
+ * ("Deletes" of {@link AI_ACTION_CONFIRMATION_CAPABILITY}): the delete arm of
+ * {@link ConfirmationHandOff}. Approving it deletes exactly {@link records}
+ * through `dispatchRecordDelete` (`@objectstack/runtime`).
+ */
+export interface RecordDeleteConfirmationHandOff {
+    kind: 'record_delete';
+    /** The tool the delete was asked through. */
+    toolName: 'delete_record' | 'delete_records';
+    /** The object the records belong to. */
+    objectName: string;
+    /**
+     * The records the approval covers, at least one; the count is the list's
+     * length. In the order they are deleted: a record that refers to another
+     * one of the list comes before it, so deleting the second never writes the
+     * first. Keep the order.
+     */
+    records: readonly RecordDeleteTarget[];
+    /** `true` whenever the selection matched more records than {@link records} holds. */
+    more?: true;
+    /** How many records the selection matched, when {@link more} is set and the number is known. */
+    matched?: number;
+    /** `true`: the records are gone for good. `false`: the recycle bin keeps them. */
+    permanent: boolean;
+    /** The AI door the delete was asked through: `mcp` for the MCP tools. */
+    door: string;
+}
+
+/** What an AI door hands to the host's pending-confirmation service: a call, or a record delete. */
+export type ConfirmationHandOff = ActionConfirmationHandOff | RecordDeleteConfirmationHandOff;
+
 /**
  * The answer an AI door gives the caller when it hands a declared-gated call
- * off (step 2 of {@link AI_ACTION_CONFIRMATION_CAPABILITY}). A success, not a
- * refusal: the call was accepted for a person's decision, and nothing has run.
+ * or a record delete off (step 2 of {@link AI_ACTION_CONFIRMATION_CAPABILITY}).
+ * A success, not a refusal: the call was accepted for a person's decision, and
+ * nothing has run.
  */
 export interface ActionConfirmationPending {
     /** The discriminant: the call waits on a person's confirmation in the app. */
@@ -828,7 +903,7 @@ export interface ActionConfirmationPending {
     pendingId: string;
     /** A plain message for the person: a confirmation was sent to them, and where to answer it. */
     message: string;
-    /** The declarative action name the call addressed. */
+    /** The declarative action name the call addressed; on a record delete, the tool's own name. */
     actionName: string;
     /** The object the action operates on; omitted for object-less actions. */
     objectName?: string;
@@ -881,6 +956,13 @@ export const ACTION_CONFIRMATION_SERVICE = 'ai.actionConfirmation';
  *   `proposed_by` is the person the call ran as.
  * - The door is not on the row: the host keeps the hand-off it recorded and
  *   runs the approval from it.
+ * - A record delete ({@link RecordDeleteConfirmationHandOff}): `tool_name` and
+ *   `action_name` are its `toolName`, `object_name` its `objectName`, and
+ *   `tool_input` its `objectName`, `records` (`id` and `version` only), `more`,
+ *   `matched` and `permanent`. The records' names are never on the row, which
+ *   every caller admitted to the item reads: they stay on the stored hand-off
+ *   and are shown to the person who decides. A host tells a delete by the
+ *   stored hand-off's `kind`, never by `tool_name`.
  *
  * The service shows the item to the person the call ran as in the app and
  * notifies them. Only that person decides the item: {@link approve} and
@@ -914,7 +996,10 @@ export const ACTION_CONFIRMATION_SERVICE = 'ai.actionConfirmation';
  * showing of it is refused, `409 RESOURCE_CONFLICT`, and stays where it is.
  * Without the two, a second call with the same hand-off
  * resumes whatever screen the run is on with the values given. Deciding a
- * pending item once is the host's.
+ * pending item once is the host's. `dispatchRecordDelete(kernel, {
+ * executionContext, objectName, records, permanent, confirm: true })` deletes
+ * the records of a handed-off delete as the approving person and answers each
+ * one's outcome.
  *
  * Merged from the in-app assistant's pending-action queue, which `IAIService`
  * declared until 19.0.0 (ruled on #33806, record 7237978621): `submit` takes
@@ -924,6 +1009,14 @@ export const ACTION_CONFIRMATION_SERVICE = 'ai.actionConfirmation';
  */
 export interface IActionConfirmationService {
     /**
+     * What {@link submit} takes BESIDES an action. Every service takes actions,
+     * so `action` is no value here; absent means nothing besides. An AI door
+     * never submits a kind that is not listed: it answers as a host with no
+     * service does (`no_confirmation_service`).
+     */
+    readonly accepts?: readonly RecordDeleteConfirmationHandOff['kind'][];
+
+    /**
      * Record `handOff` for the person the caller acts for, notify them, and
      * return the pending item's id. Runs nothing. The item starts `pending`.
      *
@@ -931,7 +1024,7 @@ export interface IActionConfirmationService {
      * @param context - The caller's execution context: who is asked, and as
      *                whose call the item is recorded
      */
-    submit(handOff: ActionConfirmationHandOff, context: ExecutionContext): Promise<{ pendingId: string }>;
+    submit(handOff: ConfirmationHandOff, context: ExecutionContext): Promise<{ pendingId: string }>;
 
     /**
      * The inbox read: the items matching `filter`, newest first. Reading is
