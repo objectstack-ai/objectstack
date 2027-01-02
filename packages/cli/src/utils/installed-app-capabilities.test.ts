@@ -174,6 +174,15 @@ describe('on a database that several servers share (#48201)', () => {
     expect(warn.mock.calls[1]![0]).toContain('no answer in 5 seconds');
   });
 
+  it('[#21418] the warning names the cause and never a value the statement had bound', async () => {
+    const raw = "select * from \"sys_package_record\" where \"install_record\" = 'SENTINEL-21418-BOUND-VALUE' - permission denied for table sys_package_record";
+    expect(await needed([database(async () => { throw Object.assign(new Error(raw), { code: '42501' }); })])).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const said = String(warn.mock.calls[0]![0]);
+    expect(said).toContain('permission denied for table sys_package_record');
+    expect(said).not.toContain('SENTINEL-21418-BOUND-VALUE');
+  });
+
   it('the install door is told when this start cannot ask the database', async () => {
     const told = async (plugins: unknown[]) => {
       const registerService = vi.fn();
