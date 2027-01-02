@@ -29,6 +29,7 @@
  * | approval-decision-outputs-reserved         | error    | #3447 P2 resume envelope   |
  * | approval-approver-platform-admin-authored  | error    | save door only (see below) |
  * | approval-detail-editable-while-pending     | warning  | detail-row lock follows master_detail only |
+ * | approval-detail-editable-while-pending     | info     | the same, acknowledged by `detailEditableWhilePendingReason` on the placing field group (#48061) |
  * | approval-exclude-field-unknown             | error    | excludeUsersInFields names no stored field (#46497) |
  * | approval-exclude-field-not-a-user          | warning  | excludeUsersInFields names a field that holds no user (#46497) |
  *
@@ -128,6 +129,36 @@ function unlockedDetailTablesOf(
     }
   }
   return out;
+}
+
+/**
+ * [#48061] The served group that places `child` through `field` and says why
+ * its rows may stay editable while the record waits for approval
+ * (`detailEditableWhilePendingReason`), or `undefined`. A group naming the bare
+ * child answers for each of its lookups, as it places each. Read before the
+ * parse that refuses a blank reason, so a blank one acknowledges nothing here.
+ */
+function acknowledgingGroupOf(
+  groups: unknown,
+  child: string,
+  field: string,
+): { group: AnyRec; reason: string } | undefined {
+  for (const group of recordsOf(groups)) {
+    const reason = group.detailEditableWhilePendingReason;
+    if (typeof reason !== 'string' || reason.trim() === '') continue;
+    if (fieldGroupsPlaceRelationship([group], child, field)) return { group, reason: reason.trim() };
+  }
+  return undefined;
+}
+
+/**
+ * Where the acknowledgement is written, when it is on one of the object's own
+ * groups; a group an extension brings has no path in the object.
+ */
+function ownReasonPath(stack: AnyRec, parent: AnyRec, group: AnyRec): string | undefined {
+  const oi = Array.isArray(stack.objects) ? stack.objects.indexOf(parent) : -1;
+  const gi = Array.isArray(parent.fieldGroups) ? parent.fieldGroups.indexOf(group) : -1;
+  return oi < 0 || gi < 0 ? undefined : `objects[${oi}].fieldGroups[${gi}].detailEditableWhilePendingReason`;
 }
 
 /** What {@link validateApprovalApprovers} needs to know about the door that runs it. */
@@ -494,18 +525,37 @@ export function validateApprovalApprovers(
           detailTablesReported = true;
           const groups = servedFieldGroupsByObject(stack).get(objectName as string);
           for (const { child, field } of unlockedDetailTablesOf(objects, parent, groups)) {
+            const message =
+              `locks a ${objectName} record while it waits for approval, but the ${child} rows its record page ` +
+              `shows as a table through the lookup "${child}.${field}" stay editable: the lock covers only ` +
+              `master_detail children`;
+            const path = `${nodePath}.config.lockRecord`;
+            const acknowledged = acknowledgingGroupOf(groups, child, field);
+            if (acknowledged) {
+              const { group, reason } = acknowledged;
+              findings.push({
+                severity: 'info',
+                rule: APPROVAL_DETAIL_EDITABLE_WHILE_PENDING,
+                where,
+                path: ownReasonPath(stack, parent, group) ?? path,
+                message: `${message}. Acknowledged on the field group "${String(group.key)}": ${JSON.stringify(reason)}`,
+                hint:
+                  `Nothing to change while the reason holds. If the ${child} rows should lock with the ${objectName} ` +
+                  `record after all, remove detailEditableWhilePendingReason and the warning returns with its remedy.`,
+              });
+              continue;
+            }
             findings.push({
               severity: 'warning',
               rule: APPROVAL_DETAIL_EDITABLE_WHILE_PENDING,
               where,
-              path: `${nodePath}.config.lockRecord`,
-              message:
-                `locks a ${objectName} record while it waits for approval, but the ${child} rows its record page ` +
-                `shows as a table through the lookup "${child}.${field}" stay editable: the lock covers only ` +
-                `master_detail children`,
+              path,
+              message,
               hint:
                 `Make ${child}.${field} a master_detail field so its rows lock with the ${objectName} record, or ` +
-                `take the ${child} table out of the ${objectName} record body if its rows may change during approval.`,
+                `take the ${child} table out of the ${objectName} record body if its rows may change during approval. ` +
+                `If the table is meant to stay, write why in detailEditableWhilePendingReason on the field group of ` +
+                `${objectName} that places it: this finding is then an info note.`,
             });
           }
         }
