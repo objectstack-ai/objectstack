@@ -349,7 +349,7 @@ import { updateEach } from './engine-update-each.js';
 import { CascadePlanningFacet, type SyncedRowKind } from './engine-cascade-planning.js';
 import { DeleteAndAggregateFacet } from './engine-delete-and-aggregate.js';
 import { TransactionsSectionFacet } from './engine-transactions-section.js';
-import { CompatibilitySectionFacet } from './engine-compatibility-section.js';
+import { CompatibilitySectionFacet, type ObjectStorage } from './engine-compatibility-section.js';
 import { defaultOwningCompany, nameableOwningCompanies, owningCompanyTargets } from './owning-company-default.js'; // [#44086] What a form asks about the company of a record.
 import { owningCompaniesOfNewRows } from './owning-company-of-new-rows.js';
 // [#29986 codemod] The facets' hosts, one per engine, which the static block at the end of the class builds.
@@ -5665,18 +5665,18 @@ export class ObjectQL implements IObjectQLEngine {
     return applyPublishedColumnChanges.call(host, objectName);
   }
 
+  /** [#48252] Where the object's records are. Ask while it is registered; `stored`: its definition when it is not. */
+  objectStorageOf(objectName: string, stored?: unknown): ObjectStorage {
+    return CompatibilitySectionFacet.objectStorageOf.call(compatibilitySectionHost.of(this), objectName, stored);
+  }
+
   /**
-   * Drop the physical storage (table/collection) backing an object — the
-   * inverse of {@link syncObjectSchema}. DESTRUCTIVE: deletes all rows in the
-   * table. Used by the protocol delete path when the caller explicitly opts
-   * into storage teardown (e.g. discarding an object that was published only
-   * to preview it). No-op when the object's driver does not expose `dropTable`.
-   * Resolves the physical table name from the registered definition, falling
-   * back to the bare name if the def was already removed.
+   * Drop the table of an object, with its records: the inverse of {@link syncObjectSchema}. Once the object
+   * has left the registry, `storage` is what {@link objectStorageOf} answered before. An `external`
+   * object's table is never dropped. Rejects when the table could not be dropped.
    */
-  dropObjectSchema(objectName: string): Promise<void> {
-    // [#29986 codemod] The body moved to `engine-compatibility-section.ts` (see `CompatibilitySectionHost`).
-    return CompatibilitySectionFacet.dropObjectSchema.call(compatibilitySectionHost.of(this), objectName);
+  dropObjectSchema(objectName: string, storage?: ObjectStorage): Promise<void> {
+    return CompatibilitySectionFacet.dropObjectSchema.call(compatibilitySectionHost.of(this), objectName, storage);
   }
 
   /**
@@ -5829,7 +5829,7 @@ export class ObjectQL implements IObjectQLEngine {
       getDriver: (...a) => engine.getDriver(...a),
       getDriverForObject: (...a) => engine.getDriverForObject(...a),
       getSchema: (...a) => engine.getSchema(...a),
-      registerHook: (...a) => engine.registerHook(...a),
+      registerHook: (...a) => engine.registerHook(...a), resolveDatasourceBinding: (...a) => engine.resolveDatasourceBinding(...a),
     }));
     defaultsAndAutonumbersHost.install((engine) => ({
       adoptExplicitAutonumber: (...a) => engine.adoptExplicitAutonumber(...a),

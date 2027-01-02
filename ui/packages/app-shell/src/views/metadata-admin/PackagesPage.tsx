@@ -77,7 +77,7 @@ import {
   DisablePackageDialog,
   EditPackageDialog,
   deletePackage,
-  packageNoticesToast,
+  showPackageDeleted,
   isPackageEnabled,
   PlatformFixedBadge,
   isPlatformFixedPackage,
@@ -90,7 +90,6 @@ import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { errorCodeIs } from '@object-ui/types';
-import { toast } from 'sonner';
 import { RefusalMessage } from '../../components/RefusalMessage.js';
 import { forgetPackageListReads } from '../studio-design/packages-io.js';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
@@ -831,7 +830,7 @@ export function PackageDetailSheet({
       const notices = await deletePackage(id, mode);
       setDeleteOpen(false);
       // The sheet closes over a delete with nothing to say; a notice outlives it as a toast.
-      if (notices.length > 0) toast.success(tFormat('engine.studio.packageMenu.deleted', locale, { name: displayName }), ...packageNoticesToast(notices));
+      if (notices.length > 0) showPackageDeleted(tFormat('engine.studio.packageMenu.deleted', locale, { name: displayName }), notices);
       onChanged();
       onOpenChange(false);
     } catch (e: any) {
