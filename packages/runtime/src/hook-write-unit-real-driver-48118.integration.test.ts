@@ -3,8 +3,8 @@
 /**
  * [#48118] A new line and the roll-up totals of its parents are stored in one
  * commit. A second connection reads what is committed before and after each
- * commit. The PostgreSQL cell runs where `OS_TEST_POSTGRES_URL` is set and is a
- * named skip otherwise; the file is named as its siblings
+ * commit. The PostgreSQL and MySQL cells run where `OS_TEST_POSTGRES_URL` /
+ * `OS_TEST_MYSQL_URL` are set and are named skips otherwise; the file is named as its siblings
  * `hook-write-unit-real-driver-*` are, so that the live step of
  * `temporal-conformance` (ci.yml) selects it.
  */
@@ -51,7 +51,7 @@ afterEach(async () => {
 });
 
 const file = (name: string): Config => ({ client: 'better-sqlite3', connection: { filename: join(dir, name) }, useNullAsDefault: true });
-/** PostgreSQL answers a decimal as text. */
+/** PostgreSQL and MySQL answer a decimal as text. */
 const num = (value: unknown) => (value == null ? undefined : Number(value));
 
 /** A region with one order, and a product: a line of 1 names the order and the product. */
@@ -62,7 +62,7 @@ async function boot(config: Config, aside?: string) {
   ql.registerDriver(main as never, true);
   if (aside) ql.registerDriver(Object.defineProperty(new SqlDriver(file('side.db')), 'name', { value: 'side' }) as never);
   await ql.init();
-  if (config.client === 'pg') for (const name of [REGION, ORDER, PRODUCT, LINE, NOTE]) await main.execute(`drop table if exists ${name} cascade`);
+  if (config.client !== 'better-sqlite3') for (const name of [REGION, ORDER, PRODUCT, LINE, NOTE]) await main.execute(`drop table if exists ${name} cascade`);
   for (const object of objects(aside)) ql.registry.registerObject({ ...object, tenancy: { enabled: false } } as never, 'com.itu');
   await ql.syncSchemas();
   const add = async (object: string, row: Row) => (await ql.insert(object, row, SYSTEM as never)) as Row;
@@ -85,7 +85,8 @@ async function boot(config: Config, aside?: string) {
     drivers.push(other);
     const seen = () => state(async (object) => {
       const answer = (await other.execute(`select * from ${object}`)) as Row;
-      return (Array.isArray(answer) ? answer : answer.rows) as Row[];
+      // PostgreSQL answers `{ rows }`, MySQL `[rows, columns]`, SQLite the rows.
+      return (!Array.isArray(answer) ? answer.rows : Array.isArray(answer[0]) ? answer[0] : answer) as Row[];
     });
     const commits: Row[] = [];
     const commit = main.commit.bind(main);
@@ -105,6 +106,7 @@ const THREE = { lines: 2, order: 3, region: 3, product: 3 };
 const CELLS: Array<{ label: string; env?: string; config: () => Config }> = [
   { label: 'SQLite', config: () => file('main.db') },
   { label: 'PostgreSQL (OS_TEST_POSTGRES_URL)', env: 'OS_TEST_POSTGRES_URL', config: () => ({ client: 'pg', connection: process.env.OS_TEST_POSTGRES_URL }) as Config },
+  { label: 'MySQL (OS_TEST_MYSQL_URL)', env: 'OS_TEST_MYSQL_URL', config: () => ({ client: 'mysql2', connection: process.env.OS_TEST_MYSQL_URL }) as Config },
 ];
 
 for (const cell of CELLS) {
@@ -212,6 +214,26 @@ for (const cell of CELLS) {
       const app = await boot(cell.config());
       await Promise.all(Array.from({ length: 12 }, () => app.line(1)));
       expect(await app.now()).toEqual({ lines: 13, order: 13, region: 13, product: 13 });
+    });
+
+    // A line that brings its own number does not wait for the number of another, so
+    // these meet at the rows of their parents. At repeatable read, the default of
+    // MySQL, a line that waited there would sum without the lines it waited for.
+    it('lines with a number of their own, their parents named in either order: each total is the sum of the stored lines', async () => {
+      const app = await boot(cell.config());
+      const parents = { order: [app.order, (await app.add(ORDER, { region_id: app.region })).id], product: [app.product, (await app.add(PRODUCT, {})).id] };
+      await Promise.all(Array.from({ length: 12 }, (_, i) => {
+        const [order_id, product_id] = [parents.order[i % 4 === 3 ? 1 : 0], parents.product[i % 3 === 2 ? 1 : 0]];
+        return app.add(LINE, { no: `own-${i}`, amount: i + 1, ...(i % 2 ? { order_id, product_id } : { product_id, order_id }) });
+      }));
+      const lines = await app.rows(LINE);
+      expect(lines).toHaveLength(13);
+      const sumOf = (key: string, id: unknown) => lines.filter((line) => line[key] === id).reduce((total, line) => total + Number(line.amount), 0);
+      for (const [object, key] of [[ORDER, 'order_id'], [PRODUCT, 'product_id']] as const) {
+        const stored = await app.rows(object);
+        expect(stored.map(({ id, total }) => [id, num(total)])).toEqual(stored.map(({ id }) => [id, sumOf(key, id)]));
+      }
+      expect((await app.now()).region).toBe(1 + 78);
     });
 
     it('a parent on a second database: every total follows the line', async () => {
