@@ -320,10 +320,10 @@ the detail.
    under a sample order) or when an added record requires it, and so do the
    sample records it needs itself. A record under a sample's name that
    nothing shows to be a sample stays too. The confirm says how
-   many records go and how many stay, and the result says it again
-   ([What a purge keeps](/docs/data-modeling/seed-data#what-a-purge-keeps)). On
-   a hosted environment the purge also keeps the sample records that added ones
-   depend on; the confirm gives no numbers there, and the result does. Behind the actions are
+   many records go and how many stay, and the result says it again, with the
+   number of records that could not be deleted when there are any
+   ([What a purge keeps](/docs/data-modeling/seed-data#what-a-purge-keeps)).
+   Behind the actions are
    `POST /api/v1/marketplace/install-local/:manifestId/reseed-sample-data` and
    `…/purge-sample-data`, both requiring `manage_metadata`. For an unmanaged
    copy installed with its sample data, call them with the copy's base id: they
@@ -339,6 +339,19 @@ the detail.
    sentence that says its seed loads when the server starts; start the server
    on an empty database to load it again
    ([A Deleted Seed Row Stays Deleted](/docs/data-modeling/seed-data#a-deleted-seed-row-stays-deleted)).
+
+   On a **hosted environment** the same **⋯** menu on the app's page, in that
+   environment's own Console, offers **Purge sample data** only: sample data
+   that was deleted cannot be loaded again from there. It differs in one rule.
+   A sample record that somebody changed **stays** on a hosted environment,
+   and a server of your own deletes it. The confirm gives the numbers, with the
+   changed records on a line of their own. The menu is there while sample data
+   is left, for a person who may install apps in that environment: they hold
+   `manage_metadata`, and where the environment separates its organizations they
+   are its platform operator. Everybody else sees no menu. An environment that
+   runs an older version shows none either. Behind it are
+   `GET /api/v1/cloud-connection/installed/:manifestId/sample-data` and
+   `POST …/purge-sample-data`.
 7. **Enable and disable.** **Setup → Installed Apps** lists the apps installed
    from the marketplace, one line per app: a module package that declares
    exactly one installed app in its `manifest.dependencies` is folded under

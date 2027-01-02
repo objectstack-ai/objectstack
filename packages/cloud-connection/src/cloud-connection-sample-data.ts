@@ -91,6 +91,10 @@ export interface SampleDataPurge {
  * The two methods a host's {@link SAMPLE_DATA_CLEANUP_SERVICE} adds for *Purge
  * sample data* on an app's page.
  *
+ * A sample row is a row the app's own seed data loaded. Rows of a seed set the
+ * app declares with `sample: false` are no sample rows: neither method counts
+ * or deletes them, and they are in no reason of `kept`.
+ *
  * Both answer `null` for an app that is not installed in this environment. An
  * installed app that holds no sample rows answers `count` 0 / `deleted` 0.
  *
