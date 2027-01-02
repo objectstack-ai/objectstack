@@ -70,7 +70,7 @@ import { isSetupCounterpartType, readSetupArrival, setupCounterpartObject, setup
 import { isStudioSetupWrittenType, studioSetupWrittenTypePath } from './studioMenuData.js';
 import { StudioBundleItemEditor } from './StudioBundleItemEditor.js';
 import { AiServiceTypeGate } from '../metadata-admin/AiServiceTypeGate.js';
-import { isMadeOnExtendedItem } from '../metadata-admin/extensionDoor.js';
+import { isMadeOnExtendedItem } from '../metadata-admin/extensionDoorTypes.js';
 import { AutomationsPillar } from './AutomationsPillar.js';
 import { DataPillar } from './DataPillar.js';
 import { usePlatformObjectCustomization } from './platformObjectCustomization.js';
