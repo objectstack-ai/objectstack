@@ -7,7 +7,7 @@
  */
 
 import type { ActionDef, ActionResult } from '@object-ui/core';
-import { captureUpdateUndoData, captureUpdateUndoVersions, toPredicateRecord } from '@object-ui/core';
+import { captureUpdateUndoData, captureUpdateUndoVersions, columnIdentity, toPredicateRecord } from '@object-ui/core';
 import { fileIdOf } from '@object-ui/fields';
 import { changedFields } from '@object-ui/plugin-form/core';
 import { preloadDetailEntry } from '../views/lazyDetailSurfaces.js';
@@ -53,8 +53,10 @@ function untouchedParams({ action, values, row, objectFields }: ActionFieldsWrit
   if (!row || !Array.isArray(params)) return untouched;
   const stored = toPredicateRecord(row, objectFields);
   for (const param of params) {
-    const name = param.name ?? param.field;
-    if (!param.defaultFromRow || !name || (param.field ?? name) !== name) continue;
+    // The field the param was filled from, and the one it writes if it has no
+    // other name of its own.
+    const name = columnIdentity(param);
+    if (!param.defaultFromRow || !name || (param.name && param.name !== name)) continue;
     if (!(name in values) || !(name in row) || name in (action.bodyExtra ?? {})) continue;
     const held = stored[name];
     // The dialog hands a file over as its id.
