@@ -125,3 +125,10 @@ export {
   connectorPlatformCredentialNameSites,
   flowPlatformSecretNameSites,
 } from './validate-connector-credential-names.js';
+
+// [#48213] Which bodies hold records, and which of them the database here will
+// refuse, for the two doors that hold the engine: the publish gate and the
+// install door. The registry's own `validateHeldReads` does not know the
+// database and is CLI-only.
+export { HELD_READ_UNSUPPORTED, heldReadFindings, heldReadSupportIn, holdingBodies } from './held-read-support.js';
+export type { HeldReadFinding, HeldReadSupport } from './held-read-support.js';

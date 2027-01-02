@@ -396,6 +396,7 @@ import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-in
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
 import { closedSetAdvisories, logClosedSets, withClosedSets, type InstallClosedSetAdvisory } from './marketplace-install-local-closed-sets.js';
 import { missingCapabilityAdvisories, type MissingCapabilityAdvisory } from './marketplace-install-local-missing-capabilities.js';
+import { heldReadAdvisories, type HeldReadAdvisory } from './marketplace-install-local-held-reads.js';
 import { captureInstallFlowAddresses } from './marketplace-install-flow-addresses.js';
 import { bodyDeclarations, copiedDeclarations, itemDeclarations, uniqueRuleAdvisories } from './marketplace-install-unique-rules.js';
 import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
@@ -2738,6 +2739,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 ctx.logger?.info?.(`[MarketplaceInstallLocal] rehydrated ${entry.manifestId}@${entry.version}`);
                 loaded.push({ entry, unit: installedUnitPackageIds(entry.manifestId, entry.manifest) });
                 await this.missingCapabilityWarnings(ctx, entry.manifestId, converted);
+                this.heldReadWarnings(ctx, entry.manifestId, converted);
             } catch (err: any) {
                 ctx.logger?.error?.(`[MarketplaceInstallLocal] rehydrate failed for ${entry.manifestId}`, err instanceof Error ? err : new Error(String(err)));
             }
@@ -4967,6 +4969,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ...(hotLoadError === undefined ? await uniqueRuleAdvisories(ctx, manifestId, bodyDeclarations(converted)) : []),
             ...await this.warnAgentsWithoutAiService(ctx, manifestId, converted),
             ...await this.missingCapabilityWarnings(ctx, manifestId, converted),
+            ...this.heldReadWarnings(ctx, manifestId, converted),
             ...endedFlowAddresses(),
         ];
 
@@ -7094,13 +7097,15 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const advisories = [
             ...await uniqueRuleAdvisories(ctx, manifestId, copiedDeclarations(ctx, result.copied)),
             ...await this.missingCapabilityWarnings(ctx, manifestId, packageBody),
+            ...this.heldReadWarnings(ctx, manifestId, packageBody),
         ];
         return c.json({
             success: true,
             data: {
                 // Each unique rule the database does not keep because stored rows
-                // repeat the key, and [#48202] the services the package requires
-                // that this server does not run. Omitted when there is none.
+                // repeat the key, [#48202] the services the package requires that
+                // this server does not run, and [#48213] the bodies that hold
+                // records its database cannot hold. Omitted when there is none.
                 ...(advisories.length > 0 ? { advisories } : {}),
                 manifestId,
                 version,
@@ -9113,7 +9118,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             plan: unknown;
             environment: unknown;
         };
-        const advisories = await this.missingCapabilityWarnings(ctx, manifestId, incoming, { log: false });
+        const advisories = [
+            ...await this.missingCapabilityWarnings(ctx, manifestId, incoming, { log: false }),
+            ...this.heldReadWarnings(ctx, manifestId, incoming, { log: false }),
+        ];
         return c.json({
             success: true,
             data: {
@@ -9122,7 +9130,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 version,
                 installedVersion: installedEntry?.version ?? null,
                 // [#48202] What the install would warn of: the services the
-                // package requires that this server does not run. Omitted when
+                // package requires that this server does not run, and [#48213]
+                // the records its code cannot hold here. Omitted when
                 // there is none, so that answer's key set is unchanged.
                 ...(advisories.length > 0 ? { advisories } : {}),
                 ...(ledgerRead.failure ? { installedRecordUnreadable: true } : {}),
@@ -9698,6 +9707,30 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         } catch (err: any) {
             ctx.logger?.warn?.(
                 `[MarketplaceInstallLocal] ${manifestId}: whether this server runs the services it requires could not be read: ${err?.message ?? err}`,
+            );
+            return [];
+        }
+    };
+
+    /**
+     * [#48213] The bodies of this package that hold records the database here
+     * cannot hold ({@link heldReadAdvisories}): the warnings an install, an
+     * upgrade and a dry run answer with, and one line in the log for an install
+     * and at each start. Never fails the install or the start.
+     */
+    private heldReadWarnings = (
+        ctx: PluginContext,
+        manifestId: string,
+        body: unknown,
+        { log = true }: { log?: boolean } = {},
+    ): HeldReadAdvisory[] => {
+        try {
+            const said = heldReadAdvisories(ctx, manifestId, flattenPackageBody(body as Record<string, any>));
+            if (log && said.length > 0) ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${said.map((a) => `${a.where}: ${a.message} ${a.hint}`).join(' ')}`);
+            return said;
+        } catch (err: any) {
+            ctx.logger?.warn?.(
+                `[MarketplaceInstallLocal] ${manifestId}: whether its database holds the records its code asks to hold could not be read: ${err?.message ?? err}`,
             );
             return [];
         }

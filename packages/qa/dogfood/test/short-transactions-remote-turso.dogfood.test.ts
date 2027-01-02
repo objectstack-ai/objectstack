@@ -162,6 +162,13 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
     });
     return { status: res.status, body: (await res.json()) as any, repeated: res.headers.get('Idempotent-Replayed') };
   };
+  /** Save an item and answer where the held-read warnings of the answer point. */
+  const warned = async (on: { stack: VerifyStack; token: string }, type: string, item: { name: string }) => {
+    const res = await on.stack.apiAs(on.token, 'PUT', `/meta/${type}/${item.name}`, { ...item, locations: ['list'] });
+    const body = (await res.json()) as any;
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    return ((body.data ?? body).advisories ?? []).filter((a: any) => a.rule === 'held-read-unsupported').map((a: any) => a.where);
+  };
   const advertised = async (on = stack) => {
     const { capabilities, data } = (await (await on.api('/discovery')).json()) as any;
     const { transactionalBatch, idempotentBatch } = capabilities ?? data.capabilities;
@@ -396,6 +403,20 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
     expect(opened).toBe(before);
   });
 
+  it('[#48213] saving code that holds records answers a warning where this database will refuse the read', async () => {
+    const IN_TX = `return await ctx.api.transaction(async (tx) => {${ADD_LINE('tx')}});`;
+    expect(await warned({ stack, token }, 'action', script('stx_new_bare', ADD_LINE('ctx.api')))).toEqual(['action "stx_new_bare" › body']);
+    expect(await warned({ stack, token }, 'action', script('stx_new_in_tx', IN_TX))).toEqual([]);
+    // What the driver declares with `shortTransactions` off: nothing holds, inside a transaction or not.
+    const off = new TursoDriver({ url: 'libsql://off.example.turso.io', client: countingClient(join(dir, 'off.db')) });
+    const supports = vi.spyOn(driver, 'supports', 'get').mockReturnValue(off.supports);
+    try {
+      expect(await warned({ stack, token }, 'action', script('stx_new_in_tx', IN_TX))).toEqual(['action "stx_new_in_tx" › body']);
+    } finally {
+      supports.mockRestore();
+    }
+  });
+
   it('[#44544] a save that takes longer than 5 s is refused with 409, and not offered again', async () => {
     ql.registerHook('beforeInsert', () => new Promise((resolve) => { setTimeout(resolve, 5_500); }), { object: LINE, packageId: 'dogfood.slow' });
     const { status, body } = await post('/batch', order('slow', 1));
@@ -472,6 +493,8 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
       expect(remote).toEqual(sqlite);
       // [#44544] An ordinary transaction keeps no receipt: discovery says so, and the header is not read.
       expect(await advertised(local)).toEqual([true, false]);
+      // [#48213] SQLite holds records in every transaction, so the same code is saved without a warning.
+      expect(await warned(at, 'action', script('stx_new_bare', ADD_LINE('ctx.api')))).toEqual([]);
       for (const key of ['order-form-1', 'order-form-1', 'short']) {
         const answer = await postAs(key, '/batch', { operations: [{ object: ORDER, action: 'create', data: {} }] }, at);
         expect([answer.status, answer.repeated]).toEqual([200, null]);
