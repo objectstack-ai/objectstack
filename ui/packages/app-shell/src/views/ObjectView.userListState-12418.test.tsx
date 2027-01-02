@@ -430,6 +430,20 @@ describe('a toolbar change writes no view (objectui#12418); what it changes is a
     await waitFor(() => expect(listProps.schema.columnState).toEqual({ order: ['amount', 'id', 'name'], widths: { amount: 120 } }));
   });
 
+  it('a header drag names a column the view declares `hidden: true` too, until the reader shows it (objectstack#39768)', async () => {
+    const columns = [{ field: 'id' }, { field: 'name', hidden: true }, { field: 'amount' }];
+    mount(makeDataSource({ ...SAVED_ROW, columns }), SAVED_ID);
+    await listReady();
+
+    act(() => listProps.onColumnStateChange({ order: ['amount', 'id'] }));
+    await waitFor(() => expect(draftOf(SAVED_ID).columnOrder).toEqual(['amount', 'id', 'name']));
+    // Shown again, it stands where the order put it, and the next drag moves it.
+    act(() => listProps.onHiddenFieldsChange([]));
+    await waitFor(() => expect(listProps.schema.columnState).toEqual({ order: ['amount', 'id', 'name'] }));
+    act(() => listProps.onColumnStateChange({ order: ['name', 'amount', 'id'] }));
+    await waitFor(() => expect(draftOf(SAVED_ID).columnOrder).toEqual(['name', 'amount', 'id']));
+  });
+
   it('the schema-level sort relay is the same draft write', async () => {
     const ds = makeDataSource();
     const layout = makeLayout();
