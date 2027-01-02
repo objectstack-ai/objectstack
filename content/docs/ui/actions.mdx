@@ -920,7 +920,9 @@ server fills in no default: it judges the values the call carries.
 server never judges `visible`, so leave a param it may hide optional.
 
 The metadata check also refuses `visibleWhen` beside `carryOver`, on a param the
-`preflight` read needs, and on params that read each other in a circle. Params
+`preflight` read needs, and on params that read each other in a circle. It reads
+the conditions of an action written on a page button the same way; there the
+dialog alone judges them, and the server does not see that list of params. Params
 that an authored `bulkActionDefs` entry declares have neither key: declare the
 action on the object and add `'selection'` to its `locations`. An action of
 `type: 'api'` sends its values to your own endpoint, so check them there too.

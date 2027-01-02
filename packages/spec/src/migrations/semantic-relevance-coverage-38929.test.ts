@@ -576,6 +576,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: VALIDATION,
   },
   { site: 'pages[] components (the columns of a line grid)', stack: { pages: [{ name: 'p' }] }, entries: ['grid-column-condition-root-refused', 'grid-column-cell-rule-unknown-field-refused'] },
+  { site: 'pages[] components (an action written inline)', stack: { pages: [{ name: 'p' }] }, entries: ['page-button-param-condition-unreadable-refused'] },
   { site: 'pages[] components (the node\'s own keys)', stack: { pages: [{ name: 'p' }] }, entries: ['page-component-events-retired'] },
   { site: 'actions[] (a standalone action)', stack: { actions: [{ name: 'run', type: 'script' }] }, entries: ['address-part-read-refused', 'system-work-names-the-organization-day', ...ACTION_BODY, ...ACTION_TYPE, 'publish-refuses-metadata-the-runtime-ignores', 'action-param-lookup-filter-ref-unknown-refused', 'injected-column-field-type-judged'] },
   { site: 'views[] (a list view, a form view)', stack: { views: [{ name: 'v' }] }, entries: [...LIST_VIEW, ...FORM_VIEW, 'view-conditional-formatting-option-label-refused', 'view-container-bound-by-its-list-views'] },

@@ -1102,11 +1102,12 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // each of an unbound hole, a single-brace token, a hole holding logic and
     // a blank sentence in `validate-expressions.bulk-confirm-text.test.ts`.
     //
-    // [#24814, ruling A] `page` joins, for ONE pass: an action's copy —
+    // [#24814, ruling A] `page` joins, for ONE pass ([#48326] two since: the
+    // param conditions of its actions too): an action's copy —
     // `confirmText`, `successMessage`, `errorMessage` — is an ADR-0032
     // `template` slot over the roots the console's runner binds
     // (`validate-action-copy-templates.ts`). On a page write
-    // `runStackExpressionPasses` runs that pass alone, over the written page's
+    // `runStackExpressionPasses` runs that pass over the written page's
     // action rows and inline actions; an action or object write judges the
     // written action's own `confirmText` / `successMessage` in the same pass.
     // #25680 makes each finding an `error`, so an action, object or page write

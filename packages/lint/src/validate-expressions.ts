@@ -135,7 +135,8 @@ import {
 } from './validate-rule-message-templates.js';
 import { unknownAddressParts, unwrappedAddressPart } from './address-part-reads.js';
 import { gridColumnCellWhenIssue, gridColumnVisibleWhenIssue, type GridColumnHeader } from './grid-column-condition-reads.js';
-import { actionParamConditionIssues } from './action-param-conditions.js';
+import { actionParamConditionIssues, type ActionParamFieldTypes } from './action-param-conditions.js';
+import { pageActionParamConditionIssues } from './page-action-param-conditions.js';
 import { workingDayElsewhereMessage, workingDayValueSiteIssues } from './validate-working-day-sites.js';
 // [#15137] The `value`-role half. Same two published primitives the engine
 // composes at `registerFlow` (`FlowEvaluation.valueEnvelopeRefusals`), in the
@@ -600,6 +601,13 @@ function buildMultiValueFieldIndex(objects: AnyRec[]): Map<string, string[]> {
     idx.set(name, out);
   }
   return idx;
+}
+
+/** [#48326] The field types the walk reads an action's params by, for a write whose passes run before it builds them. */
+function actionParamFieldTypesOf(stack: AnyRec): ActionParamFieldTypes {
+  const { objects: servedObjects, tied } = objectsAsServed(stack);
+  const typedObjects = objectsWithoutTiedFields({ objects: servedObjects, tied });
+  return { types: buildFieldTypeIndex(typedObjects, servedObjects), multiValued: buildMultiValueFieldIndex(typedObjects) };
 }
 
 /** The field list of an object, whichever of the two `fields` shapes it uses. */
@@ -2725,8 +2733,10 @@ export interface StackExpressionOptions {
    *
    * [#24814] An action's copy pass (`actionCopyTemplateIssues`, errors since
    * #25680, a holeless `${…}` sentence included since #25709) judges an object
-   * write's own `actions[]`; on a `page` write it is the ONLY pass, over the
-   * written page's action rows and inline actions.
+   * write's own `actions[]`; on a `page` write it runs over the written page's
+   * action rows and inline actions, and the one pass beside it there is
+   * [#48326] the param conditions of those actions
+   * (`pageActionParamConditionIssues`).
    *
    * The passes over the stack's OTHER collections — flows, the top-level
    * `actions`, sharing rules and hooks — read an empty list on an object
@@ -2852,11 +2862,15 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // every other pass reads a collection a view write does not carry, so it
   // returns before them by construction rather than by snapshot shape.
   if (options.runtimeWriteType === 'view') return bulkConfirmTextIssues(stack, { views: true, objects: false });
-  // [#24814] On a `page` write exactly ONE pass judges too — the action copy
-  // pass over the written page's action rows and inline actions
-  // (`validate-action-copy-templates.ts`), whose findings are errors (#25680).
+  // [#24814] On a `page` write two passes judge: the action copy pass over the
+  // written page's action rows and inline actions
+  // (`validate-action-copy-templates.ts`), whose findings are errors (#25680),
+  // and [#48326] the param conditions of the same actions.
   if (options.runtimeWriteType === 'page') {
-    return actionCopyTemplateIssues(stack, { actions: false, objects: false, pages: true });
+    return [
+      ...actionCopyTemplateIssues(stack, { actions: false, objects: false, pages: true }),
+      ...pageActionParamConditionIssues(stack, actionParamFieldTypesOf(stack)),
+    ];
   }
   // [#37909, ruling P3] On a `translation` write exactly ONE pass judges too —
   // the translated validation-rule messages of the written item
@@ -5567,6 +5581,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // pages' action rows off an object write. Errors since #25680, a holeless
   // `${…}` sentence included since #25709.
   issues.push(...actionCopyTemplateIssues(stack, { actions: !objectWrite, objects: true, pages: !objectWrite }));
+  // [#48326] What the param conditions of an action written on a page read.
+  if (!objectWrite) issues.push(...pageActionParamConditionIssues(stack, { types: fieldTypeIndex, multiValued: multiValueFieldIndex }));
   // [#34273] An action refusal sentence over declared `params` — the hook
   // refusal's compile half, on the same collections the copy pass reads.
   issues.push(...actionRefusalTemplateIssues(stack, { actions: !objectWrite, objects: true }));

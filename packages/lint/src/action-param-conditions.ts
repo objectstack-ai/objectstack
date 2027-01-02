@@ -45,7 +45,10 @@ const USER_MEMBERS = ['id', 'positions', 'isPlatformAdmin', 'organizationId'];
 /** A caller with nothing beyond an id, for the trial of a condition over an empty dialog. */
 const SOMEONE = { id: 'user', positions: [], isPlatformAdmin: false, organizationId: null };
 
-const CONSEQUENCE: Record<(typeof CONDITION_KEYS)[number], string> = {
+/** What a condition nobody can evaluate costs, by key. */
+export type ActionParamConditionCosts = Readonly<Record<(typeof CONDITION_KEYS)[number], string>>;
+
+export const ACTION_PARAM_CONDITION_COSTS: ActionParamConditionCosts = {
   visibleWhen: 'The condition cannot be evaluated, so the param would always be asked for.',
   requiredWhen: 'The condition cannot be evaluated, so every submit would be refused.',
 };
@@ -66,12 +69,16 @@ function readsUnder(source: string, root: string): string[] {
   return found ? [...new Set([...found.bareFields, ...found.traversals.keys(), ...found.multiHopFields])].sort() : [];
 }
 
-/** Every finding about the conditions of one action's params. `where` names the action. */
+/**
+ * Every finding about the conditions of one action's params. `where` names the
+ * action, `costs` what a condition that cannot be evaluated does where it runs.
+ */
 export function actionParamConditionIssues(
   where: string,
   action: AnyRec,
   objectName: string | undefined,
   fields: ActionParamFieldTypes,
+  costs: ActionParamConditionCosts = ACTION_PARAM_CONDITION_COSTS,
 ): ExprIssue[] {
   const params = (Array.isArray(action.params) ? action.params : [])
     .filter((p): p is AnyRec => !!p && typeof p === 'object')
@@ -109,7 +116,7 @@ export function actionParamConditionIssues(
       const source = celSourceOf(p[key]);
       if (!source) continue;
       const at = { where: `${where} param '${name}' ${key}`, source };
-      const refusal = unreadableMessage(key, source, names, fieldTypes);
+      const refusal = unreadableMessage(key, source, names, fieldTypes, costs[key]);
       if (refusal) {
         issues.push({ ...at, severity: 'error', message: refusal });
         continue;
@@ -118,7 +125,7 @@ export function actionParamConditionIssues(
       for (const e of judged.errors) issues.push({ ...at, severity: 'error', message: e.message });
       for (const w of judged.warnings) issues.push({ ...at, severity: 'warning', message: w.message });
       if (judged.errors.length > 0) continue;
-      const faults = workingDayElsewhereMessage(source) ?? emptyValueMessage(key, source, names);
+      const faults = workingDayElsewhereMessage(source) ?? emptyValueMessage(key, source, names, costs[key]);
       if (faults) issues.push({ ...at, severity: 'error', message: faults });
     }
   }
@@ -131,6 +138,7 @@ function unreadableMessage(
   source: string,
   names: readonly string[],
   types: Readonly<Record<string, string>>,
+  cost: string,
 ): string | undefined {
   const read = collectCelRootIdentifiers(source);
   // A source that does not parse is the syntax check's to report.
@@ -140,21 +148,21 @@ function unreadableMessage(
     .find((root) => root !== 'record' && root !== 'current_user' && !names.includes(root) && read.roots.includes(root));
   if (elsewhere) {
     return `\`${key}\` of an action param reads \`${elsewhere}\`, but it binds only \`record\`, the values entered in `
-      + `the dialog, and \`current_user\`. ${CONSEQUENCE[key]} Read another param as \`record.<param>\`. A condition `
+      + `the dialog, and \`current_user\`. ${cost} Read another param as \`record.<param>\`. A condition `
       + 'on the page or on a feature belongs in `visible`.';
   }
 
   const member = readsUnder(source, 'current_user').find((m) => !USER_MEMBERS.includes(m));
   if (member !== undefined) {
     return `\`${key}\` of an action param reads \`current_user.${member}\`, which the server does not bind there. `
-      + `${CONSEQUENCE[key]} It may read ${ticked(USER_MEMBERS.map((m) => `current_user.${m}`))}.`;
+      + `${cost} It may read ${ticked(USER_MEMBERS.map((m) => `current_user.${m}`))}.`;
   }
 
   const unknown = readsUnder(source, 'record').find((n) => !names.includes(n));
   if (unknown !== undefined) {
     const near = nearestName(unknown, names);
     return `\`${key}\` of an action param reads \`record.${unknown}\`, but the action has no param \`${unknown}\`. ${RECORD_IS} `
-      + `${CONSEQUENCE[key]} ${near ? `Did you mean \`record.${near}\`? ` : ''}The params are ${ticked(names)}. To read a `
+      + `${cost} ${near ? `Did you mean \`record.${near}\`? ` : ''}The params are ${ticked(names)}. To read a `
       + `field of the record, declare a param for it with \`defaultFromRow: true\`.`;
   }
 
@@ -162,7 +170,7 @@ function unreadableMessage(
     .find((n) => REFERENCE_VALUE_TYPES.has(types[n] ?? ''));
   if (through !== undefined) {
     return `\`${key}\` of an action param reads a field through \`record.${through}\`, but a picked record is its bare `
-      + `id in the dialog. ${CONSEQUENCE[key]} Compare the id itself (\`record.${through} == '…'\`), or test that one `
+      + `id in the dialog. ${cost} Compare the id itself (\`record.${through} == '…'\`), or test that one `
       + `is picked (\`record.${through} != null\`).`;
   }
   return undefined;
@@ -174,12 +182,12 @@ function unreadableMessage(
  * overload for, found where it stands, or a fault of the whole condition over
  * an empty dialog.
  */
-function emptyValueMessage(key: (typeof CONDITION_KEYS)[number], source: string, names: readonly string[]): string | undefined {
+function emptyValueMessage(key: (typeof CONDITION_KEYS)[number], source: string, names: readonly string[], cost: string): string | undefined {
   const [operand] = findUnguardedNullableOperands(source, { nullableFields: new Set(names), roots: ['record'] });
   const fix = (n: string) => `Test it first: \`record.${n} != null && …\`.`;
   if (operand) {
     return `\`${key}\` applies \`${operand.operator}\` to \`${operand.operand}\`, which is \`null\` until a value is entered. `
-      + `${CONSEQUENCE[key]} ${fix(operand.operand.replace(/^record\.\??/, ''))}`;
+      + `${cost} ${fix(operand.operand.replace(/^record\.\??/, ''))}`;
   }
   let reason: string | undefined;
   evalFieldPredicate(source, Object.fromEntries(names.map((n) => [n, null])), false, undefined, { current_user: SOMEONE }, {
@@ -188,7 +196,7 @@ function emptyValueMessage(key: (typeof CONDITION_KEYS)[number], source: string,
   });
   if (reason === undefined) return undefined;
   const [first] = readsUnder(source, 'record');
-  return `\`${key}\` cannot be evaluated while nothing is entered in the dialog: ${reason}. ${CONSEQUENCE[key]} `
+  return `\`${key}\` cannot be evaluated while nothing is entered in the dialog: ${reason}. ${cost} `
     + `A param with no value is \`null\`.${first !== undefined ? ` ${fix(first)}` : ''}`;
 }
 
