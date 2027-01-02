@@ -67,7 +67,7 @@ export function CompanyOrganizationSection({ onRenamed }: { onRenamed: () => voi
           {t('companyOrganization.title')}
         </h3>
         <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="ghost" size="sm">
+          <Button asChild variant="outline" size="sm">
             <Link to={`/apps/setup/${ORGANIZATION_OBJECT}/record/${encodeURIComponent(id)}`} data-testid="company-organization-record">
               {t('companyOrganization.openRecord')}
             </Link>

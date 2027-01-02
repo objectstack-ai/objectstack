@@ -247,9 +247,13 @@ describe('a copy the reader keeps of the Users list', () => {
   it('⭐ holds the column they saw, and not one they hid or never had', () => {
     const column = renderHook(() => useOrganizationRoleColumn('sys_user')).result.current!;
     const config = { type: 'grid', columns: ['name', 'email'] };
-    expect(column.keepInOwnView('all_users', config, undefined).columns).toEqual(['name', 'email', 'organization_role']);
-    expect(column.keepInOwnView('all_users', config, ['organization_role'])).toBe(config);
-    expect(column.keepInOwnView('banned', config, undefined)).toBe(config);
+    expect(column.inOwnView('all_users', config, undefined).columns).toEqual(['name', 'email', 'organization_role']);
+    expect(column.inOwnView('all_users', config, { columnState: { order: ['organization_role', 'name', 'email'] } }).columns)
+      .toEqual(['organization_role', 'name', 'email']);
+    expect(column.inOwnView('all_users', config, { hiddenFields: ['organization_role'] })).toBe(config);
+    expect(column.inOwnView('banned', config, undefined)).toBe(config);
+    // A shared view cannot name a field the object does not declare.
+    expect(column.inSharedView({ columns: ['name', { field: 'organization_role' }] }).columns).toEqual(['name']);
     expect(renderHook(() => useOrganizationRoleColumn('sys_team')).result.current).toBeNull();
   });
 });
@@ -257,6 +261,8 @@ describe('a copy the reader keeps of the Users list', () => {
 describe('withOrganizationRole', () => {
   it('goes after the email, or last, in the spelling of the columns, and once', () => {
     expect(withOrganizationRole(['name', 'email', 'banned'])).toEqual(['name', 'email', 'organization_role', 'banned']);
+    expect(withOrganizationRole(['name', 'email', 'banned'], ['name', 'email', 'phone', 'banned', 'organization_role'])).toEqual(['name', 'email', 'banned', 'organization_role']);
+    expect(withOrganizationRole(['name', 'email'], ['email', 'name'])).toEqual(['name', 'email', 'organization_role']);
     expect(withOrganizationRole([{ field: 'name' }] as never)).toEqual([{ field: 'name' }, { field: 'organization_role' }]);
     const own = ['name', 'organization_role'];
     expect(withOrganizationRole(own)).toBe(own);

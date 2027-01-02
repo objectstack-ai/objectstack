@@ -1260,7 +1260,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
     // objectstack#48186 — the Users list's "Organization role" goes with a copy the reader keeps.
     const organizationRole = useOrganizationRoleColumn(objectDef.name);
     const withOwnRoleColumn = (config: Record<string, unknown>) =>
-        organizationRole?.keepInOwnView(activeView?.id, config, listDraft.draft.hiddenFields) ?? config;
+        organizationRole?.inOwnView(activeView?.id, config, draftPreferenceOf(activeView?.id)) ?? config;
     const openPersonalView = (id: string) => {
         if (viewId) navigate(`../${id}`, { relative: 'path' });
         else navigate(`view/${id}`);
@@ -1498,7 +1498,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
             }, newField.stagedFields?.added),
             savePersonal: (label, config) => keepToolbarFocus(() => personalViews.save(label, withOwnRoleColumn(config)), { opensView: true }),
             openPersonal: openPersonalView,
-            createShared: (config) => keepToolbarFocus(() => viewSharing.createShared(config), { opensView: true }),
+            createShared: (config) => keepToolbarFocus(() => viewSharing.createShared(organizationRole?.inSharedView(config) ?? config), { opensView: true }),
             clearSourceListState,
             canCreatePersonal: canCreatePersonalView,
             canCreateShared: canManageViews,

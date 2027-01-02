@@ -21,9 +21,10 @@
  *
  * ⛔ The column is laid over the columns the list draws, never into the view:
  * a shared view that stored it would name a field `sys_user` does not declare,
- * and the save would be refused. A reader's own view may hold it
- * ({@link OrganizationRoleColumn.keepInOwnView}): "Save as my view" keeps the
- * list they see.
+ * and the save would be refused. A reader's own view may hold it: "Save as my
+ * view" keeps the list they see ({@link OrganizationRoleColumn.inOwnView}), and
+ * a shared view made from that one leaves it out
+ * ({@link OrganizationRoleColumn.inSharedView}).
  */
 
 import { useCallback, useMemo, useRef } from 'react';
@@ -36,6 +37,7 @@ import { useMetadata } from '../providers/MetadataProvider.js';
 import { resolveOrgRoleLabel, type OrgTranslate } from '../console/organizations/orgRoleLabel.js';
 import { createPreviewFormDataSource } from '../utils/previewFormDataSource.js';
 import { MEMBERSHIP_OBJECT, membershipOrganization } from './metadata-admin/organization-members.js';
+import type { ListViewPreference } from './listDraftStore.js';
 
 const USERS_OBJECT = 'sys_user';
 /** The list Setup → Users opens. The object's other lists name their own columns. */
@@ -88,7 +90,13 @@ async function readRoles(ds: DataSource, organizationId: string, userIds: readon
  */
 export function organizationRoleDataSource(
   ds: DataSource,
-  { organizationId, language, t }: { organizationId: string | null; language: string; t: OrgTranslate },
+  { organizationId, language, t, addable = false }: {
+    organizationId: string | null;
+    language: string;
+    t: OrgTranslate;
+    /** Offer the column among the fields a reader may add: on their own views only. */
+    addable?: boolean;
+  },
 ): DataSource {
   const find: DataSource['find'] = async (resource, params) => {
     if (resource !== USERS_OBJECT) return ds.find(resource, params);
@@ -117,30 +125,40 @@ export function organizationRoleDataSource(
   return createPreviewFormDataSource(reads, async (name) => (name === USERS_OBJECT
     ? {
       fields: {
-        // `hidden` keeps it from the fields a reader may add: a shared view cannot hold it.
-        [ORGANIZATION_ROLE_COLUMN]: { type: 'text', label: await columnLabel(language), readonly: true, hidden: true },
+        // `hidden` keeps it from the fields a reader may add.
+        [ORGANIZATION_ROLE_COLUMN]: { type: 'text', label: await columnLabel(language), readonly: true, hidden: !addable },
       },
     }
     : null));
 }
 
-/** `columns` with the role after the email, or last; `columns` itself when they hold it already. */
-export function withOrganizationRole(columns: Columns): Columns {
+/**
+ * `columns` with the role after the column it follows in `order` (the order the
+ * reader dragged the columns into), else after the email, or last; `columns`
+ * itself when they hold it already.
+ */
+export function withOrganizationRole(columns: Columns, order: readonly string[] = []): Columns {
   const own = Array.isArray(columns) ? (columns as unknown[]) : [];
   const names = own.map((column) => columnIdentity(column));
   if (own.length === 0 || names.includes(ORGANIZATION_ROLE_COLUMN)) return columns;
-  const at = names.includes(AFTER_COLUMN) ? names.indexOf(AFTER_COLUMN) + 1 : own.length;
+  const moved = order.indexOf(ORGANIZATION_ROLE_COLUMN);
+  const before = order.slice(0, Math.max(moved, 0)).filter((name) => names.includes(name)).pop();
+  const at = moved >= 0
+    ? names.indexOf(before) + 1
+    : names.includes(AFTER_COLUMN) ? names.indexOf(AFTER_COLUMN) + 1 : own.length;
   const column = own.some((c) => typeof c !== 'string') ? { field: ORGANIZATION_ROLE_COLUMN } : ORGANIZATION_ROLE_COLUMN;
   return [...own.slice(0, at), column, ...own.slice(at)] as Columns;
 }
 
 export interface OrganizationRoleColumn {
   /** The list's data source with the column's field and values; one wrapper per source. */
-  reads: (ds: DataSource) => DataSource;
+  reads: (ds: DataSource, ownView: boolean) => DataSource;
   /** The columns the open view draws. */
   columns: (viewId: unknown, columns: Columns) => Columns;
-  /** The body of a reader's own view saved from the open one, with the column unless they hid it. */
-  keepInOwnView: (viewId: unknown, config: Record<string, unknown>, hidden: readonly string[] | undefined) => Record<string, unknown>;
+  /** The body of a reader's own view made from the open one: with the column where they left it, unless they hid it. */
+  inOwnView: (viewId: unknown, config: Record<string, unknown>, list: ListViewPreference | undefined) => Record<string, unknown>;
+  /** The body of a shared view: without the column. */
+  inSharedView: (config: Record<string, unknown>) => Record<string, unknown>;
 }
 
 /** The column for the list of `objectName`; `null` on every list but the users'. */
@@ -153,10 +171,12 @@ export function useOrganizationRoleColumn(objectName: string | undefined): Organ
   const tRef = useRef(t);
   tRef.current = t;
   const held = useRef<{ ds: DataSource; key: string; wrapped: DataSource } | null>(null);
-  const reads = useCallback((ds: DataSource): DataSource => {
-    const key = `${organizationId ?? ''}|${language}`;
+  const reads = useCallback((ds: DataSource, ownView: boolean): DataSource => {
+    const key = `${organizationId ?? ''}|${language}|${ownView}`;
     if (held.current?.ds === ds && held.current.key === key) return held.current.wrapped;
-    const wrapped = organizationRoleDataSource(ds, { organizationId, language, t: (k, options) => tRef.current(k, options) });
+    const wrapped = organizationRoleDataSource(ds, {
+      organizationId, language, t: (k, options) => tRef.current(k, options), addable: ownView && !!organizationId,
+    });
     held.current = { ds, key, wrapped };
     return wrapped;
   }, [organizationId, language]);
@@ -166,8 +186,11 @@ export function useOrganizationRoleColumn(objectName: string | undefined): Organ
     return {
       reads,
       columns: (viewId, columns) => (draws(viewId) ? withOrganizationRole(columns) : columns),
-      keepInOwnView: (viewId, config, hidden) => (draws(viewId) && !hidden?.includes(ORGANIZATION_ROLE_COLUMN)
-        ? { ...config, columns: withOrganizationRole(config.columns as Columns) }
+      inOwnView: (viewId, config, list) => (draws(viewId) && !list?.hiddenFields?.includes(ORGANIZATION_ROLE_COLUMN)
+        ? { ...config, columns: withOrganizationRole(config.columns as Columns, list?.columnState?.order) }
+        : config),
+      inSharedView: (config) => (Array.isArray(config.columns)
+        ? { ...config, columns: config.columns.filter((column) => columnIdentity(column) !== ORGANIZATION_ROLE_COLUMN) }
         : config),
     };
   }, [users, organizationId, reads]);

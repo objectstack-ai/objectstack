@@ -440,7 +440,7 @@ export function useObjectViewListRenderer({
 
     const renderListView = useCallback(({ schema: listSchema, dataSource: rawDs, onEdit: editHandler, className, refreshKey: pluginRefreshKey }: any) => {
         const shownDs = previewDrafts && rawDs ? previewDataSource(rawDs) : rawDs;
-        const ownDs = shownDs && organizationRole ? organizationRole.reads(shownDs) : shownDs;
+        const ownDs = shownDs && organizationRole ? organizationRole.reads(shownDs, activeIsPersonal) : shownDs;
         const ds = designModeRecordSource(ownDs ? stagedReads(ownDs) : ownDs, designModeRefusal);
         // Combine local refreshKey with the plugin ObjectView's refreshKey for full propagation
         const combinedRefreshKey = refreshKey + (pluginRefreshKey || 0);
