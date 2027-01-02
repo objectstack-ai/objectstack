@@ -405,3 +405,50 @@ describe('[#42700] the 304 and the kept verdicts follow a permission change', ()
         expect((await m.doors()).list).toEqual(['d_home']);
     });
 });
+
+describe('[#48507] what the menu opens is read at once', () => {
+    it('every dashboard and report is asked for before the first one answers, and no one waits on another', async () => {
+        const m = await mount();
+        const answer = m.getMetaItem.getMockImplementation()!;
+        const asked = new Set<string>();
+        let open!: () => void;
+        const everyoneAsked = new Promise<void>((resolve) => { open = resolve; });
+        // No document answers until all of them were asked for: read one after another, this never ends.
+        const wanted = new Set([...DASHBOARDS.map((d) => d.name), 'no_such_dashboard', ...REPORTS.map((r) => r.name)]);
+        m.getMetaItem.mockImplementation(async (request: any) => {
+            if (request.type !== 'dashboard' && request.type !== 'report') return answer(request);
+            asked.add(request.name);
+            if (asked.size === wanted.size) open();
+            await everyoneAsked;
+            return answer(request);
+        });
+        m.as('u_invoice');
+        const served = m.list();
+        await vi.waitFor(() => expect([...asked].sort()).toEqual([...wanted].sort()));
+        const { body } = await served;
+        expect(idsOf((body?.items ?? body).find((a: any) => a.name === 'crm'))).toEqual(without(GONE_WITHOUT_DEAL));
+    });
+
+    it('a dataset several of them show is read once, and so is each of them while the metadata stands', async () => {
+        const m = await mount();
+        m.as('u_invoice');
+        await m.list();
+        const reads = m.getMetaItem.mock.calls.map(([r]: any) => `${r.type}|${r.name}`).filter((k) => /^(dashboard|report|dataset)\|/.test(k));
+        expect(reads.length).toBe(new Set(reads).size);
+        expect(reads).toContain('dataset|deals');
+        m.getMetaItem.mockClear();
+        await m.list();
+        expect(m.getMetaItem.mock.calls.filter(([r]: any) => /^(dashboard|report|dataset)$/.test(r.type))).toEqual([]);
+    });
+
+    it('one that cannot be read keeps its entry and changes nothing for the others', async () => {
+        const m = await mount();
+        const answer = m.getMetaItem.getMockImplementation()!;
+        m.getMetaItem.mockImplementation(async (request: any) => {
+            if (request.type === 'dashboard' && request.name === 'deals_only') throw new Error('the store is down');
+            return answer(request);
+        });
+        m.as('u_invoice');
+        expect((await m.doors()).list).toEqual(without(['d_unserved_text', 'r_deal_report', 'r_joined_none', 'g_r']));
+    });
+});
