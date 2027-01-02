@@ -12,6 +12,7 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { LocalizationProvider } from '@object-ui/i18n';
 import type { ActionParamDef } from '@object-ui/core';
 import { ActionParamDialog } from './ActionParamDialog';
+import { ActionPreview } from './metadata-admin/previews/ActionPreview';
 
 const TODAY = { dialect: 'cel', source: 'today()' };
 const PARAMS: ActionParamDef[] = [
@@ -78,5 +79,12 @@ describe('ActionParamDialog: a date param whose default is today()', () => {
     await screen.findByLabelText('Note');
     confirm();
     await waitFor(() => expect(resolve).toHaveBeenCalledWith({ rule: TODAY, note: 'none' }));
+  });
+});
+
+describe("Studio's preview of the action", () => {
+  it('shows the expression, which stands for a day no preview can know', () => {
+    render(<ActionPreview type="action" name="a" draft={{ name: 'a', label: 'A', type: 'script', target: 'x', params: PARAMS }} locale="en-US" />);
+    expect(screen.getByDisplayValue('today()')).toBeTruthy();
   });
 });
