@@ -25,6 +25,7 @@ import {
     organizationOfKey,
     scopedDedupKey,
 } from './notify-dedup-key.js';
+import { companyOfNotifiedRecord, notAPositionRefusal } from './notify-record-company.js';
 import { resolveValueSlot, resolveValueSlotMap } from './value-slot-map.js';
 
 /**
@@ -57,6 +58,8 @@ export interface MessagingServiceSurface {
         organizationId?: string;
         /** The package the flow is shipped in, which a `queue:NAME` recipient is read from (ADR-0150 D3). */
         callerPackageId?: string;
+        /** Keep a `position:NAME` recipient to the holders whose post covers this company; `null`: a record marked with none. */
+        positionsWithinCompany?: { readonly company: string | null };
         channels?: string[];
     }): Promise<{
         notificationId: string;
@@ -1051,6 +1054,11 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
                     recipients: {
                         description: 'Who the notification goes to: a user id or an audience selector (such as team:ID) as a string, or a list of them — each entry a string or a CEL value envelope { dialect: \'cel\', source } evaluated per run; an entry that evaluates to a list adds each of its recipients, and with channels: email an address it evaluates to must be held by a member of the notification\'s organization (by a user, when the notification has none). An email address written out is sent as written: with channels: email to the address itself, and otherwise to the member who holds it, the node failing when no member does — as it does for an address an entry evaluates to. When channels name email and another channel, an address no member holds is mailed alone: the other channels deliver to a member, so they are not handed it. A single-brace {token} is refused. To mail a person who is not a user, use { emailField: \'FIELD\' } as the whole value, naming an email field of the record that triggered the flow, with channels: email; at most 5 such emails go to one address per hour.',
                     },
+                    withinRecordCompany: {
+                        type: 'boolean',
+                        title: 'Only within the record\'s company',
+                        description: 'Works only when every recipient is a position. Notifies only the holders whose post is in the company of the record, in one of its departments or above it. The record is the one this notification links to, or the one that started the flow; the step fails when there is none. A record of no company notifies the holders at the top of the group. Changes nothing with fewer than two companies.',
+                    },
                     // The form edits the bare-string spelling of these two
                     // template slots; the contract (`NotifyConfigSchema`) also
                     // takes the `{ dialect: 'template', source }` envelope that
@@ -1212,6 +1220,8 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
             } else {
                 const audience = resolveRecipients(engine, cfg.recipients, variables, context);
                 if (!audience.ok) return { success: false, error: audience.error };
+                const notAPosition = cfg.withinRecordCompany ? notAPositionRefusal(audience.value.recipients) : undefined;
+                if (notAPosition !== undefined) return { success: false, error: notAPosition };
                 const mails = toStringList(cfg.channels).includes('email');
                 const screened = mails
                     ? await screenComputedAddresses(getData(), audience.value.recipients, audience.value.computed, organizationOfNotification)
@@ -1350,6 +1360,13 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
                 };
             }
 
+            // [ADR-0117 D6] Read before anything is sent or counted: a step that
+            // cannot tell the company sends nothing and fails.
+            const recordCompany = cfg.withinRecordCompany
+                ? await companyOfNotifiedRecord(getData(), cfg, { object: sourceObject, id: sourceId.value }, trigger)
+                : undefined;
+            if (recordCompany && !recordCompany.ok) return { success: false, error: recordCompany.error };
+
             // [#11303] The organization this notification belongs to, THREADED
             // from the run's own acting context — never fabricated.
             //
@@ -1465,6 +1482,7 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
                     // decides the owner of an emit that carries none (above).
                     ...(organizationId ? { organizationId } : {}),
                     ...(queueCallerPackageId ? { callerPackageId: queueCallerPackageId } : {}),
+                    ...(recordCompany ? { positionsWithinCompany: { company: recordCompany.company } } : {}),
                 };
                 // [#25990] A written-out address only the email channel can
                 // deliver is emitted apart, on that channel alone, so no other

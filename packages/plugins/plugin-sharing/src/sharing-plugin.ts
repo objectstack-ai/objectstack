@@ -45,7 +45,7 @@ import type {
   IMetadataService,
   IObjectQLEngine,
 } from '@objectstack/spec/contracts';
-import { MULTI_COMPANY_GATE_SERVICE, OWNERSHIP_QUEUE_SERVICE, type IMultiCompanyGate } from '@objectstack/spec/contracts';
+import { MULTI_COMPANY_GATE_SERVICE, OWNERSHIP_QUEUE_SERVICE, POSITION_COMPANY_HOLDERS_SERVICE, type IMultiCompanyGate } from '@objectstack/spec/contracts';
 // [commit 8e13ca876] The share-link routes' context is the FULL authorization envelope —
 // it feeds enforcement (`engine.find`), so it is an `ExecutionContext`, never
 // the route-local `ShareLinkExecutionContext`.
@@ -74,6 +74,7 @@ import {
 } from './objects/index.js';
 import { SysQueueDetailPage } from './sys-queue.page.js';
 import { watchHeldReads } from './held-request-reads.js';
+import { positionCompanyHoldersService } from './position-company-holders.js';
 import { OwnershipQueueService, specsReadBusinessUnits, type OwnershipQueueEngine } from './ownership-queue-service.js';
 import { bindQueueGuards, bindQueueRecipientRecompute, reportShadowedAuthoredQueues } from './queue-hooks.js';
 import { bindAssignmentRuleGuards, reportShadowedAuthoredAssignmentRules } from './assignment-rule-hooks.js';
@@ -1068,6 +1069,12 @@ export class SharingServicePlugin implements Plugin {
       logger: ctx.logger as any,
     });
     ctx.registerService(OWNERSHIP_QUEUE_SERVICE, this.queues);
+    // [ADR-0117 D6] Who holds a position in which company, for a notification
+    // kept within the company of its record. The engine is resolved at use.
+    ctx.registerService(POSITION_COMPANY_HOLDERS_SERVICE, positionCompanyHoldersService(() => {
+      if (this.engine) return this.engine;
+      try { return ctx.getService<SharingEngine>('objectql'); } catch { return null; }
+    }));
     // [#44727] The package's HTTP doors, for a host that owns the socket on this
     // kernel's behalf: a hosted environment kernel registers no HTTP server, so
     // the `kernel:ready` mount finds none and the doors would be served nowhere.

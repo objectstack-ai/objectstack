@@ -333,6 +333,9 @@ const NOTIFY_RECIPIENTS_RULE =
   + 'email-field recipient, `{ emailField: \'applicant_email\' }`, the address in an `email`-typed field of the '
   + 'record that triggered the flow.';
 
+/** A recipient string that names a position, read as the messaging service reads it. */
+const POSITION_RECIPIENT = /^\s*position:\s*\S/;
+
 /** Why a `recipients` value the union refuses is refused — naming the list entry that is not one. */
 function notifyRecipientsRefusal(input: unknown): string {
   if (Array.isArray(input)) {
@@ -697,6 +700,21 @@ export const NotifyConfigSchema = lazySchema(() => strictObject({
       + 'name `email` mails nobody, and its computed recipients go to the messaging service as before.',
     ),
   /**
+   * [ADR-0117 D6] Keep a position to the company of the record: the key a
+   * sharing rule has as `sharedWith.withinRecordCompany`, answered by the same
+   * reading. Refused below beside any written recipient that is no position.
+   */
+  withinRecordCompany: z.boolean().optional()
+    .describe(
+      'Only with `position:NAME` recipients. `true` notifies only the holders of the position whose post covers the '
+      + 'company the record is marked with: a post in that company or one of its departments, or above it, the top of '
+      + 'the group included. The record is the one `sourceObject` and `sourceId` name, or, with neither written, the '
+      + 'one that started the run; the step fails, and sends nothing, when there is no such record or it no longer '
+      + 'exists. A record marked with no company goes to the holders at the top of the group, and to nobody where no '
+      + 'unit stands above the companies. Off by default: every holder of the position, whatever company they work in. '
+      + 'It changes nothing in an organization with fewer than two companies',
+    ),
+  /**
    * Inline notification title — the NON-localizable content path, and a
    * template slot (see the docblock above). Required unless `template` is set
    * (the superRefine below owes one of the two).
@@ -858,6 +876,28 @@ export const NotifyConfigSchema = lazySchema(() => strictObject({
           + (cfg.channels === undefined
             ? 'With no `channels`, the node would fan out to the inbox, which an address has none of.'
             : `This node names ${channels.length === 0 ? 'no channel' : channels.map((c) => `\`${c}\``).join(', ')}.`),
+      });
+    }
+  }
+  // [ADR-0117 D6] The key reads the unit a post is held at, and only a position
+  // is held at one. Beside anything else `true` would say something the step does
+  // not do, so it is refused. `false` is what the designer's switch writes when
+  // it is turned off again, and is true of every recipient. What an envelope
+  // evaluates to is the executor's to judge.
+  if (cfg.withinRecordCompany === true) {
+    const written = Array.isArray(cfg.recipients) ? cfg.recipients : [cfg.recipients];
+    const other = written.find((entry) => (typeof entry === 'string'
+      ? !POSITION_RECIPIENT.test(entry)
+      : isEmailFieldRecipientShaped(entry)));
+    if (other !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['withinRecordCompany'],
+        message:
+          '`withinRecordCompany` works only when every recipient is a position, written `position:NAME` (got '
+          + `${typeof other === 'string' ? `\`${other}\`` : 'an email-field recipient'}). It picks the holders of a `
+          + 'position by the business unit their post is held at, and no other recipient has such a post. Remove the '
+          + 'key, or notify the other recipients from a `notify` node of their own.',
       });
     }
   }
