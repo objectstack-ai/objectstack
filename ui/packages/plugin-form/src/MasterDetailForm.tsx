@@ -34,7 +34,7 @@ import React, { Suspense, useCallback, useContext, useEffect, useLayoutEffect, u
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { documentLineOrder, fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type LineOrderEntry, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
-import { computeRow, totalAwaitsSave, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, openLinePicks, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, withStoredFiles, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LinePickHost, type LookupAutofillByField } from '@object-ui/fields';
+import { computeRow, totalAwaitsSave, decimalSum, isUntouchedNewRow, lineAmountRefusals, refusedLinesText, LineItemsField, preloadGridField, lookupAutofillByField, openLinePicks, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, withStoredFiles, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LinePickHost, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, cn, toast, FormErrorCount, FormErrorCountContext, FormKeepsInputContext, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
@@ -2750,6 +2750,28 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       const totalled = new Map<string, Pick<TotalledLines, 'amountField' | 'totalField' | 'totalOf'>>();
       const headerFeed = headerReadRef.current?.feed;
       const headerNow = headerFeed && headerAsStored(headerFeed);
+      // objectstack#48064 — an amount the line grid marks is never sent. Refused
+      // by throwing, so the header form says why, as for a refused batch.
+      const refused = entries.flatMap((e) => {
+        const childFields = childSchemasRef.current[e.config.childObject]?.fields as Record<string, unknown> | undefined;
+        const lines = lineAmountRefusals({
+          columns: e.config.columns ?? [],
+          rows: rowStateRef.current[e.id]?.rows ?? [],
+          storedRows: rowStateRef.current[e.id]?.original,
+          tenantCurrency: homeCurrency,
+          columnCurrencies: followedColumnCurrencies(
+            e.parentCurrencyFields ?? parentCurrencyFieldsOf(childFields, e.config.relationshipField), headerNow, homeCurrency,
+          ),
+          columnFields: e.currencyFields ?? currencyFieldDefsOf(childFields),
+          fieldAccess: lineFieldAccess(permsRef.current, e.config.childObject, childSchemasRef.current[e.config.childObject]),
+          t,
+        });
+        return lines.length > 0 ? [{ id: e.id, lines }] : [];
+      });
+      if (refused.length > 0) {
+        slotStore.refuse(refused.map((e) => e.id));
+        throw new Error(refusedLinesText(refused.flatMap((e) => e.lines), t));
+      }
       untouchedSkippedRef.current = entries
         .filter((e) => e.config.relationshipField)
         .reduce((n, e) => n + (rowStateRef.current[e.id]?.rows ?? []).filter(isUntouchedNewRow).length, 0);

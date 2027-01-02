@@ -5259,7 +5259,8 @@ ComponentRegistry.register('form',
             <Alert
               ref={submitBannerRef}
               variant={submitNotice ? 'default' : 'destructive'}
-              className={cn('mb-4', submitNotice && NOTICE_TONE)}
+              // Scrolled to, it stops below the section navigation a long form pins to its top.
+              className={cn('mb-4 scroll-mt-16', submitNotice && NOTICE_TONE)}
               data-form-not-executed={submitNotice === 'notExecuted' ? '' : undefined}
             >
               <AlertCircle className="h-4 w-4" />
