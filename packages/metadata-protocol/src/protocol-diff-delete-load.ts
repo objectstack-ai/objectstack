@@ -798,7 +798,10 @@ export class ProtocolDiffDeleteLoadFacet {
                 // ({@link packagelessAddress}), read from the rows at the state
                 // it removes: the one package those rows are bound to, the
                 // package-unbound row when they are bound to none, and a
-                // refusal when they are bound to two or more. A draft discard
+                // refusal when they are bound to two or more. [#48176] One state
+                // differs from the save: {@link bareRemovalTakesEnvironmentRow}
+                // takes the unbound row where two enabled packages hold the
+                // name. A draft discard
                 // reads the draft rows, so it removes the draft that exists,
                 // wherever the draft save put it (#11087).
                 //

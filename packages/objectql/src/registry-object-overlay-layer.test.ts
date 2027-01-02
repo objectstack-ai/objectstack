@@ -325,9 +325,10 @@ describe('ADR-0029 D9.5 — the single-owner assertion, unchanged, plus one clas
 
     expect(kinds(r, 'myapp_invoice')).toEqual(['overlay']);
     expect(() => r.assertSingleOwnerPerObject()).toThrow(/orphan overlay layer/);
-    // [#48176] The way out is a request, not a table to edit.
-    expect(() => r.assertSingleOwnerPerObject()).toThrow('remove the stored overlay with DELETE /api/v1/meta/object/myapp_invoice');
-    expect(() => r.assertSingleOwnerPerObject()).not.toThrow(/sys_metadata row/);
+    // [#48176] Two ways out: a request on a running server (`protocol-object-overlay-layer.test.ts`
+    // sends it), and the row where no server takes one.
+    expect(() => r.assertSingleOwnerPerObject()).toThrow('on a running server with DELETE /api/v1/meta/object/myapp_invoice');
+    expect(() => r.assertSingleOwnerPerObject()).toThrow('where the server does not start, delete its sys_metadata row');
     // …and it is not mis-described as an extender problem.
     expect(() => r.assertSingleOwnerPerObject()).not.toThrow(/only extend contributions/);
   });

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// [#48176, ADR-0131 D6, ADR-0146 D3] Two enabled packages ship a page, a dataset
-// and a book of one name. An old row of no package is stored for each, and the
+// [#48176, ADR-0131 D6, ADR-0146 D3] Two enabled packages ship a page, a dataset,
+// a book and an app of one name. An old row of no package is stored for each, and the
 // first package's item is customized in its `.custom` package.
 //
 //  - The start-up line `metadata_sealed_overlay_unserved` names the old row. It
@@ -30,7 +30,7 @@ import { loadArtifactBundle } from './load-artifact-bundle.js';
 const A = 'com.qa.alpha';
 const B = 'com.qa.beta';
 const PAIR = `${A}.custom`;
-const NAMES = { page: 'shared_page', dataset: 'shared_set', book: 'shared_book' } as const;
+const NAMES = { page: 'shared_page', dataset: 'shared_set', book: 'shared_book', app: 'shared_app' } as const;
 type Type = keyof typeof NAMES;
 const TYPES = Object.keys(NAMES) as Type[];
 
@@ -42,11 +42,12 @@ const bodyOf = (type: Type, label: string): Record<string, unknown> => ({
         measures: [{ name: 'people', aggregate: 'count' }],
     },
     book: { name: NAMES.book, label, groups: [] },
+    app: { name: NAMES.app, label, navigation: [{ id: 'nav_page', type: 'page', label: 'Page', pageName: NAMES.page }] },
 })[type];
 
 interface Booted { kernel: ObjectKernel; engine: ObjectQL; protocol: any }
 
-/** Boots over `root`'s database; `shippers` are the packages, by short name, that ship the three items. */
+/** Boots over `root`'s database; `shippers` are the packages, by short name, that ship the four items. */
 async function boot(root: string, environmentId: string | undefined, shippers: readonly string[]): Promise<Booted> {
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
     const engine = new ObjectQL();
@@ -62,6 +63,7 @@ async function boot(root: string, environmentId: string | undefined, shippers: r
                     pages: [bodyOf('page', `${name} item`)],
                     datasets: [bodyOf('dataset', `${name} item`)],
                     books: [bodyOf('book', `${name} item`)],
+                    apps: [bodyOf('app', `${name} item`)],
                 } : {}),
             },
         })),
