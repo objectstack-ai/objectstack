@@ -2923,7 +2923,7 @@ interface CountryValueEditorProps {
 function CountryValueEditor({ widget: Widget, field, value, multiple, onChange, testId }: CountryValueEditorProps) {
   const { t } = useSafeFilterTranslation()
   const held = multiple ? normalizeToArray(value) : []
-  const placeholder = t(multiple ? "filterBuilder.addValue" : "filterBuilder.selectValue")
+  const placeholder = t("filterBuilder.selectValue")
   const pick = (next: unknown) => {
     const code = typeof next === "string" ? next : ""
     if (!multiple) onChange(code)
