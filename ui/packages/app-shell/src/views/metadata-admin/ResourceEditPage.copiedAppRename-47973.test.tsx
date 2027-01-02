@@ -74,7 +74,7 @@ const mockClient = vi.hoisted(() => {
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./useMetadata')>()),
   useMetadataClient: () => mockClient,
-  useMetadataTypes: () => ({ entries: [{ type: 'page', name: 'page', label: 'Page', allowEnvironmentOverlay: true }] }),
+  useMetadataTypes: () => ({ entries: [{ type: 'page', name: 'page', label: 'Page', allowEnvironmentOverlay: true }, { type: 'action', name: 'action', label: 'Action', allowEnvironmentOverlay: true }] }),
 }));
 vi.mock('../../layout/designModeMenuSave', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -92,10 +92,12 @@ function StubCanvas({ draft, onPatch }: { draft: Body; onPatch?: (patch: Body) =
     <>
       <input aria-label="canvas name" value={draft.label ?? ''} onChange={(e) => onPatch?.({ label: e.target.value })} />
       <button type="button" onClick={() => onPatch?.({ template: 'wide' })}>widen</button>
+      <button type="button" onClick={() => onPatch?.({ objectName: 'crm_deal' })}>move</button>
     </>
   );
 }
 const realPreview = getMetadataPreview('page');
+const realActionPreview = getMetadataPreview('action');
 
 beforeEach(() => {
   srv.page = { ...PAGE };
@@ -109,17 +111,18 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   if (realPreview) registerMetadataPreview('page', realPreview);
+  if (realActionPreview) registerMetadataPreview('action', realActionPreview);
   window.history.replaceState(null, '', '/');
 });
 
-function mount(language: string) {
-  const at = `/metadata/page/home?package=${COPY}`;
+function mount(language: string, type = 'page', name = 'home') {
+  const at = `/metadata/${type}/${name}?package=${COPY}`;
   window.history.replaceState(null, '', at);
   const instance = createI18n({ defaultLanguage: language, detectBrowserLanguage: false, resources: { [language]: {} } });
   render(
     <I18nProvider instance={instance}>
       <MemoryRouter initialEntries={[at]}>
-        <MetadataResourceEditPage type="page" name="home" />
+        <MetadataResourceEditPage type={type} name={name} />
       </MemoryRouter>
     </I18nProvider>,
   );
@@ -217,6 +220,41 @@ describe('an item renamed on its page in an app installed as a copy (objectstack
     await save();
     await waitFor(() => expect(items()).toEqual(['translation/crm_zh_cn']), { timeout: 8000 });
     expect(srv.page).toStrictEqual(PAGE);
+  });
+
+  it('an action moved to another object keeps its page open, and the name typed on it', async () => {
+    registerMetadataPreview('action', StubCanvas as never);
+    srv.page = { name: 'convert', label: 'Convert', type: 'script', target: 'convert', objectName: 'crm_lead' };
+    srv.translations = [{ ...itemOf('zh-CN'), objects: { crm_lead: { _actions: { convert: { label: '转换' } } }, crm_deal: { _actions: { convert: { label: '转成商机' } } } } }];
+    mount('zh-CN', 'action', 'convert');
+    const input = await screen.findByLabelText('canvas name', undefined, { timeout: 8000 });
+    expect(input).toHaveValue('转换');
+    const reads = () => mockClient.list.mock.calls.filter(([type]) => type === 'translation').length;
+    const before = reads();
+    // A second read would find the server gone.
+    srv.reading = () => Promise.reject(new Error('the list was refused'));
+    fireEvent.click(screen.getByText('move'));
+    // Looked up where the action stands now, in what was read.
+    expect(screen.getByLabelText('canvas name')).toBe(input);
+    expect(input).toHaveValue('转成商机');
+    rename(input, '成交');
+    fireEvent.click(screen.getByText('widen'));
+    expect(screen.getByLabelText('canvas name')).toBe(input);
+    expect(input).toHaveValue('成交');
+    expect(reads()).toBe(before);
+  });
+
+  it('an action with a name typed and not saved keeps both when its object changes', async () => {
+    registerMetadataPreview('action', StubCanvas as never);
+    srv.page = { name: 'convert', label: 'Convert', type: 'script', target: 'convert', objectName: 'crm_lead' };
+    srv.translations = [{ ...itemOf('zh-CN'), objects: { crm_lead: { _actions: { convert: { label: '转换' } } } } }];
+    mount('zh-CN', 'action', 'convert');
+    const input = await screen.findByLabelText('canvas name', undefined, { timeout: 8000 });
+    rename(input, '转为商机');
+    fireEvent.click(screen.getByText('move'));
+    expect(screen.getByLabelText('canvas name')).toBe(input);
+    expect(input).toHaveValue('转为商机');
+    expect(screen.queryByText('正在加载 action/convert…')).toBeNull();
   });
 
   it('translations that cannot be read are said, and no name can be typed', async () => {

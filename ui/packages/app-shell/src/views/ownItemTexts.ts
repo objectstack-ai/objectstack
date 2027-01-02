@@ -155,14 +155,35 @@ export async function readHeldTexts(
   item: { readonly type: string; readonly name: string; readonly packageId: string; readonly language: string; readonly doc: ItemDocument },
   readLocales: () => Promise<DeploymentLocales | null> = fetchDeploymentLocales,
 ): Promise<HeldTexts | null> {
-  const { type, name } = item;
-  const node = heldTextNode(type, name, item.doc);
-  if (!node) return null;
-  const rows = (await client.list('translation', { packageId: item.packageId })).filter((row) => isRecord(row) && typeof row.locale === 'string');
+  const node = heldTextNode(item.type, item.name, item.doc);
+  return node && heldTextsAt(item, node, await readStoredTexts(client, item.packageId, item.language, readLocales));
+}
+
+/** The translation items a package stores in one language. */
+interface StoredTexts {
+  readonly locale: string;
+  readonly source: boolean;
+  readonly items: Awaited<ReturnType<typeof translationItemsIn>>;
+}
+
+async function readStoredTexts(
+  client: Pick<TranslationItemClient, 'list'>,
+  packageId: string,
+  language: string,
+  readLocales: () => Promise<DeploymentLocales | null> = fetchDeploymentLocales,
+): Promise<StoredTexts | null> {
+  const rows = (await client.list('translation', { packageId })).filter((row) => isRecord(row) && typeof row.locale === 'string');
   if (rows.length === 0) return null;
-  const { locale, source } = labelLanguageOf(item.language, await readLocales());
-  const items = await translationItemsIn({ list: async () => rows }, item.packageId, locale);
-  return { type, name, packageId: item.packageId, locale, source, node, at: (path) => storedTextAt(items, [...node, ...path]) };
+  const { locale, source } = labelLanguageOf(language, await readLocales());
+  return { locale, source, items: await translationItemsIn({ list: async () => rows }, packageId, locale) };
+}
+
+/** The texts of the item at `node` of what its package stores. */
+function heldTextsAt(item: { readonly type: string; readonly name: string; readonly packageId: string }, node: TextPath, stored: StoredTexts | null): HeldTexts | null {
+  if (!stored) return null;
+  const { type, name, packageId } = item;
+  const { locale, source, items } = stored;
+  return { type, name, packageId, locale, source, node, at: (path) => storedTextAt(items, [...node, ...path]) };
 }
 
 /** The translations typed and not saved yet, by `textKey` below the item's node; `null` drops one. */
@@ -326,31 +347,35 @@ interface HeldRead {
 function useHeldRead(options: HeldTextsOptions): HeldRead {
   const { client, type, name, packageId, doc, reads } = options;
   const { language } = useObjectTranslation();
+  // An action's place follows the object its document names, which an edit can
+  // change: it is looked up again in what was read, never read again for it.
   const node = JSON.stringify(name ? heldTextNode(type, name, doc) : null);
-  const of = JSON.stringify([type, name, packageId, language, node]);
-  const [read, setRead] = React.useState<(Omit<HeldRead, 'reading'> & { readonly of: string }) | null>(null);
   const asked = !!packageId && !!language && node !== 'null';
-  const docRef = React.useRef(doc);
-  React.useLayoutEffect(() => {
-    docRef.current = doc;
-  });
+  const of = JSON.stringify([type, name, packageId, language]);
+  const [read, setRead] = React.useState<{ readonly of: string; readonly stored: StoredTexts | null; readonly unread: unknown } | null>(null);
   React.useEffect(() => {
     if (!asked || !packageId) return;
     let live = true;
-    void readHeldTexts(client, { type, name, packageId, language, doc: docRef.current }).then(
-      (held) => {
-        if (live) setRead({ of, held, unread: null });
+    void readStoredTexts(client, packageId, language).then(
+      (stored) => {
+        if (live) setRead({ of, stored, unread: null });
       },
       (err: unknown) => {
-        if (live) setRead({ of, held: null, unread: err ?? new Error('translation') });
+        // A later read that fails leaves the page as it is, with what was typed on it.
+        if (live) setRead((prev) => (prev?.of === of && !prev.unread ? prev : { of, stored: null, unread: err ?? new Error('translation') }));
       },
     );
     return () => {
       live = false;
     };
-  }, [client, type, name, packageId, language, asked, of, reads]);
+  }, [client, packageId, language, asked, of, reads]);
   const known = asked && read?.of === of ? read : null;
-  return { held: known?.held ?? null, reading: asked && !known, unread: known?.unread ?? null };
+  const stored = known?.stored ?? null;
+  const held = React.useMemo(
+    () => (packageId ? heldTextsAt({ type, name, packageId }, JSON.parse(node) as TextPath, stored) : null),
+    [type, name, packageId, node, stored],
+  );
+  return { held, reading: asked && !known, unread: known?.unread ?? null };
 }
 
 /** Whether a translation stands in for one of `doc`'s texts, those `which` picks when given. */
