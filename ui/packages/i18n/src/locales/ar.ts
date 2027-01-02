@@ -263,6 +263,8 @@ const ar = {
     clearedOnHide: "تم مسح ما لم يعد ينطبق على القيم الحالية: {{fields}}",
     visibleWhenFaulted: "تعذّر الإرسال: تعذّر تقييم قاعدة visibleWhen لـ {{fields}}. يجب إصلاح القاعدة قبل أن يصبح إرسال هذا النموذج ممكنًا.",
     uiReadonlyWhenFaulted: "تعذّر الإرسال: تعذّر تقييم قاعدة uiReadonlyWhen لـ {{fields}}. يجب إصلاح القاعدة قبل أن يصبح إرسال هذا النموذج ممكنًا.",
+    hiddenPart: "{{place}} (غير معروض الآن): {{reasons}}",
+    hiddenPartToShow: "{{place}} (غير معروض الآن): {{reasons}}. لعرضه، غيّر {{fields}}.",
     discardTitle: "تجاهل التغييرات؟",
     discardMessage: "لديك تغييرات غير محفوظة. إذا أغلقت هذا النموذج الآن، ستفقد تعديلاتك.",
     // objectui#4024 — the create/edit dialog's `sr-only` accessible

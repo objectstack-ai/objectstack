@@ -355,6 +355,11 @@ const en = {
     // to anything the person filling the form can type.
     visibleWhenFaulted: "Can't submit: the visibleWhen rule of {{fields}} could not be evaluated. The rule must be fixed before this form can be submitted.",
     uiReadonlyWhenFaulted: "Can't submit: the uiReadonlyWhen rule of {{fields}} could not be evaluated. The rule must be fixed before this form can be submitted.",
+    // A save refused over a value that a rule hides (objectstack#48364):
+    // `place` is the hidden table, group or field, `reasons` the server's own
+    // sentences, `fields` the fields whose values hide it.
+    hiddenPart: '{{place}} (not shown now): {{reasons}}',
+    hiddenPartToShow: '{{place}} (not shown now): {{reasons}}. To show it, change {{fields}}.',
     fieldRequired: 'This field is required',
     saveError: 'Failed to save',
     unsavedChanges: 'You have unsaved changes. Are you sure you want to leave?',

@@ -256,6 +256,8 @@ const ru = {
     clearedOnHide: "Очищено то, что больше не применимо к текущим значениям: {{fields}}",
     visibleWhenFaulted: "Невозможно отправить: не удалось вычислить правило visibleWhen для {{fields}}. Правило нужно исправить, прежде чем эту форму можно будет отправить.",
     uiReadonlyWhenFaulted: "Невозможно отправить: не удалось вычислить правило uiReadonlyWhen для {{fields}}. Правило нужно исправить, прежде чем эту форму можно будет отправить.",
+    hiddenPart: "{{place}} (сейчас не показано): {{reasons}}",
+    hiddenPartToShow: "{{place}} (сейчас не показано): {{reasons}}. Чтобы показать, измените {{fields}}.",
     discardTitle: "Отменить изменения?",
     discardMessage: "Есть несохранённые изменения. Если закрыть форму сейчас, правки будут потеряны.",
     // objectui#4024 — the create/edit dialog's `sr-only` accessible

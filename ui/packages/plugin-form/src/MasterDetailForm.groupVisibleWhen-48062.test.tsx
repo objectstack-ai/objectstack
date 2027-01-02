@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { registerAllFields } from '@object-ui/fields';
+import { LocalizationProvider } from '@object-ui/i18n';
 import { PredicateScopeProvider } from '@object-ui/react';
 import { MasterDetailForm } from './MasterDetailForm';
 
@@ -155,5 +156,103 @@ describe('MasterDetailForm — a group-placed table follows its group\'s visible
     const fault = setup('record.no_such_field.deep == 1', { layout: { sections: SECTIONS([['ref']]) } });
     await ready(fault.container);
     await waitFor(() => expect(table(fault.container)).toBeNull());
+  });
+});
+
+describe('MasterDetailForm — a save refused over a hidden part says where it is (objectstack#48364)', () => {
+  const refuse = (fieldsRefused: Array<{ field: string; message: string }>, index: number) =>
+    Object.assign(new Error(fieldsRefused.map((f) => f.message).join('; ')), {
+      code: 'VALIDATION_FAILED',
+      httpStatus: 400,
+      details: { fields: fieldsRefused.map((f) => ({ ...f, code: 'required' })), failedOperation: { index, object: index === 0 ? 'po' : 'po_line' } },
+    });
+  const banner = async (c: HTMLElement) => {
+    await waitFor(() => expect(c.querySelector('[role="alert"]')).not.toBeNull());
+    return c.querySelector('[role="alert"]')!.textContent;
+  };
+  async function refusedSave(error: Error, options: Parameters<typeof setup>[1] & { rule?: string; hide?: boolean } = {}) {
+    const { rule = "record.ref != 'hide'", hide = true, ...rest } = options;
+    const { container, batchTransaction } = setup(rule, rest);
+    batchTransaction.mockRejectedValue(error);
+    await ready(container);
+    fireEvent.click(await screen.findByTestId('line-items-add'));
+    // A line nobody touched is not sent.
+    const qtyInput = await waitFor(() => {
+      const el = table(container)?.querySelector('input') as HTMLInputElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    fireEvent.change(qtyInput, { target: { value: '7' } });
+    fireEvent.blur(qtyInput);
+    if (hide) {
+      type(container, 'ref', 'hide');
+      await waitFor(() => expect(table(container)).toBeNull());
+    }
+    fireEvent.click(screen.getByTestId('md-form-submit'));
+    await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
+    return container;
+  }
+  const qty = [{ field: 'qty', message: 'Qty is required' }];
+  const IN_LINES = 'Order lines (not shown now): Qty is required. To show it, change Ref.';
+
+  it.each([
+    ['placed at its group', {}],
+    ['in its own place, where no section names a group', { sections: SECTIONS([['ref']]) }],
+  ])('a line of a hidden table, %s', async (_name, layout) => {
+    const container = await refusedSave(refuse(qty, 1), { layout });
+    expect(await banner(container)).toBe(IN_LINES);
+    expect(table(container)).toBeNull();
+  });
+
+  it('control: with the table drawn the reason stands alone', async () => {
+    expect(await banner(await refusedSave(refuse(qty, 1), { hide: false }))).toBe('Qty is required');
+  });
+
+  it("a hidden line's field that the header has too is not put under the header's input", async () => {
+    const container = await refusedSave(refuse([{ field: 'ref', message: 'Ref is required' }], 1));
+    expect(await banner(container)).toBe('Order lines (not shown now): Ref is required. To show it, change Ref.');
+    expect(container.querySelector('input[name="ref"]')!.getAttribute('aria-invalid')).not.toBe('true');
+  });
+
+  it('a field of a hidden group names the group', async () => {
+    const container = await refusedSave(refuse([{ field: 'memo', message: 'Memo is required' }], 0));
+    expect(await banner(container)).toBe('Twin (not shown now): Memo is required. To show it, change Ref.');
+  });
+
+  it('an amount with too many decimals in a hidden table says the same, and nothing is sent', async () => {
+    const schema = (name: string) => (name === 'po'
+      ? {
+          name,
+          fieldGroups: [{ key: 'header', label: 'Header' }, { key: 'lines', label: 'Lines', relatedList: 'po_line', visibleWhen: { dialect: 'cel', source: "record.ref != 'hide'" } }],
+          fields: { ref: { type: 'text', label: 'Ref', group: 'header' } },
+        }
+      : { name, fields: { total: { type: 'currency', label: 'Total' } } });
+    const batchTransaction = vi.fn();
+    const dataSource = {
+      getObjectSchema: vi.fn(async (name: string) => schema(name)),
+      find: vi.fn(async () => ({ data: [] })), findOne: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), bulk: vi.fn(), batchTransaction,
+    } as any;
+    const { container } = render(
+      <LocalizationProvider value={{ locale: 'en-US', timezone: 'UTC', currency: 'USD' } as any}>
+        <MasterDetailForm
+          schema={{ objectName: 'po', mode: 'create', details: [{ childObject: 'po_line', relationshipField: 'po', title: 'Order lines', columns: [{ name: 'total', label: 'Total', type: 'currency' }] }] } as any}
+          dataSource={dataSource}
+        />
+      </LocalizationProvider>,
+    );
+    await ready(container);
+    fireEvent.click(await screen.findByTestId('line-items-add'));
+    const total = await waitFor(() => {
+      const el = container.querySelector('[data-cell="0-0"]') as HTMLInputElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    fireEvent.change(total, { target: { value: '12.999' } });
+    fireEvent.blur(total);
+    type(container, 'ref', 'hide');
+    await waitFor(() => expect(table(container)).toBeNull());
+    fireEvent.click(screen.getByTestId('md-form-submit'));
+    expect(await banner(container)).toBe('Order lines (not shown now): Row 1: Decimal places allowed in Total: 2. To show it, change Ref.');
+    expect(batchTransaction).not.toHaveBeenCalled();
   });
 });

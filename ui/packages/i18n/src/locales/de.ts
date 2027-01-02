@@ -249,6 +249,8 @@ const de = {
     clearedOnHide: "Geleert, was für die aktuellen Werte nicht mehr gilt: {{fields}}",
     visibleWhenFaulted: "Absenden nicht möglich: Die visibleWhen-Regel von {{fields}} konnte nicht ausgewertet werden. Die Regel muss korrigiert werden, bevor dieses Formular abgesendet werden kann.",
     uiReadonlyWhenFaulted: "Absenden nicht möglich: Die uiReadonlyWhen-Regel von {{fields}} konnte nicht ausgewertet werden. Die Regel muss korrigiert werden, bevor dieses Formular abgesendet werden kann.",
+    hiddenPart: "{{place}} (derzeit nicht angezeigt): {{reasons}}",
+    hiddenPartToShow: "{{place}} (derzeit nicht angezeigt): {{reasons}}. Um es anzuzeigen, ändern Sie {{fields}}.",
     discardTitle: "Änderungen verwerfen?",
     discardMessage: "Sie haben ungespeicherte Änderungen. Wenn Sie dieses Formular jetzt schließen, gehen Ihre Bearbeitungen verloren.",
     // objectui#4024 — the create/edit dialog's `sr-only` accessible

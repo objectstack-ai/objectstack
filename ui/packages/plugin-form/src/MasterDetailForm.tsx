@@ -1018,6 +1018,8 @@ interface MasterDetailLinesProps {
   recomputeLineRef: React.MutableRefObject<((entryId: string, row: Record<string, any>, before: Record<string, any>) => Record<string, any>) | null>;
   /** The collections that take a new line now, by entry id: as their grid's own Add does. */
   addableRef: React.MutableRefObject<Record<string, boolean>>;
+  /** What each collection is called on the form and the rule of the group that places it, by entry id (objectstack#48364). */
+  placesRef: React.MutableRefObject<Record<string, { place: string; rule: unknown }>>;
   /**
    * The PARENT object's name, for the `underivable` config hint — "which parent
    * this collection could not be linked to" is half the diagnosis, and the
@@ -1079,6 +1081,25 @@ const preventSubmit = (event: React.FormEvent) => event.preventDefault();
 /** The outcome of an edit save that changed neither the header nor any line. */
 const NOTHING_TO_WRITE: OccBatchOutcome = { status: 'saved', result: { results: [] } };
 
+/** The position of the operation the server names as the failed one. */
+function failedOperationOf(err: unknown): number | undefined {
+  const index = (err as { details?: { failedOperation?: { index?: unknown } } } | null)?.details?.failedOperation?.index;
+  return typeof index === 'number' ? index : undefined;
+}
+
+const carries = (op: BatchTransactionOperation | undefined, field: string): boolean =>
+  !!op && op.action !== 'delete' && !!op.data && Object.prototype.hasOwnProperty.call(op.data, field);
+
+/**
+ * The fields a batch refused on its lines names, told from the header's own by
+ * the evidence {@link refusedChildObjects} reads. Not asked that each is a key
+ * some line carries: a required cell left empty may have been sent without one.
+ */
+function refusedLineFields(err: unknown, ops: readonly BatchTransactionOperation[], parentIndex: number): string[] {
+  const named = (extractFieldErrors(err) ?? []).map(({ field }) => field);
+  return failedOperationOf(err) !== undefined ? named : named.filter((field) => !carries(ops[parentIndex], field));
+}
+
 /**
  * The child objects a refused batch was refused on, presented from the
  * refusal and never re-derived (the record page's `attributeRecordEditRefusal`
@@ -1095,13 +1116,11 @@ function refusedChildObjects(
   parentIndex: number,
 ): Set<string> {
   const out = new Set<string>();
-  const failed = (err as { details?: { failedOperation?: { index?: unknown } } } | null)?.details?.failedOperation?.index;
-  if (typeof failed === 'number') {
+  const failed = failedOperationOf(err);
+  if (failed !== undefined) {
     if (failed !== parentIndex && ops[failed]?.object) out.add(ops[failed].object);
     return out;
   }
-  const carries = (op: BatchTransactionOperation | undefined, field: string) =>
-    !!op && op.action !== 'delete' && !!op.data && Object.prototype.hasOwnProperty.call(op.data, field);
   for (const { field } of extractFieldErrors(err) ?? []) {
     if (carries(ops[parentIndex], field)) continue;
     ops.forEach((op, k) => {
@@ -1109,6 +1128,24 @@ function refusedChildObjects(
     });
   }
   return out;
+}
+
+/**
+ * What the header form reads off a refusal to say where the hidden lines are:
+ * `RefusedPart` in `@object-ui/components` `renderers/form/hiddenPart.ts`, the
+ * one place that words it. `Symbol.for`, as `OCC_SAVE_KEPT_EDITING` is shared.
+ */
+const REFUSED_PARTS = Symbol.for('objectui.form.refusedParts');
+
+/** `err` with what the header form is to say of it; the same object, so every other reader sees the refusal it knows. */
+function withRefusedParts<E>(
+  err: E,
+  parts: ReadonlyArray<{ hidden: ReadonlyArray<{ place: string; rules: readonly unknown[] }>; text?: string; fields?: readonly string[] }>,
+): E {
+  if (err && typeof err === 'object' && Object.isExtensible(err)) {
+    Object.defineProperty(err, REFUSED_PARTS, { value: parts, configurable: true });
+  }
+  return err;
 }
 
 const FormSlotPlacement: React.FC<{
@@ -1189,6 +1226,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   onAddViaForm,
   recomputeLineRef,
   addableRef,
+  placesRef,
   parentObjectName,
   formMode,
   formClosed,
@@ -1459,6 +1497,24 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
           lineTotal(rowState[entry.id]?.rows ?? [], amounts, headerFieldDef(headerRecord.objectSchema, d.totalField), tenantCurrency, parentRecord),
           t,
         );
+        const heading = collectionHeading({
+          title: d.title,
+          childObject: d.childObject,
+          relationshipField: d.relationshipField,
+          parentObjectName,
+          parentFieldGroups,
+          childDef: d.childObject ? childDefs[d.childObject] : undefined,
+          language,
+          sectionLabel,
+          objectPluralLabel,
+          fallback: t('form.lineItems.title'),
+        });
+        placesRef.current[entry.id] = {
+          place: heading,
+          rule: d.childObject
+            ? formSlotGroupRule(parentFieldGroups, { id: entry.id, childObject: d.childObject, relationshipField: d.relationshipField })
+            : undefined,
+        };
         return (
         // Keyed on the entry's SYNTHESIZED identity, not on the map index. The
         // old key put `d.childObject` — `undefined` for a declined entry —
@@ -1468,18 +1524,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         <FormSlotPlacement key={entry.id} store={slotStore} id={entry.id} shownInline={!hiddenByGroup.has(entry.id)}>
         <section className="space-y-2" data-testid="md-collection" data-md-entry={entry.id} data-md-collection={d.childObject}>
           <h3 className="text-sm font-medium text-foreground">
-            {collectionHeading({
-              title: d.title,
-              childObject: d.childObject,
-              relationshipField: d.relationshipField,
-              parentObjectName,
-              parentFieldGroups,
-              childDef: d.childObject ? childDefs[d.childObject] : undefined,
-              language,
-              sectionLabel,
-              objectPluralLabel,
-              fallback: t('form.lineItems.title'),
-            })}
+            {heading}
           </h3>
           {/* A detail whose child object never resolved gets its OWN branch,
               ahead of the columns/loading one (objectui#6360) — the render half
@@ -2601,6 +2646,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // The open row editor's answer to "did somebody empty this field".
   const rowEditorRef = useRef<ComputedDefaultsForm | null>(null);
   const addableRef = useRef<Record<string, boolean>>({});
+  const placesRef = useRef<Record<string, { place: string; rule: unknown }>>({});
   const rootRef = useRef<HTMLDivElement>(null);
   const recomputeLineRef = useRef<((entryId: string, row: Record<string, any>, before: Record<string, any>) => Record<string, any>) | null>(null);
   const applyRowEdit = useCallback(
@@ -2776,6 +2822,13 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
     [schema, releaseSave],
   );
 
+  /** The collection's name and rule while its group hides it; `undefined` while it is drawn (objectstack#48364). */
+  const hiddenCollection = useCallback((entryId: string) => {
+    const known = placesRef.current[entryId];
+    const drawn = rootRef.current?.querySelector(`[data-md-entry=${JSON.stringify(entryId)}]`);
+    return known && !drawn ? { place: known.place, rules: [known.rule] } : undefined;
+  }, []);
+
   // Persistence ALWAYS goes through dataSource.batchTransaction: the parent and
   // all child collections are expressed as one ordered operation list and
   // handed to runBatchTransaction, which uses the adapter's atomic endpoint
@@ -2810,7 +2863,9 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       });
       if (refused.length > 0) {
         slotStore.refuse(refused.map((e) => e.id));
-        throw new Error(refusedLinesText(refused.flatMap((e) => e.lines), t));
+        const said = refused.map((e) => ({ hidden: [hiddenCollection(e.id)].flatMap((h) => h ?? []), text: refusedLinesText(e.lines, t) }));
+        const refusal = new Error(said.map((part) => part.text).join('; '));
+        throw said.some((part) => part.hidden.length > 0) ? withRefusedParts(refusal, said) : refusal;
       }
       untouchedSkippedRef.current = entries
         .filter((e) => e.config.relationshipField)
@@ -2941,7 +2996,14 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       } catch (err) {
         // A refusal on a placed collection marks the tab that holds it.
         const refused = refusedChildObjects(err, ops, parentIndex);
-        slotStore.refuse(entries.filter((e) => refused.has(e.config.childObject)).map((e) => e.id));
+        const refusedEntries = entries.filter((e) => refused.has(e.config.childObject));
+        slotStore.refuse(refusedEntries.map((e) => e.id));
+        const hidden = refusedEntries.flatMap((e) => hiddenCollection(e.id) ?? []);
+        // One of them drawn: its cells carry the marks, and the refusal may be its.
+        if (hidden.length > 0 && hidden.length === refusedEntries.length) {
+          const fields = refusedLineFields(err, ops, parentIndex);
+          if (fields.length > 0) throw withRefusedParts(err, [{ hidden, fields }]);
+        }
         throw err;
       }
       // The lines are stored, with the amounts the server gave them. A total
@@ -3028,7 +3090,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         ? { ...header, ...corrected }
         : { ...(editDetails ? headerRead : {}), ...parentValues, ...totals, id: schema.recordId };
     },
-    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, attemptSave, saveOpen, readAgain, saveBatchWithOcc, releaseSave, linesStatusOf, formInstanceId, t, homeCurrency],
+    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, attemptSave, saveOpen, readAgain, saveBatchWithOcc, releaseSave, linesStatusOf, formInstanceId, t, homeCurrency, hiddenCollection],
   );
 
   /**
@@ -3294,6 +3356,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         onAddViaForm={addRowViaForm}
         recomputeLineRef={recomputeLineRef}
         addableRef={addableRef}
+        placesRef={placesRef}
         parentObjectName={schema.objectName}
         formMode={isEdit ? 'edit' : 'create'}
         formClosed={formClosed}

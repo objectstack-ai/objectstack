@@ -58,6 +58,8 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import { ComponentRegistry } from '@object-ui/core';
 import { PredicateScopeProvider } from '@object-ui/react';
 import { toast } from '../../../ui/sonner';
+// The source loads it lazily; paid here, outside any case's clock.
+import '@object-ui/react-runtime';
 // Module-scope import (not `beforeAll`) — objectui#3010/#3021.
 import '../../../renderers';
 
@@ -237,9 +239,10 @@ describe('#6237 — a tab predicate gates the whole tab', () => {
     expect(member(/salary/i)).toBeNull();
     fireEvent.click(submitBtn());
 
-    await waitFor(() => expect(screen.getByText(message)).toBeTruthy());
-    // Said once, by the banner (objectstack-ai/objectstack#27520).
-    expect(screen.getByRole('alert').textContent).toBe(message);
+    // Said once, by the banner (objectstack-ai/objectstack#27520), with the
+    // name of the tab it is on (objectstack#48364).
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(message));
+    expect(screen.getByRole('alert').textContent).toContain('Compensation');
     expect(toastError).not.toHaveBeenCalled();
     // The hidden tab is never activated to "reveal" a field it cannot draw.
     expect(trigger()).toBeNull();
