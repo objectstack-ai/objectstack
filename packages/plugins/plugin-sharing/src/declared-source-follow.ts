@@ -6,8 +6,11 @@
  *
  * ## When it runs
  *
- * On `metadata:reloaded`, which every door that changes what is served announces,
- * and waits for, after its change and before its answer. What was declared at the
+ * On `metadata:reloaded`, which the doors of a package, a publish and a reload announce,
+ * and wait for, after their change and before their answer. And after one item was saved,
+ * reverted or deleted on its own, here or on another server, which waits for nobody
+ * (`protocol.onMetadataMutation`): a saved object decides whether a field may stand alone
+ * in a rule's condition. What was declared at the
  * last look is compared with what is declared now, so it does not matter which
  * door it was. The first look is taken before the start's own passes, and nothing
  * is compared before those have ended: until then packages may still be loading,
@@ -15,7 +18,7 @@
  *
  * ## What a difference does
  *
- * Before the answer, for each rule:
+ * Before the answer, where the door waits for one, for each rule:
  *
  * - **No longer declared**, or by two packages at once and so served to nobody:
  *   its recorded version goes (`declared-rule-backfill.ts`), and every grant made

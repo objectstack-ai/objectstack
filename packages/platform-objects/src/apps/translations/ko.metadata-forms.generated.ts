@@ -3302,8 +3302,17 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "이어받기",
         helpText: "레코드의 값을 그대로 보냅니다. 읽기 전용으로 표시되고 편집할 수 없으며 항상 전송됩니다. '행에서 기본값 가져오기'가 필요합니다."
       },
+      "params.visibleWhen": {
+        label: "표시 조건",
+        helpText: "대화 상자에 입력된 내용이 조건을 충족하는 동안에만 이 입력을 요청합니다(예: record.reason == 'duplicate'). 숨겨진 동안에는 필수가 아니며 값도 전송되지 않습니다."
+      },
+      "params.requiredWhen": {
+        label: "필수 조건",
+        helpText: "대화 상자에 입력된 내용이 조건을 충족하는 동안 값을 필수로 요구합니다(예: record.reason == 'duplicate')."
+      },
       "params.visible": {
-        label: "표시 조건"
+        label: "표시 대상",
+        helpText: "조건이 사용자 또는 페이지에 대해 성립할 때만 이 입력을 표시합니다(예: 'admin' in current_user.positions). 다른 입력은 읽을 수 없습니다."
       },
       "params.requiresFeature": {
         label: "필요한 기능",
@@ -4220,7 +4229,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "기능",
-        helpText: "스크립트가 쓸 수 있는 기능입니다: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append."
+        helpText: "스크립트가 쓸 수 있는 기능입니다: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read."
       },
       "body.memoryMb": {
         label: "메모리 상한(MB)",

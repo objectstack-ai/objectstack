@@ -547,7 +547,7 @@ params:
       - { label: High, value: high }
 ```
 
-`ActionParam` fields: `name`, `field`, `objectOverride`, `label`, `type`, `required` (default `false`), `options`, `placeholder`, `helpText`, `defaultValue`, `defaultFromRow`, `visible` (CEL predicate — the dialog omits the param when false), `requiresFeature` (capability gate, lowered into `visible` — see [Capability gates](#capability-gates-requiresfeature)).
+`ActionParam` fields: `name`, `field`, `objectOverride`, `label`, `type`, `required` (default `false`), `options`, `placeholder`, `helpText`, `defaultValue`, `defaultFromRow`, `visible` (CEL predicate — the dialog omits the param when false), `visibleWhen` and `requiredWhen` (CEL predicates over the dialog's other values, judged by the dialog and again by the server — see [Ask by another param](/docs/ui/actions#ask-by-another-param)), `requiresFeature` (capability gate, lowered into `visible` — see [Capability gates](#capability-gates-requiresfeature)).
 
 A param's `helpText` is the hint under its input. Write it as a sentence, translated at `objects.<object>._actions.<action>.params.<param>.helpText` (`globalActions.<action>.params.<param>.helpText` for an action with no `objectName`), or as an inline locale map (`helpText: { en: 'Why the account is paused', 'zh-CN': '暂停该账户的原因' }`), the same two forms `label` takes. A page button's inline `action` has no translation key, so the locale map is the way to translate its hint. Either form may hold `{{ record.* }}` holes.
 

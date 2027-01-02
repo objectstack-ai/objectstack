@@ -204,11 +204,15 @@ function element(schema: unknown, ...path: string[]): z.ZodType {
 }
 
 /**
- * The 35 declaring positions, keyed the way the ADR-0058 D7 conformance ledger
+ * The 37 declaring positions, keyed the way the ADR-0058 D7 conformance ledger
  * keys them (`file:Schema.field`). Re-derived by identity on this tree, ⛔ not
- * inherited from the card: 32 declaring source lines, two of which are
+ * inherited from the card: 34 declaring source lines, two of which are
  * file-local alias consts mounting two slots each, and one of those alias
  * consts handed into a factory for a third.
+ *
+ * [#47671] It was 35 over 32 lines. `ui/action.zod.ts:ActionParamSchema.visibleWhen`
+ * and `.requiredWhen` joined: an action param asked for, and required, by what is
+ * entered in the action's dialog.
  *
  * [#46538] It was 34 over 31 lines. `data/field.zod.ts:InlineGridColumnSchema.visibleWhen`
  * joined: whether a line grid has the column, a new evaluated position.
@@ -257,7 +261,9 @@ const POSITIONS: ReadonlyArray<readonly [string, () => z.ZodType]> = [
   ['security/sharing.zod.ts:CriteriaSharingRuleSchema.condition', () => slot(CriteriaSharingRuleSchema, 'condition')],
   ['kernel/plugin-security-advanced.zod.ts:PluginPermissionSchema.condition', () => slot(PluginPermissionSchema, 'filter', 'condition')],
   ['kernel/plugin-versioning.zod.ts:MultiVersionSupportSchema.condition', () => slot(element(MultiVersionSupportSchema, 'routing'), 'condition')],
-  ['ui/action.zod.ts:ActionParamSchema.visibleWhen', () => slot(element(ActionParamSchema, 'options'), 'visibleWhen')],
+  ['ui/action.zod.ts:actionParamOptionCondition.visibleWhen', () => slot(element(ActionParamSchema, 'options'), 'visibleWhen')],
+  ['ui/action.zod.ts:ActionParamSchema.visibleWhen', () => slot(ActionParamSchema, 'visibleWhen')],
+  ['ui/action.zod.ts:ActionParamSchema.requiredWhen', () => slot(ActionParamSchema, 'requiredWhen')],
   ['ui/action.zod.ts:ActionParamSchema.visible', () => slot(ActionParamSchema, 'visible')],
   // The two the file-local alias `ActionConditionInputSchema` mounts.
   ['ui/action.zod.ts:actionObject.visible', () => slot(ActionSchema, 'visible')],
@@ -288,10 +294,10 @@ const POSITIONS: ReadonlyArray<readonly [string, () => z.ZodType]> = [
 ];
 
 describe('every evaluated slot refuses the two shapes no engine can run', () => {
-  it('reaches exactly the 35 declaring positions the census enumerated', () => {
+  it('reaches exactly the 37 declaring positions the census enumerated', () => {
     // A position that stops being reachable must red here rather than fall out
     // of the table: that silent drop is the #17630 failure in another costume.
-    expect(POSITIONS.length).toBe(35);
+    expect(POSITIONS.length).toBe(37);
     for (const [key, get] of POSITIONS) {
       expect(() => get(), `unreachable: ${key}`).not.toThrow();
     }

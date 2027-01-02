@@ -79,6 +79,34 @@ describe('[ADR-0168 D2] the access adjustment findings door', () => {
         expect(await rig.rows()).toEqual(before);
     }, 120_000);
 
+    it('[#47920] a cell on an object the pair itself created is not listed; every cell on an app object is, also where the pair extends it', async () => {
+        const rig = await bootAdjustmentRig();
+        const VISIT = 'crm_custom_visit';
+        const text = (label: string) => ({ type: 'text', label });
+        await rig.protocol.saveMetaItem({
+            type: 'object', name: VISIT, packageId: CRM_PAIR,
+            item: { name: VISIT, label: 'Visit', sharingModel: 'private', fields: { name: text('Name'), note: text('Note') } },
+        });
+        await rig.protocol.saveMetaItem({
+            type: 'object_extension', name: 'crm_account', packageId: CRM_PAIR,
+            item: { extend: 'crm_account', fields: { region__c: text('Region') } },
+        });
+        const closed = { readable: false, editable: false };
+        const content = salesUserAsShipped();
+        content.objects.crm_account!.allowDelete = true;
+        content.objects[VISIT] = { allowRead: true, allowCreate: true };
+        const fields = { 'crm_account.region__c': closed, [`${VISIT}.note`]: closed };
+        const set = await rig.put(SALES_USER, { permissionSet: { ...content, fields }, confirmWidening: true }, ADMIN(), { package: CRM });
+        expect(set.response?.status, JSON.stringify(set.response?.body)).toBe(200);
+
+        const data = (await rig.dispatcher.handleSecurity('/access-adjustment-findings', 'GET', undefined, {}, ADMIN())).response?.body?.data;
+        expect(data.findings.map((f: any) => [f.class, f.cell])).toEqual([
+            ['in_force_wider_than_app', 'objects.crm_account.allowDelete'],
+            ['in_force_narrower_than_app', 'fields.crm_account.region__c.editable'],
+            ['in_force_narrower_than_app', 'fields.crm_account.region__c.readable'],
+        ]);
+    }, 120_000);
+
     it('S32: replays from the install record the set the last upgrade added to the adjusted position, as information, last', async () => {
         const asked: string[] = [];
         const record: AccessUpgradeRecordReader = {
