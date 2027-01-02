@@ -1736,7 +1736,7 @@
         {
           "clause": "the drawer shows the change as a table of the changed fields, before and after, and keeps the stored payload behind a disclosure as Before/After JSON — old_value and new_value pretty-printed, not just a label (recorded faithfully as a two-panel before/after, NOT a merged semantic diff)",
           "oracle": "screenshot",
-          "verify": "the row drawer lists each changed field with its two values, equal to the API row's old_value and new_value; with the JSON disclosure open it renders old_value under 'Before' and new_value under 'After' as JSON where the event carries them (ui/apps/console/src/pages/system/auditLogChanges.tsx#AuditRowChanges; with no changed field to list, the two panels show without the disclosure)",
+          "verify": "the row drawer lists each changed field with its two values, read as the record page shows them: an option by its label, a reference by its record's name, a boolean as Yes or No. They name the same change as the API row's old_value and new_value, not the same text. Bookkeeping columns (updated_at and the like), hidden fields and computed fields are not listed, so their absence is no finding. With the JSON disclosure open it renders old_value under 'Before' and new_value under 'After' as JSON where the event carries them, and those two panels equal the API row's values (ui/apps/console/src/pages/system/auditLogChanges.tsx#AuditRowChanges; with no changed field to list, the two panels show without the disclosure)",
           "evidence": "the drawer screenshot annotated 'before/after panels, not a diff'"
         },
         {
@@ -5954,7 +5954,7 @@
     },
     {
       "id": "access-security.position-renamed-holder-carry",
-      "title": "A position renamed with renamedFrom carries its holders to the new name on a hot install or upgrade and on the per-item publish door, with no restart: the holders keep their access, a holder of an untouched position stays as it was, a repeat is idempotent, and a package never claims another package's position holders",
+      "title": "A position renamed with renamedFrom carries its holders to the new name on a hot install or upgrade, and in the running environment when the old position is deleted after the new one is published, with no restart: the holders keep their access, a holder of an untouched position stays as it was, a repeat is idempotent, and a package never claims another package's position holders",
       "since": "v18.5",
       "status": "active",
       "revision": 2,
@@ -5972,9 +5972,6 @@
           "a scratch package sent to the install-local door, POST /api/v1/marketplace/install-local with admin credentials (the body `os package install` sends). POST /api/v1/packages cannot carry it: ManifestSchema declares no positions key, so that door refuses the manifest 400 naming its keys. v1 ships one object, two permission sets (one granting read and create on the object, one granting read) and two positions, P_old (the first set) and P_ctl (the second, the CONTROL); v2 ships P_new { renamedFrom: ['P_old'] } with the first set, and the same P_ctl. The recipe QA run #33785 drove at a557fa38 (com.qa.posren, record comment 6893194178)",
           "pu1 holding P_old and pu2 holding P_ctl, each given its position as admin with POST /api/v1/data/sys_user_position after v1 installs",
           "for steps[3]: an authored package (POST /api/v1/packages) and pu3; for steps[4]: a third scratch package whose position declares renamedFrom naming P_ctl, a name another package holds"
-        ],
-        "knownGaps": [
-          "a rename saved through the metadata save door's default ACTIVE mode does not carry its holders until a restart (#33788, open): only a draft and its publish announce the reload. steps[3] drives the draft and publish door; an active-save reading belongs to that card, never to a verdict here"
         ]
       },
       "steps": [
@@ -6017,7 +6014,7 @@
         }
       ],
       "negative": [
-        "pu1 losing access across the upgrade, or keeping only P_old until a restart, on the install-local or the publish door is a FAIL; the active-save door is knownGaps[0]",
+        "pu1 losing access across the upgrade, or keeping only P_old until a restart, on the install-local door is a FAIL; so is pu3 losing access once P_b is published and P_a is deleted",
         "the third package moving pu2 to its own position is a FAIL"
       ],
       "traps": [
@@ -6043,7 +6040,7 @@
         {
           "revision": 2,
           "date": "2027-01-01",
-          "change": "steps[3] and acceptance[3] (clause, verify): the delete door refuses a held position, 409, until the position that renames it is published, and the holders move when the old one is deleted. The old order stopped at the DELETE. Read in packages/plugins/plugin-security/src/position-renamed-holder-carry.ts and packages/metadata-protocol/src/protocol-held-name.ts. The QA record of 2026-12-28 (#46581) drove the new order twice. Not re-run.",
+          "change": "steps[3] and acceptance[3] (clause, verify): the delete door refuses a held position, 409, until the position that renames it is published, and the holders move when the old one is deleted. The old order stopped at the DELETE. Read in packages/plugins/plugin-security/src/position-renamed-holder-carry.ts and packages/metadata-protocol/src/protocol-held-name.ts. The QA record of 2026-12-28 (#46581) drove the new order twice. Title and negative[0] say the same, and the known gap on the active save is gone: #33788 was fixed by #34181 on 2026-11-16. Not re-run.",
           "ref": "#46637"
         }
       ]
@@ -6760,8 +6757,8 @@
         "app": "showcase",
         "requires": [
           "showcase booted as code (`os dev --ui --seed-admin`, fresh database) with examples/app-crm compiled and installed into it as a package (`os package install dist/objectstack.json`), so CRM is an installed app and Showcase a code-declared one",
-          "a local fixture upgrade of examples/app-crm (never committed): a later version that makes Account private, Opportunity public_read, renames crm_finance_approver with renamedFrom, and adds a set to crm_sales_rep; rebuilt with `os build` and installed with `os package install`",
-          "before the upgrade: Account public_read and Opportunity private by adjustment, Finance Approver with CRM Sales User removed"
+          "a local fixture upgrade of examples/app-crm (never committed): a later version that makes Account private, Opportunity public_read, renames crm_finance_approver with renamedFrom, adds a set to crm_sales_rep and still ships Lead, which the adjusted set names; rebuilt with `os build` and installed with `os package install`",
+          "before the upgrade: Account public_read and Opportunity private by adjustment, Finance Approver with CRM Sales User removed, and the set CRM Sales User with Delete on Lead checked (without an adjusted set no permission set page carries a notice)"
         ],
         "knownGaps": [
           "the walkthrough (#41807 part A) saw the customer's own added sets listed under Needs your attention after an upgrade that did not change those positions; record which notices the page lists, and judge the actions, not the list's completeness"
@@ -6835,7 +6832,7 @@
         {
           "revision": 2,
           "date": "2027-01-01",
-          "change": "acceptance[1] and steps[5]: Setup has no object page. An object's notice is linked from its row on Access Overview, and only the set and position pages carry the banner (AccessOverviewPage.tsx, PermissionSetPage.tsx and PositionPage.tsx under ui/packages/app-shell/src/views/setup). All three places are still asked for. The QA record of 2026-12-28 (#46581) named it. Not re-run.",
+          "change": "acceptance[1] and steps[5]: Setup has no object page. An object's notice is linked from its row on Access Overview, and only the set and position pages carry the banner (AccessOverviewPage.tsx, PermissionSetPage.tsx and PositionPage.tsx under ui/packages/app-shell/src/views/setup). All three places are still asked for. fixtures.requires[1] and [2]: a permission set is adjusted too, or no set page has a notice to show. The QA record of 2026-12-28 (#46581) named it. Not re-run.",
           "ref": "#46637"
         }
       ]
