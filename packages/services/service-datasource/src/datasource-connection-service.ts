@@ -949,11 +949,12 @@ export class DatasourceConnectionService {
         opts.mappedObjects,
       );
     }
-    // A retired driver (MongoDB, the in-memory engine) is refused before its
-    // credential is looked for: no credential makes it connect, and blaming the
-    // secret would send the operator after the wrong fault.
-    const retired = retiredDatasourceDriverError(record);
-    if (retired) {
+    // A retired driver (MongoDB, the in-memory engine) whose stored credential
+    // cannot be read: blaming the secret would send the operator after the
+    // wrong fault. With a readable one the factory answers, and refuses these
+    // itself unless the host supplied a factory that builds them.
+    const retired = record.external?.credentialsRef ? retiredDatasourceDriverError(record) : undefined;
+    if (retired && !(await this.canReadCredential(record.external!.credentialsRef!))) {
       return this.handleFailure(record, 'failed-degraded', retired.message, opts.context, opts.objects, opts.mappedObjects, retired);
     }
 
@@ -1522,6 +1523,15 @@ export class DatasourceConnectionService {
     for (const unsubscribe of this.lendSubscriptions.values()) unsubscribe();
     this.lendSubscriptions.clear();
     this.awaitingLend.clear();
+  }
+
+  /** Does the secret store answer this reference with a value? */
+  private async canReadCredential(credentialsRef: string): Promise<boolean> {
+    try {
+      return Boolean(await this.cfg.secrets?.resolve?.(credentialsRef));
+    } catch {
+      return false;
+    }
   }
 
   /**
