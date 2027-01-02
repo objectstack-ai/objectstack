@@ -280,7 +280,10 @@ message gives the command:
 - *npm has never had …*: a new package, below.
 - *NOT MEASURED*: npm or GitHub did not answer. Nothing to put right.
 
-Then **Re-run failed jobs** on the same run, and approve it again. ⛔ Do not publish from a
+Then, for a job that ran in `release`: **Re-run failed jobs** on the same run, and approve it
+again. An automatic snapshot (`npm-next`) is never re-run: start one by hand with
+`snapshot_next`, and approve it. That one publishes through `release`, so what you put right for
+`npm-next` shows on the next day's run. ⛔ Do not publish from a
 machine to get past it: that build has no provenance, and the group would be on npm half from
 each.
 
