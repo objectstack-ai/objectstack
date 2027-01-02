@@ -420,9 +420,9 @@ const ru = {
     noLogo: "Нет логотипа",
     openRecord: "Открыть запись организации",
   },
-  // The Organization role column of Setup → Users (objectstack#48186).
+  // The Membership column of Setup → Users (objectstack#48186).
   usersList: {
-    organizationRole: "Роль в организации",
+    organizationRole: "Членство",
   },
 };
 

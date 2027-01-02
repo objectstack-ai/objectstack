@@ -76,7 +76,6 @@ export const ar: TranslationData = {
         nav_connect_agent: { label: 'ربط مساعد ذكاء اصطناعي' },
 
         nav_users: { label: 'المستخدمون' },
-        nav_organization: { label: 'المؤسسة' },
         nav_business_units: { label: 'وحدات الأعمال', keywords: ['قسم', 'الهيكل التنظيمي', 'قطاع'] },
         nav_teams: { label: 'الفرق' },
         nav_organizations: { label: 'المؤسسات' },
@@ -119,7 +118,7 @@ export const ar: TranslationData = {
         nav_units_of_measure: { label: 'وحدات القياس', keywords: ['المنازل العشرية للوحدات القياسية', 'إعدادات الوحدات القياسية'] },
         nav_work_calendars: { label: 'تقويمات العمل' },
         nav_work_calendar_exceptions: { label: 'العطلات وأيام العمل البديلة', keywords: ['استثناءات التقويم'] },
-        nav_settings_company: { label: 'معلومات الشركة', keywords: ['الشركة'] },
+        nav_settings_company: { label: 'معلومات الشركة', keywords: ['الشركة', 'المؤسسة'] },
         nav_settings_mail: { label: 'قناة البريد الإلكتروني', keywords: ['إرسال البريد'] },
         nav_settings_sms: { label: 'قناة الرسائل النصية', keywords: ['إرسال الرسائل النصية'] },
         nav_settings_branding: { label: 'العلامة التجارية' },

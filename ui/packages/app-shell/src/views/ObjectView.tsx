@@ -1253,7 +1253,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
     // `PersonalViewNameDialog`. A reader who cannot read the list's own object
     // is offered no create: there is no list to keep (`listReadable`, above).
     const [personalViewDialog, setPersonalViewDialog] = useState<{ mode: 'rename'; viewId: string } | { mode: 'saveAs' } | null>(null);
-    // objectstack#48186 — the Users list's "Organization role" goes with a copy the reader keeps.
+    // objectstack#48186 — the Users list's "Membership" column goes with a copy the reader keeps.
     const organizationRole = useOrganizationRoleColumn(objectDef.name);
     const withOwnRoleColumn = (config: Record<string, unknown>) =>
         organizationRole?.inOwnView(activeView?.id, config, draftPreferenceOf(activeView?.id)) ?? config;

@@ -157,7 +157,7 @@ const i18n = Object.fromEntries(['en', 'zh-Hans'].map((language) => [
 const row = async (name: string) => (await screen.findByText(name, undefined, { timeout: 5000 })).closest('tr') as HTMLElement;
 const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent ?? '').filter(Boolean);
 
-describe('the Organization role column of Setup → Users', () => {
+describe('the Membership column of Setup → Users', () => {
   it('⭐ shows what each user is in the active organization, after the email, and no request names it', async () => {
     render(tree('en', 'all_users'));
     await waitFor(async () => expect(await row('Ada')).toHaveTextContent('Owner'));
@@ -165,7 +165,7 @@ describe('the Organization role column of Setup → Users', () => {
     // Cy belongs to another organization only.
     expect(await row('Cy')).not.toHaveTextContent('Admin');
     const drawn = headers();
-    expect(drawn.findIndex((h) => h.includes('Organization role'))).toBe(drawn.findIndex((h) => h.includes('Email')) + 1);
+    expect(drawn.findIndex((h) => h.includes('Membership'))).toBe(drawn.findIndex((h) => h.includes('Email')) + 1);
   });
 
   it('⭐ a role that changed is there on the next read of the list', async () => {
@@ -179,7 +179,7 @@ describe('the Organization role column of Setup → Users', () => {
   it('speaks the console\'s language', async () => {
     render(tree('zh-Hans', 'all_users'));
     await waitFor(async () => expect(await row('Ada')).toHaveTextContent('所有者'));
-    expect(headers().join()).toContain('组织角色');
+    expect(headers().join()).toContain('成员身份');
   });
 
   it('every console language has its own heading', () => {
@@ -187,8 +187,8 @@ describe('the Organization role column of Setup → Users', () => {
       [language, (pack as unknown as { usersList: { organizationRole: string } }).usersList.organizationRole] as const);
     expect(words.length).toBeGreaterThan(10);
     for (const [language, word] of words) {
-      if (language === 'en') expect(word).toBe('Organization role');
-      else expect(word, language).not.toBe('Organization role');
+      if (language === 'en') expect(word).toBe('Membership');
+      else expect(word, language).not.toBe('Membership');
     }
   });
 
@@ -201,13 +201,13 @@ describe('the Organization role column of Setup → Users', () => {
   it('CONTROL: not drawn without an organization, nor on the other lists', async () => {
     render(tree('en', 'banned'));
     await row('Ada');
-    expect(headers().join()).not.toContain('Organization role');
+    expect(headers().join()).not.toContain('Membership');
     cleanup();
     ds.find.mockClear();
     held.organization = null;
     render(tree('en', 'all_users'));
     await row('Ada');
-    expect(headers().join()).not.toContain('Organization role');
+    expect(headers().join()).not.toContain('Membership');
     expect(ds.find.mock.calls.some(([resource]) => resource === 'sys_member')).toBe(false);
   });
 });
@@ -230,7 +230,7 @@ describe('organizationRoleDataSource', () => {
     await reads.find('sys_user', { $select: ['name', 'organization_role'] });
     expect(ds.find.mock.calls).toEqual([['sys_user', { $select: ['name'] }]]);
     const schema = await reads.getObjectSchema('sys_user') as { fields: Record<string, { label: string }> };
-    expect(schema.fields.organization_role.label).toBe('Organization role');
+    expect(schema.fields.organization_role.label).toBe('Membership');
   });
 });
 

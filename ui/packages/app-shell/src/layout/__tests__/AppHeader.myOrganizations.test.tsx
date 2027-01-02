@@ -294,7 +294,7 @@ describe('AppHeader avatar menu — organization entries follow the deployment p
     render(<AppHeader variant="home" />);
     await settle();
 
-    // Member management for the one organization is Setup → Organization
+    // Member management for the one organization is Setup → Users
     // (ruling 6384629949), so the avatar menu closes no door here.
     expect(orgEntries()).toEqual({
       myOrganizations: false,

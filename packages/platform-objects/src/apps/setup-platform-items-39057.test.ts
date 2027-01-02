@@ -89,8 +89,8 @@ const platformItem = (id: string): NavItem | undefined =>
 // package contributes, in the table's order. Company Settings is second, opens
 // with Company Information and ends with the exchange rates and the units,
 // whose own group is gone. Users & Organization ends with the
-// active organization's page (`nav_organization`, 当前组织), which the table
-// does not list: it stays in the group it was in, after the listed entries.
+// organization list: the active organization's record (`nav_organization`,
+// 当前组织) left the menu, and its name finds Company Information (#48186).
 // The notification event list (`nav_notification_events`, 通知事件) is not in
 // the table of #39050 either: once Delivery Log opened the delivery list
 // (#39439) the event list, with its Send In-App Message action, needed its
@@ -108,7 +108,7 @@ const platformItem = (id: string): NavItem | undefined =>
 // & Developer (#47491), the folded group: a new administrator does not need
 // them, and Public Forms is no longer the last entry there.
 const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[]]> = [
-  ['group_users_org', ['nav_users', 'nav_invitations', 'nav_teams', 'nav_business_units', 'nav_organizations', 'nav_organization'], ['用户', '邀请', '团队', '业务单元', '所有组织', '当前组织']],
+  ['group_users_org', ['nav_users', 'nav_invitations', 'nav_teams', 'nav_business_units', 'nav_organizations'], ['用户', '邀请', '团队', '业务单元', '所有组织']],
   ['group_company', ['nav_settings_company', 'nav_settings_localization', 'nav_work_calendars', 'nav_work_calendar_exceptions', 'nav_exchange_rates', 'nav_units_of_measure'], ['公司信息', '语言与区域', '工作日历', '节假日与调休', '汇率', '计量单位']],
   ['group_access_sharing', ['nav_access_overview', 'nav_upgrade_notices', 'nav_access_positions', 'nav_access_permission_sets'], ['访问总览', '应用升级提示', '岗位', '权限集']],
   ['group_apps_ai', ['nav_packages', 'nav_settings_ai'], ['已安装应用', 'AI 模型服务']],
@@ -171,11 +171,13 @@ const FORMER_LABEL: Record<string, Record<Locale, string>> = {
 
 /**
  * Pages that left the menu for the toolbar of the list they belong to
- * (#47925): every name the page had in the menu finds that list's entry.
+ * (#47925), and the organization's record, which Company Information links to
+ * (#48186): every name the page had in the menu finds the entry it is under.
  */
 const PAGES_UNDER_A_LIST: Record<string, Record<Locale, string[]>> = {
   nav_queues: { 'en': ['Queue Members'], 'zh-CN': ['队列成员'], 'zh-Hant': ['佇列成員'], 'ja-JP': ['キューメンバー'], 'ko': ['대기열 구성원'], 'es-ES': ['Miembros de cola'], 'fr': ['Membres de file d’attente'], 'pt-BR': ['Membros da fila'], 'ru': ['Участники очереди'], 'de': ['Warteschlangenmitglieder'], 'ar': ['أعضاء قائمة الانتظار'] },
   nav_job_runs: { 'en': ['Failing Jobs'], 'zh-CN': ['任务失败提醒'], 'zh-Hant': ['任務失敗提醒'], 'ja-JP': ['ジョブ失敗の通知'], 'ko': ['작업 실패 알림'], 'es-ES': ['Tareas que fallan'], 'fr': ['Tâches en échec'], 'pt-BR': ['Tarefas com falha'], 'ru': ['Сбои заданий'], 'de': ['Fehlschlagende Jobs'], 'ar': ['المهام المتعثرة'] },
+  nav_settings_company: { 'en': ['Organization'], 'zh-CN': ['当前组织'], 'zh-Hant': ['目前組織'], 'ja-JP': ['現在の組織'], 'ko': ['현재 조직'], 'es-ES': ['Organización'], 'fr': ['Organisation'], 'pt-BR': ['Organização'], 'ru': ['Организация'], 'de': ['Organisation'], 'ar': ['المؤسسة'] },
   nav_units_of_measure: { 'en': ['Standard Unit Decimals', 'Standard Unit Settings'], 'zh-CN': ['标准单位小数位', '标准单位设置'], 'zh-Hant': ['標準單位小數位數', '標準單位設定'], 'ja-JP': ['標準単位の小数桁数', '標準単位の設定'], 'ko': ['표준 단위 소수 자릿수', '표준 단위 설정'], 'es-ES': ['Decimales de unidades estándar', 'Ajustes de unidades estándar'], 'fr': ['Décimales des unités standard', 'Paramètres des unités standard'], 'pt-BR': ['Casas decimais das unidades padrão', 'Configurações de unidades padrão'], 'ru': ['Десятичные знаки стандартных единиц', 'Настройки стандартных единиц'], 'de': ['Dezimalstellen der Standardeinheiten', 'Standardeinheiten-Einstellungen'], 'ar': ['المنازل العشرية للوحدات القياسية', 'إعدادات الوحدات القياسية'] },
 };
 
@@ -195,7 +197,7 @@ const PLUGIN_ITEMS = new Set(['nav_record_shares', 'nav_queues']);
 /** Former source-language labels on this package's renamed items. */
 const SOURCE_KEYWORDS: Record<string, string[]> = {
   nav_packages: ['Packages'],
-  nav_settings_company: ['Company'],
+  nav_settings_company: ['Company', 'Organization'],
   nav_settings_localization: ['Localization'],
   nav_work_calendar_exceptions: ['Calendar Exceptions'],
   nav_settings_mail: ['Mail Delivery'],
@@ -370,16 +372,17 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
     );
   });
 
-  it('a page that left the menu for its list\'s toolbar is found by its names under that list (#47925)', () => {
+  it('a page that left the menu is found by its names under the entry that leads to it (#47925, #48186)', () => {
     for (const [host, byLocale] of Object.entries(PAGES_UNDER_A_LIST)) {
       for (const locale of TRANSLATED) {
         expect({ host, locale, keywords: bundleNode(locale, host)?.keywords ?? [] })
           .toEqual({ host, locale, keywords: expect.arrayContaining(byLocale[locale]) });
       }
       // The source names sit on the item; Work Queues is plugin-sharing's.
-      if (!PLUGIN_ITEMS.has(host)) expect(platformItem(host)?.keywords).toEqual(byLocale.en);
+      if (!PLUGIN_ITEMS.has(host)) expect({ host, keywords: platformItem(host)?.keywords })
+        .toEqual({ host, keywords: [...(FORMER_LABEL[host] ? [FORMER_LABEL[host]!.en] : []), ...byLocale.en] });
     }
-    for (const gone of ['nav_queue_members', 'nav_settings_failing_jobs', 'nav_standard_unit_settings']) {
+    for (const gone of ['nav_organization', 'nav_queue_members', 'nav_settings_failing_jobs', 'nav_standard_unit_settings']) {
       expect(platformItem(gone)).toBeUndefined();
       for (const locale of LOCALES) expect({ locale, node: bundleNode(locale, gone) }).toEqual({ locale, node: undefined });
     }

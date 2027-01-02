@@ -414,9 +414,9 @@ const ko = {
     noLogo: "로고 없음",
     openRecord: "조직 레코드 열기",
   },
-  // The Organization role column of Setup → Users (objectstack#48186).
+  // The Membership column of Setup → Users (objectstack#48186).
   usersList: {
-    organizationRole: "조직 역할",
+    organizationRole: "멤버십",
   },
 };
 

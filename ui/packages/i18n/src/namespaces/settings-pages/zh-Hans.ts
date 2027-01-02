@@ -414,9 +414,9 @@ const zh = {
     noLogo: "没有徽标",
     openRecord: "打开组织记录",
   },
-  // The Organization role column of Setup → Users (objectstack#48186).
+  // The Membership column of Setup → Users (objectstack#48186).
   usersList: {
-    organizationRole: "组织角色",
+    organizationRole: "成员身份",
   },
 };
 

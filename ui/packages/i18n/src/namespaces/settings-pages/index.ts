@@ -40,7 +40,7 @@
  *     (`apps/console/src/pages/settings/organization/CompanyOrganizationSection.tsx`),
  *     which waits for {@link useSettingsPagesNamespace} itself: the page under
  *     it reads none of these words.
- *   - `usersList.*` — the heading of the Organization role column of Setup's
+ *   - `usersList.*` — the heading of the Membership column of Setup's
  *     Users list (`views/organizationRoleColumn.tsx`), which reads it off the
  *     catalogue it loads itself: no `t()` call asks for it.
  *

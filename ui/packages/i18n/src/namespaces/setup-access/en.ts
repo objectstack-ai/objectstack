@@ -61,7 +61,7 @@ const en = {
           platform: "Its name, description and permission sets come with the platform and are read-only; you decide who holds it.",
           appReadOnly: "Its name, description and permission sets are maintained by {{app}} and are read-only. To give more, let its holders also hold a position you created.",
           platformReadOnly: "Its name, description and permission sets come with the platform and are read-only.",
-          orgIdentity: "Its name, description and permission sets come with the platform and are read-only. Who holds it follows each member's role in the organization, which you change on the Members tab of Users & Organization → Organization.",
+          orgIdentity: "Its name, description and permission sets come with the platform and are read-only. Who holds it follows each person's membership in the organization: under Users & Organization → Users, open the person and change it on the Organizations tab.",
           platformAdmin: "A platform operations identity, not a position this organization assigns. Its name, description and permission sets come with the platform and are read-only.",
           own: "A position you created: you can change all of it.",
           ownReadOnly: "A position you created.",

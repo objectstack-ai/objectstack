@@ -24,7 +24,8 @@
  *
  * There is no Setup override: the menu follows the served signals alone (the
  * ruling drops the card's settings key). Single-organization member
- * management stays reachable at Setup → Organization (ruling 6384629949), so a
+ * management stays reachable at Setup → Users (ruling 6384629949; the
+ * Organization entry it named left the menu with objectstack#48186), so a
  * single-tenant menu without organization entries closes no door.
  *
  * Until the config resolves the defaults are the spec's absent readings

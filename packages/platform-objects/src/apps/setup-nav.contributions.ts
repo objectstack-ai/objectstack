@@ -104,13 +104,10 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // search aliases (部门 and 事业部 are values of the business unit `kind`).
       { id: 'nav_business_units', type: 'object', label: 'Business Units', objectName: 'sys_business_unit', icon: 'building', requiresObject: 'sys_business_unit', keywords: ['Department', 'Organization Structure', 'Division'] },
       { id: 'nav_organizations', type: 'object', label: 'Organizations', objectName: 'sys_organization', icon: 'building-2', requiresService: 'org-scoping' },
-      // The ACTIVE organization's record page (Members / Invitations / Teams
-      // tabs with the better-auth row actions), rendered inside the app shell
-      // (cloud ADR-0081 D3). `{current_org_id}` resolves from the session's active
-      // organization; unresolved (e.g. org-less admin before bootstrap) it
-      // falls back to the sys_organization list — one row in single-org.
-      // The epic's table does not list this entry; it stays in its group, last.
-      { id: 'nav_organization', type: 'object', label: 'Organization', objectName: 'sys_organization', recordId: '{current_org_id}', icon: 'building-2' },
+      // No entry opens the ACTIVE organization's record (#48186, ADR-0133 D3 as
+      // amended): its Members, Invitations and Teams tabs repeat the entries
+      // above. The record page and its address stay. Company Information links
+      // to it, and the list above opens it where there are several.
     ],
   },
   {
@@ -278,7 +275,9 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // identity, registered address and contact (the `company` settings
       // namespace, tenant scope, read=`setup.access`). No `requiredPermissions`:
       // the app's base `setup.access` is the manifest's read permission.
-      { id: 'nav_settings_company', type: 'url', label: 'Company Information', url: '/apps/setup/system/settings/company', icon: 'building-2', keywords: ['Company'] },
+      // `Organization` was the entry of the organization's record (#48186); the
+      // name finds this page, which renames the organization and links to it.
+      { id: 'nav_settings_company', type: 'url', label: 'Company Information', url: '/apps/setup/system/settings/company', icon: 'building-2', keywords: ['Company', 'Organization'] },
     ],
   },
   {

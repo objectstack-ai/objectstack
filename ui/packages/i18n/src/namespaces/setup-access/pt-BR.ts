@@ -63,7 +63,7 @@ const pt = {
           platform: "O nome, a descrição e os conjuntos de permissões vêm com a plataforma e são somente leitura; você decide quem ocupa o cargo.",
           appReadOnly: "O nome, a descrição e os conjuntos de permissões são mantidos por {{app}} e são somente leitura. Para dar mais permissões, atribua também aos titulares um cargo criado por você.",
           platformReadOnly: "O nome, a descrição e os conjuntos de permissões vêm com a plataforma e são somente leitura.",
-          orgIdentity: "O nome, a descrição e os conjuntos de permissões vêm com a plataforma e são somente leitura. Quem ocupa o cargo depende da função de cada membro na organização, que você altera na aba Membros de Usuários e organização → Organização.",
+          orgIdentity: "O nome, a descrição e os conjuntos de permissões vêm com a plataforma e são somente leitura. Quem ocupa o cargo depende da associação de cada pessoa à organização: abra a pessoa em Usuários e organização → Usuários e altere-a na aba Organizações.",
           platformAdmin: "Uma identidade de operações da plataforma, não um cargo que esta organização atribui. O nome, a descrição e os conjuntos de permissões vêm com a plataforma e são somente leitura.",
           own: "Um cargo criado por você: é possível alterar tudo nele.",
           ownReadOnly: "Um cargo criado por você.",

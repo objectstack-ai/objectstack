@@ -27,7 +27,7 @@ type Bundle = {
 
 /** Entries whose name differs from their page on purpose, each with why. */
 const DIFFERENT_NAME: Readonly<Record<string, string>> = {
-  nav_organizations: 'says "all organizations" where the language has no plural to tell it from the active organization entry',
+  nav_organizations: 'says "all organizations" where the language has no plural to tell many from one',
 };
 
 const ENTRIES = SETUP_NAV_CONTRIBUTIONS

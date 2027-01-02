@@ -76,7 +76,6 @@ export const zhCN: TranslationData = {
         nav_connect_agent: { label: '连接 AI 助手' },
 
         nav_users: { label: '用户' },
-        nav_organization: { label: '当前组织' },
         nav_business_units: { label: '业务单元', keywords: ['部门', '组织架构', '事业部'] },
         nav_teams: { label: '团队' },
         nav_organizations: { label: '所有组织' },
@@ -113,7 +112,7 @@ export const zhCN: TranslationData = {
         nav_units_of_measure: { label: '计量单位', keywords: ['标准单位小数位', '标准单位设置'] },
         nav_work_calendars: { label: '工作日历' },
         nav_work_calendar_exceptions: { label: '节假日与调休', keywords: ['日历例外'] },
-        nav_settings_company: { label: '公司信息', keywords: ['公司'] },
+        nav_settings_company: { label: '公司信息', keywords: ['公司', '当前组织'] },
         nav_settings_mail: { label: '邮件通道', keywords: ['邮件投递'] },
         nav_settings_sms: { label: '短信通道', keywords: ['短信投递'] },
         nav_settings_branding: { label: '品牌外观', keywords: ['品牌'] },

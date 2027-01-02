@@ -2,8 +2,8 @@
 //
 // No two Setup nav entries in one group read the same in any locale.
 //
-// The defect: People & Organization carries `nav_organization` (the active
-// organization's record page) and `nav_organizations` (the organization list,
+// The defect: People & Organization carried `nav_organization` (the active
+// organization's record page, out of the menu since #48186) and `nav_organizations` (the organization list,
 // shown where `org-scoping` is mounted). English tells them apart by the
 // plural; zh-CN and ja-JP have no plural, so both read "组织" / "組織" and a
 // multi-organization deployment showed two identical menu entries that open

@@ -76,7 +76,6 @@ export const ru: TranslationData = {
         nav_connect_agent: { label: 'Подключить ИИ-ассистента' },
 
         nav_users: { label: 'Пользователи' },
-        nav_organization: { label: 'Организация' },
         nav_business_units: { label: 'Бизнес-подразделения', keywords: ['Отдел', 'Организационная структура', 'Дивизион'] },
         nav_teams: { label: 'Команды' },
         nav_organizations: { label: 'Организации' },
@@ -120,7 +119,7 @@ export const ru: TranslationData = {
         nav_units_of_measure: { label: 'Единицы измерения', keywords: ['Десятичные знаки стандартных единиц', 'Настройки стандартных единиц'] },
         nav_work_calendars: { label: 'Рабочие календари' },
         nav_work_calendar_exceptions: { label: 'Праздники и переносы рабочих дней', keywords: ['Исключения календаря'] },
-        nav_settings_company: { label: 'Сведения о компании', keywords: ['Компания'] },
+        nav_settings_company: { label: 'Сведения о компании', keywords: ['Компания', 'Организация'] },
         nav_settings_mail: { label: 'Канал электронной почты', keywords: ['Доставка почты'] },
         nav_settings_sms: { label: 'Канал SMS', keywords: ['Доставка SMS'] },
         nav_settings_branding: { label: 'Брендинг' },

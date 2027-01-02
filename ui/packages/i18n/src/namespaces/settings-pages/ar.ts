@@ -426,9 +426,9 @@ const ar = {
     noLogo: "لا يوجد شعار",
     openRecord: "فتح سجل المؤسسة",
   },
-  // The Organization role column of Setup → Users (objectstack#48186).
+  // The Membership column of Setup → Users (objectstack#48186).
   usersList: {
-    organizationRole: "الدور في المؤسسة",
+    organizationRole: "العضوية",
   },
 };
 
