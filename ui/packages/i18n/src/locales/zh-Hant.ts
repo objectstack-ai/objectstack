@@ -258,6 +258,8 @@ const zhHant = {
     clearedOnHide: '已清空不再適用於當前取值的欄位：{{fields}}',
     visibleWhenFaulted: '無法提交：{{fields}}的 visibleWhen 規則無法求值。需先修正該規則，才能提交此表單。',
     uiReadonlyWhenFaulted: '無法提交：{{fields}}的 uiReadonlyWhen 規則無法求值。需先修正該規則，才能提交此表單。',
+    hiddenPart: '{{place}}（目前未顯示）：{{reasons}}',
+    hiddenPartToShow: '{{place}}（目前未顯示）：{{reasons}}。要讓它顯示，請修改{{fields}}。',
     fieldRequired: '此欄位為必填項',
     saveError: '儲存失敗',
     unsavedChanges: '您有未儲存的更改，確定要離開嗎？',

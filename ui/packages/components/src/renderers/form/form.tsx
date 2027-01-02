@@ -59,6 +59,7 @@ import { FormKeepsInputContext, FormLiveValuesContext, type FormLiveValuesSink }
 import { useSuggestFrom } from './suggestFrom';
 import { drawnByWidget, nativeRefusal, refusedControl } from './native-refusal';
 import { FormErrorCountContext, FormErrorCounter } from './error-count';
+import { hiddenPartLine, refusedPartsOf, type HiddenPart } from './hiddenPart';
 
 /**
  * A submit refusal as the banner and the toast draw it: one string as itself,
@@ -634,6 +635,10 @@ const useSafeFormTranslation = createSafeTranslation(
     // hand lock no server judges). Byte-identical to the `en` pack.
     'form.uiReadonlyWhenFaulted':
       "Can't submit: the uiReadonlyWhen rule of {{fields}} could not be evaluated. The rule must be fixed before this form can be submitted.",
+    // objectstack#48364 — a save refused over a value a rule hides. Byte-identical
+    // to the `en` pack.
+    'form.hiddenPart': '{{place}} (not shown now): {{reasons}}',
+    'form.hiddenPartToShow': '{{place}} (not shown now): {{reasons}}. To show it, change {{fields}}.',
     // objectui#12108 — the hint under an empty field the server fills at insert
     // (see `renderFieldDescription`). Byte-identical to the `en` pack.
     'form.serverDefaultHint': 'Set automatically when saved.',
@@ -2573,9 +2578,10 @@ ComponentRegistry.register('form',
     // A divider WITHOUT a claim keeps the pre-#6236 contract (a presentational
     // row whose predicate gates only the heading); unknown claimed names are
     // ignored (FormFieldTab parity); a field claimed by several dividers hides
-    // when ANY hidden claimer names it.
+    // when ANY hidden claimer names it. Each name carries that claimer, for the
+    // banner that says where a refused value is (objectstack#48364).
     const hiddenSectionFieldNames = React.useMemo(() => {
-      const hiddenNames = new Set<string>();
+      const hiddenNames = new Map<string, FormFieldConfig>();
       for (const f of fields as FormFieldConfig[]) {
         const divider = f as FormFieldConfig & { fields?: unknown };
         if (divider?.type !== 'section-divider') continue;
@@ -2632,7 +2638,7 @@ ComponentRegistry.register('form',
         }
         if (dividerHidden) {
           for (const claimedName of claimed) {
-            if (typeof claimedName === 'string') hiddenNames.add(claimedName);
+            if (typeof claimedName === 'string') hiddenNames.set(claimedName, divider);
           }
         }
       }
@@ -3779,6 +3785,26 @@ ComponentRegistry.register('form',
       return undrawn;
     };
 
+    /**
+     * The part of the form whose rule hides this field: the field itself, the
+     * section that claims it, or the tab that holds it (objectstack#48364).
+     */
+    const hiddenPartOf = (name: string): HiddenPart | undefined => {
+      const rulesOf = (row: unknown): unknown[] => {
+        const { visibleWhen, visibleOn, condition } = (row ?? {}) as Partial<FormFieldConfig>;
+        return [visibleWhen, visibleOn, legacyConditionToCel(condition)];
+      };
+      const label = fieldLabelByName[name] || name;
+      if (conditionallyHiddenFieldNames.has(name)) {
+        return { place: label, rules: rulesOf((fields as FormFieldConfig[]).find((f) => f?.name === name)) };
+      }
+      const section = hiddenSectionFieldNames.get(name);
+      if (section) return { place: section.label || label, rules: rulesOf(section) };
+      if (!hiddenTabFieldNames.has(name)) return undefined;
+      const tab = fieldTabs?.find((t) => hiddenFieldTabKeys.has(t.key) && t.fields?.includes(name));
+      return { place: tab?.label || label, rules: [tab?.visibleWhen] };
+    };
+
     const holdServerErrors = (errors: ReadonlyArray<readonly [string, string | undefined]>) => {
       heldServerErrorsRef.current = errors;
       setHeldServerErrors(errors);
@@ -3891,7 +3917,12 @@ ComponentRegistry.register('form',
         // entries intact. Every form used to drop them and show one undirected
         // toast — telling the user something was wrong, but not WHAT, on a
         // surface that already knows how to mark the input. Mark them.
-        const fieldErrors = extractFieldErrors(error);
+        const allFieldErrors = extractFieldErrors(error);
+        // A name that belongs to a table the host draws is no field of this
+        // form, whatever this form calls one of its own (objectstack#48364).
+        const hostParts = refusedPartsOf(error);
+        const ofHost = new Set(hostParts.flatMap((part) => part.fields ?? []));
+        const fieldErrors = allFieldErrors && allFieldErrors.filter((fe) => !ofHost.has(fe.field));
         // The fields whose reason is now written under a DRAWN input; the
         // banner says only the rest.
         const shownInline = new Set<string>();
@@ -3915,7 +3946,7 @@ ComponentRegistry.register('form',
           // The same holds for a rendered-schema field with no DRAWN input
           // (a predicate-hidden tab or section): `announceFieldErrors` names
           // those, and any one of them sends the failure down the same path.
-          if (known.length > 0 && known.length === fieldErrors.length) {
+          if (known.length > 0 && known.length === allFieldErrors?.length) {
             const undrawn = announceFieldErrors(known.map((fe) => fe.field));
             // A fully-attributed rejection is not a form-level failure — the
             // banner would just repeat what is now written under each input.
@@ -3951,7 +3982,37 @@ ComponentRegistry.register('form',
         // summary, which would also repeat the reasons already under inputs.
         // A crash the server withheld reads as one sentence in the user's
         // language, not as its fixed English phrase (objectstack#46557).
-        const unmarked = unmarkedRefusalLines(error, (field) => shownInline.has(field));
+        // A reason on something a rule hides says where it is and what brings it
+        // back (objectstack#48364).
+        const changeable = (field: string) =>
+          changeableFieldNames.has(field) && !readonlyFieldNames.has(field) && fieldWrapper(field)
+            ? fieldLabelByName[field] : undefined;
+        const listed = unmarkedRefusalLines(error, () => false) !== null;
+        // A refusal that lists no reason per field has one: its own sentence.
+        const reasonsOn = (names: ReadonlySet<string>): string[] => {
+          const own = listed ? [] : [extractWriteErrorMessage(error)];
+          return [...own, ...(listed ? allFieldErrors ?? [] : []).filter((fe) => names.has(fe.field)).map((fe) => fe.message)]
+            .filter((reason): reason is string => !!reason);
+        };
+        const hiddenLines: string[] = hostParts.map((part) => {
+          const reasons = part.text !== undefined ? [part.text] : reasonsOn(ofHost);
+          return part.hidden.length > 0 ? hiddenPartLine(part.hidden, reasons, changeable, t) : reasons.join('; ');
+        });
+        const saidHidden = new Set(ofHost);
+        const hiddenParts = new Map<string, { part: HiddenPart; names: Set<string> }>();
+        for (const { field } of fieldErrors ?? []) {
+          const part = shownInline.has(field) ? undefined : hiddenPartOf(field);
+          if (!part) continue;
+          const at = hiddenParts.get(part.place) ?? { part, names: new Set<string>() };
+          hiddenParts.set(part.place, at);
+          at.names.add(field);
+          saidHidden.add(field);
+        }
+        for (const { part, names } of hiddenParts.values()) {
+          hiddenLines.push(hiddenPartLine([part], reasonsOn(names), changeable, t));
+        }
+        const unmarkedRest = unmarkedRefusalLines(error, (field) => shownInline.has(field) || saidHidden.has(field));
+        const unmarked = hiddenLines.length > 0 ? [...(unmarkedRest ?? []), ...hiddenLines] : unmarkedRest;
         const errorMessage: string | string[] =
           declaredUserMessage(error) ??
           delegationScopeMessage(error) ??

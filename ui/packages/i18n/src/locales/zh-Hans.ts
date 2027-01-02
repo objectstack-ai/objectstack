@@ -258,6 +258,8 @@ const zh = {
     clearedOnHide: '已清空不再适用于当前取值的字段：{{fields}}',
     visibleWhenFaulted: '无法提交：{{fields}}的 visibleWhen 规则无法求值。需先修正该规则，才能提交此表单。',
     uiReadonlyWhenFaulted: '无法提交：{{fields}}的 uiReadonlyWhen 规则无法求值。需先修正该规则，才能提交此表单。',
+    hiddenPart: '{{place}}（当前未显示）：{{reasons}}',
+    hiddenPartToShow: '{{place}}（当前未显示）：{{reasons}}。要让它显示，请修改{{fields}}。',
     fieldRequired: '此字段为必填项',
     saveError: '保存失败',
     unsavedChanges: '您有未保存的更改，确定要离开吗？',

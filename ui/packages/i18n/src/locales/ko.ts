@@ -249,6 +249,8 @@ const ko = {
     clearedOnHide: "현재 값에 더 이상 해당하지 않는 항목을 비웠습니다: {{fields}}",
     visibleWhenFaulted: "제출할 수 없습니다: {{fields}}의 visibleWhen 규칙을 평가할 수 없습니다. 이 양식을 제출하려면 먼저 규칙을 수정해야 합니다.",
     uiReadonlyWhenFaulted: "제출할 수 없습니다: {{fields}}의 uiReadonlyWhen 규칙을 평가할 수 없습니다. 이 양식을 제출하려면 먼저 규칙을 수정해야 합니다.",
+    hiddenPart: "{{place}}(현재 표시되지 않음): {{reasons}}",
+    hiddenPartToShow: "{{place}}(현재 표시되지 않음): {{reasons}}. 표시하려면 {{fields}} 값을 변경하세요.",
     discardTitle: "변경 내용을 버릴까요?",
     discardMessage: "저장하지 않은 변경 내용이 있습니다. 지금 이 양식을 닫으면 편집 내용이 사라집니다.",
     // objectui#4024 — the create/edit dialog's `sr-only` accessible
