@@ -145,7 +145,7 @@ const open: SqlDriver[] = [];
  *   deal_b2  ORG_B   stage=won
  *   deal_p1  (null)  stage=won   <- organization-less; the discriminating record
  */
-async function boot(posture?: 'single' | 'isolated' | 'group', organizations: readonly string[] = []): Promise<Booted> {
+async function boot(posture?: 'single' | 'isolated', organizations: readonly string[] = []): Promise<Booted> {
   const driver = new SqlDriver({
     client: 'better-sqlite3',
     connection: { filename: ':memory:' },
@@ -338,7 +338,7 @@ describe('[#14484] the backfill on a real driver — derived from the record, or
 });
 
 describe('[#14484] the ledger flip alone would REFUSE walled-posture grants — the repaired writer carries through it', () => {
-  it.each(['isolated', 'group'] as const)(
+  it.each(['isolated'] as const)(
     '%s posture: a bare system insert with no organization is refused loudly',
     async (posture) => {
       const { ql, shares } = await boot(posture);
@@ -353,7 +353,7 @@ describe('[#14484] the ledger flip alone would REFUSE walled-posture grants — 
     },
   );
 
-  it.each(['isolated', 'group'] as const)(
+  it.each(['isolated'] as const)(
     "%s posture: the rule evaluator's grant carries the rule's organization and is NOT refused",
     async (posture) => {
       const { sharing, shares } = await boot(posture);
@@ -403,13 +403,7 @@ describe("[#14484] a record read that FAILS never stamps the acting session's or
   // `organization_id = :active` whenever the context carries an organization
   // under a wall. So a plain `{ userId, tenantId: ORG_B }` session never sees
   // `deal_a1` (ORG_A) on any posture, `single` included — measured: the first
-  // spelling of these pins died there with `NOT_FOUND`. Two shapes DO reach it:
-  //
-  //   `group`, a multi-member owner active in ORG_B: the engine threads the
-  //   membership set (`accessible_org_ids` → `DriverOptions.tenantIds`), so the
-  //   record is visible while the ACTIVE organization is the sibling's — the
-  //   review's scenario, and the one where the session's organization is the
-  //   wrong answer. Before the fix this call wrote the row into ORG_B.
+  // spelling of these pins died there with `NOT_FOUND`. One shape DOES reach it:
   //
   //   `single` holding several organizations, a session carrying NO active
   //   organization: unscoped, so the record is visible. Nothing can be stamped
@@ -418,27 +412,16 @@ describe("[#14484] a record read that FAILS never stamps the acting session's or
   //
   // `isolated` cannot: a session there has exactly one organization.
 
-  const GROUP_MEMBER_ACTIVE_IN_B = {
-    userId: 'u_a',
-    tenantId: ORG_B,
-    accessible_org_ids: [ORG_A, ORG_B],
-  } as unknown as ExecutionContext;
   const NO_ACTIVE_ORGANIZATION = { userId: 'u_a' } as unknown as ExecutionContext;
 
-  it('group posture, owner active in the sibling organization: refused loudly — never written into ORG_B', async () => {
-    const { ql, sharing, shares } = await boot('group');
+  it('isolated posture, owner active in the organization of the record: refused loudly — the session is not asked instead', async () => {
+    const { ql, sharing, shares } = await boot('isolated');
     const failures = failOrganizationRead(ql);
     await expect(
-      sharing.grant({ object: OBJECT, recordId: 'deal_a1', recipientId: 'u_x' }, GROUP_MEMBER_ACTIVE_IN_B),
+      sharing.grant({ object: OBJECT, recordId: 'deal_a1', recipientId: 'u_x' }, { userId: 'u_a', tenantId: ORG_A } as unknown as ExecutionContext),
     ).rejects.toMatchObject({ code: 'ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED', status: 500 });
     expect(failures()).toBe(1);
     expect(await shares()).toEqual([]);
-  });
-
-  it("CONTROL: the same session with the read WORKING carries the record's ORG_A — the refusal above is the failed read's, not the posture's", async () => {
-    const { sharing, shares } = await boot('group');
-    await sharing.grant({ object: OBJECT, recordId: 'deal_a1', recipientId: 'u_x' }, GROUP_MEMBER_ACTIVE_IN_B);
-    expect(byRecord(await shares())).toEqual({ deal_a1: ORG_A });
   });
 
   it('single posture holding ORG_A and ORG_B, no active organization: refused as ambiguous — never a NULL row', async () => {

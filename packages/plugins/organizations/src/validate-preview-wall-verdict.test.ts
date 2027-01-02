@@ -9,8 +9,8 @@
  * `validate()` runs no middleware, so the Layer 0 tenant write wall never
  * judged a preview row. Two cells disagreed with the write:
  *
- *   (a) an organization the wall ADMITS (a `group` member's sister
- *       organization, or an `isolated` member's own named explicitly): the
+ *   (a) an organization the wall ADMITS (an `isolated`
+ *       member's own, named explicitly): the
  *       write stores it as sent (`judgesOrganization`, #24822) and reports no
  *       drop, while the preview reported `organization_id` dropped;
  *   (b) an organization the wall REFUSES (an `isolated` member naming a
@@ -78,12 +78,12 @@ const PLATFORM_ADMIN: PermissionSet = {
 
 const SYS_CTX = { isSystem: true };
 const MEMBER_CTX = { userId: 'usr_member', tenantId: OWN_ORG, positions: [], permissions: [], posture: 'MEMBER' };
-const GROUP_CTX = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
+const MEMBER_OF_BOTH = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
 const ORGLESS_CTX = { userId: 'usr_member', positions: [], permissions: [], posture: 'MEMBER' };
-const GROUP_NO_ACTIVE_CTX = { ...ORGLESS_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
+const NO_ACTIVE_CTX = { ...ORGLESS_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
 const ADMIN_NO_ORG_CTX = { userId: 'usr_admin', positions: [], permissions: ['admin_full_access'], posture: 'PLATFORM_ADMIN' };
 
-type Posture = 'isolated' | 'group' | 'single';
+type Posture = 'isolated' | 'single';
 
 const engines: ObjectQL[] = [];
 afterEach(async () => {
@@ -176,16 +176,6 @@ const previewThenWrite = async (b: Booted, row: Record<string, unknown>, context
 const ORG_DROP = { object: LEDGER, fields: ['organization_id'], reason: 'readonly' };
 
 describe('[#25062] cell (a): an organization the wall admits is stored as sent, and the preview reports no drop', () => {
-  it('`group`: a sister organization', async () => {
-    const b = await boot('group');
-    const r = await previewThenWrite(b, { id: 'r2', name: 'n', organization_id: SISTER_ORG }, GROUP_CTX);
-
-    expect(r.write).toEqual({ ok: true });
-    expect(r.dropped).toEqual([]);
-    expect(r.stored).toContainEqual({ id: 'r2', organization_id: SISTER_ORG });
-    expect(r.row0).toEqual({ valid: true, errors: [], warnings: [] });
-  });
-
   it('`isolated`: the active organization, named explicitly', async () => {
     const b = await boot('isolated');
     const r = await previewThenWrite(b, { id: 'r2', name: 'n', organization_id: OWN_ORG }, MEMBER_CTX);
@@ -197,9 +187,12 @@ describe('[#25062] cell (a): an organization the wall admits is stored as sent, 
 });
 
 describe('[#25062] cell (b): an organization the wall refuses is refused by the write, and the preview answers that refusal', () => {
-  it('`isolated`: a foreign organization — the write\'s 403, its code and its message, under `organization_id`', async () => {
+  it.each([
+    ['a foreign organization', FOREIGN_ORG, MEMBER_CTX],
+    ['another organization of the caller', SISTER_ORG, MEMBER_OF_BOTH],
+  ])('`isolated`: %s — the write\'s 403, its code and its message, under `organization_id`', async (_label, named, context) => {
     const b = await boot('isolated');
-    const r = await previewThenWrite(b, { id: 'r2', name: 'n', organization_id: FOREIGN_ORG }, MEMBER_CTX);
+    const r = await previewThenWrite(b, { id: 'r2', name: 'n', organization_id: named }, context);
 
     expect(r.write).toMatchObject({ ok: false, code: 'PERMISSION_DENIED', status: 403 });
     expect(r.stored).toEqual([{ id: 'r1', organization_id: OWN_ORG }]);
@@ -210,31 +203,18 @@ describe('[#25062] cell (b): an organization the wall refuses is refused by the 
       warnings: [],
     });
   });
-
-  it('`group`: an organization outside the membership set', async () => {
-    const b = await boot('group');
-    const r = await previewThenWrite(b, { id: 'r2', name: 'n', organization_id: FOREIGN_ORG }, GROUP_CTX);
-
-    expect(r.write).toMatchObject({ ok: false, code: 'PERMISSION_DENIED', status: 403 });
-    expect(r.row0.errors).toEqual([{ field: 'organization_id', code: 'PERMISSION_DENIED', message: r.write.message }]);
-  });
 });
 
 describe('[#25062] a caller-state refusal is the write\'s too, under `_record`', () => {
-  it('[ADR-0123 D2] `isolated`, a session with no active organization', async () => {
+  it.each([
+    ['a session with no active organization', ORGLESS_CTX],
+    ['a member of two organizations with none active', NO_ACTIVE_CTX],
+  ])('[ADR-0123 D2] `isolated`, %s', async (_label, context) => {
     const b = await boot('isolated');
-    const r = await previewThenWrite(b, { id: 'r2', name: 'n' }, ORGLESS_CTX);
+    const r = await previewThenWrite(b, { id: 'r2', name: 'n' }, context);
 
     expect(r.write).toMatchObject({ ok: false, code: 'PERMISSION_DENIED', status: 403 });
     expect(r.write.message).toContain('has no active organization');
-    expect(r.row0.errors).toEqual([{ field: '_record', code: 'PERMISSION_DENIED', message: r.write.message }]);
-  });
-
-  it('[#24784] `group`, a member with a membership set and no active organization, a row naming none', async () => {
-    const b = await boot('group');
-    const r = await previewThenWrite(b, { id: 'r2', name: 'n' }, GROUP_NO_ACTIVE_CTX);
-
-    expect(r.write).toMatchObject({ ok: false, code: 'PERMISSION_DENIED', status: 403 });
     expect(r.row0.errors).toEqual([{ field: '_record', code: 'PERMISSION_DENIED', message: r.write.message }]);
   });
 

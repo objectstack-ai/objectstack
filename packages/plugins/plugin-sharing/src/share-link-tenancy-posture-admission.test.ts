@@ -136,8 +136,7 @@ function matchesWhere(row: any, where: any): boolean {
 /**
  * ADR-0105 Layer 0 under `isolated`, as `tenant-layer.ts` computes it: a HARD
  * EQUALITY against the caller's active organization, and a DENY when the
- * caller has none. It never reads `accessible_org_ids` — that is the `group`
- * union branch — which is precisely why a key naming an organization its owner
+ * caller has none. It never reads `accessible_org_ids`, which is precisely why a key naming an organization its owner
  * left passes it. Modelled, not mocked away.
  *
  * Applied to the business object only; see the header's fixture note 3.
@@ -217,7 +216,7 @@ function makeEngine(tables: Record<string, any[]>) {
     };
 }
 
-type TenancyArm = 'isolated' | 'group' | 'unregistered' | 'factory-throws';
+type TenancyArm = 'isolated' | 'unregistered' | 'factory-throws';
 
 /**
  * A real kernel, carrying the `tenancy` wiring fact this seam reads. Real
@@ -230,7 +229,7 @@ function kernelWith(tenancy: TenancyArm): ObjectKernel {
     // `gracefulShutdown: false` — a fixture kernel must not hook the test
     // runner's process signals.
     const kernel = new ObjectKernel({ skipSystemValidation: true, gracefulShutdown: false } as any);
-    if (tenancy === 'isolated' || tenancy === 'group') {
+    if (tenancy === 'isolated') {
         kernel.registerService('tenancy', { posture: tenancy });
     } else if (tenancy === 'factory-throws') {
         kernel.registerServiceFactory('tenancy', () => {
@@ -600,43 +599,7 @@ describe('[#15349] §6 — an ex-member\'s browser SESSION claim', () => {
 });
 
 // ---------------------------------------------------------------------------
-// §7 — `group`, MEASURED rather than assumed unaffected.
-//
-// The two guards do not answer alike under it, and the asymmetry is in the
-// resolver, not here: `organization_membership_ended` reads no posture at all
-// (ADR-0093 D8.1, as amended), while `organization_required` keys on
-// `postureEnforcesWall && !postureUsesUnionScope` — under `group` an
-// organization-less key already reads the union of its owner's memberships, so
-// refusing it would break working deployments for no security gain.
-// ---------------------------------------------------------------------------
-
-describe('[#15349] §7 — under `group`', () => {
-    it('the ex-member\'s stamped key IS refused — `group` is NOT unaffected', async () => {
-        const h = await boot({ tenancy: 'group' });
-        const res = await post(h, apiKey(RAW_EXMEMBER_KEY));
-        expect(res.status).toBe(401);
-        expect(h.store()).toHaveLength(0);
-        const lines = h.warnings().filter((l) => l.includes('API key refused'));
-        expect(lines).toHaveLength(1);
-        expect(lines[0]).toContain('organization_membership_ended');
-    });
-
-    it('the organization-less key is admitted, by design — no `organization_required` refusal under a union posture', async () => {
-        const h = await boot({ tenancy: 'group' });
-        await post(h, apiKey(RAW_ORGLESS_KEY));
-        expect(h.warnings().filter((l) => l.includes('organization_required'))).toHaveLength(0);
-    });
-
-    it('CONTROL: the current member is unaffected under `group` — 201', async () => {
-        const h = await boot({ tenancy: 'group' });
-        const res = await post(h, apiKey(RAW_MEMBER_KEY));
-        expect(res.status).toBe(201);
-        expect(h.store()).toHaveLength(1);
-    });
-});
-
-// ---------------------------------------------------------------------------
-// §8 — The `.testkit.ts` seam, which resolves through the SAME resolver
+// §7 — The `.testkit.ts` seam, which resolves through the SAME resolver
 // (`exec-context-seam.testkit.ts`). Triage flagged it beside this door and did
 // not judge it: it is not a live door, but it was equally posture-less, so a
 // test written through it could not reproduce a posture-conditional verdict at
@@ -644,7 +607,7 @@ describe('[#15349] §7 — under `group`', () => {
 // cases are what stop the new parameter from being a phantom.
 // ---------------------------------------------------------------------------
 
-describe('[#15349] §8 — the seam testkit can reproduce a posture-conditional verdict', () => {
+describe('[#15349] §7 — the seam testkit can reproduce a posture-conditional verdict', () => {
     it('with a wall-enforcing posture, an unbacked session claim is DROPPED — no tenant on the envelope', async () => {
         const ctx: any = await bootRequestContext(
             // The ex-member shape: the session still names `org_alpha`, the

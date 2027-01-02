@@ -340,16 +340,13 @@ which the next import resets.
 
 **A column of several bits is text.** On PostgreSQL and MySQL, a `bit` column of one bit is imported
 as a yes/no field. A wider one, such as `bit(8)`, and PostgreSQL's `bit varying` become a `text`
-field that reads, filters and is written as its digits: `00000101`. On MySQL, a value that is not
-exactly as many 0s and 1s as the column is wide is refused. PostgreSQL judges the value itself. It
-refuses another number of digits for a `bit(8)`, and any other character, but it also reads a text
-that begins with `b` or `x`: `x05` is stored as `00000101`. An empty text sent to a PostgreSQL
-`bit(8)` is not stored, but the answer is a `500` that does not name the field. A `bit varying`
-takes fewer digits, and an empty text too; more digits than it can hold are also answered with a
-`500`. Reconnect the datasource after the width of a MySQL `bit` column changes: until then the
-driver reads and writes the old width. An object imported before this rule keeps its yes/no field,
-which is true when any bit is set, also when you import the table again. The import's `review` names
-the field. To read the digits, change the field's type to `text`.
+field that reads, filters and is written as its digits: `00000101`. A value that is not exactly as
+many 0s and 1s as the column is wide is refused, and the answer names the field. An empty text is
+refused too, and so is a spelling PostgreSQL itself would read, such as `x05`. A `bit varying` also
+takes fewer digits, and an empty text. Reconnect the datasource after the width of a MySQL `bit`
+column changes: until then the driver reads and writes the old width. An object imported before this
+rule keeps its yes/no field, which is true when any bit is set, also when you import the table
+again. The import's `review` names the field. To read the digits, change the field's type to `text`.
 
 **An import never changes what an existing object reads.** Importing a remote table (the
 Tables tab, "Sync objects", `import_object`) names the object after the table, without
@@ -544,12 +541,15 @@ in the main database.
 **Deleting the datasource in Setup** is refused while it holds objects: those that name it, those
 a `datasourceMapping` rule places there, and those of a package that names it as its
 `defaultDatasource`. The refusal lists them and names that package. To delete it, first uninstall
-the package, or change the rule or the objects that name it.
+the package, or change the rule or the objects that name it. `DELETE /api/v1/meta/datasource/:name`
+answers with the same status, code and sentence: the number of objects and the package, without the
+list of objects.
 
 The platform's own packages (sign-in, permissions, settings) are an exception in one case: when
 the datasource they name failed to connect, was refused by the host's connect policy, or is
-switched off in Setup, they stay in the main database. While it is still connecting, or an edit replaces its connection, they get the
-same `503`.
+switched off in Setup, they stay in the main database. While it is still connecting, or an edit
+replaces its connection, they get the same `503`. They hold the datasource only while it is switched
+on: to delete one that only they use, switch it off first.
 
 ### Seeing the state of a datasource
 
