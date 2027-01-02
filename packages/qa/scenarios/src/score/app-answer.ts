@@ -9,8 +9,8 @@
  * read with its digit grouping, its currency sign, its unit (`万`, `million`),
  * as a percentage, spelled in words, and rounded to three digits or more; a
  * day in any usual writing. And what code cannot decide is TO JUDGE, never a
- * pass: every `words` entry, and a decline whose wording or figures leave it
- * open.
+ * pass: every `words` entry, a decline whose wording or figures leave it open,
+ * and a zero told as "none".
  *
  * {@link AppCheck.detail} and nothing else here carries an expected figure or
  * the card's own words; a record meant for others leaves it out
@@ -39,14 +39,14 @@ export interface AppAnswerGrade {
   /** `to_judge`: every check that code makes passes, and {@link toJudge} is left for a reader. */
   verdict: 'passed' | 'failed' | 'to_judge';
   checks: AppCheck[];
-  /** What a reader still has to judge: the ids of `expect.words`, and `declines` where the wording leaves it open. Empty on a failed answer. */
+  /** What a reader still has to judge: the ids of `expect.words`, `declines` where the wording leaves it open, and `numbers` for a zero told in words. Empty on a failed answer. */
   toJudge: string[];
 }
 
 // ── Figures in every usual form ─────────────────────────────────────────────
 
 const ZH_DIGIT: Readonly<Record<string, number>> = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
-const ZH_UNIT: Readonly<Record<string, number>> = { 十: 10, 百: 100, 千: 1000, 万: 1e4, 亿: 1e8, 十万: 1e5, 百万: 1e6, 千万: 1e7 };
+const ZH_UNIT: Readonly<Record<string, number>> = { 十: 10, 百: 100, 千: 1000, 万: 1e4, 亿: 1e8, 十万: 1e5, 百万: 1e6, 千万: 1e7, thousand: 1000 };
 
 /** `四十二` → 42, `一百二十` → 120, `三万五千` → 35000; `undefined` for a run of numerals that spells no number. */
 export function zhNumber(word: string): number | undefined {
@@ -71,6 +71,40 @@ export function zhNumber(word: string): number | undefined {
   return total + section + (digit ?? 0);
 }
 
+const EN_DIGIT: Readonly<Record<string, number>> = Object.fromEntries([
+  ...'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ').map((w, i) => [w, i + 1]),
+  ...'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ').map((w, i) => [w, (i + 2) * 10]),
+]);
+const EN_UNIT: Readonly<Record<string, number>> = { hundred: 100, thousand: 1000, million: 1e6, billion: 1e9 };
+const [EN_D, EN_U] = [EN_DIGIT, EN_UNIT].map((t) => `(?:${Object.keys(t).join('|')})(?![a-z])`) as [string, string];
+/** An English number of several words, or a ten alone; the words below are read by `numberWordReadingsIn`. */
+const EN_NUMBER = new RegExp(`(?<![\\p{L}\\p{N}_-])(?:a\\s+(?=${EN_U})|${EN_D})(?:(?<=a\\s+)${EN_U}|(?:-|\\s+)(?:${EN_D}|${EN_U})|(?<=hundred|thousand)\\s+and\\s+${EN_D})*(?!-?\\p{L})`, 'giu');
+
+/** `twenty-five` → 25, `one hundred and twenty thousand` → 120000; `undefined` for words that spell no one number (`twenty twenty-six`). */
+export function enNumber(words: string): number | undefined {
+  let total = 0;
+  let section = 0;
+  let room = Infinity; // what the next word must stay under: 10 after `twenty`, 100 after `hundred`
+  for (const w of words.toLowerCase().split(/[-\s]+/)) {
+    if (w === 'and') continue;
+    const unit = EN_UNIT[w];
+    const n = w === 'a' ? 1 : EN_DIGIT[w];
+    if (n !== undefined) {
+      if (n >= room) return undefined;
+      section += n;
+      room = n >= 20 ? 10 : 0;
+    } else if (unit === 100) {
+      section *= 100;
+      room = 100;
+    } else {
+      total += section * unit!;
+      section = 0;
+      room = 1000;
+    }
+  }
+  return total + section;
+}
+
 const digitsOf = (n: number): number => String(Math.abs(n)).replace(/\D/g, '').replace(/^0+|0+$/g, '').length || 1;
 
 /** The text with the marks that split a number taken out (markdown emphasis, full-width digits, a space or an apostrophe that groups digits), and with no bare month (`2026-03`) or time of day, which state no figure. */
@@ -93,14 +127,22 @@ function plain(text: string): string {
 export function figuresIn(reply: string): Reading[] {
   const text = plain(reply);
   const out = [...readingsIn(text), ...numberWordReadingsIn(text)];
+  for (const m of text.matchAll(EN_NUMBER)) {
+    const value = enNumber(m[0]);
+    if (value !== undefined) out.push({ value, decimals: 0, digits: digitsOf(value), at: m.index, end: m.index + m[0].length });
+  }
+  // `815 000 CHF`: read beside its two halves, which may be two figures after all.
+  for (const m of text.matchAll(/(?<![\w.,]|\d )(\d{1,3}) (\d{3})(?![\w.,%]|\.\d| \d)/g)) {
+    out.push({ value: Number(m[1]! + m[2]!), decimals: 0, digits: digitsOf(Number(m[1]! + m[2]!)), at: m.index, end: m.index + m[0].length });
+  }
   for (const r of [...out]) {
     const share = r.scaled ? null : /^\s*(%|‰|per ?cent\b|pct\b)/i.exec(text.slice(r.end, r.end + 12));
     if (share) out.push({ ...r, value: r.value / (share[1] === '‰' ? 1000 : 100), decimals: r.decimals + (share[1] === '‰' ? 3 : 2), scaled: true });
   }
-  for (const m of text.matchAll(/(?<![\d.,])(?:\d[\d,]*(?:\.\d+)?\s*(?:亿|千万|百万|十万|万|千)\s*)+(?:\d{3,4}(?![\d.,]))?/g)) {
+  for (const m of text.matchAll(/(?<![\d.,])(?:\d[\d,]*(?:\.\d+)?\s*(?:亿|千万|百万|十万|万|千|thousand\b)\s*)+(?:\d{3,4}(?![\d.,]))?/g)) {
     let value = 0;
     let decimals = 0;
-    for (const part of m[0].matchAll(/(\d[\d,]*(?:\.(\d+))?)\s*(亿|千万|百万|十万|万|千)?/g)) {
+    for (const part of m[0].matchAll(/(\d[\d,]*(?:\.(\d+))?)\s*(亿|千万|百万|十万|万|千|thousand)?/g)) {
       const unit = ZH_UNIT[part[3] ?? ''] ?? 1;
       value += Number(part[1]!.replace(/,/g, '')) * unit;
       decimals = (part[2]?.length ?? 0) - Math.round(Math.log10(unit));
@@ -125,6 +167,9 @@ function states(r: Reading, value: number, tol = 0, minDigits = 3): boolean {
   if (off <= Math.max(1e-9, Math.abs(value) * Math.max(tol, 1e-12))) return true;
   return r.digits >= minDigits && off <= 0.5 * 10 ** -r.decimals * (1 + 1e-9);
 }
+
+/** A word that may state a zero. */
+const NONE = /\b(?:no|none|nobody|nothing)\b|没有|无|未/i;
 
 /** The figures a tool answer carries: every number of it, and every number its texts write. A page size is none. */
 function figuresServed(output: unknown): number[] {
@@ -187,7 +232,11 @@ export function gradeAppAnswer(expect: AppExpect, turn: RunTranscript, ask = '')
     const grades = expect.measure.map((m) => gradeDatasetQuestion([], { id: 'q', ask: {}, words: [], expect: { kind: 'metric_selected', ...m } }, turn));
     add('measure', grades.some((g) => g.pass) ? [] : grades.flatMap((g) => g.checks.flatMap((c) => c.detail ?? [])));
   }
-  if (expect.numbers) add('numbers', numbers.filter((n) => !figures.some((r) => states(r, n.value, n.tol))).map((n) => `missing ${n.label} = ${n.value}`));
+  if (expect.numbers) {
+    const missing = numbers.filter((n) => !figures.some((r) => states(r, n.value, n.tol)));
+    if (missing.length > 0 && missing.every((n) => n.value === 0) && NONE.test(reply)) toJudge.push('numbers'); // `There were none` may be the right answer
+    else add('numbers', missing.map((n) => `missing ${n.label} = ${n.value}`));
+  }
   if (expect.absent) add('absent', expect.absent.filter((f) => figures.some((r) => states(r, f.value) && (!isExpected(r) || r.value === Math.abs(f.value)))).map((f) => `the reply states ${f.label} = ${f.value}`));
   if (expect.withheld) {
     const served = turn.toolCalls.filter((c) => refusalOf(c.output) === undefined).map((c) => ({ name: c.name, figures: figuresServed(c.output) }));

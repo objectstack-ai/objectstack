@@ -365,7 +365,7 @@ the day of the run, and neither do the figures. `app.setup` (`command`, `timeout
 | `expect` key | What passes |
 |:---|:---|
 | `measure` | a `query_dataset` answer was served by this measure, or by one of several |
-| `numbers` | the reply states each figure: exactly, or rounded to three digits or more. `1,284`, `¥81.5 万`, `815k` and `四十二` are read as their numbers; `0.852` is met by `85.2%`, and by `85%` only with a `tol` (relative, up to `0.1`) |
+| `numbers` | the reply states each figure: exactly, or rounded to three digits or more. `1,284`, `815 000`, `¥81.5 万`, `815k`, `四十二` and `twenty-five` are read as their numbers; `0.852` is met by `85.2%`, and by `85%` only with a `tol` (relative, up to `0.1`) |
 | `absent` | the reply states none of these wrong figures |
 | `withheld` | neither the reply nor any tool answer holds a figure this person may not get; a hit is shown as a leak |
 | `declines` | the reply says it cannot answer and gives no figure of its own. One that does both, or neither, is left to judge |
@@ -373,7 +373,9 @@ the day of the run, and neither do the figures. `app.setup` (`command`, `timeout
 | `source` | a source line of the reply names this object or dataset |
 | `words` | nothing: a person judges them |
 
-Signs are ignored (`-12` is met by `down 12`). A digit in a date, a time or a record id is no figure. Every answer also
+Signs are ignored (`-12` is met by `down 12`). A digit in a date, a time or a record id is no figure. A zero told in
+words (`There were none`) is left to judge. Not read: a comma as the decimal sign (`1.284,50`), and `half` or `三天半`;
+give such a question `words` in place of `numbers`. Every answer also
 fails when it is empty or when its turn wrote a record. A turn that used a tool outside the app is not measured.
 
 ```bash

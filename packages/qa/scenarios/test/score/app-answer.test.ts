@@ -45,6 +45,13 @@ describe('numbers', () => {
     [42, '四十二天'],
     [3, '三天'],
     [2, 'Two requests'],
+    [25, 'twenty-five days'],
+    [30, 'Thirty days'],
+    [120_000, 'one hundred and twenty thousand'],
+    [1_000_000, 'about a million'],
+    [815000, '815 thousand'],
+    [815000, '815 000 CHF'],
+    [815, 'On March 9 815 samples'],
     [-12, 'down 12 from last month'],
     [-12, '−12'],
   ])('%s is met by "%s"', (value, reply) => expect(verdict('numbers', of(value), reply)).toBe(true));
@@ -62,11 +69,22 @@ describe('numbers', () => {
     [30, 'at 09:30'],
     [10, '十分抱歉'],
     [3, '第三季度'],
+    [20, 'twenty-five days'],
+    [26, 'in twenty twenty-six'],
+    [5, 'the twenty-fifth'],
+    [30, 'thirty-one days'],
   ])('%s is not met by "%s"', (value, reply) => expect(verdict('numbers', of(value), reply)).toBe(false));
 
   it('takes a wider rounding only where the card allows it', () => {
     expect(verdict('numbers', of(0.852, 0.01), '85%')).toBe(true);
     expect(verdict('numbers', of(0.852, 0.01), '83%')).toBe(false);
+  });
+
+  it('leaves a zero told in words to a reader, and fails another figure', () => {
+    for (const reply of ['There were none.', 'No request was rejected.', '没有被拒绝的申请。']) expect(judge(of(0), reply)).toMatchObject({ verdict: 'to_judge', toJudge: ['numbers'] });
+    expect(judge(of(0), '0 requests').verdict).toBe('passed');
+    expect(judge(of(0), '12 requests').verdict).toBe('failed');
+    expect(judge(of(7), 'There were none.').verdict).toBe('failed');
   });
 
   it('reads Chinese numbers as numbers and idioms as none', () => {
