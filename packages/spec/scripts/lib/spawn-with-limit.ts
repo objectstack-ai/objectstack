@@ -11,6 +11,12 @@
 // background thread of V8 that itself waits for a garbage collection
 // (nodejs/node#64274). The script has done its work and printed its verdict by
 // then, and only the exit never comes.
+//
+// So the child also runs without those threads: `--single-threaded` (#48355).
+// Node 26.15.1 repairs the wait and no release of Node 24 does yet. `NODE_OPTIONS`
+// refuses the flag, so it can only stand on a command line, and for the scripts
+// of these tests that is this one. It takes away the cause for every way a script
+// ends, a red `process.exit(1)` in its middle included.
 
 import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 
@@ -35,6 +41,8 @@ export interface SpawnScriptOptions {
  * after `limitMs` is killed with everything it started, and this throws an
  * Error with the script, its arguments, the limit and what it had printed.
  *
+ * - `--single-threaded`: see the head of this file. It costs a script less than
+ *   a second.
  * - `node --import tsx` and not `.bin/tsx`: that is a wrapper which starts the
  *   script as a second process, and `timeout` kills only the direct child.
  * - SIGKILL: a process whose event loop is blocked never runs a SIGTERM handler.
@@ -55,7 +63,7 @@ export function spawnScript(
     killSignal: 'SIGKILL',
     detached: process.platform !== 'win32',
   };
-  const run = spawnSync(process.execPath, ['--import', 'tsx', script, ...args], options);
+  const run = spawnSync(process.execPath, ['--single-threaded', '--import', 'tsx', script, ...args], options);
   if ((run.error as NodeJS.ErrnoException | undefined)?.code !== 'ETIMEDOUT') return run;
 
   try {

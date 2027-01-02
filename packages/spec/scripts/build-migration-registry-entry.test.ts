@@ -17,36 +17,30 @@
 // runner both callers use, so neither half is a model of the other.
 
 import { describe, it, expect, afterAll } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KINDS, TEMPLATE_PATH } from './build-migration-registry';
+import { spawnScript } from './lib/spawn-with-limit';
 import { PROTOCOL_MAJOR } from '../src/kernel/protocol-version';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PKG = path.resolve(HERE, '..');
-const TSX = path.join(PKG, 'node_modules', '.bin', 'tsx');
 const GENERATOR = path.join(HERE, 'build-migration-registry.ts');
 const SPAWN_TIMEOUT_MS = 60_000;
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'build-migration-registry-entry-'));
 afterAll(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
-function tsx(args: string[]): { status: number; stdout: string; stderr: string } {
-  const r = spawnSync(TSX, args, {
-    cwd: PKG,
-    encoding: 'utf8',
-    timeout: SPAWN_TIMEOUT_MS,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+function tsx(script: string, ...args: string[]): { status: number; stdout: string; stderr: string } {
+  const r = spawnScript(script, args, { cwd: PKG, limitMs: SPAWN_TIMEOUT_MS });
   return { status: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 
 describe('build-migration-registry.ts — run, it speaks; import, it runs nothing', () => {
   it('a direct run still reaches the generator (its self-test answers)', { timeout: SPAWN_TIMEOUT_MS }, () => {
-    const r = tsx([GENERATOR, '--self-test']);
+    const r = tsx(GENERATOR, '--self-test');
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain('build-migration-registry --self-test: ok');
   });
@@ -54,7 +48,7 @@ describe('build-migration-registry.ts — run, it speaks; import, it runs nothin
   it('a run through a symlink still reaches it — node keeps argv[1] as typed', { timeout: SPAWN_TIMEOUT_MS }, () => {
     const link = path.join(scratch, 'linked-generator.ts');
     fs.symlinkSync(GENERATOR, link);
-    const r = tsx([link, '--self-test']);
+    const r = tsx(link, '--self-test');
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain('build-migration-registry --self-test: ok');
   });
@@ -67,7 +61,7 @@ describe('build-migration-registry.ts — run, it speaks; import, it runs nothin
       `import { shardNameFor } from ${JSON.stringify(GENERATOR)};\n` +
         `console.log(shardNameFor(17, 'data/AggregationNode:distinct'));\n`,
     );
-    const r = tsx([probe]);
+    const r = tsx(probe);
     expect(r.status, r.stderr).toBe(0);
     // A run would have printed its self-test line and then `✓ wrote
     // src/migrations/registry.ts (…)` or `✓ … is current` — any line beyond the

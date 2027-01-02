@@ -2103,4 +2103,5 @@ if (asJson) {
     }
   }
 }
-process.exit(failed ? 1 : 0);
+// No `process.exit()` on the green path: in Node 24 it can wait for ever (nodejs/node#64274).
+process.exitCode = failed ? 1 : 0;
