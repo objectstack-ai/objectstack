@@ -2,6 +2,7 @@
 
 import { SystemObjectName } from '@objectstack/spec/system';
 import { readOrganizationLocaleSetting } from '@objectstack/core';
+import { SKIP_SEED_DATA_ENV } from './seed-skip.js';
 
 /**
  * The locale a seed load filters `Seed.locale` on, for ONE organization — the
@@ -274,6 +275,6 @@ export function checkBootSeedLocale(
             `Boot seed refused: ${SEED_LOCALE_ENV}=${tag} is named by no seed dataset ` +
             `(declared locales: ${[...declared.values()].join(', ')}). Nothing was written. ` +
             `Set ${SEED_LOCALE_ENV} to one of the declared locales, or unset it to seed for the app's i18n.defaultLocale, ` +
-            'then start again.',
+            `then start again. To start without seed data, set ${SKIP_SEED_DATA_ENV}=1 instead.`,
     };
 }
