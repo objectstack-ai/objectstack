@@ -92,7 +92,7 @@ export const en: PlatformTranslationData = {
             'The product name in the console, on the sign-in page and in the browser title, ' +
             'and in sign-in emails, the authenticator app and MCP sign-in. ' +
             'Leave empty to use the name this deployment was set up with. ' +
-            'This is not the organization\'s own name, which is the Name on the Organization record.',
+            'This is not the organization\'s own name, which is changed at the top of Company Settings → Company Information.',
         },
         accent_color: {
           label: 'Browser and sign-in colour',
@@ -114,7 +114,7 @@ export const en: PlatformTranslationData = {
         contact: { title: 'Contact' },
       },
       keys: {
-        legal_name: { label: 'Legal name', help: 'Registered legal name of the organization, as it appears on contracts and invoices.' },
+        legal_name: { label: 'Legal name', help: 'Registered legal name of the organization, for contracts and invoices. Until you save one, it is the same as the organization\'s name.' },
         registration_number: { label: 'Registration number', help: 'Company registration / incorporation number (e.g. EIN).' },
         tax_id: { label: 'Tax / VAT ID', help: 'Shown on invoices (e.g. VAT, GST, ABN).' },
         address_line1: { label: 'Address line 1' },

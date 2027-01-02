@@ -418,6 +418,13 @@ const ar = {
       connect: "اتصال",
     },
   },
+  // The Organization section of Setup → Company Information (objectstack#48185).
+  companyOrganization: {
+    title: "المؤسسة",
+    nameHelp: "يظهر في رسائل الدعوة وفي صفحة الدعوة. وعند وجود عدة مؤسسات، تعرضه وحدة التحكم أيضًا.",
+    logoHelp: "الشعار الخاص بالمؤسسة. أما شعار صفحة تسجيل الدخول وترويسة الصفحة الرئيسية فهو إعداد منفصل.",
+    noLogo: "لا يوجد شعار",
+  },
 };
 
 export default ar;

@@ -772,7 +772,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "Nombre",
-        help: "El nombre propio de la organización. Se cambia con Renombrar organización, en la parte superior de este registro. El nombre del producto que muestra la consola es otro ajuste, que se define en Configuración → Configuración de la empresa → Marca."
+        help: "El nombre propio de la organización. Se cambia con Renombrar organización. El nombre del producto que muestra la consola es otro ajuste, que se define en Configuración → Configuración de la empresa → Marca."
       },
       slug: {
         label: "Slug",

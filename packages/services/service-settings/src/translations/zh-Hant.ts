@@ -90,7 +90,7 @@ export const zhHant: PlatformTranslationData = {
       keys: {
         workspace_name: {
           label: '產品名稱',
-          help: '主控台、登入頁與瀏覽器標題中的產品名稱，也用於登入郵件、驗證器應用程式與 MCP 登入。留空則使用本部署設定時的名稱。這不是組織本身的名稱，組織本身的名稱是組織記錄上的「名稱」。',
+          help: '主控台、登入頁與瀏覽器標題中的產品名稱，也用於登入郵件、驗證器應用程式與 MCP 登入。留空則使用本部署設定時的名稱。這不是組織本身的名稱，組織本身的名稱在「公司設定 → 公司資訊」頁頂部修改。',
         },
         accent_color: { label: '瀏覽器與登入頁顏色', help: '瀏覽器分頁列與已安裝應用程式的顏色，也是登入、註冊與找回密碼頁的主色。各應用程式保留自己的顏色。' },
         logo_url: { label: 'Logo 網址', help: '顯示在登入頁、載入畫面與首頁頂端列。範例：https://…/logo.svg' },
@@ -105,7 +105,7 @@ export const zhHant: PlatformTranslationData = {
         contact: { title: '聯絡方式' },
       },
       keys: {
-        legal_name: { label: '法定名稱', help: '組織的登記法定名稱，與合約和發票上所載相同。' },
+        legal_name: { label: '法定名稱', help: '組織的登記法定名稱，用於合約和發票。沒有儲存過時，與組織名稱相同。' },
         registration_number: { label: '登記號碼', help: '公司登記／設立登記號碼（例如 EIN）。' },
         tax_id: { label: '稅籍編號／VAT', help: '顯示在發票上（例如 VAT、GST、ABN）。' },
         address_line1: { label: '地址第 1 行' },

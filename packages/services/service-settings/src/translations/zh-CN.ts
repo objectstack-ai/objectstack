@@ -117,7 +117,7 @@ export const zhCN: PlatformTranslationData = {
           help:
             '控制台、登录页与浏览器标题中的产品名，也用于登录邮件、身份验证器应用与 MCP 登录。' +
             '留空则使用本部署设定的名称。' +
-            '这不是组织自身的名称，组织自身的名称是组织记录上的「名称」。',
+            '这不是组织自身的名称，组织自身的名称在「公司设置 → 公司信息」页顶部修改。',
         },
         accent_color: {
           label: '浏览器与登录页颜色',
@@ -139,7 +139,7 @@ export const zhCN: PlatformTranslationData = {
         contact: { title: '联系方式' },
       },
       keys: {
-        legal_name: { label: '法定名称', help: '组织的注册法定名称，用于合同和发票。' },
+        legal_name: { label: '法定名称', help: '组织的注册法定名称，用于合同和发票。没有保存过时，和组织名称相同。' },
         registration_number: { label: '注册号', help: '公司注册/工商登记号（如 EIN、统一社会信用代码）。' },
         tax_id: { label: '税号 / VAT', help: '发票上显示的税务标识（如 VAT、GST、ABN）。' },
         address_line1: { label: '地址行 1' },
