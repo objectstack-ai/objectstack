@@ -10,6 +10,7 @@ import type { TimeRelativeTrigger as TimeRelativeDescriptor } from '@objectstack
 import {
     armJob,
     normalizeSchedule,
+    scheduleForOrganization,
     reportBindFailure,
     describeScheduleRunOwnership,
     refuseMissingOrganization,
@@ -19,17 +20,7 @@ import {
     type ScheduledWorkPolicySource,
     type ScheduledWorkTriggerOptions,
 } from './schedule-trigger.js';
-import type { ScheduledRunOwnership } from '@objectstack/types';
 import { calendarPartsInTzOrUtc, isFederatedObject, wallClockToUtcMs } from '@objectstack/core';
-// [#18378] The ONE resolver for "which organization does this record BELONG
-// to" — the WALL question (`tenancy.enabled: false` ⇒ nothing, then a declared
-// `tenancy.tenantField`, then the kernel's `organization_id`), shared with the
-// platform's own wall reading rather than re-spelled here. ⛔ Never a local
-// column read, and ⛔ never the STAMP question: see `organizationOfRecord`.
-import {
-    createRecordWallOrganizationResolver,
-    type RecordOrganizationResolver,
-} from '@objectstack/metadata-core';
 import type {
     FlowTrigger,
     FlowTriggerBinding,
@@ -381,12 +372,6 @@ export class TimeRelativeTrigger implements FlowTrigger {
     private claimDegradationWarned = false;
     /** Whether the missing replay announcement has been said (once). */
     private replayGuardDegradationWarned = false;
-    /**
-     * [#18378] The record→organization resolver — the WALL face — paired with
-     * the engine it was built over so a kernel rebuild cannot be answered from
-     * the previous kernel's object registry. See {@link organizationOfRecord}.
-     */
-    private recordOrgResolver: { engine: unknown; resolver: RecordOrganizationResolver } | null = null;
     /** [#19834] Per-kernel policy; absent ⇒ the deployment resolver. */
     private readonly scheduledWorkPolicy: ScheduledWorkPolicySource | undefined;
     private readonly bootSeedSettled: () => Promise<void> | undefined;
@@ -567,7 +552,6 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     desc,
                     maxRecords,
                     organization,
-                    policy.runOwnership,
                     callback,
                     replay,
                 );
@@ -633,7 +617,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
         void armJob(
             this.logger, 'time-relative', binding.flowName, this.bootSeedSettled(),
             () => this.turns.get(binding.flowName) === turn,
-            () => jobService.schedule(jobName, schedule, handler),
+            () => jobService.schedule(jobName, scheduleForOrganization(schedule, organization), handler),
         )
             .then((armed) => {
                 if (!armed) return;
@@ -655,13 +639,10 @@ export class TimeRelativeTrigger implements FlowTrigger {
                         // and an operator reading the boot log is owed the
                         // difference between "sees one organization's rows" and
                         // "sees every row this install holds".
-                        // [#18378] Three answers now, not two — the third is an
-                        // undeclared sweep under `group`, which reads
-                        // group-wide and stamps each run from its own record.
                         // One shared vocabulary so this trigger and the plain
                         // schedule trigger cannot describe one deployment
                         // differently.
-                        describeScheduleRunOwnership(policy, organization, { hasRecord: true }),
+                        describeScheduleRunOwnership(policy, organization),
                 );
             })
             .catch((err) => {
@@ -704,23 +685,8 @@ export class TimeRelativeTrigger implements FlowTrigger {
          * Under `isolated` `start()` still refuses an undeclared binding, and
          * with the switch off nothing binds, so `null` cannot arrive from
          * either.
-         *
-         * [#18378] `null` is reachable from a THIRD gate now — the switch on
-         * under `group` — and that one is not unscoped. See `ownership`.
          */
         organization: string | null,
-        /**
-         * [#18378] What a run launched from a matched row acts as when the flow
-         * declared nothing. Resolved once per bind from the deployment
-         * ({@link ScheduledWorkPolicy.runOwnership}) so this trigger, the plain
-         * schedule trigger and the engine's audit cannot disagree.
-         *
-         * Only `'per-record'` changes behaviour here, and only while
-         * `organization === null`: an explicit declaration outranks it, because
-         * a declaration bounds SELECTION as well as identity and silently
-         * widening a flow the author scoped would be the defect commit ecdfc9411 fixed, again.
-         */
-        ownership: ScheduledRunOwnership,
         callback: FlowTriggerCallback,
         /** Set on a `replay()`: which claimed records run again is `time-relative-claims.ts`'s table. */
         replay?: { readonly force: boolean },
@@ -839,38 +805,6 @@ export class TimeRelativeTrigger implements FlowTrigger {
             matched.flatMap(({ claimKey, legacyKey }) => (claimKey != null ? [{ claimKey, legacyKey }] : [])),
         );
         for (const { record, claimKey, legacyKey } of matched) {
-            // [#18378] The acting organization for THIS record's run.
-            //
-            // Order is declaration → record → nothing, and it is the order
-            // `ObjectStoreSuspendedRunStore` already resolves `sys_automation_run`
-            // with (`organizationOf(record) ?? ctx.tenantId`). Before this card
-            // the two disagreed under `group`: the history row was stamped from
-            // the record while the inbox and delivery rows followed an acting
-            // context that could not exist there, so they were refused and the
-            // tick still summarised itself as healthy.
-            //
-            // ⛔ NOT a hand-rolled `record.organization_id` read. The column is
-            // whatever the OBJECT is WALLED by (`tenancy.enabled: false` ⇒ none,
-            // then a declared `tenancy.tenantField`, then the kernel's
-            // `organization_id`), a platform-global object has none at all, and a
-            // second implementation of that precedence living in a trigger is
-            // exactly the drift `createRecordWallOrganizationResolver` exists to
-            // end.
-            //
-            // ⛔ And NOT the STAMP question either. `tenancy.organizationField`
-            // answers "who is this row ABOUT" for the three sanctioned
-            // platform-row writers; it is declared on exactly one shipped object
-            // (`sys_api_key`, deliberately unwalled, #8287), and reading it here
-            // would turn "the audit trail should follow this row's organization
-            // even though nothing walls it" into an ACTING IDENTITY. A sweep over
-            // such an object resolves NOTHING and takes the `walled-posture`
-            // refusal at its first tenant-scoped write, which is the honest
-            // answer.
-            const runOrganization =
-                organization ??
-                (ownership === 'per-record'
-                    ? this.organizationOfRecord(engine, desc.object, record)
-                    : null);
             const recordName = String((record as { id?: unknown }).id ?? '?');
             let outcome: ScheduleDispatchOutcome = 'succeeded';
             let paused = false;
@@ -920,24 +854,9 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     // deployment state (`single` + the switch on), not a
                     // forgotten one.
                     //
-                    // [#18378] ⚠️ SECOND RETIRED PIN, and this one names a
-                    // prohibition rather than a spelling. This site carried
-                    // "⛔ Never derived from the swept RECORD's own
-                    // `organization_id`", whose reason was that the sweep runs
-                    // elevated and can match rows in any tenant, so keying on
-                    // the row would let one flow write into organizations it
-                    // never declared. That reason is POSTURE-SPECIFIC and was
-                    // written before `group` was distinguished:
-                    //   - under `isolated` it stands unchanged, and the gate
-                    //     above means an undeclared flow never reaches here;
-                    //   - under `single` there is no second organization to
-                    //     cross to, and the key is still omitted — ⛔ the
-                    //     `'unscoped'` arm does NOT fill from the row;
-                    //   - under `group` "organizations it never declared" is
-                    //     not a boundary violation but the posture's own read
-                    //     reach (ADR-0105 D1), and the row is the only honest
-                    //     owner available. Retired for THAT posture alone.
-                    ...(runOrganization !== null ? { tenantId: runOrganization } : {}),
+                    // ⛔ Never derived from the swept RECORD's own organization:
+                    // the run acts as what the flow declared, or carries none.
+                    ...(organization !== null ? { tenantId: organization } : {}),
                     // Expose the record as params too, so flows with named `isInput`
                     // variables matching record fields get them seeded (parity with
                     // the record-change trigger).
@@ -970,9 +889,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
             `[time-relative] flow '${flowName}' swept '${desc.object}' ` +
                 (organization !== null
                     ? `as organization '${organization}'`
-                    : ownership === 'per-record'
-                      ? 'with per-record acting organization'
-                      : 'with no acting organization') +
+                    : 'with no acting organization') +
                 `: ${matched.length} matched, ${launched} launched, ${deduped} already dispatched, ${failed} failed`,
         );
         // What was run must also be on record: the ledger answers a write that
@@ -1060,63 +977,6 @@ export class TimeRelativeTrigger implements FlowTrigger {
                 );
             },
         );
-    }
-
-    /**
-     * [#18378] The swept record's own organization — the WALL question, through
-     * the shared resolver (`@objectstack/metadata-core`) rather than a column
-     * read of this trigger's own.
-     *
-     * ⛔ The WALL face, never the stamp one. "Which organization does this row
-     * belong to" is what an acting identity may be derived from;
-     * `tenancy.organizationField` answers a different question ("who is this row
-     * about") for three named platform-row writers, and this sweep is not one of
-     * them. On the one shipped object that declares it — `sys_api_key`, unwalled
-     * by design (#8287) — the wall face answers `null`, and that refusal is the
-     * correct outcome rather than a gap.
-     *
-     * The resolver memoizes the column per object internally; this memoizes the
-     * RESOLVER per engine, because a kernel rebuild hands back a different
-     * engine whose object schemas may differ, and a resolver outliving its
-     * engine would answer from the previous kernel's registry. Identity compare
-     * rather than a cache key: the engine object IS the identity.
-     *
-     * `null` — no organization column on this object, no value on this row, or
-     * an engine double without `getSchema` — is a legitimate answer and NOT an
-     * error: the caller omits `tenantId`, and the write that needs one is
-     * refused by the tenancy guard with its own remedy. ⛔ Do not substitute a
-     * fallback here; that is the arm ruling A′ rejected.
-     */
-    private organizationOfRecord(engine: unknown, objectName: string, record: unknown): string | null {
-        if (this.recordOrgResolver?.engine !== engine) {
-            // [#18378] The ONE genuinely invisible way per-record ownership can
-            // fail, said once. `TimeRelativeDataEngine` is a TYPE-level
-            // narrowing — `TimeRelativeTriggerPlugin` resolves the real
-            // `objectql` service and merely types it as this interface, so the
-            // runtime object carries `getSchema` — but a host that mounted a
-            // genuine adapter object instead would hand us one that does not.
-            // The resolver would then answer `null` for every record, every run
-            // would carry no organization, and every tenant-scoped write would
-            // be refused with a message about the WRITE. That reads as "this
-            // flow is broken" and sends the operator to the flow; the cause is
-            // the composition. ⛔ Not an `error` and not a throw: the writes
-            // that matter are still refused loudly by the tenancy guard, so
-            // nothing is silently lost — this is a functional degradation whose
-            // only defect is a misleading diagnosis, which AGENTS.md puts at
-            // `warn`.
-            if (typeof (engine as { getSchema?: unknown } | null)?.getSchema !== 'function') {
-                this.logger.warn(
-                    `[time-relative] the data engine exposes no \`getSchema\` — per-record acting organizations cannot be resolved, so every run this sweep launches will carry none and each tenant-scoped write it makes will be refused. ` +
-                        `Mount the ObjectQL engine itself (service 'objectql' or 'data'), or declare \`organization\` on the flow's start node to bind the sweep to one organization instead.`,
-                );
-            }
-            this.recordOrgResolver = { engine, resolver: createRecordWallOrganizationResolver(engine) };
-        }
-        // Read through a local: a mutable class property does not stay narrowed
-        // across the assignment above, and `!` would assert away the one thing
-        // worth keeping honest here.
-        const cached = this.recordOrgResolver;
-        return cached ? cached.resolver.organizationOf(objectName, record) : null;
     }
 
     /**

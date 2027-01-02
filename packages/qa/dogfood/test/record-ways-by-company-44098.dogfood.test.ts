@@ -22,13 +22,16 @@
 // A group with two companies, East and South, and the four people of the last
 // example under D7: a colleague in East, the rep of South, the manager of South
 // (scope `company`, read and write) and finance at the head office (scope `org`,
-// read). Everybody has the bare rights on their own records. Three objects:
+// read). Everybody has the bare rights on their own records. Four objects:
 //
 //   rwc_open    its default is "own company" (`company_read_write`);
 //   rwc_scoped  `private`: only a scope opens it;
 //   rwc_ruled   `private`, with two sharing rules: one gives the record of East
 //               to South, to edit; one gives each record to the sellers of its
-//               own company, to read (`withinRecordCompany`).
+//               own company, to read (`withinRecordCompany`);
+//   rwc_followed follows its account, which everybody reads and changes, and is
+//               kept to its own company (#48183,
+//               `sharing.controlledByParent.withinRecordCompany`).
 //
 // Each object has four records: of East, of South (the rep's), of no company,
 // and one marked with the group. What a person reaches comes from `rule` below,
@@ -89,7 +92,8 @@ const LINK = 'rwc_link';
 const OPEN = 'rwc_open';
 const SCOPED = 'rwc_scoped';
 const RULED = 'rwc_ruled';
-const OBJECTS = [OPEN, SCOPED, RULED] as const;
+const FOLLOWED = 'rwc_followed';
+const OBJECTS = [OPEN, SCOPED, RULED, FOLLOWED] as const;
 type Obj = (typeof OBJECTS)[number];
 
 const KEYS = ['east', 'south', 'none', 'group'] as const;
@@ -107,12 +111,13 @@ const flowOf = (object: Obj, kind: 'list' | 'show' | 'mark' | 'all') => `${objec
 
 const objectOf = (name: Obj, sharingModel: string) => ObjectSchema.create({
   name, label: name, sharingModel: sharingModel as never,
+  ...(name === FOLLOWED ? { sharing: { controlledByParent: { withinRecordCompany: true } } } : {}),
   enable: { searchable: true, apiEnabled: true, files: true, feeds: true },
   publicSharing: { enabled: true, allowedAudiences: ['link_only'], allowedPermissions: ['view'] } as never,
   fields: {
     name: Field.text({ label: 'Name', required: true, searchable: true }), note: text('Note'), stage: text('Stage'),
     weight: Field.number({ label: 'Weight' }), starts_at: Field.datetime({ label: 'Starts' }), ends_at: Field.datetime({ label: 'Ends' }),
-    account: Field.lookup(ACCOUNT, { label: 'Account' }), tender: Field.boolean({ label: 'Tender' }),
+    account: name === FOLLOWED ? Field.masterDetail(ACCOUNT, { label: 'Account', required: true }) : Field.lookup(ACCOUNT, { label: 'Account' }), tender: Field.boolean({ label: 'Tender' }),
     no: Field.text({ label: 'No', unique: 'company' }),
   },
   listViews: {
@@ -196,7 +201,7 @@ const app = defineStack({
         ai: { exposed: true, description: 'Asks one screen and then shows the records the person reads.' },
       })) as never,
     }),
-    objectOf(OPEN, 'company_read_write'), objectOf(SCOPED, 'private'), objectOf(RULED, 'private'),
+    objectOf(OPEN, 'company_read_write'), objectOf(SCOPED, 'private'), objectOf(RULED, 'private'), objectOf(FOLLOWED, 'controlled_by_parent'),
   ],
   permissions: [manager],
   positions: [{ name: 'rwc_manager_post', label: 'Manager', permissionSets: [manager.name] }, { name: 'rwc_seller', label: 'Seller', permissionSets: [] }],
@@ -328,7 +333,7 @@ interface Way { (person: Person, object: Obj): Promise<Key[] | number>; among?: 
 const among = (keys: readonly Key[], way: Way): Way => Object.assign((person: Person, object: Obj) => way(person, object), { among: keys });
 const inline = (object: Obj) => { const { name: _n, label: _l, ...rest } = datasetOf(object); return { ...rest, name: `${object}_draft`, label: 'Draft' }; };
 const selection = { dimensions: ['name'], measures: ['total'] };
-/** What one request answers for all three objects is asked once a person. */
+/** What one request answers for all the objects is asked once a person. */
 const heard = new Map<string, Promise<Answer>>();
 const once = (person: Person, door: string, ask: () => Promise<Answer>): Promise<Answer> => {
   const key = `${apart} ${person} ${door}`;
@@ -660,7 +665,7 @@ const made = (send: (person: Person, object: Obj, data: Row) => Promise<unknown>
   const keys: Key[] = [];
   for (const key of ['east', 'south'] as const) {
     const name = `made ${++marks}`;
-    await send(person, object, { name, [COLUMN]: `rwc_${key}` });
+    await send(person, object, { name, account, [COLUMN]: `rwc_${key}` });
     const [row] = await store(object, { name });
     if (row?.[COLUMN] === `rwc_${key}`) keys.push(key);
   }
@@ -748,15 +753,21 @@ function rule(person: Person, object: Obj, key: Key, verb: Verb): boolean {
   const byDefault = object === OPEN && (!apart || (person === 'colleague' ? inEast : person !== 'finance' && inSouth));
   const byScope = person === 'manager' && inSouth;
   const byRule = object === RULED && key === 'east' && (person === 'rep' || person === 'manager');
+  // Who reads the account reads what follows it in their own companies, and who reads it may change it: the account is everybody's.
+  const byAccount = object === FOLLOWED && (!apart || (person === 'colleague' ? inEast : person === 'finance' || inSouth));
   const byPosition = object === RULED && (!apart || (person === 'colleague' && key === 'east')) && (person === 'colleague' || person === 'rep');
   if (verb === 'make') return key === 'east' ? person === 'colleague' || !apart : key === 'south' && apart && (person === 'rep' || person === 'manager');
   if (verb === 'move') return !apart && key !== 'east' && rule(person, object, key, 'give');
-  if (verb === 'read') return own || byPosition || byDefault || byScope || byRule || person === 'finance';
+  if (object === FOLLOWED && verb !== 'read') return byAccount;
+  if (verb === 'read') return own || byAccount || byPosition || byDefault || byScope || byRule || person === 'finance';
   if (verb === 'change') return own || byDefault || byScope || byRule;
   if (verb === 'give') return own || byScope || byRule || (byDefault && !apart);
   return own || byScope;
 }
 const expected = (p: Person, o: Obj, verb: Verb) => KEYS.filter((key) => rule(p, o, key, verb));
+
+/** A record that follows another has no shares of its own and is not handed over at these doors: they give no more than the rule, and may give less. */
+const NOT_OF_A_FOLLOWER = new Set(['share by hand', 'share withdrawn', 'list of shares', 'change owner', 'change owner of many', 'assigned work']);
 
 type Ways = Record<string, Way>;
 type Pair = readonly [Person, Obj];
@@ -770,8 +781,9 @@ const pairsOf = (n: number): Pair[] => apart
   ? [
     ['colleague', OPEN], ['colleague', n % 2 ? SCOPED : RULED], ['rep', RULED], ['rep', n % 2 ? OPEN : SCOPED],
     ['manager', OBJECTS[n % 3]!], ['finance', OBJECTS[(n + 1) % 3]!],
+    [PEOPLE[n % 4]!, FOLLOWED],
   ]
-  : [['colleague', SCOPED], ([['rep', OPEN], ['manager', SCOPED], ['rep', RULED], ['finance', OPEN]] as const)[n % 4]!];
+  : [['colleague', SCOPED], ([['rep', OPEN], ['manager', SCOPED], ['rep', RULED], ['finance', OPEN], ['colleague', FOLLOWED]] as const)[n % 5]!];
 const everyPair = PEOPLE.flatMap((person) => OBJECTS.map((object): Pair => [person, object]));
 
 /** What each way answers against what the rule gives. */
@@ -790,7 +802,8 @@ async function agree(ways: Ways, verb: Verb) {
       sampled = false;
       const got = await way(person, object).catch((err: Error) => `threw ${err.message.slice(0, 400)}`);
       const want = given.filter((key) => (way.among ?? KEYS).includes(key) && (!sampled || sample.includes(key)));
-      const same = typeof got === 'number' ? got === want.length : JSON.stringify([...got].sort()) === JSON.stringify([...want].sort());
+      const same = object === FOLLOWED && verb !== 'read' && NOT_OF_A_FOLLOWER.has(name) ? Array.isArray(got) && got.every((key) => want.includes(key))
+        : typeof got === 'number' ? got === want.length : JSON.stringify([...got].sort()) === JSON.stringify([...want].sort());
       if (same) continue;
       doors.add(name);
       wrong.push(`${name}: ${person}, ${object}: got ${JSON.stringify(got)}, the rule gives ${JSON.stringify(want)}`);
@@ -945,13 +958,25 @@ describe('two companies: every way gives what the rule gives', () => {
       const east = { id: ids[object].east, no: 'N-1', note: 'old' };
       await ql.update(object, { ...east }, SYS);
       // The rep of South, who may change this record of East where a rule shares it.
-      const answer = await call('rep', 'POST', `/data/${object}/import`, { format: 'json', writeMode: 'upsert', matchFields: ['no'], rows: [{ no: 'N-1', name: 'imported', note: 'new' }] });
+      const answer = await call('rep', 'POST', `/data/${object}/import`, { format: 'json', writeMode: 'upsert', matchFields: ['no'], rows: [{ no: 'N-1', name: 'imported', note: 'new', account }] });
       expect(answer.json?.results?.[0]?.action, answer.text).toBe('created');
       expect(await store(object, { no: 'N-1' })).toEqual(expect.arrayContaining([
         expect.objectContaining(east), expect.objectContaining({ name: 'imported', note: 'new', [COLUMN]: 'rwc_south' }),
       ]));
       await restore(object);
       await ql.update(object, { id: east.id, no: null }, SYS);
+    }
+  });
+
+  it('a report that starts at another record and joins one that follows its account names those of the own company', async () => {
+    const field = `to_${FOLLOWED}.name`;
+    const dataset = {
+      name: 'rwc_joined_draft', label: 'Joined', object: LINK, include: [`to_${FOLLOWED}`],
+      dimensions: [{ name: 'followed', label: 'Followed', field, type: 'string' }], measures: [{ name: 'rows', label: 'Rows', aggregate: 'count' }],
+    };
+    for (const person of PEOPLE) {
+      const answer = await call(person, 'POST', '/analytics/dataset/query', { dataset, selection: { dimensions: ['followed'], measures: ['rows'] } });
+      expect(listed(FOLLOWED, answer).length, person).toBe(expected(person, FOLLOWED, 'read').length);
     }
   });
 });

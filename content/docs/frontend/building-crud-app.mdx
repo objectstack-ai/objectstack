@@ -309,8 +309,9 @@ declares — the `status` and `priority` fields above start on `Todo` and
 `Medium`, already submittable, rather than empty next to a required marker.
 A `defaultValue` that is a CEL expression, such as `today()` or a date counted
 from another field, is worked out when the form opens and again each time a field
-it reads changes, until the user types a value of their own. A default the form
-does not work out, such as the runtime token `'NOW()'`, is left to the server at
+it reads changes, until the user types a value of their own. On a `required`
+field such a default can be changed but not cleared: the form refuses the save.
+A default the form does not work out, such as the runtime token `'NOW()'`, is left to the server at
 insert time: that field stays empty with *Set automatically when saved.* under it.
 In
 **edit** mode nothing is seeded — the form shows the record as stored. Values

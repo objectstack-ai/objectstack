@@ -24,6 +24,19 @@ import { ScheduleOrganizationSchema } from '../automation/schedule-organization.
 import { bannedKeys, requiredOneOf } from '../shared/refinement-projection';
 
 /**
+ * The reserved value of a cron schedule's `timezone` that follows the
+ * organization the job or flow runs as, instead of naming a zone.
+ *
+ * One schedule, one organization: a scheduled job or flow runs in exactly one
+ * (`automation/schedule-organization.zod.ts`), and its clock is the one read.
+ * It never fires once per organization. The job service turns the value into a
+ * real zone when it arms the job, by the resolution a job body's `ctx.timezone`
+ * comes from, and arms it again when that organization's zone changes. No IANA
+ * zone is called this, so no stored schedule changes its meaning.
+ */
+export const ORGANIZATION_TIME_ZONE = 'organization';
+
+/**
  * The cron zone's authoring door — `iana_time_zone` membership, judged by the
  * package's own shared predicate (#16292).
  *
@@ -48,13 +61,17 @@ import { bannedKeys, requiredOneOf } from '../shared/refinement-projection';
  * downstream accepts, so parse-time and schedule-time cannot disagree on one
  * host. ⛔ Do not substitute a pattern or a pinned zone list — both re-admit
  * `Europe/Munich`, a shape-valid zone that does not exist.
+ *
+ * One value beside the domain: {@link ORGANIZATION_TIME_ZONE}, which names whose
+ * zone to read instead of a zone.
  */
 const CronTimezoneSchema = z.string().refine(
-  (value) => isValueDomainMember('iana_time_zone', value),
+  (value) => value === ORGANIZATION_TIME_ZONE || isValueDomainMember('iana_time_zone', value),
   {
     error: (issue) =>
       `'${String(issue.input)}' is not an IANA time zone identifier. `
       + `Write a zone the platform can honour — 'UTC', 'Asia/Shanghai', 'America/New_York' — `
+      + `or '${ORGANIZATION_TIME_ZONE}' to follow the time zone of the organization it runs for; `
       + `not a UTC offset ('UTC+8'), a Windows zone name ('China Standard Time') or a `
       + `zone that does not exist ('Europe/Munich'). Membership is the Intl.DateTimeFormat `
       + `probe, the same judge as valueDomain: 'iana_time_zone' on sys_job.timezone.`,
@@ -64,7 +81,7 @@ const CronTimezoneSchema = z.string().refine(
 export const CronScheduleSchema = lazySchema(() => z.object({
   type: z.literal('cron'),
   expression: CronExpressionInputSchema.describe('Cron expression — cron`0 0 * * *` for daily at midnight. Build emits {dialect:"cron",source} envelope.'),
-  timezone: CronTimezoneSchema.optional().default('UTC').describe('IANA time zone the cron expression is evaluated in (e.g., "America/New_York"). Refused at parse unless it is a member of `iana_time_zone` — the same closed domain and the same `Intl.DateTimeFormat` membership probe `sys_job.timezone` is written against; a UTC offset such as "UTC+8" is not one.'),
+  timezone: CronTimezoneSchema.optional().default('UTC').describe('IANA time zone the cron expression is evaluated in (e.g., "America/New_York"). Refused at parse unless it is a member of `iana_time_zone` — the same closed domain and the same `Intl.DateTimeFormat` membership probe `sys_job.timezone` is written against; a UTC offset such as "UTC+8" is not one. Or the reserved value "organization": the cron is then evaluated in the time zone of the one organization the job or flow runs as (its Localization setting, the zone a job body reads as `ctx.timezone`), and a changed setting applies from the next run on, with no restart.'),
 }));
 
 /**
@@ -471,8 +488,9 @@ export const JobSchema = lazySchema(() => strictObject({
   }).optional().describe(
     'Pull run form: on each run the platform pulls the named mapping\'s source (a `connectorSource` page '
     + 'by page as its `paging` declares, a `datasourceSource` in windows) and writes the rows through the import runner — no code. A refused pull records the run '
-    + '`failed` (retried per `retryPolicy`); one whose rows the import runner refused, or that leaves rows an '
-    + 'earlier pull refused still not written, records it `degraded`. Data like `body`, so every door schedules it. Refused beside `body` or `handler`.',
+    + '`failed` (retried per `retryPolicy`); one whose rows the import runner refused, that leaves rows an '
+    + 'earlier pull refused still not written, or that read from the start a source that gave no next-page '
+    + 'marker, so that it may have more records, records it `degraded`. Data like `body`, so every door schedules it. Refused beside `body` or `handler`.',
   ),
   organization: ScheduleOrganizationSchema.optional().describe(JOB_ORGANIZATION_DESCRIPTION),
   retryPolicy: RetryPolicySchema.optional().describe('Retry policy: failed runs (including timeouts) are retried with exponential backoff (delay = min(backoffMs * backoffMultiplier^(retry-1), maxRetryDelayMs), optionally jittered) up to maxRetries retries after the initial attempt. Omit the block for a single attempt; a block must state `maxRetries` >= 1 — one that omits it or writes 0 is refused, since it would buy no retry.'),

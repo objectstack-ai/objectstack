@@ -1720,7 +1720,7 @@ jobs:
     # newest completed `schedule` or `push` runs of `CI` and `Lint & Type
     # Check` whose head is the version commit or a first-parent ancestor of it
     # must both have concluded `success` (a run that somebody cancelled carries
-    # no verdict; a scheduled run that a job's own time limit cut off is not
+    # no verdict; a run that a job's own time limit cut off is not
     # green). While a run's second or later try is under way the gate refuses,
     # and after a cancelled one the newest try that answered decides. A CI push
     # run that borrowed the merge queue's verdict (#31519) is read with the queue
@@ -1750,7 +1750,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       # `actions: read` is the run listings of ci.yml and lint.yml, and a
-      # cancelled scheduled run's jobs; `contents: read` is the checkout.
+      # cancelled run's jobs; `contents: read` is the checkout.
       actions: read
       checks: read # why a job was cancelled: the annotations of its check run
       contents: read
@@ -1872,6 +1872,11 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+      # npm takes this job's identity in place of a token (ADR-0125, the amendment
+      # for #48232): each package has this file and `release` registered as its
+      # trusted publisher. ⛔ On this job and `snapshot-next` alone, and never on
+      # the workflow.
+      id-token: write
     outputs:
       published: ${{ steps.publish.outputs.published }}
       cli-version: ${{ steps.guards.outputs.version }}
@@ -2057,6 +2062,15 @@ jobs:
       - name: Verify Changesets "fixed" group covers every public package
         run: pnpm check:changeset-fixed
 
+      # npm's own command says nothing when it is refused a credential, and a
+      # package that is not registered would leave the release half on npm. So npm
+      # is asked here, for every package, before the build: a refusal names each
+      # package with what puts it right, and nothing is published. It also refuses
+      # an npm token anywhere in the job. Then put it right and re-run this job
+      # (docs/releases-maintenance.md, "When npm refuses a package").
+      - name: Ask npm whether this job may publish every package
+        run: node scripts/ci/snapshot-next.mjs trusted-publishing --environment release
+
       # ──────────────────────────────────────────────────────────────────────
       # ⛔ TOMBSTONE — no objectui pin is read, built or checked here, and none
       # is re-added (objectstack#25711, D1 ruling 「同一个版本号组」).
@@ -2126,8 +2140,12 @@ jobs:
           fi
           rm -f "$body"
           # The token's only use is the read above. hotcrm's install below runs
-          # third-party lifecycle scripts, which must not inherit it.
+          # third-party lifecycle scripts, which must not inherit it. Nor this
+          # job's identity, with which npm would let them publish every package.
+          # Not a full barrier (they run on this job's runner): ADR-0125, the
+          # amendment for #48232.
           unset GH_TOKEN auth
+          unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
           if ! printf '%s' "$tag" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._/-]*'; then
             echo "::notice::could not resolve hotcrm's latest published release from ${api} (HTTP ${code:-none}, no usable tag_name) — skipping the advisory downstream smoke. The publish continues."
             exit 0
@@ -2204,11 +2222,12 @@ jobs:
       # ──────────────────────────────────────────────────────────────────────
       - name: Publish to npm + push version tags
         id: publish
+        # No npm token: npm asks GitHub for this job's identity by itself, package
+        # by package. ⛔ Never add one, not even as a fallback: npm would use it
+        # without a word wherever it refuses the identity.
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ steps.guards.outputs.version }}
         run: |
-          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" >> "$HOME/.npmrc"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
@@ -2296,11 +2315,12 @@ jobs:
       #
       # ⚠️ After the publish, and outside its gating: this step mints nothing
       # and moves no tag to a version that is not already `latest`. Its
-      # credential is the `$HOME/.npmrc` the publish step wrote — no secret is
-      # handed to it here.
+      # credential is this job's identity, which npm takes for a dist-tag only where
+      # the package's trusted publisher allows it; where it does not, one warning
+      # says what to do (the script's header, "Credentials").
       #
       # Non-blocking by design: npm already has the whole group, so a tag left
-      # stale warns (`::warning::` per package, step marked failed) and never
+      # stale warns (`::warning::`, step marked failed) and never
       # fails the job — the runtime image below `needs` this job's success.
       - name: Move stale pre-release dist-tags up to latest
         if: ${{ !cancelled() && steps.publish.outputs.published == 'true' }}
@@ -2386,9 +2406,9 @@ jobs:
   #        (b) an RC cycle (`.changeset/pre.json` `mode: pre`, at the commit or
   #            at main's tip);
   #        (c) a fixed-group member not yet on npm — the debut rule, expected
-  #            EVERY DAY until `@objectstack/service-push` debuts through the
-  #            stable lane (a first publish takes `latest`); nobody "fixes" it
-  #            by loosening the preflight;
+  #            EVERY DAY until the person who holds the npm account has put its
+  #            name there, with `scripts/ci/npm-debut.mjs` (a first publish takes
+  #            `latest`); nobody "fixes" it by loosening the preflight;
   #        (d) `main` has no fully green commit to pick (the red full battery
   #            already has its own `scheduled-full-run-card`);
   #        (e) a stable release prompt is waiting at approval, or a stable
@@ -2427,22 +2447,23 @@ jobs:
   #   automatic   the FIRST attempt of a SCHEDULED run with the switch on, once the preflight has read
   #               the settings: `npm-next` exists and admits branch `main` alone,
   #               and `release` still has a required reviewer. The job runs in
-  #               `npm-next`, which has no reviewer, and holds no npm token: npm
-  #               accepts GitHub's identity of this job for every package it is
-  #               registered for ("trusted publishing", amendment for #46481). A
-  #               setting that is missing, wrong or unread, or a package npm
-  #               refuses, is an UNEXPECTED refusal: red, the card, nothing
+  #               `npm-next`, which has no reviewer. A setting that is missing,
+  #               wrong or unread is an UNEXPECTED refusal: red, the card, nothing
   #               published.
+  # Neither mode holds an npm token: npm accepts GitHub's identity of this job for
+  # every package that has this file and the job's environment registered
+  # ("trusted publishing", the amendments for #46481 and #48232). A package npm
+  # refuses is an UNEXPECTED refusal too.
   # A re-run is a person's act on an old run, so it is never automatic: "Re-run
   # all jobs" is held at `release`, and "Re-run failed jobs", which carries the
   # first attempt's mode, is refused by the guard step. That step reads the
   # switch again too, for a job that queued while somebody turned it off.
   # Lines 2 and 3 above describe the approval mode; everything else in this
-  # header holds in both. ⛔ npm holds neither a token nor a trusted publisher to
-  # one dist-tag, so what keeps this lane off `latest` is the guard. ⛔ No other
-  # job names `npm-next` or holds `id-token: write`, and `publish` stays at the
+  # header holds in both. ⛔ npm holds no trusted publisher to one dist-tag, so what keeps this lane off `latest` is the guard. ⛔ No other
+  # job names `npm-next`, no job but this and `publish` holds `id-token: write`,
+  # none reads an npm token, and `publish` stays at the
   # literal `environment: release`: `snapshot-next.mjs --self-test` reads every
-  # workflow of the repository for all three.
+  # workflow of the repository for all four.
   #
   # What it does, and what it never does:
   #   - snapshots the head of the newest green full-battery run on main, at
@@ -2488,7 +2509,7 @@ jobs:
     timeout-minutes: 40
     permissions:
       # `actions: read` is the run listings of ci.yml and lint.yml, a cancelled
-      # scheduled run's jobs, and the stable-lane read of this workflow's own
+      # run's jobs, and the stable-lane read of this workflow's own
       # runs; `contents: read` is the checkout.
       actions: read
       checks: read # why a job was cancelled: the annotations of its check run
@@ -2580,7 +2601,7 @@ jobs:
             echo "## Daily \`next\` snapshot proposal (cron \`${SCHEDULE_CRON}\`, ADR-0125 amendment of 2026-11-06)"
             echo
             echo "- started by the schedule, not by a person; a pass queues an approval prompt, or publishes through \`npm-next\` while the automatic publish is switched on (the last section says which)"
-            echo "- a QUIET SKIP below (a green run, nothing queued, no card) is an expected daily outcome: the candidate already on \`next\`, an RC cycle, a member not yet on npm (\`@objectstack/service-push\` has not debuted), no fully green commit, or a stable prompt or publish in the way; its reason is in the section that skipped"
+            echo "- a QUIET SKIP below (a green run, nothing queued, no card) is an expected daily outcome: the candidate already on \`next\`, an RC cycle, a member not yet on npm, no fully green commit, or a stable prompt or publish in the way; its reason is in the section that skipped"
             echo "- a RED run here is UNEXPECTED, and the \`snapshot-next-card\` job files or refreshes the lane's card"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -2793,9 +2814,10 @@ jobs:
       # Read only: this job pushes no tag and cuts no Release, so it holds no
       # credential that could.
       contents: read
-      # The automatic mode publishes with this job's identity and no npm token.
-      # Every step can ask for one, the build included; npm accepts it only from
-      # this file, in `npm-next`. ⛔ On no other job, and never on the workflow.
+      # Both modes publish with this job's identity and no npm token. Every step
+      # can ask for one, the build included; npm accepts it only from this file,
+      # in the environment it has registered. ⛔ On this job and `publish` alone,
+      # and never on the workflow.
       id-token: write
     env:
       # The tree the lane's tooling reads, versions and guards: this checkout of
@@ -2925,14 +2947,15 @@ jobs:
           COMMIT: ${{ needs.snapshot-next-preflight.outputs.commit }}
         run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" preflight --main-ref refs/remotes/origin/main --commit "$COMMIT" --record "${RUNNER_TEMP}/snapshot-next-before.json"
 
-      # Automatic mode: ask npm, for every package, for the credential the publish
-      # will ask for. npm's own command says nothing when it is refused one, and a
-      # package that is not registered would leave the group half on npm. It also
-      # refuses an npm token anywhere in the job. Here, before the version step,
-      # so the card of a refusal names no version: nothing was published.
-      - name: Ask npm whether this job may publish every package (automatic mode)
-        if: needs.snapshot-next-preflight.outputs.publish-mode == 'automatic'
-        run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" trusted-publishing
+      # Ask npm, for every package, for the credential the publish will ask for.
+      # npm's own command says nothing when it is refused one, and a package that is
+      # not registered would leave the group half on npm. It also refuses an npm
+      # token anywhere in the job. Here, before the version step, so the card of a
+      # refusal names no version: nothing was published.
+      - name: Ask npm whether this job may publish every package
+        env:
+          PUBLISH_ENVIRONMENT: ${{ needs.snapshot-next-preflight.outputs.publish-mode == 'automatic' && 'npm-next' || 'release' }}
+        run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" trusted-publishing --environment "$PUBLISH_ENVIRONMENT"
 
       # The version is `X.Y.Z-next.YYYYMMDD.N` (ADR-0125, amendment of 2026-12-28,
       # #46435): the stable version the pending changesets add up to, today's UTC
@@ -3006,21 +3029,10 @@ jobs:
       # binary (never through `pnpm run`, whose npm_config_globalconfig breaks
       # the nested publish — scripts/release-publish.sh says why). No tag is
       # created, and this job holds no credential that could push one.
+      # No npm token, in either mode: npm would fall back to one without a word
+      # where it refuses the job's identity.
       - name: Publish to npm under next (no git tag)
-        env:
-          PUBLISH_MODE: ${{ needs.snapshot-next-preflight.outputs.publish-mode }}
-          # Empty in the automatic mode: npm would fall back to a token without a
-          # word where it refuses the job's identity.
-          NPM_TOKEN: ${{ needs.snapshot-next-preflight.outputs.publish-mode != 'automatic' && secrets.NPM_TOKEN || '' }}
-        run: |
-          set -euo pipefail
-          # An approved snapshot publishes with the token it always used, and
-          # leaves the identity alone: npm would try that first.
-          if [ "${PUBLISH_MODE}" != 'automatic' ]; then
-            unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
-            printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" >> "$HOME/.npmrc"
-          fi
-          bash scripts/release-snapshot-publish.sh
+        run: bash scripts/release-snapshot-publish.sh
 
       # Every package of the group at the snapshot version on npm, with the
       # stable lane's own bounded read-back (it absorbs latency, never absence).

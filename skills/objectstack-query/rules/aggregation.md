@@ -14,8 +14,7 @@ Answering a user's question over MCP (`aggregate_records`), not writing a query 
 | `count_distinct` | `COUNT(DISTINCT field)` | Count unique values | Yes |
 
 > ✅ **All six are portable.** `count_distinct` lowers to `COUNT(DISTINCT x)`
-> on `driver-sql` and turso's remote transport, so the declared-but-uncompiled
-> set is empty.
+> on `driver-sql` and turso's remote transport.
 > `distinct: true`, `array_agg` and `string_agg` are removed keys — see the
 > removal table in `SKILL.md`.
 
@@ -50,10 +49,8 @@ const rows = await engine.aggregate('sale', {
 });
 ```
 
-Never list the grouped fields in `fields`: drivers auto-select every grouped
-field into the result rows, and `fields` is not one of the keys
-`engine.aggregate()` accepts — it is rejected by name (see the calling
-convention in `SKILL.md`).
+Never list the grouped fields in `fields`: each is in the result rows already,
+and `engine.aggregate()` refuses that key by name.
 
 ## Date-Bucketed Grouping (dateGranularity)
 
@@ -78,17 +75,14 @@ const query: QueryInput = {
 // Result rows: { region: 'us', closed_at: '2025-Q1', revenue: 42000 }, ...
 ```
 
-- Granularities: `day`, `week`, `month`, `quarter`, `year` (weeks are
-  ISO-8601, starting Monday).
-- Optional `alias` renames the projected group value:
+- Granularities: `day`, `week` (ISO-8601, from Monday), `month`, `quarter`, `year`.
+- Optional `alias` renames the projected column, never the buckets:
   `{ field: 'closed_at', dateGranularity: 'quarter', alias: 'quarter' }`
-  puts the bucket under `quarter` instead of `closed_at`. **The alias renames
-  the projected COLUMN only** — grouping still keys on the field, so the buckets
-  themselves are unchanged. Read the result under `alias ?? field`, and reference
-  that same name from `having`.
+  puts the bucket under `quarter` instead of `closed_at`. Read the
+  result under `alias ?? field`, and use that same name in `having` and `orderBy`.
 - The engine pushes bucketing down to the driver (`to_char` / `date_format` /
   `strftime`, never `date_trunc`) when the dialect supports
-  that granularity, and transparently falls back to in-memory bucketing
+  that granularity, and falls back to in-memory bucketing
   otherwise — results are correct either way, **including the column keys**.
 
 ## HAVING Clause
@@ -115,6 +109,37 @@ const rows = await engine.aggregate('order', {
 use `where` to shrink the scan, `having` to threshold the aggregates. `avg` /
 `min` / `max` over no values is `null`, and no value fails every ordering test
 ([filter rules](./filters.md)): `having: { average: { $lte: 0 } }` drops it.
+
+### Ordering and paging groups
+
+`engine.aggregate()` takes no `orderBy`, `offset` or `limit`. The data query door
+(`POST /api/v1/data/{object}/query`) does, on a SQL database:
+
+<!-- os:check -->
+```typescript
+import type { QueryInput } from '@objectstack/spec/data';
+const query: QueryInput = {
+  object: 'sale',
+  groupBy: ['region'],
+  aggregations: [{ function: 'sum', field: 'amount', alias: 'gross' }],
+  having: { gross: { $gt: 1000 } },
+  orderBy: [{ field: 'gross', order: 'desc' }],
+  limit: 10,
+};
+```
+
+- An `orderBy` key names a column of the aggregated row; another name is
+  `400 INVALID_SORT`. Without `orderBy`, pages follow the group keys, ascending.
+  The response's `total` counts every group.
+- All three work beside a `having` that compares number columns of the row (a
+  count, a sum, an average, the smallest or largest number) with numbers, or tests
+  any column for a value (`null`, `$null`, `$exists`). The order, the page and
+  `total` are of the groups it keeps.
+- Beside any other `having` (text, a date, another column), `orderBy` or `offset`
+  is `400 INVALID_QUERY`; a `limit` alone cuts groups in no set order.
+  A condition on a grouped field belongs in `where`.
+- So it is when the database cannot order the groups: date buckets computed in
+  memory, remote Turso, MySQL before 8.0, MariaDB before 10.2.
 
 ## Filtered Aggregation (FILTER WHERE)
 
@@ -146,25 +171,6 @@ const [row] = await engine.aggregate('user', {
 });
 // An unknown operator inside `filter` refuses INVALID_FILTER/400 — it never
 // silently answers the unfiltered number.
-```
-
-## DISTINCT Aggregation
-
-> ✅ **`count_distinct` runs everywhere** — `COUNT(DISTINCT field)` on the SQL
-> faces, the same answer in memory. `field` is REQUIRED; there is no
-> `COUNT(DISTINCT *)`. The per-aggregation `distinct: true` flag is NOT its
-> equivalent — it is a removed key.
-
-<!-- os:check -->
-```typescript
-import type { QueryInput } from '@objectstack/spec/data';
-// SQL: SELECT COUNT(DISTINCT department) FROM employee
-const query: QueryInput = {
-  object: 'employee',
-  aggregations: [
-    { function: 'count_distinct', field: 'department', alias: 'dept_count' }
-  ]
-};
 ```
 
 ## Window Functions
@@ -211,23 +217,11 @@ const withTotals = txns.map((t) => ({ ...t, running_total: (runningTotal += t.am
 ### Period-over-Period
 
 Dashboard widgets declare it: **objectstack-ui → Period-over-period —
-`compareTo`**. For ad-hoc comparisons, run two date-bucketed aggregations (see
-*Date-Bucketed Grouping* above) over the two periods and join the buckets in
-app code.
+`compareTo`**. For ad-hoc comparisons, run two date-bucketed aggregations over
+the two periods and join the buckets in app code.
 
 ## Common Mistakes
 
 ### ❌ Wrong: Aggregation without alias
 
 `{ function: 'count' }` — `alias` is required: `{ function: 'count', alias: 'total' }`.
-
-### ❌ Wrong: Using where to filter aggregated results
-
-`where: { order_count: { $gt: 5 } }` filters BEFORE aggregation, when the alias
-`order_count` doesn't exist yet. `having` references the alias, after grouping
-(*HAVING Clause* above).
-
-### ❌ Wrong: sum/avg on non-numeric fields
-
-`{ function: 'sum', field: 'name', alias: 'total' }` cannot sum a string field:
-`sum` / `avg` only work on numeric fields.

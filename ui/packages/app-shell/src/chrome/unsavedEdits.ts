@@ -52,19 +52,24 @@
  *
  * ## What it does not see
  *
- * Browser Back / Forward (`popstate`): `BrowserRouter` offers no hook to veto
- * it, and the history workarounds are not worth their cost. Nor a departure a
+ * Browser Back / Forward (`popstate`) out of a page: `BrowserRouter` offers no
+ * hook to veto it, and the history workarounds are not worth their cost. A
+ * record form over a page is the exception ({@link useAskBeforeBack}): it has a
+ * history entry of its own and the page under it stays. Nor a departure a
  * component starts with `navigate()` without going through
- * {@link confirmUnsavedLeave}.
+ * {@link confirmUnsavedLeave}. Nor, on a link, a save still under way: the
+ * link's answer is due within the click.
  *
  * @module
  */
 
-import { useEffect } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef } from 'react';
 
 interface Registration {
   /** The question asked before this page's edits are dropped, already translated. */
   readonly message: string;
+  /** They are held by the record a pane shows, not by the page under it ({@link HeldByPaneContext}). */
+  readonly inPane?: boolean;
   /**
    * The in-app addresses a link may open without dropping these edits: a
    * holder that outlives the page (the shell's design mode, which keeps its
@@ -86,10 +91,36 @@ interface Registration {
 export interface UnsavedEditsOptions {
   readonly keeps?: (url: URL) => boolean;
   readonly heldByTab?: boolean;
+  readonly inPane?: boolean;
+}
+
+/**
+ * Whether the caller is drawn by a record pane. Closing a pane keeps the page
+ * under it, so a way out of the pane alone asks only about what the pane holds.
+ */
+export const HeldByPaneContext = createContext(false);
+
+/** What a departure drops, for the question it asks. */
+export interface LeaveScope {
+  /** Only what a pane holds: the page under it stays. */
+  readonly paneOnly?: boolean;
 }
 
 /** In registration order: the last one is the page shown most recently. */
 const registrations = new Set<Registration>();
+
+/**
+ * Saves under way, whose outcome is not known yet (objectstack#48187). They ask
+ * nothing: most land. But a departure from a button waits for them, because a
+ * refusal that arrives after it has nowhere to be shown.
+ */
+const savesUnderWay = new Set<{ readonly message: string; readonly inPane: boolean }>();
+
+/** The departure that waits for a save: the last one pressed. */
+let waitingToLeave: { readonly resume: () => void; readonly timer: ReturnType<typeof setTimeout> } | null = null;
+
+/** How long a departure waits for a save to answer before it asks. */
+const SAVE_WAIT_MS = 10_000;
 
 /**
  * A departure the user has already agreed to is under way, so the
@@ -122,12 +153,13 @@ function appAddress(address: string): string | null {
 
 /**
  * The question of the most recent registration that `url` would drop, every one
- * when no `url`. `samePath`: a link on the path already shown, which only a
+ * when no `url`; of a pane alone, only the ones it holds. `samePath`: a link on the path already shown, which only a
  * registration that says so ({@link Registration.keeps}) would lose edits to.
  */
-function latestMessage(url?: URL, samePath = false): string | undefined {
+function latestMessage(url?: URL, samePath = false, scope?: LeaveScope): string | undefined {
   let message: string | undefined;
   for (const registration of registrations) {
+    if (scope?.paneOnly && !registration.inPane) continue;
     if (url && (registration.keeps?.(url) ?? samePath)) continue;
     message = registration.message;
   }
@@ -207,7 +239,7 @@ function uninstall(): void {
  * first. Prefer {@link useRegisterUnsavedEdits} in a component.
  */
 export function registerUnsavedEdits(message: string, options?: UnsavedEditsOptions): () => void {
-  const registration: Registration = { message, keeps: options?.keeps, heldByTab: options?.heldByTab };
+  const registration: Registration = { message, ...options };
   if (registrations.size === 0) install();
   registrations.add(registration);
   let released = false;
@@ -226,7 +258,60 @@ export function registerUnsavedEdits(message: string, options?: UnsavedEditsOpti
  * switch to another tab of the same item drops them as well.
  */
 export function useRegisterUnsavedEdits(dirty: boolean, message: string, heldByTab = false): void {
-  useEffect(() => (dirty ? registerUnsavedEdits(message, { heldByTab }) : undefined), [dirty, message, heldByTab]);
+  const inPane = useContext(HeldByPaneContext);
+  useEffect(
+    () => (dirty ? registerUnsavedEdits(message, { heldByTab, inPane }) : undefined),
+    [dirty, message, heldByTab, inPane],
+  );
+}
+
+/**
+ * Register the calling page's save for as long as it is under way. A departure
+ * that {@link confirmUnsavedLeave} starts meanwhile waits for it: it goes on
+ * when the save has landed, and asks when it was refused and its edits are
+ * registered as unsaved again. `message` is the same question, for a save that
+ * does not answer.
+ */
+export function useRegisterSaveUnderWay(saving: boolean, message: string): void {
+  const inPane = useContext(HeldByPaneContext);
+  useEffect(() => {
+    if (!saving) return undefined;
+    const save = { message, inPane };
+    savesUnderWay.add(save);
+    return () => {
+      savesUnderWay.delete(save);
+      waitingToLeave?.resume();
+    };
+  }, [saving, message, inPane]);
+}
+
+/** The question of a save under way that a departure would not see the outcome of. */
+const savingMessage = (scope?: LeaveScope): string | undefined =>
+  [...savesUnderWay].find((save) => !scope?.paneOnly || save.inPane)?.message;
+
+/**
+ * Run `go` once the saves of the scope have answered and nothing is left to
+ * lose; ask when something is, or when they do not answer. One departure waits
+ * at a time, and none once the user is at another address.
+ */
+function leaveAfterSave(go: () => unknown, href?: string, scope?: LeaveScope): void {
+  if (waitingToLeave) clearTimeout(waitingToLeave.timer);
+  const from = window.location.href;
+  const finish = () => {
+    clearTimeout(waiting.timer);
+    if (waitingToLeave !== waiting) return;
+    waitingToLeave = null;
+    if (window.location.href !== from) return;
+    const unanswered = savingMessage(scope);
+    if (unanswered === undefined) confirmUnsavedLeave(go, href, scope);
+    else if (window.confirm(unanswered)) leaveAsAgreed(go);
+  };
+  const waiting = {
+    // Once the commit that ended the save is over: it registers a refused value.
+    resume: () => queueMicrotask(() => { if (savingMessage(scope) === undefined) finish(); }),
+    timer: setTimeout(finish, SAVE_WAIT_MS),
+  };
+  waitingToLeave = waiting;
 }
 
 /**
@@ -247,17 +332,28 @@ export function hasUnsavedEdits(): boolean {
  * basename included), where the caller knows it: edits kept on that page
  * ({@link UnsavedEditsOptions.keeps}) are then not asked about, as on a link.
  *
+ * While a save is under way `go` waits for it ({@link useRegisterSaveUnderWay}),
+ * so a value that the server refuses is asked about here, not lost after it.
+ *
+ * `scope`: what the departure drops, when that is less than the page.
+ *
  * A `go` that returns a promise (one that ends in a document load, such as an
  * organization switch) keeps the `beforeunload` prompt quiet until it settles:
  * the user has answered once already.
  */
-export function confirmUnsavedLeave(go: () => unknown, href?: string): void {
-  const message = latestMessage(href === undefined ? undefined : new URL(href, window.location.origin));
-  if (message === undefined) {
+export function confirmUnsavedLeave(go: () => unknown, href?: string, scope?: LeaveScope): void {
+  const message = latestMessage(
+    href === undefined ? undefined : new URL(href, window.location.origin),
+    false,
+    scope,
+  );
+  if (message !== undefined) {
+    if (window.confirm(message)) leaveAsAgreed(go);
+  } else if (savingMessage(scope) !== undefined) {
+    leaveAfterSave(go, href, scope);
+  } else {
     go();
-    return;
   }
-  if (window.confirm(message)) leaveAsAgreed(go);
 }
 
 /**
@@ -297,13 +393,13 @@ export function confirmLeaveOverDialog(go: () => unknown, message: string, href?
  * {@link confirmUnsavedLeave} for a departure whose address is known: it does
  * not ask when the click on a link to that address, on this page, has just been
  * answered with yes. Every other way to it (an action's button, a shortcut)
- * asks here, once.
+ * asks here, once. `scope` as in {@link confirmUnsavedLeave}.
  */
-export function confirmUnsavedLeaveTo(address: string, go: () => unknown): void {
+export function confirmUnsavedLeaveTo(address: string, go: () => unknown, scope?: LeaveScope): void {
   const allowed = allowedByClick;
   allowedByClick = null;
   if (allowed && allowed.from === window.location.href && allowed.to === appAddress(address)) leaveAsAgreed(go);
-  else confirmUnsavedLeave(go);
+  else confirmUnsavedLeave(go, undefined, scope);
 }
 
 /** Run a departure the user agreed to, with the `beforeunload` prompt quiet meanwhile. */
@@ -324,4 +420,73 @@ function leaveAsAgreed(go: () => unknown): void {
   } else {
     leaveConfirmed = false;
   }
+}
+
+/** A form that asks before Back closes it ({@link useAskBeforeBack}). */
+interface HeldForm {
+  /** Puts the form's own question. */
+  readonly ask: () => void;
+  /** Whether the history entry the document is at is still one the form is open on. */
+  readonly isOpenHere: () => boolean;
+  /** The router's index of the entry the form was held on. */
+  readonly index: number | undefined;
+}
+
+/** In the order they were held: the last one is the top window. */
+const heldForms = new Set<HeldForm>();
+
+/** The form a held Back is on its way back to. */
+let returningTo: HeldForm | null = null;
+
+/** The index `BrowserRouter` keeps in every history entry of its own. */
+const entryIndex = (): number | undefined => (window.history.state as { idx?: number } | null)?.idx;
+
+/**
+ * Back (or Forward) that would close a held form: the router does not hear of
+ * it, the document returns to the form's entry, and the form asks. The way back
+ * is counted in the router's indexes. A window over another one shares the index
+ * of the entry below it, so the count can fall short by some; then the next
+ * `popstate` is still not the form's entry, and goes on from there.
+ */
+function onPopState(e: PopStateEvent): void {
+  let left: HeldForm | undefined;
+  for (const form of heldForms) if (!form.isOpenHere()) left = form;
+  if (!left) {
+    // Back on the form's entry, which the router never left. Hearing of it, the
+    // router would hand out a new location, and a form takes the opening values
+    // it carries for new ones.
+    if (returningTo) e.stopImmediatePropagation();
+    returningTo = null;
+    return;
+  }
+  e.stopImmediatePropagation();
+  const asked = returningTo === left;
+  returningTo = left;
+  const steps = left.index === undefined ? 0 : left.index - (entryIndex() ?? left.index);
+  window.history.go(steps || 1);
+  if (!asked) left.ask();
+}
+
+// As the module loads, and for good: a listener can keep the event from the ones
+// added after it only, and the router adds its own when it mounts. In Chromium
+// the capture phase does not change that order on the window.
+if (typeof window !== 'undefined') window.addEventListener('popstate', onPopState);
+
+/**
+ * For a host whose form holds a history entry: Back asks the form's question
+ * before it closes a form that has one to ask (objectstack#48066). Returns the
+ * `onCloseGuardChange` of that `ModalForm`. Staying leaves the form, its input
+ * and the address as they are, and the next Back asks again. `isOpenHere` reads
+ * the document's current entry, which is already the one Back went to.
+ */
+export function useAskBeforeBack(isOpenHere: () => boolean): (ask: (() => void) | null) => void {
+  const latest = useRef(isOpenHere);
+  useEffect(() => { latest.current = isOpenHere; });
+  const held = useRef<HeldForm | null>(null);
+  return useCallback((ask) => {
+    if (held.current) heldForms.delete(held.current);
+    if (returningTo === held.current) returningTo = null;
+    held.current = ask && { ask, isOpenHere: () => latest.current(), index: entryIndex() };
+    if (held.current) heldForms.add(held.current);
+  }, []);
 }

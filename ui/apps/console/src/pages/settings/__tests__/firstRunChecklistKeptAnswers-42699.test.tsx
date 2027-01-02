@@ -131,7 +131,7 @@ const ACCOUNT_APP = {
 const SETUP_APP = { name: 'setup', _packageId: 'com.objectstack.setup', navigation: [] };
 const OWN_APP = { name: 'crm', _packageId: 'app.crm', navigation: [{ id: 'n_deal', type: 'object', objectName: 'deal' }] };
 
-const ADMIN = ['setup.access', 'setup.write', 'manage_platform_settings'];
+const ADMIN = ['setup.access', 'setup.write', 'manage_platform_settings', 'studio.access'];
 const MEMBER = ['setup.access'];
 function permissions(systemPermissions: string[]): MePermissionsAuthenticatedResponse & { systemPermissions: string[] } {
   return {

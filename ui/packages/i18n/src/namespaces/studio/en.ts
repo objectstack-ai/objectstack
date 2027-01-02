@@ -398,7 +398,7 @@ const STUDIO_EN: Record<string, string> = {
   // objectui#11782 — under the Label input: the label a translation shows instead.
   'designer.field.labelTranslated': 'Shown as “{label}” in {language}: the app’s translation bundle overrides this label.',
   'designer.field.translatedIn': 'Shown only in {language}. Other languages keep their own text.',
-  'designer.field.translationPendingDraft': 'A draft of this field’s translation is already pending. Publish or discard it first.',
+  'designer.field.translationPendingDraft': 'This app’s names in this language have unpublished changes. Publish or discard them under Overview, Pending, then rename again.',
   'designer.field.type': 'Type',
   'designer.field.required': 'Required',
   'designer.field.requiredCbpMaster':
@@ -5763,6 +5763,22 @@ const STUDIO_EN: Record<string, string> = {
   'engine.draftConflict.publishedOverwriteTitle': 'Overwrite the saved version?',
   'engine.draftConflict.publishedOverwriteDescription':
     'Your version of {type} “{name}” will go live in place of the saved one, and the changes saved after you opened it will be lost.',
+  // [ADR-0171 D5] — a Save put together with what went live since the editor was opened (`LiveClashDialog.tsx`).
+  'engine.liveMerge.title': 'Both of you changed this',
+  'engine.liveMerge.description':
+    '{type} “{name}” was changed elsewhere while you were editing it. Choose what to keep in the places below. Everything else is put together. Nothing is saved yet.',
+  'engine.liveMerge.yours': 'Yours: {value}',
+  'engine.liveMerge.theirs': 'Theirs: {value}',
+  'engine.liveMerge.nothing': '(nothing)',
+  'engine.liveMerge.order': 'order',
+  'engine.liveMerge.more': '{count} more',
+  'engine.liveMerge.takeTheirs': 'Use theirs',
+  'engine.liveMerge.keepMine': 'Keep mine',
+  'engine.liveMerge.cameIn': 'Saved together with changes made elsewhere',
+  'engine.liveMerge.refused': 'What was refused also held changes made elsewhere',
+  'engine.liveMerge.added': '{where} (added)',
+  'engine.liveMerge.removed': '{where} (removed)',
+  'engine.liveMerge.separator': ', ',
   'engine.studio.inspector.props': 'Properties',
   'engine.studio.inspector.draftFooter': 'Edits go live when you press Save in the page header.',
   'engine.studio.inspector.collapse': 'Collapse properties',

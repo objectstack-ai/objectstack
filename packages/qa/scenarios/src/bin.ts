@@ -34,7 +34,9 @@ export const USAGE = `Usage: objectstack-scenarios <command> [flags]
 Commands:
   run [flags]   run the scenario cards end to end and write one run record per card
                 (the flags of run-scenarios: --only, --modes, --driver, --cards, --out, …;
-                see the package README, "Running from npm")
+                see the package README, "Running from npm"); over the questions of a
+                real app: run --cards DIR --modes ask --driver recorded:FILE
+                (README, "The questions of a real app")
   summary [--card ID[,ID]] [--mode M[,M]] <record.json|dir>…
                 read run records (a directory at every depth) and print one markdown
                 table per card and mode: rows the author model, columns the ask model;

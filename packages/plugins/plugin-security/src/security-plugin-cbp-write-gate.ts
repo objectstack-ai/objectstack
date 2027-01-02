@@ -428,6 +428,7 @@ export interface CbpWriteGateHost {
   computeRlsFilter: SecurityPlugin['computeRlsFilter'];
   controlledByParentPredicateWriteMasters: SecurityPlugin['controlledByParentPredicateWriteMasters'];
   declaresControlledByParent: SecurityPlugin['declaresControlledByParent'];
+  detailWithheldFromWriter: SecurityPlugin['detailWithheldFromWriter'];
   delegatorOwnWriteFloorOptions: SecurityPlugin['delegatorOwnWriteFloorOptions'];
   extractSingleId: SecurityPlugin['extractSingleId'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
@@ -485,7 +486,7 @@ export async function checkControlledByParentWrite(
  * through as raised.
  */
 export async function assertControlledByParentWrite(
-  this: Pick<CbpWriteGateHost, 'assertControlledByParentChainEditable' | 'controlledByParentPredicateWriteMasters' | 'declaresControlledByParent' | 'extractSingleId' | 'getReadableFields' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation'>,
+  this: Pick<CbpWriteGateHost, 'assertControlledByParentChainEditable' | 'controlledByParentPredicateWriteMasters' | 'declaresControlledByParent' | 'detailWithheldFromWriter' | 'extractSingleId' | 'getReadableFields' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation'>,
   permissionSets: PermissionSet[],
   object: string,
   operation: string,
@@ -515,7 +516,7 @@ export async function assertControlledByParentWrite(
 
 /** The verdict of {@link assertControlledByParentWrite}: every leg of the ADR-0055 §3 master-write check. */
 async function judgeControlledByParentWrite(
-  this: Pick<CbpWriteGateHost, 'assertControlledByParentChainEditable' | 'controlledByParentPredicateWriteMasters' | 'declaresControlledByParent' | 'extractSingleId' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation'>,
+  this: Pick<CbpWriteGateHost, 'assertControlledByParentChainEditable' | 'controlledByParentPredicateWriteMasters' | 'declaresControlledByParent' | 'detailWithheldFromWriter' | 'extractSingleId' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation'>,
   permissionSets: PermissionSet[],
   object: string,
   operation: string,
@@ -741,6 +742,14 @@ async function judgeControlledByParentWrite(
     detailRecordId = targetId;
     const row = await this.readRowById(object, targetId, { isSystem: true });
     if (!row) throw new DetailRecordNotFoundError(object, operation, targetId);
+    // [#48183] A row the writer's own read keeps from them by its company is
+    // answered as one that is not there. Step 2.7 asks that of the write a
+    // person addressed; this asks it of the served check and of a write nested
+    // in another. The engine's own cascade is the delete of the master and
+    // takes the rows under it, read or not.
+    if (!opCtx.cascadeDelete && await this.detailWithheldFromWriter(object, targetId, context, permissionSets)) {
+      throw new DetailRecordNotFoundError(object, operation, targetId);
+    }
     masterId = row[rel.fk];
     detailRow = row;
   }
@@ -953,7 +962,7 @@ async function judgeControlledByParentWrite(
 
 /** The body of `SecurityPlugin#assertControlledByParentChainEditable`; the method's docblock there is its contract. */
 export async function assertControlledByParentChainEditable(
-  this: Pick<CbpWriteGateHost, 'assertMasterRowEditable' | 'declaresControlledByParent' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation'>,
+  this: Pick<CbpWriteGateHost, 'assertMasterRowEditable' | 'declaresControlledByParent' | 'detailWithheldFromWriter' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation'>,
   permissionSets: PermissionSet[],
   object: string,
   rel: CbpRelation,
@@ -1010,6 +1019,21 @@ export async function assertControlledByParentChainEditable(
       await assertMasterRowReadable.call(this, hopRel, hopMasterId, context, masterEditDenied);
       break;
     }
+    // [#48183] A master that is itself a detail, held to a company or under one
+    // that is: a row the writer's read does not return takes no line, and is
+    // answered here exactly as an id that names no row, before any leg looks.
+    const absentMaster = () => masterEditDenied(
+      'master_chain',
+      `master '${hopRel.master}' record '${String(hopMasterId)}' is not present, so its own master ` +
+        `access cannot be derived`,
+      hopMasterId,
+    );
+    if (
+      !opCtx?.cascadeDelete &&
+      await this.detailWithheldFromWriter(hopRel.master, hopMasterId, context, permissionSets)
+    ) {
+      throw absentMaster();
+    }
     await this.assertMasterRowEditable(permissionSets, hopRel, hopMasterId, context, opCtx, denyMasterEdit);
 
     // Does this master govern its own rows? Then the chain ends here — this
@@ -1046,12 +1070,7 @@ export async function assertControlledByParentChainEditable(
     // propagates (#7505): an outage must not be reported as an access verdict.
     const masterRow = await this.readRowById(masterObject, hopMasterId, { isSystem: true });
     if (!masterRow) {
-      throw masterEditDenied(
-        'master_chain',
-        `master '${masterObject}' record '${String(hopMasterId)}' is not present, so its own master ` +
-          `access cannot be derived`,
-        hopMasterId,
-      );
+      throw absentMaster();
     }
     const nextMasterId = masterRow[nextRel.fk];
     // [ADR-0055 §3 as amended · #30905 ruling A] A master whose own OPTIONAL

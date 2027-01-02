@@ -106,7 +106,7 @@ describe('a function that bundles', () => {
     expect(hook).not.toHaveProperty('handler');
     expect(hook).not.toHaveProperty('capabilities');
     expect(hook.body).toMatchObject({ language: 'js', capabilities: [], timeoutMs: 5000 });
-    expect(hook.body.source).toContain('ctx.input.mark = SIGN');
+    expect(hook.body.source).toContain('ctx.input.mark=SIGN');
     expect((await run(Validate, [file])).code).toBe(0);
   }, RUN_TIMEOUT);
 

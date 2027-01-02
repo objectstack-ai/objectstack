@@ -369,6 +369,15 @@ function unboundRootMessage(roots: readonly string[]): string {
   );
 }
 
+/**
+ * [#47965] A `previous` read that answers `<default>` on an insert, where
+ * `previous` is null, and on a row with the field empty. `.orValue()` alone
+ * answers for the first only, and the null guard refuses it in an ordering.
+ */
+export function previousReadWithDefault(read: string): string {
+  return `coalesce(${read.replace(/^previous\./, 'previous.?').replace(/^previous\[/, 'previous[?')}.orValue(null), <default>)`;
+}
+
 function insertPreviousMessage(reads: readonly string[], insertEvents: readonly string[], otherEvents: readonly string[]): string {
   const first = reads[0]!;
   const inserts = insertEvents.some((e) => e.endsWith('Insert'));
@@ -378,8 +387,8 @@ function insertPreviousMessage(reads: readonly string[], insertEvents: readonly 
   const a = verb === 'restore' ? 'a' : 'an';
   const remedy = otherEvents.length > 0
     ? `Guard it so the ${verb} leg never reads it: \`previous != null && ${first} …\` (false on ${a} ${verb}), ` +
-      `\`previous == null || …\` (true on ${a} ${verb}), or read it optionally ` +
-      `(\`${first.replace(/^previous\./, 'previous.?')}.orValue(<default>)\`). ` +
+      `\`previous == null || …\` (true on ${a} ${verb}), or read it with a default ` +
+      `(\`${previousReadWithDefault(first)}\`). ` +
       `\`${first} != null\` is not a guard there: it reads through the null too.`
     : `On ${ticked(insertEvents, ' and ')} alone \`previous\` is always null, so the read can never hold: test ` +
       '`record` alone, or move the transition test to a hook on `beforeUpdate` / `afterUpdate`.';

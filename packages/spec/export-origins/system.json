@@ -451,6 +451,7 @@
     "OPERATION_MESSAGE_KEY_PREFIX": "src/system/operation-message.ts#OPERATION_MESSAGE_KEY_PREFIX (const)",
     "ORGANIZATION_OWNERSHIP_MIGRATION_ID": "src/system/migration.zod.ts#ORGANIZATION_OWNERSHIP_MIGRATION_ID (const)",
     "ORGANIZATION_OWNERSHIP_SHAPE_GENERATION": "src/system/migration.zod.ts#ORGANIZATION_OWNERSHIP_SHAPE_GENERATION (const)",
+    "ORGANIZATION_TIME_ZONE": "src/system/job.zod.ts#ORGANIZATION_TIME_ZONE (const)",
     "ORSet": "src/system/collaboration.zod.ts#ORSet (type)",
     "ORSetElement": "src/system/collaboration.zod.ts#ORSetElement (type)",
     "ORSetElementParsed": "src/system/collaboration.zod.ts#ORSetElementParsed (type)",

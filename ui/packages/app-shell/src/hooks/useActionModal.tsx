@@ -56,6 +56,7 @@ import { ActionRecordProvider, SchemaRenderer, useMetadata } from '@object-ui/re
 import type { ActionRecord } from '@object-ui/types';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { metadataText } from './useNavTargetLabel.js';
+import { useAskBeforeBack } from '../chrome/unsavedEdits.js';
 import { useActionDialogReturnFocus } from '../views/actionDialogReturnFocus.js';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
 import { pageKindNode } from '../views/pageKindNode.js';
@@ -188,8 +189,6 @@ interface OpenWindow {
   d: ModalDescriptor;
   /** The record the action was pressed on, as it stood at the press. */
   from: ActionRecord | null;
-  /** A record form that opened over another open dialog: this hook's, or the page's own form. */
-  over: boolean;
   resolve: (r: ActionResult) => void;
 }
 
@@ -357,9 +356,7 @@ export function useActionModal(dataSource?: any) {
         // The place keeps its id, so its dialog changes shape and still returns
         // focus to the first one's opener (objectstack#44279).
         const id = replaced[0]?.id ?? (lastId.current += 1);
-        const over = replaced[0]?.over
-          ?? (isObjectForm(d) && document.querySelector('[role="dialog"][data-state="open"]') !== null);
-        keep([...below, { id, d, from: actionRecordOf(context), over, resolve }]);
+        keep([...below, { id, d, from: actionRecordOf(context), resolve }]);
         for (const w of replaced) w.resolve({ success: false });
       });
     },
@@ -376,7 +373,6 @@ export function useActionModal(dataSource?: any) {
       key={shown.id}
       descriptor={shown.d}
       from={shown.from}
-      over={shown.over}
       dataSource={dataSource}
       metadata={metadata}
       onClose={(r) => closeWindow(shown.id, r)}
@@ -401,19 +397,25 @@ function entryWindows(): readonly number[] {
 /**
  * Back closes the top window alone (objectstack#47884). The page's own record
  * form has a history entry (`?form=new`), and a window over it had none: Back
- * closed the form below it. So a record form that opened over another dialog
- * holds an entry too. One with nothing below it holds none, as before.
+ * closed the form below it. So a record form holds an entry too, and one with
+ * nothing below it as well: Back left the page with it (objectstack#48322).
  *
  * The entry has the address and the router's own state of the one it goes over,
  * so to the router nothing moved, and the page is not drawn again for it.
+ *
+ * Returns the `onCloseGuardChange` of the form in the window: Back puts the
+ * form's own question before it closes typed input (objectstack#48066).
  */
-function useBackClosesWindow(over: boolean, close: () => void): void {
+function useBackClosesWindow(holds: boolean, close: () => void): (ask: (() => void) | null) => void {
   const latest = useRef(close);
+  // The id in the window's own entry; 0 while it has none, or leaves it by itself.
+  const entry = useRef(0);
   useEffect(() => { latest.current = close; });
   useEffect(() => {
-    if (!over) return;
+    if (!holds) return;
     // Above the ids a reload left in this entry too: `history.state` outlives the page.
     const id = (lastEntryId = Math.max(lastEntryId, ...entryWindows()) + 1);
+    entry.current = id;
     const onPopState = () => {
       if (!entryWindows().includes(id)) latest.current();
     };
@@ -424,6 +426,7 @@ function useBackClosesWindow(over: boolean, close: () => void): void {
     if (leavingEntry) window.addEventListener('popstate', hold, { once: true });
     else hold();
     return () => {
+      entry.current = 0;
       window.removeEventListener('popstate', hold);
       window.removeEventListener('popstate', onPopState);
       // Closed by Back, or the page moved on: the entry is not the current one.
@@ -433,7 +436,8 @@ function useBackClosesWindow(over: boolean, close: () => void): void {
       window.addEventListener('popstate', () => { leavingEntry = false; }, { once: true, capture: true });
       window.history.back();
     };
-  }, [over]);
+  }, [holds]);
+  return useAskBeforeBack(() => !entry.current || entryWindows().includes(entry.current));
 }
 
 /** Says that the window it is drawn with is on the page. */
@@ -445,10 +449,9 @@ function Drawn({ onDrawn }: { onDrawn: () => void }) {
 }
 
 /** The container of one open window, by its `placement`, and what is in it. */
-function ActionModalWindow({ descriptor: d, from, over, dataSource, metadata, onClose: close, onDrawn }: {
+function ActionModalWindow({ descriptor: d, from, dataSource, metadata, onClose: close, onDrawn }: {
   descriptor: ModalDescriptor;
   from: ActionRecord | null;
-  over: boolean;
   dataSource?: any;
   metadata: ReturnType<typeof useMetadata>;
   onClose: (r: ActionResult) => void;
@@ -468,7 +471,7 @@ function ActionModalWindow({ descriptor: d, from, over, dataSource, metadata, on
   const onOpenChange = (open: boolean) => {
     if (!open) close({ success: false });
   };
-  useBackClosesWindow(over, () => close({ success: false }));
+  const onCloseGuardChange = useBackClosesWindow(isObjectForm(d), () => close({ success: false }));
 
   let modalElement: React.ReactNode;
   if (isObjectForm(d)) {
@@ -524,6 +527,7 @@ function ActionModalWindow({ descriptor: d, from, over, dataSource, metadata, on
         // The definition this host already holds, so the dialog opens at its
         // final width (objectstack#42904).
         objectDef={objectDef}
+        onCloseGuardChange={onCloseGuardChange}
       >
         <Drawn onDrawn={onDrawn} />
       </LazyModalForm>

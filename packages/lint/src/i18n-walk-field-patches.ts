@@ -9,8 +9,8 @@
  * ## What a patch asks for
  *
  * The keys the read translates a patched text from: the owner's own address,
- * `objects.<target>.fields.<field>.label` / `.help` / `.options.<value>`, read
- * from the translations of the package that ships the patch
+ * `objects.<target>.fields.<field>.label` / `.help` / `.placeholder` /
+ * `.options.<value>`, read from the translations of the package that ships the patch
  * (`TranslateDocumentOptions.patchBundles` in `@objectstack/spec/system`).
  *
  * ## What it does not ask for
@@ -23,8 +23,6 @@
  *    The same holds for a `description` patched without an `inlineHelpText`:
  *    the owner's field may author an `inlineHelpText`, and then `.help`
  *    translates that, not the description.
- *  - A `placeholder` the field did not have: no read translates a field's
- *    `placeholder`.
  *  - The extension's own `label`, `pluralLabel` and `description`. The object
  *    is served with them as written in every locale: `translateObject` leaves
  *    a text that differs from the owner's declaration out of the catalog, and
@@ -95,10 +93,9 @@ function ownFieldOf(own: AnyRec, name: string): AnyRec | undefined {
  */
 function patchedField(field: AnyRec, patch: AnyRec, ownField: AnyRec | undefined): AnyRec {
   const next: AnyRec = { ...field };
-  for (const key of ['label', 'description', 'inlineHelpText'] as const) {
+  for (const key of ['label', 'description', 'inlineHelpText', 'placeholder'] as const) {
     if (patch[key] !== undefined) next[key] = patch[key];
   }
-  if (patch.placeholder !== undefined && authored(field.placeholder)) next.placeholder = patch.placeholder;
 
   const optionPatches = patch.options;
   const picklistBound = authored(field.picklist) || authored(ownField?.picklist);
@@ -117,6 +114,7 @@ function patchTexts(patch: AnyRec, earlier: AnyRec | undefined): AnyRec | undefi
   const next: AnyRec = { ...earlier };
   if (authored(patch.label)) next.label = patch.label;
   if (authored(patch.inlineHelpText)) next.inlineHelpText = patch.inlineHelpText;
+  if (authored(patch.placeholder)) next.placeholder = patch.placeholder;
   if (isRec(patch.options)) {
     const labels = new Map<string, unknown>();
     for (const option of Array.isArray(earlier?.options) ? earlier.options : []) labels.set(option.value, option.label);

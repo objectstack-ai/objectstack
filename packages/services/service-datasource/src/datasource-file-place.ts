@@ -263,29 +263,14 @@ export function hostDatabaseFiles(ds: { name?: string; driver: string; config?: 
   return databaseFiles(namedDatabaseFile(ds)?.readings ?? []);
 }
 
-/**
- * The file an `InMemoryDriver` a host constructs itself saves to, by the
- * driver's own reading of `persistence`. No datasource opens that driver any
- * more; this leaves with its package (#47616).
- */
-function persistenceFile(persistence: unknown): string | undefined {
-  const { type, path, adapter } = (typeof persistence === 'string' ? { type: persistence } : persistence ?? {}) as {
-    type?: unknown;
-    path?: unknown;
-    adapter?: unknown;
-  };
-  if (adapter || (type !== 'file' && type !== 'auto')) return undefined;
-  return typeof path === 'string' && path ? path : join(PROJECT_DATA_DIRECTORY, 'memory-driver.json');
-}
-
 /** The files a live driver keeps its data in, read from the config it was built with; `[]` when it has none. */
 export function openDatabaseFiles(driver: unknown): string[] {
-  const config = (driver as { config?: { connection?: unknown; persistence?: unknown } } | null | undefined)?.config;
+  const config = (driver as { config?: { connection?: unknown } } | null | undefined)?.config;
   const connection = config?.connection;
   const filename = typeof connection === 'string'
     ? connection
     : (connection as { filename?: unknown } | null | undefined)?.filename;
-  return databaseFiles([filename, persistenceFile(config?.persistence)]);
+  return databaseFiles([filename]);
 }
 
 /** Of `names`, the ones that are files, a URI by the path it names. */

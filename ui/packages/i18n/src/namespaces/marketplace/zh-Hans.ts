@@ -77,8 +77,14 @@ const zh = {
         versions: '版本',
         noApprovedVersions: '暂无已审核版本。',
         prerelease: '预发布',
+        notes: {
+          administrators: '管理员须知',
+          developers: '开发者说明',
+          onlyIn: '此说明仅提供{{languages}}',
+        },
         notInstallableHosted: '托管环境无法安装',
         notInstallableHostedReason: '这是代码插件：托管环境不运行代码插件。请在自托管或企业版运行时中安装。',
+        prereleaseOnly: '此应用还没有正式版本。最新的 v{{version}} 是预发布版本。',
         moreOptions: '更多安装选项',
         uninstallFromRuntime: '从本运行时卸载',
         addSampleData: '添加示例数据',
@@ -288,6 +294,7 @@ const zh = {
           atMost: "最多 {{count}}",
           byLanguage: "取决于安装时使用的语言",
           sampleNote: "示例记录随应用一起加载，安装后可在本页清除。",
+          neededRecords: "应用必需的记录：{{total}}。不加载示例数据也会装入：{{objects}}。",
           suggestsEveryone: "安装后会建议将「{{set}}」授予所有已登录用户（Everyone 岗位）。在你接受之前不会授予任何权限。",
           // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
           reinstallIntro: '重新安装会再次注册此软件包，包含以下内容：',
@@ -322,6 +329,22 @@ const zh = {
           wayBackPending: '更新后想恢复，在「应用升级提示」里删除这份调整，或重新调整这个权限集。',
           reason: '原因：{{reason}}',
           open: '打开「应用升级提示」',
+        },
+        uniqueRules: {
+          title: '以下「唯一」设置尚未生效，因为已有记录存在重复值：',
+          together: '{{object}}（多个字段组合）',
+          reinstall: '目前仍可录入重复值。请先修改或删除重复的记录，再在应用市场中打开该应用，选择「重新安装」。',
+          importAgain: '目前仍可录入重复值。请先修改或删除重复的记录，再导入一次同一个文件。',
+          saveCopy: '目前仍可录入重复值。请先修改或删除重复的记录，再在应用搭建中打开该对象，改动任意一处（例如填写描述）并保存。',
+        },
+        // objectstack#48202 — the services an installed app requires that this server does not run.
+        missingServices: {
+          title: '这个应用的一部分功能在这台服务器上用不了',
+          flows: '它的流程不会运行。',
+          flowStarts: '它的流程不会自动启动。',
+          approvals: '它的审批不会发起。',
+          turnOn: '服务器没有运行这些服务：{{names}}。需要由维护服务器的人打开，方法写在服务器日志里。',
+          notInEdition: '当前版本不包含这些服务：{{names}}。在这台服务器上无法打开。',
         },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy

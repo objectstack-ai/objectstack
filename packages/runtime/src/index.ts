@@ -19,6 +19,7 @@ export {
   PACKAGE_STATE_STORE_PLUGIN_NAME,
   PackageStateStorePlugin,
   createPackageStateStorePlugin,
+  FILE_PACKAGE_STATE_STORE,
 } from './package-state-host-store.js';
 export type { PackageStateStore } from './package-state-host-store.js';
 
@@ -140,7 +141,7 @@ export type {
 } from './resolve-project-database.js';
 
 // Export Default Host (artifact-first, no objectstack.config.ts required)
-export { createDefaultHostConfig, resolveDefaultArtifactPath } from './default-host.js';
+export { createDefaultHostConfig, EMPTY_BOOT_STUB_ID, resolveDefaultArtifactPath } from './default-host.js';
 export type { DefaultHostConfigOptions, DefaultHostConfigResult } from './default-host.js';
 
 // Export Plugins

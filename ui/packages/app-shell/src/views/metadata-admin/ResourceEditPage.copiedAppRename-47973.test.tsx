@@ -34,6 +34,8 @@ const itemOf = (locale: 'en' | 'zh-CN'): Body => ({
 
 const srv = vi.hoisted(() => ({
   page: {} as Record<string, any>,
+  /** The published version of whatever is read. */
+  version: 'v1',
   translations: [] as Array<Record<string, any>>,
   refuse: null as string | null,
   /** What the read of the translations waits for. */
@@ -52,7 +54,7 @@ const mockClient = vi.hoisted(() => {
     listDrafts: vi.fn(async () => []),
     layered: vi.fn(async (type: string, name: string) => {
       const doc = held(type, name);
-      return doc ? { code: null, overlay: copy(doc), effective: copy(doc), editable: true } : { code: null, overlay: null, effective: null };
+      return doc ? { code: null, overlay: copy(doc), effective: copy(doc), overlayVersion: srv.version, editable: true } : { code: null, overlay: null, effective: null };
     }),
     getDraft: vi.fn(async () => null),
     get: vi.fn(async () => null),
@@ -101,6 +103,7 @@ const realActionPreview = getMetadataPreview('action');
 
 beforeEach(() => {
   srv.page = { ...PAGE };
+  srv.version = 'v1';
   srv.translations = [itemOf('en'), itemOf('zh-CN')];
   srv.refuse = null;
   srv.reading = null;
@@ -192,6 +195,46 @@ describe('an item renamed on its page in an app installed as a copy (objectstack
     await waitFor(() => expect(items()).toEqual(['page/home', 'translation/crm_zh_cn']), { timeout: 8000 });
   });
 
+  it('refused for a pending draft of the translation, a rename in the source language writes nothing', async () => {
+    mockClient.getDraft.mockImplementation((async (type: string) => (type === 'translation' ? { item: {}, version: 'd0' } : null)) as never);
+    try {
+      const input = await open('en');
+      rename(input, 'Start');
+      await save();
+      expect(await screen.findByText(/names in this language have unpublished changes/, undefined, { timeout: 8000 })).toBeInTheDocument();
+      expect(srv.saves).toEqual([]);
+      expect(screen.getByLabelText('canvas name')).toHaveValue('Start');
+    } finally {
+      mockClient.getDraft.mockImplementation(async () => null);
+    }
+  });
+
+  it.each([
+    ['ours', 'Start', false],
+    ['theirs', 'Welcome', false],
+    ['theirs', 'Welcome', true],
+  ])('renamed by somebody else since it was opened, and the author takes %s: the name and its translation are %s, the translation refused first: %s (ADR-0171 D5)', async (answer, label, refused) => {
+    const input = await open('en');
+    srv.page = { ...PAGE, label: 'Welcome', template: 'wide' };
+    srv.version = 'v2';
+    rename(input, 'Start');
+    await save();
+    fireEvent.click(await screen.findByTestId('live-clash-cancel', undefined, { timeout: 8000 }));
+    await waitFor(() => expect(screen.queryByTestId('live-clash-dialog')).toBeNull());
+    expect(items()).toEqual([]);
+    if (refused) srv.refuse = 'translation';
+    await save();
+    fireEvent.click(await screen.findByTestId(`live-clash-${answer}`, undefined, { timeout: 8000 }));
+    if (refused) {
+      await screen.findByText(/the translation was refused/, undefined, { timeout: 8000 });
+      srv.refuse = null;
+      await save();
+    }
+    await waitFor(() => expect(items()).toEqual(['page/home', 'translation/crm_en']), { timeout: 8000 });
+    expect(srv.saves[0]!.body).toEqual({ ...PAGE, label, template: 'wide' });
+    expect(srv.saves[1]!.body.pages.home.label).toBe(label);
+  });
+
   it.each(['en', 'zh-CN'])('CONTROL: an app with no stored translation is saved as before (%s)', async (language) => {
     srv.translations = [];
     const input = await open(language);
@@ -257,11 +300,39 @@ describe('an item renamed on its page in an app installed as a copy (objectstack
     expect(screen.queryByText('正在加载 action/convert…')).toBeNull();
   });
 
+  it('a saved name stays when the read after the save fails, and the old name typed again is a change', async () => {
+    const input = await open('zh-CN');
+    await waitFor(() => expect(input).toHaveValue('首页'), { timeout: 8000 });
+    const reads = () => mockClient.list.mock.calls.filter(([type]) => type === 'translation').length;
+    const wrote = () => mockClient.publish.mock.calls.filter(([type]) => type === 'translation').length;
+    let refused = 0;
+    srv.reading = async () => {
+      if (wrote() === 0) return;
+      refused += 1;
+      throw new Error('the list was refused');
+    };
+    rename(input, '主页');
+    await save();
+    await waitFor(() => expect(wrote()).toBe(1), { timeout: 8000 });
+    await waitFor(() => expect(refused).toBeGreaterThan(0), { timeout: 8000 });
+    expect(reads()).toBeGreaterThan(1);
+    await waitFor(() => expect(screen.getByTestId('resource-save')).toBeDisabled(), { timeout: 8000 });
+    expect(screen.getByLabelText('canvas name')).toHaveValue('主页');
+    srv.reading = null;
+    rename(screen.getByLabelText('canvas name'), '首页');
+    await save();
+    await waitFor(() => expect(wrote()).toBe(2), { timeout: 8000 });
+    expect(srv.saves.at(-1)!.body.pages.home.label).toBe('首页');
+  });
+
   it('translations that cannot be read are said, and no name can be typed', async () => {
     srv.reading = () => Promise.reject(new Error('the list was refused'));
     mount('zh-CN');
     const said = await screen.findByTestId('studio-refusal-message', undefined, { timeout: 8000 });
     expect(said.textContent).toMatch(/^加载 .+\/home 失败：the list was refused$/);
     expect(screen.queryByLabelText('canvas name')).toBeNull();
+    srv.reading = null;
+    fireEvent.click(screen.getByTestId('own-texts-retry'));
+    await waitFor(() => expect(screen.getByLabelText('canvas name')).toHaveValue('首页'), { timeout: 8000 });
   });
 });

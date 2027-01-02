@@ -50,7 +50,6 @@ import {
   useState,
   type Dispatch,
   type ReactNode,
-  type RefObject,
   type SetStateAction,
 } from 'react';
 import { useHref, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -67,7 +66,7 @@ import {
   Skeleton,
 } from '@object-ui/components';
 import type { FieldContainerLike } from '@object-ui/core';
-import { confirmUnsavedLeave, hasUnsavedEdits } from '../chrome/unsavedEdits.js';
+import { HeldByPaneContext, confirmUnsavedLeave, hasUnsavedEdits, type LeaveScope } from '../chrome/unsavedEdits.js';
 import { documentHref } from './documentHref.js';
 import { AssistantIcon } from '../layout/assistantIcon.js';
 import { useChatDockControl } from '../layout/chatDockControl.js';
@@ -342,26 +341,17 @@ function useRecordTabParam() {
  * the question judges is the one already shown: edits the host keeps on it
  * (a staged design) are not asked about.
  *
- * `pageHolds`: the record page under the pane holds unsaved edits of its own.
- * A way out that keeps that page (✕, a step, a level) drops none of them, and
- * nothing tells them from the pane's, so no question is asked then; the press
- * still ends first. A way out that leaves the page too (`leavesPage`: the full
- * page, the assistant's entry) drops both, so it asks whatever the page holds.
+ * The page under the pane keeps its own edits, so a way out that keeps that
+ * page (✕, a step, a level) asks only about what the pane holds
+ * (objectstack#48187). One that leaves the page too (`leavesPage`: the full
+ * page, the assistant's entry) drops both, so it asks about either.
  */
-export function useLeaveShownRecord(
-  pageHolds?: RefObject<boolean>,
-): (go: () => void, options?: { leavesPage?: boolean }) => void {
+export function useLeaveShownRecord(): (go: () => void, options?: { leavesPage?: boolean }) => void {
   const { pathname, search } = useLocation();
   const href = documentHref(useHref('/'), `${pathname}${search}`);
   const hrefRef = useRef(href);
   hrefRef.current = href;
-  return useCallback(
-    (go, options) => {
-      if (pageHolds?.current && !options?.leavesPage) setTimeout(go, 0);
-      else leaveRecordPage(go, hrefRef.current);
-    },
-    [pageHolds],
-  );
+  return useCallback((go, options) => leaveRecordPage(go, hrefRef.current, { paneOnly: !options?.leavesPage }), []);
 }
 
 /**
@@ -373,13 +363,10 @@ export function useRecordDrawerStack({
   root,
   restoredPath,
   onRootStep,
-  pageHolds,
 }: {
   root: RecordDrawerLevel | null;
   restoredPath?: RecordDrawerLevel[];
   onRootStep?: (recordId: string) => void;
-  /** The page under the pane holds unsaved edits of its own (see {@link useLeaveShownRecord}). */
-  pageHolds?: RefObject<boolean>;
 }) {
   const rootKey = levelKey(root);
   const restores = (candidate: RecordDrawerLevel[] | undefined) =>
@@ -409,7 +396,7 @@ export function useRecordDrawerStack({
   const depth = path.length - 1;
   const current = root ? path[depth] : null;
   const tabParam = useRecordTabParam();
-  const leave = useLeaveShownRecord(pageHolds);
+  const leave = useLeaveShownRecord();
 
   const push = useCallback<RecordDrawerApi['open']>(
     (objectName, recordId, options) => {
@@ -735,7 +722,9 @@ export function RecordStackDrawer({
                     in place (the view follows `recordIdOverride`), while a level
                     change is a different record page. */}
                 <Fragment key={`${depth}:${current?.objectName}`}>
-                  {current ? renderRecord(current) : null}
+                  <HeldByPaneContext.Provider value>
+                    {current ? renderRecord(current) : null}
+                  </HeldByPaneContext.Provider>
                 </Fragment>
               </RecordDrawerUpcomingContext.Provider>
               </RecordHeaderBarContext.Provider>
@@ -913,11 +902,12 @@ function readFromPathname(state: unknown): string | undefined {
  * The question waits for the press to end. A field edited in place saves on a
  * press outside it, and on a touch screen that save starts only after the
  * button's own click: asked at once, the user would be warned about a value
- * that this same press saves.
+ * that this same press saves. A save already under way is waited for
+ * (objectstack#48187).
  */
-export function leaveRecordPage(go: () => void, href: string): void {
-  if (!hasUnsavedEdits()) go();
-  else setTimeout(() => confirmUnsavedLeave(go, href), 0);
+export function leaveRecordPage(go: () => void, href: string, scope?: LeaveScope): void {
+  if (!hasUnsavedEdits()) confirmUnsavedLeave(go, href, scope);
+  else setTimeout(() => confirmUnsavedLeave(go, href, scope), 0);
 }
 
 /**
@@ -1017,9 +1007,7 @@ export function RecordPageDrawerHost({
     (recordId: string) => setRoot((prev) => (prev ? { ...prev, recordId } : prev)),
     [],
   );
-  // objectstack#48028 — whether the page held unsaved edits when the pane opened.
-  const pageHolds = useRef(false);
-  const stack = useRecordDrawerStack({ root, restoredPath: restored, onRootStep, pageHolds });
+  const stack = useRecordDrawerStack({ root, restoredPath: restored, onRootStep });
   const { push, tabParam } = stack;
   useReportToken(useContext(RecordPageDrawerOpenContext), !!root);
 
@@ -1029,10 +1017,6 @@ export function RecordPageDrawerHost({
         push(objectName, recordId, options);
         return;
       }
-      // Once this press has ended: it may save the page's own open field.
-      setTimeout(() => {
-        pageHolds.current = hasUnsavedEdits();
-      }, 0);
       pageTab.current = tabParam.read();
       tabParam.write(null);
       setRoot({

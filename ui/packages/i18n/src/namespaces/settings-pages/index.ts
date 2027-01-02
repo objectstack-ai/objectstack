@@ -35,8 +35,13 @@
  *   - `cloudConnection.*` — Setup's Cloud Connection panel
  *     (`console/cloud-connection/CloudConnectionPanel.tsx`) and the Connect
  *     button of the Connector connections page.
+ *   - `companyOrganization.*` — the Organization section of Setup's Company
+ *     Information page
+ *     (`apps/console/src/pages/settings/organization/CompanyOrganizationSection.tsx`),
+ *     which waits for {@link useSettingsPagesNamespace} itself: the page under
+ *     it reads none of these words.
  *
- * Each page, that step and that panel renders its body under app-shell's generic `I18nNamespaceGate`,
+ * Each other page, that step and that panel renders its body under app-shell's generic `I18nNamespaceGate`,
  * which waits for {@link useSettingsPagesNamespace}. Call sites do not change:
  * they still ask `t('linkedAccounts.…')` of the default `translation`
  * namespace.
@@ -103,6 +108,7 @@ export const SETTINGS_PAGES_NAMESPACE_GROUPS: readonly string[] = Object.freeze(
   'connectorCredentials',
   'recycleBin.page',
   'cloudConnection',
+  'companyOrganization',
 ]);
 
 /**

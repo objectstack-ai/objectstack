@@ -17,6 +17,7 @@ import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import type { useObjectListLayout } from './listLayoutStore.js';
 import { PREVIEW_QUERY_FLAG, PREVIEW_QUERY_VALUE } from '../preview/PreviewModeContext.js';
 import type { usePreviewDrafts } from '../preview/PreviewModeContext.js';
+import { fetchListedPackageSummaries } from './studio-design/packageSummaryRead.js';
 import { defaultListViewId, isSavedViewId, viewRowId } from '../utils/viewIdentity.js';
 import type { useConsoleActionRuntime } from '../hooks/useConsoleActionRuntime.js';
 import { servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
@@ -30,6 +31,7 @@ import type { RuntimeCreateApp, SaveAndPublishOutcome } from './runtime-metadata
 import type { DraftVersionGuard } from './metadata-admin/draftVersionGuard.js';
 import { saveSharedView, type SharedViewSource } from './sharedViewInPlaceEdit.js';
 import { designModeChangedElsewhere } from '../layout/designMode.js';
+import { sayOnAppPage, type AskClash } from './metadata-admin/liveMerge.js';
 import { draftBarPackageOf } from '../preview/DraftPreviewBar.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { ALL_RECORDS_VIEW_ID, buildAddViewSpec, buildViewTabs, setDefaultViewPatches, buildViewConfigSaveBody } from './objectViewTabs.js';
@@ -372,13 +374,14 @@ export function useObjectViewViewCrud({
      * the list shows the saved body at once and keeps it until the saved views
      * have been read again ({@link handleDraftBarChange}). objectstack#39372 —
      * the publish is pinned to `source.pin`, the published row read when the
-     * view was first staged: when another admin published it since, nothing
-     * is written over theirs and it throws that reason. objectstack#45521 —
+     * view was first staged: what another admin published since is saved with
+     * it (ADR-0171 D5), and where both changed the same part nothing is written
+     * over theirs and it throws that reason. objectstack#45521 —
      * the body written is `source.body`, the view as its author wrote it with
      * what was changed, and a read-only package's view is written into that
      * package's customization.
      */
-    const handleViewCommit = useCallback(async (view: Record<string, any>, source: SharedViewSource): Promise<void> => {
+    const handleViewCommit = useCallback(async (view: Record<string, any>, source: SharedViewSource, askClash?: AskClash): Promise<void> => {
         const vid = view.id;
         if (!metadataClient || !vid) throw new Error(t('form.saveError'));
         let outcome: SaveAndPublishOutcome;
@@ -387,6 +390,8 @@ export function useObjectViewViewCrud({
                 metadataClient,
                 dataSource,
                 objectName,
+                askClash,
+                cameIn: (edit, saved, refused) => void sayOnAppPage('view', edit, saved, locale, refused),
             }, { noVersion: t('console.objectView.designMode.viewNotWritable') });
         } catch (err) {
             throw Object.assign(new Error(viewSaveRefusalText(err, t)), { cause: err });
@@ -398,7 +403,7 @@ export function useObjectViewViewCrud({
         setViewDraft(view);
         handleDraftBarChange();
         announceStagedViewSaved();
-    }, [metadataClient, dataSource, objectName, t, setViewDraft, handleDraftBarChange]);
+    }, [metadataClient, dataSource, objectName, t, locale, setViewDraft, handleDraftBarChange]);
 
     /**
      * Create a new view: the Create View dialog's door and the view-config
@@ -532,16 +537,41 @@ export function useObjectViewViewCrud({
         return isSavedViewId(savedViews, vid);
     }, [savedViews]);
 
+    const renaming = useRef<string | null>(null);
     const handleRenameView = useCallback(async (vid: string, newName: string) => {
         if (!isSavedView(vid)) {
             toast.error(t('console.objectView.cannotEditMetaView'));
             return;
         }
+        // View settings commits a name on Enter and again as its box loses the
+        // focus: the second, sent beside the first, was refused for its draft.
+        const asked = JSON.stringify([vid, newName]);
+        if (renaming.current === asked) return;
+        renaming.current = asked;
         try {
+            // objectstack#47973 — a package that can be written may store a
+            // translation of the name, which readers are served ahead of it.
+            const saved = savedViews.find((sv) => viewRowId(sv) === vid) as { _packageId?: unknown } | undefined;
+            const packageId = typeof saved?._packageId === 'string' ? saved._packageId : undefined;
+            const held =
+                metadataClient && packageId && objectName && (await fetchListedPackageSummaries()).get(packageId)?.writable
+                    ? await (await import('./ownItemTexts.js')).renameOfHeld(
+                        metadataClient,
+                        { type: 'view', name: vid, packageId, language: locale, doc: { object: objectName } },
+                        { pendingDraft: t('designMode.menu.translationPendingDraft') },
+                    )
+                    : null;
+            // The view's own draft would take the new name while its translation went live.
+            if (held?.ownToo && (await metadataClient.getDraft('view', vid, { packageId }))) {
+                throw new Error(t('console.objectView.designMode.viewPendingDraft'));
+            }
+            // The translation first: refused, it leaves the view's own name as it was.
+            await held?.translate(newName);
             // Metadata overlay path — `vid` is the view's `name` field.
-            if (typeof (dataSource as any)?.updateView === 'function') {
+            if (held?.ownToo !== false && typeof (dataSource as any)?.updateView === 'function') {
                 await (dataSource as any).updateView(objectName, vid, { label: newName });
             }
+            if (held) (dataSource as any)?.invalidateViewKeys?.(objectName, vid);
             setRefreshKey(k => k + 1);
         } catch (err) {
             console.error('[ViewTabBar] Failed to rename view:', err);
@@ -552,8 +582,10 @@ export function useObjectViewViewCrud({
                 description: viewSaveRefusalText(err, t),
                 classNames: { description: 'whitespace-pre-line' },
             });
+        } finally {
+            if (renaming.current === asked) renaming.current = null;
         }
-    }, [dataSource, objectName, isSavedView, t]);
+    }, [dataSource, objectName, isSavedView, savedViews, metadataClient, locale, t]);
 
     const handleDeleteView = useCallback(async (vid: string) => {
         if (!dataSource) return;

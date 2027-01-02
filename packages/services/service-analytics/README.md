@@ -133,8 +133,8 @@ const revenueByStatus = await analytics.query({
 | 20 | `ObjectQLStrategy` | driver supports aggregate AST (`executeAggregate`) |
 | 30 | custom strategies, or the internal delegate added when `fallbackService` is set | injected by the host |
 
-`InMemoryStrategy` is **not** built in — it ships from `@objectstack/driver-memory` and
-is injected through `AnalyticsServiceConfig.strategies` (or `fallbackService`).
+A strategy of your own is injected through `AnalyticsServiceConfig.strategies`, and another
+`IAnalyticsService` through `fallbackService`.
 
 ## REST API
 
@@ -209,5 +209,4 @@ Apache-2.0. See [LICENSING.md](../../../LICENSING.md).
 ## See Also
 
 - [@objectstack/objectql](../../objectql/)
-- [@objectstack/driver-memory](../../drivers/driver-memory/) — ships `InMemoryStrategy`
 - [Analytics Guide](https://objectstack.ai/docs/data-modeling/analytics)

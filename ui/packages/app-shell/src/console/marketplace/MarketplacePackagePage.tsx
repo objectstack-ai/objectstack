@@ -10,7 +10,7 @@
  * (objectui#12288, ADR-0131 D6).
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Button,
@@ -63,6 +63,7 @@ import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
 import { useAdapter, useHasNotificationProvider } from '@object-ui/react';
 import { PackageIcon } from './PackageIcon.js';
 import { MarkdownText } from './MarkdownText.js';
+import { VersionReleaseNotes } from './VersionReleaseNotes.js';
 import { PluginDisclosure } from './PluginDisclosure.js';
 import { ObjectExtensionDisclosure, needsPlatformAcknowledgment, type ObjectExtensionsReading } from './ObjectExtensionDisclosure.js';
 import { MarketplaceAccessDenied } from './MarketplaceAccessDenied.js';
@@ -72,6 +73,7 @@ import { MarketplaceNotLoadedReason } from './MarketplaceRowActions.js';
 import { localizePackage } from './usePackageL10n.js';
 import { compareVersionPrecedence, isNewerVersion } from './versionPrecedence.js';
 import { updateTarget } from './installState.js';
+import { prereleaseOfferOf } from './prereleaseOffer.js';
 import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
 import {
   getMarketplacePackage,
@@ -113,6 +115,7 @@ import { InstallRefusalText, PlatformUnmetNote, VersionUnfitBadge, VersionUnfitN
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
 import { OpenAddressesNote } from './OpenAddressesNote.js';
+import { NeededRecordsNote } from './NeededRecordsNote.js';
 import { extensionsBeyondPackage, installPreviewOf, sampleRecordsForLocale, suggestedGrantLabel, type InstallPreview } from './installPreview.js';
 import { languageName, seedLanguageDiffers, useInstallConfirmReadings } from './installConfirmReadings.js';
 import {
@@ -151,7 +154,10 @@ import { SCHEMA_UPGRADE_CONFIRMATION_REQUIRED, schemaUpgradeRefusalOf, useSchema
 import { SchemaUpgradeFindings } from './SchemaUpgradeFindings.js';
 import { ClosedSetsNote } from './ClosedSetsNote.js';
 import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
+import { MissingCapabilitiesNote } from './MissingCapabilitiesNote.js';
+import { missingCapabilitiesOf, type MissingCapabilities } from './missingCapabilities.js';
 import { FlowAddressesNote, type InstallAdvisories } from './FlowAddressesNote.js';
+import { UniqueRulesNote } from './UniqueRulesNote.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
 import { ACCESS_UPGRADE_CONFIRMATION_REQUIRED, confirmationsWith, installConfirmActionKey, installConfirmRefusalOf, installConfirmUnreadableKey, type InstallConfirmations, type InstallConfirmRefusal } from './installConfirmations.js';
 
@@ -316,6 +322,16 @@ function MarketplacePackagePageBody() {
   // objectstack#45302 — the catalog answered that it lists no such package (404),
   // as it does for an app installed from a file: no failure of the read.
   const [unlisted, setUnlisted] = useState(false);
+  // objectstack#48215 — an app with pre-releases only: the newest, which every
+  // request below then names. `null` for an app with a release, whose requests
+  // name no version, and while the answer on hand is another package's.
+  const prereleaseOffer = useMemo(
+    () => (data && (data.package?.id === packageId || data.package?.manifest_id === packageId)
+      ? prereleaseOfferOf(data.package.latest_version, data.versions)
+      : null),
+    [data, packageId],
+  );
+  const offeredVersionId = prereleaseOffer?.id;
   // The listing's manifest id, which the installed-state probe reads an unmanaged
   // copy by; a listing that names none is read by the route's id.
   const listedManifestId = data ? (data.package?.manifest_id || packageId || '') : '';
@@ -440,6 +456,8 @@ function MarketplacePackagePageBody() {
     openAddresses?: OpenAddress[] | null;
     // The permission sets this update left granting nothing (`closedSets.ts`).
     closedSets?: ClosedPermissionSet[];
+    // objectstack#48202 — the services the app requires that this server does not run.
+    missingCapabilities?: MissingCapabilities;
     // objectstack#44414 — the answer's own list: the flows whose short address this install ended.
     advisories?: InstallAdvisories;
     // objectstack#30323 — what the install answer's `seeded` says its sample
@@ -544,7 +562,7 @@ function MarketplacePackagePageBody() {
   // ADR-0131 D6 — what the package permits is its manifest's `installModes`,
   // so the page reads the manifest the install door reads: the same path and
   // the same version (`latest`, the one `installLocal` installs when it names
-  // none). Where an install door takes a mode — install-local, or the hosted
+  // none, or the pre-release it names). Where an install door takes a mode — install-local, or the hosted
   // environment's cloud-connection install, which hands it to the control
   // plane to judge — and only for a viewer the page serves.
   useEffect(() => {
@@ -553,10 +571,12 @@ function MarketplacePackagePageBody() {
     if (!isAdmin) return;
     if (!getRuntimeConfig().features.installLocal && !getCloudBase()) return;
     let cancelled = false;
+    // `latest` is no answer about a pre-release: what it read does not stand.
+    if (offeredVersionId) setPreviewRead(null);
     (async () => {
       try {
         // One read serves both: the modes it declares, and what it adds.
-        const body = await getServedPackageBody(packageId);
+        const body = await getServedPackageBody(packageId, offeredVersionId);
         if (cancelled) return;
         setModesRead({ packageId, modes: declaredInstallModesOf(body) });
         setPreviewRead({ packageId, preview: installPreviewOf(body) });
@@ -567,7 +587,7 @@ function MarketplacePackagePageBody() {
       }
     })();
     return () => { cancelled = true; };
-  }, [packageId, marketplaceEnabled, isAdmin]);
+  }, [packageId, offeredVersionId, marketplaceEnabled, isAdmin]);
 
   // A choice only when the manifest permits more than one mode. One declared
   // mode is sent as declared, with no choice; none declared sends none.
@@ -604,6 +624,7 @@ function MarketplacePackagePageBody() {
   const schemaUpgrade = useSchemaUpgradePlan({
     packageId,
     environmentId: selectedEnv,
+    version: prereleaseOffer?.version,
     active: installOpen && !envsError && installResult?.ok !== true && deploy === null,
     installed: pickedEnvHoldsPackage,
     readable: !getCloudBase(),
@@ -898,6 +919,7 @@ function MarketplacePackagePageBody() {
         packageId,
         environmentId: selectedEnv,
         seedSampleData: dialogUpdate ? false : seedSampleData,
+        version: prereleaseOffer?.version,
         ...(installMode ? { installMode } : {}),
         ...(askedNamespace ? { targetNamespace: askedNamespace } : {}),
         // Confirms exactly the findings the dialog shows; nothing to confirm sends no key.
@@ -938,6 +960,7 @@ function MarketplacePackagePageBody() {
       // latest version when it doesn't.
       const installedVersion = installResp?.installation?.version
         ?? data?.package?.latest_version?.version
+        ?? prereleaseOffer?.version
         ?? data?.versions?.[0]?.version
         ?? '';
       setCloudInstalledVersion(installedVersion || 'installed');
@@ -1069,6 +1092,7 @@ function MarketplacePackagePageBody() {
     try {
       const result = await installLocal({
         packageId,
+        ...(offeredVersionId ? { versionId: offeredVersionId } : {}),
         progressId,
         ...(installMode ? { installMode } : {}),
         ...confirmations,
@@ -1082,6 +1106,8 @@ function MarketplacePackagePageBody() {
       // admitted with its protocol range unchecked; each note below carries it.
       const protocolNote = protocolCheckSkippedText(result, name) ?? undefined;
       const withProtocolNote = protocolNote ? { protocolNote } : {};
+      const missingCapabilities = missingCapabilitiesOf(result);
+      const withMissing = missingCapabilities ? { missingCapabilities } : {};
       // objectstack#30323 — the answer's own count of the sample records the
       // install left in place. Remembered for this session: the clear confirm
       // reads it back, and the banner that follows the installer to the app is
@@ -1113,7 +1139,9 @@ function MarketplacePackagePageBody() {
           ok: true,
           message: t('marketplace.install.unmanagedSuccess', { version: result.version, name, base: result.targetPackageId }),
           unmanaged: { strippedLocks: result.strippedLocks },
+          advisories: result.advisories,
           ...withProtocolNote,
+          ...withMissing,
         });
         emitMetadataRefresh();
         return;
@@ -1129,8 +1157,8 @@ function MarketplacePackagePageBody() {
       // and the page says when the app will appear.
       if (!result.hotLoaded) {
         setLocalResult(ignoredCopy
-          ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), ...withProtocolNote, ...withClosedSets, ...withSampleData }
-          : { ok: true, message: t('marketplace.install.localLoadsAtRestart', { version: result.version, name }), ...withProtocolNote, ...withClosedSets, ...withSampleData });
+          ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), ...withProtocolNote, ...withMissing, ...withClosedSets, ...withSampleData }
+          : { ok: true, message: t('marketplace.install.localLoadsAtRestart', { version: result.version, name }), ...withProtocolNote, ...withMissing, ...withClosedSets, ...withSampleData });
         return;
       }
       try {
@@ -1139,7 +1167,7 @@ function MarketplacePackagePageBody() {
         // Non-fatal: the install succeeded; the app list will refresh on next navigation.
       }
       setLocalResult(ignoredCopy
-        ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), openAddresses: result.openAddresses, advisories: result.advisories, ...withProtocolNote, ...withClosedSets, ...withSampleData }
+        ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), openAddresses: result.openAddresses, advisories: result.advisories, ...withProtocolNote, ...withMissing, ...withClosedSets, ...withSampleData }
         : {
             ok: true,
             message: t('marketplace.install.localSuccess', { version: result.version, name }),
@@ -1147,6 +1175,7 @@ function MarketplacePackagePageBody() {
             openAddresses: result.openAddresses,
             advisories: result.advisories,
             ...withProtocolNote,
+            ...withMissing,
             ...withClosedSets,
             ...withSampleData,
           });
@@ -1398,7 +1427,7 @@ function MarketplacePackagePageBody() {
   const localInstall = (data
     ? localInstalls.find((i) => i.manifestId === data.package.manifest_id)
     : loading ? undefined : localInstalls.find((i) => i.packageId === packageId)) ?? null;
-  const latestVersion = data ? data.package.latest_version?.version ?? data.versions[0]?.version ?? null : null;
+  const latestVersion = data ? data.package.latest_version?.version ?? prereleaseOffer?.version ?? data.versions[0]?.version ?? null : null;
   // objectstack#39472 — a loaded local install at the latest version (or one
   // of higher precedence) has nothing to install: the page says so as a
   // status, and Reinstall moves into the local menu. A not-loaded install and
@@ -1412,6 +1441,7 @@ function MarketplacePackagePageBody() {
   const unfitVersion = useInstallCheck({
     packageId,
     version: latestVersion,
+    versionId: offeredVersionId,
     active: supportsLocal && isAdmin && localRead !== null && !localUpToDate,
     installedHere: !!localInstall,
   });
@@ -1783,8 +1813,10 @@ function MarketplacePackagePageBody() {
       <div className="min-w-0 flex-1">
         {localResult.refusal ? <InstallRefusalText refusal={localResult.refusal} /> : localResult.message}
         {localResult.protocolNote ? <ProtocolCheckSkippedNote text={localResult.protocolNote} /> : null}
+        <MissingCapabilitiesNote missing={localResult.missingCapabilities} />
         <ClosedSetsNote sets={localResult.closedSets} />
         <FlowAddressesNote advisories={localResult.advisories} />
+        <UniqueRulesNote advisories={localResult.advisories} remedy={localResult.unmanaged ? 'saveCopy' : 'reinstall'} />
         <OpenAddressesNote source={localResult} />
         {/* objectstack#30323 — what the install's sample-data run did, and
             the clear, right where the installer reads that it is installed:
@@ -2059,9 +2091,11 @@ function MarketplacePackagePageBody() {
   const pkg = data.package;
   const loc = localizePackage(pkg as any, language);
   // The version that string names: its languages are the ones the page draws.
-  const latestServedVersion = pkg.latest_version ?? data.versions[0] ?? null;
+  const latestServedVersion = pkg.latest_version ?? prereleaseOffer ?? data.versions[0] ?? null;
+  // The version whose disclosures the install surfaces draw.
+  const offeredVersion = pkg.latest_version ?? prereleaseOffer;
   // PD4 (ADR-0025 §3.11): code-bearing packages must disclose + be acknowledged.
-  const containsCode = !!pkg.latest_version?.contains_code;
+  const containsCode = !!offeredVersion?.contains_code;
   // cloud#4305 — which code-plugin versions to mark as refused. With no
   // install-local surface (`supportsLocal`, the read `primaryAction` branches
   // on) this page installs through the control plane's install door: from a
@@ -2119,7 +2153,7 @@ function MarketplacePackagePageBody() {
   // list is read without the objects the served manifest defines, so it waits
   // for that read where one is made. A manifest that cannot be read leaves the
   // catalog's list as served: what the package owns is then unknown.
-  const catalogExtensions = pkg.latest_version?.object_extensions;
+  const catalogExtensions = offeredVersion?.object_extensions;
   const manifestRead = !!getRuntimeConfig().features.installLocal || !!getCloudBase();
   const objectExtensions: ObjectExtensionsReading = catalogExtensions !== undefined
     ? !catalogExtensions || !manifestRead
@@ -2172,6 +2206,13 @@ function MarketplacePackagePageBody() {
         ? { from: cloudInstalledVersion, to: latestVersion }
         : null),
     };
+
+  // objectstack#48215 — said under the header and in each install dialog.
+  const prereleaseNote = prereleaseOffer && (
+    <p className="text-sm text-muted-foreground" data-testid="marketplace-prerelease-note">
+      {t('marketplace.detail.prereleaseOnly', { version: prereleaseOffer.version })}
+    </p>
+  );
 
   // The update dialog's notice for a major-version jump, and the side-panel
   // entry its release-notes link points at: the target version's, when the
@@ -2342,6 +2383,7 @@ function MarketplacePackagePageBody() {
           <div className="text-sm text-muted-foreground mt-2 flex flex-wrap items-center gap-1.5">
             <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-muted">{pkg.manifest_id}</code>
             {latestVersion && <Badge variant="outline">{t('marketplace.versionBadge', { version: latestVersion })}</Badge>}
+            {prereleaseOffer && <Badge variant="secondary" data-testid="marketplace-detail-prerelease">{t('marketplace.detail.prerelease')}</Badge>}
             {unfitVersion?.unfit === 'version' && <VersionUnfitBadge />}
             {pkg.publisher && pkg.publisher !== 'private' && (
               <Badge variant={pkg.publisher === 'objectstack' ? 'default' : 'secondary'}>{pkg.publisher}</Badge>
@@ -2377,6 +2419,7 @@ function MarketplacePackagePageBody() {
           {loc.description && (
             <p className="text-sm sm:text-base text-foreground/80 mt-3 max-w-2xl leading-relaxed">{loc.description}</p>
           )}
+          {prereleaseNote && <div className="mt-3 max-w-2xl">{prereleaseNote}</div>}
           {installModeChoice}
         </div>
         <div className="flex items-center gap-2 shrink-0 self-start">
@@ -2464,9 +2507,7 @@ function MarketplacePackagePageBody() {
                           {t('marketplace.detail.notInstallableHostedReason')}
                         </p>
                       )}
-                      {v.release_notes && v.release_notes.trim() && (
-                        <MarkdownText source={v.release_notes.trim()} size="compact" className="ps-5" />
-                      )}
+                      <VersionReleaseNotes text={v.release_notes} />
                     </li>
                   ))}
                 </ul>
@@ -2567,6 +2608,10 @@ function MarketplacePackagePageBody() {
               {localPreviewRead.preview.sampleRecords > 0 && (
                 <p className="text-muted-foreground">{t('marketplace.install.preview.sampleNote')}</p>
               )}
+              <NeededRecordsNote
+                preview={localPreviewRead.preview}
+                locale={confirmReadings.seedLocale === 'reading' || confirmReadings.seedLocale === null ? undefined : confirmReadings.seedLocale.locale}
+              />
               {localPreviewRead.preview.suggestedGrants.some((set) => !confirmReadings.acceptedGrants.has(set)) && (
                 <ul className="space-y-1" data-testid="install-preview-suggestions">
                   {localPreviewRead.preview.suggestedGrants.filter((set) => !confirmReadings.acceptedGrants.has(set)).map((set) => (
@@ -2578,6 +2623,7 @@ function MarketplacePackagePageBody() {
               )}
             </div>
           )}
+          {prereleaseNote}
           {/* objectstack#39472 — an install over this package (a reinstall or an
               update) registers the package again and leaves its paired
               customization package's items as they are: said before the click.
@@ -2643,6 +2689,7 @@ function MarketplacePackagePageBody() {
                     : t('marketplace.install.dialogDescPicker'))}
             </DialogDescription>
           </DialogHeader>
+          {prereleaseNote}
 
           {/* objectui#12146 — an update names the version it moves from and the
               one it moves to, and a major-version jump says so in one line that
@@ -2802,6 +2849,11 @@ function MarketplacePackagePageBody() {
             </div>
           )}
 
+          {/* objectstack#48059 — what comes whether or not the box above is ticked,
+              for a copy the environment's own install door makes. What a managed
+              hosted install loads is the control plane's to say. */}
+          {!envsError && !dialogUpdate && hostedInstallMode === 'unmanaged' && <NeededRecordsNote preview={localPreviewRead?.preview} />}
+
           {/* objectstack#31542 — every package, not only code: the existing
               objects it changes, platform objects flagged and acknowledged. */}
           {!envsError && (
@@ -2818,7 +2870,7 @@ function MarketplacePackagePageBody() {
 
           {containsCode && !envsError && (
             <div className="space-y-3">
-              <PluginDisclosure version={pkg.latest_version} />
+              <PluginDisclosure version={offeredVersion} />
               <div className="flex items-start gap-2">
                 <Checkbox
                   id="ack-perms"

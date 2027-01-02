@@ -4429,8 +4429,9 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
     // [#26646] One `fieldGroups[]` entry: its section predicate, and its
     // `key` for the location.
     receiver: 'fieldGroup',
-    // [#46538] `formColumns`: each line grid column's own predicate.
-    expected: ['formColumns', 'key', 'visibleWhen'],
+    // [#46538] `formColumns`: each line grid column's own predicate; [#47896]
+    // `relatedList`: the child object whose fields its cell rules read.
+    expected: ['formColumns', 'key', 'relatedList', 'visibleWhen'],
     declaredBy: 'ObjectFieldGroupSchema',
     keys: () => shapeKeysOf(ObjectFieldGroupSchema),
   },
@@ -7535,7 +7536,7 @@ describe('a `required` field\'s `visibleWhen` the server cannot use to lift the 
 /**
  * [#46194] An operator on an optional read (`record.?a > 1`) is refused at
  * every condition and formula site; the refusal names the plain read behind its
- * guard and `.orValue(…)`, never only the engine's overload text. The two flow
+ * guard and a default, never only the engine's overload text. The two flow
  * sites are in `validate-expressions.flow-null-guards.test.ts`.
  */
 describe('an operator on an optional read names both ways out at every site (#46194)', () => {
@@ -7565,19 +7566,19 @@ describe('an operator on an optional read names both ways out at every site (#46
       for (const message of messages) {
         expect(message, source).toContain(site === 'a formula field' && message.startsWith('invalid CEL')
           ? '`has(record.a) && record.a != null ? (…) : <default>`' : '`has(record.a) && record.a != null && (…)`');
-        expect(message, source).toContain('`record.?a.orValue(<default>)`');
+        expect(message, source).toMatch(/`coalesce\(record\.(\?a\.orValue\(null\)|a), <default>\)`/);
         expect(message, source).not.toContain("Guard it with '!= null'");
       }
     }
     const nested = errorsOf(at('record.?b.?c > 1'));
     expect(nested.length).toBeGreaterThan(0);
     expect(nested[0]).toContain('`has(record.b) && has(record.b.c) && record.b.c != null ');
-    expect(nested[0]).toContain('`record.?b.?c.orValue(<default>)`');
+    expect(nested[0]).toContain('`coalesce(record.?b.?c.orValue(null), <default>)`');
     // [#46878] The default leaves a stored null, so a site with the null guard refuses it.
     const nullGuarded = ['a validation rule', 'a hook', 'a field `requiredWhen`'].includes(site);
     expect(errorsOf(at('record.?a.orValue(0) > 1')).length).toBe(nullGuarded ? 1 : 0);
     // CONTROL: the ways out are clean where they are prescribed.
-    for (const source of ['coalesce(record.a, 0) > 1', 'has(record.a) && record.a != null && (record.a > 1)', 'record.?b.?c.orValue(0) > 1', 'has(record.b) && has(record.b.c) && record.b.c != null && (record.b.c > 1)']) {
+    for (const source of ['coalesce(record.a, 0) > 1', 'coalesce(record.?a.orValue(null), 0) > 1', 'has(record.a) && record.a != null && (record.a > 1)', 'coalesce(record.?b.?c.orValue(null), 0) > 1', 'has(record.b) && has(record.b.c) && record.b.c != null && (record.b.c > 1)']) {
       expect(errorsOf(at(source)), source).toEqual([]);
     }
   });
@@ -7587,7 +7588,7 @@ describe('an operator on an optional read names both ways out at every site (#46
     const messages = errorsOf(at('record.?a * 2'));
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain('`has(record.a) && record.a != null ? (…) : <default>`');
-    for (const source of ['has(record.a) && record.a != null ? (record.a * 2) : 0', 'record.?a.orValue(0) * 2']) {
+    for (const source of ['has(record.a) && record.a != null ? (record.a * 2) : 0', 'coalesce(record.?a.orValue(null), 0) * 2']) {
       expect(errorsOf(at(source)), source).toEqual([]);
     }
   });
@@ -7599,7 +7600,7 @@ describe('an operator on an optional read names both ways out at every site (#46
     expect(errorsOf(rule("record.r.n != null && (record.r.n == 'x')"))).toEqual([]);
     expect(errorsOf(formula('record.?r.n == 1'))[0]).toContain('`record.r.n != null ? (…) : <default>`');
     expect(errorsOf(formula("record.r.n != null ? (record.r.n == 'x') : false"))).toEqual([]);
-    for (const at of [rule, formula]) expect(errorsOf(at("record.?r.n.orValue('') == 'x'"))).toEqual([]);
+    for (const at of [rule, formula]) expect(errorsOf(at("coalesce(record.?r.n.orValue(null), '') == 'x'"))).toEqual([]);
   });
 
   it('a sharing rule names the plain read alone: its condition compiles to a query filter', () => {

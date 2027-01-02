@@ -22,7 +22,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
-import { extractDraftBody, formatMetadataError, readDraftChanges, type DraftChange } from '@object-ui/data-objectstack';
+import { authoredPublished, extractDraftBody, formatMetadataError, readDraftChanges, type DraftChange } from '@object-ui/data-objectstack';
 import type { MetadataClient } from '@object-ui/data-objectstack';
 import { isSlotEscapeExempt, useStudioRightSlot } from './studioRightSlotState.js';
 import { AUTOMATIONS_CONFIG_FOLD_WIDTH, useIsNarrowerThan } from './wideViewport.js';
@@ -81,7 +81,7 @@ import {
   useRegisteredMetadataInspectorTypes,
 } from '../metadata-admin/inspector-registry.js';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
-import { isPublishConflictKeptEditing, readDraftForSave, useDraftSaveGuard, loadDraftPinSchemas } from '../metadata-admin/DraftConflictDialog.js';
+import { isPublishConflictKeptEditing, publishedBasis, readDraftForSave, useDraftSaveGuard, loadDraftPinSchemas } from '../metadata-admin/DraftConflictDialog.js';
 import {
   DraftVerdictBodyContext,
   DraftVerdictContext,
@@ -358,6 +358,7 @@ export function AutomationsPillar({
     publish: publishFlow,
     // objectstack#37440 — the version the buffer's own Save wrote, which pins its publish.
     heldDraftVersion: heldFlowDraftVersion,
+    liveBody: liveFlowBody,
     dialog: flowConflictDialog,
   } = useDraftSaveGuard(client, reloadFlowDraft);
   const [selection, setSelection] = React.useState<MetadataSelection | null>(null);
@@ -613,12 +614,11 @@ export function AutomationsPillar({
         // asked about, never published over it. At the drafts' own package it
         // is also the baseline read below.
         const baselineScope = draftPackageId ? { packageId: draftPackageId } : {};
-        const layAtReadAt = await client
-          .layered<Record<string, unknown>>('flow', openFlow.name, readAt ? { packageId: readAt } : {})
-          .then(
-            (lay) => ({ ok: true as const, lay }),
-            (err: unknown) => ({ ok: false as const, err }),
-          );
+        const readPublished = () => client.layered<Record<string, unknown>>('flow', openFlow.name, readAt ? { packageId: readAt } : {});
+        const layAtReadAt = await readPublished().then(
+          (lay) => ({ ok: true as const, lay }),
+          (err: unknown) => ({ ok: false as const, err }),
+        );
         if (cancelled) return;
         const publishedAt = layAtReadAt.ok ? publishedPinOfLayers(await loadDraftPinSchemas(), layAtReadAt.lay) : null;
         const draftRead = await readDraftForSave<Record<string, unknown>>(client, 'flow', openFlow.name, readAt);
@@ -674,7 +674,14 @@ export function AutomationsPillar({
         // objectui#11773 — the next save is pinned to what the draft read served.
         recordFlowRead('flow', openFlow.name, readAt, draftRead.pin);
         // objectstack#36726 — …and its publish to the published flow the layers served there.
-        recordFlowPublished('flow', openFlow.name, readAt, publishedAt);
+        // [ADR-0171 D5] …whose document a Save puts what went live since into.
+        recordFlowPublished(
+          'flow',
+          openFlow.name,
+          readAt,
+          publishedAt,
+          layAtReadAt.ok ? publishedBasis(layAtReadAt.lay, (layers) => authoredPublished('flow', layers), readPublished) : undefined,
+        );
         flowReadAtRef.current = { key: `flow:${openFlow.name}`, at: readAt };
         setHasDraft(!!draftBody);
         setFlowDraftChanges(draftBody ? readDraftChanges(draftRead.answer) : null);
@@ -817,7 +824,8 @@ export function AutomationsPillar({
       // toast says the flow is saved (the header's 已保存 badge retired with it).
       if (JSON.stringify(flowDraftRef.current) === JSON.stringify(body)) setAutoDirty(false);
       // objectstack#47388 — a switched-off flow is saved, not running: decided as the header's switch is.
-      return { kind: 'saved', off: !isFlowSwitchedOn(body.status, ledgerRow) };
+      const { status } = liveFlowBody('flow', current.name, target.packageId) ?? body;
+      return { kind: 'saved', off: !isFlowSwitchedOn(status, ledgerRow) };
     } catch (e) {
       // objectui#11785 — read against `body`, the body this save sent.
       const refusal = flowSaveRefusal(e, body, locale);
@@ -826,7 +834,7 @@ export function AutomationsPillar({
     } finally {
       setSaving(false);
     }
-  }, [saveFlowDraft, publishFlow, heldFlowDraftVersion, client, current, draft, hasDraft, draftPackageId, locale, rereadFlowVerdict, readOnly, pairForFlow, recordFlowRead, recordFlowPublished, ledgerRow]);
+  }, [saveFlowDraft, publishFlow, heldFlowDraftVersion, liveFlowBody, client, current, draft, hasDraft, draftPackageId, locale, rereadFlowVerdict, readOnly, pairForFlow, recordFlowRead, recordFlowPublished, ledgerRow]);
   // objectui#11786 — an edit that leaves a step's required input out (a step
   // just added, before it is filled in) is held, not sent: the server would
   // refuse the flow with a 422 naming that input. The step's inspector hints the

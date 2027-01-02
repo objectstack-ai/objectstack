@@ -72,8 +72,14 @@ const zhHant = {
         versions: '版本',
         noApprovedVersions: '暫無已稽核版本。',
         prerelease: '預釋出',
+        notes: {
+          administrators: '管理員須知',
+          developers: '開發者說明',
+          onlyIn: '此說明僅提供{{languages}}',
+        },
         notInstallableHosted: '託管環境無法安裝',
         notInstallableHostedReason: '這是程式碼外掛：託管環境不執行程式碼外掛。請在自託管或企業版執行環境中安裝。',
+        prereleaseOnly: '此應用還沒有正式版本。最新的 v{{version}} 是預釋出版本。',
         moreOptions: '更多安裝選項',
         uninstallFromRuntime: '從本執行環境解除安裝',
         addSampleData: '新增示例資料',
@@ -283,6 +289,7 @@ const zhHant = {
           atMost: "最多 {{count}}",
           byLanguage: "取決於安裝時使用的語言",
           sampleNote: "示例記錄隨應用一起載入，安裝後可在本頁清除。",
+          neededRecords: "應用必需的記錄：{{total}}。不載入示例資料也會裝入：{{objects}}。",
           suggestsEveryone: "安裝後會建議將「{{set}}」授予所有已登入使用者（Everyone 職位）。在你接受之前不會授予任何權限。",
           // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
           reinstallIntro: '重新安裝會再次註冊此軟體包，包含以下內容：',
@@ -317,6 +324,22 @@ const zhHant = {
           wayBackPending: '更新後想恢復，在「應用升級提示」裡刪除這份調整，或重新調整這個權限集。',
           reason: '原因：{{reason}}',
           open: '開啟「應用升級提示」',
+        },
+        uniqueRules: {
+          title: '以下「唯一」設定尚未生效，因為已有記錄存在重複值：',
+          together: '{{object}}（多個欄位組合）',
+          reinstall: '目前仍可錄入重複值。請先修改或刪除重複的記錄，再在應用市場中開啟該應用，選擇「重新安裝」。',
+          importAgain: '目前仍可錄入重複值。請先修改或刪除重複的記錄，再匯入一次同一個檔案。',
+          saveCopy: '目前仍可錄入重複值。請先修改或刪除重複的記錄，再在應用搭建中開啟該物件，改動任意一處（例如填寫描述）並儲存。',
+        },
+        // objectstack#48202 — the services an installed app requires that this server does not run.
+        missingServices: {
+          title: '這個應用的一部分功能在這臺伺服器上用不了',
+          flows: '它的流程不會執行。',
+          flowStarts: '它的流程不會自動啟動。',
+          approvals: '它的審批不會發起。',
+          turnOn: '伺服器沒有執行這些服務：{{names}}。需要由維護伺服器的人開啟，方法寫在伺服器日誌裡。',
+          notInEdition: '當前版本不包含這些服務：{{names}}。在這臺伺服器上無法開啟。',
         },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy

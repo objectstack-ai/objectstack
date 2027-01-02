@@ -194,6 +194,12 @@
       "evidence": "packages/cli/src/commands/package/publish.ts#PackagePublish (read relative to the manifest when neither --readme nor --readme-file is given, sent as `readme`)",
       "verifiedAt": "2026-11-06",
       "evidenceScope": "in-repo"
+    },
+    "releaseNotesPath": {
+      "status": "live",
+      "evidence": "packages/cli/src/commands/package/publish.ts#PackagePublish (read relative to the manifest when --note is not given, checked, sent as `release_notes`; `os validate` runs the same check)",
+      "verifiedAt": "2027-01-02",
+      "evidenceScope": "in-repo"
     }
   }
 }

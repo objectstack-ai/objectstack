@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { JobSchedule } from '@objectstack/spec/contracts';
+import { ORGANIZATION_TIME_ZONE } from '@objectstack/spec/system';
 
 /**
  * Downgrade an AUTHORED `Schedule` — the tier `defineJob` / `JobSchema.parse`
@@ -31,8 +32,11 @@ import type { JobSchedule } from '@objectstack/spec/contracts';
  * Anything that cannot be reduced to the boundary shape — an unknown schedule
  * type, an AST-only or non-cron expression envelope, a cron entry with no
  * source — **throws**, naming the job. Silence is precisely what #4567 was.
+ *
+ * `organization` is the one the job runs as. It goes along only with
+ * `timezone: 'organization'`, where the job service needs to know whose zone.
  */
-export function toBoundaryJobSchedule(schedule: unknown, jobName: string): JobSchedule {
+export function toBoundaryJobSchedule(schedule: unknown, jobName: string, organization?: string): JobSchedule {
     if (!schedule || typeof schedule !== 'object') {
         throw new Error(
             `job "${jobName}": schedule must be an object of type cron | interval | once, got ${typeof schedule}`,
@@ -41,7 +45,7 @@ export function toBoundaryJobSchedule(schedule: unknown, jobName: string): JobSc
     const s = schedule as Record<string, unknown>;
 
     if (s.type === 'cron') {
-        return { type: 'cron', expression: cronSource(s.expression, jobName), ...timezoneOf(s) };
+        return { type: 'cron', expression: cronSource(s.expression, jobName), ...timezoneOf(s, organization) };
     }
 
     if (s.type === 'interval') {
@@ -98,6 +102,9 @@ function cronSource(expression: unknown, jobName: string): string {
 }
 
 /** Carry a string `timezone` across; drop anything else rather than handing croner a non-string. */
-function timezoneOf(s: Record<string, unknown>): { timezone?: string } {
-    return typeof s.timezone === 'string' && s.timezone !== '' ? { timezone: s.timezone } : {};
+function timezoneOf(s: Record<string, unknown>, organization: string | undefined): { timezone?: string; organization?: string } {
+    if (typeof s.timezone !== 'string' || s.timezone === '') return {};
+    return s.timezone === ORGANIZATION_TIME_ZONE && organization !== undefined
+        ? { timezone: s.timezone, organization }
+        : { timezone: s.timezone };
 }

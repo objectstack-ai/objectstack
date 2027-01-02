@@ -90,7 +90,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { extractDraftBody, formatMetadataError } from '@object-ui/data-objectstack';
+import { authoredPublished, extractDraftBody, formatMetadataError } from '@object-ui/data-objectstack';
 import { Eye, Link2, Lock, MousePointer2 } from 'lucide-react';
 import { SchemaForm } from '../metadata-admin/SchemaForm.js';
 import { resolveResourceConfig } from '../metadata-admin/registry.js';
@@ -101,7 +101,7 @@ import { SourcePageEditor } from '../metadata-admin/previews/SourcePageEditor.js
 import { useRegisteredMetadataDefaultInspector } from '../metadata-admin/default-inspector-registry.js';
 import { useReferencesScan, type ReferencesState } from '../item-tools/ReferencesPanel.js';
 import { useMetadataClient, useMetadataTypes } from '../metadata-admin/useMetadata.js';
-import { loadDraftPinSchemas, readDraftForSave, useDraftSaveGuard } from '../metadata-admin/DraftConflictDialog.js';
+import { loadDraftPinSchemas, publishedBasis, readDraftForSave, useDraftSaveGuard } from '../metadata-admin/DraftConflictDialog.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from '../metadata-admin/i18n.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
@@ -513,9 +513,8 @@ export function StudioBundleItemEditor({
       const body = authored ? authored.body : null;
       // The served document only when there is no pending draft: a spread
       // over it would bring back every key the draft deleted.
-      const lay = body
-        ? null
-        : await client.layered<Record<string, unknown>>(type, name, { packageId, ...memberScope });
+      const readLayers = () => client.layered<Record<string, unknown>>(type, name, { packageId, ...memberScope });
+      const lay = body ? null : await readLayers();
       if (superseded()) return;
       // The published version at the address the item's own publish writes:
       // what a Publish of this buffer is pinned to. A read that fails pins nothing.
@@ -527,7 +526,7 @@ export function StudioBundleItemEditor({
             : undefined;
       const publishedPin = layAtDraft ? publishedPinOfLayers(await loadDraftPinSchemas(), layAtDraft) : null;
       if (superseded()) return;
-      const baseline = (lay?.effective ?? lay?.code ?? {}) as Record<string, unknown>;
+      const baseline = authoredPublished(type, lay);
       // objectstack#43802 — a base's names, as this language reads them. The
       // published document beside a pending draft is what was translated.
       let names: Awaited<ReturnType<typeof loadItemTexts>> = null;
@@ -558,7 +557,16 @@ export function StudioBundleItemEditor({
       );
       if (readAt) {
         recordRead(type, name, readAt, draftRead.pin);
-        recordPublished(type, name, readAt, publishedPin);
+        recordPublished(
+          type,
+          name,
+          readAt,
+          publishedPin,
+          // ADR-0171 D5 — what goes live (`os push`) before the first draft is saved is kept in that draft.
+          lay && !readOnly
+            ? { ...publishedBasis(lay, (layers) => savedBody(authoredPublished(type, layers)), readLayers), savesDrafts: true }
+            : undefined,
+        );
       } else forget();
       installTexts(names);
       openedRef.current = {

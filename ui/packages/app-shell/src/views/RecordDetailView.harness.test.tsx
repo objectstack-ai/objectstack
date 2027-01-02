@@ -52,6 +52,7 @@ import { toast } from 'sonner';
 // The view loads these lazily: the first load is paid while the file is
 // collected, never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 // The enlarged related list draws its rows with `object-grid`, which registers
 // on this load. Loaded inside one block, the block's restore would take the
 // registration off for every block after it.
@@ -3152,7 +3153,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
    * `closedStates`: the quote declares a `status` select and closes on the values listed (ADR-0162 D1).
    * `files`: the quote and its line each carry a file field.
    * `submit`: the quote declares an action of the app in its header.
-   * `amount`: the quote has an amount in dollars.
+   * `amount`: the quote, and each of its lines, has an amount in dollars.
    * `sentSection`: a section only a quote with the status Sent shows, with a required field, beside a field with that rule of its own.
    */
   const objectsWith = ({ lineEnable, closedStates, files, submit, sentSection, amount }: { amount?: boolean; sentSection?: boolean; lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]>; files?: boolean; submit?: boolean } = {}) => [
@@ -3203,7 +3204,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
       label: 'Line',
       pluralLabel: 'Lines',
       ...(lineEnable ? { enable: lineEnable } : {}),
-      fields: { id: { type: 'text', label: 'Id' }, product: { type: 'text', label: 'Product' }, quantity: { type: 'number', label: 'Quantity' }, ...(files ? { receipt: { type: 'file', label: 'Receipt' } } : {}), quote: fk },
+      fields: { id: { type: 'text', label: 'Id' }, product: { type: 'text', label: 'Product' }, quantity: { type: 'number', label: 'Quantity' }, ...(amount ? { price: { type: 'currency', label: 'Price', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'USD' } } } : {}), ...(files ? { receipt: { type: 'file', label: 'Receipt' } } : {}), quote: fk },
     },
     {
       name: 'showcase_task',
@@ -3470,6 +3471,27 @@ describe('RecordDetailView.recordEditState-35599', () => {
 
     // The stored amount typed back is the record's own.
     fireEvent.change(amount(), { target: { value: '10.999' } });
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
+  });
+
+  it('an amount typed in a line with too many decimal places holds up the whole Save (objectstack#48064)', async () => {
+    const view = renderPage(objectsWith({ amount: true }), { i18n: true });
+    await enterEditState(view);
+    const price = () => cells(editor(view.container, 'showcase_line.quote')!, 'Price')[1];
+    const TOO_MANY = 'Decimal places allowed in Price: 2';
+    editEverything(view.container);
+    fireEvent.change(price(), { target: { value: '12.999' } });
+    fireEvent.blur(price());
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(document.querySelector('[data-record-edit-error]')?.textContent).toBe(`Row 2: ${TOO_MANY}`), { timeout: 5000 });
+    // Once under its line, beside the page's own.
+    expect(editor(view.container, 'showcase_line.quote')!.textContent!.split(TOO_MANY)).toHaveLength(2);
+    expect(price().value).toBe('12.999');
+    expect(view.dataSource.batchTransaction).not.toHaveBeenCalled();
+    expect(view.dataSource.update).not.toHaveBeenCalled();
+
+    fireEvent.change(price(), { target: { value: '12.99' } });
     await act(async () => { fireEvent.click(headerButton('Save')!); });
     await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
   });

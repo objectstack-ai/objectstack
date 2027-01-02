@@ -96,7 +96,7 @@ import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Circle, Loader2, X } from 'lucide-react';
 import { Button, cn } from '@object-ui/components';
-import { ACCESS_DIRECTORY_PATH, appRouteSegment, useHomeItemClaim } from '@object-ui/app-shell';
+import { ACCESS_DIRECTORY_PATH, STUDIO_ROOT_PATH, appRouteSegment, useHomeItemClaim } from '@object-ui/app-shell';
 import { useAuth } from '@object-ui/auth';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { SettingsField } from './SettingsField';
@@ -690,17 +690,22 @@ export function FirstRunChecklist({
       case 'first_app': {
         const title = t('console.firstRunChecklist.firstApp.title');
         // No marketplace to open (none mounted, or not this administrator's):
-        // the row says what to do and draws no button.
-        const to = data.marketplacePath;
+        // the button opens App Studio. An administrator who can open neither
+        // is drawn no row (`firstRunChecklistState`).
+        const to = data.marketplacePath ?? STUDIO_ROOT_PATH;
         return {
           ...state,
           title,
-          set: to ? { to } : undefined,
+          set: { to },
           node: row(title, {
             detail: done ? t('console.firstRunChecklist.firstApp.done') : t('console.firstRunChecklist.firstApp.todo'),
-            action: to ? (
-              <RowLink to={to} label={t('console.firstRunChecklist.firstApp.action')} testId="first-run-checklist-link-first_app" />
-            ) : undefined,
+            action: (
+              <RowLink
+                to={to}
+                label={data.marketplacePath ? t('console.firstRunChecklist.firstApp.action') : t('console.studio.title')}
+                testId="first-run-checklist-link-first_app"
+              />
+            ),
           }),
         };
       }

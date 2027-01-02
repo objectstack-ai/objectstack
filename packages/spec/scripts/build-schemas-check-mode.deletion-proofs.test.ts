@@ -12,7 +12,6 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { z } from 'zod';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,7 +50,6 @@ import {
   SHARED_TWIN_DEF,
   SPAWN_TIMEOUT_MS,
   surfaceBaseDescription,
-  TSX,
   TWIN_LEAF,
   TWIN_VALID,
   useSharedSandbox,
@@ -59,6 +57,7 @@ import {
   writeManifestShards,
   writeSurfaceShards,
 } from './build-schemas-check-mode.fixture';
+import { spawnScript } from './lib/spawn-with-limit';
 
 // The repo-root `scripts/` every sandbox here symlinks in, and the generator
 // imports from (#16175): an input from outside this package, so it is named in
@@ -108,11 +107,9 @@ describe('build-schemas.ts — a deleted manifest key must prove itself (#4725)'
   const boxGit = (...args: string[]): string => gitIn(box, ...args);
 
   const runBox = (args: string[] = []): { status: number; output: string } => {
-    const r = spawnSync(TSX, [boxScript, ...args], {
+    const r = spawnScript(boxScript, args, {
       cwd: box,
-      encoding: 'utf8',
-      timeout: SPAWN_TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      limitMs: SPAWN_TIMEOUT_MS,
       env: HERMETIC_ENV,
     });
     return { status: r.status ?? -1, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
@@ -532,11 +529,9 @@ describe('build-schemas.ts — check (c) dates a tombstone by its exact key (#58
   const boxGit = (...args: string[]): string => gitIn(box, ...args);
 
   const runBox = (args: string[] = []): { status: number; output: string } => {
-    const r = spawnSync(TSX, [boxScript, ...args], {
+    const r = spawnScript(boxScript, args, {
       cwd: box,
-      encoding: 'utf8',
-      timeout: SPAWN_TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      limitMs: SPAWN_TIMEOUT_MS,
       env: HERMETIC_ENV,
     });
     return { status: r.status ?? -1, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
@@ -809,11 +804,9 @@ describe('build-schemas.ts — proof 4 reads the REFUSAL TEXT: a strict clone wi
   const boxGit = (...args: string[]): string => gitIn(box, ...args);
 
   const runBox = (args: string[] = []): { status: number; output: string } => {
-    const r = spawnSync(TSX, [boxScript, ...args], {
+    const r = spawnScript(boxScript, args, {
       cwd: box,
-      encoding: 'utf8',
-      timeout: SPAWN_TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      limitMs: SPAWN_TIMEOUT_MS,
       // The gate reads `zodByDefKey` for the probe, so it must hold the real
       // instances rather than `lazySchema`'s Proxy — `check:authorable-surface`
       // exports this and so does `gen:schema`.

@@ -11,6 +11,10 @@
  * names the one that is not, and leaves the database as it was; the `--apply`
  * refused over that table writes nothing either, and without it is recorded.
  *
+ * [#48201] The last case runs on a disk that holds no install record, as a
+ * migration job in a container of its own does: the app is then read from
+ * `sys_package_record`, the record the servers of this database share.
+ *
  * Each cell runs when its URL is set, in a database of its own named from this
  * file's path. Without the URL it is a NAMED skip, and a FAILURE under
  * `OS_EXPECT_LIVE_DIALECT_MATRIX=1`. CI sets both. The same cases on SQLite are
@@ -20,7 +24,7 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -218,5 +222,31 @@ describe.each(CELLS)('os migrate on a deployment of installed apps alone ($label
     expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: null });
     expect(applied.exitCode).toBe(0);
     expect(await flagRows()).toEqual([{ verified_at: expect.anything() }]);
+  }, LIVE_CELL_TIMEOUT_MS);
+
+  it('finds the app on a disk that holds no install record, and writes neither', async () => {
+    const record = readFileSync(join(dir, 'home', 'installed-packages', `${APP}.json`), 'utf8');
+    // The seed above is not a served start, which creates this table.
+    await withKnex(url, (knex) => knex.raw('CREATE TABLE sys_package_record (id VARCHAR(64) PRIMARY KEY, package_id VARCHAR(255), '
+      + 'install_state VARCHAR(16), install_record TEXT, install_digest VARCHAR(64), switched VARCHAR(8))'));
+    await withKnex(url, (knex) => knex('sys_package_record').insert({
+      id: `pkr_${createHash('sha256').update(APP).digest('hex').slice(0, 32)}`, package_id: APP, install_state: 'installed',
+      install_record: record, install_digest: createHash('sha256').update(record).digest('hex'),
+    }));
+    const before = await readState();
+    const home = process.env.OS_HOME;
+    process.env.OS_HOME = join(dir, 'home-of-a-job');
+    try {
+      const preview = await run();
+      expect(preview.payload).toMatchObject({
+        gatePassed: true, incomplete: null,
+        installedPackages: { read: [{ id: APP, version: '2.1.0' }], notRead: [], readFrom: `the database and ${join(dir, 'home-of-a-job', 'installed-packages')}` },
+      });
+      expect(preview.payload.scan.scannedObjects).toContain('prio_place');
+      expect(existsSync(join(dir, 'home-of-a-job', 'installed-packages'))).toBe(false);
+    } finally {
+      process.env.OS_HOME = home;
+    }
+    expect(await readState()).toEqual(before);
   }, LIVE_CELL_TIMEOUT_MS);
 });

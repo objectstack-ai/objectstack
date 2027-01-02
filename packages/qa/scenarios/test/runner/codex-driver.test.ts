@@ -20,6 +20,7 @@ import { ApiBillingRefusedError, type AskTask, type AuthorTask } from '../../src
 import { assertCodexSubscriptionLogin, CodexDriver, codexProfileToml, codexSubscriptionOnlyEnv, parseCodexJsonl } from '../../src/runner/drivers/codex.js';
 import { authorNotMeasured } from '../../src/runner/orchestrate.js';
 import type { ParsedTurn } from '../../src/runner/transcript.js';
+import { endedByLimit, STAND_IN_TURN_LIMIT_MS } from './stand-in-limit.js';
 
 const KEY = 'sk-scenario-codex-key-31c7';
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -116,14 +117,14 @@ describe('the Codex cost guard — a ChatGPT plan login only, never an API-bille
  * `STAND_IN_LOGIN` (`chatgpt` default, `apikey`, `none`); `mcp list --json`
  * answers `STAND_IN_SERVERS` (default none). `exec` reads its prompt from
  * stdin and the profile `-p NAME` from `$CODEX_HOME/NAME.config.toml`, then
- * acts on the prompt's first word: `HANG` waits to be killed (exit 143 on
- * SIGTERM), `CRASH` exits 1, `FAIL` ends `turn.failed`, anything else answers
+ * acts on the prompt's first word: `HANG` writes the file `STAND_IN_UP` names
+ * and waits to be killed (exit 143 on SIGTERM), `CRASH` exits 1, `FAIL` ends `turn.failed`, anything else answers
  * one MCP call and an agent message whose text is a JSON report — its argv,
  * the profile's mode and text with the key's hash in place of the key, and
  * whether the key was on argv or in the environment.
  */
 const STAND_IN = `#!/usr/bin/env node
-const { readFileSync, statSync } = require('node:fs');
+const { readFileSync, statSync, writeFileSync } = require('node:fs');
 const { createHash } = require('node:crypto');
 const { join } = require('node:path');
 process.on('SIGTERM', () => { process.stderr.write('stand-in: terminated\\n'); process.exit(143); });
@@ -143,7 +144,7 @@ process.stdin.on('end', () => {
   const ev = (o) => console.log(JSON.stringify(o));
   ev({ type: 'thread.started', thread_id: 't1' });
   ev({ type: 'turn.started' });
-  if (input.startsWith('HANG')) { setInterval(() => {}, 1000); return; }
+  if (input.startsWith('HANG')) { setInterval(() => {}, 1000); writeFileSync(process.env.STAND_IN_UP, ''); return; }
   if (input.startsWith('CRASH')) { process.stderr.write('stand-in: could not start a session\\n'); process.exit(1); }
   if (input.startsWith('FAIL')) { ev({ type: 'turn.failed', error: { message: 'usage limit reached' } }); process.exit(1); }
   const profile = args[args.indexOf('-p') + 1];
@@ -235,11 +236,14 @@ describe('the Codex driver against a stand-in `codex`: the prompt on stdin, the 
   });
 
   it('a turn the timeout kills, a CLI that exits without a result, and a failed turn: each recorded and not measured', async () => {
-    const d = new CodexDriver({ bin, codexHome: home, authorTimeoutMs: 1200 });
-    const hung = (await d.author(author('HANG'))).turn;
+    const up = join(mkdtempSync(join(dir, 'up-')), 'up');
+    vi.stubEnv('STAND_IN_UP', up);
+    const short = new CodexDriver({ bin, codexHome: home, authorTimeoutMs: 1200 });
+    const hung = (await endedByLimit(1200, up, () => short.author(author('HANG')))).turn;
     expect(hung.meta.resultSubtype).toBe('no-result(exit 143)');
     expect(hung.meta.process).toMatchObject({ exit: 143, timedOut: true, timeoutMs: 1200, stderrTail: 'stand-in: terminated' });
     expect(authorNotMeasured(hung)).toBe('author timed out after 0.02 min');
+    const d = new CodexDriver({ bin, codexHome: home, authorTimeoutMs: STAND_IN_TURN_LIMIT_MS });
     const crashed = (await d.author(author('CRASH'))).turn;
     expect(authorNotMeasured(crashed)).toBe('author turn failed: no-result(exit 1)');
     const failed = (await d.author(author('FAIL'))).turn;

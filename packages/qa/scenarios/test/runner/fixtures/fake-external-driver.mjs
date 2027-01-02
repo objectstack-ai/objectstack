@@ -38,9 +38,16 @@
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+// Every end sets `process.exitCode` and lets the process run out: `process.exit()`
+// can stand still for ever (nodejs/node#64274), and then the runner's limit,
+// not the exit code a test asks about, ends the call.
+/** What holds a `HANG` call open. */
+let hang;
 process.on('SIGTERM', () => {
   process.stderr.write('fake: terminated\n');
-  process.exit(143);
+  process.exitCode = 143;
+  clearInterval(hang);
+  process.stdin.destroy(); // a call still being read is not started
 });
 
 const out = (v) => process.stdout.write(`${JSON.stringify(v)}\n`);
@@ -59,17 +66,19 @@ process.stdin.on('end', () => {
   const expected = call.kind === 'info' ? 'objectstack-scenario-driver/1' : speaks;
   if (call.contract !== expected) {
     process.stderr.write(`fake: unknown contract ${call.contract}\n`);
-    process.exit(2);
+    process.exitCode = 2;
+    return;
   }
   if (call.kind === 'info') {
     const how = process.env.FAKE_DRIVER_INFO ?? 'ok';
     if (how === 'crash') {
       process.stderr.write('fake: no info for you\n');
-      process.exit(4);
+      process.exitCode = 4;
+      return;
     }
     if (how === 'garbage') {
       process.stdout.write('fake-agent, version one\n');
-      process.exit(0);
+      return;
     }
     out({ name: 'fake-agent', version: '1.2.3', ...(speaks === 'objectstack-scenario-driver/1' ? {} : { contract: speaks }) });
     return;
@@ -113,12 +122,13 @@ process.stdin.on('end', () => {
 
   const word = call.prompt.split(/\s/)[0];
   if (word === 'HANG') {
-    setInterval(() => {}, 1000);
+    hang = setInterval(() => {}, 1000);
     return;
   }
   if (word === 'CRASH') {
     process.stderr.write('fake: gave up\n');
-    process.exit(3);
+    process.exitCode = 3;
+    return;
   }
   if (word === 'GARBAGE') {
     process.stdout.write('Here is my answer: 42\n');

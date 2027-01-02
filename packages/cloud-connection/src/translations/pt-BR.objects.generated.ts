@@ -54,6 +54,45 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_package_record: {
+    label: "Registro de pacote",
+    pluralLabel: "Registros de pacotes",
+    description: "Os pacotes instalados nesta implantação enquanto ela estava em execução e os pacotes que alguém desativou, guardados onde cada réplica os lê ao iniciar.",
+    fields: {
+      package_id: {
+        label: "Pacote",
+        help: "O ID do pacote a que o registro se refere."
+      },
+      install_state: {
+        label: "Estado da instalação",
+        help: "Se o pacote está instalado ou foi removido. Vazio em um pacote que não veio de uma instalação.",
+        options: {
+          installed: "Instalado",
+          removed: "Removido"
+        }
+      },
+      install_record: {
+        label: "Dados da instalação",
+        help: "O pacote instalado e como foi instalado, em JSON. Vazio depois que o pacote é removido."
+      },
+      install_digest: {
+        label: "Resumo dos dados da instalação",
+        help: "SHA-256 dos dados da instalação, para que uma réplica só os leia de novo quando mudarem."
+      },
+      earlier_digests: {
+        label: "Resumos dos dados anteriores",
+        help: "SHA-256 dos dados de instalação que esta linha continha antes, do mais antigo ao mais recente. Um arquivo com um deles é uma cópia antiga."
+      },
+      switched: {
+        label: "Ativação",
+        help: "A última escolha feita para o pacote. Vazio se ninguém o alterou: nesse caso está ativado.",
+        options: {
+          on: "Ativado",
+          off: "Desativado"
+        }
+      }
+    }
+  },
   sys_unmanaged_copy: {
     label: "Cópia não gerenciada",
     pluralLabel: "Cópias não gerenciadas",

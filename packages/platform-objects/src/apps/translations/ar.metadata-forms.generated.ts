@@ -176,6 +176,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "حقل المبلغ",
         helpText: "حقل الكائن الفرعي (رقمي أو عملة) الذي يجمعه الجدول أسفل صفوفه، في نماذج السجل الأصل وحالة التحرير في صفحة السجل. إن لم يُحدَّد: لا مجموع. مسموح فقط مع القائمة المرتبطة."
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "سبب إتاحة التحرير أثناء الموافقة",
+        helpText: "تقفل الموافقة السجل وصفوفه التابعة بعلاقة رئيسي-تفصيلي، ولا تقفل صفوف جدول مرتبط بحقل بحث. إذا كان ذلك مقصودًا هنا فاكتب السبب: يعرضه الفحص عندئذٍ كملاحظة بدلًا من تحذير. لا يقفل هذا الحقل شيئًا بنفسه. يمكن لكل من يستطيع قراءة تعريف الكائن قراءة هذا النص. مسموح فقط مع القائمة المرتبطة."
+      },
       "fieldGroups.collapse": {
         label: "الطي",
         helpText: "ما إذا كان يمكن طي القسم. يتبع نموذج الإدخال الإعداد كما هو. في صفحة السجل الافتراضية يمكن للقارئ طي كل مجموعة لها عنوان، لذا يحدد الإعداد هناك الحالة الأولى فقط: Collapsed تبدأ مطوية والبقية مفتوحة. عند عدم التعيين: لا.",
@@ -594,6 +598,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "sharing.controlledByParent.writeRequiresMasterRead": {
         label: "تكفي القراءة على السجل الرئيسي للكتابة",
         helpText: "عند التفعيل: يجوز لكل من يستطيع قراءة السجل الرئيسي إدراج صفوف التفاصيل وتحديثها وحذفها، بالقدر الذي تسمح به صلاحيات كائن التفاصيل نفسه وأمان مستوى الصف وأمان مستوى الحقل. عند الإيقاف (الافتراضي): تحتاج كل كتابة على صف تفاصيل إلى صلاحية التعديل على سجله الرئيسي. لا تفعّله مع «يجوز للمالك التعديل»، فهذا الخيار يشمله بالفعل."
+      },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "ضمن شركة السجل",
+        helpText: "لمجموعة شركات تتشارك السجل الرئيسي. عند التشغيل: من بين من يمكنهم قراءة السجل الرئيسي، لا يقرأ صف التفاصيل إلا من تمنحهم مناصبهم هذا الكائن في شركة الصف نفسه، ومالك الصف. يرفع هذا القيد «عرض الكل» أو نطاق السجلات 'org' على هذا الكائن. عند الإيقاف (الافتراضي): من يمكنه قراءة السجل الرئيسي يقرأ كل صفوف التفاصيل. لا يتغير شيء ما دام في المؤسسة أقل من شركتين."
       },
       access: {
         label: "الوصول",
@@ -4229,7 +4237,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "القدرات",
-        helpText: "ما يمكن للنص البرمجي استخدامه: api.read أو api.write أو api.transaction أو crypto.uuid أو log أو email.send أو activity.append أو calendar.read."
+        helpText: "ما يمكن للنص البرمجي استخدامه: api.read أو api.write أو api.transaction أو crypto.uuid أو log أو email.send أو activity.append أو calendar.read أو notification.send."
       },
       "body.memoryMb": {
         label: "حد الذاكرة (ميغابايت)",

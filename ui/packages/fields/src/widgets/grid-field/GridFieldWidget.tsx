@@ -21,6 +21,7 @@ import { Plus, Trash2, SlidersHorizontal, Maximize2, Copy, GripVertical, Info } 
 import { formatDate, formatDateTime, getDisplayTimeZone, isOptionWithdrawn, nullLabelOf, resolveFieldRuleState, subscribeDisplayTimeZone, toDisplayDate, type FieldRulePredicate } from '@object-ui/core';
 import { useDisplayLocale, useLocalization, formatDisplayNumber } from '@object-ui/i18n';
 import { currencySymbol } from '../../currency.js';
+import { lineAmountRefusals } from '../../currencyPlaces.js';
 import { LookupField } from '../LookupField.js';
 import {
   amountCurrencyOf,
@@ -1755,12 +1756,13 @@ function GridFieldBody({
   // A line reads the header for its cells' rules alone, so without a rule an
   // edit of the header draws no line again (objectstack#46538).
   const lineHeader = columns.some(hasCellRule) ? contextRecord : undefined;
+  const storedById = new Map((storedRows ?? []).map((r) => [lineIdOf(r), r] as const));
   const face: LineFace = {
     columns, booleanColumns, contextRecord: lineHeader, fieldAccess, columnCurrencies, columnFields, tenantCurrency, displayLocale, timeZone, t,
     cellSource, cellIdBase, disabled, isList, allowReorder, allowDelete, allowDuplicate, showExpand,
     canDuplicate: maxRows == null || rows.length < maxRows,
     canRemove: rows.length > minRows,
-    hostFailedEmpty, newRowRequiredShown, dragRef, act,
+    judgesAmounts: storedRows !== undefined, hostFailedEmpty, newRowRequiredShown, dragRef, act,
   };
 
   // DOM pass-through (objectui#4857): the container carries the form renderer's
@@ -1848,6 +1850,7 @@ function GridFieldBody({
                   rowIdx={rowIdx}
                   isGhost={hasGhost && rowIdx === rows.length}
                   withheldPick={withheldFills.get(lineKeys.keyOf(row) ?? '')}
+                  storedRow={storedById.get(lineIdOf(row))}
                   face={face}
                 />
               ))
@@ -1925,6 +1928,8 @@ interface LineFace {
   showExpand: boolean;
   canDuplicate: boolean;
   canRemove: boolean;
+  /** The host says what is stored, so a typed amount can be told from a stored one. */
+  judgesAmounts: boolean;
   hostFailedEmpty: boolean;
   newRowRequiredShown: boolean | undefined;
   dragRef: React.RefObject<number | null>;
@@ -1937,6 +1942,8 @@ interface GridLineProps {
   /** The entry line of an empty grid the form refused (`hasGhost`). */
   isGhost: boolean;
   withheldPick: WithheldPick | undefined;
+  /** The line as it is stored; `undefined` for a new one. */
+  storedRow: Row | undefined;
   face: LineFace;
 }
 
@@ -1957,7 +1964,7 @@ const FACE_DEPTH = 4;
 
 const sameLine = (a: GridLineProps, b: GridLineProps): boolean =>
   a.row === b.row && a.rowIdx === b.rowIdx && a.isGhost === b.isGhost && a.withheldPick === b.withheldPick
-  && sameContent(a.face, b.face, FACE_DEPTH);
+  && a.storedRow === b.storedRow && sameContent(a.face, b.face, FACE_DEPTH);
 
 /**
  * One line of the editable grid (list mode too). A key typed in one line draws
@@ -1971,11 +1978,11 @@ const sameLine = (a: GridLineProps, b: GridLineProps): boolean =>
  * {@link LineActions}, never as a function closed over `rows`: a line not drawn
  * again would write over the lines as they were when it was.
  */
-const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPick, face }: GridLineProps) {
+const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPick, storedRow, face }: GridLineProps) {
   const {
     columns, booleanColumns, contextRecord, fieldAccess, columnCurrencies, columnFields, tenantCurrency, displayLocale, t,
     cellSource, cellIdBase, disabled, isList, allowReorder, allowDelete, allowDuplicate, showExpand,
-    canDuplicate, canRemove, hostFailedEmpty, newRowRequiredShown, dragRef, act,
+    canDuplicate, canRemove, judgesAmounts, hostFailedEmpty, newRowRequiredShown, dragRef, act,
   } = face;
   const booleanWord = useBooleanValueLabel();
   const predicateScope = usePredicateScope();
@@ -2038,6 +2045,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
     rowIdx: number,
     row: Row,
     invalid = false,
+    refusedAmountTextId?: string,
   ) => {
     const val = row?.[c.name];
     // A readonlyWhen-TRUE cell is locked: treat like the form-wide `disabled`.
@@ -2351,6 +2359,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
           <CellInput
             data-cell={`${rowIdx}-${colIdx}`}
             aria-invalid={invalid || undefined}
+            aria-describedby={refusedAmountTextId}
             onKeyDown={(e) => act.onCellKeyDown(e, rowIdx, colIdx)}
             className={cn(
               GRID_CELL_CONTROL_CLASS,
@@ -2406,6 +2415,15 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
   const lineCurrencyNow = pickStands
     ? gridAutofillCurrency(columns, undefined, undefined, columnCurrencies, tenantCurrency, columnFields, row)
     : undefined;
+  // objectstack#48064 — the amounts of this line with more decimal places than
+  // its currency has: marked on their cells, said under the line, and what the
+  // host's save waits for.
+  const refusedAmounts = judgesAmounts && !isGhost
+    ? lineAmountRefusals({
+        columns, rows: [row], storedRows: storedRow && [storedRow], tenantCurrency, columnCurrencies, columnFields, fieldAccess, t,
+      })
+    : [];
+  const refusedAmountId = (field: string) => `${cellIdBase}-amount-${rowIdx}-${field}`;
   const withheldShown = pickStands
     ? withheldPick.items
         .filter((w) => withheldStillStands(w, row[w.target]))
@@ -2473,7 +2491,8 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
         const lacksParts =
           objectTypeOf(c, row[c.name], columnFields) === 'address' &&
           missingAddressParts(columnFields?.[c.name] as AddressFieldMetadata, row[c.name]).length > 0;
-        const invalid =
+        const refusedAmount = isList ? undefined : refusedAmounts.find((r) => r.field === c.name);
+        const invalid = !!refusedAmount ||
           (!isGhost || hostFailedEmpty) &&
           !isList &&
           !c.computed &&
@@ -2493,7 +2512,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
             // exists to forbid (objectui#3318 / #5223). The td
             // keeps the VISUAL ring and the test hook; the state
             // travels with `invalid` into `renderCellInput`.
-            title={refusedText ?? (invalid ? requiredCellText(c, row[c.name]) : undefined)}
+            title={refusedText ?? refusedAmount?.message ?? (invalid ? requiredCellText(c, row[c.name]) : undefined)}
             data-testid={invalid ? `line-items-invalid-${rowIdx}-${c.name}` : undefined}
             data-grid-cell={`${rowIdx}:${c.name}`}
             className={cn(
@@ -2503,7 +2522,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
               untouched && 'opacity-60',
             )}
           >
-            {renderCellInput(c, colIdx, rowIdx, row, invalid)}
+            {renderCellInput(c, colIdx, rowIdx, row, invalid, refusedAmount && refusedAmountId(c.name))}
             {refusedText && <span className="sr-only">{refusedText}</span>}
           </td>
         );
@@ -2567,6 +2586,21 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
         </td>
       )}
     </tr>
+    {refusedAmounts.length > 0 && (
+      <tr data-testid={`line-items-amount-refused-${rowIdx}`}>
+        <td />
+        <td
+          colSpan={columns.length + (hasRowActions ? 1 : 0)}
+          className="px-2 pb-1.5 pt-0 text-xs text-destructive"
+          role="status"
+        >
+          {/* Stays in sight where a phone scrolls the table sideways to the amount. */}
+          <div className="sticky start-2 w-fit max-w-[70vw]">
+            {refusedAmounts.map(({ field, message }) => <p key={field} id={refusedAmountId(field)}>{message}</p>)}
+          </div>
+        </td>
+      </tr>
+    )}
     {withheldShown.length > 0 && (
       <tr data-testid={`line-items-autofill-withheld-${rowIdx}`}>
         <td />

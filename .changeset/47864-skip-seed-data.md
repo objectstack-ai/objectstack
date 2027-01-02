@@ -13,7 +13,7 @@ Before, every start loaded the seed data of the apps the server starts itself, a
 
 - It covers the start, the rows a new organization gets, and objects added while `os dev` runs. A package somebody installs works as before.
 - Rows already in the database are neither deleted nor updated, not even by an `upsert` dataset.
-- Keep it set: the first start without it loads the seed data. It leaves out all seed data, rows an app needs to work included.
+- Keep it set: the first start without it loads the seed data. It leaves out every dataset but those with `sample: false`, the key for rows an app needs to work.
 - `os verify` reports such a seed as not run, with the name of the setting.
 - The refusal of an `OS_SEED_LOCALE` no dataset names now also names this setting.
 

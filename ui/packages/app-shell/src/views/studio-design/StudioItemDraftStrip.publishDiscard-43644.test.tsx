@@ -87,7 +87,8 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../metadata-admin/useMetadata')>();
   return { ...mod, useMetadataClient: () => mockClient, useMetadataTypes: () => ({ loading: false, error: null, entries: [] }) };
 });
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }));
+vi.mock('sonner', () => ({ toast }));
 
 import { StudioBundleItemEditor } from './StudioBundleItemEditor';
 import { registerDefaultMetadataSchemas } from '../metadata-admin/default-schemas';
@@ -109,6 +110,7 @@ beforeEach(() => {
   srv.calls.length = 0;
   srv.refusePublish = null;
   srv.gate = null;
+  toast.info.mockClear();
   for (const [key, row] of [[EN_KEY, EN], [ZH_KEY, ZH], [slot('translation', 'crm_zh'), BUNDLE]] as const) {
     srv.live.set(key, clone(row));
     srv.liveVersion.set(key, 'p0');
@@ -242,6 +244,27 @@ describe('an item’s draft, published and discarded on its own page (objectstac
     fireEvent.click(screen.getByTestId('studio-item-draft-publish'));
     await waitFor(() => expect(srv.live.get(slot('translation', 'crm_zh'))).toMatchObject({ label: 'CRM 中文' }));
     expect(ofOp('publish')[0]!.opts).not.toHaveProperty('member');
+  });
+
+  it('a translation published elsewhere (`os push`) while it is edited: each draft holds both, and its publish takes nothing back (ADR-0171 D5)', async () => {
+    const key = slot('translation', 'crm_zh');
+    const pushed = { ...BUNDLE, messages: { hello: '你好' } };
+    mount({ type: 'translation', name: 'crm_zh' });
+    const label = await field('Label');
+    srv.live.set(key, clone(pushed));
+    srv.liveVersion.set(key, 'p1');
+
+    fireEvent.change(label, { target: { value: 'CRM' } });
+    await strip();
+    expect(srv.drafts.get(key)!.body).toEqual({ ...pushed, label: 'CRM' });
+    await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1));
+    fireEvent.change(await field('Label'), { target: { value: 'CRM 中文' } });
+    await waitFor(() => expect(srv.drafts.get(key)!.body).toEqual({ ...pushed, label: 'CRM 中文' }), { timeout: 5000 });
+
+    fireEvent.click(screen.getByTestId('studio-item-draft-publish'));
+    await waitFor(() => expect(srv.live.get(key)).toEqual({ ...pushed, label: 'CRM 中文' }));
+    expect(ofOp('publish').map((c) => c.opts.ifMatch)).toEqual(['p1']);
+    expect(toast.info).toHaveBeenCalledTimes(1);
   });
 
   it('a reader who may not author sees the notice without the buttons', async () => {

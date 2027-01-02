@@ -4671,6 +4671,29 @@ describe('translateObject — a field\'s translated help is served on `descripti
     expect(en.credit_limit.nullLabel).toBe('Unlimited');
   });
 
+  it('serves the translated `placeholder` where the field authors one, and gives none where it does not (#47115)', () => {
+    const packaged = {
+      name: 'rate',
+      fields: {
+        week: { name: 'week', type: 'text', label: 'Week', placeholder: '2026-W46' },
+        note: { name: 'note', type: 'text', label: 'Note', placeholder: 'Dry bulk, CFR' },
+        bare: { name: 'bare', type: 'text', label: 'Bare' },
+      },
+    };
+    const bundle = {
+      'zh-CN': { objects: { rate: { fields: { note: { placeholder: '干散货,到岸价' }, bare: { placeholder: '无' } } } } },
+    } as unknown as TranslationBundle;
+    const zh = fieldsOf(translateObject(clone(packaged), bundle, { locale: 'zh-CN', packagedBase: packaged }));
+    expect(zh.note.placeholder).toBe('干散货,到岸价');
+    expect(zh.week.placeholder, 'no entry: the authored text stands').toBe('2026-W46');
+    expect('placeholder' in zh.bare, 'an entry alone gives a field none').toBe(false);
+    expect(unrecognizedKeys(zh.note)).toEqual([]);
+    // A tenant's own text is not replaced by the package's translation.
+    const edited = clone(packaged);
+    edited.fields.note.placeholder = 'Liquid bulk';
+    expect(fieldsOf(translateObject(edited, bundle, { locale: 'zh-CN', packagedBase: packaged })).note.placeholder).toBe('Liquid bulk');
+  });
+
   it('leaves a field with no bundle entry exactly as it came — the control', () => {
     const doc = clone(PACKAGED);
     const field = fieldsOf(translateObject(doc, BUNDLE, { locale: 'zh-CN', packagedBase: PACKAGED })).nickname;
@@ -6263,6 +6286,76 @@ describe('translateDataset', () => {
       label: '停滞超过 14 天',
       description: 'Open duties not updated for 14 days',
     });
+  });
+
+  it('leaves out a member description over the limit, so the dataset still parses in that language', () => {
+    const described = DatasetSchema.parse({
+      name: 'duty_pulse',
+      label: 'Duty pulse',
+      object: 'duly_duty',
+      dimensions: [{ name: 'owner', field: 'owner_id', label: 'Owner', description: 'Who holds the duty' }],
+      measures: [{ name: 'untouched_14d', aggregate: 'count', label: 'Untouched', description: 'Open duties' }],
+    }) as any;
+    const withTexts = (owner: string, untouched: string): TranslationBundle => ({
+      'es-ES': {
+        datasets: {
+          duty_pulse: {
+            dimensions: { owner: { label: 'Responsable', description: owner } },
+            measures: { untouched_14d: { description: untouched } },
+          },
+        },
+      },
+    });
+    const served = (bundleOf: TranslationBundle, opts: object = {}) =>
+      translateMetadataDocument('dataset', described, bundleOf, { locale: 'es-ES', ...opts }) as any;
+
+    const long = served(withTexts('x'.repeat(501), 'y'.repeat(501)));
+    expect(long.dimensions[0]).toMatchObject({ label: 'Responsable', description: 'Who holds the duty' });
+    expect(long.measures[0]).toBe(described.measures[0]);
+    expect(DatasetSchema.safeParse(long).success).toBe(true);
+
+    // At the limit the translation is served, and the schema takes it.
+    const atLimit = served(withTexts('x'.repeat(500), 'Tareas abiertas'));
+    expect(atLimit.dimensions[0].description).toBe('x'.repeat(500));
+    expect(atLimit.measures[0].description).toBe('Tareas abiertas');
+    expect(DatasetSchema.safeParse(atLimit).success).toBe(true);
+
+    // The next locale of the chain answers, as where the entry is missing.
+    const chained = served({
+      ...withTexts('x'.repeat(501), 'Tareas abiertas'),
+      'pt-BR': { datasets: { duty_pulse: { dimensions: { owner: { description: 'Quem tem a tarefa' } } } } },
+    }, { fallbackChain: ['pt-BR'] });
+    expect(chained.dimensions[0].description).toBe('Quem tem a tarefa');
+  });
+
+  it('leaves out a member label that is another member\'s synonym, so the dataset still parses in that language', () => {
+    const described = DatasetSchema.parse({
+      name: 'spend',
+      label: 'Spend',
+      object: 'cost_line',
+      dimensions: [{ name: 'kind', field: 'kind', label: 'Kind', synonyms: ['tipo'] }],
+      measures: [
+        { name: 'total', aggregate: 'sum', field: 'amount', label: 'Total', synonyms: ['gasto'] },
+        { name: 'lines', aggregate: 'count', label: 'Lines' },
+      ],
+    }) as any;
+    const withLabels = (locale: string, kind: string, total: string, lines: string): TranslationBundle => ({
+      [locale]: {
+        datasets: { spend: { dimensions: { kind: { label: kind } }, measures: { total: { label: total }, lines: { label: lines } } } },
+      },
+    });
+    const labelsOf = (bundleOf: TranslationBundle, opts: object = {}) => {
+      const served = translateMetadataDocument('dataset', described, bundleOf, { locale: 'pt-BR', ...opts }) as any;
+      expect(DatasetSchema.safeParse(served).success).toBe(true);
+      return [...served.dimensions, ...served.measures].map((m: any) => m.label);
+    };
+
+    // A dimension and a measure each collide with another member; `total` keeps its own synonym.
+    expect(labelsOf(withLabels('pt-BR', 'Gasto', 'Gasto', 'TIPO'))).toEqual(['Kind', 'Gasto', 'Lines']);
+    // The next locale of the chain answers, unless it collides too.
+    const es = withLabels('es-ES', 'Clase', 'Gasto', 'tipo');
+    expect(labelsOf({ ...withLabels('pt-BR', 'Gasto', 'Gasto', 'Tipo'), ...es }, { fallbackChain: ['es-ES'] }))
+      .toEqual(['Clase', 'Gasto', 'Lines']);
   });
 
   it('returns the document unchanged with no bundle and with no name', () => {

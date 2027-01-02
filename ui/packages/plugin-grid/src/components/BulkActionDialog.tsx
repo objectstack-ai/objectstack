@@ -23,14 +23,14 @@ import { AlertTriangle, Ban, CheckCircle2, Hourglass, Loader2, XCircle } from 'l
 import { useObjectTranslation, usePredicateScope } from '@object-ui/react';
 import { useDisplayLocale, useLocalization } from '@object-ui/i18n';
 import { useGridRangeNamespace } from '@object-ui/i18n/namespaces/grid-range';
-import { getLazyFieldWidget } from '@object-ui/fields';
+import { getLazyFieldWidget, useStandardUnitLabel, useUnitCatalog } from '@object-ui/fields';
 // The two shared allow-tables of widgets that are fed the dialog's own
 // in-progress values as their record — one definition each for this dialog, the
 // single-record action dialog and the object form (objectui#4770 / objectui#4815).
 // Their TSDoc carries the rationale that used to be repeated in each copy.
 // See `paramNeedsDependentValues` below for why this surface ORs them;
 // ⛔ never copied into a local literal, and ⛔ never merged into one set.
-import { CASCADE_OPTION_WIDGET_TYPES, EXPANDABLE_FIELD_TYPES, csvBlob, declaredNameField, getRecordDisplayName, recordDisplayValueAt } from '@object-ui/core';
+import { CASCADE_OPTION_WIDGET_TYPES, EXPANDABLE_FIELD_TYPES, bulkConfirmSumFields, csvBlob, declaresQuantityUnit, declaredNameField, getRecordDisplayName, recordDisplayValueAt } from '@object-ui/core';
 import type { BulkActionDef, BulkActionParam } from '@object-ui/types';
 import { useBulkExecutor, type BulkExecutorOptions, type BulkResult } from '../hooks/useBulkExecutor';
 import { hasMultiValueShape, type MultiValueFieldDef } from '../hooks/multiValueFields';
@@ -184,6 +184,12 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   // formatters render in it (objectstack#26307). ⛔ No second resolution.
   const displayLocale = useDisplayLocale();
   const { currency: tenantCurrency, organizationTimezone } = useLocalization();
+  // A total of quantities names its unit as the cells do (objectstack#48142),
+  // and the unit rows are read only when the sentence totals one.
+  const unitCatalog = useUnitCatalog(
+    bulkConfirmSumFields([def]).some((name) => declaresQuantityUnit(objectFields?.[name])), dataSource,
+  );
+  const standardUnitLabel = useStandardUnitLabel();
   // A param its `visible` hides is not asked for, does not hold back the run
   // and is not sent (objectstack#48007): `params` is what this dialog asks.
   const predicateScope = usePredicateScope();
@@ -475,6 +481,10 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   const refusedRows = result?.refused ?? [];
   const refusedIds = new Set(refusedRows.map(r => r.id));
   const pausedRows = result?.paused ?? [];
+  // An aggregate run is ONE run for the selection, so its refusal is one
+  // sentence and its pause one screen (objectstack#48192): the sentence is
+  // shown once, and the line about several screens is left out.
+  const oneRun = def.execution === 'aggregate';
   const pausedIds = new Set(pausedRows.map(p => p.id));
   const succeededRows = (() => {
     if (!result || result.succeeded === 0) return [];
@@ -522,7 +532,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
           )}
           {step === 'confirm' && !(noEligibleRows && skipNotices) && (
             <DialogDescription>
-              {bulkConfirmText(def.confirmText, { count: rows.length, params: declaredParams, values, lookupLabels }, displayLocale, tenantCurrency) ?? t('grid.bulk.confirmDefault', { count: rows.length, defaultValue: `This will apply to ${rows.length} record(s).` })}
+              {bulkConfirmText(def.confirmText, { count: rows.length, params: declaredParams, values, lookupLabels, sums: { rows, objectFields, unitCatalog, standardUnitLabel } }, displayLocale, tenantCurrency) ?? t('grid.bulk.confirmDefault', { count: rows.length, defaultValue: `This will apply to ${rows.length} record(s).` })}
             </DialogDescription>
           )}
         </DialogHeader>
@@ -766,6 +776,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                  is a deliberate answer, not a transient failure, so no row
                  offers a retry, and none goes into the error CSV. */
               <div className="space-y-1" data-testid="bulk-refused-records">
+                {oneRun && refusedRows[0].message && (
+                  <p className="break-words" data-testid="bulk-refused-message">{refusedRows[0].message}</p>
+                )}
                 <p className="text-xs text-muted-foreground">
                   {t('grid.bulk.refusedRecords', { defaultValue: 'The action refused these records:' })}
                 </p>
@@ -775,7 +788,9 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                       <li key={r.id} className="flex items-start gap-2" data-testid={`bulk-refused-row-${r.id}`}>
                         <Ban className="h-3 w-3 mt-0.5 shrink-0 text-amber-500" />
                         <div className="min-w-0 flex-1 break-words">
-                          <span className="text-muted-foreground">{listedRecordName(r.id)}:</span> {r.message}
+                          {oneRun
+                            ? listedRecordName(r.id)
+                            : <><span className="text-muted-foreground">{listedRecordName(r.id)}:</span> {r.message}</>}
                         </div>
                       </li>
                     ))}
@@ -790,11 +805,13 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                  this dialog; a paused row offers no retry (a re-run would
                  start a second run) and goes into no error CSV. */
               <div className="space-y-1" data-testid="bulk-paused-records">
-                <p className="text-xs text-muted-foreground">
-                  {t('grid.bulk.pausedRecords', {
-                    defaultValue: 'These records are waiting for input. Their screens open one after another:',
-                  })}
-                </p>
+                {!oneRun && (
+                  <p className="text-xs text-muted-foreground">
+                    {t('grid.bulk.pausedRecords', {
+                      defaultValue: 'These records are waiting for input. Their screens open one after another:',
+                    })}
+                  </p>
+                )}
                 <ScrollArea className="flex max-h-32 flex-col rounded border bg-muted/30 p-2">
                   <ul className="text-xs space-y-1.5">
                     {pausedRows.map(p => (

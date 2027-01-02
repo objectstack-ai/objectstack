@@ -54,6 +54,45 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_package_record: {
+    label: "Registro de paquete",
+    pluralLabel: "Registros de paquetes",
+    description: "Los paquetes instalados en este despliegue mientras estaba en marcha y los paquetes que alguien desactivó, guardados donde cada réplica los lee al arrancar.",
+    fields: {
+      package_id: {
+        label: "Paquete",
+        help: "El ID del paquete al que se refiere el registro."
+      },
+      install_state: {
+        label: "Estado de instalación",
+        help: "Si el paquete está instalado o se eliminó. Vacío en un paquete que no procede de una instalación.",
+        options: {
+          installed: "Instalado",
+          removed: "Eliminado"
+        }
+      },
+      install_record: {
+        label: "Datos de instalación",
+        help: "El paquete instalado y cómo se instaló, en JSON. Vacío una vez eliminado el paquete."
+      },
+      install_digest: {
+        label: "Resumen de los datos de instalación",
+        help: "SHA-256 de los datos de instalación, para que una réplica solo los vuelva a leer cuando cambian."
+      },
+      earlier_digests: {
+        label: "Resúmenes de datos anteriores",
+        help: "SHA-256 de los datos de instalación que esta fila contenía antes, del más antiguo al más reciente. Un archivo con uno de ellos es una copia antigua."
+      },
+      switched: {
+        label: "Activación",
+        help: "La última elección hecha para el paquete. Vacío si nadie lo cambió: entonces está activado.",
+        options: {
+          on: "Activado",
+          off: "Desactivado"
+        }
+      }
+    }
+  },
   sys_unmanaged_copy: {
     label: "Copia no administrada",
     pluralLabel: "Copias no administradas",

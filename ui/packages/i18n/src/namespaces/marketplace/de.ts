@@ -113,8 +113,14 @@ const de = {
       versions: "Versionen",
       noApprovedVersions: "Keine genehmigten Versionen.",
       prerelease: "Vorab",
+      notes: {
+        administrators: "Für Administratoren",
+        developers: "Für Entwickler",
+        onlyIn: "Dieser Hinweis ist nur verfügbar auf: {{languages}}",
+      },
       notInstallableHosted: "Nicht in gehosteten Umgebungen installierbar",
       notInstallableHostedReason: "Ein Code-Plugin: Gehostete Umgebungen führen keine Code-Plugins aus. Installieren Sie es auf einer selbst gehosteten oder Enterprise-Laufzeit.",
+      prereleaseOnly: "Diese App hat noch kein Release. Ihre neueste Version, v{{version}}, ist eine Vorabversion.",
       moreOptions: "Weitere Installationsoptionen",
       uninstallFromRuntime: "Aus diesem Laufzeitsystem deinstallieren",
       addSampleData: 'Beispieldaten hinzufügen',
@@ -323,6 +329,7 @@ const de = {
         atMost: "bis zu {{count}}",
         byLanguage: "hängt von der Sprache der Installation ab",
         sampleNote: "Beispieldatensätze werden mit der App geladen. Sie können sie nach der Installation auf dieser Seite entfernen.",
+        neededRecords: "Datensätze, die die App braucht: {{total}}. Sie werden immer angelegt, auch ohne die Beispieldaten: {{objects}}.",
         suggestsEveryone: "Danach wird empfohlen, den Berechtigungssatz {{set}} allen angemeldeten Benutzern (Position Everyone) zu gewähren. Gewährt wird nichts, bevor Sie zustimmen.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'Bei der Neuinstallation wird dieses Paket erneut registriert, mit Folgendem:',
@@ -356,6 +363,22 @@ const de = {
         wayBackPending: "Um ihn nach dem Update wiederherzustellen, löschen Sie die Anpassung in den Upgrade-Hinweisen oder passen Sie den Satz erneut an.",
         reason: "Grund: {{reason}}",
         open: "Upgrade-Hinweise öffnen",
+      },
+      uniqueRules: {
+        title: 'Die Einstellung „Eindeutig“ gilt noch nicht, weil vorhandene Datensätze einen Wert mehrfach enthalten:',
+        together: '{{object}} (mehrere Felder zusammen)',
+        reinstall: 'Doppelte Werte können weiterhin eingegeben werden. Ändern oder löschen Sie die doppelten Datensätze und wählen Sie dann auf der Marktplatz-Seite dieser App „Neu installieren“.',
+        importAgain: 'Doppelte Werte können weiterhin eingegeben werden. Ändern oder löschen Sie die doppelten Datensätze und importieren Sie dann dieselbe Datei erneut.',
+        saveCopy: 'Doppelte Werte können weiterhin eingegeben werden. Ändern oder löschen Sie die doppelten Datensätze, öffnen Sie dann das Objekt in App Studio, ändern Sie etwas, zum Beispiel die Beschreibung, und speichern Sie.',
+      },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "Teile dieser App funktionieren auf diesem Server nicht",
+        flows: "Ihre Flows laufen nicht.",
+        flowStarts: "Ihre Flows starten nicht von selbst.",
+        approvals: "Ihre Genehmigungen starten nicht.",
+        turnOn: "Der Server führt diese Dienste nicht aus: {{names}}. Wer den Server betreibt, muss sie einschalten. Wie das geht, steht im Serverprotokoll.",
+        notInEdition: "Diese Edition enthält diese Dienste nicht: {{names}}. Auf diesem Server lassen sie sich nicht einschalten.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

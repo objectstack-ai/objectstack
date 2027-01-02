@@ -176,6 +176,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "금액 필드",
         helpText: "이 표가 행 아래에 합계하는 하위 객체의 필드(숫자 또는 통화 필드)로, 상위 레코드의 양식과 레코드 페이지의 편집 상태에서 사용됩니다. 미설정: 합계 없음. 관련 목록과 함께만 사용할 수 있습니다."
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "승인 대기 중 편집 가능한 이유",
+        helpText: "승인은 레코드와 마스터-디테일 행을 잠그지만, 조회 필드로 연결된 표의 행은 잠그지 않습니다. 의도한 것이라면 여기에 이유를 적으세요. 해당 검사가 경고 대신 그 이유를 인용한 참고 사항을 표시합니다. 이 설정 자체는 아무것도 잠그지 않습니다. 객체 정의를 읽을 수 있는 사람은 누구나 이 글을 볼 수 있습니다. 관련 목록과 함께만 사용할 수 있습니다."
+      },
       "fieldGroups.collapse": {
         label: "접기",
         helpText: "섹션을 접을 수 있는지 여부입니다. 입력 양식은 설정을 그대로 따릅니다. 기본 레코드 페이지에서는 읽는 사람이 제목이 있는 모든 그룹을 접을 수 있으므로, 거기서는 초기 상태만 정합니다. Collapsed는 접힌 상태로, 나머지는 펼친 상태로 시작합니다. 설정하지 않으면 없음입니다.",
@@ -594,6 +598,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "sharing.controlledByParent.writeRequiresMasterRead": {
         label: "마스터 읽기만으로 쓰기 허용",
         helpText: "켜짐: 마스터를 읽을 수 있는 사람은 세부 객체 자체의 권한, 행 수준 보안, 필드 수준 보안이 허용하는 범위에서 세부 행을 삽입, 업데이트, 삭제할 수 있습니다. 꺼짐(기본값): 세부 행의 모든 쓰기에 마스터에 대한 편집 액세스가 필요합니다. '소유자 편집 허용'과 함께 켜지 마십시오. 이 설정이 이미 그것을 포함합니다."
+      },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "레코드의 회사 내로 제한",
+        helpText: "여러 회사가 마스터를 공유하는 그룹용입니다. 켜짐: 마스터를 읽을 수 있는 사람 중에서, 해당 세부 행의 회사에서 이 개체의 읽기 권한을 주는 직위를 가진 사람과 행의 소유자만 세부 행을 읽습니다. 이 개체에 대한 모두 보기 또는 레코드 범위 'org'가 있으면 적용되지 않습니다. 꺼짐(기본값): 마스터를 읽을 수 있는 사람은 모든 세부 행을 읽습니다. 조직의 회사가 두 개 미만이면 아무것도 바뀌지 않습니다."
       },
       access: {
         label: "액세스",
@@ -4229,7 +4237,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "기능",
-        helpText: "스크립트가 쓸 수 있는 기능입니다: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read."
+        helpText: "스크립트가 쓸 수 있는 기능입니다: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read, notification.send."
       },
       "body.memoryMb": {
         label: "메모리 상한(MB)",

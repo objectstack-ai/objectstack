@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  ORGANIZATION_TIME_ZONE,
   CronScheduleSchema,
   IntervalScheduleSchema,
   OnceScheduleSchema,
@@ -110,6 +111,16 @@ describe('CronScheduleSchema.timezone — iana_time_zone membership', () => {
   it('admits `UTC`, so the declared default still parses and an omitted key is untouched', () => {
     expect(parseTz('UTC').success).toBe(true);
     expect(CronScheduleSchema.parse({ type: 'cron', expression: '0 0 * * *' }).timezone).toBe('UTC');
+  });
+
+  it('admits the reserved `organization`, spelled exactly so, beside the zone domain', () => {
+    const parsed = CronScheduleSchema.parse({ type: 'cron', expression: '0 9 * * *', timezone: ORGANIZATION_TIME_ZONE });
+    expect(parsed.timezone).toBe('organization');
+    // The value takes nothing from the zone names: no zone is called this.
+    expect(isValueDomainMember('iana_time_zone', ORGANIZATION_TIME_ZONE)).toBe(false);
+    for (const near of ['Organization', 'organisation', 'organization ', 'org']) {
+      expect(parseTz(near).success, near).toBe(false);
+    }
   });
 
   it('refuses `UTC+8` with a located issue instead of carrying it to the scheduler', () => {

@@ -242,6 +242,11 @@ with no data engine keeps it as files under its installed-packages directory.
 Records an earlier release kept there are moved into the database the first
 time they are read.
 
+**Apps installed as managed packages.** Their install records are in the default
+database too when it is a database server, and every replica loads them when it
+starts. See [Apps installed on the running
+deployment](/docs/deployment/self-hosting).
+
 ## Rename [#rename]
 
 The name your server is known by is its **host name** at the moment you

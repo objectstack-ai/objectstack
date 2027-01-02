@@ -78,7 +78,7 @@ import type {
 export const queryInput: QueryInput = {
   object: 'account',
   fields: ['name', 'owner_id'],
-  expand: { owner_id: { object: 'user', fields: ['name'] } },
+  expand: { owner_id: { object: 'sys_user', fields: ['name'] } },
 };
 
 // @ts-expect-error — a query is not a string (`unknown` would take it)

@@ -5,6 +5,7 @@ import { SysJob, SysJobRun } from '@objectstack/platform-objects/audit';
 import { IntervalJobAdapter } from './interval-job-adapter.js';
 import type { IntervalJobAdapterOptions } from './interval-job-adapter.js';
 import { CronJobAdapter } from './cron-job-adapter.js';
+import { OrganizationZones } from './organization-zone.js';
 import { DbJobAdapter } from './db-job-adapter.js';
 import type { DbJobAdapterOptions } from './db-job-adapter.js';
 import {
@@ -130,13 +131,23 @@ export class JobServicePlugin implements Plugin {
       // Held on the instance so `destroy()` can reach it: this adapter owns
       // process-global croner names, and a kernel evicted without releasing
       // them blocks every later rebind of those jobs (#8362).
+      const service = (name: string): unknown => {
+        try { return ctx.getService<unknown>(name); } catch { return undefined; }
+      };
+      const organizationZones = new OrganizationZones({
+        ql: () => service('objectql') ?? service('data'),
+        settings: () => service('settings'),
+        logger: ctx.logger,
+      });
       this.cronAdapter = new CronJobAdapter({
         timezone: 'UTC',
+        organizationZones,
         cluster: getClusterSafe(ctx),
         namespace: environmentLabel(),
         logger: ctx.logger,
       });
       ctx.registerService('job', this.cronAdapter);
+      ctx.hook('kernel:bootstrapped', () => organizationZones.refresh());
       ctx.logger.info('JobServicePlugin: registered CronJobAdapter');
       return;
     }
@@ -146,6 +157,9 @@ export class JobServicePlugin implements Plugin {
     // when the objectql engine is wired.
     this.intervalAdapter = new IntervalJobAdapter({ ...this.options.interval, logger: ctx.logger });
     ctx.registerService('job', this.intervalAdapter);
+
+    // A zone read while the boot was still going on may be the default one.
+    ctx.hook('kernel:bootstrapped', () => this.dbAdapter?.refreshOrganizationZones());
 
     ctx.hook('kernel:ready', async () => {
       let engine: any = null;
@@ -206,6 +220,7 @@ export class JobServicePlugin implements Plugin {
         options: this.options.db,
         cron,
         onRunFailed: (row) => notice.afterFailedRun(row),
+        settings: () => optional('settings'),
       });
 
       try {

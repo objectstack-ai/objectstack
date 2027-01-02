@@ -1183,15 +1183,15 @@ describe('an operator on an optional read in a flow condition (#46194)', () => {
       expect(messages.length, source).toBeGreaterThan(0);
       for (const message of messages) {
         expect(message, source).toContain('`has(record.budget) && record.budget != null && (…)`');
-        expect(message, source).toContain('`record.?budget.orValue(<default>)`');
+        expect(message, source).toMatch(/`coalesce\(record\.(\?budget\.orValue\(null\)|budget), <default>\)`/);
         expect(message, source).not.toContain("Guard it with '!= null'");
       }
     }
-    expect(errorsOf(at[site]!('record.?budget.?c > 1'))[0]).toContain('`record.?budget.?c.orValue(<default>)`');
+    expect(errorsOf(at[site]!('record.?budget.?c > 1'))[0]).toContain('`coalesce(record.?budget.?c.orValue(null), <default>)`');
     // CONTROL: both ways out are clean.
     // [#46878] `.orValue()` leaves a stored null, so it is refused as well.
     expect(errorsOf(at[site]!('record.?budget.orValue(0) > 5'))).toEqual([expect.stringContaining('`record.?budget.orValue(0)`')]);
-    for (const source of ['coalesce(record.budget, 0) > 5', 'has(record.budget) && record.budget != null && (record.budget > 5)']) {
+    for (const source of ['coalesce(record.budget, 0) > 5', 'coalesce(record.?budget.orValue(null), 0) > 5', 'has(record.budget) && record.budget != null && (record.budget > 5)']) {
       expect(errorsOf(at[site]!(source)), source).toEqual([]);
     }
   });

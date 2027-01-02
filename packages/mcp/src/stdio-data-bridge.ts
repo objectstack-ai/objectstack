@@ -386,6 +386,8 @@ export interface StdioDataBridgeDeps {
 export interface StdioDatasetToolsService {
   datasetTools(deps: {
     loadDatasets: (context: unknown) => Promise<readonly unknown[] | { items: readonly unknown[]; warning?: string; translationWarning?: string }>;
+    /** The same rows before their translation, read only to tell a refused translation from a refused dataset. */
+    loadDatasetsAsWritten?: (context: unknown) => Promise<readonly unknown[]>;
     translationLocale?: (context: unknown) => Promise<string | undefined>;
     diagnoseDelegation?: (object: string, context: unknown) => Promise<{ narrowed: boolean; statement?: string } | undefined>;
     /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale, [#45539] with its select options in it. */
@@ -2144,16 +2146,15 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
   // served answers `undefined`. Each object is read once per call.
   if (deps.datasetTools) {
     const service = deps.datasetTools;
-    const loadDatasets = async () => {
+    const readDatasets = async (): Promise<{ merged?: StdioProtocolObjectReads; items: readonly unknown[] }> => {
       const protocolService = protocol?.();
-      let merged: StdioProtocolObjectReads | undefined;
-      let items: readonly unknown[];
-      if (protocolService && typeof protocolService.getMetaItems === 'function') {
-        merged = protocolService;
-        items = metaItemsArray(await protocolService.getMetaItems({ type: 'dataset' }));
-      } else {
-        items = (await metadataService.list('dataset')) ?? [];
-      }
+      return protocolService && typeof protocolService.getMetaItems === 'function'
+        ? { merged: protocolService, items: metaItemsArray(await protocolService.getMetaItems({ type: 'dataset' })) }
+        : { items: (await metadataService.list('dataset')) ?? [] };
+    };
+    const loadDatasetsAsWritten = async () => (await readDatasets()).items;
+    const loadDatasets = async () => {
+      const { merged, items } = await readDatasets();
       let warning: string | undefined;
       const translated = await translateMetaList(
         { ...defaultLocaleSources(deps.i18n, async () => merged), reportTranslationFault: (w: string) => { warning = w; } },
@@ -2189,7 +2190,7 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
       };
     };
     const executor = (maxQueryLimit?: number) =>
-      service.datasetTools({ loadDatasets, translationLocale, readFieldLabel: fieldLabelReader(), organizationCurrency: async () => deps.organizationCurrency?.(), ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}) });
+      service.datasetTools({ loadDatasets, loadDatasetsAsWritten, translationLocale, readFieldLabel: fieldLabelReader(), organizationCurrency: async () => deps.organizationCurrency?.(), ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}) });
     bridge.listDatasets = async (input) => executor().listDatasets(input, await resolvePrincipal());
     bridge.queryDataset = async (input, opts) => executor(opts.maxRows).queryDataset(input, await resolvePrincipal());
     bridge.datasetToolDefinitions = () => executor().definitions;

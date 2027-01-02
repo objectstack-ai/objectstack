@@ -22,6 +22,7 @@
  * the caller as the driver threw it.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { SaveReceipt } from '@objectstack/spec/contracts';
 import { driverSupportsShortTransactions, driverSupportsTransactions } from '@objectstack/spec/data';
 
@@ -41,9 +42,38 @@ export function opensShortUnit(driver: unknown): driver is ShortUnitDriver {
     && driverSupportsShortTransactions(driver as Parameters<typeof driverSupportsShortTransactions>[0]);
 }
 
+/** One hook body while it runs. `beforeSave`: the save it belongs to has not written its record yet. */
+interface RunningHook { readonly beforeSave: boolean }
+
+const runningHook = new AsyncLocalStorage<RunningHook>();
+
+/** The short units a `before*` write hook opened itself, by the hook body that did. */
+const openedBeforeSave = new WeakMap<object, RunningHook>();
+
+const BEFORE_SAVE: ReadonlySet<string> = new Set(['beforeInsert', 'beforeUpdate', 'beforeDelete', 'beforeRestore']);
+
+/** [#48213] Run the body of one hook of `event`, so that a short unit it opens is known as its own. */
+export function runAsHookOf<T>(event: string, body: () => T): T {
+  return runningHook.run({ beforeSave: BEFORE_SAVE.has(event) }, body);
+}
+
+/**
+ * [#48213] Did the `before*` hook running here open the short unit of `handle`
+ * itself? That unit ends before the hook's save writes its record, so what it
+ * holds is free again by then. A write the hook makes inside the unit is covered
+ * by it, and so are the hooks of that write: they run as hooks of their own.
+ */
+export function endsBeforeSave(handle: unknown): boolean {
+  const opener = typeof handle === 'object' && handle !== null ? openedBeforeSave.get(handle) : undefined;
+  return opener !== undefined && (runningHook.getStore() ?? opener) === opener;
+}
+
 /** [#44543] With `receipt`, throws before anything runs when that save is stored already. */
-export function beginShortUnit(driver: ShortUnitDriver, receipt?: SaveReceipt): Promise<unknown> {
-  return driver.beginShortTransaction({ maxWaitMs: SHORT_UNIT_WAIT_MS, ...(receipt ? { receipt } : {}) });
+export async function beginShortUnit(driver: ShortUnitDriver, receipt?: SaveReceipt): Promise<unknown> {
+  const hook = runningHook.getStore();
+  const handle = await driver.beginShortTransaction({ maxWaitMs: SHORT_UNIT_WAIT_MS, ...(receipt ? { receipt } : {}) });
+  if (hook?.beforeSave && typeof handle === 'object' && handle !== null) openedBeforeSave.set(handle, hook);
+  return handle;
 }
 
 /**

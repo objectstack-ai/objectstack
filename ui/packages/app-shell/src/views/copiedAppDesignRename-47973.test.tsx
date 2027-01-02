@@ -91,6 +91,45 @@ describe('a report renamed in an app installed as a copy', () => {
   });
 });
 
+describe.each([
+  ['dashboard', DASHBOARD, commitStagedDashboard] as const,
+  ['report', REPORT, commitStagedReport] as const,
+])('a %s of it that somebody else renamed since it was opened (ADR-0171 D5)', (type, opened, commit) => {
+  const theirs = { ...opened, label: 'Theirs', description: 'For the board' };
+  const save = async (answer: 'ours' | 'theirs' | 'cancel', language = 'en', label: unknown = 'Mine') => {
+    const client = makeClient();
+    const { layered } = client;
+    client.layered = async (asked, name) =>
+      asked === type ? { code: null, overlay: structuredClone(theirs), effective: structuredClone(theirs), overlayVersion: 'v2' } : layered(asked, name);
+    const staged = { target: COPY, draft: { ...opened, label }, published: opened, authored: opened, shipped: null, language, publishPin: { ifMatch: 'v1' } };
+    const texts = { ...TEXTS, saveFailed: 'failed', noVersion: () => 'version' };
+    const outcome = commit(opened.name, staged, { client: client as never, texts, askClash: async () => answer });
+    return { client, outcome };
+  };
+
+  it.each([['ours', 'Mine'], ['theirs', 'Theirs']] as const)('the author takes %s: the name and its stored translation are %s', async (answer, label) => {
+    const { client, outcome } = await save(answer);
+    await outcome;
+    const [en] = ITEMS();
+    en![`${type}s`][opened.name].label = label;
+    expect(client.writes).toEqual([['translation/crm_en', en], [`${type}/${opened.name}`, { ...theirs, label }]]);
+  });
+
+  it('in another language: its translation alone is the author\'s, so nothing is asked and the item is not written', async () => {
+    const { client, outcome } = await save('cancel', 'zh-CN', { default: opened.label, 'zh-CN': '我的' });
+    await outcome;
+    const zh = ITEMS()[1]!;
+    zh[`${type}s`][opened.name].label = '我的';
+    expect(client.writes).toEqual([['translation/crm_zh_cn', zh]]);
+  });
+
+  it('the author goes on editing: nothing is written, the translation neither', async () => {
+    const { client, outcome } = await save('cancel');
+    await expect(outcome).rejects.toThrow('moved');
+    expect(client.writes).toEqual([]);
+  });
+});
+
 describe('a dashboard changed in an app installed as a copy', () => {
   it('a card renamed and moved in another language: the title is the translation, the move the dashboard’s', async () => {
     const client = makeClient();

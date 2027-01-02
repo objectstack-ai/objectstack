@@ -60,7 +60,7 @@ export {
   WIDGET_FILTER_FIELD_NOT_INCLUDED,
   WIDGET_SORTBY_UNSELECTED,
 } from './validate-widget-bindings.js';
-export type { WidgetBindingFinding, WidgetBindingSeverity } from './validate-widget-bindings.js';
+export type { DatasetReadRefusal, WidgetBindingFinding, WidgetBindingSeverity } from './validate-widget-bindings.js';
 
 // [#16354] The authoring-time leg of the aggregate × field-type contract
 // (director ruling, decision batch #59: "both legs, table in spec"). Exported
@@ -99,6 +99,15 @@ export {
   DATASET_MEMBER_NO_VOCABULARY,
 } from './validate-dataset-member-vocabulary.js';
 export type { DatasetMemberVocabularyFinding } from './validate-dataset-member-vocabulary.js';
+
+// [#48237] [#48327] A translated dataset member text the dataset's own schema
+// refuses: a description over its limit, a label that is another member's synonym.
+export {
+  validateDatasetMemberTranslations,
+  DATASET_TRANSLATION_DESCRIPTION_TOO_LONG,
+  DATASET_TRANSLATION_LABEL_IS_SYNONYM,
+} from './validate-dataset-member-translations.js';
+export type { DatasetMemberTranslationFinding } from './validate-dataset-member-translations.js';
 
 // [#46940] A report, widget or chart that groups a balance measure in a way its
 // query is refused for.
@@ -727,6 +736,7 @@ export {
   SEARCHABLE_FIELD_UNKNOWN,
   SEARCHABLE_FIELD_UNSEARCHABLE,
   SEARCHABLE_FIELD_UNPROVISIONED,
+  SEARCHABLE_FIELD_BY_RECORD_ID,
 } from './validate-searchable-fields.js';
 export type {
   SearchableFieldFinding,
@@ -1003,6 +1013,8 @@ export type { PageVariableFinding } from './validate-page-variables.js';
 export {
   validatePagePredicateBounds,
   PAGE_PREDICATE_OVER_BUDGET,
+  // #47847 — and one the engine refuses on every evaluation.
+  PAGE_PREDICATE_NEVER_EVALUATES,
 } from './validate-page-predicate-bounds.js';
 export type { PagePredicateBoundsFinding } from './validate-page-predicate-bounds.js';
 
@@ -1380,6 +1392,8 @@ export { HOOK_AFTER_FIND_RELATION_CAP } from './validate-after-find-relation-cap
 export { SANDBOX_CAPABILITY_GATES, type SandboxCapabilityGate } from './validate-action-body-capabilities.js';
 export { SEED_RECORD_UNKNOWN_FIELD } from './validate-seed-record-keys.js';
 export { SEED_RECORD_KEY_REPEATED } from './validate-seed-repeated-keys.js';
+export { SEED_NEEDED_ROW_NAMES_SAMPLE } from './validate-seed-needed-links.js';
+export { SEED_NEEDED_OBJECT_NOT_OWN, foreignNeededSeeds, type SeedNeededObjectFinding } from './validate-seed-needed-objects.js';
 // [#35143] The Views, dashboards and app shell family's app-shell ids, all
 // advisory, exported for `os explain` as the two above; the rules run through
 // the registry and are not exported.

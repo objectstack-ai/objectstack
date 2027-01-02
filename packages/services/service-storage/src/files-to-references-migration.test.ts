@@ -103,6 +103,15 @@ describe('runFilesToReferencesMigration (#3617)', () => {
     expect(await isDataMigrationVerified(engine, MIGRATION)).toBe(true);
   });
 
+  it('externalObjects: the run passes, and the stored details name them', async () => {
+    const engine = fakeEngine({ product: [], sys_file: [] });
+    const result = await run(engine, { apply: true, externalObjects: ['crm_remote'] });
+    expect(result.gatePassed).toBe(true);
+    expect(JSON.parse(result.flag?.details ?? '{}')).toMatchObject({ external_objects: ['crm_remote'] });
+    const plain = await run(engine, { apply: true, externalObjects: [] });
+    expect(JSON.parse(plain.flag?.details ?? '{}')).not.toHaveProperty('external_objects');
+  });
+
   it('apply + clean reconciliation records a verified flag — the gate opens', async () => {
     const engine = fakeEngine({
       product: [{ id: 'p1', image: '/api/v1/storage/files/f1' }],

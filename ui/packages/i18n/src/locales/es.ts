@@ -2963,6 +2963,8 @@ const es = {
       firstRecord: { title: 'Añade tu primer registro', todo: 'Nadie ha creado todavía un registro en tus aplicaciones.', done: 'Se ha creado un registro en tus aplicaciones.', action: 'Abrir aplicación' },
     },
     error: {
+      offline: "Sin conexión de red",
+      offlineHint: "Compruebe su red. Esta página se abrirá sola cuando vuelva la conexión.",
       connectionFailed: "No se puede conectar al servidor",
       checkServer: "Compruebe su conexión de red o que el backend esté en ejecución.",
       notAnswering: "Tras {{seconds}} segundos de espera, el sistema sigue sin responder.",
@@ -4316,7 +4318,7 @@ const es = {
       notWritable: 'El paquete de personalización de esta aplicación no se puede escribir, así que su menú no se puede guardar.',
       storedUnread: 'No se pudo leer el menú guardado de esta aplicación, así que no se guardó nada.',
       publishedMoved: 'Alguien publicó el menú de esta aplicación mientras guardabas, así que no se guardó nada. Vuelve a guardar para aplicar tus cambios sobre los suyos.',
-      translationPendingDraft: 'Los nombres del menú de esta aplicación en este idioma tienen cambios sin publicar en App Studio. Publícalos o descártalos allí y vuelve a guardar.',
+      translationPendingDraft: 'Los nombres de esta aplicación en este idioma tienen cambios sin publicar en App Studio. Publícalos o descártalos allí y vuelve a guardar.',
       refusedNotListed: 'El paquete de esta aplicación no está en la lista, así que su menú no se puede cambiar aquí.',
       refusedPendingDraft: 'Esta aplicación tiene cambios sin publicar en App Studio. Publícalos o descártalos allí para cambiar su menú aquí.',
       refusedWalled: 'Esta aplicación está instalada y no puedes personalizar su paquete, así que su menú no se puede cambiar aquí.',

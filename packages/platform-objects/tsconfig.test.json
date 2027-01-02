@@ -18,7 +18,7 @@
 // `tsconfig.scripts.json` 371 / 72 / 0 (its `include` is `scripts/**/*`).
 // Positive controls in the SAME run, same binary, same worktree:
 // `packages/rest`'s test program 186 test files, `packages/metadata-core`'s 15,
-// `packages/drivers/driver-memory`'s build config 44 — without them every zero
+// `packages/drivers/driver-memory`'s (deleted since) build config 44 — without them every zero
 // above is unfalsifiable. Under this file the count is **35 of 35** (579 files
 // in the program).
 //

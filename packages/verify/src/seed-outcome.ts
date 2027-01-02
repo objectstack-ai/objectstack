@@ -124,8 +124,10 @@ export function judgeSeedOutcome(
 ): SeedReport {
   // A seed a server setting kept from loading settles and records an outcome
   // with no rows in it: it did not run, so it is not among the loaded sources.
+  // [#48059] Where the setting left out the sample data alone, the rows the app
+  // needs did run, and are judged.
   const notLoadedBy = (outcomes ?? []).flatMap((o) => (o.notLoadedBy ? [o.notLoadedBy] : []));
-  const sources: SeedSourceReport[] = (outcomes ?? []).filter((o) => !o.notLoadedBy).map((o) => ({
+  const sources: SeedSourceReport[] = (outcomes ?? []).filter((o) => !o.notLoadedBy || reportsRows(o)).map((o) => ({
     source: String(o.source),
     marketplace: Boolean(o.marketplace),
     inserted: count(o.inserted),
@@ -160,6 +162,11 @@ export function judgeSeedOutcome(
     (status === 'unsettled' || status === 'unreported' ? 1 : 0);
 
   return { status, suppressed, inFlight, sources, totals, hardFailures };
+}
+
+/** Does `outcome` count any row, written, kept or refused? */
+function reportsRows(o: SeedSourceOutcome): boolean {
+  return [o.inserted, o.updated, o.skipped, o.rejected, o.droppedRefs].some((n) => count(n) > 0);
 }
 
 /** The kernel surface {@link readSeedOutcome} reads. `VerifyStack.kernel` is one. */

@@ -57,6 +57,11 @@ describe('[#42000] a validation rule reading `previous` unguarded on insert', ()
     const mixed = insertFindings({ condition: "previous.status == 'x'" })[0]!.message;
     expect(mixed).toContain('`previous != null && previous.status …`');
     expect(mixed).toContain('the insert is rejected as unevaluable');
+    // [#47965] No next check refuses it, in an ordering of a field that can be empty either.
+    expect(mixed).toContain('`coalesce(previous.?status.orValue(null), <default>)`');
+    for (const condition of ["coalesce(previous.?status.orValue(null), 'x') == 'x'", "coalesce(previous.?status.orValue(null), 'x') > 'a'"]) {
+      expect(allFindings({ condition }), condition).toEqual([]);
+    }
     const insertOnly = insertFindings({ condition: "previous.status == 'x'", events: ['insert'] })[0]!.message;
     expect(insertOnly).toContain('`previous` is always null');
     expect(insertOnly).not.toContain('previous != null &&');

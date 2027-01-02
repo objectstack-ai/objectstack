@@ -117,8 +117,14 @@ const pt = {
       versions: "Versões",
       noApprovedVersions: "Sem versões aprovadas.",
       prerelease: "Pré-lançamento",
+      notes: {
+        administrators: "Para administradores",
+        developers: "Para desenvolvedores",
+        onlyIn: "Esta nota só está disponível em: {{languages}}",
+      },
       notInstallableHosted: "Não instalável em ambientes hospedados",
       notInstallableHostedReason: "Um plugin de código: ambientes hospedados não executam plugins de código. Instale-o em um runtime auto-hospedado ou Enterprise.",
+      prereleaseOnly: "Este aplicativo ainda não tem uma versão final. A mais recente, v{{version}}, é um pré-lançamento.",
       moreOptions: "Mais opções de instalação",
       uninstallFromRuntime: "Desinstalar deste runtime",
       addSampleData: 'Adicionar dados de exemplo',
@@ -337,6 +343,7 @@ const pt = {
         atMost: "até {{count}}",
         byLanguage: "depende do idioma da instalação",
         sampleNote: "Os registros de exemplo são carregados com o app. Você pode removê-los nesta página após a instalação.",
+        neededRecords: "Registros de que o aplicativo precisa: {{total}}. Eles são sempre carregados, mesmo sem os dados de exemplo: {{objects}}.",
         suggestsEveryone: "Depois, ele sugere conceder \"{{set}}\" a todos os usuários autenticados (a posição Everyone). Nada é concedido até que você aceite.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'A reinstalação registra este pacote novamente, com o seguinte:',
@@ -372,6 +379,22 @@ const pt = {
         wayBackPending: "Para recuperá-lo após a atualização, exclua o ajuste em Avisos de atualização ou ajuste o conjunto novamente.",
         reason: "Motivo: {{reason}}",
         open: "Abrir Avisos de atualização",
+      },
+      uniqueRules: {
+        title: 'A configuração "Único" ainda não está em vigor, porque registros existentes repetem um valor:',
+        together: '{{object}} (vários campos juntos)',
+        reinstall: 'Ainda é possível inserir valores repetidos. Altere ou exclua os registros repetidos e depois escolha "Reinstalar" na página deste aplicativo no Marketplace.',
+        importAgain: 'Ainda é possível inserir valores repetidos. Altere ou exclua os registros repetidos e depois importe o mesmo arquivo novamente.',
+        saveCopy: 'Ainda é possível inserir valores repetidos. Altere ou exclua os registros repetidos e depois abra o objeto no App Studio, faça qualquer alteração, por exemplo na descrição, e salve.',
+      },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "Partes deste aplicativo não funcionam neste servidor",
+        flows: "Os fluxos dele não são executados.",
+        flowStarts: "Os fluxos dele não iniciam sozinhos.",
+        approvals: "As aprovações dele não iniciam.",
+        turnOn: "O servidor não executa estes serviços: {{names}}. Quem administra o servidor precisa ativá-los. O log do servidor mostra como.",
+        notInEdition: "Esta edição não inclui estes serviços: {{names}}. Não é possível ativá-los neste servidor.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

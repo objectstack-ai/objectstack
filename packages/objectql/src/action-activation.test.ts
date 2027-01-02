@@ -27,6 +27,7 @@
 //    `metadata:reloaded`, and a re-registered handler must stay switched off.
 
 import { describe, it, expect, vi } from 'vitest';
+import type { IPubSub } from '@objectstack/spec/contracts';
 // The engine's OWN update-dispatch predicate, so the fake below cannot be
 // looser than ObjectQL.update (`pnpm check:engine-double-contract`). Imported
 // from metadata-core rather than from `@objectstack/objectql`: this test lives
@@ -278,6 +279,80 @@ describe('ActionActivationProjection — absence means ACTIVE', () => {
         await second.hydrate();
 
         expect(second.isEnabled('convert_lead')).toBe(true);
+    });
+
+    it('hydrating again follows the ledger exactly: a row that is gone arms the action, and a failed read changes nothing', async () => {
+        let rows = [
+            { name: 'convert_lead', packageId: 'crm', active: false },
+            { name: 'send_quote', packageId: 'crm', active: false },
+        ];
+        const list = vi.fn(async () => rows);
+        const projection = new ActionActivationProjection();
+        projection.attach({ list, setActive: async () => {} });
+        await projection.hydrate();
+
+        rows = [{ name: 'archive_lead', packageId: 'crm', active: false }];
+        list.mockRejectedValueOnce(new Error('db down'));
+        await expect(projection.hydrate()).rejects.toThrow('db down');
+        expect(projection.disabledNames()).toEqual(['convert_lead', 'send_quote']);
+
+        expect(await projection.hydrate()).toEqual(['archive_lead']);
+        expect(projection.disabledNames()).toEqual(['archive_lead']);
+    });
+
+    it('⭐ a switch on one replica reaches the other engine over one ledger, both ways', async () => {
+        const store = new InMemoryActionActivationStore();
+        const handlers = new Set<(msg: any) => unknown>();
+        const bus = {
+            publish: async (channel: string, payload: unknown) => { for (const h of [...handlers]) void h({ channel, payload }); },
+            subscribe: (_channel: string, handler: (msg: any) => unknown) => { handlers.add(handler); return () => handlers.delete(handler); },
+            close: async () => {},
+        } as unknown as IPubSub;
+        const [a, b, control] = [new ObjectQL(), new ObjectQL(), new ObjectQL()];
+        for (const engine of [a, b, control]) engine.setActionActivationStore(store);
+        const detach = [a.attachActionActivationPubSub(bus, 'a'), b.attachActionActivationPubSub(bus, 'b')];
+        const flush = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+        try {
+            await flush();
+            await a.setActionActive({ name: 'convert_lead', packageId: 'crm', active: false });
+            await flush();
+            expect(b.isActionEnabled('convert_lead')).toBe(false);
+            expect(b.getDisabledActions()).toEqual(['convert_lead']);
+            // Not attached: the convergence is the lane's doing, not shared state.
+            expect(control.isActionEnabled('convert_lead')).toBe(true);
+
+            await b.setActionActive({ name: 'convert_lead', packageId: 'crm', active: true });
+            await flush();
+            expect(a.isActionEnabled('convert_lead')).toBe(true);
+
+            // A lost message: only the resync says the row moved.
+            await store.setActive({ name: 'convert_lead', packageId: 'crm', active: false });
+            await a.resyncActionActivationPubSub();
+            expect(a.isActionEnabled('convert_lead')).toBe(false);
+        } finally {
+            for (const d of detach) d();
+        }
+    });
+
+    it('a ledger read begun before a switch is never applied after it', async () => {
+        const store = new InMemoryActionActivationStore();
+        const projection = new ActionActivationProjection();
+        projection.attach({
+            // Reads the rows at once, answers late.
+            list: async () => {
+                const rows = await store.list();
+                await new Promise((resolve) => { setTimeout(resolve, 20); });
+                return rows;
+            },
+            setActive: (row, options) => store.setActive(row, options),
+        });
+
+        await Promise.all([
+            projection.hydrate(),
+            projection.setActive({ name: 'convert_lead', packageId: 'crm', active: false }),
+        ]);
+
+        expect(projection.isEnabled('convert_lead')).toBe(false);
     });
 
     for (const [first, second] of [[true, false], [false, true]] as const) {

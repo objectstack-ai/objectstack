@@ -263,7 +263,7 @@ OWD sets the baseline access level for each object across the entire organizatio
 | **Own Company Read/Write** | `company_read_write` | The record's company + shared | The record's company + shared | What a company's people work on together |
 | **Own Company Read Only** | `company_read` | The record's company + shared | Owner + shared | A company's own business (e.g., quotes) |
 | **Private** | `private` | Owner + shared | Owner + shared | High sensitivity (e.g., opportunities, HR records) |
-| **Controlled by Parent** | `controlled_by_parent` | Derived from the master record; a row with no (optional) master: its owner + View All | Derived from the master record (edit on the master; read on it with `sharing.controlledByParent.writeRequiresMasterRead: true`, the detail's own permissions then deciding); a row with no (optional) master: its owner + Modify All | Master-detail children (e.g., order lines; a contact whose account is optional) |
+| **Controlled by Parent** | `controlled_by_parent` | Derived from the master record, and with `sharing.controlledByParent.withinRecordCompany: true` [kept to the row's own company](/docs/permissions/group-of-companies#a-detail-kept-to-its-own-company); a row with no (optional) master: its owner + View All | Derived from the master record (edit on the master; read on it with `sharing.controlledByParent.writeRequiresMasterRead: true`, the detail's own permissions then deciding); a row with no (optional) master: its owner + Modify All | Master-detail children (e.g., order lines; a contact whose account is optional) |
 
 <Callout type="warn">
 These are the **only values**. With fewer than two companies in the organization, "own

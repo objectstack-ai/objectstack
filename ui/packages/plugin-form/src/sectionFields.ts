@@ -332,11 +332,10 @@ export function fromObjectSchema(fieldName: string, ctx: SectionFieldsContext): 
     // picker, and the label-association declaration is keyed on the widget that
     // actually renders (objectui#3986).
     type: mapFieldTypeToFormType(field.type, { multiple: field.multiple }),
-    // Mode-aware: a CREATE form does not enforce `required` on a field whose
-    // `defaultValue` is a runtime instruction the server resolves at insert
-    // (#4069) — the control is deliberately left empty for exactly that
-    // resolution, so refusing the submit would leave nothing to type.
-    required: isRequiredInForm(field, isCreateFormMode(ctx)),
+    // As declared. Whether a create form may leave it empty for the server to
+    // fill depends on the live values, so the form renderer decides it (#4069,
+    // objectstack#47129).
+    required: !!field.required,
     // `_draftOnly` is the console's draft-preview marker on a field only the
     // draft declares (app-shell `previewFormDataSource`, which also keeps it
     // out of every write): an underscore-private convention between two of
@@ -471,11 +470,10 @@ function resolveSectionEntry(
   if (fd.label != null) base.label = fd.label;
   if (fd.placeholder != null) base.placeholder = fd.placeholder;
   if (fd.helpText != null) base.description = fd.helpText;
-  // A view may restate `required` over the object field. Re-run the create-mode
-  // test on the EFFECTIVE value (#4069): what excuses the field is the runtime
-  // `defaultValue` on the object field, not which layer asserted `required` —
-  // a form view saying `required: true` over `defaultValue: 'NOW()'` makes the
-  // same claim the object schema does, and hits the same wall.
+  // A view may restate `required` over the object field. What excuses the field
+  // on a create is the runtime `defaultValue` on the object field, not which
+  // layer asserted `required`: the form renderer reads it on the carried field
+  // (#4069). A `customFields` member may carry none, so it is judged here.
   //
   // Except over a `_draftOnly` field (the console's draft-preview marker, see
   // `fromObjectSchema`): it is drawn disabled, so a requirement restated by a
@@ -483,10 +481,12 @@ function resolveSectionEntry(
   // marked copy already carries no `required` of its own.
   const draftOnly = ctx.objectSchema?.fields?.[fieldName]?._draftOnly === true;
   if (fd.required != null && !draftOnly) {
-    base.required = isRequiredInForm(
-      { required: fd.required, defaultValue: ctx.objectSchema?.fields?.[fieldName]?.defaultValue },
-      isCreateFormMode(ctx),
-    );
+    base.required = base.field
+      ? !!fd.required
+      : isRequiredInForm(
+          { required: fd.required, defaultValue: ctx.objectSchema?.fields?.[fieldName]?.defaultValue },
+          isCreateFormMode(ctx),
+        );
   }
   if (fd.readonly != null) base.disabled = fd.readonly || base.disabled;
   // `immutable`: editable on create, locked once the record exists (spec

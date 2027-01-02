@@ -19,6 +19,11 @@
  * another destructive change. The last case reads the table again: no start
  * dropped, added or changed anything.
  *
+ * [#48201] On PostgreSQL the installs are in the database as well, and a server
+ * takes them from it. So every start below empties that table first, and what it
+ * finds is the ledger of its own disk; one case does not, and starts a server on
+ * an EMPTY disk beside the one that installed the app.
+ *
  * The PostgreSQL cell runs when `OS_TEST_POSTGRES_URL` is set, in a database of
  * its own; without it the cell is a named skip.
  */
@@ -205,14 +210,25 @@ describe.each(CELLS)('os serve over a database an installed app shares, $label (
     for (const name of [...APP_COLUMNS, ...APP_INDEXES]) expect(seeded).toContain(name);
   }, CASE_TIMEOUT_MS);
 
+  /** A start of the only server there is: no other one left an install in the database. */
+  const bootAlone = async (opts: Parameters<typeof boot>[1]): Promise<Boot> => {
+    const driver = new SqlDriver(cell.config(url) as ConstructorParameters<typeof SqlDriver>[0]);
+    try {
+      await driver.execute('DELETE FROM sys_package_record');
+    } finally {
+      await driver.disconnect();
+    }
+    return boot(url, opts);
+  };
+
   const on = it.skipIf(!cell.available);
 
   on('the app loads: no line about anything it uses, and a pinned boot starts', async () => {
-    const plain = await boot(url, { packages: [host()], ledger: 'loads' });
+    const plain = await bootAlone({ packages: [host()], ledger: 'loads' });
     expect(plain.drift).toEqual([]);
     expect(plain.code, plain.output).toBe(0);
 
-    const pinned = await boot(url, { packages: [host()], ledger: 'loads', pinned: true });
+    const pinned = await bootAlone({ packages: [host()], ledger: 'loads', pinned: true });
     expect(pinned.output).not.toContain('Refusing to boot');
     expect(pinned.drift).toEqual([]);
     expect(pinned.code, pinned.output).toBe(0);
@@ -220,12 +236,12 @@ describe.each(CELLS)('os serve over a database an installed app shares, $label (
 
   on('the app loads and nothing declares old_stage: that column is reported once, and a pinned boot refuses over it alone', async () => {
     const packages = [host({ oldStage: false })];
-    const plain = await boot(url, { packages, ledger: 'loads' });
+    const plain = await bootAlone({ packages, ledger: 'loads' });
     expect(plain.drift).toHaveLength(1);
     expect(plain.drift[0]).toContain(`${ORPHAN} — "os migrate apply --allow-destructive" to drop it.`);
     expect(plain.code, plain.output).toBe(0);
 
-    const pinned = await boot(url, { packages, ledger: 'loads', pinned: true });
+    const pinned = await bootAlone({ packages, ledger: 'loads', pinned: true });
     expect(pinned.drift).toHaveLength(1);
     expect(pinned.output).toContain('Refusing to boot — 1 destructive schema change(s) required.');
     expect(pinned.output).toContain(`• hst_deal.old_stage — ${ORPHAN}`);
@@ -237,7 +253,7 @@ describe.each(CELLS)('os serve over a database an installed app shares, $label (
     ['this release cannot load', 'incompatible', `the installed app ${INST}@1.4.0`],
     ['whose record cannot be parsed', 'unparseable', `the app recorded in ${INST}.json`],
   ] as const)('an app %s: named, nothing is advised to be dropped, and a pinned boot starts', async (_label, ledger, named) => {
-    const pinned = await boot(url, { packages: [host({ oldStage: false })], ledger, pinned: true });
+    const pinned = await bootAlone({ packages: [host({ oldStage: false })], ledger, pinned: true });
     // Each held entry is still said, once: the app's six and the column nothing declares.
     expect(pinned.drift).toHaveLength(7);
     for (const line of pinned.drift) {
@@ -251,7 +267,7 @@ describe.each(CELLS)('os serve over a database an installed app shares, $label (
 
   on('another destructive change still refuses a pinned boot, whether or not the app loads', async () => {
     for (const ledger of ['loads', 'incompatible'] as const) {
-      const pinned = await boot(url, { packages: [host({ titleNotNull: true })], ledger, pinned: true });
+      const pinned = await bootAlone({ packages: [host({ titleNotNull: true })], ledger, pinned: true });
       expect(pinned.output).toContain('Refusing to boot — 1 destructive schema change(s) required.');
       expect(pinned.output).toContain('• hst_deal.title — ');
       expect(pinned.output).toContain('Run both with the OS_HOME of this deployment');
@@ -269,7 +285,7 @@ describe.each(CELLS)('os serve over a database an installed app shares, $label (
   }, CASE_TIMEOUT_MS);
 
   on('the app is uninstalled: what it left is reported, and refused over, as before', async () => {
-    const pinned = await boot(url, { packages: [host()], pinned: true });
+    const pinned = await bootAlone({ packages: [host()], pinned: true });
     expect(pinned.drift).toHaveLength(6);
     for (const finding of [...APP_COLUMNS.map((c) => `hst_deal.${c}: column`), ...APP_INDEXES.map((i) => `index '${i}'`)]) {
       expect(pinned.drift.filter((line) => line.includes(finding)), finding).toHaveLength(1);
@@ -278,6 +294,16 @@ describe.each(CELLS)('os serve over a database an installed app shares, $label (
     expect(pinned.output).toContain('Refusing to boot — 6 destructive schema change(s) required.');
     expect(pinned.output).not.toContain('Run both with the OS_HOME of this deployment');
     expect(pinned.code).toBe(1);
+  }, CASE_TIMEOUT_MS);
+
+  // The disk of a new container. Before #48201 it knew no installed app: the
+  // app was gone, its columns were reported as orphaned, and this start refused,
+  // as the uninstalled app's case above still does.
+  it.skipIf(!cell.available || cell.label === 'SQLite')('the app another server installed loads on an empty disk, and a pinned boot starts', async () => {
+    await bootAlone({ packages: [host()], ledger: 'loads' });
+    const fresh = await boot(url, { packages: [host()], pinned: true });
+    expect(fresh.drift).toEqual([]);
+    expect(fresh.code, fresh.output).toBe(0);
   }, CASE_TIMEOUT_MS);
 
   on('no start changed either table', async () => {

@@ -52,9 +52,11 @@
  *   and the one an index can serve ({@link sqliteLengthAwareTextMatch} carries
  *   the rest). The fold is SQLite's own `lower()`, ASCII-only — measured,
  *   `lower('CAFÉ')` is `cafÉ`.
- * - **Postgres → `LIKE`**, already case-exact there; the fold is `translate()`
- *   over the 26 ASCII letters, never `LOWER()`, which follows the collation
- *   and folds `É` to `é` (measured live, PG 16, ICU database).
+ * - **Postgres → `LIKE`**, already case-exact there; the fold is
+ *   {@link postgresAsciiLowerSql}, `lower()` under the `"C"` collation, which
+ *   moves the 26 ASCII letters and nothing else. Never a bare `LOWER()`, which
+ *   follows the column's collation and folds `É` to `é` (measured live, PG 16,
+ *   ICU database).
  * - **MySQL → `LIKE` over `CAST(… AS BINARY)`**, byte-wise and so case-exact
  *   whatever the column's collation says; the fold is
  *   {@link mysqlAsciiLowerBinarySql}. NOT executed on a server where this was
@@ -66,8 +68,9 @@
  *   Executed on SQL Server 2022 by `driver-sql`'s live mssql cell.
  * - **Oracle → the Postgres arm.** `LIKE` is byte-wise under `NLS_COMP =
  *   BINARY`, which every Oracle session `driver-sql` opens pins
- *   (`ORACLE_SESSION_SETUP_SQL`); Oracle's `TRANSLATE` has Postgres's
- *   signature. Measured on Oracle 23ai.
+ *   (`ORACLE_SESSION_SETUP_SQL`). The fold is the one difference:
+ *   {@link oracleAsciiLowerSql}'s `translate()`, because Oracle has no
+ *   collation named `"C"`. Measured on Oracle 23ai.
  *
  * ## Why one function and not five emitters
  *
@@ -213,6 +216,34 @@ export function mssqlAsciiLowerSql(expr: string): string {
 }
 
 /**
+ * [#48410] The ASCII-only fold on PostgreSQL: `lower()` under the `"C"`
+ * collation.
+ *
+ * Under `"C"`, `lower()` maps the 26 ASCII capitals and leaves every other
+ * character alone, whatever the database's locale provider, locale or encoding.
+ * The collation is the whole of the rule: a bare `LOWER()` follows the column's
+ * collation and folds `É` to `é`. `translate()` over the two alphabets answers
+ * the same text, and was what stood here; it compares every character of the
+ * value against the alphabet, so a search of a long text column spent its time
+ * in the fold.
+ *
+ * `expr` is parenthesised because `COLLATE` binds tighter than `||` and `->>`:
+ * an unbracketed expression would collate its last operand only.
+ */
+export function postgresAsciiLowerSql(expr: string): string {
+  return `lower((${expr}) COLLATE "C")`;
+}
+
+/**
+ * The ASCII-only fold on Oracle: `translate()` over the 26 letters. Oracle's
+ * `LOWER()` folds `É` to `é`, and it has no collation named `"C"`, so
+ * {@link postgresAsciiLowerSql}'s spelling does not carry over.
+ */
+export function oracleAsciiLowerSql(expr: string): string {
+  return `translate(${expr}, '${ASCII_UPPER_LETTERS}', '${ASCII_LOWER_LETTERS}')`;
+}
+
+/**
  * MySQL's ASCII-only case fold: 26 `REPLACE`s over the BINARY rendering of an
  * expression.
  *
@@ -328,8 +359,10 @@ export function dialectTextMatchSql(req: TextMatchRequest, emit: TextMatchEmitte
   }
 
   let operand: (expr: string) => string;
-  if (dialect === 'postgres' || dialect === 'oracle') {
-    operand = (expr) => (fold ? `translate(${expr}, '${ASCII_UPPER_LETTERS}', '${ASCII_LOWER_LETTERS}')` : expr);
+  if (dialect === 'postgres') {
+    operand = (expr) => (fold ? postgresAsciiLowerSql(expr) : expr);
+  } else if (dialect === 'oracle') {
+    operand = (expr) => (fold ? oracleAsciiLowerSql(expr) : expr);
   } else if (dialect === 'mysql') {
     operand = (expr) => (fold ? mysqlAsciiLowerBinarySql(expr) : `CAST(${expr} AS BINARY)`);
   } else {

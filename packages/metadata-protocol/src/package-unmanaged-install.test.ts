@@ -937,6 +937,37 @@ describe('importUnmanagedPackage — the verb', () => {
         expect(writes).toEqual([]);
     });
 
+    describe('the rollback sentence says why an item was refused', () => {
+        const MESSAGE = 'the server cannot open or create the file this setting names';
+        const thrownWith = async (refusal: Record<string, unknown>, message = '1 issue(s) found.') => {
+            const { protocol } = makeProtocol();
+            protocol.registerAuthoringGate('view', () => { throw Object.assign(new Error(message), refusal); });
+            return refusalOf(() => protocol.importUnmanagedPackage({ manifest: crmBody() }));
+        };
+        const refusedWith = async (...of: Parameters<typeof thrownWith>): Promise<string> => String((await thrownWith(...of)).message);
+        const issue = { path: 'config.filename', message: MESSAGE, code: 'custom' };
+
+        it('a refusal that only counts its issues is quoted with the first one, its setting and its reason', async () => {
+            expect(await refusedWith({ code: 'X_REFUSED', status: 400, issues: [issue] })).toContain(`found: config.filename: ${MESSAGE}. `);
+            expect(await refusedWith({ code: 'X_REFUSED', status: 400, issues: [issue, issue, issue] })).toContain(`${MESSAGE} (and 2 more). `);
+        });
+
+        it('a refusal that says it already is not told twice, and a fault keeps its issues to the server log', async () => {
+            const told = await refusedWith({ code: 'X_REFUSED', status: 400, issues: [issue] }, `config.filename: ${MESSAGE}`);
+            expect(told.split(MESSAGE)).toHaveLength(2);
+            const withStop = { ...issue, message: `${MESSAGE}.` };
+            const stopped = await refusedWith({ code: 'X_REFUSED', status: 400, issues: [withStop] }, `config.filename: ${MESSAGE}.`);
+            expect(stopped.split(MESSAGE)).toHaveLength(2);
+            expect(await refusedWith({ status: 500, issues: [issue] })).not.toContain(MESSAGE);
+        });
+
+        it('the error carries the issues of a declared refusal, and none of a fault', async () => {
+            expect((await thrownWith({ code: 'X_REFUSED', status: 400, issues: [issue] })).issues).toEqual([issue]);
+            expect(await thrownWith({ status: 500, issues: [issue] })).not.toHaveProperty('issues');
+            expect(await thrownWith({ issues: [issue] })).not.toHaveProperty('issues');
+        });
+    });
+
     it('a write that fails mid-copy deletes the base: no package record, no row, the item\'s own refusal thrown', async () => {
         const { protocol, table, packages, ddl } = makeProtocol();
         const err = await refusalOf(() => protocol.importUnmanagedPackage({
