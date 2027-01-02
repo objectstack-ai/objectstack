@@ -293,6 +293,7 @@ const en = {
           atMost: "up to {{count}}",
           byLanguage: "depends on the language the install uses",
           sampleNote: "Sample records load with the app. You can clear them from this page after install.",
+          neededRecords: "Records the app needs: {{total}}. They come in any case, also without the sample data: {{objects}}.",
           suggestsEveryone: "Afterwards it suggests granting \"{{set}}\" to all signed-in users (the Everyone position). Nothing is granted until you accept.",
           // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
           reinstallIntro: 'Reinstalling registers this package again, with the following:',

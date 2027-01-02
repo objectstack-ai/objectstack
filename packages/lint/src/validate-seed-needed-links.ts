@@ -7,7 +7,7 @@
  * installation; every other dataset is sample data, which a company purges and
  * an install can leave out. A needed row that names a sample row in a
  * reference field is then a row the load cannot complete: an optional link
- * lands empty, and a row whose link is required (a `master_detail` always is)
+ * stays empty, and a row whose link is required (a `master_detail` always is)
  * is refused. And while the sample is there, the purge keeps the sample row
  * such a required link names.
  *

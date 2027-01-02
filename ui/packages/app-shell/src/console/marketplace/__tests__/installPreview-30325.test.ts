@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { extensionsBeyondPackage, installPreviewOf } from '../installPreview';
+import { extensionsBeyondPackage, installPreviewOf, neededRecordsIn } from '../installPreview';
 
 const records = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `r${i}` }));
 
@@ -31,6 +31,7 @@ describe('installPreviewOf (objectstack#30325)', () => {
     })).toEqual({ objects: 3, permissionSets: 2, sampleRecords: 7, sampleRecordsAtMost: false, sampleRecordsByLanguage: false, suggestedGrants: ['crm_user'], objectExtensions: [],
       definedObjects: ['crm_account', 'crm_contact', 'crm_lead'],
       suggestedGrantLabels: { crm_user: 'CRM User' }, suggestedGrantTranslations: {},
+      neededDatasets: [], neededObjectLabels: {},
       sampleDatasets: [
         { object: 'crm_account', records: 4, fallback: false, envScoped: false },
         { object: 'crm_contact', records: 3, fallback: false, envScoped: false },
@@ -43,7 +44,7 @@ describe('installPreviewOf (objectstack#30325)', () => {
       permissions: { network: { hosts: ['x.test'] } },
       objects: { tool_item: { label: 'Item' }, tool_tag: { label: 'Tag' } },
     })).toEqual({ objects: 2, permissionSets: 0, sampleRecords: 0, sampleRecordsAtMost: false, sampleRecordsByLanguage: false, suggestedGrants: [], objectExtensions: [],
-      definedObjects: ['tool_item', 'tool_tag'], suggestedGrantLabels: {}, suggestedGrantTranslations: {}, sampleDatasets: [] });
+      definedObjects: ['tool_item', 'tool_tag'], suggestedGrantLabels: {}, suggestedGrantTranslations: {}, sampleDatasets: [], neededDatasets: [], neededObjectLabels: {} });
   });
 
   it('a multi-package artifact: objects and sets of every package body', () => {
@@ -54,7 +55,7 @@ describe('installPreviewOf (objectstack#30325)', () => {
         { manifest: { id: 'app.acme.suite.extra', type: 'module', objects: [{ name: 'b_one' }, { name: 'b_two' }] } },
       ],
     })).toEqual({ objects: 3, permissionSets: 1, sampleRecords: 0, sampleRecordsAtMost: false, sampleRecordsByLanguage: false, suggestedGrants: ['suite_user'], objectExtensions: [],
-      definedObjects: ['a_one', 'b_one', 'b_two'], suggestedGrantLabels: {}, suggestedGrantTranslations: {}, sampleDatasets: [] });
+      definedObjects: ['a_one', 'b_one', 'b_two'], suggestedGrantLabels: {}, suggestedGrantTranslations: {}, sampleDatasets: [], neededDatasets: [], neededObjectLabels: {} });
   });
 
   it('a dataset scoped by environment makes the count an upper bound', () => {
@@ -103,6 +104,26 @@ describe('installPreviewOf (objectstack#30325)', () => {
     });
     expect(preview).toMatchObject({ sampleRecords: 1, sampleRecordsByLanguage: false });
     expect(preview!.sampleDatasets.map((d) => d.object)).toEqual(['erp_product']);
+  });
+
+  it('the records the app needs are counted per object, with its label (objectstack#48059)', () => {
+    const preview = installPreviewOf({
+      id: 'app.acme.erp',
+      objects: [{ name: 'erp_setting', label: 'Setting' }, { name: 'erp_plan' }],
+      translations: [{ 'zh-CN': { objects: { erp_setting: { label: '设置' } } } }],
+      data: [
+        { object: 'erp_setting', sample: false, records: [{}] },
+        { object: 'erp_setting', sample: false, locale: ['en'], records: [{}, {}] },
+        { object: 'erp_setting', sample: false, locale: ['zh-CN'], records: [{}] },
+        { object: 'erp_plan', sample: false, env: ['dev'], records: [{}] },
+        { object: 'erp_product', records: [{}] },
+      ],
+    })!;
+    expect(neededRecordsIn(preview, 'zh-CN', 'zh-CN')).toEqual([
+      { object: 'erp_setting', label: '设置', count: 2, atMost: false }, { object: 'erp_plan', label: 'erp_plan', count: 1, atMost: true },
+    ]);
+    // The language is not known yet.
+    expect(neededRecordsIn(preview, undefined, 'en')[0]).toEqual({ object: 'erp_setting', label: 'Setting', count: 4, atMost: true });
   });
 
   it('skips data entries the seed step skips: no object, or no records list', () => {

@@ -65,7 +65,7 @@ const SEED_MODE_VALUES = [
 /** What an author meant who wrote another word for {@link SeedSchema.shape.sample}. */
 const SEED_SAMPLE_GUIDANCE =
   'Seed rows are sample data unless the dataset says otherwise. For rows the app needs on every installation, '
-  + 'declare `sample: false`.';
+  + 'declare `sample: false`. For sample data, omit the key.';
 
 const SEED_MODE_RETIRED = { insert: SEED_MODE_INSERT_RETIRED, replace: SEED_MODE_REPLACE_RETIRED };
 
@@ -190,6 +190,7 @@ export const SeedSchema = lazySchema(() => strictObject({
     required: SEED_SAMPLE_GUIDANCE,
     demo: SEED_SAMPLE_GUIDANCE,
     isSample: SEED_SAMPLE_GUIDANCE,
+    needed: SEED_SAMPLE_GUIDANCE,
     applyOn:
       '`applyOn` is a per-column policy, not a dataset key — declare it under `columns`, keyed by the '
       + "field it governs: `columns: { status: { applyOn: 'create' } }`.",
@@ -457,6 +458,12 @@ export const SeedSchema = lazySchema(() => strictObject({
    *   for it, an install that found rows of an earlier one and holds its sample
    *   data, an app restored into an empty database) loads them.
    *
+   * An app the server starts itself loads them too with `OS_SKIP_SEED_DATA=1`.
+   *
+   * A package marks as needed only data of its own objects: `os build` and the
+   * install refuse the key on a dataset whose object the package does not
+   * define. The marketplace's install preview names what comes in any case.
+   *
    * Everything else is the dataset's other keys', `env`, `locale` and `mode`
    * included: a row a person deleted stays deleted on the next load.
    *
@@ -467,16 +474,18 @@ export const SeedSchema = lazySchema(() => strictObject({
    * A server that does not know the key refuses it (this shape is closed): it
    * installs the package and loads none of its datasets, or does not start on
    * an artifact that has it. Declare `engines.platform` with the first version
-   * that has the key.
+   * that has the key. Servers enforce that range from 19.2.0 on: for an older
+   * one, name the release the app needs in its release notes.
    *
    * The one value is `false`.
    */
-  sample: z.literal(false).optional()
+  sample: z.literal(false, { error: () => SEED_SAMPLE_GUIDANCE }).optional()
     .describe(
       '`sample: false`: these rows are not sample data, the app needs them on every installation. Purging an ' +
       'installed app\'s sample data leaves them, an upgrade after a purge loads them, and an install without sample ' +
-      'data loads them. Omitted, the dataset is sample data. An earlier server refuses the key, so an app that uses ' +
-      'it declares `engines.platform`.',
+      'data and a start with `OS_SKIP_SEED_DATA=1` load them. Omitted, the dataset is sample data. Only for an object ' +
+      'the package itself defines. An earlier server refuses the key: declare `engines.platform`, which servers ' +
+      'enforce from 19.2.0 on, and name the needed release in the release notes for an older one.',
     ),
 
   /**

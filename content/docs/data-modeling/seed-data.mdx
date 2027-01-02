@@ -311,14 +311,27 @@ has the key has no sample data to purge.
   from before purges were remembered is not known, so there the rows come back
   only when the sample data is loaded again.
 - **Name only needed rows from a needed row.** When a needed row links to a
-  sample row, a load after a purge leaves an optional link empty and refuses a
-  row whose link is required. `os validate` warns about such a link. A sample row
+  sample row that is not there, the load leaves an optional link empty, which is no
+  error, and refuses a row whose link is required. `os validate` warns about such a link. A sample row
   may name a needed one.
+- **Only for the package's own objects.** A package marks as needed only data of
+  its own objects. On a dataset of a platform object, of another package's object,
+  or of one the package only extends, `os validate`, `os build` and the install
+  refuse the key. Leave it away there: the rows then load as sample data.
+- **The installer sees them.** Before an install from the marketplace, the preview
+  names what comes without asking: how many records, and for which objects, also
+  when the sample data is left out.
+- **Removing the key** in a later version makes the rows sample data again, so the
+  next purge deletes them.
+- **"Load sample data" loads these rows too.** It brings back one that a person
+  deleted, and its answer counts the sample rows only.
 - **Declare the platform version.** A server from before this key refuses it. An
   install there succeeds and then loads none of the package's datasets, and a
   server that starts the app from its artifact stops and names the key. Set
   `engines.platform` in the manifest to the first platform version that has the
-  key.
+  key. Servers enforce that range from 19.2.0 on, and an older one installs the app
+  all the same, so name the release the app needs
+  [in your release notes too](/docs/deployment/marketplace-handbook#platform-release).
 
 ### What a Purge Keeps
 
@@ -520,14 +533,17 @@ The start says it in the banner, and is otherwise an ordinary start:
 ```
 
 - **`os verify` says that the seed was not run**, with the name of the setting, and
-  does not judge it. Run that check without the setting to have the seed checked.
+  does not judge it. Of an app with `sample: false` datasets it judges the rows of
+  those, and says that the sample data was not run. Run the check without the setting
+  to have the whole seed checked.
 - **Keep it set.** It is read at every start. The first start without it loads
   the seed data as a first start does.
 - **No sample row that is there changes.** On a database that holds the sample
   rows, none is deleted and none is updated, not even by an `upsert` dataset.
 - **A new organization starts without the sample data of these apps** on a server
   with several organizations. Once the setting is gone, organizations founded from
-  then on get their rows. One founded while it was set stays empty until host code calls the
+  then on get all their rows. One founded while it was set has the rows the app needs
+  and no others, until host code calls the
   [`seed-replayer` service](#a-deleted-seed-row-stays-deleted) for it.
 - **Rows the app needs still load.** A dataset with
   [`sample: false`](#rows-the-app-needs--sample-false), such as a settings record,

@@ -177,6 +177,7 @@ import { validateBodyUnrunnableReads } from './validate-body-unrunnable-reads.js
 import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateSeedNeededLinks } from './validate-seed-needed-links.js';
+import { validateSeedNeededObjects } from './validate-seed-needed-objects.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
 import { validateFlowScriptBodies } from './validate-flow-script-bodies.js';
 import { validateHookAndJobBodyCompiles } from './validate-hook-body-compiles.js';
@@ -2680,6 +2681,20 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_ONLY,
     surfaceReason: RUNTIME_NEEDS_FULL_SNAPSHOT,
     run: (stack, ctx) => validateSeedNeededLinks({ ...stack, objects: objectsAsServed(stack, ctx.storedObjectExtensions ?? []).objects }),
+  },
+  // [#48059] A dataset with `sample: false` names an object its own package
+  // does not define (`seed-needed-object-not-own`). GATING, as the install
+  // refuses it too (`foreignNeededSeeds`, per package body). The runtime door
+  // sees one `seed` item and not the objects of its package.
+  {
+    name: 'validateSeedNeededObjects',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-seed-needed-objects.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: RUNTIME_NEEDS_FULL_SNAPSHOT,
+    run: (stack) => validateSeedNeededObjects(stack),
   },
   // An active state machine with no (or an empty) `initialStates`: a record
   // can be born in any state, and a `''` target can never land (the engine

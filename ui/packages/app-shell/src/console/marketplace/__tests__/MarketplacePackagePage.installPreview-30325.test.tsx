@@ -36,7 +36,7 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useObjectTranslation: () => ({
     t: (key: string, o?: Record<string, unknown>) => {
-      const facts = ['name', 'count', 'set', 'version', 'from'].filter((k) => o?.[k] !== undefined).map((k) => `${k}=${String(o?.[k])}`);
+      const facts = ['name', 'count', 'set', 'version', 'from', 'total', 'objects'].filter((k) => o?.[k] !== undefined).map((k) => `${k}=${String(o?.[k])}`);
       return facts.length > 0 ? `«${key}|${facts.join('|')}»` : `«${key}»`;
     },
     language: 'en',
@@ -164,6 +164,13 @@ describe('the local Install confirms what it adds first (objectstack#30325)', ()
     expect(await screen.findByText('«marketplace.install.localSuccess|name=Acme CRM|version=6.0.0»')).toBeInTheDocument();
     expect(posts()).toHaveLength(1);
     expect(screen.queryByTestId('install-preview-dialog')).not.toBeInTheDocument();
+  });
+
+  it('names the records the app needs, beside the sample count (objectstack#48059)', async () => {
+    await boot({ status: 200, body: { ...BUNDLE, data: [...BUNDLE.data, { object: 'crm_lead', sample: false, records: records(2) }] } });
+    const dialog = await openConfirm();
+    expect(within(dialog).getByTestId('install-preview-sample-records')).toHaveTextContent('9');
+    expect(within(dialog).getByTestId('install-needed-records')).toHaveTextContent('«marketplace.install.preview.neededRecords|total=2|objects=crm_lead (2)»');
   });
 
   it('Cancel installs nothing', async () => {

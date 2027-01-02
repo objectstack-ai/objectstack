@@ -1381,6 +1381,7 @@ export { SANDBOX_CAPABILITY_GATES, type SandboxCapabilityGate } from './validate
 export { SEED_RECORD_UNKNOWN_FIELD } from './validate-seed-record-keys.js';
 export { SEED_RECORD_KEY_REPEATED } from './validate-seed-repeated-keys.js';
 export { SEED_NEEDED_ROW_NAMES_SAMPLE } from './validate-seed-needed-links.js';
+export { SEED_NEEDED_OBJECT_NOT_OWN, foreignNeededSeeds, type SeedNeededObjectFinding } from './validate-seed-needed-objects.js';
 // [#35143] The Views, dashboards and app shell family's app-shell ids, all
 // advisory, exported for `os explain` as the two above; the rules run through
 // the registry and are not exported.

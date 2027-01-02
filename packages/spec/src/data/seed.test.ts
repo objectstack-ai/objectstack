@@ -389,8 +389,10 @@ describe('SeedSchema', () => {
     });
 
     it('names the key to an author who wrote another word for it', () => {
-      const parsed = seed({ essential: true });
-      expect(!parsed.success && parsed.error.issues[0]?.message).toContain('`sample: false`');
+      for (const extra of [{ essential: true }, { needed: true }, { sample: true }]) {
+        const parsed = seed(extra);
+        expect(!parsed.success && parsed.error.issues[0]?.message, JSON.stringify(extra)).toContain('declare `sample: false`. For sample data, omit the key.');
+      }
     });
   });
 

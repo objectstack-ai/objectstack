@@ -3,7 +3,7 @@
 /** [#48059] The datasets a load without the sample data loads. */
 
 import { describe, expect, it } from 'vitest';
-import { isNeededSeed, neededSeeds } from './seed-needed-sets.js';
+import { isNeededSeed, neededSeeds, samplesLeftOutOf } from './seed-needed-sets.js';
 
 type Dataset = { object: string; sample?: false; records: unknown[]; dependsOn?: string[] };
 const needed = (object: string, dependsOn?: string[]): Dataset => ({ object, sample: false, records: [], ...(dependsOn ? { dependsOn } : {}) });
@@ -14,12 +14,13 @@ describe('seed datasets that are no sample data', () => {
     expect([{ sample: false }, {}, { sample: true }, { sample: 'false' }, null, undefined].map(isNeededSeed)).toEqual([true, false, false, false, false, false]);
   });
 
-  it('takes the needed ones in their order, the very objects', () => {
-    const [plan, settings] = [needed('plan'), needed('settings')];
-    const taken = neededSeeds([plan, sample('product'), settings]);
-    expect(taken).toHaveLength(2);
-    expect(taken[0]).toBe(plan);
-    expect(taken[1]).toBe(settings);
+  it('takes the needed ones in their order, as copies that know the samples left out', () => {
+    const [plan, settings, product] = [needed('plan'), needed('settings'), sample('product')];
+    const taken = neededSeeds([plan, product, settings]);
+    expect(taken).toEqual([plan, settings]);
+    expect(samplesLeftOutOf(taken)).toEqual([product]);
+    // A load of the datasets as they came leaves nothing out.
+    expect(samplesLeftOutOf([plan, product, settings])).toEqual([]);
   });
 
   it('drops a `dependsOn` name that only the sample data seeds, and keeps every other for the loader to judge', () => {

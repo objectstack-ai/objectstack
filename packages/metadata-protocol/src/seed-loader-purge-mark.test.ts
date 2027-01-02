@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { IDataEngine, IMetadataService } from '@objectstack/spec/contracts';
 import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { SEED_LANDED_KEY_OBJECT, SeedLoaderService } from './seed-loader.js';
+import { neededSeeds } from './seed-needed-sets.js';
 
 type Row = Record<string, any>;
 
@@ -19,7 +20,7 @@ const ORG = 'org_1';
 const SAMPLES = 'com.example.samples';
 
 const OBJECTS: Record<string, any> = {
-  pm_order: { name: 'pm_order', fields: { name: { type: 'text' } } },
+  pm_order: { name: 'pm_order', fields: { name: { type: 'text' }, code: { type: 'text' } } },
   pm_line: {
     name: 'pm_line',
     fields: { name: { type: 'text' }, order: { type: 'master_detail', reference: 'pm_order', required: true } },
@@ -230,6 +231,43 @@ describe('[#48059] a dataset with `sample: false`, in a package whose samples we
     const service = loader();
     const { results } = await service.loadStored({ seeds: [NEEDED, LINES], packageId: SAMPLES });
     expect(results.map((r) => [r.object, service.isNeededResult(r)])).toEqual([['pm_order', true], ['pm_line', false]]);
+  });
+});
+
+describe('[#48059] a load that leaves the samples out', () => {
+  const ORDER_BY_CODE = { object: 'pm_order', externalId: 'code', records: [{ name: 'First', code: 'SO-1' }] };
+  const tag = (order: unknown, extra: object = {}) => ({ object: 'pm_tag', externalId: 'name', sample: false, records: [{ name: 'default', order }], ...extra });
+
+  it.each([
+    ['in the organization\'s record', () => loader()],
+    ['where nothing keeps a record', () => new SeedLoaderService(engine as unknown as IDataEngine, metadata, logger, {})],
+  ])('a link to one of their rows stays empty and is no error, on every load: %s', async (_case, make) => {
+    for (const inserted of [1, 0]) {
+      const result = await make().loadStored({ seeds: neededSeeds([ORDER_BY_CODE, tag('SO-1')]) });
+      expect(result).toMatchObject({ success: true, errors: [], summary: { totalInserted: inserted } });
+    }
+    expect(store.pm_tag).toHaveLength(1);
+    expect(store.pm_tag[0].order ?? null).toBeNull();
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(logger.info.mock.calls.flat().join('\n')).toContain("name a row of the sample data this load leaves out, and are not written: order: 'SO-1' (pm_order)");
+  });
+
+  it('a row keyed on that link lands without it', async () => {
+    const result = await loader().loadStored({ seeds: neededSeeds([ORDER_BY_CODE, tag('SO-1', { externalId: ['name', 'order'] })]) });
+    expect(result).toMatchObject({ success: true, errors: [], summary: { totalInserted: 1 } });
+  });
+
+  it('a sample that an earlier load left is found by its own key', async () => {
+    store.pm_order = [{ id: 'there', name: 'First', code: 'SO-1', organization_id: ORG }];
+    await loader().loadStored({ seeds: neededSeeds([ORDER_BY_CODE, tag('SO-1')]) });
+    expect(store.pm_tag[0].order).toBe('there');
+  });
+
+  it('any other name that finds no row stays an error, and so does this one where the samples were not left out', async () => {
+    for (const seeds of [neededSeeds([ORDER_BY_CODE, tag('SO-9')]), [tag('SO-1')]]) {
+      store = { sys_organization: [{ id: ORG }] };
+      expect((await loader().loadStored({ seeds })).errors).toHaveLength(1);
+    }
   });
 });
 

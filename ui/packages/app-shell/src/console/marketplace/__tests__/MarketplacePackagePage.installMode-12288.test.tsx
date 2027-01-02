@@ -908,6 +908,12 @@ describe('the hosted install dialog says which existing objects the install chan
     expect(dialogInstall(dialog)).toBeEnabled();
   });
 
+  it('the records the app needs are named, with the sample data left out (objectstack#48059)', async () => {
+    serveManifest({ ...flatBody(), data: [{ object: 'crm_lead', sample: false, records: [{}, {}] }] });
+    const dialog = await openHostedDialog({ object_extensions: [] });
+    expect(within(dialog).getByTestId('install-needed-records')).toHaveTextContent('marketplace.install.preview.neededRecords');
+  });
+
   it('`[]`: no extension section', async () => {
     const dialog = await openHostedDialog({ object_extensions: [] });
 

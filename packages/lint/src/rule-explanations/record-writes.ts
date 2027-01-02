@@ -474,6 +474,18 @@ export const SEED_NEEDED_ROW_NAMES_SAMPLE_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const SEED_NEEDED_OBJECT_NOT_OWN_EXPLANATION: RuleExplanation = {
+  rule: 'seed-needed-object-not-own',
+  covers: 'why `sample: false` is for the objects of the package itself',
+  paragraphs: [
+    'A dataset with `sample: false` holds rows that come with the app on every installation, also where nobody ' +
+      'asked for sample data. A package marks as needed only data of its own objects: an object it defines, not a ' +
+      'platform object, one of another package, or one it only extends. `os validate`, `os lint` and `os build` ' +
+      'refuse any other dataset with the key, and the install does too.',
+    'To fix it, leave the key away. The rows then load as sample data.',
+  ],
+};
+
 export const SEED_RECORD_KEY_REPEATED_EXPLANATION: RuleExplanation = {
   rule: 'seed-record-key-repeated',
   covers: 'why an upsert or update seed record needs a key of its own',

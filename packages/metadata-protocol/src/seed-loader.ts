@@ -68,7 +68,7 @@ import {
 } from './seed-repeated-key.js';
 // [#44126] The person the rows a load creates belong to.
 import { SeedLoadOwner, type SeedRowsWithoutOwner } from './seed-load-owner.js';
-import { isNeededSeed } from './seed-needed-sets.js';
+import { isNeededSeed, samplesLeftOutOf } from './seed-needed-sets.js';
 import { packagesOfSeeds, purgeMarkKey, readPurgeMarks, storedTime, type PurgeMark } from './seed-purge-mark.js';
 import { SeedTimezones } from './seed-timezone.js';
 import { StoredRows } from './stored-rows.js';
@@ -561,6 +561,35 @@ interface RecordedLandedKey {
   readonly at: number;
 }
 
+/** [#48059] What a load knows of the samples it leaves out. */
+interface SamplesLeftOut {
+  /** Per object, every value a reference can name such a row by: its key, its `name` and its `id`. */
+  readonly rows: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Per object, the key its samples declare. */
+  readonly keyFields: ReadonlyMap<string, string | string[]>;
+  /** The links to them this load did not write. */
+  readonly linked: Set<string>;
+}
+
+function readSamplesLeftOut(datasets: ReadonlyArray<unknown>): SamplesLeftOut {
+  const rows = new Map<string, Set<string>>();
+  const keyFields = new Map<string, string | string[]>();
+  for (const dataset of datasets as ReadonlyArray<{ object?: unknown; externalId?: unknown; records?: unknown } | null>) {
+    if (typeof dataset?.object !== 'string' || !Array.isArray(dataset.records)) continue;
+    const key = (dataset.externalId || DEFAULT_EXTERNAL_ID_FIELD) as string | string[];
+    keyFields.set(dataset.object, key);
+    const values = rows.get(dataset.object) ?? new Set<string>();
+    rows.set(dataset.object, values);
+    for (const record of dataset.records as ReadonlyArray<Record<string, unknown> | null>) {
+      for (const field of new Set([key, DEFAULT_EXTERNAL_ID_FIELD, 'id'])) {
+        const value = typeof field === 'string' ? record?.[field] : undefined;
+        if (typeof value === 'string' && value !== '') values.add(value);
+      }
+    }
+  }
+  return { rows, keyFields, linked: new Set() };
+}
+
 /** [#47862] The keys recorded for one object. */
 type RecordedLandedKeys = Map<string, RecordedLandedKey | undefined>;
 
@@ -568,7 +597,7 @@ type RecordedLandedKeys = Map<string, RecordedLandedKey | undefined>;
 interface LandedKey {
   readonly seedKey: string;
   readonly recordId?: string;
-  /** [#48059] The key was recorded before a purge of the package's samples, and its row is there: see {@link SeedLoaderService.confirmLandedSeedRows}. */
+  /** [#48059] The key was recorded before a purge of the package's samples, and the load found its row: see {@link SeedLoaderService.confirmLandedSeedRows}. */
   readonly seenAfterPurge?: true;
 }
 
@@ -1087,6 +1116,11 @@ export interface SeedLoadOptions {
    * Absent, or `undefined` at a position: no installed package's.
    */
   readonly packages?: ReadonlyArray<string | undefined>;
+  /**
+   * [#48059] The sample datasets this load leaves out. A link that names one of
+   * their rows, where no such row is there, is left empty and is no error.
+   */
+  readonly samplesLeftOut?: ReadonlyArray<unknown>;
 }
 
 export interface SeedLoaderServiceOptions {
@@ -1322,6 +1356,8 @@ export class SeedLoaderService implements ISeedLoaderService {
   private landedKeyLedger?: LandedKeyLedger;
   /** [#47863] The CURRENT {@link load}'s datasets, each by the installed package it came from. Reset per `load`. */
   private packageOfDataset: ReadonlyMap<unknown, string> = new Map();
+  /** [#48059] The rows of the samples the CURRENT load leaves out. Reset per `load`. */
+  private samplesLeftOut: SamplesLeftOut = readSamplesLeftOut([]);
   /** [#48059] The results of datasets declared `sample: false`: see {@link isNeededResult}. */
   private readonly neededResults = new WeakSet<object>();
   /** [#41986] The keys this load's writing datasets wrote or matched, per object and package (`seed-repeated-key.ts`). */
@@ -1389,6 +1425,7 @@ export class SeedLoaderService implements ISeedLoaderService {
       const from = options.packages?.[i];
       return from === undefined ? [] : [[seed, from]];
     }));
+    this.samplesLeftOut = readSamplesLeftOut(options.samplesLeftOut ?? []);
     try {
       return await runWithAdvisoryAggregation(
         () => this.loadDatasets(request),
@@ -1750,9 +1787,11 @@ export class SeedLoaderService implements ISeedLoaderService {
     // the in-memory insertedRecords map (keyed by the dataset's externalId)
     // resolved everything, but on replay any per-record miss fell through to
     // the DB probe and silently failed. See the replay corruption fix below.
-    const externalIdByObject = new Map<string, string | string[]>(
-      request.seeds.map(d => [d.object, d.externalId || DEFAULT_EXTERNAL_ID_FIELD]),
-    );
+    const externalIdByObject = new Map<string, string | string[]>([
+      // [#48059] A sample this load leaves out may be there from an earlier one: it is found by its own key.
+      ...this.samplesLeftOut.keyFields,
+      ...request.seeds.map((d): [string, string | string[]] => [d.object, d.externalId || DEFAULT_EXTERNAL_ID_FIELD]),
+    ]);
     const refMap = this.buildReferenceMap(graph, externalIdByObject);
 
     // 4.5 [#11339] Collect declared pointer pairs (`referenceVia`) per seeded
@@ -2050,7 +2089,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     const { ahead, packageId, ...request } = stored;
     const listed = packagesOfSeeds(request.seeds);
     const packageOf = (seed: unknown): string | undefined => packageId ?? listed.get(seed);
-    const options = (seeds: ReadonlyArray<unknown>): SeedLoadOptions => ({ ...(ahead ? { ahead } : {}), packages: seeds.map(packageOf) });
+    const options = (seeds: ReadonlyArray<unknown>): SeedLoadOptions => ({ ...(ahead ? { ahead } : {}), packages: seeds.map(packageOf), samplesLeftOut: samplesLeftOutOf(seeds) });
     const admitted: unknown[] = [];
     const refusals: ReferenceResolutionError[] = [];
     for (const seed of request.seeds) {
@@ -3328,6 +3367,8 @@ export class SeedLoaderService implements ISeedLoaderService {
         let sawUnresolved = false;
         /** [#31021] Elements naming a seed row a person removed from this organization. */
         let withdrawnItems = 0;
+        /** [#48059] Those among them that name a sample row this load leaves out. */
+        let leftOutItems = 0;
 
         for (const item of items) {
           // A blank hole (`isMissing`: null, undefined, `''`, whitespace-only)
@@ -3338,8 +3379,11 @@ export class SeedLoaderService implements ISeedLoaderService {
           const outcome = await this.resolveReferenceItem(ref, item, insertedRecords, config);
           // [#31021] No link to write for this element: its target is gone on
           // purpose. Handled once the field's other elements are known (below).
-          if (outcome.status === 'withdrawn') {
+          // [#48059] A sample left out in the row's key: pass 2 settles it, with the row there.
+          const keyLeftOut = outcome.status === 'withdrawn' && outcome.leftOut === true && keyFields.has(ref.field);
+          if (outcome.status === 'withdrawn' && !keyLeftOut) {
             withdrawnItems++;
+            if (outcome.leftOut) leftOutItems++;
             continue;
           }
           if (outcome.status === 'invalid') {
@@ -3359,7 +3403,7 @@ export class SeedLoaderService implements ISeedLoaderService {
             invalidItem = true;
             break;
           }
-          if (outcome.status === 'unresolved') {
+          if (outcome.status === 'unresolved' || outcome.status === 'withdrawn') {
             unresolvedItem = item;
             sawUnresolved = true;
             break;
@@ -3484,7 +3528,7 @@ export class SeedLoaderService implements ISeedLoaderService {
             withdrawnRow = true;
             break;
           }
-          this.landedKeyLedger!.withdrawnReferences += withdrawnItems;
+          if (withdrawnItems > leftOutItems) this.landedKeyLedger!.withdrawnReferences += withdrawnItems - leftOutItems;
           // A single link is left as it is: no column is written, so a matched
           // row keeps what it holds and a created row lands without the link.
           if (!ref.multiple) {
@@ -4064,7 +4108,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     | { status: 'kept'; value: unknown }
     | { status: 'invalid'; hint: string }
     | { status: 'unresolved'; miss?: DatabaseProbeOutcome }
-    | { status: 'withdrawn' }
+    | { status: 'withdrawn'; leftOut?: true }
   > {
     if (typeof value === 'object') {
       const wrapped = (value as Record<string, unknown>).externalId;
@@ -4115,6 +4159,11 @@ export class SeedLoaderService implements ISeedLoaderService {
     // key: a person removed it. Asked only once every probe has missed, so the
     // record can never stand in for a row that is there.
     if (await this.isWithdrawnSeedTarget(ref.targetObject, ref.targetField, value)) return { status: 'withdrawn' };
+    // [#48059] Nor is it here when the load leaves the sample it belongs to out.
+    if (this.samplesLeftOut.rows.get(ref.targetObject)?.has(value)) {
+      this.samplesLeftOut.linked.add(`${ref.field}: '${value}' (${ref.targetObject})`);
+      return { status: 'withdrawn', leftOut: true };
+    }
     return { status: 'unresolved', miss: fromDatabase };
   }
 
@@ -4437,6 +4486,8 @@ export class SeedLoaderService implements ISeedLoaderService {
       let stillUnresolved = false;
       /** [#31021] Elements naming a seed row a person removed from this organization. */
       let withdrawnItems = 0;
+      /** [#48059] Those among them that name a sample row this load leaves out. */
+      let leftOutItems = 0;
 
       for (const item of items) {
         // The same blank rule pass 1 drops a hole by: the deferred value is the
@@ -4452,6 +4503,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         // [#31021] Gone on purpose — no link to write, and no miss to report.
         if (outcome.status === 'withdrawn') {
           withdrawnItems++;
+          if (outcome.leftOut) leftOutItems++;
           continue;
         }
         // 'invalid' can't reach pass 2 (pass 1 drops it), but treat it as a
@@ -4469,7 +4521,7 @@ export class SeedLoaderService implements ISeedLoaderService {
       // leftover count must match an entry in `errors`. A multi-value link
       // with elements left writes those below, like any back-fill.
       if (!stillUnresolved && withdrawnItems > 0) {
-        this.landedKeyLedger!.withdrawnReferences += withdrawnItems;
+        if (withdrawnItems > leftOutItems) this.landedKeyLedger!.withdrawnReferences += withdrawnItems - leftOutItems;
         if (!deferred.multiple || resolvedItems.length === 0) {
           const resultEntry = allResults.find(r => r.object === deferred.objectName);
           if (resultEntry) resultEntry.referencesDeferred--;
@@ -6274,10 +6326,11 @@ export class SeedLoaderService implements ISeedLoaderService {
 
   /**
    * [#48059] The purge of a package that declares `sample: false` datasets left
-   * these rows of them in place. Their keys are recorded anew, as seen after
-   * the purge: without it they are older than its mark, and the first load
-   * after a person deleted such a row would insert it again. A key with no
-   * record, and every one where nothing keeps the record, is left.
+   * these rows of them as they were: in place, or gone because a person had
+   * deleted them before. Their keys are recorded anew, as seen after the purge:
+   * without it they are older than its mark, and the next load would insert a
+   * row again that a person deleted, before the purge or after it. A key with
+   * no record, and every one where nothing keeps the record, is left.
    */
   async confirmLandedSeedRows(rows: ReadonlyArray<{ object: string; seedKey: string }>, organizationId?: string): Promise<void> {
     const organization = rows.length > 0 ? await this.purgeOrganization(organizationId) : undefined;
@@ -6449,8 +6502,9 @@ export class SeedLoaderService implements ISeedLoaderService {
    * no row id and never comes here: no dataset creates one key's row twice.
    *
    * One update per row: each sets another value, and the engine's `updateEach`
-   * runs the entries of a platform object one by one as well. Only a deliberate load of rows that were deleted pays it. A first
-   * load records its keys in batches, and a load that finds its rows writes none.
+   * runs the entries of a platform object one by one as well. A deliberate load of rows that were deleted pays it, and
+   * [#48059] the first load after a purge, or the purge itself, for the few rows
+   * an app needs. A first load records its keys in batches, and a load that finds its rows writes none.
    */
   private async writeLandedRow(rowId: string, recordId?: string): Promise<void> {
     const row = { id: rowId, ...(recordId === undefined ? {} : { record_id: recordId }), created_at: new Date().toISOString() };
@@ -6465,6 +6519,13 @@ export class SeedLoaderService implements ISeedLoaderService {
    * healthy replay of that organization from then on — a `warn` would cry wolf.
    */
   private reportWithdrawnSeedRows(): void {
+    const { linked } = this.samplesLeftOut;
+    if (linked.size > 0) {
+      this.logger.info(
+        `[SeedLoader] ${linked.size} link(s) name a row of the sample data this load leaves out, and are not written: ${[...linked].slice(0, 5).join(', ')}`
+          + `${linked.size > 5 ? `, and ${linked.size - 5} more` : ''}.`,
+      );
+    }
     const ledger = this.landedKeyLedger;
     if (!ledger) return;
     for (const [packageId, kept] of ledger.keptOutRows) {

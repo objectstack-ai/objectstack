@@ -59,6 +59,9 @@
  *
  *          [#46064] A menu entry the save door refuses is refused here in both
  *          modes, `422 INVALID_METADATA`, before any write (step 1c-navigation).
+ *          [#48059] A `sample: false` dataset on an object its package does not
+ *          define is refused in both modes, `422 VALIDATION_ERROR`, before any
+ *          write (step 1c-needed-seeds).
  *          [#47696] A flow the automation engine would not register is refused
  *          on a managed install, `422 INVALID_METADATA`, before any write
  *          (step 1c-flows).
@@ -476,7 +479,7 @@ import type {
 // this environment's own metadata), and the client-facing sentence rule.
 import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SCOPES, clientFacingFailureText, captureUninstallDeclared, undoableMetaItemSaves, type MetaItemSavesUndo, type UndoableMetaItemSaves } from '@objectstack/metadata-protocol';
 // [#48059] Which seed datasets are no sample data, and what a load without the sample data loads.
-import { isNeededSeed, neededSeeds } from '@objectstack/metadata-protocol';
+import { isNeededSeed, neededSeeds, withoutSamples } from '@objectstack/metadata-protocol';
 // [ADR-0146 D3, #30106] What a pair-shaped package's manifest must declare —
 // the predicate every package install asks of such an id — asked by the pair
 // install before the pair's ensure door.
@@ -492,6 +495,7 @@ import {
 // publish gate run.
 import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
 // [#46064] The menus of the install, judged as the save door judges them (step 1c-navigation).
+import { neededSeedInstallRefusalError, neededSeedInstallRefusals } from './marketplace-install-needed-seeds.js';
 import { navigationInstallRefusalError, navigationInstallRefusals } from './marketplace-install-navigation-refusal.js';
 // [#47696] The flows of the install, judged as the automation engine registers them (step 1c-flows).
 import { flowInstallRefusalError, flowInstallRefusals, type FlowRegistrationJudge } from './marketplace-install-flow-refusal.js';
@@ -2009,6 +2013,19 @@ function unmanagedCopyBaseManifest(ctx: PluginContext, baseId: string): unknown 
 function seedDatasetsOf(body: unknown): PurgeSeedDataset[] {
     return resolveStackCollection(body, 'data')
         .filter((d: any) => d && d.object && Array.isArray(d.records)) as PurgeSeedDataset[];
+}
+
+/**
+ * [#48059] The sample datasets of `body`, an unmanaged install's package body,
+ * by the object names its copy can have under `namespace`: the package's own,
+ * and the renamed one (`planNamespaceRename`).
+ */
+function copiedSamples(body: Record<string, any>, namespace: string): PurgeSeedDataset[] {
+    const from = declaredPackageManifest(body).namespace;
+    return seedDatasetsOf({ data: body.data }).filter((dataset) => !isNeededSeed(dataset)).flatMap((dataset) => {
+        const short = typeof from === 'string' && dataset.object.startsWith(`${from}_`) ? dataset.object.slice(from.length + 1) : dataset.object;
+        return [dataset, { ...dataset, object: `${namespace}_${short}` }];
+    });
 }
 
 /** [#48059] Does the package carry sample data at all? One whose every dataset declares `sample: false` does not. */
@@ -3984,6 +4001,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const error = navigationInstallRefusalError(
                 manifestId, navigationInstallRefusals(converted, { contributions: installMode !== 'unmanaged' }),
             );
+            if (error !== undefined) return c.json({ success: false, error }, 422);
+        }
+
+        // 1c-needed-seeds. [#48059] A package marks as needed only data of its
+        //     own objects: see `marketplace-install-needed-seeds.ts`.
+        {
+            const error = neededSeedInstallRefusalError(manifestId, neededSeedInstallRefusals(converted));
             if (error !== undefined) return c.json({ success: false, error }, 422);
         }
 
@@ -7076,6 +7100,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const seeded = loadsSeeds
             ? await this.loadUnmanagedCopySeeds(c, ctx, {
                 manifest, targetPackageId: result.targetPackageId, copied: result.copied, userId,
+                ...(seedSampleData ? {} : { samplesLeftOut: copiedSamples(packageBody, result.namespace) }),
             })
             : declaresSeeds
                 ? {
@@ -7214,7 +7239,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     private loadUnmanagedCopySeeds = async (
         c: any,
         ctx: PluginContext,
-        args: { manifest: Record<string, any>; targetPackageId: string; copied: ReadonlyArray<{ type: string; name: string }>; userId: string | null },
+        args: {
+            manifest: Record<string, any>; targetPackageId: string; copied: ReadonlyArray<{ type: string; name: string }>; userId: string | null;
+            /** [#48059] The sample datasets the request did not ask for, by the copy's object names. */
+            samplesLeftOut?: readonly unknown[];
+        },
     ): Promise<{ mode: 'inline' | 'skipped' | 'refused'; inserted?: number; updated?: number; skipped?: number; errors?: number; reason?: string; errorSample?: string }> => {
         const { manifest, targetPackageId, copied, userId } = args;
         const appId = String(manifest?.id ?? targetPackageId);
@@ -7227,7 +7256,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             return { mode: 'skipped', reason: `seed-receipt-unread: ${reason}` };
         }
         return this.seedUnmanagedCopy(c, ctx, {
-            app: manifest, appId, targetPackageId, datasets: receipt.datasets, userId, door: 'install',
+            app: manifest, appId, targetPackageId, userId, door: 'install',
+            datasets: args.samplesLeftOut ? withoutSamples(receipt.datasets, args.samplesLeftOut) : receipt.datasets,
         });
     };
 
@@ -9945,15 +9975,21 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         );
                         // [#48059] The choice is about sample data. What the app needs loads now.
                         const needed = neededSeeds(datasets);
+                        // Its failure is said beside the choice, never instead of it.
                         if (needed.length > 0) {
-                            const s = await this.runInlineSeed(ctx, needed, 'honour', organizationId, { userId: opts.userId, app: manifest }, {
-                                userId: opts.userId ?? null, door: opts.door ?? 'install', none: 'the request names no person',
-                            }, appId);
-                            ctx.logger?.info?.(`[MarketplaceInstallLocal] ${appId}: the seed rows it needs: inserted=${s.inserted} updated=${s.updated} skipped=${s.skipped} errors=${s.errors}`);
-                            seedSummary = {
-                                ...seedSummary,
-                                ...(s.errors > 0 ? { errors: s.errors, errorList: s.errorList, ...(s.errorSample !== undefined ? { errorSample: s.errorSample } : {}) } : {}),
-                            };
+                            try {
+                                const s = await this.runInlineSeed(ctx, needed, 'honour', organizationId, { userId: opts.userId, app: manifest }, {
+                                    userId: opts.userId ?? null, door: opts.door ?? 'install', none: 'the request names no person',
+                                }, appId);
+                                ctx.logger?.info?.(`[MarketplaceInstallLocal] ${appId}: the seed rows it needs: inserted=${s.inserted} updated=${s.updated} skipped=${s.skipped} errors=${s.errors}`);
+                                if (s.errors > 0) {
+                                    seedSummary = { ...seedSummary, errors: s.errors, errorList: s.errorList, ...(s.errorSample !== undefined ? { errorSample: s.errorSample } : {}) };
+                                }
+                            } catch (err: any) {
+                                const errorSample = `The seed rows the app needs were not loaded: ${err?.message ?? err}`;
+                                ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${appId}: ${errorSample}`);
+                                seedSummary = { ...seedSummary, errors: 1, errorSample };
+                            }
                         }
                     } else if (!multiTenant || organizationId) {
                         // [#30281] The installing (or reseeding) user and this

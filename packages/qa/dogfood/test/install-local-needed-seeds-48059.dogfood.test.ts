@@ -22,12 +22,15 @@
 //      that a needed row requires stays;
 //   4. an app whose every dataset has the key has no sample data;
 //   5. an install that holds its samples because an earlier install left some
-//      loads the needed rows at once;
-//   6. an unmanaged copy without the sample data has the needed rows alone;
+//      loads the needed rows at once, and a failure of that load is said beside
+//      the choice;
+//   6. an unmanaged copy without the sample data has the needed rows alone, and
+//      a link of theirs to a sample is empty and no error, renamed or not;
 //   7. an app restored into an empty database gets them back, and one restored
 //      over data that holds such a row leaves it as it is, whatever its `mode`;
 //   8. under an organization wall: what one organization purged leaves a new
-//      organization with everything, and its own upgrade loads the needed rows.
+//      organization with everything, and its own upgrade loads the needed rows;
+//   9. the key on an object the package does not define is refused.
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -66,6 +69,7 @@ const erp = (version: string, data: object[], objects = OBJECTS) =>
 let stack: VerifyStack;
 let token: string;
 let dir: string;
+let plugin: MarketplaceInstallLocalPlugin;
 
 const ql = () => stack.kernel.getService<IObjectQLEngine>('objectql');
 const call = async (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, status = 200) => {
@@ -88,10 +92,11 @@ const remove = async (name: string, row: string) => {
 };
 
 const boot = async (databaseFile?: string, opts: Parameters<typeof bootShowcase>[0] = {}) => {
+  plugin = new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: join(dir, 'ledger') });
   stack = await bootShowcase({
     ...opts,
     ...(databaseFile ? { databaseFile } : {}),
-    extraPlugins: [new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: join(dir, 'ledger') })],
+    extraPlugins: [plugin],
   });
   token = await stack.signIn();
 };
@@ -179,6 +184,28 @@ describe('dogfood: seed rows an app needs are no sample data', () => {
     expect(held).toMatchObject({ mode: 'skipped', reason: 'earlier-sample-data', earlierSampleData: { count: 1 } });
     expect(await names('nerp_setting')).toEqual(['default', 'tax']);
     expect(await names('nerp_product')).toEqual(['Desk']);
+
+    await call('DELETE', `${BASE}/${ERP}`);
+    (plugin as unknown as { runInlineSeed: () => Promise<never> }).runInlineSeed = async () => { throw new Error('no language'); };
+    expect(await install(erp('3.0.0', [settings(['default']), products(['Desk', 'Chair'])]), { earlierSampleData: 'ask' })).toMatchObject({
+      reason: 'earlier-sample-data', earlierSampleData: { count: 1 }, errors: 1, errorSample: expect.stringContaining('no language'),
+    });
+  }, LIMIT_MS);
+
+  it('the key on an object the package does not define', async () => {
+    await boot();
+    const error = await call('POST', BASE, erp('1.0.0', [settings(['default']), { ...settings(['Ops']), object: 'sys_team' }]), 422);
+    expect(error).toMatchObject({ code: 'VALIDATION_ERROR', details: { refusals: [{ path: 'data[1].sample' }] } });
+    expect(await listed()).toBeUndefined();
+  }, LIMIT_MS);
+
+  it.each([undefined, 'nerp_two'])('a needed row that links to a sample, in an unmanaged copy (namespace %s)', async (targetNamespace) => {
+    await boot();
+    const needed = { object: 'nerp_price', externalId: 'name', ...NEEDED, records: [{ name: 'List', product: 'Desk' }] };
+    const answer = await call('POST', BASE, { ...erp('1.0.0', [products(['Desk']), needed]), installMode: 'unmanaged', ...(targetNamespace ? { targetNamespace } : {}) });
+    expect(answer.seeded).toMatchObject({ inserted: 1, errors: 0 });
+    const [price] = await rows(`${targetNamespace ?? 'nerp'}_price`);
+    expect(price.product ?? null).toBeNull();
   }, LIMIT_MS);
 
   it('an unmanaged copy without the sample data', async () => {

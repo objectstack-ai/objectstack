@@ -380,6 +380,7 @@ const ar = {
         atMost: "حتى {{count}}",
         byLanguage: "يعتمد على لغة التثبيت",
         sampleNote: "تُحمَّل السجلات التجريبية مع التطبيق. يمكنك حذفها من هذه الصفحة بعد التثبيت.",
+        neededRecords: "السجلات التي يحتاجها التطبيق: {{total}}. تُحمَّل دائمًا، حتى بدون البيانات التجريبية: {{objects}}.",
         suggestsEveryone: "بعد التثبيت سيقترح منح «{{set}}» لجميع المستخدمين المسجّلين (موضع Everyone). لن يُمنح أي شيء حتى توافق.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'تعيد إعادة التثبيت تسجيل هذه الحزمة بما يلي:',
