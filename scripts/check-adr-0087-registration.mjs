@@ -565,7 +565,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'REX-N: the predicate set is pinned BY NAME, never by count': 3,
   'REX-U: unit pins on the operand grammar and the FROM-side reader': 24,
   'REX-L: the compiler is loaded only when a marker names the category': 6,
-  'RMR (#37447): the eighth category `runtime-member-retyped`, D9\'s sibling': 83,
+  'RMR (#37447): the eighth category `runtime-member-retyped`, D9\'s sibling': 122,
   'RMR-N: the eighth category\'s predicate set is pinned BY NAME, never by count': 3,
   'WS (#26220): ui workspace packages, `.tsx` modules, aliases and shims': 11,
   'IX (#26220): predicate 4 reads an `any` index signature; the entry may be `src/index.tsx`': 52,
@@ -5781,8 +5781,8 @@ export function packageReference(pkg, pkgDir, surfaceTexts) {
  * asks (which names exist) -- an unresolved `export *` is recorded instead, because
  * a name could hide behind it. It does cost for the question `runtime-member-retyped`
  * asks (a member's TYPE): a type that rests on an unresolved import is not read.
- * `memberTypeAt` reports the traces that leaves and that category refuses those as
- * unprovable; what leaves none is compared (#38379).
+ * `memberTypeAt` reports what a member's type rests on that did not resolve, and that
+ * category refuses it as unprovable (#38379).
  *
  * `noEntryTo` goes to `sourceEntryAt` for the entry this call reads.
  *
@@ -6359,8 +6359,7 @@ export function verifyRuntimeExportRetired(refs, { base, head, cwd, body, packag
 //      at `runtime-export-retired`; one ADDED at HEAD is refused too.
 //
 //      A member whose type rests, at either revision, on what this reader cannot
-//      resolve is refused as UNPROVABLE rather than compared, WHERE THAT LEAVES A
-//      TRACE. The reader resolves the package's own files, `lib.es2022` and a
+//      resolve is refused as UNPROVABLE rather than compared. The reader resolves the package's own files, `lib.es2022` and a
 //      workspace package root the entry RE-EXPORTS (`readExportSurface`). An import
 //      from another package, a DOM global and an `@types` global all stay
 //      unresolved. Measured, TypeScript 6.0.3: a bare reference to an unresolved
@@ -6368,8 +6367,7 @@ export function verifyRuntimeExportRetired(refs, { base, head, cwd, body, packag
 //      does a union with an unresolved type. A name is only its spelling -- one
 //      spelling can be two types at two revisions, and two spellings one -- and an
 //      `any` the reader produced is its own blindness, so SAME and DIFFERS would
-//      both be guesses (#4690). Two readings look for those traces, and either one
-//      refuses:
+//      both be guesses (#4690). Three readings look for it, and any one refuses:
 //        a. the member's own declaration names a type that does not resolve;
 //        b. the tree the checker prints the member's type from (`typeToTypeNode`,
 //           the tree `typeToString` prints) names a type that does not resolve, or
@@ -6377,12 +6375,20 @@ export function verifyRuntimeExportRetired(refs, { base, head, cwd, body, packag
 //           how an unresolved value reaches an inferred type (`async connect() {
 //           return createClient(); }` prints `() => Promise<any>`), how an
 //           unresolved name reaches a member through a local alias, and how either
-//           reaches a member with no declaration node of its own (a mapped type's).
+//           reaches a member with no declaration node of its own (a mapped type's);
+//        c. asked where (a) and (b) see nothing: the declaration is FOLLOWED
+//           (`unresolvedBehind`) through local aliases, `typeof`, the expressions an
+//           unannotated member is inferred from, a call's declared signatures and the
+//           type arguments a generic base is given, and some name on the way does not
+//           resolve. An operator, an overload or an inference can read an unresolved
+//           thing and print nothing of it: `keyof Routes` is `string | number |
+//           symbol`, and a call given an unresolved argument takes its first overload
+//           (#38379). On `main` that was `SlackLinkError.messageId` in
+//           `@objectstack/service-messaging`, typed by the `keyof` of a table that
+//           spreads an import.
 //      An `any` the declaration writes is compared as written. An `any` that
 //      arrives any other way is not told apart from the reader's own, and is
-//      refused with it. A type that rests on something unresolved and leaves
-//      NEITHER trace is compared, not refused: the roads are named under "What is
-//      deliberately NOT checked".
+//      refused with it.
 //   2. no-metadata-surface -- D9's predicate 2 (`exportMetadataSurfaceRead`),
 //      asked at BOTH revisions because the operand exists at both: neither the type
 //      nor the member is declared in a metadata surface, the type is no Zod
@@ -6398,27 +6404,18 @@ export function verifyRuntimeExportRetired(refs, { base, head, cwd, body, packag
 // TypeScript change is the compiler's to deliver at the consumer's site.
 // **That the claim is complete**, for the reason D9 gives.
 // **A static member of a class**, for the reason D9 gives.
-// **A type that rests on something unresolved WITHOUT A TRACE** (carried by #38379).
-// Predicate 1 reads traces. What leaves none is COMPARED, and "the SAME" or
-// "differs" is then a reading of this reader's blindness. Predicates 2 and 3 hold
-// on all of it, so no metadata prescription gets through. Three roads, each
-// measured through `verifyRuntimeMemberRetyped`; stated, not closed:
-//   a. Reading (b)'s `any` rule is a COUNT -- more `any` printed than written -- and
-//      not a position. A written `any` the printed type does not carry (`keyof any`,
-//      a conditional over `any`, the implementation signature under an overload, a
-//      setter beside its getter) leaves room for one produced `any`. That one
-//      arrives through a local alias or by INFERENCE: reading (a) reads type names,
-//      not calls. `async connect(k: keyof any) { return createClient(); }` writes
-//      one `any`, prints one, and is compared.
-//   b. An operator CONSUMES the unresolved type behind a local alias. `type K =
-//      keyof Routes`, `Routes` unresolved, is `string | number | symbol`: no name
-//      and no `any` prints, and no written `any` is needed. RMR-C1 pins the compare.
-//      A conditional type that checks an unresolved name prints its two branches
-//      the same way. Written on the member itself, `keyof Routes` is refused by
-//      reading (a).
-//   c. INFERENCE consumes it. An unresolved value passed to a local overloaded
-//      function matches the first overload, and the member prints that overload's
-//      return type. No reader of traces sees this one.
+// **Control flow through an unresolved call.** Reading (c) follows the expressions an
+// inferred member hands back, not the statements that narrow them. A type guard this
+// reader does not resolve narrows nothing here (`if (isGuest(who)) return who;`), and a
+// call that never returns is not known to, so the type is printed wider than it is and
+// is COMPARED (RMR-C1). Closing it would refuse every inferred member whose body calls
+// anything from outside, `console.log` included. Predicates 2 and 3 hold on it, so no
+// metadata prescription gets through. ADR-0087 D10 still describes the three roads
+// reading (c) closes as compared; its dated note is carried by the ADR revisions card.
+// **What reading (c) refuses beyond that.** Where an operator or an overload reads a
+// type, the whole of it is followed, also a part that does not decide the result; and a
+// member reached through an intersection, a union or a mapped type is refused when one
+// of their parts does not resolve. About one published member in a hundred.
 // **A local alias that prints by its own name** is compared as that name, whatever
 // its declaration rests on. That is by design: a change inside a type the member
 // names is not a retyping of the member (ADR-0087 D10, "What this does not decide").
@@ -6460,7 +6457,7 @@ function writtenAnyIn(declarations, ts) {
  * (reading (b) of predicate 1, see the header). Read off the node builder's own
  * tree, which is the tree `typeToString` prints, so what is judged is what is
  * compared. These are TRACES: a type can rest on something unresolved and leave
- * neither, and is then compared (the header names the roads; #38379):
+ * neither, which is what `unresolvedBehind` reads for (#38379):
  *
  *   - a type NAME with no declaration behind it. The checker prints an unresolved
  *     type as the name written, on a symbol it made up for the purpose. The
@@ -6498,14 +6495,306 @@ function unvouchedParts(checker, prop, type, ts) {
 }
 
 /**
+ * What a member's type rests on that this reader does not resolve and that leaves
+ * no trace (reading (c) of predicate 1, see the header). The declaration is
+ * FOLLOWED: through local aliases, `typeof`, the expressions an unannotated member
+ * is inferred from, a call's declared signatures, and the type arguments a generic
+ * base is given. Every name on the way is asked whether it resolves.
+ *
+ * Three ways to follow a name, because a type can use less than all of it:
+ *
+ *   - `print`: the name stands where the printed type would show it. One that IS
+ *     printed is compared by that name, by design, and is not followed.
+ *   - `read`:  an operator, an overload or an inference reads it, so all of it counts.
+ *   - `keys`:  only which members it has counts (`keyof`, the shape a member is
+ *     inherited through), so heritage is followed and a member's own type is not.
+ *
+ * @returns {{ name: string, file: string }[]} every unresolved name met, and where
+ */
+function unresolvedBehind(surface, members, prop, type, ts) {
+  const { checker, fromVirtual } = surface;
+  const K = ts.SyntaxKind;
+  const found = new Map();
+  const errored = new Map();
+  const at = (node) => fromVirtual(node.getSourceFile().fileName) ?? node.getSourceFile().fileName;
+  const miss = (node, into = found) => {
+    const name = node.getText().replace(/\s+/g, ' ').slice(0, 60);
+    if (!into.has(name)) into.set(name, { name, file: at(node) });
+  };
+  const resolved = (s) => (s && s.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(s) : s);
+  const symbolAt = (node) => resolved(checker.getSymbolAtLocation(node));
+  const isLib = (s) => s.declarations.every((d) => fromVirtual(d.getSourceFile().fileName) === null);
+
+  const printed = new Set();
+  const collect = (node) => {
+    if (ts.isIdentifier(node) && node.symbol) printed.add(resolved(node.symbol));
+    ts.forEachChild(node, collect);
+  };
+  const tree = checker.typeToTypeNode(type, undefined, ts.NodeBuilderFlags.NoTruncation | ts.NodeBuilderFlags.IgnoreErrors);
+  if (tree) collect(tree);
+
+  let seen;
+  let receivers;
+  // A type parameter of a class, interface or alias was met: what it stands for is
+  // written where that type is used, not where the member is declared.
+  let typeArgument = false;
+  const once = (node, mode) => {
+    const modes = seen.get(node) ?? new Set();
+    if (modes.has(mode) || modes.has('read')) return false;
+    seen.set(node, modes.add(mode));
+    return true;
+  };
+
+  /** `Drawer.displayName = 'Drawer'`: the assignment IS the member's declaration, and its value types it. */
+  const assignmentOf = (d) => [d, d.parent].find((n) => n && ts.isBinaryExpression(n) && n.operatorToken.kind === K.EqualsToken) ?? null;
+  /** An implementation under overloads is not on the type: its overloads are. */
+  const visible = (decls) => {
+    const signatures = decls.filter((d) => ts.isFunctionLike(d) && !d.body);
+    return signatures.length > 0 ? decls.filter((d) => !(ts.isFunctionLike(d) && d.body && !ts.isAccessor(d))) : decls;
+  };
+  const follow = (symbol, mode) => {
+    if (isLib(symbol) || (mode === 'print' && printed.has(symbol))) return;
+    for (const d of visible(symbol.declarations)) if (once(d, mode)) declaration(d, mode);
+  };
+  const typeName = (name, args, mode) => {
+    const s = symbolAt(name);
+    if (!s?.declarations?.length) { miss(name); return; }
+    if (s.flags & ts.SymbolFlags.TypeParameter) {
+      for (const d of s.declarations) {
+        if (!ts.isTypeParameterDeclaration(d) || ts.isFunctionLike(d.parent) || ts.isInferTypeNode(d.parent) || ts.isMappedTypeNode(d.parent)) continue;
+        typeArgument = true;
+        if (once(d, 'read')) for (const t of [d.constraint, d.default]) if (t) visit(t, 'read');
+      }
+      return;
+    }
+    const shown = mode === 'print' && printed.has(s);
+    const argMode = shown ? 'print' : mode === 'keys' && !typeArgument ? 'keys' : 'read';
+    for (const a of args ?? []) visit(a, argMode);
+    follow(s, mode);
+  };
+
+  /** A type node. */
+  function visit(node, mode) {
+    if (ts.isTypeReferenceNode(node)) return typeName(node.typeName, node.typeArguments, mode);
+    if (ts.isExpressionWithTypeArguments(node)) {
+      if (ts.isEntityNameExpression(node.expression)) return typeName(node.expression, node.typeArguments, mode);
+      return expr(node.expression, mode);
+    }
+    if (ts.isImportTypeNode(node)) {
+      const s = symbolAt(node.qualifier ?? node.argument.literal ?? node);
+      if (!s?.declarations?.length) return miss(node);
+      return node.qualifier ? typeName(node.qualifier, node.typeArguments, mode) : undefined;
+    }
+    if (ts.isTypeQueryNode(node)) return typeName(node.exprName, node.typeArguments, mode);
+    if (ts.isTypeOperatorNode(node)) return visit(node.type, node.operator === K.KeyOfKeyword ? 'keys' : mode);
+    if (ts.isIndexedAccessTypeNode(node)) {
+      const key = ts.isLiteralTypeNode(node.indexType) && ts.isStringLiteral(node.indexType.literal) ? node.indexType.literal.text : null;
+      const p = key === null ? undefined : checker.getPropertyOfType(checker.getTypeFromTypeNode(node.objectType), key);
+      if (p?.declarations?.length) { receivers.push(node.objectType); return follow(p, mode); }
+      visit(node.objectType, 'read');
+      return visit(node.indexType, 'read');
+    }
+    if (ts.isConditionalTypeNode(node)) {
+      visit(node.checkType, 'read'); visit(node.extendsType, 'read');
+      visit(node.trueType, mode); return visit(node.falseType, mode);
+    }
+    if (ts.isMappedTypeNode(node)) {
+      for (const t of [node.typeParameter.constraint, node.nameType]) if (t) visit(t, 'read');
+      return node.type && visit(node.type, mode);
+    }
+    if (ts.isTypeLiteralNode(node)) {
+      if (mode !== 'keys') for (const m of node.members) declaration(m, mode);
+      return undefined;
+    }
+    if (ts.isFunctionTypeNode(node) || ts.isConstructorTypeNode(node)) return declaration(node, mode);
+    if (ts.isTemplateLiteralTypeNode(node)) return ts.forEachChild(node, (c) => { if (ts.isTemplateLiteralTypeSpan(c)) visit(c.type, 'read'); });
+    return ts.forEachChild(node, (c) => { if (ts.isTypeNode(c) || ts.isNamedTupleMember(c)) visit(c, mode); });
+  }
+
+  /** What decides the type a declaration gives its name. */
+  function declaration(d, mode) {
+    if (ts.isTypeAliasDeclaration(d)) return visit(d.type, mode);
+    if (ts.isInterfaceDeclaration(d) || ts.isClassLike(d)) {
+      for (const h of d.heritageClauses ?? []) if (h.token === K.ExtendsKeyword) for (const t of h.types) visit(t, mode === 'keys' ? 'keys' : 'read');
+      if (mode !== 'keys') for (const m of d.members) declaration(m, 'read');
+      return undefined;
+    }
+    if (ts.isFunctionLike(d)) {
+      for (const p of d.typeParameters ?? []) for (const t of [p.constraint, p.default]) if (t) visit(t, mode);
+      for (const p of d.parameters) declaration(p, mode);
+      if (d.type) return visit(d.type, mode);
+      if (!d.body || ts.isConstructorDeclaration(d) || ts.isSetAccessor(d)) return undefined;
+      return ts.isBlock(d.body) ? returned(d.body, mode) : expr(d.body, mode);
+    }
+    if (ts.isBindingElement(d)) {
+      if (d.initializer) expr(d.initializer, 'read');
+      let owner = d.parent.parent;
+      while (ts.isBindingElement(owner)) owner = owner.parent.parent;
+      return declaration(owner, 'read');
+    }
+    if (ts.isShorthandPropertyAssignment(d)) {
+      const s = resolved(checker.getShorthandAssignmentValueSymbol(d));
+      return s?.declarations?.length ? follow(s, mode) : miss(d.name);
+    }
+    if (ts.isSpreadAssignment(d) || ts.isExportAssignment(d)) return expr(d.expression, mode);
+    if (ts.isVariableDeclaration(d) || ts.isParameter(d) || ts.isPropertySignature(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d)) {
+      if (d.type) return visit(d.type, mode);
+      if (d.initializer) return expr(d.initializer, mode);
+      return ts.isParameter(d) ? contextual(d.parent) : assigned(d);
+    }
+    const assignment = assignmentOf(d);
+    return assignment ? expr(assignment.right, mode) : undefined;
+  }
+
+  /** The expressions a function body hands back, nested functions left alone. */
+  function returned(body, mode) {
+    const walk = (n) => {
+      if (ts.isFunctionLike(n) || ts.isClassLike(n)) return;
+      if ((ts.isReturnStatement(n) || ts.isYieldExpression(n)) && n.expression) expr(n.expression, mode);
+      ts.forEachChild(n, walk);
+    };
+    walk(body);
+  }
+
+  /** A parameter with no annotation takes its type from what its function is handed to. */
+  function contextual(fn) {
+    if (!ts.isExpression(fn) && !ts.isObjectLiteralElementLike(fn)) return;
+    let top = fn;
+    while (ts.isExpression(top.parent) || ts.isObjectLiteralElementLike(top.parent)) top = top.parent;
+    const owner = top.parent;
+    if ((ts.isVariableDeclaration(owner) || ts.isPropertyDeclaration(owner)) && owner.type) visit(owner.type, 'read');
+    else if (once(top, 'read')) expr(top, 'read');
+  }
+
+  /** A variable or a property with neither annotation nor initialiser is typed by what is assigned to it. */
+  function assigned(d) {
+    const loop = ts.isVariableDeclaration(d) ? d.parent.parent : null;
+    if (loop && ts.isForOfStatement(loop)) { expr(loop.expression, 'read'); return; }
+    const own = checker.getSymbolAtLocation(d.name);
+    let scope = d.parent;
+    while (!ts.isFunctionLike(scope) && !ts.isClassLike(scope) && !ts.isSourceFile(scope)) scope = scope.parent;
+    const walk = (n) => {
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === K.EqualsToken) {
+        const left = ts.isPropertyAccessExpression(n.left) ? n.left.name : n.left;
+        if (own && ts.isIdentifier(left) && checker.getSymbolAtLocation(left) === own) expr(n.right, 'read');
+      }
+      ts.forEachChild(n, walk);
+    };
+    walk(scope);
+  }
+
+  /** The one annotated, non-generic signature a call can only mean, or null. */
+  function soleSignature(call) {
+    const callee = call.expression;
+    const s = ts.isIdentifier(callee) ? symbolAt(callee) : ts.isPropertyAccessExpression(callee) ? symbolAt(callee.name) : null;
+    if (!s?.declarations || s.declarations.length !== 1 || isLib(s)) return null;
+    const d = s.declarations[0];
+    const fn = ts.isFunctionLike(d) ? d : [d.type, d.initializer].find(Boolean);
+    return fn && ts.isFunctionLike(fn) && fn.type && !fn.typeParameters ? fn : null;
+  }
+
+  /** An expression an inferred type comes from. */
+  function expr(node, mode) {
+    const t = checker.getTypeAtLocation(node);
+    // The checker's own `any` for what it could not type, as against a written one.
+    if (t.flags & ts.TypeFlags.Any && t.intrinsicName === 'error') miss(node, errored);
+    if (ts.isIdentifier(node)) {
+      if (node.text === 'undefined' || node.text === 'arguments') return undefined;
+      const s = symbolAt(node);
+      return s?.declarations?.length ? follow(s, mode) : miss(node);
+    }
+    if (ts.isPropertyAccessExpression(node)) {
+      const s = symbolAt(node.name);
+      if (!s?.declarations?.length) return expr(node.expression, 'read');
+      if (isLib(s)) return expr(node.expression, mode);
+      receivers.push(node.expression);
+      return follow(s, mode);
+    }
+    if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) {
+      const sole = ts.isCallExpression(node) ? soleSignature(node) : null;
+      if (sole) {
+        if (ts.isPropertyAccessExpression(node.expression)) receivers.push(node.expression.expression);
+        return once(sole.type, mode) ? visit(sole.type, mode) : undefined;
+      }
+      expr(ts.isTaggedTemplateExpression(node) ? node.tag : node.expression, mode);
+      if (ts.isNewExpression(node) && node.typeArguments) return node.typeArguments.forEach((a) => visit(a, mode));
+      for (const a of node.typeArguments ?? []) visit(a, 'read');
+      if (ts.isTaggedTemplateExpression(node)) return ts.forEachChild(node.template, (c) => { if (ts.isTemplateSpan(c)) expr(c.expression, 'read'); });
+      if (ts.isNewExpression(node) && !symbolAt(node.expression)?.declarations?.some((d) => d.typeParameters)) return undefined;
+      for (const a of node.arguments ?? []) expr(a, 'read');
+      return undefined;
+    }
+    if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {
+      return ts.isConstTypeReference(node.type) ? expr(node.expression, mode) : visit(node.type, mode);
+    }
+    if (ts.isSatisfiesExpression(node)) return expr(node.expression, mode);
+    if (ts.isConditionalExpression(node)) { expr(node.whenTrue, mode); return expr(node.whenFalse, mode); }
+    if (ts.isBinaryExpression(node)) {
+      const op = node.operatorToken.kind;
+      if (op === K.CommaToken || op === K.EqualsToken) return expr(node.right, mode);
+      if (COMPARISONS(ts).has(op)) return undefined;
+      const logical = op === K.BarBarToken || op === K.AmpersandAmpersandToken || op === K.QuestionQuestionToken;
+      expr(node.left, logical ? mode : 'read');
+      return expr(node.right, logical ? mode : 'read');
+    }
+    if (ts.isPrefixUnaryExpression(node) && node.operator === K.ExclamationToken) return undefined;
+    if (ts.isTypeOfExpression(node) || ts.isVoidExpression(node) || ts.isDeleteExpression(node) || ts.isTemplateExpression(node)) return undefined;
+    if (ts.isFunctionLike(node) || ts.isClassLike(node)) return declaration(node, mode);
+    if (ts.isObjectLiteralExpression(node)) {
+      for (const p of node.properties) if (mode !== 'keys' || ts.isSpreadAssignment(p)) declaration(p, mode);
+      return undefined;
+    }
+    return ts.forEachChild(node, (c) => { if (ts.isExpression(c)) expr(c, mode); });
+  }
+
+  const decls = visible(prop.declarations ?? []);
+  const own = members.symbol.declarations ?? [];
+  const bare = (t) => (t && ts.isParenthesizedTypeNode(t) ? bare(t.type) : t);
+  const holders = new Set(own.flatMap((d) => [d, ts.isTypeAliasDeclaration(d) ? bare(d.type) : d.type ?? d.initializer]));
+  // A class or interface base this reader resolves holds the member as its own: a
+  // second base that does not resolve cannot give it another type (TS2320).
+  for (const d of holders) {
+    for (const h of d?.heritageClauses ?? []) {
+      if (h.token !== K.ExtendsKeyword) continue;
+      for (const t of h.types) {
+        for (const b of symbolAt(t.expression)?.declarations ?? []) if (ts.isInterfaceDeclaration(b) || ts.isClassLike(b)) holders.add(b);
+      }
+    }
+  }
+  const walkAll = () => {
+    seen = new Map();
+    receivers = [];
+    for (const d of decls) declaration(d, 'print');
+    // Not declared on the type itself (inherited, mapped, generic): what the type is
+    // built from decides the member too.
+    if (typeArgument || decls.length === 0 || !decls.every((d) => holders.has(d.parent) || assignmentOf(d))) {
+      for (const d of own) if (once(d, 'keys')) declaration(d, 'keys');
+    }
+    if (typeArgument) for (let i = 0; i < receivers.length; i++) (ts.isTypeNode(receivers[i]) ? visit : expr)(receivers[i], 'keys');
+  };
+  walkAll();
+  // A type parameter met halfway changes how the arguments before it are read.
+  if (typeArgument) walkAll();
+  return [...(found.size > 0 ? found : errored).values()];
+}
+
+/** The operators whose result is `boolean` whatever they are given. */
+const COMPARISONS = (ts) => new Set([
+  ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.LessThanToken, ts.SyntaxKind.LessThanEqualsToken,
+  ts.SyntaxKind.GreaterThanToken, ts.SyntaxKind.GreaterThanEqualsToken, ts.SyntaxKind.InKeyword, ts.SyntaxKind.InstanceOfKeyword,
+]);
+
+/**
  * One member of an exported type at one rev, as predicate 1 compares it: its
  * printed declared type and optionality, every type name its declaration names
- * that the reader could not resolve (`unresolved`), and what the printed type
- * itself rests on that the reader cannot vouch for (`unvouched`).
+ * that the reader could not resolve (`unresolved`), what the printed type itself
+ * rests on that the reader cannot vouch for (`unvouched`), and, where neither shows
+ * anything, what the type rests on without showing it (`behind`).
  *
  * @returns {{ state: 'not-exported'|'unreadable'|'absent', why?: string, members?: object }
  *         | { state: 'ok', members: object, prop: object, declared: string, printed: string,
- *             unresolved: string[], unvouched: string[] }}
+ *             unresolved: string[], unvouched: string[], behind: {name: string, file: string}[] }}
  */
 function memberTypeAt(surface, typeName, memberName, ts) {
   const members = membersOf(surface, typeName, ts);
@@ -6530,8 +6819,16 @@ function memberTypeAt(surface, typeName, memberName, ts) {
     ts.forEachChild(node, visit);
   };
   for (const d of prop.declarations ?? []) ts.forEachChild(d, visit);
-  return { state: 'ok', members, prop, declared, printed, unresolved: [...new Set(unresolved)], unvouched: unvouchedParts(checker, prop, type, ts) };
+  const unvouched = unvouchedParts(checker, prop, type, ts);
+  const behind = unresolved.length + unvouched.length > 0 ? [] : unresolvedBehind(surface, members, prop, type, ts);
+  return { state: 'ok', members, prop, declared, printed, unresolved: [...new Set(unresolved)], unvouched, behind };
 }
+
+/** What an author can do about a member predicate 1 cannot prove, by the side it fails on. */
+const NO_REMEDY_AT_BASE =
+  '      The merge base cannot be rewritten, so there is no remedy here: a member that is unprovable there cannot\n' +
+  '      be claimed under this category.';
+const REMEDY_AT_HEAD = '      To claim this member here, declare its type in full at HEAD, in names this package declares.';
 
 /**
  * Verify one `runtime-member-retyped` claim: the three predicates, all three, by
@@ -6640,10 +6937,22 @@ export function verifyRuntimeMemberRetyped(refs, { base, head, cwd, body, packag
         '      global and an `@types` global do not resolve: a bare reference to such a type prints as the name written,\n' +
         '      and such a value as `any`. So SAME and DIFFERS would both be guesses -- refused, never guessed (#4690).\n' +
         '      An `any` the member\'s own declaration writes is compared as written.\n' +
-        (unvouched.includes('base')
-          ? '      The merge base cannot be rewritten, so there is no remedy here: a member that is unprovable there cannot\n' +
-            '      be claimed under this category.'
-          : '      To claim this member here, declare its type in full at HEAD, in names this package declares.'),
+        (unvouched.includes('base') ? NO_REMEDY_AT_BASE : REMEDY_AT_HEAD),
+      );
+      continue;
+    }
+    // Neither shows anything and the type still rests on it: `keyof`, a conditional
+    // type or an overload consumed the unresolved thing (#38379).
+    const behind = ['base', 'head'].filter((side) => sides[side].behind.length > 0);
+    if (behind.length > 0) {
+      problems.push(
+        `${tag(op)} cannot be proven: the type of \`${op.spelling}\` rests on a name this reader does not resolve,\n` +
+        '      and the printed type does not show it.\n' +
+        behind.map((side) => `        at ${where[side]}, \`${sides[side].printed.slice(0, 140)}\` rests on ` +
+          sides[side].behind.map((b) => `\`${b.name}\` (${b.file})`).join(', ')).join(';\n') + '.\n' +
+        '      An operator, an overload or an inference reads the unresolved thing, and what it makes of it is this\n' +
+        '      reader\'s blindness. So SAME and DIFFERS would both be guesses -- refused, never guessed (#4690).\n' +
+        (behind.includes('base') ? NO_REMEDY_AT_BASE : REMEDY_AT_HEAD),
       );
       continue;
     }
@@ -6651,7 +6960,8 @@ export function verifyRuntimeMemberRetyped(refs, { base, head, cwd, body, packag
       problems.push(
         `${tag(op)} is false: the declared type of \`${op.spelling}\` is the SAME at both revisions\n` +
         `      (\`${op.member}${sides.base.declared.slice(0, 140)}\`), so nothing was retyped and the compiler has no break to deliver on it.\n` +
-        '      If a type it NAMES changed shape, that type\'s member is the operand to name.',
+        '      If a type it NAMES changed shape, that type\'s member is the operand to name. What this reading\n' +
+        '      does not see is named in ADR-0087 D10, "What this does not decide".',
       );
       continue;
     }
@@ -10095,8 +10405,8 @@ function selfTest() {
 
   // RMR-R12..R15: reading (b). The declaration names nothing unresolved and the type
   // still rests on it, so the PRINTED type is what is asked. Every bare import is
-  // unresolved here, and what does not resolve still prints: a value as `any`, a
-  // type as the name written. Without this reading R12 was refused as "the SAME at
+  // unresolved here, and these four print what did not resolve: a value as `any`, a
+  // type as the name written (R18 on is what prints nothing). Without this reading R12 was refused as "the SAME at
   // both revisions" and R13, R14 and R15 were admitted as retyped -- each one a guess.
   const RMR_SESSION_INDEX = `${RMR_INDEX}export { AuthSession } from './session.js';\n`;
   const RMR_SESSION = (signature, call = 'createClient()') =>
@@ -10153,23 +10463,94 @@ function selfTest() {
     head: RMR_TYPES('  updateUser: (data: Record<string, any>) => Promise<void>;\n'),
   }))));
 
-  // RMR-C1: STATED, NOT CLOSED -- road (b) of the header, carried by #38379. This
-  // pins what the gate DOES, not what it should. `keyof` consumes the unresolved type
-  // behind a local alias, so no name and no `any` prints: the member's key moved
-  // from one unresolved table to another and the reader says "the SAME". When #38379
-  // closes the road this case turns into an unprovable refusal -- change it then,
-  // deliberately, and the ADR's "without a trace" item with it.
+  // RMR-R18..R25: reading (c), #38379. The unresolved thing is CONSUMED, so neither the
+  // declaration nor the printed type shows it, and each of these was compared before.
+  const RMR_BEHIND = (operand, baseSrc, headSrc) => run(mk(RMR_FIXTURE([operand], {
+    head: RMR_TYPES(),
+    body: `- FROM \`${operand}\` in its old form TO the same member in its new one.`,
+    baseFiles: { [rmrPath('src/index.ts')]: `${RMR_INDEX}export * from './behind.js';\n`, [rmrPath('src/behind.ts')]: baseSrc },
+    files: { [rmrPath('src/behind.ts')]: headSrc },
+  })));
+  const BEHIND = /cannot be proven: the type of `[\w.]+` rests on a name this reader does not resolve,\s+and the printed type does not show it/;
   {
+    // R18: `keyof` of an unresolved type behind a local alias, the key moved from one
+    // table to another. This was RMR-C1, pinned as "the SAME at both revisions".
     const ROUTER = (routes) =>
       "import type { ApiRoutes, AdminRoutes } from '@objectstack/spec/api';\n" +
       `type RouteKey = keyof ${routes};\n` +
       'export class Router {\n  getRoute(type: RouteKey): string { return String(type); }\n}\n';
-    red('RMR-C1 STATED, NOT CLOSED (#38379): `keyof` of an UNRESOLVED type behind a local alias leaves no trace and is COMPARED', run(mk(RMR_FIXTURE(['Router.getRoute'], {
-      head: RMR_TYPES(),
-      body: '- FROM `Router.getRoute` keyed by one route table TO the same member keyed by another.',
-      baseFiles: { [rmrPath('src/index.ts')]: `${RMR_INDEX}export { Router } from './router.js';\n`, [rmrPath('src/router.ts')]: ROUTER('ApiRoutes') },
-      files: { [rmrPath('src/router.ts')]: ROUTER('AdminRoutes') },
-    }))), [P1, /is the SAME at both revisions/, /getRoute: \(type: string \| number \| symbol\) => string/]);
+    const res = RMR_BEHIND('Router.getRoute', ROUTER('ApiRoutes'), ROUTER('AdminRoutes'));
+    red('RMR-R18 `keyof` of an UNRESOLVED type behind a local alias is refused as unprovable, never "the SAME"', res, [
+      P1, BEHIND, /at the merge base, `\(type: string \| number \| symbol\) => string` rests on `ApiRoutes` \(ui\/packages\/auth\/src\/behind\.ts\)/,
+      /at HEAD, `[^`]+` rests on `AdminRoutes`/, /The merge base cannot be rewritten/,
+    ]);
+    assert(!/is the SAME at both revisions/.test(res.problems.map((p) => p.message).join('\n')), 'RMR-R18b: two blind readings are not "the SAME"');
+  }
+  // R19: a written `any` that never prints left room for the one the reader produced.
+  red('RMR-R19 a produced `any` hidden by a written one that does not print is refused as unprovable', RMR_BEHIND('Link.connect',
+    'export class Link {\n  async connect(k: keyof any): Promise<string> { return String(k); }\n}\n',
+    "import { createClient } from 'better-auth/client';\nexport class Link {\n  async connect(k: keyof any) { return createClient(k); }\n}\n",
+  ), [P1, BEHIND, /at HEAD, `[^`]*Promise<any>` rests on `createClient`/, /declare its type in full at HEAD/]);
+  // R20: inference through a local overloaded function takes its first overload, and
+  // R21: the same one call away, in a helper the declaration does not show.
+  const PICK = "import { createClient } from 'better-auth/client';\n" +
+    'function pick(x: string): string;\nfunction pick(x: number): number;\nfunction pick(x: unknown): unknown { return x; }\n' +
+    'function helper() { return pick(createClient()); }\n';
+  const LINK = (body) => `${PICK}export class Link {\n  connect() { return ${body}; }\n}\n`;
+  red('RMR-R20 an overload matched by an UNRESOLVED value is refused as unprovable, never admitted as retyped',
+    RMR_BEHIND('Link.connect', LINK('1'), LINK('pick(createClient())')), [P1, BEHIND, /at HEAD, `\(\) => string` rests on `createClient`/]);
+  red('RMR-R21 the same consumption one call away, in a local helper, is refused too',
+    RMR_BEHIND('Link.connect', LINK('1'), LINK('helper()')), [P1, BEHIND, /at HEAD, `\(\) => string` rests on `createClient`/]);
+  // R22: a conditional type behind an alias. R23: the type argument of a generic base.
+  const FAR = "import type { Foreign } from '@objectstack/spec/api';\n";
+  red('RMR-R22 a conditional type that checks an UNRESOLVED name behind an alias is refused as unprovable',
+    RMR_BEHIND('Flags.mode', 'export interface Flags { mode: number }\n', `${FAR}type Mode = Foreign extends string ? 'a' : 'b';\nexport interface Flags { mode: Mode }\n`),
+    [P1, BEHIND, /rests on `Foreign`/]);
+  red('RMR-R23 a member inherited from a generic base given an UNRESOLVED argument is refused as unprovable',
+    RMR_BEHIND('Keyed.key', 'interface Base<T> { key: keyof T }\nexport interface Keyed extends Base<{ id: string }> {}\n',
+      `${FAR}interface Base<T> { key: keyof T }\nexport interface Keyed extends Base<Foreign> {}\n`),
+    [P1, BEHIND, /at HEAD, `string \| number \| symbol` rests on `Foreign`/]);
+  // R24: every NAME resolves or has no symbol to ask, and the checker still types the
+  // expression as its own error type. That is the `intrinsicName` this reading leans on.
+  red('RMR-R24 an expression the checker could not type is refused, although no name on the way is unresolved',
+    RMR_BEHIND('Link.connect', LINK('1'), LINK('pick(this.session)').replace('class Link', "class Link extends createClient")),
+    [P1, BEHIND, /at HEAD, `\(\) => string` rests on `this\.session`/]);
+  // R25: the table a `keyof typeof` reads spreads an import: the in-tree case's shape.
+  red('RMR-R25 `keyof typeof` a table that SPREADS an unresolved value is refused as unprovable',
+    RMR_BEHIND('Note.id', 'export interface Note { id: string }\n',
+      "import { SHARED } from '@objectstack/spec/api';\nconst table = { ...SHARED, own: 'x' };\ntype Id = keyof typeof table;\nexport interface Note { id: Id }\n"),
+    [P1, BEHIND, /rests on `SHARED`/]);
+
+  // RMR-G8..G10: what reading (c) must not refuse. G8 is the named compare, by design:
+  // the member prints `Session` by name, whatever `Session` holds.
+  green('RMR-G8 a type the member prints BY NAME is compared as that name, although it holds an unresolved one',
+    RMR_BEHIND('Link.open', `${FAR}export interface Session { raw: Foreign }\nexport interface Link { open: () => Session }\n`,
+      `${FAR}export interface Session { raw: Foreign }\nexport interface Link { open: () => Session | null }\n`));
+  green('RMR-G9 `keyof`, an overload and a generic base that all RESOLVE are read and admitted',
+    RMR_BEHIND('Keyed.key', `${PICK}interface Base<T> { key: keyof T }\nexport interface Keyed extends Base<{ id: string }> {}\n`,
+      `${PICK}const table = { a: 1, b: pick(2) };\ninterface Base<T> { key: keyof T }\nexport interface Keyed extends Base<typeof table> {}\n`));
+  green('RMR-G10 an unresolved value the type does NOT rest on is no refusal: an annotated call decides its own result',
+    RMR_BEHIND('Link.connect', LINK('1'), `${PICK}function label(x: unknown): string { return String(x); }\n` +
+      'export class Link {\n  connect() { createClient(); return label(createClient()); }\n}\n'));
+  // G11: a member ASSIGNED onto an exported value is typed by what is assigned, not by
+  // what the value itself rests on -- `displayName` on every component of `@object-ui/components`.
+  const PANEL = (value) => "import { createClient } from 'better-auth/client';\n" +
+    `function pick(x: string): string;\nfunction pick(x: number): number;\nfunction pick(x: unknown): unknown { return x; }\n` +
+    `export const Panel = (client = createClient()) => client;\nPanel.label = ${value};\n`;
+  green('RMR-G11 a member assigned onto a value that rests on an unresolved one is read on what is assigned',
+    RMR_BEHIND('Panel.label', PANEL("'x'"), PANEL('1')));
+  red('RMR-R26 and one assigned from an overload an UNRESOLVED value matched is refused as unprovable',
+    RMR_BEHIND('Panel.label', PANEL('1'), PANEL('pick(createClient())')), [P1, BEHIND, /rests on `createClient`/]);
+
+  // RMR-C1: STATED, NOT CLOSED -- control flow (the header's "What is deliberately NOT
+  // checked"). The guard does not resolve, so it narrows nothing here and the member
+  // prints the wider type at both revisions. This pins what the gate DOES; a change
+  // that closes it changes this case, deliberately, and the header with it.
+  {
+    const GATE = (guard) => "import { isGuest, isStaff } from '@objectstack/spec/api';\n" +
+      `export class Gate {\n  who(x: string | number) { if (${guard}(x)) return x; return null; }\n}\n`;
+    red('RMR-C1 STATED, NOT CLOSED: a type guard that does not resolve narrows nothing, and the member is COMPARED',
+      RMR_BEHIND('Gate.who', GATE('isGuest'), GATE('isStaff')), [P1, /is the SAME at both revisions/, /named in ADR-0087 D10/]);
   }
 
   // RMR-G5: the LITERAL-SUBPATH operand, which `HOW` advertises and this function
