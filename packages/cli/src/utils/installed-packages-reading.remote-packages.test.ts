@@ -10,7 +10,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Loaded here, not inside a case: the source under test imports them when it runs.
+import '@objectstack/cloud-connection';
 import '@objectstack/metadata-protocol';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/system';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { TursoDriver } from '@objectstack/driver-turso';
 import { packagesNotKnownHere } from './installed-packages-reading.js';
