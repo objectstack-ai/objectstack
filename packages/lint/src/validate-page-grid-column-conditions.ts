@@ -30,7 +30,7 @@
  */
 
 import { validateExpression } from '@objectstack/formula';
-import { gridColumnCellWhenIssue, gridColumnVisibleWhenIssue, gridLineFields, GRID_COLUMN_CELL_SLOTS } from './grid-column-condition-reads.js';
+import { gridColumnCellWhenIssue, gridColumnVisibleWhenIssue, GRID_COLUMN_CELL_SLOTS } from './grid-column-condition-reads.js';
 import { recordsOf } from './object-graph.js';
 import { walkPageComponents, type AnyRec, type WalkedComponent } from './page-walk.js';
 import { celSourceOf, gridColumnHeadersOf } from './validate-expressions.js';
@@ -119,7 +119,7 @@ export function validatePageGridColumnConditions(stack: AnyRec): PageGridColumnC
             const message = (source && (slot === 'visibleWhen'
               ? gridColumnVisibleWhenIssue(source, header)
               : gridColumnCellWhenIssue(slot, source, {
-                line: { name: list.child, fields: gridLineFields(headerOf(list.child).fields, recordsOf(list.columns)) },
+                line: { name: list.child, fields: headerOf(list.child).fields, columns: list.columns },
                 header,
               }))) || otherRefusal(raw);
             if (!message) continue;

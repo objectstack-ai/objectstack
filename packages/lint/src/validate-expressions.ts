@@ -133,7 +133,7 @@ import {
   ruleMessageTranslationIssues,
   VALIDATION_MESSAGE_SLOT,
 } from './validate-rule-message-templates.js';
-import { gridColumnCellWhenIssue, gridColumnVisibleWhenIssue, gridLineFields, type GridColumnHeader } from './grid-column-condition-reads.js';
+import { gridColumnCellWhenIssue, gridColumnVisibleWhenIssue, type GridColumnHeader } from './grid-column-condition-reads.js';
 import { workingDayElsewhereMessage, workingDayValueSiteIssues } from './validate-working-day-sites.js';
 // [#15137] The `value`-role half. Same two published primitives the engine
 // composes at `registerFlow` (`FlowEvaluation.valueEnvelopeRefusals`), in the
@@ -3465,7 +3465,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     const childName = typeof fieldGroup.relatedList === 'string' ? fieldGroup.relatedList.split('.')[0] : undefined;
     const line = {
       name: childName,
-      fields: gridLineFields(childName ? fieldIndex.get(childName) : undefined, recordsOf(fieldGroup.formColumns)),
+      fields: childName ? fieldIndex.get(childName) : undefined,
+      columns: fieldGroup.formColumns,
     };
     for (const gridColumn of recordsOf(fieldGroup.formColumns)) {
       const raw: unknown = gridColumn.visibleWhen;

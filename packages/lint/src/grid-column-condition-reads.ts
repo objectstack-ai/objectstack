@@ -31,6 +31,7 @@ import {
 } from '@objectstack/formula';
 import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
 import { unboundFlowCelRoots } from './flow-cel-root-scope.js';
+import { recordsOf } from './object-graph.js';
 
 /** The one root the grid binds for the predicate. */
 const HEADER_ROOT = 'parent';
@@ -147,8 +148,8 @@ export const GRID_COLUMN_CELL_SLOTS = Object.keys(CELL_CONSEQUENCE) as readonly 
 
 /** [#47896] The two records a cell rule reads. Without `fields`, only the root of a read is judged. */
 export interface GridCellRecords {
-  /** The object the lines are records of, and the names a line of this grid holds. */
-  line: { name: string | undefined; fields?: readonly string[] };
+  /** The object the lines are records of, with the columns of the grid that draws them. */
+  line: { name: string | undefined; fields?: readonly string[]; columns: unknown };
   header: GridColumnHeader;
 }
 
@@ -157,13 +158,10 @@ export interface GridCellRecords {
  * computed columns, whose value the grid writes into the line under the
  * column's own name. `undefined` when the stack does not declare the object.
  */
-export function gridLineFields(
-  objectFields: readonly string[] | undefined,
-  columns: ReadonlyArray<Readonly<Record<string, unknown>>>,
-): readonly string[] | undefined {
-  if (!objectFields?.length) return undefined;
-  const computed = columns.flatMap((c) => (c.computed === true && typeof c.name === 'string' ? [c.name] : []));
-  return [...objectFields, ...computed];
+function lineFields({ fields, columns }: GridCellRecords['line']): readonly string[] | undefined {
+  if (!fields?.length) return undefined;
+  const computed = recordsOf(columns).flatMap((c) => (c.computed === true && typeof c.name === 'string' ? [c.name] : []));
+  return [...fields, ...computed];
 }
 
 /**
@@ -190,9 +188,9 @@ export function gridColumnCellWhenIssue(
       `${CELL_CONSEQUENCE[slot]} ${spelling}`
     );
   }
-  for (const [root, holder, { name, fields }] of [
-    ['record', 'line', line],
-    [HEADER_ROOT, 'header', header],
+  for (const [root, holder, name, fields] of [
+    ['record', 'line', line.name, lineFields(line)],
+    [HEADER_ROOT, 'header', header.name, header.fields],
   ] as const) {
     const reads = fieldReads(source, root, fields);
     if (reads?.unknown === undefined) continue;

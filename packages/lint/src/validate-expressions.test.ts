@@ -4429,8 +4429,9 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
     // [#26646] One `fieldGroups[]` entry: its section predicate, and its
     // `key` for the location.
     receiver: 'fieldGroup',
-    // [#46538] `formColumns`: each line grid column's own predicate.
-    expected: ['formColumns', 'key', 'visibleWhen'],
+    // [#46538] `formColumns`: each line grid column's own predicate; [#47896]
+    // `relatedList`: the child object whose fields its cell rules read.
+    expected: ['formColumns', 'key', 'relatedList', 'visibleWhen'],
     declaredBy: 'ObjectFieldGroupSchema',
     keys: () => shapeKeysOf(ObjectFieldGroupSchema),
   },
