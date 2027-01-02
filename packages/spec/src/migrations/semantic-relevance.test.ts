@@ -101,6 +101,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:formula-computed-date-subtraction-refused': ['objects', 'objectExtensions'],
   '19:cel-decimal-beside-text-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
+  '19:optional-value-as-function-argument-refused':
+    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'assignmentRules', 'flows', 'data'],
   '19:cel-equality-ahead-of-a-mismatch-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:cel-list-equality-refused':

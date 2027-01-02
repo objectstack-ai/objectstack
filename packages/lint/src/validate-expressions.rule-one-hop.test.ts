@@ -357,7 +357,8 @@ describe('[#44269] an own nullable field an enclosing `conditional` proves set',
       ['a test of `record.a` for `previous.a`', gate('record.a != null', script('previous.a > 1')), ['then.condition']],
     ] as const) {
       it(`⭐ LIT: ${door} still refuses under ${title}`, () => {
-        const errors = judge(rule);
+        // [#48015] The call on the optional read is refused beside it, in its own words.
+        const errors = judge(rule).filter((e) => !e.message.includes('`isBlank()` cannot be applied to one'));
         expect(errors.map((e) => e.path?.replace(/^.*validations\[0\]\./, '')), JSON.stringify(errors)).toEqual(slots);
         for (const e of errors) {
           expect([e.rule, e.severity]).toEqual(['expression-invalid', 'error']);
@@ -417,8 +418,11 @@ describe('[#44585] a null test on the optional read is no guard at any door', ()
       ['a `when` over a read through the reference', gate('!isBlank(record.?inv)', HOP), gate('!isBlank(record.inv)', HOP), 'inv'],
       ['the `otherwise` of `isBlank`', gate('isBlank(record.?inv)', script("record.s == 'never'"), HOP), gate('isBlank(record.inv)', script("record.s == 'never'"), HOP), 'inv'],
     ])(`${door} refuses %s and names the plain spelling, which passes`, (_title, optional, plain, field) => {
-      const errors = judge(optional);
-      expect(errors.map((e) => [e.rule, e.severity]), JSON.stringify(errors)).toEqual([['expression-invalid', 'error']]);
+      const found = judge(optional);
+      expect(found.map((e) => [e.rule, e.severity]), JSON.stringify(found)).toEqual(Array(2).fill(['expression-invalid', 'error']));
+      // [#48015] The call itself is refused too: `isBlank()` takes no optional value.
+      const errors = found.filter((e) => !e.message.includes('`isBlank()` cannot be applied to one'));
+      expect(errors).toHaveLength(1);
       expect(errors[0]!.message).toContain(`A null test spelled \`record.?${field}\` does not guard it`);
       expect(errors[0]!.message).toContain(`Test \`record.${field}\`.`);
       expect(judge(plain)).toEqual([]);
