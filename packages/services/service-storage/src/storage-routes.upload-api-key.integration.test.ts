@@ -124,7 +124,7 @@ describe('the upload routes take an API key as its owner', () => {
     });
 
     const services = new Map<string, unknown>();
-    const ready: Array<() => Promise<void> | void> = [];
+    const hooks: Array<[string, () => Promise<void> | void]> = [];
     const mount = (m: string) => (path: string, handler: RouteHandler) => { routes.set(`${m} ${path}`, handler); };
     const getService = <T>(name: string): T => {
       if (!services.has(name)) throw new Error(`service '${name}' not registered`);
@@ -134,7 +134,7 @@ describe('the upload routes take an API key as its owner', () => {
       logger: quiet(),
       registerService: (name: string, svc: unknown) => { services.set(name, svc); },
       getService,
-      hook: (event: string, fn: () => Promise<void> | void) => { if (event === 'kernel:ready') ready.push(fn); },
+      hook: (event: string, fn: () => Promise<void> | void) => { hooks.push([event, fn]); },
       getKernel: () => ({ getServiceAsync: async (name: string) => getService(name) }),
     };
     services.set('objectql', dataEngine);
@@ -154,7 +154,7 @@ describe('the upload routes take an API key as its owner', () => {
       resolveApiKeyLifecyclePolicy: () => ({ defaultExpiryDays: 90, maxExpiryDays: 365, inactivityDays: 90 }),
     });
     services.set('security', {
-      explain: async (_ask: unknown, caller: { userId?: string }) => ({ allowed: caller.userId !== NO_ATTACH }),
+      explain: async (_ask: unknown, caller: { userId?: string }) => ({ allowed: caller.userId !== NO_ATTACH, record: { visible: true } }),
     });
 
     const plugin = new StorageServicePlugin({ adapter: 'local', local: { rootDir }, bindToSettings: false });
@@ -175,7 +175,9 @@ describe('the upload routes take an API key as its owner', () => {
     await engine.syncSchemas();
     await installDefaultOrganization(engine);
     await plugin.start(ctx as any);
-    for (const fn of ready) await fn();
+    for (const event of ['kernel:ready', 'kernel:bootstrapped']) {
+      for (const [name, fn] of hooks) if (name === event) await fn();
+    }
     await engine.insert('expense', { id: 'exp_1', name: 'Taxi' } as any, { context: SYS });
   });
 
