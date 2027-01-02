@@ -271,6 +271,35 @@ describe('withUnexaminedNamed', () => {
     expect(names(other?.outOfReach)).toEqual(Object.keys(own));
     expect(other?.external).toBeUndefined();
   });
+
+  it.each<{ why: string; rows: Array<[string, string, unknown]>; legacy?: string[]; tried?: boolean; code?: string; far: boolean }>([
+    { why: 'external', rows: [['1', 'made', { schemaMode: 'external' }]], far: false },
+    { why: 'external, with a verdict that its connect failed', rows: [['1', 'made', { schemaMode: 'external' }]], tried: true, far: false },
+    { why: 'the platform\'s own, beside a legacy organization\'s external row', rows: [['1', 'made', {}], ['2', 'made', { schemaMode: 'external' }]], legacy: ['2'], far: true },
+    { why: 'external, where no one can say which rows are a legacy organization\'s', rows: [['1', 'made', { schemaMode: 'external' }]], legacy: undefined, code: 'unreadable', far: true },
+    { why: 'external, under a definition in code of the same name', rows: [['1', 'made', { schemaMode: 'external' }]], code: 'managed', far: true },
+    { why: 'a row that does not parse', rows: [['1', 'made', '{']], far: true },
+  ])('a datasource stored as $why', async ({ rows, legacy = [], tried, code, far }) => {
+    const driver = code === 'unreadable' ? { dialectName: 'sqlite' } : {
+      dialectName: 'sqlite',
+      execute: async (sql: string) => (sql.includes('pragma_table_info') ? (legacy.length > 0 ? [{ column_name: 'organization_id' }, { column_name: 'id' }] : [{ column_name: 'id' }])
+        : legacy.map((id) => ({ id, organization_id: 'org1' }))),
+    };
+    const services: Record<string, unknown> = {
+      objectql: {
+        registry: { getAllObjects: () => [{ name: 'own_far' }], getObjectOwner: () => ({ packageId: 'com.example.own' }) },
+        listDatasourceDefs: () => (code === 'managed' ? [{ name: 'made', schemaMode: 'managed' }] : []),
+        resolveEffectiveDatasource: () => 'made', getDriverForObject: (name: string) => (name === 'sys_metadata' ? driver : undefined),
+        find: async () => rows.map(([id, name, metadata]) => ({ id, name, metadata: typeof metadata === 'string' ? metadata : JSON.stringify(metadata) })),
+      },
+      'datasource-connection': { getConnectionState: () => (tried ? { status: 'failed' } : undefined) },
+    };
+    const booted = { ...stack(reading([])), kernel: { getService: (name: string) => services[name] } };
+    await withUnexaminedNamed(booted as never, async () => ['own_far']);
+    const alone = (booted.composition as unknown as { installedAppsAlone: InstalledAppsAlone }).installedAppsAlone;
+    expect({ far: alone.outOfReach.length, external: alone.external?.length ?? 0 }).toEqual(far ? { far: 1, external: 0 } : { far: 0, external: 1 });
+    expect(alone.madeInSetup).toEqual(tried ? [] : ['made']);
+  });
 });
 
 describe('engineWithinReach', () => {

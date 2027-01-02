@@ -555,28 +555,46 @@ function unreachedDatasource(kernel: MeasuredBoot['kernel'], objectName: string)
   return { package: typeof owner === 'string' ? owner : 'an unknown package', datasource };
 }
 
+/** What `sys_metadata` holds of the datasources an object is out of reach in ({@link storedDatasources}). */
+interface StoredDatasources {
+  /** Those made in Setup: each lives in a stored row alone, and only the server connects it, at its start. */
+  readonly madeInSetup: readonly string[];
+  /** The `schemaMode` each stored definition declares, by name. */
+  readonly modes: ReadonlyMap<string, unknown>;
+}
+
 /**
- * Those of `datasources` that were made in Setup. Such a datasource lives in a
- * `sys_metadata` row alone, and only the server connects it, at its start
- * (`DatasourceAdminServicePlugin`): a boot here has no verdict on its connection.
- * A row that cannot be read names none. Each comes with the `schemaMode` its
- * stored definition declares.
+ * Those of `datasources` that have a stored row, as Setup writes one. A boot here
+ * has no verdict on the connection of one made in Setup, unless the host brings
+ * `DatasourceAdminServicePlugin` itself: then it has one, and the stored mode
+ * still counts. A legacy organization's row declares no mode here, as the server
+ * leaves it out; where the database gives no answer which rows those are, none
+ * does, so the check closes. A row that cannot be read names none.
  */
-async function datasourcesMadeInSetup(kernel: MeasuredBoot['kernel'], datasources: readonly string[]): Promise<Map<string, unknown>> {
+async function storedDatasources(kernel: MeasuredBoot['kernel'], datasources: readonly string[]): Promise<StoredDatasources> {
   const service = <T>(name: string): T | undefined => {
     try { return kernel.getService(name) as T; } catch { return undefined; }
   };
+  const asked = new Set(datasources);
+  const modes = new Map<string, unknown>();
+  if (asked.size === 0) return { madeInSetup: [], modes };
   const connection = service<{ getConnectionState?: (name: string) => unknown }>('datasource-connection');
-  const untried = [...new Set(datasources)].filter((name) => connection?.getConnectionState?.(name) === undefined);
-  if (untried.length === 0) return new Map();
+  const engine = service<{
+    find?: (object: string, options: object) => Promise<Array<{ id?: unknown; name?: unknown; metadata?: unknown }>>;
+    getDriverForObject?: (name: string) => unknown;
+  }>('objectql');
+  let madeInSetup: string[] = [];
   try {
-    const rows = await service<{ find?: (object: string, options: object) => Promise<Array<{ name?: unknown; metadata?: unknown }>> }>('objectql')
-      ?.find?.('sys_metadata', { where: { type: 'datasource', state: 'active' }, fields: ['name', 'metadata'], context: { isSystem: true } });
-    const stored = new Map((rows ?? []).map(({ name, metadata }) => [name, schemaModeOf(metadata)]));
-    return new Map(untried.filter((name) => stored.has(name)).sort().map((name) => [name, stored.get(name)]));
-  } catch {
-    return new Map();
-  }
+    const rows = (await engine?.find?.('sys_metadata', { where: { type: 'datasource', state: 'active' }, fields: ['id', 'name', 'metadata'], context: { isSystem: true } }) ?? [])
+      .flatMap(({ id, name, metadata }) => (typeof name === 'string' && asked.has(name) ? [{ id, name, metadata }] : []));
+    madeInSetup = [...new Set(rows.map(({ name }) => name))].filter((name) => connection?.getConnectionState?.(name) === undefined).sort();
+    if (rows.length > 0) {
+      const { readLegacyOrganizationRows } = await import('@objectstack/metadata-core');
+      const legacy = await readLegacyOrganizationRows(engine?.getDriverForObject?.('sys_metadata'));
+      for (const { id, name, metadata } of rows) if (!legacy.has(String(id))) modes.set(name, schemaModeOf(metadata));
+    }
+  } catch { /* unanswered: no stored mode counts, and what is out of reach closes the check */ }
+  return { madeInSetup, modes };
 }
 
 /** The `schemaMode` in a stored datasource definition. One that does not parse declares none. */
@@ -609,9 +627,8 @@ async function measureUnexamined({ composition, driver, kernel }: MeasuredBoot):
   }).sort((a, b) => (a.object < b.object ? -1 : 1));
   // What the datasource declares, and nothing else: a missing or mistyped mode is a datasource of this platform's,
   // and an object's own `external` block says nothing of who owns the database.
-  // The definition of one made in Setup is its stored row.
-  const stored = outOfReach.length === 0 ? new Map<string, unknown>() : await datasourcesMadeInSetup(kernel, outOfReach.map(({ datasource }) => datasource));
-  const madeInSetup = [...stored.keys()];
+  // The definition of one made in Setup is its stored row; one in code of the same name wins, as on the server.
+  const { madeInSetup, modes: stored } = await storedDatasources(kernel, outOfReach.map(({ datasource }) => datasource));
   const modes = new Map<string, unknown>([...stored, ...(engine?.listDatasourceDefs?.() ?? []).map(({ name, schemaMode }) => [name, schemaMode] as const)]);
   const externalDatasources = new Set([...modes].filter(([, mode]) => mode === 'external' || mode === 'validate-only').map(([name]) => name));
   const onExternal = outOfReach.filter(({ datasource }) => externalDatasources.has(datasource)).map(({ object }) => object);
@@ -854,6 +871,10 @@ export function dataInUseUnseen(composition: ReadComposition): string | null {
     // Last: what it says of a datasource made in Setup is no step to take before the next run.
     ...(unreached === null ? ['Then run this again.'] : [reachTheDatasources(composition, ' Then run this again.')]),
   ];
+  const { installedAppsAlone: alone } = composition;
+  if (alone?.outOfReach.some(({ datasource }) => alone.madeInSetup?.includes(datasource))) {
+    next.push("Where another system owns such a database, its stored definition has to say so: schemaMode 'external'.");
+  }
   return `${gaps.join(', and ')}. They were NOT examined, so this is no verified run. ${next.join(' ')}`;
 }
 
@@ -922,7 +943,7 @@ function filesOfExternal({ installedAppsAlone: alone }: ReadComposition): string
   return ` With a file field: ${names.slice(0, 10).join(', ')}${names.length > 10 ? ` and ${names.length - 10} more` : ''}. `
     + 'A file of this platform that only such a row names, by an id the other system wrote or in an older form (a URL or inline metadata), '
     + 'is not counted as in use: its bytes can be deleted once the last record of this platform lets it go. '
-    + 'Before --apply, write such a value again through the server as the id of a stored file, or keep a copy of the file.';
+    + 'Before --apply, keep a copy of such a file. Where this server is allowed to write to that object, you can write the value again as the id of a stored file instead.';
 }
 
 /** The objects of {@link InstalledAppsAlone.external}, as an answer names them, or `null` when there is none. */

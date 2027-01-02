@@ -533,6 +533,7 @@ describe('files-to-references in a project, over what it does not examine', () =
     const human = await run();
     expect(human.exitCode).toBe(1);
     expect(human.printed).toContain("Made in Setup: 'made_ds'. This command does not connect a datasource made in Setup, even when its database is up");
+    expect(human.printed).toContain("its stored definition has to say so: schemaMode 'external'");
     expect(human.printed).not.toContain('reachable from where this runs');
   }, CASE_TIMEOUT_MS);
 });
@@ -570,7 +571,7 @@ describe('files-to-references in a directory with neither a config nor a compile
       objects: app.objects.map((object) => ({ ...object, external: { remoteName: 'remote_rows' } })),
     } });
     const said = `Not examined, by design: 1 object(s) are kept in an external datasource, which this command never connects (fri_doc of ${INST} in 'own_ds'). With a file field: fri_doc. `
-      + 'A file of this platform that only such a row names, by an id the other system wrote or in an older form (a URL or inline metadata), is not counted as in use: its bytes can be deleted once the last record of this platform lets it go. Before --apply, write such a value again through the server as the id of a stored file, or keep a copy of the file.';
+      + 'A file of this platform that only such a row names, by an id the other system wrote or in an older form (a URL or inline metadata), is not counted as in use: its bytes can be deleted once the last record of this platform lets it go. Before --apply, keep a copy of such a file. Where this server is allowed to write to that object, you can write the value again as the id of a stored file instead.';
     const dry = await run();
     expect(dry.exitCode).toBe(0);
     expect(dry.printed.split(said)).toHaveLength(2);

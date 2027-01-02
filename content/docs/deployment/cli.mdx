@@ -1779,7 +1779,7 @@ text and under `--json`, except in the cases named below:
   `externalObjects`; the record lists the names too. The run goes on, exits `0` and
   records the flag when the rest is clean.
   An `external` block on the object does not count here. Where the datasource has no
-  `schemaMode`, or a mistyped one, the second row applies. A mistyped one is never
+  `schemaMode`, `'managed'` or a mistyped one, the second row applies. A mistyped one is never
   connected, also when its database is up: correct the mode.
   For a datasource made in Setup, the definition stored there counts in the same
   way.
@@ -1787,11 +1787,11 @@ text and under `--json`, except in the cases named below:
   checked there; whether the other system has that record is not.
 - **Files named in an external database.** A record of an external object that was
   written through the server owns a file it names by its id, and the file is kept.
-  A file of this platform that only such a row names, by an id the other system
+  A file of this platform that only a row of an external object names, by an id the other system
   wrote or in an older form (a URL or inline metadata), is not counted as in use:
   its bytes can be deleted once the last record of this platform lets it go. Before
-  `--apply`, write such a value again through the server as the id of a stored
-  file, or keep a copy of the file. `files-to-references` says this, in the dry run
+  `--apply`, keep a copy of such a file. Where this server is allowed to write to
+  that object, you can write the value again as the id of a stored file instead. `files-to-references` says this, in the dry run
   too, and names the objects with a file field.
 - **A datasource made in Setup** is connected by the server when it starts, never
   by these commands, even when its database is up. While an object that the command

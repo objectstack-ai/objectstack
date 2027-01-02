@@ -538,6 +538,7 @@ describe('value-shapes in a project, over what it does not examine', () => {
     const human = await run();
     expect(human.exitCode).toBe(1);
     expect(human.printed).toContain("Made in Setup: 'made_ds'. This command does not connect a datasource made in Setup, even when its database is up");
+    expect(human.printed).toContain("its stored definition has to say so: schemaMode 'external'");
     expect(human.printed).not.toContain('reachable from where this runs');
   }, CASE_TIMEOUT_MS);
 });
