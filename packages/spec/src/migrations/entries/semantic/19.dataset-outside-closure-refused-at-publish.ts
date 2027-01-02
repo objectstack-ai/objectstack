@@ -23,7 +23,7 @@ export const entry: SemanticMigration = {
     + '`chart-dataset-unknown`: `422 INVALID_METADATA` on a save, the publish of one item, a rollback and an install, and '
     + 'the item in `failed[]` with nothing published on a package publish. An override of an installed app\'s item is read '
     + 'as that app\'s, so it is judged on what that app reaches. Accepted are the package\'s own datasets and those of the '
-    + 'packages it declares (transitively), of the platform, and the ones the same publish or install writes into the package. A dataset the live item already binds is not refused, so '
+    + 'packages it declares (transitively), of the platform, and the ones the same package publish writes. A dataset the live item already binds is not refused, so '
     + 'the item can still be saved. A draft saves, a copy of a package and a move into one carry the binding as it is, and '
     + 'nothing is refused at boot. `os validate`, `os lint` and `os build` judge what they judged before.',
   acceptanceCriteria:

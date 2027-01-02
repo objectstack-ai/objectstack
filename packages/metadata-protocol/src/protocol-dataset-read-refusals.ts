@@ -67,7 +67,8 @@ export interface DatasetBindingWrite {
  * A name two packages in the closure hold is refused for the item, though the
  * REST query door still answers a user admitted to exactly one of the two
  * (`analytics-dataset-admission-order.ts`): what an item reads may not turn on
- * who opens it, and every other user is answered `409`.
+ * who opens it. Every other user is answered no dataset: `409` when admitted to
+ * both, not found when admitted to neither.
  */
 export async function datasetReadRefusals(
     host: Host,

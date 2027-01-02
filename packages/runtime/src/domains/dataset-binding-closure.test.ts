@@ -201,6 +201,12 @@ describe('[#48246] a dataset its reader is refused is refused when the item goes
         const file = { id: 'com.vendor.trips', name: 'Trips', version: '1.0.0', type: 'app', namespace: 'trp', dashboards: [{ ...board('str_ds'), name: 'trp_board' }] };
         const caught = await caughtFrom(() => rig.p.importUnmanagedPackage({ manifest: file }));
         expect({ status: caught?.status, message: caught?.message }).toEqual({ status: 422, message: expect.stringContaining('widget-dataset-unknown') });
+        // One it brings goes live with it. A name another package holds stops the install before its first write.
+        const own = { ...file, dashboards: [{ ...board('trp_ds'), name: 'trp_board' }], datasets: [dataset('trp_ds')], dependencies: { [OTHER]: '*' } };
+        expect((await rig.p.importUnmanagedPackage({ manifest: own })).copiedCount).toBe(2);
+        const taken = { ...file, id: 'com.vendor.tours', namespace: 'tou', datasets: [dataset('str_ds')] };
+        const clash = await caughtFrom(() => rig.p.importUnmanagedPackage({ manifest: taken }));
+        expect({ status: clash?.status, message: clash?.message }).toEqual({ status: 409, message: expect.stringContaining("already taken — dataset 'str_ds'") });
         // The check a customization file is put to before its install writes anything.
         const check = (more: object) => judgeMetaItemSave(rig.p, { type: 'dashboard', name: 'vis_board', item: board('str_ds'), mode: 'publish', packageId: PKG, ...more } as any, []);
         expect((await check({})).accepted).toBe(false);
