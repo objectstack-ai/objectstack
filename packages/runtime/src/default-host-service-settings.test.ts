@@ -153,6 +153,21 @@ describe('the artifact-only host config carries what the services are built from
         expect(config.appName).toBe('Probe App');
     });
 
+    it.each([
+        ['email.apiKey', { email: { provider: 'resend', apiKey: 'not-for-the-log' } }],
+        ['email.options.password', { email: { provider: 'smtp', options: { host: 'smtp.example', password: 'not-for-the-log' } } }],
+        ['email.options.transportOptions', { email: { provider: 'smtp', options: { host: 'smtp.example', transportOptions: { x: 'not-for-the-log' } } } }],
+        ['sms.provider', { sms: { provider: 'twilio' } }],
+        ['sms.providerOptions', { sms: { retries: 1, providerOptions: { from: 'not-for-the-log' } } }],
+    ])('refuses a block the stack schema refuses: %s', async (path, block) => {
+        const refused = createDefaultHostConfig({ ...boot, artifactPath: artifact(path, { ...BODY, ...block }) });
+        const message = await refused.then(() => '', (error: Error) => error.message);
+        const [key, ...rest] = path.split('.');
+        expect(message).toContain(`the artifact's \`${key}\` block is refused`);
+        expect(message).toContain(rest[rest.length - 1]);
+        expect(message).not.toContain('not-for-the-log');
+    });
+
     it('adds no key when the artifact declares none', async () => {
         const config = await createDefaultHostConfig({ ...boot, artifactPath: artifact('none', BODY) });
         for (const key of Object.keys(SETTINGS)) expect(config).not.toHaveProperty(key);

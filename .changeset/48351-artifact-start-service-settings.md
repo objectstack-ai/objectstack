@@ -43,5 +43,11 @@ environment variable each `credentialRef` names: an unset one does not stop the
 start, and the pushes fail when they are sent. A `push` block the platform refuses, such as one with a secret written
 inline, stops a stack that requires `push` in the same way.
 
+The `email` and `sms` blocks are read through the stack schemas, so an artifact
+with a block `defineStack` refuses (`os build` writes none) stops this start,
+whatever `requires` lists. When the environment supplies the SMTP host, user or
+password, the artifact's `secure` is not used, nor its `port` beside a host from
+the environment: TLS is required unless `OS_EMAIL_SMTP_SECURE=false`.
+
 A start in the project directory is unchanged: it reads these keys from the
 project's own config, never from the compiled artifact beside it.

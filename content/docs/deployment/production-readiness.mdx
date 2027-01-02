@@ -150,7 +150,11 @@ artifact's `appName`, `email`, `sms`, `push` and `analyticsCubes`. `OS_APP_NAME`
 `OS_EMAIL_*` and `OS_SMS_*` still override the name, the mail and the SMS
 settings key by key. So give an app that names its own SMTP host your password
 (`OS_EMAIL_SMTP_PASSWORD`) only when you trust that host, or name yours in
-`OS_EMAIL_SMTP_HOST`.
+`OS_EMAIL_SMTP_HOST`. A host, user or password from the environment always
+connects with TLS required, whatever the artifact says; only
+`OS_EMAIL_SMTP_SECURE=false` lifts that. In the same way `OS_EMAIL_API_KEY` goes
+to the provider the artifact names (`resend` or `postmark`) unless
+`OS_EMAIL_PROVIDER` names one, so set the two together.
 
 Before you start such an artifact, check what it names:
 
@@ -162,6 +166,9 @@ Before you start such an artifact, check what it names:
   the message names, or `OS_EMAIL_PROVIDER=log` to record mail and send none.
 - **A mail provider whose key or host is already in the environment.** The
   server sends real mail from the first start.
+- **An `email` or `sms` block that `defineStack` refuses**, such as one with a
+  password or an API key in it, or an SMS provider. The server does not start,
+  whatever `requires` lists. `os build` writes no such block.
 - **The direct push transport.** Each `credentialRef` names an environment
   variable. An unset one does not stop the start; the pushes fail when they are
   sent. A `push` block the platform refuses does stop an app that lists `push`

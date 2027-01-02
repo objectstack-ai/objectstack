@@ -28,7 +28,14 @@ import { resolve as resolvePath } from 'node:path';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Cube } from '@objectstack/spec/data';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
-import type { PushServiceConfig, StackEmailConfig, StackServerConfig, StackSmsConfig } from '@objectstack/spec/system';
+import {
+    StackEmailConfigSchema,
+    StackSmsConfigSchema,
+    type PushServiceConfig,
+    type StackEmailConfig,
+    type StackServerConfig,
+    type StackSmsConfig,
+} from '@objectstack/spec/system';
 import {
     assembleStandaloneStack,
     resolveObjectStackHome,
@@ -69,28 +76,66 @@ export interface ArtifactHostSettings {
     analyticsCubes?: Cube[];
 }
 
+/**
+ * The stack schema's own verdict on a block, which `defineStack` gave when the
+ * app was authored and a compiled artifact reaches this boot without. Throws
+ * naming each path and the schema's guidance, never a value.
+ */
+function assertStackBlock(
+    key: 'email' | 'sms',
+    schema: typeof StackEmailConfigSchema | typeof StackSmsConfigSchema,
+    block: unknown,
+): void {
+    const verdict = schema.safeParse(block);
+    if (verdict.success) return;
+    const issues = verdict.error.issues.map((issue) => `${[key, ...issue.path].map(String).join('.')}: ${issue.message}`);
+    throw new Error(`the artifact's \`${key}\` block is refused, so the server is not started: ${issues.join('; ')}`);
+}
+
+/**
+ * The artifact's `email` block without the connection settings that belong to
+ * another server than the operator's. The reader lays `OS_EMAIL_SMTP_*` over
+ * `options` key by key, so a key the operator left unset would otherwise come
+ * from the artifact: `secure` for a user or password the operator supplied, and
+ * `port` for a host they named. Unset, both take the transport's default, which
+ * requires TLS; `OS_EMAIL_SMTP_SECURE` and `OS_EMAIL_SMTP_PORT` still decide.
+ */
+function emailForThisDeployment(email: StackEmailConfig, env: NodeJS.ProcessEnv): StackEmailConfig {
+    const host = env.OS_EMAIL_SMTP_HOST?.trim();
+    if (!email.options || !(host || env.OS_EMAIL_SMTP_USER || env.OS_EMAIL_SMTP_PASSWORD)) return email;
+    const { secure: _secure, port, ...options } = email.options;
+    return { ...email, options: { ...options, ...(!host && port !== undefined ? { port } : {}) } };
+}
+
 function readArtifactHostSettings(bundle: any, resolvedStack: any): ArtifactHostSettings {
-    const settings: Record<string, unknown> = {};
+    const settings: ArtifactHostSettings = {};
     // Stack-level, like `manifest` and `i18n`: a `packages[]` body never
-    // carries them, so they are read off the bundle itself. Handed over as
-    // compiled: each provider's own reader judges what it is given.
-    for (const key of ['server', 'email', 'sms', 'push'] as const) {
-        const block: unknown = bundle?.[key];
-        if (block && typeof block === 'object') settings[key] = block;
+    // carries them, so they are read off the bundle itself. `server` and `push`
+    // are handed over as compiled: their own readers judge them.
+    if (bundle?.server && typeof bundle.server === 'object') settings.server = bundle.server;
+    if (bundle?.push && typeof bundle.push === 'object') settings.push = bundle.push;
+    if (bundle?.email != null) {
+        assertStackBlock('email', StackEmailConfigSchema, bundle.email);
+        settings.email = emailForThisDeployment(bundle.email, process.env);
+    }
+    if (bundle?.sms != null) {
+        assertStackBlock('sms', StackSmsConfigSchema, bundle.sms);
+        settings.sms = bundle.sms;
     }
     if (typeof bundle?.appName === 'string') settings.appName = bundle.appName;
     // A collection, so off the resolved stack: a multi-package artifact may
     // carry a package's cubes in that package's body alone.
     if (Array.isArray(resolvedStack?.analyticsCubes)) settings.analyticsCubes = resolvedStack.analyticsCubes;
-    return settings as ArtifactHostSettings;
+    return settings;
 }
 
 /**
- * The standalone stack plus the artifact's {@link ArtifactHostSettings}, as
- * compiled. On this boot the artifact is the whole deployment, so nobody else
- * can state them: the caller builds the auth plugin, the dispatcher and the
- * mail, SMS, push and analytics services from them, exactly as it does from a
- * config it loaded itself. A key the artifact does not declare is absent.
+ * The standalone stack plus the artifact's {@link ArtifactHostSettings}. On this
+ * boot the artifact is the whole deployment, so nobody else can state them: the
+ * caller builds the auth plugin, the dispatcher and the mail, SMS, push and
+ * analytics services from them, as it does from a config it loaded itself. A key
+ * the artifact does not declare is absent; an `email` or `sms` block the stack
+ * schema refuses stops the boot.
  */
 export interface DefaultHostConfigResult extends StandaloneStackResult, ArtifactHostSettings {}
 
