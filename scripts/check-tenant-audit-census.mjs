@@ -57,9 +57,12 @@
  *                  census finds nothing in, are drift too. This is the
  *                  load-bearing one: it holds them to the CODE, in the census ->
  *                  page direction, so a site that arrives with no row fails
- *                  rather than going unnoticed. Each shard carries its package's
- *                  TOTALS, and every census total is a sum of those, so a moved
- *                  total is a drifted shard. ⛔ The CORPUS-SCALE rows and their
+ *                  rather than going unnoticed. ⛔ A shard carries ROWS and no
+ *                  count: two changes that each move one number merge into a wrong
+ *                  one, green apart and red in the merge queue (`SHARD_DIR`). So a
+ *                  site that repeats a row its file already has moves only the
+ *                  totals this gate PRINTS -- where no tenant context was shown,
+ *                  only inside the same function, which such a row names. ⛔ The CORPUS-SCALE rows and their
  *                  dated marker are masked out of the comparison -- they must be
  *                  PRESENT and DATED, never equal. See the split at
  *                  `UNENFORCED_SCALE_ROWS`.
@@ -86,9 +89,9 @@
  * ## ⭐ What is enforced, and what is deliberately not
  *
  * The two artefacts carry two kinds of number and they behave nothing alike.
- * POPULATION -- every write call site, its row, and its tenancy/context verdict,
- * i.e. everything in `census.totals` -- is enforced byte-for-byte and nothing
- * about it was relaxed. CORPUS SCALE -- how many sources were walked, how many
+ * POPULATION -- every distinct (file, verb, object, tenancy, context posture) a
+ * write call site has -- is enforced byte-for-byte. How MANY sites share a row is
+ * printed and committed nowhere. CORPUS SCALE -- how many sources were walked, how many
  * engine-shaped types recognised, how many objects declared, how many same-named
  * calls subtracted -- is present, dated, and NOT compared.
  *
@@ -113,7 +116,9 @@
  * `runCensus()` before any check runs.
  */
 
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -148,11 +153,12 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⭐ THE SPLIT': 9,
   'census refusals': 7,
   'refusals': 1,
+  'MERGE': 9,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 5;
+const SELF_TEST_BATTERY_FLOOR = 6;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -404,10 +410,9 @@ export const LIVE_TOTAL_PROSE_SHAPES = [
  *
  * ## What is still enforced, in full
  *
- * Every write call site and its row; every tenancy and context verdict; every
- * figure inside `census.totals`; the whole aggregated site table; an empty census;
- * a missing region; and every enforced prose figure. ⛔ Nothing security-relevant
- * moved to this list. The line is the one the census data already draws:
+ * Every write call site's row, so every tenancy and context verdict; an empty
+ * census; a missing region; and the prose's silence on live totals. The figures
+ * inside `census.totals` are printed by this gate and committed nowhere. The line is the one the census data already draws:
  * `census.totals.*` is the population the page certifies, and the four scalars
  * beside it describe the corpus it walked.
  *
@@ -532,7 +537,7 @@ function firstDifference(committed, expected) {
  * localised to the one site, which is the repair; but a localisation that let CI
  * go GREEN would have traded a loud takedown for a quiet subtraction, and the
  * subtraction is the thing the census exists not to do in silence. ⇒ the site is
- * declared in both artefacts AND refused here. ⛔ Neither half alone is the
+ * declared in its package's shard AND refused here. ⛔ Neither half alone is the
  * repair.
  *
  * The generator's own `main()` prints both and exits 1 -- but `lint.yml` invokes
@@ -668,8 +673,8 @@ export function checkPage(census, pageText, countsText, shardTexts = new Map()) 
   }
 
   // ── A DRIFT, per package ───────────────────────────────────────────────────
-  // ⭐ The population's rows AND its totals, one shard per package. Byte-for-byte,
-  // with nothing masked: a shard carries no unenforced number. The two shapes a
+  // ⭐ The population's rows, one shard per package. Byte-for-byte, with nothing
+  // masked: a shard carries no number. The two shapes a
   // single file could not have are refused here as drift of the same kind -- a
   // package whose sites no shard holds, and a shard holding a package the census
   // finds nothing in (it would certify sites that are gone).
@@ -679,7 +684,7 @@ export function checkPage(census, pageText, countsText, shardTexts = new Map()) 
     if (committed === undefined) {
       problems.push(
         `[census-drift] the census has write call sites in the package ${rel} is the shard for, `
-        + 'and that shard is not committed -- those sites and their totals are certified nowhere.\n'
+        + 'and that shard is not committed -- those sites are certified nowhere.\n'
         + '    Fix: node scripts/tenant-audit-census.mjs --write',
       );
       continue;
@@ -754,6 +759,26 @@ export function checkPage(census, pageText, countsText, shardTexts = new Map()) 
  * REAL census, so a rule that stops reading the tree fails here too.
  */
 
+/** `git merge-file`, the three-way text merge a server-side merge runs: no driver, no repository. */
+function mergeTexts(ours, base, theirs) {
+  const dir = mkdtempSync(join(tmpdir(), 'tenant-audit-merge-'));
+  try {
+    const [o, b, th] = [['ours', ours], ['base', base], ['theirs', theirs]].map(([name, text]) => {
+      const file = join(dir, name);
+      writeFileSync(file, text);
+      return file;
+    });
+    const r = spawnSync('git', ['merge-file', '-p', o, b, th], { encoding: 'utf8' });
+    // The exit code is the number of conflicts; an error is negative, so 128 and up here.
+    if (r.error || r.status === null || r.status >= 128) {
+      throw new Error(`self-test fixture: git merge-file gave no verdict -- ${r.error?.message ?? r.stderr}`);
+    }
+    return { conflicts: r.status, text: r.stdout };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // Set by `selfTest()` only after its verdict is printed, and read at the
 // dispatch: a `return` that leaves the function above that line prints nothing
 // and still exits 0 — a self-test that never finished, reported as one that
@@ -781,7 +806,7 @@ export function selfTest() {
     else next.set(rel, text);
     return next;
   };
-  const [firstShardPath, firstShard] = [...shards].find(([, text]) => text.includes('| `packages/')) ?? [];
+  const [firstShardPath, firstShard] = [...shards].find(([, text]) => text.includes('\n- `')) ?? [];
 
   t('the committed artefacts are clean', check().length === 0, check().join(' | '));
 
@@ -789,7 +814,7 @@ export function selfTest() {
   // ⭐ A row deleted from a SHARD -- "a site exists in code and no row names it",
   // which is the direction that matters and the one a clean tree cannot show.
   const shardLines = (firstShard ?? '').split('\n');
-  const firstRow = shardLines.findIndex((l) => l.startsWith('| `packages/'));
+  const firstRow = shardLines.findIndex((l) => l.startsWith('- `'));
   t('a site that exists in code but has no row in its shard is a finding',
     firstRow !== -1
     && check(page, counts, withShard(firstShardPath, [...shardLines.slice(0, firstRow), ...shardLines.slice(firstRow + 1)].join('\n')))
@@ -799,11 +824,12 @@ export function selfTest() {
   t('an edited line inside the page region is a finding',
     check(page.replace('## The measurement', '## The measurement, edited')).some((p) => p.startsWith('[census-drift]')));
 
-  // A package's total changed -- the shape a hand-edit of a shard takes.
-  const shardTotal = /^\| Write call sites \| (\d+) \|$/m;
-  t('an edited total inside a shard is a finding',
-    shardTotal.test(firstShard ?? '')
-    && check(page, counts, withShard(firstShardPath, firstShard.replace(shardTotal, (line, n) => `| Write call sites | ${Number(n) - 1} |`)))
+  // A row's verdict changed -- the shape a hand-edit of a shard takes.
+  const shardRow = /^- `.*$/m;
+  const rewordedShard = (firstShard ?? '').replace(shardRow, (line) => `${line}, edited`);
+  t('an edited row inside a shard is a finding',
+    rewordedShard !== firstShard
+    && check(page, counts, withShard(firstShardPath, rewordedShard))
       .some((p) => p.startsWith('[census-drift]')));
 
   // ⭐ The two shapes only a SHARDED ledger can take, each in the direction a
@@ -865,11 +891,9 @@ export function selfTest() {
 
   // ⛔ ...and the control, without which the case above only proves the gate is
   // blind: a line of the same block one away from the masked value still fails,
-  // and so does a POPULATION figure, which now lives in the package's shard.
-  t('⭐ CONTROL: a population count in a shard IS still a finding, beside a moved scale count',
-    shardTotal.test(firstShard ?? '')
-    && check(drift(page, 41), counts, withShard(firstShardPath,
-      firstShard.replace(shardTotal, (line, n) => `| Write call sites | ${Number(n) + 41} |`)))
+  // and so does a POPULATION row, which lives in the package's shard.
+  t('⭐ CONTROL: a population row in a shard IS still a finding, beside a moved scale count',
+    check(drift(page, 41), counts, withShard(firstShardPath, rewordedShard))
       .some((p) => p.startsWith('[census-drift]') && p.includes(firstShardPath)));
 
   // ⛔ "not enforced" must not decay into "not there".
@@ -955,7 +979,7 @@ export function selfTest() {
   // ⭐ The third class (#19077): a receiver whose stored type text the census
   // cannot read back. Localising it is the repair; letting CI go green on it
   // would be the same floor drop in a different costume, so it is refused HERE
-  // as well as declared in both artefacts.
+  // as well as declared in the shard.
   const notRoundTrippable = {
     file: 'packages/services/service-fixture/src/seed.ts',
     line: 71,
@@ -990,6 +1014,55 @@ export function selfTest() {
   t('an empty census refuses rather than certifying the artefacts',
     checkPage({ ...census, sites: [] }, page, counts, shards).some((p) => p.startsWith('[empty-census]')));
 
+  // ── MERGE ──────────────────────────────────────────────────────────────────
+  // ⭐ Two changes from one base, merged by git with no driver, as GitHub merges
+  // them. The defect was never in a census: it was in the MERGE of two right ones.
+  // So each case renders three censuses, merges the two sides' shards, and asks the
+  // same two questions the queue does: is there a conflict, and is the merged text
+  // the one the merged tree renders.
+  battery('MERGE');
+  const inFile = (name, objectName, verb = 'insert') => ({
+    file: `packages/services/service-fixture/src/${name}.ts`,
+    verb, objectName, tenancy: 'enabled', carriesTenantContext: true, elevatedContext: true,
+  });
+  const shardText = (sites) => [...renderShards({ sites }).values()].join('');
+  const baseSites = [inFile('a', 'sys_job'), inFile('b', 'sys_job'), inFile('c', 'sys_job')];
+  /** Both sides add to the base: what git makes of the two shards, and what the merged tree renders. */
+  const mergeOf = (ours, theirs, base = baseSites) => {
+    const merged = mergeTexts(
+      shardText([...base, ...ours]), shardText(base), shardText([...base, ...theirs]));
+    return { ...merged, right: merged.text === shardText([...base, ...ours, ...theirs]) };
+  };
+  for (const [name, ours, theirs] of [
+    ['one new kind of write in each of two files', [inFile('a', 'sys_user')], [inFile('b', 'sys_user')]],
+    ['one in a file, two in another', [inFile('a', 'sys_user')], [inFile('c', 'sys_user'), inFile('c', 'sys_role')]],
+    ['one more site like a row the package has, in each of two files', [inFile('a', 'sys_job')], [inFile('b', 'sys_job')]],
+    ['one more site like the SAME row, on both sides', [inFile('a', 'sys_job')], [inFile('a', 'sys_job')]],
+    ['the same new kind of write in the same file, on both sides', [inFile('a', 'sys_user')], [inFile('a', 'sys_user')]],
+  ]) {
+    const m = mergeOf(ours, theirs);
+    t(`two changes in one package merge clean and right: ${name}`, m.conflicts === 0 && m.right,
+      `${m.conflicts} conflict(s), merged text ${m.right ? 'right' : 'WRONG'}`);
+  }
+  // ⭐ The rows the audit exists for: no context shown, tenancy not declared off.
+  const bare = (fn) => ({ ...inFile('a', 'sys_user'), carriesTenantContext: false, enclosing: fn });
+  t('a second write with no tenant context in ANOTHER function is a new row',
+    shardText([bare('seed'), bare('repair')]) !== shardText([bare('seed')]));
+  const twoBare = mergeOf([bare('seed')], [{ ...bare('repair'), file: inFile('b', '').file }]);
+  t('two changes that each add such a write in one package merge clean and right',
+    twoBare.conflicts === 0 && twoBare.right);
+  // ⛔ The two controls, without which every case above is equally passed by a
+  // harness that cannot see a conflict, or by one that cannot see a wrong merge.
+  t('⭐ CONTROL: two different rows at one place of one file DO conflict',
+    mergeOf([inFile('a', 'sys_user')], [inFile('a', 'sys_role')]).conflicts > 0);
+  // The shape a shard had: one total, rewritten to the same value by both sides.
+  const withTotal = (sites) => `| Write call sites | ${sites.length} |\n\n${shardText(sites)}`;
+  const wrong = mergeTexts(withTotal([...baseSites, inFile('a', 'sys_user')]), withTotal(baseSites),
+    withTotal([...baseSites, inFile('b', 'sys_user')]));
+  t('⭐ CONTROL: a committed total merges clean and WRONG, which is why there is none',
+    wrong.conflicts === 0
+    && wrong.text !== withTotal([...baseSites, inFile('a', 'sys_user'), inFile('b', 'sys_user')]));
+
   // The floor runs BEFORE the verdict below, so a success line can only be
   // printed by a run in which every declared battery registered its cases.
   for (const message of batteryFloorFailures()) cases.push({ name: message, ok: false });
@@ -1016,11 +1089,13 @@ export function selfTest() {
   console.log(
     `✓ check-tenant-audit-census self-test: ${cases.length} cases pass `
     + '(drift on a dropped shard row, on an edited page region, on an edited shard '
-    + 'total, on a package with no shard, on a shard for a package with no sites and on a '
+    + 'row, on a package with no shard, on a shard for a package with no sites and on a '
     + 'lost region; a live total written back into the prose in three shapes while a dated '
     + 'history figure passes, and an empty census -- plus the split in BOTH directions: a '
     + 'corpus-scale count and a stale measurement date pass, while a shard\'s population '
-    + 'figure, a deleted unenforced row, an undated block and a reworded unenforced claim all fail).',
+    + 'row, a deleted unenforced row, an undated block and a reworded unenforced claim all fail -- and two changes '
+    + 'in one package merged by git: clean and right in five shapes, with a real conflict and a '
+    + 'committed total as the two controls).',
   );
   selfTestReachedVerdict = true;
   return 0;
@@ -1082,11 +1157,9 @@ function main(argv) {
 /**
  * ⭐ The census totals, printed -- because no committed file states them.
  *
- * The page and the ledger index carry no population figure and each shard
- * carries only its own package's, so a total across packages is something only
- * a RUN can say. Printed on every run, red or green, from the census this run
- * took: the same rows each shard carries (`totalsRows`), summed by construction,
- * plus the one line the page tells downstream cards to cite.
+ * The page, the ledger index and the shards carry no count of sites, so how many
+ * there are is something only a RUN can say. Printed on every run, red or green,
+ * from the census this run took (`totalsRows`), plus the one line the page tells downstream cards to cite.
  */
 function printTotals(census) {
   const t = census.totals;

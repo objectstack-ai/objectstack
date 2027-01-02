@@ -89,9 +89,9 @@
 # MIXED pages that git text-merges, so neither side's prose is dropped; the
 # register carries one line per symbol and no total, so two read-adding branches
 # merge apart; and since #33942 the tenant-audit region carries no population
-# figure (the totals live in per-package ledger shards under `docs/audits/`), so a
-# branch adding a write site does not touch that page. ⚠️ What catches a merge that leaves a region wrong is that page's
-# gate, which holds the region equal to its `--write` output on every PR in the
+# figure (its rows live in per-package ledger shards under `docs/audits/`, and no
+# count of them is committed), so a branch adding a write site does not touch that
+# page. ⚠️ What catches a merge that leaves a region wrong is that page's gate, which holds the region equal to its `--write` output on every PR in the
 # required `Lint & Repo Gates` job (`scripts/check-system-context-census.mjs`,
 # `scripts/check-tenant-audit-census.mjs`). Why neither is routed is recorded in
 # NOT_DRIVER_MANAGED's `content/docs/permissions/**` entry; the `mixed` field and

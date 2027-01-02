@@ -22,17 +22,16 @@ rebuilt from the tree by `scripts/tenant-audit-census.mjs`, and
 `scripts/check-tenant-audit-census.mjs` fails the build when what is committed
 and what the tree says disagree.
 
-The per-site rows and every package's totals live next door, one shard per
-package under `docs/audits/2026-08-tenant-audit-write-call-sites.counts/`
+The rows live next door, one for each distinct kind of write in a source file
+and one shard per package, under `docs/audits/2026-08-tenant-audit-write-call-sites.counts/`
 (indexed by `docs/audits/2026-08-tenant-audit-write-call-sites.counts.md`), and
-are written by the same command. The split is the one `packages/spec`'s
-strictness ledger already uses and is there for the same reason: this page has
-prose worth preserving and the row tables have none, so the tables are
-regenerated whole while the page keeps a small generated region.
+are written by the same command. They are apart because this page has prose
+worth preserving and the rows have none, so the rows are regenerated whole while
+the page keeps a small generated region.
 
-⛔ **This page states no live population figure, and no committed file states a
-total across packages.** Every branch that adds a write call site would rewrite
-such a total, so any two of them would conflict on it.
+⛔ **No committed file states a live population figure, this page included.**
+Every branch that adds a write call site would rewrite it, so two of them would
+conflict on it, or merge cleanly into a wrong number.
 `node scripts/check-tenant-audit-census.mjs` prints the census totals on every
 run instead, from the census it has just taken. The figures quoted in the
 history below are dated and are never regenerated.
@@ -225,7 +224,7 @@ be stated is what this instrument counts, which is written above and re-runnable
 at any commit.
 
 Two structural facts do plausibly widen this reading against any hand or regex
-one, and both are counted in every package shard and in the gate's output: the
+one, and the gate's output counts both: the
 sites reached through an erased (`any`) receiver, and the ones that name their
 object through a `const` rather than inline. An instrument that read either the
 way a person does would report a smaller number and would not say so.
@@ -248,11 +247,12 @@ neither in nor out.
 
 ## The measurement
 
-⛔ This page states no population figure, and no committed file states a total
-across packages: two branches that each add a write call site would both
-rewrite it. The figures live per package — one shard per package under
+⛔ No committed file states a population figure, this page included: two
+branches that each add a write call site would both rewrite it, and git would
+merge the two edits into a wrong number. What is committed is the list of
+sites — one shard per package under
 [`docs/audits/2026-08-tenant-audit-write-call-sites.counts/`](https://github.com/objectstack-ai/objectstack/tree/main/docs/audits/2026-08-tenant-audit-write-call-sites.counts),
-each holding that package's totals and every one of its sites — and
+grouped by source file, one row for each distinct kind of write — and
 `node scripts/check-tenant-audit-census.mjs` prints the census totals on every
 run, from the census it has just taken. `node scripts/tenant-audit-census.mjs`
 prints the same summary without checking anything.
@@ -264,7 +264,7 @@ subtraction is DEFENSIBLE when this census can name why: the receiver is a `node
 builtin, a value it watched being constructed, a language global, a type THIS
 corpus declares and the door rule rejected, or an `UNTYPED_RECEIVERS` row.
 
-⚠️ Counted in every package shard are the subtractions it can name no such fact
+⚠️ Listed in the package shard is every subtraction it can name no such fact
 for — the receiver carries a declared type the engine type index does not hold,
 and that index is built from TRACKED sources only, deliberately. An untracked,
 generated or dependency-owned declaration is one this census never saw, and
@@ -276,11 +276,11 @@ the source parsed, the re-serialisation of it did not, so the door rule could
 never be read off it. That is a fault in this tool rather than a fact about the
 corpus, and it is the one arm here that also fails the gate.
 
-⛔ A shard's door-shaped count is **0 by construction**, not a tally that happens
-to be low. An inline type literal stating a write door has no name for the engine
+⛔ A subtraction marked door-shaped is **ruled out by construction**, not merely
+absent today. An inline type literal stating a write door has no name for the engine
 type index to be keyed on, so the door rule is read off the type text itself and
-the site is PLACED — it is in the population rather than subtracted. A non-zero
-value there means a door-shaped receiver reached the subtraction anyway.
+the site is PLACED — it is in the population rather than subtracted. Such a row
+would mean a door-shaped receiver reached the subtraction anyway.
 
 The corpus walked is every tracked non-test source under `packages/services/`
 and `packages/plugins/`; calls to a same-named method on something that is not

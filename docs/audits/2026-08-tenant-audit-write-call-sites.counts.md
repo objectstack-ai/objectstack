@@ -13,24 +13,30 @@ preserve and is regenerated whole.
 
 One file per package, under [`2026-08-tenant-audit-write-call-sites.counts/`](2026-08-tenant-audit-write-call-sites.counts/) —
 `services/<package>.md` and `plugins/<package>.md`, for every package that holds
-a write call site or a subtraction the census could not defend. Each shard
-carries that package's totals and every one of its sites. ⛔ No total across
-packages is committed anywhere, so two branches that each add a write call site
-in a different package edit different files and merge apart.
+a write call site or a subtraction the census could not defend. Each shard has
+one section per source file, and one row per distinct kind of write in it.
+
+⛔ No count of sites is committed, per package or in total. Two branches that
+each move a count write one line twice: a conflict when the numbers differ, and
+a clean merge to a WRONG number when they are equal. Rows merge apart instead.
 `node scripts/check-tenant-audit-census.mjs` prints the census totals on every run.
 
-⛔ **Never hand-patch a row or a number in a shard** — fix the code, or the census,
+⛔ **Never hand-patch a row in a shard** — fix the code, or the census,
 and regenerate. `scripts/check-tenant-audit-census.mjs` fails the build when a
 shard and the tree disagree, when a package with sites has no shard, and when a
 shard names a package the census finds nothing in.
 
-Rows are aggregated by (file, verb, object, tenancy, context posture) and carry no
-line numbers, so a pure displacement cannot move them. Run the generator with
-`--json` for per-site `file:line`.
+A row is a distinct (file, verb, object, tenancy, context posture) and carries no
+line number, so a pure displacement cannot move it, and a second site with all
+five the same adds no row: only the printed totals move. Where no tenant context was
+shown and the object is not declared outside tenancy, the row also names the
+enclosing function, so the same write in another function is a new row.
+
+Run the generator with `--json` for every site's `file:line`.
 
 ⚠️ **On a merge conflict in a shard, regenerate — never resolve by hand.** Two
-branches that add a write call site in the SAME package produce a shard whose
-rows can merge cleanly and whose totals merge cleanly and WRONG. These files are
+branches still meet when they add neighbouring rows for the SAME source file, or
+the first site of two neighbouring files. These files are
 NOT `merge=os-regen`: no `.gitattributes` row names them, so `git check-attr merge`
 over them reads `unspecified`. Routing them would take a `REGEN_ARTIFACTS` row
 whose `gen:`/`check:` names exist in the manifest that row declares as owner, and
@@ -46,7 +52,7 @@ subtraction is DEFENSIBLE when this census can name why: the receiver is a `node
 builtin, a value it watched being constructed, a language global, a type THIS
 corpus declares and the door rule rejected, or an `UNTYPED_RECEIVERS` row.
 
-⚠️ Counted in every package shard are the subtractions it can name no such fact
+⚠️ Listed in the package shard is every subtraction it can name no such fact
 for — the receiver carries a declared type the engine type index does not hold,
 and that index is built from TRACKED sources only, deliberately. An untracked,
 generated or dependency-owned declaration is one this census never saw, and
@@ -58,11 +64,11 @@ the source parsed, the re-serialisation of it did not, so the door rule could
 never be read off it. That is a fault in this tool rather than a fact about the
 corpus, and it is the one arm here that also fails the gate.
 
-⛔ A shard's door-shaped count is **0 by construction**, not a tally that happens
-to be low. An inline type literal stating a write door has no name for the engine
+⛔ A subtraction marked door-shaped is **ruled out by construction**, not merely
+absent today. An inline type literal stating a write door has no name for the engine
 type index to be keyed on, so the door rule is read off the type text itself and
-the site is PLACED — it is in the population rather than subtracted. A non-zero
-value there means a door-shaped receiver reached the subtraction anyway.
+the site is PLACED — it is in the population rather than subtracted. Such a row
+would mean a door-shaped receiver reached the subtraction anyway.
 
 ## Corpus scale — present and dated, ⛔ NOT enforced
 

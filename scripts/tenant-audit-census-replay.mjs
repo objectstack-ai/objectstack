@@ -3,10 +3,11 @@
 
 /**
  * tenant-audit-census-replay -- the scripted two-branch replay that measures
- * whether two PRs adding a write call site in DIFFERENT packages conflict on the
- * tenant-audit census artefacts.
+ * whether two PRs that each add a write call site collide on the tenant-audit
+ * census artefacts: in two packages, or in two source files of ONE package.
  *
  *   node scripts/tenant-audit-census-replay.mjs                       # base = HEAD, expect clean
+ *   node scripts/tenant-audit-census-replay.mjs --same-package        # two files of one package
  *   node scripts/tenant-audit-census-replay.mjs --base <ref> --expect conflict   # the control
  *   node scripts/tenant-audit-census-replay.mjs --keep                # leave the scratch clone
  *
@@ -28,20 +29,21 @@
  *      `node scripts/check-tenant-audit-census.mjs` must pass, and each probe
  *      site must be certified by the shard of its own package.
  *
- * `--expect clean|conflict` turns the verdict into the exit code (0 when the
- * outcome is the expected one), so the CONTROL -- the same replay on a base whose
- * census is one page and one ledger file -- is a run that must answer
- * `conflict`, and says so by exiting 0.
+ * `--expect clean|conflict|clean-but-wrong` turns the verdict into the exit code
+ * (0 when the outcome is the expected one), so a CONTROL is a run on an older base
+ * that must answer the defect, and says so by exiting 0: `conflict` on a base whose
+ * census is one page and one ledger file, and, with `--same-package`,
+ * `clean-but-wrong` on a base whose shards carry counts -- both sides write the
+ * same new number, git takes the line once, and the gate is red on the merge.
  *
  * ⚠️ It walks the census five times (two `--write`s, one on the merge, the gate),
  * about half a minute each on this corpus. It is a measurement to re-run, not a
- * CI gate: a census change that reintroduces a cross-package total is refused by
- * the gate's own self-test and by `LIVE_TOTAL_PROSE_SHAPES`; this replay is the
- * end-to-end evidence that the artefacts merge apart.
+ * CI gate: the MERGE battery of the gate's self-test holds the rendered shards to
+ * the same two questions on every run; this replay is the end-to-end evidence.
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, appendFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, appendFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,7 +52,7 @@ import { isEntrypoint } from './invoked-as.mjs';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 
-/** The two probes: one write call site each, in two different packages. */
+/** One write call site each, in two different packages, each in a file of its own. */
 export const PROBES = [
   {
     branch: 'replay-a',
@@ -62,6 +64,22 @@ export const PROBES = [
     branch: 'replay-b',
     pkg: 'packages/plugins/plugin-sharing',
     file: 'packages/plugins/plugin-sharing/src/tenant-audit-replay-probe.ts',
+    object: 'sys_user',
+  },
+];
+
+/** One write call site each, appended to two existing source files of ONE package. */
+export const SAME_PACKAGE_PROBES = [
+  {
+    branch: 'replay-a',
+    pkg: 'packages/services/service-messaging',
+    file: 'packages/services/service-messaging/src/inbox-channel.ts',
+    object: 'sys_job',
+  },
+  {
+    branch: 'replay-b',
+    pkg: 'packages/services/service-messaging',
+    file: 'packages/services/service-messaging/src/sql-outbox.ts',
     object: 'sys_user',
   },
 ];
@@ -82,17 +100,18 @@ export function probeSource(object) {
 }
 
 function parseArgs(argv) {
-  const out = { base: 'HEAD', expect: 'clean', keep: false };
+  const out = { base: 'HEAD', expect: 'clean', keep: false, samePackage: false };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--base') out.base = argv[++i];
     else if (a === '--expect') out.expect = argv[++i];
     else if (a === '--keep') out.keep = true;
+    else if (a === '--same-package') out.samePackage = true;
     else throw new Error(`tenant-audit-census-replay: unknown argument ${JSON.stringify(a)}`);
   }
   if (!out.base) throw new Error('tenant-audit-census-replay: --base needs a ref');
-  if (out.expect !== 'clean' && out.expect !== 'conflict') {
-    throw new Error(`tenant-audit-census-replay: --expect is clean or conflict, not ${JSON.stringify(out.expect)}`);
+  if (!['clean', 'conflict', 'clean-but-wrong'].includes(out.expect)) {
+    throw new Error(`tenant-audit-census-replay: --expect is clean, conflict or clean-but-wrong, not ${JSON.stringify(out.expect)}`);
   }
   return out;
 }
@@ -115,7 +134,8 @@ function say(line) {
   process.stdout.write(`${line}\n`);
 }
 
-export function replay({ base = 'HEAD', expect = 'clean', keep = false } = {}) {
+export function replay({ base = 'HEAD', expect = 'clean', keep = false, samePackage = false } = {}) {
+  const probes = samePackage ? SAME_PACKAGE_PROBES : PROBES;
   const baseSha = git(ROOT, ['rev-parse', '--verify', `${base}^{commit}`]).trim();
   const dir = mkdtempSync(join(tmpdir(), 'tenant-audit-replay-'));
   say(`replay: base ${base} = ${baseSha}`);
@@ -127,10 +147,10 @@ export function replay({ base = 'HEAD', expect = 'clean', keep = false } = {}) {
     symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'), 'dir');
     appendFileSync(join(dir, '.git', 'info', 'exclude'), '\nnode_modules\n');
 
-    for (const probe of PROBES) {
+    for (const probe of probes) {
       git(dir, ['checkout', '-q', '-b', probe.branch, baseSha]);
       mkdirSync(dirname(join(dir, probe.file)), { recursive: true });
-      writeFileSync(join(dir, probe.file), probeSource(probe.object));
+      appendFileSync(join(dir, probe.file), `\n${probeSource(probe.object)}`);
       // ⚠️ The census reads TRACKED sources only, so the probe is committed
       // before `--write` runs -- exactly the order a PR author's tree is in.
       git(dir, ['add', probe.file]);
@@ -144,7 +164,7 @@ export function replay({ base = 'HEAD', expect = 'clean', keep = false } = {}) {
       git(dir, ['commit', '-q', '-m', `census: --write after the probe in ${probe.pkg}`]);
     }
 
-    const [a, b] = PROBES.map((p) => p.branch);
+    const [a, b] = probes.map((p) => p.branch);
     const mt = spawnSync('git', ['merge-tree', '--write-tree', '--name-only', a, b], { cwd: dir, encoding: 'utf8' });
     say(`replay: git merge-tree --write-tree ${a} ${b} :: exit ${mt.status}`);
     let outcome;
@@ -173,12 +193,13 @@ export function replay({ base = 'HEAD', expect = 'clean', keep = false } = {}) {
       const total = /^ {2}Write call sites +(\d+)$/m.exec(gate.output);
       say(`replay: merged tree gate :: exit ${gate.status}; ${verdict.join(' ') || '(no verdict line)'}`);
       if (total) say(`replay: merged tree census total, as the gate prints it: ${total[1]} write call sites`);
-      const certified = PROBES.map((p) => {
+      const certified = probes.map((p) => {
         const shard = join(dir, 'docs/audits/2026-08-tenant-audit-write-call-sites.counts',
           `${p.pkg.split('/').slice(1).join('/')}.md`);
         let text = '';
         try { text = readFileSync(shard, 'utf8'); } catch { /* reported below */ }
-        const ok = text.includes(`| \`${p.file}\` | \`insert\` | \`${p.object}\` |`);
+        const section = text.split('\n### ').find((s) => s.startsWith(`\`${p.file}\`\n`)) ?? '';
+        const ok = section.includes(`\n- \`insert\` · \`${p.object}\` · `);
         say(`replay: ${p.file} certified by its package shard: ${ok ? 'yes' : 'NO'}`);
         return ok;
       });
