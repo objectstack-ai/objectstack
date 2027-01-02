@@ -81,6 +81,12 @@ interface HarnessOptions {
      * attachSearchTermChangePubSub), or `'real'` (exposes it and its resync seam).
      */
     knowledge?: 'none' | 'bare' | 'real';
+    /**
+     * [#48342] The two activation-ledger owners' seams, on the `automation`
+     * and `objectql` slots: `'none'` (the default: neither seam), `'real'`, or
+     * `'action-throws'` (the data engine's attach throws).
+     */
+    activation?: 'none' | 'real' | 'action-throws';
 }
 
 function makeHarness(opts: HarnessOptions = {}) {
@@ -90,6 +96,7 @@ function makeHarness(opts: HarnessOptions = {}) {
         automation = 'none', automationAttachThrows = false,
         settings = 'none', settingsAttachThrows = false,
         knowledge = 'none',
+        activation = 'none',
     } = opts;
 
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -119,6 +126,16 @@ function makeHarness(opts: HarnessOptions = {}) {
     const attachSearchTerms = vi.fn((_pubsub: unknown, _nodeId: string) => detachSearchTerms);
     const resyncSearchTerms = vi.fn();
 
+    const detachFlows = vi.fn();
+    const attachFlows = vi.fn((_pubsub: unknown, _nodeId: string) => detachFlows);
+    const resyncFlows = vi.fn();
+    const detachActions = vi.fn();
+    const attachActions = vi.fn((_pubsub: unknown, _nodeId: string) => {
+        if (activation === 'action-throws') throw new Error('action attach exploded');
+        return detachActions;
+    });
+    const resyncActions = vi.fn();
+
     const pubsub = { publish: vi.fn(), subscribe: vi.fn(), close: vi.fn() };
     const cluster =
         driver === null
@@ -138,7 +155,8 @@ function makeHarness(opts: HarnessOptions = {}) {
         : datasourceAdmin === 'bare' ? { listDatasources: vi.fn() }
         : { attachDatasourceMutationPubSub: attachDatasource };
     const automationService =
-        automation === 'none' ? undefined
+        activation !== 'none' ? { attachFlowActivationPubSub: attachFlows, resyncFlowActivationPubSub: resyncFlows }
+        : automation === 'none' ? undefined
         : automation === 'bare' ? { execute: vi.fn() }
         : { attachConnectorCredentialPubSub: attachCredential };
     const settingsService =
@@ -188,6 +206,9 @@ function makeHarness(opts: HarnessOptions = {}) {
                 if (!knowledgeService) throw new Error('service not found: knowledge');
                 return knowledgeService;
             }
+            if (name === 'objectql' && activation !== 'none') {
+                return { attachActionActivationPubSub: attachActions, resyncActionActivationPubSub: resyncActions };
+            }
             throw new Error(`service not found: ${name}`);
         },
     } as unknown as PluginContext;
@@ -203,6 +224,7 @@ function makeHarness(opts: HarnessOptions = {}) {
         attachCredential, detachCredential,
         attachSettings, detachSettings,
         attachSearchTerms, detachSearchTerms, resyncSearchTerms,
+        attachFlows, detachFlows, resyncFlows, attachActions, detachActions, resyncActions,
     };
 }
 
@@ -851,5 +873,47 @@ describe('[#31597] lane 5 — the settings service’s settings.changed fan-out,
             await h.outage();
             expect(h.resyncSettings).not.toHaveBeenCalled();
         });
+    });
+});
+
+describe('[#48342] lane 7 — the activation ledger’s metadata-activation.changed fan-out', () => {
+    it('⭐ attaches both owners on a cross-process driver, reports each, and detaches both once on shutdown', async () => {
+        const h = makeHarness({ driver: 'redis', metadata: 'none', protocol: 'none', activation: 'real' });
+        await new MetadataClusterBridgePlugin().init(h.ctx);
+        await h.fire('kernel:ready');
+
+        for (const [attach, type] of [[h.attachFlows, 'flow'], [h.attachActions, 'action']] as const) {
+            expect(attach).toHaveBeenCalledTimes(1);
+            expect(attach).toHaveBeenCalledWith(h.pubsub, 'node-a');
+            expect(infoLines(h)).toContain(
+                `MetadataClusterBridgePlugin: bridged metadata-activation.changed (${type}) → cluster.pubsub (node=node-a)`,
+            );
+        }
+        await h.fire('kernel:shutdown');
+        await h.fire('kernel:shutdown');
+        expect(h.detachFlows).toHaveBeenCalledTimes(1);
+        expect(h.detachActions).toHaveBeenCalledTimes(1);
+    });
+
+    it('one owner failing to attach leaves the other attached', async () => {
+        const h = makeHarness({ driver: 'redis', metadata: 'none', protocol: 'none', activation: 'action-throws' });
+        await new MetadataClusterBridgePlugin().init(h.ctx);
+        await h.fire('kernel:ready');
+        expect(h.attachFlows).toHaveBeenCalledTimes(1);
+        expect(h.logger.error).toHaveBeenCalledTimes(1);
+        expect(infoLines(h).filter((l) => l.includes('metadata-activation.changed'))).toHaveLength(1);
+    });
+
+    it('skips the in-process driver, and owners without the seam, saying nothing above debug', async () => {
+        for (const opts of [{ driver: 'memory', activation: 'real' }, { driver: 'redis', automation: 'bare' }] as const) {
+            const h = makeHarness({ metadata: 'none', protocol: 'none', ...opts });
+            await new MetadataClusterBridgePlugin().init(h.ctx);
+            await h.fire('kernel:ready');
+            expect(h.attachFlows).not.toHaveBeenCalled();
+            expect(h.attachActions).not.toHaveBeenCalled();
+            expect(h.logger.warn).not.toHaveBeenCalled();
+            expect(h.logger.error).not.toHaveBeenCalled();
+            expect(infoLines(h).some((l) => l.includes('metadata-activation'))).toBe(false);
+        }
     });
 });

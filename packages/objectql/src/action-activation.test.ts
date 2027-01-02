@@ -280,6 +280,46 @@ describe('ActionActivationProjection — absence means ACTIVE', () => {
         expect(second.isEnabled('convert_lead')).toBe(true);
     });
 
+    it('hydrating again follows the ledger exactly: a row that is gone arms the action, and a failed read changes nothing', async () => {
+        let rows = [
+            { name: 'convert_lead', packageId: 'crm', active: false },
+            { name: 'send_quote', packageId: 'crm', active: false },
+        ];
+        const list = vi.fn(async () => rows);
+        const projection = new ActionActivationProjection();
+        projection.attach({ list, setActive: async () => {} });
+        await projection.hydrate();
+
+        rows = [{ name: 'archive_lead', packageId: 'crm', active: false }];
+        list.mockRejectedValueOnce(new Error('db down'));
+        await expect(projection.hydrate()).rejects.toThrow('db down');
+        expect(projection.disabledNames()).toEqual(['convert_lead', 'send_quote']);
+
+        expect(await projection.hydrate()).toEqual(['archive_lead']);
+        expect(projection.disabledNames()).toEqual(['archive_lead']);
+    });
+
+    it('a ledger read begun before a switch is never applied after it', async () => {
+        const store = new InMemoryActionActivationStore();
+        const projection = new ActionActivationProjection();
+        projection.attach({
+            // Reads the rows at once, answers late.
+            list: async () => {
+                const rows = await store.list();
+                await new Promise((resolve) => { setTimeout(resolve, 20); });
+                return rows;
+            },
+            setActive: (row, options) => store.setActive(row, options),
+        });
+
+        await Promise.all([
+            projection.hydrate(),
+            projection.setActive({ name: 'convert_lead', packageId: 'crm', active: false }),
+        ]);
+
+        expect(projection.isEnabled('convert_lead')).toBe(false);
+    });
+
     for (const [first, second] of [[true, false], [false, true]] as const) {
         it(`two opposite switches sent together (${first ? 'on then off' : 'off then on'}): the row and the projection end on the later one`, async () => {
             // Commits in call order, answers the first write last: what a
