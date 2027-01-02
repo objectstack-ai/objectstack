@@ -1385,6 +1385,7 @@ export { BODY_UNRUNNABLE_READ } from './validate-body-unrunnable-reads.js';
 export { HOOK_ASYNC_RESULT_WRITE } from './validate-async-hook-result-writes.js';
 export { HOOK_INSERT_RESULT_NOT_RECORD } from './validate-hook-insert-results.js';
 export { HOOK_AFTER_FIND_RELATION_CAP } from './validate-after-find-relation-cap.js';
+export { HELD_READ_NEEDS_DATABASE, HELD_READ_UNSUPPORTED } from './held-read-support.js';
 // [#38690] The sandbox's gate census the capability rule judges by, exported so
 // the CLI's hook-body extractor pins its inference against this table itself
 // rather than a copy: the rule judges a lowered body, so every gate it reads
