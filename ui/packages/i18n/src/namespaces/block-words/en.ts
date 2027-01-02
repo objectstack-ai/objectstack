@@ -114,6 +114,16 @@ const en = {
     // Why a menu entry is greyed: `{{name}}` is the name in its settings that nothing answers to.
     reason: "This menu item can't be opened: its settings use “{{name}}”, which doesn't exist. Ask an administrator to fix it.",
   },
+  delegationSaveQuestion: {
+    // Before an approval delegation is saved with no end date. `{{delegator}}` and `{{delegate}}` are people's names, `{{start}}` a date and time.
+    title: 'Save without an end date?',
+    now: 'From now on, every new approval assigned to {{delegator}} personally goes to {{delegate}}, until you end this delegation.',
+    from: 'From {{start}}, every new approval assigned to {{delegator}} personally goes to {{delegate}}, until you end this delegation.',
+    nowUnnamed: 'From now on, every new approval assigned to you personally goes to the delegate you chose, until you end this delegation.',
+    fromUnnamed: 'From {{start}}, every new approval assigned to you personally goes to the delegate you chose, until you end this delegation.',
+    save: 'Save without an end date',
+    setEnd: 'Set an end date',
+  },
 };
 
 export default en;

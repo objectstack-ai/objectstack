@@ -4110,9 +4110,18 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // key, so a column left out is still counted when the box grows.
   const [bodyTableColumnCap, setBodyTableColumnCap] = React.useState<number | null>(null);
   const bodyTableColumnWidths = React.useRef(new Map<string, number>());
+  // objectstack#47778 — the width the cells that are no column (the row
+  // actions) ask for. A table narrower than its box stretches them too, and
+  // that width would keep a column out of a box it fits.
+  const bodyTableBesideWidth = React.useRef<number | null>(null);
   // objectstack#37212 — how many columns the table last drew as handed: a
   // hand-over it has adopted. `null` until it has drawn one.
   const bodyTableAdoptedCount = React.useRef<number | null>(null);
+  // objectstack#47778 — the scroll box whose table has sized its columns from
+  // what its cells drew. The commit that mounts a table draws it at an
+  // estimate read off the stored values (a 36-character id, whatever its name
+  // is), and a column left out on that estimate is never measured again.
+  const [bodyTableSizedBox, setBodyTableSizedBox] = React.useState<HTMLElement | null>(null);
   const bodyTableColumnKeysKey = React.useMemo(
     () => JSON.stringify((tableColumns ?? []).map((col: any) => String(col?.accessorKey ?? ''))),
     [tableColumns],
@@ -4120,9 +4129,24 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // A different column set is measured afresh, every column drawn.
   React.useLayoutEffect(() => {
     bodyTableColumnWidths.current.clear();
+    bodyTableBesideWidth.current = null;
     bodyTableAdoptedCount.current = null;
     setBodyTableColumnCap(null);
   }, [bodyTableColumnKeysKey]);
+  // objectstack#47778 — a column left out while its records' names were still
+  // being read was measured around a placeholder: once they arrive that width
+  // is forgotten, and where it decided the cut the column is drawn and measured
+  // again.
+  const bodyTableMeasuredLabels = React.useRef(lookupLabels);
+  React.useLayoutEffect(() => {
+    const measured = bodyTableMeasuredLabels.current;
+    bodyTableMeasuredLabels.current = lookupLabels;
+    if (bodyTableColumnCap === null) return;
+    const leftOut = readColumnKeys(bodyTableColumnKeysKey).slice(bodyTableColumnCap);
+    const renamed = leftOut.filter((key) => lookupLabels[key] !== measured[key]);
+    for (const key of renamed) bodyTableColumnWidths.current.delete(key);
+    if (renamed.length > 0 && renamed[0] === leftOut[0]) setBodyTableColumnCap(null);
+  }, [lookupLabels, bodyTableColumnCap, bodyTableColumnKeysKey]);
   const bodyTableColumnsOmitted = bodyTable && bodyTableColumnCap !== null;
   const mayOmitColumns = enlargeRelated !== null;
   // ⤢ in words, and the overflow cue: the table scrolls, or leaves columns out.
@@ -4695,13 +4719,18 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             if (width !== undefined) bodyTableColumnWidths.current.set(key, width);
           }
         }
+        // A table wider than its box stretches nothing, so its cells are as
+        // wide as they ask for; else the narrowest they were drawn stands.
+        const overflows = box.scrollWidth - box.clientWidth > 1;
+        const beside = overflows ? besideColumns : Math.min(besideColumns, bodyTableBesideWidth.current ?? besideColumns);
+        bodyTableBesideWidth.current = beside;
         // A box with no width has not been laid out: it leaves nothing out.
         // Nor does a page with no ⤢ (an authored one): nothing on it opens the
         // columns left out, so the table scrolls to them instead.
         setBodyTableColumnCap(mayOmitColumns && box.clientWidth > 0
-          ? bodyTableColumnsThatFit(keys, bodyTableColumnWidths.current, box.clientWidth - besideColumns)
+          ? bodyTableColumnsThatFit(keys, bodyTableColumnWidths.current, box.clientWidth - beside)
           : null);
-        setBodyTableOverflows(box.scrollWidth - box.clientWidth > 1);
+        setBodyTableOverflows(overflows);
       };
       read();
       // The table settles its columns a render after it is handed others:
@@ -4717,7 +4746,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       if (table) resizes.observe(table);
     };
     const box = findBox();
-    if (box) {
+    if (box && box !== bodyTableSizedBox) {
+      // Just mounted: the table re-sizes itself before the browser paints, in
+      // the same pass this update asks for, and is read then.
+      setBodyTableSizedBox(box);
+    } else if (box) {
       watch(box);
     } else if (typeof MutationObserver !== 'undefined') {
       // The table can mount after this list does (a deferred renderer): wait
@@ -4738,7 +4771,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     };
     // Re-read once the table draws the columns that fit: what scrolls now is
     // the table with those columns.
-  }, [bodyTableDrawn, isMobile, bodyTableColumnKeysKey, bodyTableColumnCap, mayOmitColumns]);
+  }, [bodyTableDrawn, isMobile, bodyTableColumnKeysKey, bodyTableColumnCap, mayOmitColumns, bodyTableSizedBox]);
   // When the consumer explicitly enables `filterable`, always render the
   // filter input — they're opting in. (data-table's own auto-search is
   // suppressed via the viewSchema below to avoid a duplicate input.)

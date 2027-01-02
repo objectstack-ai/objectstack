@@ -35,7 +35,9 @@ Single-line plain text input.
 ```
 
 **In the Console:** a single-line input. `placeholder` is shown inside the empty input and
-`inlineHelpText` beside it. A regex check is not a field key (`FieldSchema` is strict and
+`inlineHelpText` beside it. `placeholder` is also the example value in the
+[import template](/docs/data-modeling/import-mappings#a-template-for-the-people-who-fill-the-file), so write a value
+there (`2026-W46`) rather than an instruction. A regex check is not a field key (`FieldSchema` is strict and
 refuses `pattern`); declare a [`format` validation rule](/docs/data-modeling/validation#format-validation)
 on the object instead. The form does not pre-check that rule in the browser: a value that
 breaks it is refused when the record is saved, with the rule's `message` as the reason. In a
@@ -1027,6 +1029,8 @@ The form picks the country from the ISO 3166-1 list, searchable and named in the
 - A country the list does not have can be typed. It is stored in `country`, without a `countryCode`.
 - Clearing the country removes both keys.
 - Stored addresses are not rewritten. An address with only `country` is shown as stored, and so is one whose `country` is neither the code nor the English name of its `countryCode`.
+- `countryCode` must be an ISO 3166-1 alpha-2 code in capitals. Every write that puts another value there is refused with the field code `value_domain`, and the message names the part: `UK`, `fr`, `FRA`. An address without a code is accepted. An import whose file holds such values translates them with a [`valueMap`](/docs/data-modeling/import-mappings), for example `UK` to `GB`.
+- A wrong code stored before stays as it is, and the record stays editable, its address too. Only a new wrong code is refused. An update of many records by a condition is refused whatever they hold.
 - The server does not compare the two keys, so an API client or an import that writes both keeps them in step itself.
 
 A `text` field with `valueDomain: 'iso_3166_alpha2'` is picked from the same list. It stores the code only, and takes no value outside the list.

@@ -160,7 +160,11 @@ export interface ChecklistReadings {
   ai?: ChecklistSettingsState['ai'];
   /** Connect an AI Assistant: `undefined` unless the page is served and the read answered. */
   assistant?: { path: string; connected: boolean };
-  /** Install or build your first app: `undefined` while the launcher has not answered. */
+  /**
+   * Install or build your first app: `undefined` while the launcher has not
+   * answered, and for an administrator who can open neither the marketplace
+   * nor App Studio.
+   */
   firstApp?: boolean;
   /** Add your first record: `undefined` while unread, or unreadable. */
   firstRecord?: boolean;
@@ -651,6 +655,8 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   const data = ((): FirstRunChecklistData | null => {
     if (!settings || !profile || !orgId || !recordKey || !shown) return null;
     const { manifest, values } = settings.localization;
+    const opensStudio = holdsStudioAccess(systemPermissions);
+    const marketplace = marketplacePath(apps as unknown as ChecklistApp[] | undefined, systemPermissions ?? []);
     const readings: ChecklistReadings = {
       profile,
       basics: organizationBasics(manifest, values, browser, organizationName),
@@ -663,7 +669,7 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
       ...(assistantPath && assistant.state === 'ready'
         ? { assistant: { path: assistantPath, connected: assistant.connected } }
         : {}),
-      ...(!launcher.pending ? { firstApp: hasOwnApp(launcher.apps) } : {}),
+      ...(!launcher.pending && (opensStudio || marketplace) ? { firstApp: hasOwnApp(launcher.apps) } : {}),
       ...(recordCreated !== undefined ? { firstRecord: recordCreated } : {}),
     };
     const rows = checklistRows(readings);
@@ -677,8 +683,8 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
       orgId,
       organizationName,
       setupPath: resolveSetupAppPath(apps),
-      opensStudio: holdsStudioAccess(systemPermissions),
-      marketplacePath: marketplacePath(apps as unknown as ChecklistApp[] | undefined, systemPermissions ?? []),
+      opensStudio,
+      marketplacePath: marketplace,
       localization: settings.localization,
       browser,
       readings,

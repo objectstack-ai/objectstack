@@ -311,6 +311,33 @@ describe.skipIf(!SQLD)('[#44244] a short transaction on a real sqld', () => {
     CASE_TIMEOUT_MS,
   );
 
+  it('[#48213] a read holds the database: writers wait for its end, and it answers what an open writer commits', async () => {
+    const [holder, other] = [await connect(), await connect()];
+    await bench.execute(`INSERT INTO stock (id, qty) VALUES ('s1', 5), ('s2', 5)`);
+    const held = (transaction: ShortTransaction) => holder.driver.find('stock', { where: { id: 's1' } }, { ...inUnit(transaction), lockRows: true });
+
+    let unit = await holder.driver.beginShortTransaction();
+    expect(await held(unit)).toMatchObject([{ qty: 5 }]);
+    const done: string[] = [];
+    const writers = [
+      other.driver.update('stock', 's1', { qty: 77 }, OUTSIDE).then(() => done.push('same row')),
+      bench.execute(`UPDATE stock SET qty = 9 WHERE id = 's2'`).then(() => done.push('another row')),
+    ];
+    await sleep(700);
+    expect(done).toEqual([]);
+    await holder.driver.commit(unit);
+    await Promise.all(writers);
+
+    const writer = await other.client.transaction('write');
+    await writer.execute(`UPDATE stock SET qty = 78 WHERE id = 's1'`);
+    unit = await holder.driver.beginShortTransaction();
+    const reading = held(unit);
+    await sleep(300);
+    await writer.commit();
+    expect(await reading).toMatchObject([{ qty: 78 }]);
+    await holder.driver.rollback(unit);
+  }, CASE_TIMEOUT_MS);
+
   it('COMMIT refused by a deferred key: its own error, nothing stored, and the lock is free', async () => {
     const { driver } = await connect();
     const unit = await opened(driver, 'h1');

@@ -2895,6 +2895,8 @@ const ko = {
       firstRecord: { title: '첫 번째 레코드 추가', todo: '아직 앱에서 레코드를 만든 사람이 없습니다.', done: '앱에서 레코드가 만들어졌습니다.', action: '앱 열기' },
     },
     error: {
+      offline: "네트워크에 연결되어 있지 않습니다",
+      offlineHint: "네트워크를 확인하세요. 다시 연결되면 이 페이지가 자동으로 열립니다.",
       connectionFailed: "서버에 연결할 수 없습니다",
       checkServer: "네트워크 연결을 확인하거나 백엔드가 실행 중인지 확인하세요.",
       notAnswering: "{{seconds}}초 동안 기다렸지만 시스템이 아직 응답하지 않습니다.",

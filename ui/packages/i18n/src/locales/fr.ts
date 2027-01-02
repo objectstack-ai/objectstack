@@ -2959,6 +2959,8 @@ const fr = {
       firstRecord: { title: 'Ajouter votre premier enregistrement', todo: 'Personne n’a encore créé d’enregistrement dans vos applications.', done: 'Un enregistrement a été créé dans vos applications.', action: 'Ouvrir l’application' },
     },
     error: {
+      offline: "Aucune connexion réseau",
+      offlineHint: "Vérifiez votre réseau. Cette page s’ouvrira d’elle-même dès que la connexion sera rétablie.",
       connectionFailed: "Impossible de se connecter au serveur",
       checkServer: "Veuillez vérifier votre connexion réseau ou que le backend est en cours d’exécution.",
       notAnswering: "Après {{seconds}} secondes d’attente, le système ne répond toujours pas.",

@@ -94,6 +94,8 @@
  *                   deployment's posture (see the arm). A `vector`'s list also
  *                   has exactly the field's declared `dimensions` entries,
  *                   whatever the posture; without `dimensions` any length.
+ *                   An `address`'s `countryCode` is an ISO 3166-1 alpha-2 code,
+ *                   whatever the posture (`address-country-code.ts`).
  *
  * System-injected fields (`id`, `created_at`, `created_by`,
  * `updated_at`, `updated_by`, and provenance-flagged `system`/`readonly`
@@ -115,6 +117,7 @@
  */
 
 import type { RuleMessageRendering } from './rule-message-render.js';
+import { ADDRESS_COUNTRY_CODE_DOMAIN, refusedCountryCode } from './address-country-code.js';
 import {
   isMultiValueField as specIsMultiValueField,
   valueSchemaFor,
@@ -1440,6 +1443,9 @@ function validateOne(
   keptOptions: readonly string[] = [],
   // `ValidateRecordOptions.systemWrite`: the NUL test alone reads it.
   systemWrite = false,
+  // This field's value in `ValidateRecordOptions.storedRow`: the address's
+  // country code alone reads it.
+  stored?: unknown,
 ): FieldValidationError | null {
   const fail = (
     code: FieldErrorCode,
@@ -2151,6 +2157,15 @@ function validateOne(
     const refuseLength = () => fail(
       'invalid_shape', { dimensions: def.dimensions, actual: (value as unknown[]).length }, 'invalid_vector_length',
     );
+    // A country code outside the standard: a constraint on top of the shape too.
+    const wrongCode = shapeOnly ? undefined : refusedCountryCode(def, value, stored);
+    const refuseCountryCode = () => fail(
+      'value_domain',
+      { valueDomain: ADDRESS_COUNTRY_CODE_DOMAIN, part: 'countryCode' },
+      'address_country_code',
+      undefined,
+      wrongCode,
+    );
     const parsed = shapeSchemaFor(def).safeParse(value);
     if (!parsed.success) {
       const detail = valueShapeDetail(def, parsed.error);
@@ -2160,6 +2175,7 @@ function validateOne(
       }
       if (missingParts.length > 0) return refuseMissingParts();
       if (wrongLength) return refuseLength();
+      if (wrongCode !== undefined) return refuseCountryCode();
       // [#4769] The write is about to be ADMITTED: this deployment will hold a
       // value that the same contract, once enforced, rejects. Report it before
       // the log line, and unconditionally — `warnOnce` dedupes by field, and a
@@ -2185,7 +2201,8 @@ function validateOne(
       );
     }
     if (wrongLength) return refuseLength();
-    return missingParts.length > 0 ? refuseMissingParts() : null;
+    if (missingParts.length > 0) return refuseMissingParts();
+    return wrongCode !== undefined ? refuseCountryCode() : null;
   }
 
   // Remaining types (formula/summary/autonumber outputs, json/code payloads)
@@ -2478,6 +2495,14 @@ export interface ValidateRecordOptions {
    * record would be worse than the character. Read by that one test only.
    */
   systemWrite?: boolean;
+
+  /**
+   * On an update of one record, the record as it is stored. Read by one test
+   * only: an address sent back with the country code the record already holds
+   * is not refused for that code. Omitted (an update by condition, a caller
+   * that has not read the record), every code sent is judged.
+   */
+  storedRow?: Record<string, unknown> | null;
 }
 
 /**
@@ -2670,7 +2695,7 @@ export function validateRecordInScope(
       // skipRequired: PATCH-omitted fields must not 400. (No def clone — the
       // registry's own field object flows through so the ADR-0104 value-shape
       // schema cache, keyed on def identity, hits.)
-      const err = validateOne(name, def, value, true, mediaStrict, messages, valueStrict, onAdmitted, false, keptOptionsFor(kept, name), options.systemWrite === true);
+      const err = validateOne(name, def, value, true, mediaStrict, messages, valueStrict, onAdmitted, false, keptOptionsFor(kept, name), options.systemWrite === true, options.storedRow?.[name]);
       if (err) errors.push(err);
     }
   }

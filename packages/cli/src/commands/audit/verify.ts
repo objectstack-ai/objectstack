@@ -435,7 +435,9 @@ export default class AuditVerify extends Command {
       for (const line of notComposed) printWarning(`Not composed for this check. ${line}`);
       if (installedPackages !== null) {
         if (report.unchecked.length > 0) printInfo(describeInstalledPackagesRead(installedPackages));
-        for (const pkg of installedPackages.notRead) printWarning(describeInstalledPackageNotRead(pkg, installedPackages.ledger));
+        for (const pkg of installedPackages.notRead) {
+          printWarning(describeInstalledPackageNotRead(pkg, installedPackages.readFrom ?? installedPackages.ledger));
+        }
       }
       if (guardNote !== null) printWarning(`While this check loaded the plugins: ${guardNote}`);
       this.render(report);

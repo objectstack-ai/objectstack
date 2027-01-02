@@ -2895,6 +2895,8 @@ const de = {
       firstRecord: { title: 'Ersten Datensatz anlegen', todo: 'In Ihren Apps hat noch niemand einen Datensatz angelegt.', done: 'In Ihren Apps wurde ein Datensatz angelegt.', action: 'App öffnen' },
     },
     error: {
+      offline: "Keine Netzwerkverbindung",
+      offlineHint: "Prüfen Sie Ihr Netzwerk. Diese Seite öffnet sich von selbst, sobald Sie wieder online sind.",
       connectionFailed: "Verbindung zum Server nicht möglich",
       checkServer: "Bitte prüfen Sie Ihre Netzwerkverbindung oder ob das Backend läuft.",
       notAnswering: "Nach {{seconds}} Sekunden Wartezeit antwortet das System noch immer nicht.",

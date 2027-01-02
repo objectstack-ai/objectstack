@@ -2791,6 +2791,8 @@ const zhHant = {
       firstRecord: { title: '新增第一條記錄', todo: '還沒有人在你的應用裡建立記錄。', done: '你的應用裡已經有人建立了記錄。', action: '開啟應用' },
     },
     error: {
+      offline: '沒有網路連線',
+      offlineHint: '請檢查網路。恢復連線後，此頁會自動開啟。',
       connectionFailed: '無法連線到伺服器',
       checkServer: '請檢查網路連線，或確認後端服務正在執行。',
       notAnswering: '已等待 {{seconds}} 秒，系統仍沒有響應。',

@@ -804,7 +804,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "Name",
-        help: "Der eigene Name der Organisation. Ändern Sie ihn mit „Organisation umbenennen“ oben in diesem Datensatz. Der Produktname, den die Konsole anzeigt, ist eine andere Einstellung unter „Setup → Unternehmenseinstellungen → Branding“."
+        help: "Der eigene Name der Organisation. Ändern Sie ihn mit „Organisation umbenennen“. Der Produktname, den die Konsole anzeigt, ist eine andere Einstellung unter „Setup → Unternehmenseinstellungen → Branding“."
       },
       slug: {
         label: "Slug",

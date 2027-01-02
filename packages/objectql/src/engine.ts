@@ -1164,12 +1164,9 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /**
-   * [ADR-0126 §8] Load the ledger into the engine's projection, returning the
-   * names it switched off so the host can report them in its boot audit.
-   *
-   * Called once per boot AFTER the authored-action re-sync, for the reason the
-   * governance inventory runs there: the registry is final for the boot, so the
-   * audit line describes the deployment that will actually serve requests.
+   * [ADR-0126 §8] Load the ledger into the engine's projection, returning the names it switched off so the host can
+   * report them in its boot audit. The host calls it once per boot AFTER the authored-action re-sync, for the reason the
+   * governance inventory runs there: the registry is final, so the audit line describes what will actually serve requests.
    */
   hydrateActionActivations(): Promise<string[]> {
     // [#29986 codemod] The body moved to `engine-actions.ts` (see `ActionsHost`).
@@ -1241,6 +1238,9 @@ export class ObjectQL implements IObjectQLEngine {
     // [#29986 codemod] The body moved to `engine-actions.ts` (see `ActionsHost`).
     return ActionsFacet.setActionActive.call(actionsHost.of(this), row, options);
   }
+
+  attachActionActivationPubSub(pubsub: IPubSub, nodeId: string): () => void { return this.actionActivation.attachCluster(pubsub, nodeId, () => this.logger); } // lane 7 of cluster.mdx §6.2: see `ActionActivationProjection.attachCluster`
+  resyncActionActivationPubSub(): Promise<void> { return this.actionActivation.resyncCluster(); } // its `cluster.resync` answer
 
   /**
    * "Which of these tombstoned `sys_file` rows is something still holding?"

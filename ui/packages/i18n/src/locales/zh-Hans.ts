@@ -2791,6 +2791,8 @@ const zh = {
       firstRecord: { title: '添加第一条记录', todo: '还没有人在你的应用里创建记录。', done: '你的应用里已经有人创建了记录。', action: '打开应用' },
     },
     error: {
+      offline: '没有网络连接',
+      offlineHint: '请检查网络。恢复连接后，此页会自动打开。',
       connectionFailed: '无法连接到服务器',
       checkServer: '请检查网络连接，或确认后端服务正在运行。',
       notAnswering: '已等待 {{seconds}} 秒，系统仍没有响应。',
