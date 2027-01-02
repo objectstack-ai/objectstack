@@ -88,7 +88,8 @@ describe('inlineTyping — what a typed key does (objectstack#35687)', () => {
 });
 
 // The sentences, keyed: what the grid's translation hands back for each rule.
-const t = (key: string, o: Record<string, unknown> = {}) => `${key}|${Object.entries(o).map(([k, v]) => `${k}=${v}`).join(',')}`;
+// The English fallback a caller sends along is not part of the sentence asked for.
+const t = (key: string, { defaultValue: _fallback, ...o }: Record<string, unknown> = {}) => `${key}|${Object.entries(o).map(([k, v]) => `${k}=${v}`).join(',')}`;
 
 describe('the editor, Backspace and the commit rules a cell is given (objectstack#36023)', () => {
   it('pickers and the rich-content text box open under the cell; typed input, long text and an address edit in place', () => {
@@ -138,5 +139,23 @@ describe('the editor, Backspace and the commit rules a cell is given (objectstac
     expect(cellValueRefusal({ type: 'url', label: 'Site' }, 'site', 'ftp://x', t)).toBeNull();
     expect(cellValueRefusal({ type: 'url', label: 'Site' }, 'site', '/api/v1/storage/files/1', t)).toBeNull();
     expect(cellValueRefusal({ type: 'select', options: ['a'] }, 'pick', 'a', t)).toBeNull();
+  });
+
+  it('an amount is judged by the decimal places of the currency its row is in (objectstack#47742)', () => {
+    const fixed = { type: 'currency', label: 'Amount', currency: 'USD', required: false };
+    const judged = (def: Record<string, unknown>, value: unknown, row: Record<string, unknown> = {}, tenantCurrency?: string) =>
+      cellValueRefusal(def, 'amount', value, t, { tenantCurrency, row });
+    expect(judged(fixed, 10.999)).toBe('validation.decimalPlaces|field=Amount,places=2');
+    expect(judged(fixed, 1e-7)).toBe('validation.decimalPlaces|field=Amount,places=2');
+    expect(judged(fixed, 10.99)).toBeNull();
+    // What the row stores is not the reader's to correct.
+    expect(judged(fixed, 10.999, { amount: 10.999 })).toBeNull();
+    expect(judged({ type: 'currency', label: 'Amount' }, 10.5, {}, 'JPY')).toBe('validation.wholeNumber|field=Amount');
+    const perRecord = { type: 'currency', label: 'Amount', currencyConfig: { currencyMode: 'record', currencyField: 'code' } };
+    expect(judged(perRecord, 1.234, { code: 'KWD' })).toBeNull();
+    expect(judged(perRecord, 1.234, { code: 'USD' })).toBe('validation.decimalPlaces|field=Amount,places=2');
+    expect(judged(perRecord, 1.234, { code: null }, 'USD')).toBeNull();
+    // Another number type keeps its own rules.
+    expect(judged({ type: 'number', label: 'Amount' }, 10.999)).toBeNull();
   });
 });

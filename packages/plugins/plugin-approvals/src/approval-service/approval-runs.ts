@@ -845,7 +845,7 @@ export class ApprovalRuns {
    */
   async serviceResume(
     runId: string,
-    signal: { output?: Record<string, unknown>; branchLabel?: string; correlation?: string; resumedBy?: string; impersonatedBy?: string; deciderCredential?: DeciderCredential; chainEndedBy?: DeciderCredential } & Partial<ApprovalDecisionDelegation>,
+    signal: { output?: Record<string, unknown>; branchLabel?: string; correlation?: string; locale?: string; resumedBy?: string; impersonatedBy?: string; deciderCredential?: DeciderCredential; chainEndedBy?: DeciderCredential } & Partial<ApprovalDecisionDelegation>,
     branch?: 'labelled',
   ): Promise<SubflowParentStrandReport | undefined> {
     const unlabelled = signal.branchLabel === APPROVAL_BRANCH_LABELS.reject && branch !== 'labelled' ? await this.unlabelledRejectStep(runId) : undefined;
@@ -1169,7 +1169,7 @@ export class ApprovalRuns {
     runId: string,
     requestId: string,
     what: string,
-    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string; deciderCredential?: DeciderCredential; chainEndedBy?: DeciderCredential } & Partial<ApprovalDecisionDelegation>,
+    signal: { output?: Record<string, unknown>; branchLabel?: string; locale?: string; resumedBy?: string; impersonatedBy?: string; deciderCredential?: DeciderCredential; chainEndedBy?: DeciderCredential } & Partial<ApprovalDecisionDelegation>,
     decision: string,
     windows?: ResubmitWindows,
     putBack = false,

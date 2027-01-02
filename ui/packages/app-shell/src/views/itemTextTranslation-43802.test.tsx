@@ -160,6 +160,7 @@ function makeClient() {
     getDraft: vi.fn(async () => null),
     layered: vi.fn(async () => ({ code: null, overlay: null, effective: null })),
     save: vi.fn(async (..._args: any[]) => ({ version: 'v1' })),
+    list: vi.fn(async (..._args: any[]): Promise<any[]> => []),
     publish: vi.fn(async (..._args: any[]) => ({})),
     reset: vi.fn(async (..._args: any[]) => ({})),
   };

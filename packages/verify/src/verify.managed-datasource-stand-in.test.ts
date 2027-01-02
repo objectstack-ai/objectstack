@@ -3,15 +3,16 @@
 /**
  * Verify writes only to stores it creates: a declared MANAGED datasource runs
  * on an ephemeral stand-in, never on the database it names, on every engine
- * the platform ships, `mongodb` included; one on a driver id a plugin supplies
- * cannot be stood in, and the boot is refused.
+ * the platform opens; one on a driver id a plugin supplies cannot be stood in,
+ * and the boot is refused, and so is one on a retired driver, in the words every
+ * other door uses.
  *
  * The fixture declares two managed secondary datasources, each with a
  * recording medium behind it:
  *
  *  - one on a real, file-backed SQLite database, the kind `objectstack dev`
  *    opens and writes: whatever reaches it lands in that file;
- *  - one on `mongodb`, pointed at a local TCP listener that counts every
+ *  - one on `mysql`, pointed at a local TCP listener that counts every
  *    connection made to it. The app seeds an object on it, and a hook on
  *    another object writes into it.
  *
@@ -23,7 +24,7 @@
  *    listener saw no connection;
  *  - coverage is kept: both objects' CRUD cases ran and were verified against
  *    the stand-ins, the REST create answered and read back, and the app's seed
- *    and hook rows for the mongodb object are in the stand-in;
+ *    and hook rows for the mysql object are in the stand-in;
  *  - CONTROL: the factory `objectstack dev` builds declared datasources with
  *    opens that very file and writes a row into it, and connects to that very
  *    listener, for the same declarations, so the silence above is verify's
@@ -35,7 +36,7 @@
  * called; its CONTROL is the same plugin driver behind an external datasource
  * in the boot above, which a REST write reaches. A third pins the same refusal
  * keyed on the NAME: a plugin that registers a driver under a managed
- * `mongodb` datasource's name refuses the boot before its driver is called,
+ * `mysql` datasource's name refuses the boot before its driver is called,
  * whether the plugin registers it as `driver.NAME`, as a service under another
  * key holding a driver named after the datasource, or straight into the engine
  * from an `objectql:drivers-ready` handler.
@@ -102,22 +103,22 @@ const sideDatasource = {
   config: { filename: realDatabase },
 } as const;
 
-// ── The mongodb datasource's recording medium: a listener counting connections ──
+// ── The mysql datasource's recording medium: a listener counting connections ──
 
-let mongoConnections = 0;
-const mongoListener = net.createServer((socket) => {
-  mongoConnections += 1;
+let docsConnections = 0;
+const docsListener = net.createServer((socket) => {
+  docsConnections += 1;
   socket.destroy();
 });
-await new Promise<void>((resolve) => mongoListener.listen(0, '127.0.0.1', () => resolve()));
-const mongoPort = (mongoListener.address() as net.AddressInfo).port;
+await new Promise<void>((resolve) => docsListener.listen(0, '127.0.0.1', () => resolve()));
+const docsPort = (docsListener.address() as net.AddressInfo).port;
 
 const docsDatasource = {
   name: DOCS_DS,
-  label: 'Managed document store (real mongodb address)',
-  driver: 'mongodb',
+  label: 'Managed document store (real mysql address)',
+  driver: 'mysql',
   schemaMode: 'managed',
-  config: { url: `mongodb://127.0.0.1:${mongoPort}/vms?serverSelectionTimeoutMS=2000&connectTimeoutMS=2000` },
+  config: { host: '127.0.0.1', port: docsPort, database: 'vms', username: 'vms' },
 } as const;
 
 // ── A plugin-supplied driver that records every call it receives ──
@@ -228,7 +229,7 @@ const fixtureStack = defineStack({
     version: '0.0.0',
     type: 'app',
     name: 'Managed Stand-in Fixture',
-    description: 'An app declaring managed secondary datasources on a real database file and a real mongodb address.',
+    description: 'An app declaring managed secondary datasources on a real database file and a real mysql address.',
   },
   datasources: [
     sideDatasource,
@@ -286,7 +287,7 @@ const fixtureStack = defineStack({
   ],
   hooks: [
     {
-      // The app's own write into the mongodb datasource, fired by any insert of a local.
+      // The app's own write into the mysql datasource, fired by any insert of a local.
       name: 'vms_local_writes_doc',
       object: LOCAL,
       events: ['afterInsert'],
@@ -334,7 +335,7 @@ async function realDatabaseState(): Promise<{ exists: boolean; rows: number }> {
   return { exists: true, rows: await rowsIn(SIDE) };
 }
 
-/** The mongodb object's rows, as the stand-in answers them through the REST door. */
+/** The mysql object's rows, as the stand-in answers them through the REST door. */
 async function docNames(stack: VerifyStack, token: string): Promise<string[]> {
   const res = await stack.apiAs(token, 'GET', `/data/${DOC}?$top=200`);
   const body = JSON.parse(await res.text()) as { data?: unknown; records?: unknown };
@@ -369,7 +370,7 @@ describe('os verify runs a declared managed datasource on an ephemeral stand-in,
       ?? (JSON.parse(body) as { id?: string }).id;
     const read = await stack.apiAs(token, 'GET', `/data/${SIDE}/${id}`);
     restCreate = { status: created.status, readBack: read.status, body };
-    // The hook is async: read the mongodb object's rows once one hook row has landed.
+    // The hook is async: read the mysql object's rows once one hook row has landed.
     const deadline = Date.now() + 15_000;
     do {
       docRows = await docNames(stack, token);
@@ -383,12 +384,12 @@ describe('os verify runs a declared managed datasource on an ephemeral stand-in,
     plugCallsDuringRest.push(...controlPlugCalls.slice(mark));
     await stack.stop();
     stack = undefined;
-    connectionsDuringRun = mongoConnections;
+    connectionsDuringRun = docsConnections;
   }, BOOT_TIMEOUT * 2);
 
   afterAll(async () => {
     await stack?.stop().catch(() => undefined);
-    await new Promise<void>((resolve) => mongoListener.close(() => resolve()));
+    await new Promise<void>((resolve) => docsListener.close(() => resolve()));
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -396,7 +397,7 @@ describe('os verify runs a declared managed datasource on an ephemeral stand-in,
     expect(await realDatabaseState(), Object.values(reports).join('\n')).toEqual({ exists: false, rows: 0 });
   });
 
-  it('nothing reached the real mongodb address: no connection was ever made to it', () => {
+  it('nothing reached the real mysql address: no connection was ever made to it', () => {
     expect(connectionsDuringRun, Object.values(reports).join('\n')).toBe(0);
   });
 
@@ -405,7 +406,7 @@ describe('os verify runs a declared managed datasource on an ephemeral stand-in,
     expect(crud.results.find((r) => r.object === DOC)?.status, reports.crud).toBe('verified');
   });
 
-  it("the app's seed and its hook wrote the mongodb object's rows into the stand-in", () => {
+  it("the app's seed and its hook wrote the mysql object's rows into the stand-in", () => {
     expect(docRows, JSON.stringify(docRows)).toEqual(expect.arrayContaining(['SEED-1', 'SEED-2']));
     expect(docRows.filter((name) => name.startsWith('HOOK-')).length, JSON.stringify(docRows)).toBeGreaterThan(0);
     expect(hookErrors).toEqual([]);
@@ -416,8 +417,8 @@ describe('os verify runs a declared managed datasource on an ephemeral stand-in,
     expect(restCreate.readBack, restCreate.body).toBe(200);
   });
 
-  it("CONTROL: the factory `objectstack dev` uses connects to that mongodb address for the same declaration", async () => {
-    const before = mongoConnections;
+  it("CONTROL: the factory `objectstack dev` uses connects to that mysql address for the same declaration", async () => {
+    const before = docsConnections;
     const handle = await createDefaultDatasourceDriverFactory().create({
       ...docsDatasource,
       config: { ...docsDatasource.config },
@@ -425,7 +426,7 @@ describe('os verify runs a declared managed datasource on an ephemeral stand-in,
     // The listener closes every connection, so the connect fails; what counts is that it was made.
     await Promise.resolve(handle.connect?.()).catch(() => undefined);
     await Promise.resolve(handle.disconnect?.()).catch(() => undefined);
-    expect(mongoConnections).toBeGreaterThan(before);
+    expect(docsConnections).toBeGreaterThan(before);
   }, BOOT_TIMEOUT);
 
   it("CONTROL for the refusal: the plugin's driver, behind an external datasource verify boots, takes a REST write", () => {
@@ -478,11 +479,19 @@ describe('createVerifyDatasourceDriverFactory — which declarations get a stand
     expect(spec).toEqual({ name: 'lite', driver: 'sqlite-wasm', schemaMode: 'managed', config: { filename: ':memory:' } });
   });
 
-  it('a managed memory datasource gets the same SQLite store, without its persistence', async () => {
-    const spec = await buildOne({
-      name: 'mem', driver: 'memory', schemaMode: 'managed', config: { persistence: { type: 'file', path: './m.json' } },
-    });
-    expect(spec).toEqual({ name: 'mem', driver: 'sqlite-wasm', schemaMode: 'managed', config: { filename: ':memory:' } });
+  it.each([
+    ['mongodb', { url: 'mongodb://svc:s3cret@docs.internal/app' }, /selects MongoDB, which ObjectStack no longer supports.*PostgreSQL or MySQL/],
+    ['mongo', { url: 'mongodb+srv://svc:s3cret@docs.internal/app' }, /selects MongoDB, which ObjectStack no longer supports.*PostgreSQL or MySQL/],
+    ['memory', {}, /in-memory \(mingo\) driver, which ObjectStack no longer supports.*Use SQLite instead/],
+  ])('a managed datasource on the retired %s driver gets no stand-in: the real factory refuses it', async (driver, config, sentence) => {
+    const standIns = createManagedStandInLedger();
+    const refusing = createVerifyDatasourceDriverFactory({ real: createDefaultDatasourceDriverFactory(), standIns });
+    const error = await (async () => refusing.create({ name: 'docs', driver, schemaMode: 'managed', config }))().then(
+      () => undefined,
+      (thrown: Error) => thrown,
+    );
+    expect(error?.message).toMatch(sentence);
+    expect(error?.message).not.toMatch(/s3cret|docs\.internal/);
   });
 
   it('an external datasource keeps its real driver', async () => {
@@ -506,7 +515,7 @@ describe('createVerifyDatasourceDriverFactory — which declarations get a stand
   });
 
   it.each([
-    ['mongodb', { url: 'mongodb://docs.internal' }],
+    ['mysql', { host: 'docs.internal' }],
     ['turso', { url: 'libsql://edge.turso.io' }],
     ['pg', { host: 'db.internal' }],
   ])('a managed %s datasource is built as an in-memory SQLite store', async (driver, config) => {
@@ -525,7 +534,7 @@ describe('createVerifyDatasourceDriverFactory — which declarations get a stand
   it("records each stand-in's engine driver for its datasource, and never a real driver", async () => {
     const standIns = createManagedStandInLedger();
     const recording = createVerifyDatasourceDriverFactory({ real, standIns });
-    const standIn = await recording.create({ name: 'docs', driver: 'mongodb', schemaMode: 'managed', config: {} });
+    const standIn = await recording.create({ name: 'docs', driver: 'mysql', schemaMode: 'managed', config: {} });
     const external = await recording.create({ name: 'ext', driver: 'postgres', schemaMode: 'external', config: {} });
     expect(standIns.isStandIn('docs', standIn.driver)).toBe(true);
     // The proof is per datasource and per instance.
@@ -577,12 +586,12 @@ describe("os verify refuses to boot while a managed datasource on a plugin's dri
 });
 
 describe("os verify refuses to boot when a plugin registers a driver under a managed datasource's name", () => {
-  // A SHIPPED driver id (`mongodb`), so the declaration alone passes; the
+  // A SHIPPED driver id (`mysql`), so the declaration alone passes; the
   // connection service would keep the plugin's driver registered under the
   // datasource's name instead of asking verify's factory. The object is bound
   // to the datasource, so the boot's schema sync and the app's seed reach
   // whatever driver holds that name.
-  /** An app on one managed mongodb datasource, `NS_docs_ds`, whose plugin registers a driver under its name. */
+  /** An app on one managed mysql datasource, `NS_docs_ds`, whose plugin registers a driver under its name. */
   const shadowedStack = (ns: string, calls: Call[], registration?: RecordingRegistration) => {
     const datasource = `${ns}_docs_ds`;
     const stack = defineStack({
@@ -592,10 +601,10 @@ describe("os verify refuses to boot when a plugin registers a driver under a man
         version: '0.0.0',
         type: 'app',
         name: 'Managed Name Shadowed Fixture',
-        description: "An app whose plugin registers a driver under a managed mongodb datasource's name.",
+        description: "An app whose plugin registers a driver under a managed mysql datasource's name.",
       },
       datasources: [
-        { name: datasource, label: 'Docs (managed mongodb)', driver: 'mongodb', schemaMode: 'managed', config: { url: `mongodb://127.0.0.1:1/${ns}` } },
+        { name: datasource, label: 'Docs (managed mysql)', driver: 'mysql', schemaMode: 'managed', config: { host: '127.0.0.1', port: 1, database: ns } },
       ],
       objects: [
         {
@@ -629,7 +638,7 @@ describe("os verify refuses to boot when a plugin registers a driver under a man
     expect(refusal).toBeInstanceOf(Error);
     // The guard's own sentence, not the kernel's rollback message around it.
     expect(refusal?.message.startsWith('verify: refusing to boot: ')).toBe(true);
-    expect(refusal?.message).toContain(`datasource "${datasource}" (driver "mongodb")`);
+    expect(refusal?.message).toContain(`datasource "${datasource}" (driver "mysql")`);
     expect(refusal?.message).toContain('a driver of its own');
     // Refused at the guard's start(), before any other plugin starts.
     expect(String((refusal?.cause as Error | undefined)?.message)).toContain('com.objectstack.verify.managed-datasource-driver-guard');
@@ -646,7 +655,7 @@ describe("os verify refuses to boot when a plugin registers a driver under a man
     expect(refusal).toBeInstanceOf(Error);
     // The guard's own sentence, not the kernel's rollback message around it.
     expect(refusal?.message.startsWith('verify: refusing to boot: ')).toBe(true);
-    expect(refusal?.message).toContain(`datasource "${datasource}" (driver "mongodb")`);
+    expect(refusal?.message).toContain(`datasource "${datasource}" (driver "mysql")`);
     expect(refusal?.message).toContain('a driver of its own');
     // Read from the driver's own name at the guard's start(), before ObjectQL adopts it.
     expect(String((refusal?.cause as Error | undefined)?.message)).toContain('com.objectstack.verify.managed-datasource-driver-guard');
@@ -662,7 +671,7 @@ describe("os verify refuses to boot when a plugin registers a driver under a man
     expect(refusal).toBeInstanceOf(Error);
     // The guard's own sentence, not the kernel's rollback message around it.
     expect(refusal?.message.startsWith('verify: refusing to boot: ')).toBe(true);
-    expect(refusal?.message).toContain(`datasource "${datasource}" (driver "mongodb")`);
+    expect(refusal?.message).toContain(`datasource "${datasource}" (driver "mysql")`);
     expect(refusal?.message).toContain('a driver of its own');
     expect(calls).toEqual([{ method: 'plugin.init' }, { method: 'drivers-ready' }]);
   }, BOOT_TIMEOUT);
@@ -673,7 +682,7 @@ describe("os verify refuses to boot when a plugin registers a driver under a man
     const refusal = await refusalOf(stack);
     expect(refusal).toBeInstanceOf(Error);
     expect(refusal?.message.startsWith('verify: refusing to boot: ')).toBe(true);
-    expect(refusal?.message).toContain(`datasource "${datasource}" (driver "mongodb")`);
+    expect(refusal?.message).toContain(`datasource "${datasource}" (driver "mysql")`);
     expect(calls).toEqual([{ method: 'plugin.init' }, { method: 'drivers-ready' }]);
   }, BOOT_TIMEOUT);
 
@@ -701,10 +710,10 @@ describe("os verify keeps its stand-in when a driver named after a managed datas
         version: '0.0.0',
         type: 'app',
         name: 'Managed Name Late Fixture',
-        description: "An app that registers a driver under a managed mongodb datasource's name after verify's stand-in.",
+        description: "An app that registers a driver under a managed mysql datasource's name after verify's stand-in.",
       },
       datasources: [
-        { name: datasource, label: 'Docs (managed mongodb)', driver: 'mongodb', schemaMode: 'managed', config: { url: `mongodb://127.0.0.1:1/${ns}` } },
+        { name: datasource, label: 'Docs (managed mysql)', driver: 'mysql', schemaMode: 'managed', config: { host: '127.0.0.1', port: 1, database: ns } },
       ],
       objects: [
         {

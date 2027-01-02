@@ -1,0 +1,288 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the Apache License 2.0 found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * objectstack#47884: a record made from a lookup inside another lookup's create
+ * window. The second window took the place of the first one, which was lost
+ * with everything typed in it, while a message said that it had worked.
+ *
+ * Real: the record forms, the lookup fields, the action runner and the hook.
+ * The new ticket's own form is drawn by the page, as the console draws it; the
+ * windows opened from it are the hook's.
+ */
+
+import * as React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom';
+// The first load of these modules is paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
+import { ActionProvider, MetadataCtx } from '@object-ui/react';
+import { registerAllFields } from '@object-ui/fields';
+import { ModalForm } from '@object-ui/plugin-form';
+import { useActionModal } from '../useActionModal';
+
+registerAllFields();
+
+const text = (label: string) => ({ type: 'text', label });
+const lookup = (label: string, reference: string) => ({ type: 'lookup', label, reference });
+const OBJECTS = [
+  { name: 'ticket', label: 'Ticket', nameField: 'subject', fields: { subject: text('Subject'), contact: lookup('Contact', 'contact') } },
+  { name: 'contact', label: 'Contact', nameField: 'name', fields: { name: text('Contact name'), phone: text('Phone'), company: lookup('Company', 'company') } },
+  { name: 'company', label: 'Company', nameField: 'name', fields: { name: text('Company name'), country: lookup('Country', 'country') } },
+  { name: 'country', label: 'Country', nameField: 'name', fields: { name: text('Country name') } },
+];
+
+const create = vi.fn();
+const rows: Record<string, Record<string, unknown>[]> = {};
+const dataSource: any = {
+  getObjectSchema: async (name: string) => OBJECTS.find((o) => o.name === name),
+  find: async (name: string) => ({ data: rows[name] ?? [], total: rows[name]?.length ?? 0 }),
+  findOne: async (name: string, id: string) => rows[name]?.find((row) => row.id === id) ?? null,
+  create,
+};
+const metadata: any = {
+  apps: [], objects: OBJECTS, dashboards: [], reports: [], pages: [],
+  loading: false, error: null,
+  refresh: async () => {}, invalidate: () => {}, ensureType: async () => [],
+  getItem: async () => null, getItemsByType: () => [], getTypeStatus: () => 'ready',
+};
+
+beforeEach(() => {
+  create.mockReset().mockImplementation(async (name: string, values: Record<string, unknown>) => {
+    const row = { id: `${name}_1`, ...values };
+    (rows[name] ??= []).push(row);
+    return row;
+  });
+});
+afterEach(() => {
+  cleanup();
+  for (const name of Object.keys(rows)) delete rows[name];
+});
+
+let openWindow: ReturnType<typeof useActionModal>['modalHandler'];
+const ticketSaved = vi.fn();
+
+function Console({ ticket = true }: { ticket?: boolean }) {
+  const { modalHandler, modalElement } = useActionModal(dataSource);
+  React.useEffect(() => { openWindow = modalHandler; });
+  return (
+    <ActionProvider onModal={modalHandler}>
+      {ticket && (
+        <ModalForm
+          schema={{
+            type: 'object-form', formType: 'modal', objectName: 'ticket', mode: 'create', title: 'Create Ticket',
+            fields: ['subject', 'contact'], open: true, onSuccess: ticketSaved,
+          }}
+          dataSource={dataSource}
+        />
+      )}
+      {modalElement}
+    </ActionProvider>
+  );
+}
+const draw = (props?: React.ComponentProps<typeof Console>) => render(
+  <MetadataCtx.Provider value={metadata}><Console {...props} /></MetadataCtx.Provider>,
+);
+
+type User = ReturnType<typeof userEvent.setup>;
+
+/** Every window on the page, the covered ones too, from the lowest to the top one. */
+const windows = () => screen.queryAllByRole('dialog', { hidden: true }).map((dialog) =>
+  within(dialog).queryAllByRole('heading', { hidden: true })[0]?.textContent);
+/** The window a person can use: the others are hidden from assistive technology. */
+const top = (name: string) => screen.findByRole('dialog', { name });
+const box = (dialog: HTMLElement, label: string) => within(dialog).findByRole('textbox', { name: label });
+
+/** In `from`'s window, opens the lookup `field` and presses `Create new`. */
+async function createFrom(user: User, from: string, field: string) {
+  const dialog = await top(from);
+  await user.click(await within(dialog).findByTestId(`lookup-trigger-${field}`));
+  await user.click(await screen.findByText(/^Create new/));
+}
+const save = async (user: User, name: string) =>
+  user.click(within(await top(name)).getByRole('button', { name: /^(Create|Save)/ }));
+
+/** The ticket's form, with the contact's window over it, filled in, and the company's over that. */
+async function threeDeep(user: User) {
+  draw();
+  await createFrom(user, 'Create Ticket', 'contact');
+  const contact = await top('Create Contact');
+  await user.type(await box(contact, 'Contact name'), 'Ana');
+  await user.type(await box(contact, 'Phone'), '555 01');
+  await createFrom(user, 'Create Contact', 'company');
+  await box(await top('Create Company'), 'Company name');
+}
+
+/** The contact's window is the top one, and holds what was typed in it. */
+async function contactIsBack() {
+  const contact = await top('Create Contact');
+  expect(windows()).toEqual(['Create Ticket', 'Create Contact']);
+  expect(await box(contact, 'Contact name')).toHaveValue('Ana');
+  expect(await box(contact, 'Phone')).toHaveValue('555 01');
+  return contact;
+}
+
+describe('a create window opened from another create window (objectstack#47884)', () => {
+  it('closes alone: the first window keeps what was typed, the new record is chosen in it, and so on outwards', async () => {
+    const user = userEvent.setup();
+    await threeDeep(user);
+    expect(windows()).toEqual(['Create Ticket', 'Create Contact', 'Create Company']);
+
+    await user.type(await box(await top('Create Company'), 'Company name'), 'ACME');
+    await save(user, 'Create Company');
+    const contact = await contactIsBack();
+    await waitFor(() => expect(within(contact).getByTestId('lookup-trigger-company')).toHaveTextContent('ACME'));
+
+    await save(user, 'Create Contact');
+    const ticket = await top('Create Ticket');
+    await waitFor(() => expect(within(ticket).getByTestId('lookup-trigger-contact')).toHaveTextContent('Ana'));
+    expect(windows()).toEqual(['Create Ticket']);
+    expect(create.mock.calls.map(([name, values]) => [name, values])).toEqual([
+      ['company', expect.objectContaining({ name: 'ACME' })],
+      ['contact', expect.objectContaining({ name: 'Ana', phone: '555 01', company: 'company_1' })],
+    ]);
+  });
+
+  it.each<[string, (user: User) => Promise<void>]>([
+    ['Cancel', async (user) => user.click(within(await top('Create Company')).getByRole('button', { name: 'Cancel' }))],
+    ['Escape', async (user) => user.keyboard('{Escape}')],
+    ['a press outside it', async (user) => {
+      const overlay = (await top('Create Company')).previousElementSibling as HTMLElement;
+      expect(overlay).toHaveAttribute('data-state', 'open');
+      await user.click(overlay);
+    }],
+  ])('%s closes the top window only, and focus goes back to the field it was opened from', async (_way, close) => {
+    const user = userEvent.setup();
+    await threeDeep(user);
+    await close(user);
+    const contact = await contactIsBack();
+    await waitFor(() => expect(within(contact).getByTestId('lookup-trigger-company')).toHaveFocus());
+
+    // The first window still asks before it drops what was typed.
+    await user.keyboard('{Escape}');
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(windows()).toContain('Create Contact');
+  });
+
+  it('Back closes the top window, then the next one; closing a window by itself takes its history entry with it', async () => {
+    const user = userEvent.setup();
+    const address = window.location.href;
+    // What a reload with windows open leaves in the entry, whose ids start again at 1.
+    window.history.replaceState({ __osOpenWindows: Array.from({ length: 200 }, (_, i) => i + 1) }, '');
+    const back = async () => {
+      const left = new Promise((resolve) => { window.addEventListener('popstate', resolve, { once: true }); });
+      await act(async () => { window.history.back(); await left; });
+    };
+    await threeDeep(user);
+    await back();
+    await contactIsBack();
+
+    await createFrom(user, 'Create Contact', 'company');
+    await box(await top('Create Company'), 'Company name');
+    const left = new Promise((resolve) => { window.addEventListener('popstate', resolve, { once: true }); });
+    await user.keyboard('{Escape}');
+    await left;
+    await contactIsBack();
+
+    await back();
+    await top('Create Ticket');
+    expect(windows()).toEqual(['Create Ticket']);
+    expect(window.location.href).toBe(address);
+    window.history.replaceState(null, '');
+  });
+
+  it('a save that fails leaves both windows as they are', async () => {
+    const user = userEvent.setup();
+    await threeDeep(user);
+    create.mockRejectedValueOnce(new Error('The company was refused'));
+    await user.type(await box(await top('Create Company'), 'Company name'), 'ACME');
+    await save(user, 'Create Company');
+    expect((await screen.findAllByText(/The company was refused/)).length).toBeGreaterThan(0);
+    expect(windows()).toEqual(['Create Ticket', 'Create Contact', 'Create Company']);
+    expect(await box(await top('Create Company'), 'Company name')).toHaveValue('ACME');
+
+    await save(user, 'Create Company');
+    const contact = await contactIsBack();
+    await waitFor(() => expect(within(contact).getByTestId('lookup-trigger-company')).toHaveTextContent('ACME'));
+  });
+
+  it('one level deeper: a country made for the company of the contact of the ticket', async () => {
+    const user = userEvent.setup();
+    await threeDeep(user);
+    await user.type(await box(await top('Create Company'), 'Company name'), 'ACME');
+    await createFrom(user, 'Create Company', 'country');
+    await user.type(await box(await top('Create Country'), 'Country name'), 'Peru');
+    expect(windows()).toEqual(['Create Ticket', 'Create Contact', 'Create Company', 'Create Country']);
+
+    await save(user, 'Create Country');
+    const company = await top('Create Company');
+    await waitFor(() => expect(within(company).getByTestId('lookup-trigger-country')).toHaveTextContent('Peru'));
+    expect(await box(company, 'Company name')).toHaveValue('ACME');
+    await save(user, 'Create Company');
+    const contact = await contactIsBack();
+    await waitFor(() => expect(within(contact).getByTestId('lookup-trigger-company')).toHaveTextContent('ACME'));
+  });
+});
+
+describe('which window a new one goes over (objectstack#47884)', () => {
+  it('a window with nothing under it holds no history entry', async () => {
+    draw({ ticket: false });
+    const push = vi.spyOn(window.history, 'pushState');
+    await act(async () => { void openWindow({ objectName: 'contact', mode: 'create' }); });
+    await box(await top('Create Contact'), 'Contact name');
+    expect(push).not.toHaveBeenCalled();
+    push.mockRestore();
+  });
+
+  const page = (title: string) => ({ title, content: { type: 'text', content: `${title} text` } });
+  const settled = (run: Promise<unknown>) => {
+    const done = vi.fn();
+    void run.then(done);
+    return done;
+  };
+
+  it('asked for twice before the first is drawn, as a double press does: one window, and the first ask is answered', async () => {
+    draw({ ticket: false });
+    let first!: ReturnType<typeof settled>;
+    await act(async () => {
+      first = settled(openWindow({ objectName: 'contact', mode: 'create' }));
+      void openWindow({ objectName: 'contact', mode: 'create' });
+    });
+    await box(await top('Create Contact'), 'Contact name');
+    expect(windows()).toEqual(['Create Contact']);
+    expect(first).toHaveBeenCalledWith({ success: false });
+  });
+
+  it('a page opened from a page takes its place, as before, and the first ask is answered', async () => {
+    draw({ ticket: false });
+    let first!: ReturnType<typeof settled>;
+    await act(async () => { first = settled(openWindow(page('One'))); });
+    await top('One');
+    expect(first).not.toHaveBeenCalled();
+    await act(async () => { void openWindow(page('Two')); });
+    await top('Two');
+    expect(windows()).toEqual(['Two']);
+    expect(first).toHaveBeenCalledWith({ success: false });
+  });
+
+  it('a create form opened from a page, and a page opened from a create form, leave the lower one in place', async () => {
+    const user = userEvent.setup();
+    draw({ ticket: false });
+    await act(async () => { void openWindow(page('One')); });
+    await top('One');
+    await act(async () => { void openWindow({ objectName: 'contact', mode: 'create' }); });
+    await user.type(await box(await top('Create Contact'), 'Contact name'), 'Ana');
+    await act(async () => { void openWindow(page('Two')); });
+    await top('Two');
+    expect(windows()).toEqual(['One', 'Create Contact', 'Two']);
+    await user.keyboard('{Escape}');
+    expect(await box(await top('Create Contact'), 'Contact name')).toHaveValue('Ana');
+  });
+});

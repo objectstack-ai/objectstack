@@ -10,7 +10,7 @@
 
 import React, { useEffect } from 'react';
 import type { ObjectGridSchema, DataSource, DependsOnInput, ViewData } from '@object-ui/types';
-import { useDataInvalidation, type OwnWrites } from '@object-ui/react';
+import { useDataInvalidation, useDefinitionsRevision, type OwnWrites } from '@object-ui/react';
 import { recordCurrencyReadField } from '@object-ui/i18n';
 import { definitionsInHand, relatedReadFields, resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, ownRowDeleteField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
 import type { usePermissions } from '@object-ui/permissions';
@@ -149,6 +149,9 @@ export function useObjectGridRowLoad({
   // not a reason to read every row again (`OwnWrites`).
   const invalidationNonce = useDataInvalidation(
     hasInlineData || !objectName ? undefined : [objectName, ...relatedTargets], undefined, ownWrites);
+  // objectstack#48074 — and the definition was read once: a field published
+  // while the grid is open reaches it, and its rows, the same way.
+  const definitionsRevision = useDefinitionsRevision();
 
   // --- Unified async data loading effect ---
   // Combines schema fetch + data fetch into a single async flow with AbortController.
@@ -886,7 +889,7 @@ export function useObjectGridRowLoad({
   // edit on re-reads the rows WITH their token — see its declaration above.
   // `rowColorField` (objectui#12393): a string, so a rule naming a new field
   // re-reads the rows with it — see its declaration above.
-  }, [objectName, schemaFields, schemaColumns, schemaFilter, schemaFilterRefusal, schemaSort, headerSort, querySearchTerm, schemaPagination, schemaPageSize, serverPage, fetchWindow, dataSource, hasInlineData, dataConfig, refreshKey, hostReloadKey, perms.isLoaded, groupingProjectionKey, predicateProjectionKey, searchFieldsKey, invalidationNonce, serverGroupedFetch, groupingNeedsHeaderQuery, carriesConcurrencyToken, rowColorField]);
+  }, [objectName, schemaFields, schemaColumns, schemaFilter, schemaFilterRefusal, schemaSort, headerSort, querySearchTerm, schemaPagination, schemaPageSize, serverPage, fetchWindow, dataSource, hasInlineData, dataConfig, refreshKey, hostReloadKey, perms.isLoaded, groupingProjectionKey, predicateProjectionKey, searchFieldsKey, invalidationNonce, definitionsRevision, serverGroupedFetch, groupingNeedsHeaderQuery, carriesConcurrencyToken, rowColorField]);
 
   // The same reset, for the path the loader above never runs on (objectui#4501
   // clause 2). "All N matching are selected" is a claim about ONE query, so it

@@ -124,6 +124,8 @@ import {
   type ServerDiagnostics,
 } from '../metadata-admin/draftVerdict.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
+import { useObjectTranslation, useReloadAppTranslations } from '@object-ui/i18n';
+import { holdsTexts, pendingMatches, textsUnreadSentence, useHeldEdits, useHeldTextNote } from '../ownItemTexts.js';
 import { publishSavedItem, readPublishedPin, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
 import { agreedTo, irreversibleFieldChanges, type ConfirmedRemovals } from './objectSaveConfirm.js';
 import { useIrreversibleChangesConfirm } from './useIrreversibleChangesConfirm.js';
@@ -142,7 +144,6 @@ import {
 } from './metadataError.js';
 import { refusedRules, refusedSaveOf, standingDraftVerdict, standingRefusal, type RefusedSave } from './refusedPublishVerdict.js';
 import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
-import { createPreviewFormDataSource } from '../../utils/previewFormDataSource.js';
 import { type Surface } from './navSurface.js';
 import { useSurfaceActionDeepLink } from './useSurfaceDeepLink.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from '../metadata-admin/i18n.js';
@@ -203,6 +204,7 @@ import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js'
 import {
   FieldDisplayTranslationContext,
   useFieldDisplayTranslationBuffer,
+  useRoutedFieldLabel,
 } from '../metadata-admin/inspectors/fieldDisplayTranslation.js';
 import { toast } from 'sonner';
 
@@ -293,6 +295,15 @@ interface ObjDraftSend {
   packageId: string;
   draft: Record<string, unknown>;
   body: Record<string, unknown>;
+}
+
+/** The line over names shown in one language: the one an edit of them changes (objectstack#47973). */
+function TextLanguageNote({ children }: { children: string }) {
+  return (
+    <p role="note" className="mb-3 shrink-0 px-4 pt-3 text-2xs leading-snug text-muted-foreground" data-testid="studio-text-language-note">
+      {children}
+    </p>
+  );
 }
 
 // Exported for tests and for the area's object page (`StudioMetadataArea`).
@@ -502,15 +513,6 @@ export function DataPillar({
   const [hasDraft, setHasDraft] = React.useState(false);
   const [saving, setSaving] = React.useState<false | 'draft' | 'publish'>(false);
   const [gridVer, setGridVer] = React.useState(0);
-  // objectstack#46911 — the records grid reads the object once per data source
-  // it is given, so a Save that went live hands it a new face of the adapter:
-  // the labels and types just saved are read in place. ⛔ Not a remount, which
-  // drops the reader's scroll, sort, filters and a cell open for editing.
-  const [gridReads, setGridReads] = React.useState(0);
-  const gridSource = React.useMemo(
-    () => (adapter && gridReads > 0 ? createPreviewFormDataSource(adapter, async () => null) : adapter),
-    [adapter, gridReads],
-  );
   // Records grid ⇄ Field layout ⇄ Validations ⇄ … — views of the SAME
   // object. Grid/Form are the runtime renderer (same-renderer principle);
   // Validations edits `validations` rules; Settings edits object basics +
@@ -804,7 +806,8 @@ export function DataPillar({
     // objectstack#32610 — a re-read of the same object on the pulse alone
     // keeps what the author has open (the selected field, the canvas): only
     // what it shows is replaced. Any other load starts the object afresh.
-    const refreshOnly = loadedNameRef.current?.startsWith(`${baseKey}#`) === true;
+    const loadedBefore = loadedNameRef.current;
+    const refreshOnly = loadedBefore?.startsWith(`${baseKey}#`) === true;
     loadedNameRef.current = loadKey;
     let cancelled = false;
     // objectui#11331 — whether this run's load has settled (see the cleanup).
@@ -940,9 +943,11 @@ export function DataPillar({
       // load rather than bail as if it had, which left the object on
       // "Loading…" for good. A load that settled keeps its claim, so a client
       // change after it still never clobbers the draft being edited.
+      // A re-read on the pulse alone goes back to the load before it, so the
+      // next pulse keeps what the author has open too (objectstack#48074).
       if (!settled) {
         setLoading(false);
-        loadedNameRef.current = null;
+        loadedNameRef.current = refreshOnly ? loadedBefore : null;
       }
     };
   }, [client, current, packageId, publishNonce, objReloadNonce, objRefreshNonce, recordObjRead, recordObjPublished]);
@@ -963,7 +968,8 @@ export function DataPillar({
     if (extLoadedRef.current === loadKey) return;
     // objectstack#32610 — a re-read on the pulse alone keeps the extension
     // shown until its answer replaces it (see the object load above).
-    const refreshOnly = extLoadedRef.current?.startsWith(`${baseKey}#`) === true;
+    const loadedBefore = extLoadedRef.current;
+    const refreshOnly = loadedBefore?.startsWith(`${baseKey}#`) === true;
     extLoadedRef.current = loadKey;
     let cancelled = false;
     let settled = false;
@@ -1032,7 +1038,7 @@ export function DataPillar({
     return () => {
       cancelled = true;
       // A load cancelled before it settled takes its claim back (see the object load above).
-      if (!settled) extLoadedRef.current = null;
+      if (!settled) extLoadedRef.current = refreshOnly ? loadedBefore : null;
     };
   }, [client, current, packageId, extendsBase, publishNonce, extReloadNonce, objRefreshNonce, recordExtRead, recordExtPublished]);
 
@@ -1315,7 +1321,6 @@ export function DataPillar({
       setHasDraft(false);
       setObjRefused(null);
       recordObjRead('object', name, to, { ifNoneMatch: '*' });
-      setGridReads((n) => n + 1);
       if (JSON.stringify(objDraftRef.current) === JSON.stringify(draft)) setDirty(false);
       return { kind: 'saved' };
     } catch (e) {
@@ -1472,7 +1477,6 @@ export function DataPillar({
       setExtHasDraft(false);
       setExtRefused(null);
       recordExtRead(OBJECT_EXTENSION_TYPE, name, pair, { ifNoneMatch: '*' });
-      setGridReads((n) => n + 1);
       if (JSON.stringify(extBodyRef.current) === JSON.stringify(body)) setExtDirty(false);
       return { kind: 'saved' };
     } catch (e) {
@@ -1754,6 +1758,63 @@ export function DataPillar({
     locale,
     savedFields: objDraft.fields,
   });
+  // objectstack#47973 — the object's own names, and its actions', where a
+  // translation stored in its package covers them: shown and edited in the
+  // session's language, and written after the object.
+  const { language: session } = useObjectTranslation();
+  const reloadAppTranslations = useReloadAppTranslations();
+  const [ownTextReads, setOwnTextReads] = React.useState(0);
+  const ownTexts = useHeldEdits({
+    client,
+    type: 'object',
+    name: current?.name ?? '',
+    packageId: objLoaded && !readOnly ? packageId : null,
+    doc: objDraft,
+    reads: ownTextReads,
+  });
+  const editOwnTexts = ownTexts.edit;
+  const onTextPatch = React.useCallback(
+    (patch: Record<string, unknown>) => {
+      const from = objDraftRef.current;
+      const { doc: body, shown } = editOwnTexts(from, { ...ownShownRef.current, ...patch });
+      ownShownRef.current = shown;
+      const changed = Object.fromEntries(Object.keys(patch).map((key) => [key, body[key]]));
+      if (Object.keys(changed).every((key) => changed[key] === from[key])) return;
+      objDraftRef.current = { ...from, ...changed };
+      onPatch(changed);
+    },
+    [editOwnTexts, onPatch],
+  );
+  const ownShownRef = React.useRef(ownTexts.shown);
+  React.useLayoutEffect(() => {
+    ownShownRef.current = ownTexts.shown;
+  });
+  const settingsNote = useHeldTextNote(holdsTexts(objDraft, ownTexts.held, (path) => path.length === 1), ownTexts.held, locale);
+  const actionsNote = useHeldTextNote(holdsTexts(objDraft, ownTexts.held, (path) => path.length > 1), ownTexts.held, locale);
+  useStudioSaveEntry(
+    current && objLoaded && !readOnly
+      ? {
+          label: current.label || current.name,
+          order: 2,
+          dirty: ownTexts.pending.size > 0,
+          held: null,
+          save: async (): Promise<StudioSaveResult> => {
+            // The object's own save was refused: its new name is not live, so its translation waits too.
+            if (ownTexts.held && !pendingMatches(objStoredRef.current ?? {}, ownTexts.pending, ownTexts.held)) return { kind: 'declined' };
+            try {
+              await ownTexts.save(client, { pendingDraft: t('designer.field.translationPendingDraft', locale) });
+            } catch (err) {
+              return { kind: 'refused', reason: err instanceof Error ? err.message : String(err) };
+            }
+            setOwnTextReads((n) => n + 1);
+            await reloadAppTranslations(session);
+            emitMetadataRefresh();
+            return { kind: 'saved' };
+          },
+          cancel: ownTexts.cancel,
+        }
+      : null,
+  );
   // objectstack#36511 — the Hooks tab's buffer lives here, not in its panel,
   // so an edit outlives a tab switch and the top bar's Save still sends it.
   const hooksBuffer = useObjectHooksBuffer({
@@ -1943,6 +2004,15 @@ export function DataPillar({
     const label = entry?.def.label;
     return typeof label === 'string' && label ? label : String(fieldSel.id);
   }, [fieldSel, shownDraft.fields, shownDraft.fieldGroups]);
+  // objectstack#47973 — the name the panel's Label box shows, which may be a translation.
+  const railFieldLabel = useRoutedFieldLabel({
+    active: fieldSel?.kind === 'field' && !fieldRailReadOnly && (!readOnly || selectedBaseField),
+    objectName: current?.name ?? '',
+    fieldName: fieldSel?.kind === 'field' ? String(fieldSel.id) : '',
+    sourceLabel: fieldSel?.kind === 'field' ? (fieldRailTitle ?? '') : '',
+    locale,
+    sink: fieldTranslations.sink,
+  });
 
   // objectui#12725 — the field rail is up exactly when the render below draws
   // it; that is when the pillar holds the slot's properties half. A selection
@@ -2425,6 +2495,19 @@ export function DataPillar({
                   <span className="font-medium text-foreground">{t('engine.form.objectNotFound', locale)}</span>
                   <span className="font-mono text-xs">{current.name}</span>
                 </div>
+              ) : (viewMode === 'settings' || viewMode === 'actions') && (ownTexts.reading || ownTexts.unread) ? (
+                // objectstack#47973 — the two views that edit its names open once their stored translations are read.
+                ownTexts.reading ? (
+                  <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" /> {t('engine.studio.loading', locale)}
+                  </div>
+                ) : (
+                  <StudioRefusalStrip
+                    refusal={{ message: textsUnreadSentence(current.name, ownTexts.unread, locale) }}
+                    locale={locale}
+                    className={cn('my-3 px-3 py-2 text-xs', bodyFlush && 'mx-6')}
+                  />
+                )
               ) : viewMode === 'rules' ? (
                 <DraftVerdictContext.Provider value={rulesStanding?.verdict}>
                   <DraftVerdictBodyContext.Provider value={rulesStanding?.judged}>
@@ -2442,14 +2525,17 @@ export function DataPillar({
               ) : viewMode === 'sync' ? (
                 <SyncRunsPanel objectName={current.name} locale={locale} />
               ) : viewMode === 'settings' ? (
+                <>
+                {settingsNote && <TextLanguageNote>{settingsNote}</TextLanguageNote>}
                 <ObjectSettingsPanel
                   name={current.name}
-                  draft={objDraft}
-                  onPatch={onPatch}
+                  draft={ownTexts.shown}
+                  onPatch={onTextPatch}
                   locale={locale}
                   disabled={readOnly}
                   onBlockingIssuesChange={reportPanelBlocking}
                 />
+                </>
               ) : viewMode === 'hooks' ? (
                 <ObjectHooksPanel
                   buffer={hooksBuffer}
@@ -2459,9 +2545,10 @@ export function DataPillar({
                 />
               ) : viewMode === 'actions' ? (
                 <div ref={actionsPanelRef} className="contents">
+                  {actionsNote && <TextLanguageNote>{actionsNote}</TextLanguageNote>}
                   <ObjectActionsPanel
-                    draft={objDraft}
-                    onPatch={onPatch}
+                    draft={ownTexts.shown}
+                    onPatch={onTextPatch}
                     disabled={readOnly}
                     focus={actionFocus}
                     actionSchema={typeSchemas.action}
@@ -2579,7 +2666,7 @@ export function DataPillar({
                   {/* Provide the adapter as the dataSource context so the object-grid's
                     * inline-edit save can write back: the ListView only fetches and
                     * passes data inline, leaving the grid itself without a write dataSource. */}
-                  <SchemaRendererProvider dataSource={gridSource as never}>
+                  <SchemaRendererProvider dataSource={adapter as never}>
                     <PluginObjectView
                       key={`${current.name}:${gridVer}`}
                       schema={
@@ -2604,7 +2691,7 @@ export function DataPillar({
                           },
                         } as never
                       }
-                      dataSource={gridSource as never}
+                      dataSource={adapter as never}
                       renderListView={renderStudioGridList}
                     />
                   </SchemaRendererProvider>
@@ -2790,7 +2877,7 @@ export function DataPillar({
             className={inSlot ? 'w-full flex-1 border-s-0' : undefined}
             eyebrow={t(fieldSel.kind === 'group' ? 'engine.studio.data.groupProps' : 'engine.studio.data.fieldProps', locale)}
             eyebrowId={fieldRailTitleId}
-            title={fieldRailHosted || groupRail ? fieldRailTitle : undefined}
+            title={fieldRailHosted || groupRail ? railFieldLabel?.value.trim() || fieldRailTitle : undefined}
             id={fieldRailHosted || groupRail ? undefined : fieldSel.id}
             onClose={() => setFieldSel(null)}
             closeLabel={t('engine.studio.close', locale)}

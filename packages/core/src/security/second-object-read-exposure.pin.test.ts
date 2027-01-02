@@ -323,6 +323,20 @@ const CALLERS: Record<string, Classification> = {
       'then expanded by `findData`, which asks its exposure) and checks that a `related` link field points at the parent ' +
       'record; each related list is a `findData` read of the child it names, judged by that door as any list.',
   },
+  // [#47902] The values an object tool's filter compares a reference field with.
+  'packages/mcp/src/option-value-labels.ts': {
+    kind: 'executes',
+    read:
+      "the MCP object tools' note on a filter value that is no record's id (`query_records`, `aggregate_records`, a `delete_records` preview: " +
+      'which values are ids of the target, then the id of the one record a value names), read by `McpDataBridge.aggregate`',
+    decidedIn: 'packages/mcp/src/stdio-data-bridge.ts',
+    also:
+      'the target is the ADDRESSED object of an ordinary `aggregate` of the door, behind the MCP read guard, so each door ' +
+      'asks its exposure for `aggregate` before it reads, as for a call that names it: the stdio bridge in `runAggregate` ' +
+      '(`enforceApiExposure`), the HTTP bridge in `callData` (`refuseUnexposedDataAction`, `packages/runtime`). A refusal ' +
+      'is one note for every value, with the target not named. Pinned by `packages/mcp/src/mcp-not-an-option.test.ts` and, ' +
+      'over both doors, `packages/qa/dogfood/test/dataset-filter-by-record-name-47764.dogfood.test.ts`',
+  },
   // [#37140] `get_record_context` (ADR-0160 D4): the read set and the executor's lookups.
   'packages/services/service-record-context/src/read-set.ts': {
     kind: 'executes',

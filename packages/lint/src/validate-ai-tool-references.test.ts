@@ -609,6 +609,35 @@ describe('validate-ai-tool-references', () => {
     expect(validateAiToolReferences({ skills: [{ ...playbook, tools: ['search_knowledge', 'verify_build'] }] })).toEqual([]);
   });
 
+  it('a tool marked in optionalTools gets no withheld verdict, and a name that exists nowhere is still reported', () => {
+    const playbook = { name: 'policy_inquiry', instructions: 'Answer from the policy clauses.' };
+    const tools = ['query_records', 'aggregate_data', 'visualize_data', 'forecast_revenue'];
+    const paths = (skill: Record<string, unknown>) =>
+      validateAiToolReferences({ skills: [{ ...playbook, ...skill }] }).map((f) => [f.rule, f.path]);
+
+    expect(paths({ tools, optionalTools: ['aggregate_data', 'forecast_revenue'] })).toEqual([
+      ['ai-skill-tool-unresolved', 'skills[0].tools[2]'],
+      ['ai-skill-tool-unresolved', 'skills[0].tools[3]'],
+    ]);
+    const [nowhere] = validateAiToolReferences({
+      skills: [{ ...playbook, tools: ['forecast_revenue'], optionalTools: ['forecast_revenue'] }],
+    });
+    expect(nowhere.message).toContain('"forecast_revenue" resolves to no stack, platform or materialised action tool');
+    // The mark decides only the MCP offer: a door-only tool on a skill kept
+    // out of MCP is still one its agents do not have.
+    expect(paths({ tools: ['run_action'], optionalTools: ['run_action'], mcpPrompt: false })).toHaveLength(1);
+    // A mark that names no entry of `tools` excuses nothing.
+    expect(paths({ tools: ['aggregate_data'], optionalTools: ['aggregate_*'] })).toHaveLength(1);
+  });
+
+  it('the withheld verdict offers the mark as a fix', () => {
+    const [finding] = validateAiToolReferences({
+      skills: [{ name: 'policy_inquiry', instructions: 'Answer.', tools: ['search_conversation'] }],
+    });
+    expect(finding.hint).toContain('add "search_conversation" to `optionalTools`');
+    expect(finding.hint.length).toBeLessThanOrEqual(200);
+  });
+
   it('resolves the service-ai-studio record-write pair', () => {
     expect(
       validateAiToolReferences({ skills: [{ name: 's', tools: ['create_record', 'update_record'] }] }),

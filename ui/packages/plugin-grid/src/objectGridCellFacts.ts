@@ -12,7 +12,7 @@
  * typing on it does. What pasted text stands for is `./objectGridCellText`'s.
  * The table asks when the reader acts on a cell, never while it draws.
  */
-import { buildValidationRules, RICH_TEXT_FIELD_TYPES } from '@object-ui/fields';
+import { amountRefusals, buildValidationRules, RICH_TEXT_FIELD_TYPES } from '@object-ui/fields';
 import { fieldReadOnlyByHand, type FieldHandLockDef, type ObjectHandLockDef } from '@object-ui/core';
 import { fieldInlineReadOnlyKind } from './inline-edit-options';
 
@@ -183,17 +183,30 @@ export function clearRefusalText(
  * record form's own (`buildValidationRules`): required, length, range and
  * the email / URL / phone shape, each said with the form's sentence. A rule other
  * than `required` does not judge an empty value.
+ *
+ * An amount is judged by its currency's decimal places too, read with `money`:
+ * the tenant's currency and the row. The value the row holds is not judged.
  */
 export function cellValueRefusal(
   fieldDef: Record<string, any> | null | undefined,
   columnKey: string,
   value: unknown,
   t: Translate,
+  money?: { tenantCurrency: string | undefined; row: Readonly<Record<string, unknown>> | null | undefined },
 ): string | null {
   if (!fieldDef) return null;
+  const field = fieldLabelOf(fieldDef, columnKey);
+  const refused = money && amountRefusals({
+    fields: { [columnKey]: fieldDef },
+    changes: { [columnKey]: value },
+    saved: money.row,
+    tenantCurrency: money.tenantCurrency,
+    labelOf: () => field,
+    t,
+  });
+  if (refused) return refused[columnKey];
   const rules = buildValidationRules(fieldDef);
   if (!rules) return null;
-  const field = fieldLabelOf(fieldDef, columnKey);
   const said = (rule: any, interp: Record<string, unknown> = {}) =>
     typeof rule?.message === 'string' ? rule.message : t(rule?.messageKey ?? 'validation.pattern', { field, ...interp });
   if (isEmptyCellValue(value)) return clearRefusalText(fieldDef, columnKey, t);

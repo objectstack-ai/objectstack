@@ -53,6 +53,7 @@ import {
   refuseDelegatedSendBack,
   requestDelegationOf,
 } from './approval-service/decision-delegation.js';
+import { sentBy } from './approval-service/resume-sender.js';
 import { deciderCredentialOf, deciderCredentialOfJournal, withDeciderCredential } from './approval-service/decider-credential.js';
 import {
   AGENT_CHAIN_ENDED_KEY, decisionEndsRequestChain, requestAgentChain, sendBackChainEnd, stampRequestAgentChain, withAgentChain,
@@ -68,7 +69,6 @@ import type { EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
   admitsOrganizationRecord,
-  carryAdmittedSession,
   suppliedBy,
   type ValueSupplier,
   omitInternalFieldsFromWriteResponse,
@@ -294,6 +294,9 @@ import {
   type TransitionClaim, type TransitionHost,
 } from './approval-service/request-transition.js';
 import { refuseWhileResubmitted, underResubmitMark } from './approval-service/resubmit-mark.js';
+import {
+  reassignWaitingOnRecord, SlotNotWaitingError, type StepReassignInput, type StepReassignOutcome,
+} from './approval-service/step-reassign.js';
 import {
   attachCanRecallAsEditor, recordEditorQuestion, requestRowAlone, requestsSeenAsRecordEditor, type RecordEditorQuestion,
 } from './approval-service/record-editor-recall.js';
@@ -5621,10 +5624,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       try {
         outcome = await this.runs.resumeRecordedOutcome(
           result.runId, requestId, `the ${result.decision} decision`,
-          // The session that admitted the decider goes with their decision,
-          // for the hooks of the resumed run's writes (`@objectstack/core`).
+          // The session that admitted the decider goes with their decision, and
+          // the language they read the answer in (`approval-service/resume-sender.ts`).
           // Who sent the outputs goes with them (`value-suppliers.ts`, `@objectstack/core`).
-          suppliedBy(carryAdmittedSession(context, {
+          suppliedBy(sentBy(context, {
             branchLabel,
             // #3447 P2: accepted decision outputs ride the resume envelope and
             // land as `<nodeId>.<key>` flow variables — a later approval node's
@@ -5790,7 +5793,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // delegation: the requester and the delegation ride the reject edge's
     // resume. Read before anything is written, so a delegation that cannot be
     // bound refuses the recall whole. `{}` for a recall made in person.
-    const delegated = carryAdmittedSession(context, continuationDelegationOf(context, 'recall an approval request'));
+    const delegated = sentBy(context, continuationDelegationOf(context, 'recall an approval request'));
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, 'recall an approval request');
     // A recall goes on down the step's `reject` branch, the out-edge that
@@ -5953,12 +5956,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
               code: 'RESUME_FAILED', runId, status: 'stranded', repairable: true,
               ...ApprovalRuns.resumeRefusalOf(err),
             };
+            // A replay answers nobody: it names no language.
+            const { locale: _answered, ...replayed } = delegated;
             await this.journalStrandedContinuation(requestId, {
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
               output: { decision: 'recall', requestId },
               decision: 'recall', what: 'the recall',
               // [ADR-0090 D10] The requester's delegation, so a replay bounds the segment as the recall did.
-              ...delegated,
+              ...replayed,
             });
           }
         }
@@ -6179,7 +6184,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const cancelledRuns: string[] = [];
     const suspendedRuns: string[] = [];
     // [ADR-0090 D10] The deleter's delegation, carried to the batch a voided
-    // item wakes: read once, never thrown.
+    // item wakes: read once, never thrown. A delete reads no answer: it names no language.
     const wake = deletionDelegationOf(context);
     for (const v of voided) {
       const ended = await this.runs.cancelRunsOfVoidedRequest(v.requestId, v.runId, v.recordRunId, wake);
@@ -6344,7 +6349,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         try {
           outcome = await this.runs.resumeRecordedOutcome(
             runId, requestId, 'the auto-rejection',
-            carryAdmittedSession(context, {
+            sentBy(context, {
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
               output: { decision: 'reject', autoRejected: true, requestId },
               ...(sender ? { resumedBy: sender, deciderCredential: chainEndedBy } : {}),
@@ -6406,7 +6411,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       try {
         outcome = await this.runs.resumeRecordedOutcome(
           runId, requestId, 'the send-back',
-          carryAdmittedSession(context, {
+          sentBy(context, {
             branchLabel: APPROVAL_BRANCH_LABELS.revise,
             output: { decision: 'revise', requestId },
             // [ADR-0165 D6] No decider: the revise segment keeps the run's identity.
@@ -6485,7 +6490,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
     // delegation: the requester and the delegation ride the resubmit edge's
     // resume, read before anything is written. `{}` for a resubmit in person.
-    const delegated = carryAdmittedSession(context, continuationDelegationOf(context, 'resubmit an approval request'));
+    const delegated = sentBy(context, continuationDelegationOf(context, 'resubmit an approval request'));
 
     // A colliding pending request on the same record (e.g. a record-change
     // trigger re-fired off an edit made inside the revise window) would make
@@ -6616,7 +6621,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   async reassign(
     requestId: string,
-    input: { actorId: string; to: string; from?: string; comment?: string },
+    input: { actorId: string; to: string; from?: string; comment?: string; onlyWaitingSlot?: boolean },
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow }> {
     const actorId = await this.actors.resolveActor(input?.actorId, context);
@@ -6627,6 +6632,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const raw = await this.loadPendingRow(requestId, context);
 
     const pending = pendingSlateOf(raw);
+    // [#47724] A flow step never rescues: judged here, on the slate the claim below is made on.
+    if (input.onlyWaitingSlot && !pending.includes(String(input.from))) throw new SlotNotWaitingError(String(input.from));
     // The people this refuses are served to the picker beforehand, as
     // `viewer.reassign_refused_user_ids` (`reassignRefusedUserIdsOf`).
     const refuseAlreadyPending = async (): Promise<void> => {
@@ -6760,6 +6767,25 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh };
+  }
+
+  /** [#47724] The reassign of a flow's `approval_reassign` step (`approval-service/step-reassign.ts`). */
+  async reassignWaiting(input: StepReassignInput, context: ExecutionContext): Promise<StepReassignOutcome> {
+    return reassignWaitingOnRecord({
+      // A system run reads it as itself: the step moves a request only where
+      // the run itself can reach it. A person's run is asked by `mayRead`.
+      pendingRow: async (object, recordId) => {
+        const rows = await this.engine.find('sys_approval_request', {
+          where: { object_name: object, record_id: recordId, status: 'pending' }, limit: 1,
+          context: context.isSystem === true ? context : SYSTEM_CTX,
+        });
+        return Array.isArray(rows) ? rows[0] : undefined;
+      },
+      mayRead: async (raw, caller) => this.actors.isOverrideActor(caller, raw.organization_id ?? null)
+        || (await this.requestRowForCaller(String(raw.id), caller, true)) !== null,
+      personSlotAddresses: (address) => this.holders.personSlotAddresses(address),
+      reassign: (...call) => this.reassign(...call),
+    }, input, context);
   }
 
   /**

@@ -5471,6 +5471,13 @@ Anything else is a catalog id. The last clause is the one to know: a bare
 catalog id that happens to match a file in the working directory is installed
 from that file instead.
 
+**Size.** The install endpoint takes a package of up to 32 MiB, or what
+`OS_HTTP_MAX_BODY_BYTES` allows on that server when it is set higher. A server
+of an earlier version takes 10 MiB unless that variable is set. The command says
+how large the package is, with its largest parts, before it sends one over
+10 MiB. Over the limit, the answer is `413 PAYLOAD_TOO_LARGE` and nothing is
+installed. A proxy in front of the server has a limit of its own.
+
 **The credential is the *runtime* identity, not your cloud login.** The target
 runtime authenticates the call itself: pass a token it issued (`-t, --token`, or
 `OS_RUNTIME_TOKEN`), or `--email` / `--password` (or `OS_RUNTIME_EMAIL` /

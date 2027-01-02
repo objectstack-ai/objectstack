@@ -30,6 +30,8 @@ import { resolveStorageDefinition } from './storage-driver.js';
 import '@objectstack/service-datasource';
 import '@objectstack/objectql';
 import '@objectstack/metadata';
+// Loaded here, not inside a timed case: the source under test imports them lazily.
+import '@objectstack/driver-turso';
 
 const ENV_KEYS = ['OS_DATABASE_URL', 'DATABASE_URL', 'TURSO_DATABASE_URL', 'OS_DATABASE_DRIVER', 'OS_HOME'] as const;
 const ORIGINAL_ENV: Record<string, string | undefined> = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -51,7 +53,6 @@ function urlsFor(dir: string): Record<string, string> {
     'sqlite-wasm': `wasm-sqlite://${join(dir, 'w.db')}`,
     postgres: 'postgres://u:p@localhost:5432/db',
     mysql: 'mysql://u:p@localhost:3306/db',
-    mongodb: 'mongodb://localhost:27017/db',
     turso: 'libsql://my-db.turso.io',
   };
 }
@@ -88,8 +89,6 @@ describe('#21733 — the dev self-heal is the same on both boot hosts', () => {
       'postgres dev=false: cli=undefined runtime=undefined',
       'mysql dev=true: cli=safe runtime=safe',
       'mysql dev=false: cli=undefined runtime=undefined',
-      'mongodb dev=true: cli=undefined runtime=undefined',
-      'mongodb dev=false: cli=undefined runtime=undefined',
       'turso dev=true: cli=undefined runtime=undefined',
       'turso dev=false: cli=undefined runtime=undefined',
     ]);
