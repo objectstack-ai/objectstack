@@ -24,6 +24,8 @@ import { CODE_DATASOURCE_NAMES_SERVICE, CodeDatasourceNames, contributeCodeDatas
 // LOAD, not inside a clocked `it()` body (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/objectql';
 import '@objectstack/service-datasource';
+// Loaded here, not inside a timed case: the source under test imports them lazily.
+import '@objectstack/metadata';
 
 const BOOT_TIMEOUT = 60_000;
 
@@ -110,11 +112,11 @@ describe('the host\'s code-datasource set on a booted kernel', () => {
         };
 
         await kernel.use(reader);
-        await kernel.use(new DefaultDatasourcePlugin({ driver: 'memory' }));
+        await kernel.use(new DefaultDatasourcePlugin({ driver: 'sqlite', config: { filename: ':memory:' } }));
         await kernel.use(new ObjectQLPlugin());
         await kernel.use(new AppPlugin({
             manifest: { id: 'com.test.code-ds-names', name: 'Code DS Names', version: '1.0.0' },
-            datasources: [{ name: 'app_wh', label: 'App warehouse', driver: 'memory', config: {} }],
+            datasources: [{ name: 'app_wh', label: 'App warehouse', driver: 'sqlite', config: { filename: ':memory:' } }],
         }));
 
         try {
@@ -131,7 +133,7 @@ describe('the host\'s code-datasource set on a booted kernel', () => {
         const { ObjectQLPlugin } = await import('@objectstack/objectql');
         const runtime = new Runtime({ cluster: false });
         const kernel = runtime.getKernel();
-        await kernel.use(new DefaultDatasourcePlugin({ driver: 'memory' }));
+        await kernel.use(new DefaultDatasourcePlugin({ driver: 'sqlite', config: { filename: ':memory:' } }));
         await kernel.use(new ObjectQLPlugin());
         await kernel.use(new AppPlugin({ manifest: { id: 'com.test.no-ds', name: 'No DS', version: '1.0.0' } }));
         try {

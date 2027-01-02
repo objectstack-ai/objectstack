@@ -25,6 +25,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveStandaloneDatabase } from './standalone-stack.js';
+// Loaded here, not inside a timed case: the source under test imports them lazily.
+import '@objectstack/metadata';
 
 // Placeholders only: nothing here is, or looks like, a real secret.
 const USER = 'PLACEHOLDER-USER';
@@ -174,6 +176,24 @@ describe('the sqlite non-path refusal names the scheme, never the URL', () => {
   });
 });
 
+describe('the MongoDB refusal names the scheme or the datasource, never the URL', () => {
+  const REFUSAL = /selects MongoDB, which ObjectStack no longer supports .*PostgreSQL or MySQL.*move-from-mongodb$/;
+  it.each([
+    ['mongodb://', 'the databaseUrl option', (u: string) => resolveStandaloneDatabase({ databaseUrl: u })],
+    ['mongodb+srv://', 'the databaseUrl option', (u: string) => resolveStandaloneDatabase({ databaseUrl: u })],
+    ['mongodb://', 'OS_DATABASE_URL', (u: string) => {
+      process.env.OS_DATABASE_URL = u;
+      return resolveStandaloneDatabase();
+    }],
+    ['mongodb://', "the project's declared default", (u: string) =>
+      resolveStandaloneDatabase({ projectRoot: root, artifactPath: artifactDeclaring('mongodb', u) })],
+  ])('%s from %s', (scheme, _door, run) => {
+    const err = refusalOf(() => run(`${scheme}${CREDENTIALED_TAIL}`));
+    expect(err.message).toMatch(REFUSAL);
+    expectRefusedWithoutCredentials(err);
+  });
+});
+
 describe('CONTROL: what resolves is unchanged, credentials included', () => {
   // Every arm of the URL detection, as it classified before the change.
   it.each([
@@ -182,8 +202,6 @@ describe('CONTROL: what resolves is unchanged, credentials included', () => {
     ['pg://h/db', 'postgres'],
     ['mysql://h/db', 'mysql'],
     ['mysql2://h/db', 'mysql'],
-    ['mongodb://h/db', 'mongodb'],
-    ['mongodb+srv://h/db', 'mongodb'],
     ['libsql://my-db.turso.io', 'turso'],
     ['https://my-db.turso.io', 'turso'],
     ['wasm-sqlite:///tmp/app.db', 'sqlite-wasm'],
@@ -197,7 +215,7 @@ describe('CONTROL: what resolves is unchanged, credentials included', () => {
     expect(resolveStandaloneDatabase({ databaseUrl: url }).driver).toBe(driver);
   });
 
-  it.each(['postgres', 'mysql', 'mongodb'])(
+  it.each(['postgres', 'mysql'])(
     'a credential-bearing %s URL resolves with its credential intact (the driver needs it)',
     (scheme) => {
       const url = `${scheme}://${CREDENTIALED_TAIL}`;

@@ -1761,7 +1761,7 @@
         {
           "clause": "an amount over a fixed-currency field names its currency by the column alias; a count names none",
           "oracle": "api",
-          "verify": "the sum answer names USD for total_budget (packages/mcp/src/mcp-http-tools.ts#fixedAmountCurrencies), and the count of steps[0] carries no currency",
+          "verify": "the sum answer names USD for total_budget (packages/mcp/src/amount-currencies.ts#aggregateCurrencies), and the count of steps[0] carries no currency",
           "evidence": "the sum answer"
         },
         {
@@ -1789,7 +1789,7 @@
       "source": [
         "docs/NORTH-STAR.md, Product areas, area:ai core feature 2: answers use labels and units and never expose internal values",
         "packages/mcp/src/mcp-http-tools.ts#withLookupGroupLabels",
-        "packages/mcp/src/mcp-http-tools.ts#fixedAmountCurrencies",
+        "packages/mcp/src/amount-currencies.ts#aggregateCurrencies",
         "packages/mcp/src/object-query-source.ts#composeObjectQuerySource",
         "packages/spec/src/ai/object-query-source.zod.ts#ObjectQuerySourceSchema"
       ],

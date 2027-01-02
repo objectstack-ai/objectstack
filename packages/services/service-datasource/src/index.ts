@@ -110,19 +110,11 @@ export type {
 // Which driver arms read `datasource.pool`, and the loud rejection for the ones
 // that do not (#5714) — exported so a host that injects its OWN driver factory
 // can hold the same contract instead of re-deriving (or silently dropping) it.
-// `POOL_UNREAD_KEYS_BY_DRIVER` / `unreadPoolKeys` / `unreadPoolKeysMessage` are
-// the per-KEY half added by #7243, for the arm that reads the block but not
-// every key in it (`mongodb`). `unsupportedPoolIssue` already covers both, so an
-// injected factory needs only that one; the parts are exported for the same
-// reason the block-level ones are — so a host can ask the narrower question.
 export {
   POOL_UNSUPPORTED_DRIVER_IDS,
-  POOL_UNREAD_KEYS_BY_DRIVER,
   driverReadsDeclaredPool,
-  unreadPoolKeys,
   unsupportedPoolIssue,
   unsupportedPoolMessage,
-  unreadPoolKeysMessage,
   assertDatasourcePoolSupported,
 } from './datasource-pool-support.js';
 export type { PoolUnsupportedDriverId } from './datasource-pool-support.js';
@@ -161,20 +153,14 @@ export type { TursoDriverConfigInput } from './turso-driver-config.js';
 // ADR-0015 schema-ownership resolution, shared by every driver arm and by the
 // libSQL config builder above (#7314).
 export { resolveDatasourceSchemaMode } from './datasource-schema-mode.js';
-// The other two OPTIONAL driver packages this factory can be asked for, and the
-// messages it raises when they are absent (#7385) — same seam as the libSQL pair
-// above, because the three arms answer one class of problem and had answered it
-// at two different qualities: `turso` stated the install command, the
-// consequence and the refusal, while `sqlite-wasm` and `mongodb` stated only the
-// fault. Exported for the same reason: a host rendering its own remedy reads one
+// The other OPTIONAL driver package this factory can be asked for, and the
+// message it raises when it is absent (#7385) — the same seam as the libSQL pair
+// above, exported for the same reason: a host rendering its own remedy reads one
 // declaration instead of re-typing a command.
 export {
   SQLITE_WASM_DRIVER_PACKAGE,
   SQLITE_WASM_DRIVER_INSTALL_COMMAND,
   missingSqliteWasmDriverMessage,
-  MONGODB_DRIVER_PACKAGE,
-  MONGODB_DRIVER_INSTALL_COMMAND,
-  missingMongodbDriverMessage,
 } from './default-datasource-driver-factory.js';
 // The "adopt a host-built driver instance" seam (ADR-0062 D1, #3826) — for
 // driver kinds outside open-core (cloud turso) and pooled instances whose
@@ -206,3 +192,17 @@ export type {
 
 // REST routes.
 export { registerDatasourceAdminRoutes } from './admin-routes.js';
+
+// The drivers with a config contract that no shared door opens any more, and the
+// one sentence each refusal says: the boot hosts in `@objectstack/runtime` and
+// `@objectstack/cli` read it from here, so they cannot word it differently.
+export {
+  MOVE_FROM_MONGODB_URL,
+  RETIRED_DATABASE_DRIVER_IDS,
+  RetiredDatabaseDriverError,
+  namesRetiredMongodbDriver,
+  retiredDatabaseDriverOf,
+  retiredDatasourceDriverMessage,
+  retiredMongodbDriverMessage,
+} from './retired-database-driver.js';
+export type { RetiredDatabaseDriverId } from './retired-database-driver.js';

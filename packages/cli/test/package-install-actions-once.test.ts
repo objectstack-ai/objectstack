@@ -76,4 +76,24 @@ describe('[#47976] os package install FILE', () => {
     expect((await install('19.0.9', [], true)).said).toMatch(/Install failed \(413 PAYLOAD_TOO_LARGE\)[\s\S]*19\.1\.0 or newer .*upgrade the server/);
     expect((await install('19.1.0', [], true)).said).not.toMatch(/upgrade the server/);
   });
+
+  it('a refusal for size prints what the package weighs', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: false, status: 413, statusText: 'Payload Too Large', headers: { get: () => null },
+      json: async () => ({ success: false, error: { code: 'PAYLOAD_TOO_LARGE', message: 'The request body is larger than this server accepts (10485760 bytes).' } }),
+    }) as any));
+    const lines: string[] = [];
+    const keep = (...parts: unknown[]) => { lines.push(parts.map(String).join(' ')); };
+    vi.spyOn(console, 'log').mockImplementation(keep);
+    vi.spyOn(console, 'error').mockImplementation(keep);
+    vi.spyOn(console, 'warn').mockImplementation(keep);
+    const file = join(dir, 'objectstack.json');
+    writeFileSync(file, JSON.stringify({ ...ARTIFACT, docs: ['x'.repeat(11 * 1024 * 1024)] }));
+    await expect(PackageInstall.run([file, '--url', 'http://runtime.test'])).rejects.toThrow();
+
+    const said = lines.join('\n');
+    expect(said).toMatch(/The package to install is 11\.0 MiB \(docs 11\.0\)\. A server older than this CLI may take only 10 MiB/);
+    expect(said).toMatch(/Install failed \(413 PAYLOAD_TOO_LARGE\)/);
+    expect(said).toMatch(/The package sent is 11\.0 MiB \(docs 11\.0\)/);
+  });
 });
