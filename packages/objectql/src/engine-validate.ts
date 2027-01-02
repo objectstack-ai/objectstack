@@ -862,7 +862,10 @@ export async function validate(
         : undefined))
     : [];
   const checkUpdateReferences = (i: number, answers: BatchReferenceAnswers | undefined, msgs?: typeof messages, treeLoops?: () => Promise<void>) =>
-    this.assertReferencesResolve(schemaForValidation, updateReferences[i], rawRows[i], options?.context, msgs, undefined, undefined, answers, treeLoops);
+    this.assertReferencesResolve(schemaForValidation, updateReferences[i], rawRows[i], options?.context, msgs,
+      // [#48372] The stored row, whose organization a new owner is asked in. Not in the pass that only
+      // collects ids (no `treeLoops`), which would judge its tree parent too early.
+      treeLoops ? async () => [storedRows[i]] : undefined, undefined, answers, treeLoops);
   const updateReferenceAnswers = updateReferences.length > 1
     ? await BatchReferenceAnswers.read({
         resolveObjectName: (target) => this.resolveObjectName(target),

@@ -101,6 +101,7 @@ import {
 import { SystemFieldName } from '@objectstack/spec/system';
 import { objectNotFoundError } from '../utils/object-not-found.js';
 import { objectPackageDisabledError } from '../utils/object-package-disabled.js';
+import { askingOwnersOnce } from './owner-read-answers.js';
 import {
   assertAssignableUser,
   failureOf,
@@ -828,20 +829,23 @@ export async function changeRecordsOwner(
     notified: false,
   };
   const moved: string[] = [];
-  for (const id of ids) {
-    try {
-      await writeOwner(engine, object, id, { ...changeSet }, context);
-      report.updated += 1;
-      moved.push(id);
-    } catch (err) {
-      report.failed += 1;
-      report.failures.push(failureOf(id, err, object, options.describeFailure));
+  // [#48372] Every record goes to the one person, who is asked about once.
+  await askingOwnersOnce(async () => {
+    for (const id of ids) {
+      try {
+        await writeOwner(engine, object, id, { ...changeSet }, context);
+        report.updated += 1;
+        moved.push(id);
+      } catch (err) {
+        report.failed += 1;
+        report.failures.push(failureOf(id, err, object, options.describeFailure));
+      }
     }
-  }
-  if (before && report.ownerId !== null) {
-    report.cascade = await runCascade(engine, relations, moved.map((id) => ({ id, previousOwner: before.get(id) })),
-      report.ownerId, context, cap, options.describeFailure);
-  }
+    if (before && report.ownerId !== null) {
+      report.cascade = await runCascade(engine, relations, moved.map((id) => ({ id, previousOwner: before.get(id) })),
+        report.ownerId, context, cap, options.describeFailure);
+    }
+  });
   if (options.notify === true) {
     report.notified = await notifyNewOwner(options.messaging, {
       object, label: objectLabel(object, def), ownerId: report.ownerId, ids: moved, context,

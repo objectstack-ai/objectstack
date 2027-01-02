@@ -602,6 +602,15 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: 'the company on the pre-image of the delete in hand; the stamp asks it only for an object that carries the mark',
   },
+  // [#48372] The person a write hands the record to, and the organization they are asked in.
+  'owner-object-read-check.ts#namesAnotherOwner :: owner_id': {
+    disposition: 'row-value',
+    why: 'the owner on the payload of the write, compared with the one the caller sent; no row is read',
+  },
+  'owner-object-read-check.ts#organizationsOfOwnedRows :: organization_id': {
+    disposition: 'row-value',
+    why: "the organization on the payload or the stored row in hand, for a federated row (which carries none) the caller's",
+  },
   'owning-company-default.ts#<module> :: owning_company_id': {
     disposition: 'row-value',
     why: 'the company `stampOwningCompanies` put on a copy in hand, or the one a candidate row names for it to judge; the copy is never stored',

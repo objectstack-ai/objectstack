@@ -61,6 +61,7 @@ import { staticReadonlyInsertSubject } from './validation/rule-validator.js';
 import { servedAsStored } from './engine-top-level.js';
 import { treeParentGuard } from './tree-parent-cycle.js';
 import { carriesOwningCompany } from './owning-company-stamp.js';
+import { namesAnotherOwner, organizationsOfOwnedRows, type OwnerReadsObject } from './owner-object-read-check.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -78,6 +79,8 @@ export interface ReferentialIntegrityHost {
   callerReadableReferenceRow: ObjectQL['callerReadableReferenceRow'];
   referenceExists: ObjectQL['referenceExists'];
   referenceRow: ObjectQL['referenceRow'];
+  /** [#48372] Not a member of the class: `owner-object-read-check.ts` over the engine. */
+  ownerReadsObject: OwnerReadsObject;
 }
 
 /**
@@ -295,6 +298,33 @@ async function referencesTheWriteAdds<T extends { name: string; value: unknown }
 }
 
 /**
+ * [#48372] Whether `owner`, which the caller hands the record to, may not read
+ * the object in one of the organizations of the rows the write lands on.
+ *
+ * An owner every row already stores is left alone before the question is
+ * asked, since an edit form carries the whole record back. It is left alone on
+ * the terms of {@link referencesTheWriteAdds}, so a caller who cannot read the
+ * column is answered as for any other value.
+ */
+async function ownerCannotRead(
+  host: Pick<ReferentialIntegrityHost, 'find' | 'logger' | 'ownerReadsObject'>,
+  schema: any,
+  name: string,
+  owner: unknown,
+  data: Record<string, unknown>,
+  storedRows: StoredReferenceRows | undefined,
+  context: any,
+): Promise<boolean> {
+  const stored = storedRows ? (await storedRows() ?? []).filter(isRow) : [];
+  if (stored.length > 0 && stored.every((row) => storedReferenceIds(row[name]).has(String(owner)))
+    && (await referencesTheWriteAdds(host, schema, [{ name, value: owner }], async () => stored, context)).length === 0) return false;
+  for (const organization of organizationsOfOwnedRows(storedRows ? stored : [data], context)) {
+    if (await host.ownerReadsObject(String(schema?.name), String(owner), organization) === false) return true;
+  }
+  return false;
+}
+
+/**
  * [#4441] Referential integrity on the WRITE path: a `lookup` (or any
  * reference-typed field) may not be given an id that exists in no row of the
  * object it declares.
@@ -435,7 +465,7 @@ async function referencesTheWriteAdds<T extends { name: string; value: unknown }
  * an absent one.
  */
 export async function assertReferencesResolve(
-  this: Pick<ReferentialIntegrityHost, 'logger' | 'find' | 'callerReadableReferenceExists' | 'callerReadableReferenceRow' | 'referenceExists' | 'referenceRow'>,
+  this: Pick<ReferentialIntegrityHost, 'logger' | 'find' | 'callerReadableReferenceExists' | 'callerReadableReferenceRow' | 'referenceExists' | 'referenceRow' | 'ownerReadsObject'>,
   schema: any,
   data: Record<string, unknown> | null | undefined,
   supplied: Record<string, unknown> | null | undefined,
@@ -465,7 +495,7 @@ export async function assertReferencesResolve(
   const fields = schema?.fields;
   if (!fields || !data) return;
 
-  const refused: Array<{ name: string; def: any; value: unknown; target: string; code?: 'reference_user_banned'; fault?: unknown }> = [];
+  const refused: Array<{ name: string; def: any; value: unknown; target: string; code?: 'reference_user_banned' | 'reference_owner_cannot_read'; fault?: unknown }> = [];
   for (const { name, def, target, value: v, callerReads } of referencesTheCallerNames(schema, data, supplied, context, storedRows !== undefined, wallJudgesOrganization === true)) {
     if (def?.type !== 'master_detail' && target === BAN_CHECKED_USER_OBJECT) {
       // [#30205] One probe answers both: the row's existence and its ban.
@@ -490,6 +520,10 @@ export async function assertReferencesResolve(
       if (row === false) refused.push({ name, def, value: v, target });
       // adr0112-ok: D6 — a field-addressed FieldErrorCode; this entry becomes `{ field, code }` below
       else if (row !== null && isUserBanInForce(row)) refused.push({ name, def, value: v, target, code: 'reference_user_banned' });
+      // [#48372] A found user who may not read the object is not handed the record.
+      else if (row !== null && namesAnotherOwner(name, v, supplied, context)
+        // adr0112-ok: D6, a field-addressed FieldErrorCode, as the line above
+        && await ownerCannotRead(this, schema, name, v, data, storedRows, context)) refused.push({ name, def, value: v, target, code: 'reference_owner_cannot_read' });
       continue;
     }
     let resolved: boolean | null;

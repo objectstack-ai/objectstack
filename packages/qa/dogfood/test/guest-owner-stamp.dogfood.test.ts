@@ -71,6 +71,14 @@ const object = (name: string) =>
     fields: { name: Field.text({ label: 'Name', required: true }) },
   });
 
+/** The queue user's own set: a caller may hand a record only to a person who may read its object (#48372). */
+const QUEUE_READER = 'e3guest_queue_reader';
+const QueueReader = definePermissionSet({
+  name: QUEUE_READER,
+  label: 'E3 queue reader',
+  objects: { [OBJ.lead]: { allowRead: true }, [OBJ.intake]: { allowRead: true } },
+});
+
 /** The set bound to the guest: create (and read) on the three endpoint objects — the anchor tier admits it. */
 const GUEST_WRITER = 'e3guest_writer';
 const GuestWriter = definePermissionSet({
@@ -159,7 +167,7 @@ const fixtureStack = defineStack({
   views: [IntakeViews],
   forms: [IntakeForm],
   flows: [AssignFlow],
-  permissions: [GuestWriter, GuestWriterTransfer],
+  permissions: [QueueReader, GuestWriter, GuestWriterTransfer],
   apis: [create('lead'), create('hooked'), create('flowed')],
 } as any);
 
@@ -199,6 +207,8 @@ beforeAll(async () => {
   // runtime may still hold — present, so a forged reference to it resolves and
   // only the stamp's own verdict stands between it and the column.
   await ql.insert('sys_user', { id: QUEUE_USER, email: 'e3guest-queue@example.test', name: 'Intake queue', email_verified: true }, SYS);
+  await ql.insert('sys_member', { user_id: QUEUE_USER, organization_id: orgs[0].id, role: 'member' }, SYS);
+  await ql.insert('sys_user_permission_set', { user_id: QUEUE_USER, permission_set: QUEUE_READER }, SYS);
   await ql.insert('sys_user', { id: SystemUserId.SYSTEM, email: 'e3guest-system@example.test', name: 'System', email_verified: true }, SYS);
 
   // The scenario's own hook: every new hooked row is assigned to the queue user.

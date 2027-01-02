@@ -433,6 +433,7 @@ const ACTION_BODY = [
   'body-update-each-write-refused',
   'body-update-fields-as-options-refused',
   'hook-action-body-system-identity-assignment-update-by-id-refused',
+  'owner-who-cannot-read-refused',
   'hook-and-action-bodies-calling-an-ungranted-gate-refused',
   'lowered-hook-and-action-bodies-capabilities-judged',
   'refusal-reasons-list-literal-judged',
@@ -593,6 +594,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { hooks: [{ name: 'h' }] },
     entries: [
       'address-part-read-refused',
+      'owner-who-cannot-read-refused',
       'system-work-names-the-organization-day',
       'app-automation-append-only-insert-refused',
       'application-code-roll-up-update-not-stored',
@@ -644,6 +646,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { flows: [{ name: 'f' }] },
     entries: [
       'address-part-read-refused',
+      'owner-who-cannot-read-refused',
       'app-automation-append-only-insert-refused',
       'application-code-roll-up-update-not-stored',
       'approval-approver-organization-retired',

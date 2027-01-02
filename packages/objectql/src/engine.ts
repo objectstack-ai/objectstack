@@ -108,6 +108,7 @@ import { buildEvalUser, buildProvenance, buildSession, buildUser } from './engin
 // members it reads (`ReferentialIntegrityHost`).
 import { masterDetailHeadersCallerReads, type StoredReferenceRows } from './engine-referential-integrity.js';
 import { resolveReferencesAnswered, type BatchReferenceAnswers } from './reference-check-batch.js';
+import { ownerReadsObject } from './owner-object-read-check.js';
 // [#25522 cut 11] File-field hydration on read; the methods of the same names
 // below hand each body the members it reads (`FileReferenceHydrationHost`).
 import { callerMayReadSysFile, readParentDerivedFiles, resolveFileReferences, servableFileRows, serveRefusedFileHydration } from './engine-file-reference-hydration.js';
@@ -2693,6 +2694,7 @@ export class ObjectQL implements IObjectQLEngine {
       callerReadableReferenceRow: (...a) => this.callerReadableReferenceRow(...a),
       referenceExists: (...a) => this.referenceExists(...a),
       referenceRow: (...a) => this.referenceRow(...a),
+      ownerReadsObject: (...a) => ownerReadsObject(this, this.logger, ...a),
     };
     return resolveReferencesAnswered.call(host, answers, schema, data, supplied, context, msgCtx, storedRows, wallJudgesOrganization, treeLoops);
   }
