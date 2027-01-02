@@ -107,6 +107,26 @@ describe('[#48372] an owner who may not read the object, at the engine', () => {
     expect(await codeOf(engine.update('ocr_deal', { id: 'd1', name: 'sent', owner_id: 'u_blind' }, ALICE))).toBe('reference_owner_cannot_read');
   });
 
+  it('a hook that writes the sent owner back changes nothing: one record, by condition and the preview all refuse the person sent', async () => {
+    await engine.insert('ocr_deal', { id: 'd1', name: 'a', owner_id: 'u_alice' }, SYS);
+    engine.registerHook('beforeUpdate', async (ctx: any) => {
+      const { data } = ctx.input;
+      if (data.name === 'echoed') ctx.input.data = { ...data, owner_id: `${data.owner_id}` };
+      if (data.name === 'replaced') data.owner_id = 'u_blind';
+    }, { object: 'ocr_deal' } as any);
+    const byCondition = { ...ALICE, where: { id: { $in: ['d1'] } }, multi: true };
+    for (const name of ['echoed', 'plain']) {
+      expect(await codeOf(engine.update('ocr_deal', { id: 'd1', name, owner_id: 'u_blind' }, ALICE)), name).toBe('reference_owner_cannot_read');
+      expect(await codeOf(engine.update('ocr_deal', { name, owner_id: 'u_blind' }, byCondition as any)), name).toBe('reference_owner_cannot_read');
+    }
+    wire(() => ({ getReadFilter: async () => null, canReadObject, getEffectiveObjectPermissions: async () => ({ ocr_deal: { allowTransfer: true } }) }));
+    const previewed = async (data: Record<string, unknown>) =>
+      ((await engine.validate('ocr_deal', { id: 'd1', ...data }, { mode: 'update', ...ALICE } as any)) as any).results[0].errors?.[0]?.code;
+    expect(await previewed({ name: 'echoed', owner_id: 'u_blind' })).toBe('reference_owner_cannot_read');
+    expect(await previewed({ name: 'replaced', owner_id: 'u_reader' })).toBeUndefined();
+    expect(await codeOf(engine.update('ocr_deal', { name: 'replaced', owner_id: 'u_reader' }, byCondition as any))).toBe('stored');
+  });
+
   it('a list of rows in one insert, and the writes of one door, ask about a person once', async () => {
     await engine.insert('ocr_deal', ['a', 'b', 'c'].map((name) => ({ name, owner_id: 'u_reader' })), ALICE);
     expect(canReadObject).toHaveBeenCalledTimes(1);
