@@ -33,6 +33,13 @@ const UNITS = {
     { name: 'Field', code: 'FOPS' },
   ],
 };
+/** [#48059] No sample data: the app needs these rows on every installation. */
+const NEEDED = {
+  object: 'demo_unit',
+  externalId: 'code',
+  sample: false,
+  records: [{ name: 'Default', code: 'DEF' }],
+};
 const INSTALLED_UNIT = {
   object: 'demo_unit',
   externalId: 'code',
@@ -194,7 +201,65 @@ describe('OS_SKIP_SEED_DATA', () => {
 
   it('a planning boot (`skipSeedData`) keeps its own, suppressed answer', async () => {
     process.env.OS_SKIP_SEED_DATA = '1';
-    const { ctx } = await start('single', undefined, { skipSeedData: true });
-    expect(readSeedSettlement(ctx)).toEqual({ pending: 1, inFlight: 0, suppressed: ['skip-seed-data'] });
+    for (const bundle of [undefined, { id: APP_ID, data: [UNITS, NEEDED] }]) {
+      const { ctx } = await start('single', bundle, { skipSeedData: true });
+      expect(readSeedSettlement(ctx)).toEqual({ pending: 1, inFlight: 0, suppressed: ['skip-seed-data'] });
+    }
+    expect(await rows()).toEqual([]);
+  });
+
+  describe('with a dataset that is no sample data (#48059)', () => {
+    const BOTH = { id: APP_ID, data: [UNITS, NEEDED] };
+    const counted = { source: APP_ID, updated: 0, rejected: 0 };
+
+    it('a start loads it and leaves the samples out', async () => {
+      process.env.OS_SKIP_SEED_DATA = '1';
+      const { ctx, services, logger } = await start('single', BOTH);
+      expect(await codes()).toEqual(['DEF']);
+      expect(readSeedSettlement(ctx)).toEqual({ pending: 0, inFlight: 0, suppressed: [] });
+      expect(services.get('seed-summary')).toEqual([
+        expect.objectContaining({ ...counted, inserted: 1, skipped: 0, notLoadedBy: 'OS_SKIP_SEED_DATA', onlySamplesNotLoaded: true }),
+      ]);
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(logger.error).not.toHaveBeenCalled();
+
+      delete process.env.OS_SKIP_SEED_DATA;
+      await start('single', BOTH);
+      expect(await codes()).toEqual(['ACME', 'DEF', 'FOPS']);
+    });
+
+    it('an app with no sample data at all starts as without the setting', async () => {
+      process.env.OS_SKIP_SEED_DATA = '1';
+      const { services } = await start('single', { id: APP_ID, data: [NEEDED] });
+      expect(await codes()).toEqual(['DEF']);
+      const [outcome] = services.get('seed-summary') as object[];
+      expect(outcome).toMatchObject({ ...counted, inserted: 1 });
+      expect(outcome).not.toHaveProperty('notLoadedBy');
+    });
+
+    it('the locale is judged on everything the app declares, as without the setting', async () => {
+      process.env.OS_SKIP_SEED_DATA = '1';
+      process.env.OS_SEED_LOCALE = 'en';
+      const { logger } = await start('single', { id: APP_ID, data: [{ ...UNITS, locale: ['en'] }, NEEDED] });
+      expect(await codes()).toEqual(['DEF']);
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it('a new organization is offered it alone', async () => {
+      process.env.OS_SKIP_SEED_DATA = '1';
+      const { ctx, services } = await start('isolated', BOTH);
+      expect(readSeedDatasets(ctx)).toEqual([NEEDED]);
+      expect(services.has('seed-replayer')).toBe(true);
+    });
+
+    it('the dev seeder loads it for an object added while `os dev` runs', async () => {
+      process.env.NODE_ENV = 'development';
+      process.env.OS_SKIP_SEED_DATA = '1';
+      const { hooks } = await start('single', { id: APP_ID });
+      for (const fn of hooks.get('metadata:reloaded') ?? []) {
+        await fn({ metadata: { objects: [{ name: 'demo_unit' }], data: BOTH.data } });
+      }
+      expect(await codes()).toEqual(['DEF']);
+    });
   });
 });
