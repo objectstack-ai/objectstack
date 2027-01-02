@@ -56,9 +56,9 @@ are `manifest`, `packages`, `objects`, `objectExtensions`, `picklists`,
 an approval is a flow with Approval nodes; record
 state machines are a `state_machine` validation rule.
 A phantom key (`roles:`):
-the top level refuses it: the stack fails to load.
-Each `objects[]` entry or field refuses an undeclared key. A surface not
-closed yet (`connectors` is one) only warns that the key's
+the top level refuses it and the stack fails to load.
+Each `objects[]` entry or field refuses an undeclared key. A surface still
+open (`connectors` is one) only warns that the key's
 `value is dropped at load`.
 
 `queues` (`defineQueue`, `@objectstack/spec/security`; objectstack-data),
