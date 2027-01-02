@@ -3777,7 +3777,7 @@ export function selfTest({ tier = 'full' } = {}) {
   t('it reaches the api-surface shards every NAMED claim resolves against', llmsReaches('packages/spec/api-surface/data.json'));
   t('it reaches the manifest whose exports keys the SUBPATH claims resolve against', llmsReaches('packages/spec/package.json'));
   t('it reaches the repo-root workspace file it opens', llmsReaches('pnpm-workspace.yaml'));
-  t('and the workspace manifests whose set is the package-ecosystem denominator', llmsReaches('packages/drivers/driver-mongodb/package.json'));
+  t('and the workspace manifests whose set is the package-ecosystem denominator', llmsReaches('packages/drivers/driver-sql/package.json'));
   // The negative half, and the load-bearing one. A population this broad is
   // one respelling away from the "22 leads is the same as none" failure the
   // header prices: `packages/spec` or `packages/**` would have bought the flip
@@ -5912,7 +5912,6 @@ export function selfTest({ tier = 'full' } = {}) {
     'invitation-status-client-value-set': 'pnpm --filter @objectstack/client exec vitest run src/invitation-status-vocabulary.test.ts',
     'invitation-status-screens-value-set': 'pnpm --filter @objectstack/platform-objects exec vitest run src/identity/invitation-screens-copy.test.ts',
     'data-event-type-value-set': 'pnpm --filter @objectstack/client exec vitest run src/realtime-api-data-event-types.test.ts',
-    'date-granularity-memory-value-set': 'pnpm --filter @objectstack/driver-memory exec vitest run src/memory-analytics-time-granularity.test.ts',
     'date-granularity-echo-value-set': 'pnpm --filter @objectstack/service-analytics exec vitest run src/__tests__/objectql-echo-bucket-enumeration.test.ts',
     'hook-capability-token-value-set': 'pnpm --filter @objectstack/lint exec vitest run src/validate-action-body-capabilities.hook-and-tokens-37815.test.ts',
     'metric-type-lint-value-set': 'pnpm --filter @objectstack/lint exec vitest run src/validate-dataset-measure-aggregates.test.ts',
@@ -5939,7 +5938,7 @@ export function selfTest({ tier = 'full' } = {}) {
     'field-type-string-width-value-set': 'cli', 'chart-aggregate-lint-value-set': 'lint', 'field-type-blank-arm-value-set': 'objectql',
     'field-type-audit-chain-value-set': 'plugin-audit', 'field-type-audit-rules-value-set': 'plugin-audit', 'field-type-aggregate-refusal-value-set': 'service-analytics',
     'invitation-status-client-value-set': 'client', 'invitation-status-screens-value-set': 'platform-objects', 'data-event-type-value-set': 'client',
-    'date-granularity-memory-value-set': 'driver-memory', 'date-granularity-echo-value-set': 'service-analytics', 'hook-capability-token-value-set': 'lint',
+    'date-granularity-echo-value-set': 'service-analytics', 'hook-capability-token-value-set': 'lint',
     'metric-type-lint-value-set': 'lint', 'metric-type-coverage-value-set': 'service-analytics', 'share-recipient-partition-value-set': 'lint',
     'share-recipient-field-value-set': 'plugin-sharing', 'metadata-lock-value-set': 'metadata-protocol', 'metadata-type-package-read-value-set': 'objectql',
     'specifier-scope-unique-value-set': 'platform-objects', 'specifier-scope-options-value-set': 'platform-objects', 'execution-status-liveness-value-set': 'plugin-approvals',
@@ -5966,7 +5965,7 @@ export function selfTest({ tier = 'full' } = {}) {
   const ksRows = CHANGE_KIND_ROWS.filter((r) => r.gates.some((g) => KS_NAMES.includes(g.name)));
   t('⭐ the pins table and the rows agree: one row per pin, named by the pin\'s key, each carrying exactly its one test, bound to its CI job',
     JSON.stringify(Object.keys(SERVED_KEY_SET_PINS)) === JSON.stringify(Object.keys(KS_GATES))
-      && ksRows.length === 93 && ksEntry.length === 93
+      && ksRows.length === 92 && ksEntry.length === 92
       && ksRows.every((r) => r.gates.length === 1 && KS_GATES[r.matches] === r.gates[0].name && KS_JOB[r.matches] === r.gates[0].ciJob));
   t('…and no pin names a type or a nested schema the reader has no row for (the load-time refusal\'s input is empty)', servedKeySetPinGaps().length === 0);
   t('CONTROL: a pin naming an undeclared type IS a gap, by pin and type',
@@ -6396,7 +6395,7 @@ export function selfTest({ tier = 'full' } = {}) {
     Object.entries(KS_CORE_PKG).every(([k, pkg]) => ksLines.some((l) => l.includes(KS_GATES[k]) && l.includes(`pnpm --filter '@objectstack/${pkg}^...' build`)))
       && KS_NEW_UI.every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...')))
       && KS_DOGFOOD.every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && l.includes("pnpm --filter '@objectstack/dogfood^...' build"))));
-  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 186 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
+  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 184 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
   const ksDerived = commandsFor({ kindGroups: changeKindGates(ksPaths, ksResolved, ksBound) });
   t('the runnable union carries every pin', KS_NAMES.every((n) => ksDerived.includes(n)));
   t('CONTROL: a describe-only edit renders none of them',
@@ -6702,7 +6701,6 @@ export function selfTest({ tier = 'full' } = {}) {
   'invitation-status-client-value-set': /expect\(\[\.\.\.InvitationStatusSchema\.options\]\)\.toEqual\(\[/,
   'invitation-status-screens-value-set': /expect\(options\.map\(\(o\) => o\.value\)\)\.toEqual\(\[\.\.\.InvitationStatus\.options\]\)/,
   'data-event-type-value-set': /expect\(seen\)\.toEqual\(\[\.\.\.DataEventType\.options\]\)[\s\S]*expect\(seen\)\.toEqual\(\[\.\.\.BulkDataEventType\.options\]\)/,
-  'date-granularity-memory-value-set': /expect\(\[\.\.\.TimeUpdateInterval\.options\]\)\.toEqual\(\[\.\.\.BUCKET_GRANULARITIES\]\)/,
   'date-granularity-echo-value-set': /const GRANULARITIES = TimeUpdateInterval\.options[\s\S]*for \(const granularity of GRANULARITIES\)/,
   'hook-capability-token-value-set': /expect\(\[\.\.\.HookBodyCapability\.options\]\.sort\(\)\)\.toEqual\(\[\.\.\.tokens\]\.sort\(\)\)/,
   'metric-type-lint-value-set': /const metricTypes: readonly string\[\] = AggregationMetricType\.options[\s\S]*for \(const type of types\)/,
@@ -6862,7 +6860,7 @@ export function selfTest({ tier = 'full' } = {}) {
   // The enum census's pins, each the enum (or enums) whose value added reddened its test, by run.
   const KS_CENSUS_SCHEMAS = Object.freeze({
     'invitation-status-client-value-set': 'InvitationStatus', 'invitation-status-screens-value-set': 'InvitationStatus',
-    'data-event-type-value-set': 'DataEventType,BulkDataEventType', 'date-granularity-memory-value-set': 'DateGranularity',
+    'data-event-type-value-set': 'DataEventType,BulkDataEventType',
     'date-granularity-echo-value-set': 'DateGranularity', 'hook-capability-token-value-set': 'HookBodyCapability',
     'metric-type-lint-value-set': 'AggregationMetricType', 'metric-type-coverage-value-set': 'AggregationMetricType',
     'share-recipient-partition-value-set': 'ShareRecipientType', 'share-recipient-field-value-set': 'ShareRecipientType',
@@ -10166,18 +10164,19 @@ export function selfTest({ tier = 'full' } = {}) {
     // found NOTHING — a renamed field, a discovery that stopped reading gate
     // sources — reports "nothing unlisted" and is indistinguishable from a pass,
     // which is #4690 pointed at this file's own guard. So the population has to
-    // be seen to be non-empty, and the gate the card was filed on has to be seen
-    // to have LEFT it by declaring rather than by going unmeasured.
+    // be seen to be non-empty, and a gate of that class has to be seen
+    // to have LEFT it by declaring rather than by going unmeasured (the one the
+    // card was filed on retired with its package, #47616).
     t(
       `control: the residue population is non-empty (${members.length} member(s)), so the case above is measuring something`,
       members.length > 0,
     );
     t(
-      'control: the card\'s own specimen has left this population through the BUCKET, not through the ledger — ' +
-        'check:driver-memory-census declares whole-tree, is backed by its walk, and is in no exclusion row',
-      Boolean(liveDiscovery.byCheck.get('check:driver-memory-census')?.wholeTreeReason)
-        && wholeTreePopulationRefusal(liveDiscovery.byCheck.get('check:driver-memory-census')) === null
-        && !ROOT_WALK_RESIDUE_REASONS.has('check:driver-memory-census'),
+      'control: a repo-root walk that declares has left this population through the BUCKET, not through the ledger — ' +
+        'check:nul-bytes declares whole-tree, is backed by its walk, and is in no exclusion row',
+      Boolean(liveDiscovery.byCheck.get('check:nul-bytes')?.wholeTreeReason)
+        && wholeTreePopulationRefusal(liveDiscovery.byCheck.get('check:nul-bytes')) === null
+        && !ROOT_WALK_RESIDUE_REASONS.has('check:nul-bytes'),
     );
     t(
       'every ledger row carries a reason that says what the gate reads INSTEAD — a reason-less exclusion is the ' +
@@ -12055,7 +12054,7 @@ export function selfTest({ tier = 'full' } = {}) {
   t('nor the bare scope name a trailing-slash literal trims down to', isNonPathNamespace('@objectstack'));
   t('an owner/repo slug is NOT refusable by shape — two bare words are what a path looks like', !isNonPathNamespace('objectstack-ai/objectstack'));
   t('a LATER @-segment is untouched — only the first segment carries the namespace claim', !isNonPathNamespace('packages/@scope/x'));
-  t('the extractor drops a scraped package specifier', extractWatchHints("const PKG = '@objectstack/driver-memory';").length === 0);
+  t('the extractor drops a scraped package specifier', extractWatchHints("const PKG = '@objectstack/driver-sql';").length === 0);
   t('while a real path beside a package specifier survives', extractWatchHints("const PKG = '@objectstack/spec'; const P = 'packages/spec/src';").join() === 'packages/spec/src');
   // Through the extractor, which is where it actually bites.
   t('the extractor drops a scraped MIME type', !extractWatchHints("const H = {'content-type': 'application/json'};").includes('application/json'));
@@ -12078,11 +12077,11 @@ export function selfTest({ tier = 'full' } = {}) {
     liveSweepEntries.push([rel, fam(extractWatchHints(readFileSync(nodePath.join(ROOT, rel), 'utf8'), rel))]);
   }
   t('the repaired families declare no population at all, so the sweep skips them', unreachableFamilies([...liveSweepEntries, ['check:anchor', fam(['packages/spec/src'])]], liveCorpus).length === 0);
-  // The same live pin for the @-scope refusal (#13312): the two families whose
+  // The same live pin for the @-scope refusal (#13312): the family whose
   // ENTIRE population was a package-name ledger — the shape os-elon's comment
-  // measured — must be out of the unreachable listing, landed in `undetermined`
+  // measured; its twin retired with the driver it counted (#47616) — must be out of the unreachable listing, landed in `undetermined`
   // rather than renamed into a different phantom.
-  const packageLedgerFamilySources = ['scripts/check-driver-memory-census.mjs', 'scripts/check-test-completeness.mjs'];
+  const packageLedgerFamilySources = ['scripts/check-test-completeness.mjs'];
   const ledgerSweepEntries = [];
   for (const rel of packageLedgerFamilySources) {
     const famHints = extractWatchHints(readFileSync(nodePath.join(ROOT, rel), 'utf8'), rel);

@@ -86,6 +86,8 @@ if (port) {
     }
     if (seams.email) ctx.email = { send: (input: unknown) => askJson({ on: 'email', input }) } as ScriptContext['email'];
     if (seams.activity) ctx.activity = { append: (input: unknown) => askJson({ on: 'activity', input }) } as ScriptContext['activity'];
+    if (seams.workCalendar) ctx.workCalendar = { workingDays: (input: unknown) => askJson({ on: 'workCalendar', input }) };
+    if (seams.notification) ctx.notification = { send: (input: unknown) => askJson({ on: 'notification', input }) } as ScriptContext['notification'];
     return ctx;
   };
 

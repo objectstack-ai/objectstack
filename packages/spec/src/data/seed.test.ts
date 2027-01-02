@@ -371,6 +371,31 @@ describe('SeedSchema', () => {
     });
   });
 
+  describe('rows the app needs (#48059)', () => {
+    const seed = (extra: object) => SeedSchema.safeParse({ object: 'erp_setting', records: [], ...extra });
+
+    it('takes `sample: false` and keeps it; without it there is no key', () => {
+      expect(seed({ sample: false })).toMatchObject({ success: true, data: { sample: false } });
+      expect('sample' in SeedSchema.parse({ object: 'erp_setting', records: [] })).toBe(false);
+      const Setting = { name: 'erp_setting', fields: { name: { type: 'text' } } } as const;
+      expect(defineSeed(Setting, { sample: false, records: [{ name: 'default' }] }).sample).toBe(false);
+    });
+
+    it('takes only `false`', () => {
+      for (const value of [true, 'false', 0, null]) {
+        const parsed = seed({ sample: value });
+        expect(!parsed.success && parsed.error.issues[0]?.path, `sample: ${JSON.stringify(value)}`).toEqual(['sample']);
+      }
+    });
+
+    it('names the key to an author who wrote another word for it', () => {
+      for (const extra of [{ essential: true }, { needed: true }, { sample: true }]) {
+        const parsed = seed(extra);
+        expect(!parsed.success && parsed.error.issues[0]?.message, JSON.stringify(extra)).toContain('declare `sample: false`. For sample data, omit the key.');
+      }
+    });
+  });
+
   // ── Column policies (#25761) ─────────────────────────────────────────────
   //
   // `columns.<field>.applyOn: 'create'` is the import door's create-only column

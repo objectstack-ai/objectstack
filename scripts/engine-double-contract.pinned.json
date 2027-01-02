@@ -472,6 +472,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol-job-schedule-doors.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-job-schedule-doors.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-job-schedule-doors.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol-meta-diagnostics.extension-types-42003.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -998,6 +1013,11 @@
     },
     {
       "file": "packages/metadata-protocol/src/protocol.commit-timeline-instant-order.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.connector-references-47900.test.ts",
       "verb": "findOne",
       "pinned": 1
     },

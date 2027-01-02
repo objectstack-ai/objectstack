@@ -47,6 +47,8 @@ const CAPABILITY_CALLS: Partial<Record<HookBodyCapability, string>> = {
   log: 'ctx.log.debug / info / warn / error',
   'email.send': 'ctx.email.send({ to, subject, text })',
   'activity.append': 'ctx.activity.append({ object, recordId, type, summary })',
+  'calendar.read': 'ctx.workCalendar.workingDays({ from, through })',
+  'notification.send': "ctx.notification.send({ recipients: 'position:NAME', title })",
 };
 
 export interface ScriptCapabilitiesFieldProps {

@@ -15,6 +15,7 @@ import { DesignModeRecordForm } from '../views/designModeRecords.js';
 import { RecordFormOpening } from './RecordFormOpening.js';
 import { ConsoleFormOwnerLine } from '../views/consoleFormOwnerLine.js';
 import { FormCompanyFieldHost } from '../views/consoleFormCompanyField.js';
+import { ConsoleFormSaveQuestion } from '../views/consoleFormSaveQuestion.js';
 import { UnitCompanyChangeHost } from '../views/UnitCompanyChangeHost.js';
 import { Empty, EmptyTitle, EmptyDescription, Button, cn } from '@object-ui/components';
 import { toast } from 'sonner';
@@ -68,6 +69,7 @@ import { ObjectNotFoundState } from '../views/objectViewChrome.js';
 import { KeyboardShortcutsDialog } from '../chrome/KeyboardShortcutsDialog.js';
 import { OnboardingWalkthrough } from '../chrome/OnboardingWalkthrough.js';
 import { RouteFader } from '../chrome/RouteFader.js';
+import { useAskBeforeBack } from '../chrome/unsavedEdits.js';
 import { AppNoAccessEmptyState } from './AppNoAccessEmptyState.js';
 import { appNamesOnlyUnreadableObjects, appServesNoNavigation } from './appServesNoNavigation.js';
 import { resolveDeclaredLandingRoute, type LandingVisibilityEvaluator } from './appDeclaredLanding.js';
@@ -1019,6 +1021,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     sp.delete(RECORD_FORM_LINK_PARAM);
     setSearchParams(sp, { replace: true });
   }, [setSearchParams]);
+  // Back closes the form too, and asks first where its cross would
+  // (objectstack#48066). The router keeps its location's key in the entry.
+  const onRecordFormCloseGuard = useAskBeforeBack(() => (window.history.state?.key ?? 'default') === location.key);
 
   const { execute: executeAction, runner } = useActionRunner();
 
@@ -1860,6 +1865,8 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       <FormCompanyFieldHost dataSource={dataSource}>
       {/* objectstack#44086 — a business unit saved with another kind or parent says first whose company changes. */}
       <UnitCompanyChangeHost dataSource={dataSource}>
+      {/* objectstack#48224 — an approval delegation saved with no end date says first whose approvals go to whom. */}
+      <ConsoleFormSaveQuestion dataSource={dataSource} user={user}>
       <ConsoleLayout
         activeAppName={activeAppKey ?? activeApp.name}
         activeApp={activeApp}
@@ -2032,6 +2039,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
             <DesignModeRecordForm
               key={`${formObjectDef.name}:${editingRecord?.id || 'new'}`}
               lockedBy={formLockedBy}
+              onCloseGuardChange={onRecordFormCloseGuard}
               // The definition this host already holds, so the dialog opens at
               // its final width (objectstack#42904).
               objectDef={formObjectDef}
@@ -2122,6 +2130,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
             </ConsoleFormOwnerLine>
           )}
       </ConsoleLayout>
+      </ConsoleFormSaveQuestion>
       </UnitCompanyChangeHost>
       </FormCompanyFieldHost>
       </AgentRunLinkHost>

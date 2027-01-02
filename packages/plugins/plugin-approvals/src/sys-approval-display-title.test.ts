@@ -12,7 +12,9 @@
  * declared `nameField: 'id'` beside a composite `titleFormat`.
  *
  * `sys_approval_action` and `sys_approval_approver` point at `display_title`,
- * a text formula over the same columns. This file asserts, per object, through
+ * a text formula. The approver's reads the template's columns. The action's
+ * reads the action by its option label in the reader's language and the step by
+ * its stored label, where the template drew the two stored names. This file asserts, per object, through
  * the real engine:
  *
  *  1. the title field ADR-0079's order resolves is not `id`;
@@ -36,12 +38,13 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { ObjectQL, resolveRecordTitle } from '@objectstack/objectql';
+import { ObjectQL, resolveRecordTitle, servedRecordTitle } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { resolveDisplayField } from '@objectstack/spec/data';
+import { resolveDisplayField, type EngineQueryOptions } from '@objectstack/spec/data';
 import { SysApprovalAction } from './sys-approval-action.object.js';
 import { SysApprovalApprover } from './sys-approval-approver.object.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
+import { ApprovalsTranslations } from './translations/index.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
 /**
@@ -53,8 +56,14 @@ import { installDefaultOrganization } from './default-organization.testkit.js';
  */
 const RETIRED_TITLE_TEMPLATES: Readonly<Record<string, string>> = {
   sys_approval_request: '{process_name}',
-  sys_approval_action: '{action} · {step_name}',
   sys_approval_approver: '{approver} · {request_id}',
+};
+
+/** The zh-CN label this package ships for an action kind. */
+const zhAction = (kind: string): string => {
+  const label = (ApprovalsTranslations as any)['zh-CN'].objects.sys_approval_action.fields.action.options[kind];
+  expect(label, kind).toMatch(/\p{Script=Han}/u);
+  return label;
 };
 
 const SYS = { context: { isSystem: true } } as any;
@@ -103,6 +112,15 @@ describe('[#20015] approval objects resolve a real record title under ADR-0079 o
     // A real `single` install's Default Organization: the system writes below
     // derive it (ADR-0131 D9), as a fresh NOT NULL tenant column requires (D1).
     await installDefaultOrganization(engine);
+    // The packs this package ships, through the service shape the engine reads.
+    const packs = ApprovalsTranslations as unknown as Record<string, Record<string, unknown>>;
+    engine.setI18nService({
+      t: (key: string) => key,
+      getLocales: () => Object.keys(packs),
+      getTranslations: (locale: string) => packs[locale] ?? {},
+      getFallbackLocale: () => 'en',
+      getDefaultLocale: () => 'en',
+    } as any);
   });
 
   afterAll(async () => {
@@ -170,28 +188,38 @@ describe('[#20015] approval objects resolve a real record title under ADR-0079 o
     expect(resolveRecordTitle(SysApprovalRequest, storedOnly(row!))).toBeUndefined();
   });
 
-  it('sys_approval_action: the H1 is "{action} · {step_name}", and the action alone without a step', async () => {
+  it('sys_approval_action: the H1 names the action by its label in the reader\'s language and the step by its stored label', async () => {
     const request = await engine.insert('sys_approval_request', {
       process_name: 'flow:deal_desk', object_name: 'opportunity', record_id: 'opp_43',
       status: 'pending',
     }, SYS);
+    const titles = async (data: Record<string, unknown>): Promise<unknown[]> => {
+      const { id } = await engine.insert('sys_approval_action', { request_id: request.id, ...data }, SYS);
+      const read = async (locale?: string) => {
+        const row = await engine.findOne('sys_approval_action', {
+          where: { id }, context: { isSystem: true, positions: [], permissions: [], ...(locale ? { locale } : {}) },
+        } satisfies EngineQueryOptions);
+        expect(row!.action).toBe(data.action);
+        expect(servedRecordTitle(SysApprovalAction, row)).toBe(h1Of(SysApprovalAction, row!));
+        return h1Of(SysApprovalAction, row!);
+      };
+      return [await read(), await read('en'), await read('zh-CN')];
+    };
 
-    const stepped = await engine.insert('sys_approval_action', {
-      request_id: request.id, action: 'approve', step_name: 'manager_review',
-    }, SYS);
-    const row = await engine.findOne('sys_approval_action', { where: { id: stepped.id } }, SYS);
-    expect(h1Of(SysApprovalAction, row!)).toBe('approve · manager_review');
-    expect(h1Of(SysApprovalAction, row!)).not.toBe(row!.id);
-    expect(h1Of(SysApprovalAction, row!)).toBe(renderTitleFormat(RETIRED_TITLE_TEMPLATES[SysApprovalAction.name], row!));
-    expect(resolveRecordTitle(SysApprovalAction, storedOnly(row!))).toBe('approve · manager_review');
-
-    const stepless = await engine.insert('sys_approval_action', {
-      request_id: request.id, action: 'submit',
-    }, SYS);
-    const bare = await engine.findOne('sys_approval_action', { where: { id: stepless.id } }, SYS);
-    expect(bare!.step_name ?? null).toBeNull();
-    expect(h1Of(SysApprovalAction, bare!)).toBe('submit');
-    expect(resolveRecordTitle(SysApprovalAction, storedOnly(bare!))).toBe('submit');
+    const labelled = { action: 'ooo_substitute', step_name: 'dual_signoff', step_label: 'Finance + Legal Sign-off' };
+    expect(await titles(labelled)).toEqual([
+      'Out-of-Office Substitution · Finance + Legal Sign-off',
+      'Out-of-Office Substitution · Finance + Legal Sign-off',
+      `${zhAction('ooo_substitute')} · Finance + Legal Sign-off`,
+    ]);
+    // No label stored: the step's machine name, as before.
+    for (const step_label of [undefined, null, '']) {
+      expect(await titles({ action: 'approve', step_name: 'manager_review', step_label })).toEqual([
+        'Approve · manager_review', 'Approve · manager_review', `${zhAction('approve')} · manager_review`,
+      ]);
+    }
+    // No step at all: the action alone.
+    expect(await titles({ action: 'submit' })).toEqual(['Submit', 'Submit', zhAction('submit')]);
   });
 
   it('sys_approval_approver: the H1 is "{approver} · {request_id}", not the id', async () => {

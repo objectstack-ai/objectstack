@@ -613,4 +613,3 @@ Apache-2.0. See [LICENSING.md](../../../LICENSING.md).
 - [MySQL Documentation](https://dev.mysql.com/doc/)
 - [@objectstack/driver-turso](../driver-turso/) - Edge-first SQLite alternative (extends this driver)
 - [@objectstack/driver-sqlite-wasm](../driver-sqlite-wasm/) - In-process WASM SQLite (extends this driver)
-- [@objectstack/driver-memory](../driver-memory/) - In-memory driver for testing

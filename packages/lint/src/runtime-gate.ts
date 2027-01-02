@@ -584,6 +584,14 @@ export interface RuntimePackageScope {
    * ({@link fieldTargetsOutsideClosure}). Every other reader ignores it.
    */
   dependenciesFixed?: boolean;
+  /**
+   * [#47982] Names of the written package's own objects that are still drafts.
+   * They stay outside the closure, so no verdict moves: `validateListViewFieldRefs`
+   * and `validatePageObjectBindings` word their refusal by it (publish the
+   * object, `ownDraftObjectWords`). Stated by the host only once one of them
+   * refused the write. Every other reader ignores it.
+   */
+  ownDraftObjects?: readonly string[];
 }
 
 /** The empty limb-5 set: no object is reached through a dataset (#30005). */
@@ -612,10 +620,12 @@ const NO_NAMES: ReadonlySet<string> = new Set<string>();
  *  5. it is the **base object of a dataset the written item binds**
  *     ({@link datasetBoundObjectNames}, for a dashboard or report write; the
  *     snapshot builder states it, this public spelling never does).
- *     `datasets` is never narrowed — a dashboard may bind another package's
- *     dataset, and the dataset door binds it at run time against the
- *     dataset's own object, closure or no closure — so a filter key on that
- *     binding is judged against that object. Without
+ *     `datasets` is never narrowed — a dashboard may bind a dataset of a
+ *     package it declares, over an object of a package that one declares, and
+ *     the dataset door binds it against the dataset's own object — so a
+ *     filter key on that binding is judged against that object. A dataset the
+ *     reader is refused is another question, answered by the host
+ *     (`datasetReadRefusals`, #48246). Without
  *     this limb the object fell out of the snapshot while its dataset stayed,
  *     and `widget-filter-field-unknown` / `report-filter-field-unknown` took
  *     their "object absent" skip: a misspelled key published and every reader
@@ -1750,6 +1760,13 @@ export function runRuntimeAuthoringRules(args: {
    */
   summaryReadRefusal?: AuthoringRuleContext['summaryReadRefusal'];
   /**
+   * [#48246] The datasets the written item newly binds and its reader is
+   * refused, handed to the rules as `AuthoringRuleContext.datasetReadRefusals`.
+   * The host asks its own read resolution; omitted, every dataset the context
+   * carries resolves.
+   */
+  datasetReadRefusals?: AuthoringRuleContext['datasetReadRefusals'];
+  /**
    * [#20611] The positions in `item` at which the host's write path restores a
    * credential from the stored row before it persists the item — dotted and
    * item-relative, the `@objectstack/spec/kernel` redactor registry's
@@ -1947,6 +1964,7 @@ export function runRuntimeAuthoringRules(args: {
     runtimeWriteType: args.type,
     judgeFilter: args.judgeFilter,
     summaryReadRefusal: args.summaryReadRefusal,
+    ...(args.datasetReadRefusals !== undefined ? { datasetReadRefusals: args.datasetReadRefusals } : {}),
     // [#24563] The closure the snapshots' `objects` were narrowed to, stated
     // exactly when the builder above narrowed them (the same predicate), so a
     // rule can tell an object outside the package's declared reach from one

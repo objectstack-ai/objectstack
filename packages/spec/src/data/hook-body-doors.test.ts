@@ -5,8 +5,11 @@ import {
   BODY_ACTIVITY_METADATA_LIMIT,
   BODY_MAIL_ADDRESS_LIST_LIMIT,
   BODY_MAIL_RECIPIENT_LIMIT,
+  BODY_NOTIFICATION_RECIPIENT_LIMIT,
   BodyActivityAppendInputSchema,
   BodyMailSendInputSchema,
+  BodyWorkingDaysInputSchema,
+  BodyNotificationSendInputSchema,
 } from './hook-body-doors.zod';
 import { SYS_ACTIVITY_BUILTIN_TYPES, SYS_ACTIVITY_PLATFORM_TYPES } from './feed.zod';
 
@@ -39,6 +42,38 @@ describe('ctx.email.send input: what the platform says about a message is not an
     const addresses = (n: number) => Array.from({ length: n }, (_, i) => `t${i}@example.test`);
     expect(BodyMailSendInputSchema.safeParse({ ...message, to: addresses(BODY_MAIL_RECIPIENT_LIMIT) }).success).toBe(true);
     expect(BodyMailSendInputSchema.safeParse({ ...message, bcc: addresses(BODY_MAIL_RECIPIENT_LIMIT + 1) }).success).toBe(false);
+  });
+});
+
+describe('ctx.notification.send input', () => {
+  const notice = { recipients: 'position:support', title: 'New request' };
+  const ok = (over: Record<string, unknown> = {}) => BodyNotificationSendInputSchema.safeParse({ ...notice, ...over }).success;
+
+  it('takes one recipient or a list, and a link that is a path or an http(s) address', () => {
+    expect(ok()).toBe(true);
+    expect(ok({ recipients: ['usr_1', 'team:t1'], message: 'x', severity: 'critical', topic: 'payout.review', related: { object: 'o', id: '1' } })).toBe(true);
+    for (const actionUrl of ['/orders/1', 'https://acme.test/x']) expect(ok({ actionUrl }), actionUrl).toBe(true);
+    for (const actionUrl of ['//evil.test', 'javascript:alert(1)', 'orders/1']) expect(ok({ actionUrl }), actionUrl).toBe(false);
+  });
+
+  it('refuses nobody, a blank recipient, an unknown severity, a key it does not know, and anything over its bound', () => {
+    for (const over of [
+      { recipients: [] }, { recipients: ' ' }, { recipients: [''] }, { severity: 'high' }, { actorId: 'usr_1' }, { title: '' },
+      { recipients: Array(BODY_NOTIFICATION_RECIPIENT_LIMIT + 1).fill('usr_1') }, { recipients: 'r'.repeat(401) },
+      { title: 't'.repeat(256) }, { message: 'm'.repeat(10_001) }, { topic: 't'.repeat(101) },
+      { actionUrl: `/${'u'.repeat(2000)}` },
+    ]) expect(ok(over), JSON.stringify(Object.keys(over))).toBe(false);
+  });
+
+  it('refuses `channels`, whatever it names, and says that only the inbox is supported', () => {
+    for (const channels of [['inbox'], ['email'], [], 'sms', undefined]) {
+      const issues = BodyNotificationSendInputSchema.safeParse({ ...notice, channels }).error?.issues ?? [];
+      expect(issues.map((i) => [i.code, i.path]), String(channels)).toEqual([['unrecognized_keys', []]]);
+      expect(issues[0].message).toContain('sends to the inbox only');
+    }
+    const other = BodyNotificationSendInputSchema.safeParse({ ...notice, actorId: 'usr_1' }).error?.issues[0].message;
+    expect(other).toContain('actorId');
+    expect(other).not.toContain('inbox');
   });
 });
 
@@ -100,6 +135,29 @@ describe('ctx.activity.append input: the actor, organization and origin are not 
       expect(BodyActivityAppendInputSchema.safeParse({ ...entry, [key]: 'x' }).success).toBe(false);
     });
   }
+});
+
+describe('ctx.workCalendar.workingDays input: the organization is not an input', () => {
+  const span = { from: '2027-01-01', through: '2027-12-31' };
+
+  it('takes a span, with or without the code of a calendar', () => {
+    for (const calendar of [undefined, null, '', 'cn_mainland']) {
+      expect(BodyWorkingDaysInputSchema.safeParse({ ...span, calendar }).success, String(calendar)).toBe(true);
+    }
+    expect(BodyWorkingDaysInputSchema.safeParse(span).success).toBe(true);
+  });
+
+  for (const key of ['organizationId', 'organization_id', 'to', 'hours']) {
+    it(`refuses \`${key}\`: the door stamps it, or does not take it`, () => {
+      expect(BodyWorkingDaysInputSchema.safeParse({ ...span, [key]: 'x' }).success).toBe(false);
+    });
+  }
+
+  it('takes days, not instants or dates of another shape', () => {
+    for (const from of ['2027-01-01T00:00:00Z', '2027-1-1', '', 20270101, new Date(0)]) {
+      expect(BodyWorkingDaysInputSchema.safeParse({ ...span, from }).success, String(from)).toBe(false);
+    }
+  });
 });
 
 describe('the platform-only activity types', () => {

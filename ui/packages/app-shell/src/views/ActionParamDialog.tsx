@@ -55,6 +55,16 @@
  * starts from its default if it is shown again. Every other value, mark and
  * refusal, and a run in flight, stays. A new opening starts from the defaults.
  *
+ * ## A param asked for by what was entered in another (objectstack#47671)
+ *
+ * A param's `visibleWhen` / `requiredWhen` read what is entered in the dialog,
+ * so each change may ask for another param or stop asking for one
+ * ({@link askedActionParams}). Unlike a param its `visible` hides, one that is
+ * no longer asked for keeps its value while the dialog is open, and choosing
+ * back shows it as it was typed. It is not submitted: the server, which judges
+ * the same conditions, refuses a value for it. A `requiredWhen` that cannot be
+ * evaluated draws no mark and is refused by the server, as on the object form.
+ *
  * ## A refusal naming a required param marks it (objectstack#28289)
  *
  * A refused run whose `ActionResult.fieldErrors` holds a `required` entry for
@@ -130,7 +140,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { ChevronDown, Loader2, Lock } from 'lucide-react';
-import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
+import { useLocalization, useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import { RefusalMessage } from '../components/RefusalMessage.js';
 import { actionRefusalText } from './actionRefusalText.js';
 import { missingPlacementUnitParam, useDelegablePlacement } from './actionParamPlacement.js';
@@ -138,6 +148,7 @@ import type { ActionDialogNotices, ActionParamDef, ActionResult, ParamCollection
 import {
   evalRowPredicate,
   hasDeclaredPredicate,
+  judgeActionParamConditions,
   // The shared allow-table of widgets that are fed the dialog's own values as
   // their record — one definition for this dialog, the object form and the bulk
   // dialog (objectui#4770). Its TSDoc carries the rationale that used to be
@@ -162,6 +173,7 @@ import {
   type ApiFetch,
 } from '@object-ui/react';
 import {
+  amountRefusals,
   getCellRenderer,
   getLazyFieldWidget,
   fileIdOf,
@@ -462,6 +474,52 @@ export function serializeParamValues(
   return out;
 }
 
+/**
+ * Of the params a dialog offers, those it asks for with what is entered now,
+ * each with the `required` that holds now (objectstack#47671): `visibleWhen` /
+ * `requiredWhen` judged over the values as they would be sent. `declared` names
+ * every param of the action, so one the page withholds reads as `null` in a
+ * condition. Without a condition among them the offered params come back as
+ * they are. Pure + exported for its tests.
+ */
+export function askedActionParams(
+  declared: ActionParamDef[],
+  offered: ActionParamDef[],
+  values: Record<string, any>,
+  currentUser: unknown,
+  where: { label?: string; timezone?: string } = {},
+): ActionParamDef[] {
+  if (!offered.some(isConditionalParam)) return offered;
+  const names = new Set(offered.map((p) => p.name));
+  const offeredValues = Object.fromEntries(Object.entries(values).filter(([name]) => names.has(name)));
+  const { hidden, required } = judgeActionParamConditions(
+    declared,
+    serializeParamValues(offered, offeredValues),
+    currentUser,
+    where,
+  );
+  return offered
+    .filter((p) => !hidden.has(p.name))
+    .map((p) => (isConditionalParam(p) ? { ...p, required: required.has(p.name) } : p));
+}
+
+function isConditionalParam(param: ActionParamDef): boolean {
+  return param.visibleWhen !== undefined || param.requiredWhen !== undefined;
+}
+
+/** `values` without those of the offered params that are not asked for. */
+function withoutUnasked(
+  offered: ActionParamDef[],
+  asked: ActionParamDef[],
+  values: Record<string, any>,
+): Record<string, any> {
+  if (asked.length === offered.length) return values;
+  const kept = { ...values };
+  for (const p of offered) delete kept[p.name];
+  for (const p of asked) if (p.name in values) kept[p.name] = values[p.name];
+  return kept;
+}
+
 /** Skeleton shown while a lazy field widget's chunk loads. */
 /**
  * The i18n key of the format rule a typed value breaks, or `null`. The rule is
@@ -505,6 +563,12 @@ function paramLimitNumbers(param: ActionParamDef, key: string): { min?: number; 
     ? { min: param.minLength, max: param.maxLength }
     : { min: param.min, max: param.max };
 }
+
+/**
+ * The mark of an amount with more decimal places than its currency has. Its
+ * sentence is `amountRefusals`' own, not a key of this dialog.
+ */
+const REFUSED_AMOUNT = 'refusedAmount';
 
 /** Whether a param value counts as not given — the required check's rule. */
 function isMissingValue(value: unknown): boolean {
@@ -817,6 +881,7 @@ function paramNeedsDependentValues(widgetType: string): boolean {
 
 export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProps) {
   const { t, language } = useObjectTranslation();
+  const { currency: tenantCurrency } = useLocalization();
   const [values, setValues] = useState<Record<string, any>>({});
   // Whether `values` belongs to this opening yet (the reset effect sets it):
   // the preflight read waits for it, so it never reads with the last
@@ -832,8 +897,8 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   // an arriving answer against.
   const currentReadUrl = useRef<string | null>(null);
   // Each failing param's message, as an i18n key (`actionDialog.requiredError`
-  // or a format rule's key), rendered with the param's label.
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  // a format rule's key, or `REFUSED_AMOUNT`), rendered with the param's label.
+  const [marks, setErrors] = useState<Record<string, string>>({});
   // Params whose upload widget (file/image/avatar) is mid-upload. Confirm stays
   // disabled while any is in flight so a param can't be submitted before its
   // fileId resolves (the value is only the fileId once the upload settles).
@@ -893,6 +958,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   // again and send the read again, without end. A predicate that asks anyway
   // faults like any other unknown name: the param stays, and the console says so.
   const scope = usePredicateScope();
+  const { organizationTimezone } = useLocalization();
   const preflightData = currentAnswer?.ok ? currentAnswer.data : null;
   const visibleParams = useMemo(() => {
     if (!preflightCompanion) return filterVisibleParams(state.params, scope, state.title);
@@ -1004,7 +1070,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   // Placement params (unit + positions) narrowed to the caller's delegable
   // scope, or left out when there is none (`actionParamPlacement.ts`).
   const placedParams = useDelegablePlacement(state.open, visibleParams);
-  const dialogParams = useMemo(
+  const offeredParams = useMemo(
     () => (seedNames.size === 0
       ? placedParams
       : placedParams.map((p) => (seedNames.has(p.name) ? { ...p, carryOver: true } : p))),
@@ -1069,6 +1135,65 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     return next;
   }, [values, currentAnswer, seedNames, visibleParams]);
 
+  // Of the offered params, the ones asked for with what is entered now, each
+  // with the `required` that holds now (objectstack#47671; see the header).
+  const currentUser = scope.current_user;
+  const dialogParams = useMemo(
+    () => askedActionParams(state.params, offeredParams, formValues, currentUser, {
+      label: state.title,
+      timezone: organizationTimezone,
+    }),
+    [state.params, state.title, offeredParams, formValues, currentUser, organizationTimezone],
+  );
+  const askedValues = useMemo(
+    () => withoutUnasked(offeredParams, dialogParams, formValues),
+    [offeredParams, dialogParams, formValues],
+  );
+  // What an option's `visibleWhen` and a picker's `dependsOn` read.
+  const cascadeValues = useMemo(
+    () => withoutUnasked(offeredParams, dialogParams, values),
+    [offeredParams, dialogParams, values],
+  );
+  // A param that is not asked for is not drawn, so it holds nothing back.
+  const asksUnresolved = dialogParams.some((p) => !!p.unresolvedField);
+  // A mark belongs to a field on screen, and "is required" to one that still
+  // is; the upload of a field that left the dialog would hold Confirm for good.
+  useEffect(() => {
+    const asked = new Map(dialogParams.map((p) => [p.name, p]));
+    const dropped = offeredParams.filter((p) => !asked.has(p.name)).map((p) => p.name);
+    const drop = <T,>(prev: Record<string, T>, names: string[]): Record<string, T> => {
+      const present = names.filter((name) => prev[name]);
+      if (present.length === 0) return prev;
+      const next = { ...prev };
+      for (const name of present) delete next[name];
+      return next;
+    };
+    setUploading((prev) => drop(prev, dropped));
+    setErrors((prev) => drop(prev, [
+      ...dropped,
+      ...dialogParams
+        .filter((p) => isConditionalParam(p) && !p.required && prev[p.name] === 'actionDialog.requiredError')
+        .map((p) => p.name),
+    ]));
+  }, [offeredParams, dialogParams]);
+
+  // The amounts the person typed that have more decimal places than their
+  // currency has (objectstack#48064). One the dialog opened with, or draws
+  // locked, is not theirs to correct; one not asked for now is not sent.
+  const typedParams = dialogParams.filter((p) => !p.carryOver && !p.unresolvedField);
+  const refusedAmounts = amountRefusals({
+    fields: Object.fromEntries(typedParams.map((p) => [p.name, paramToField(p)])),
+    changes: Object.fromEntries(typedParams.map((p) => [p.name, askedValues[p.name]])),
+    saved: { ...askedValues, ...Object.fromEntries(typedParams.map((p) => [p.name, p.defaultValue])) },
+    tenantCurrency,
+    labelOf: (name) => pickLocalized(typedParams.find((p) => p.name === name)?.label, language) || name,
+    t,
+  });
+  // Another currency picked in the dialog can make a marked amount right.
+  const errors = Object.fromEntries(
+    Object.entries(marks).filter(([name, key]) => key !== REFUSED_AMOUNT || refusedAmounts?.[name]),
+  );
+
   const preflightView: PreflightView | null = (() => {
     if (!preflightCompanion) return null;
     if (!preflightCompanion.judged.ok) return { status: 'refused', detail: preflightCompanion.judged.refusal };
@@ -1102,7 +1227,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     // A param the resolver could not read has no value this dialog could
     // legitimately collect, so the action is not launchable from here. Confirm
     // is disabled too; this guards keyboard submit (`6cc910b6d`).
-    if (unresolvedKey) return;
+    if (asksUnresolved) return;
     // Validate required fields, then the format and the limits of what was
     // typed, so a value that breaks one is marked on its field.
     const newErrors: Record<string, string> = {};
@@ -1115,8 +1240,12 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       const brokenRule = paramFormatErrorKey(param, value) ?? paramLimitErrorKey(param, value);
       if (brokenRule) newErrors[param.name] = brokenRule;
     }
+    for (const name of Object.keys(refusedAmounts ?? {})) newErrors[name] ??= REFUSED_AMOUNT;
     // Positions are held in a unit; a unit alone is fine (`actionParamPlacement.ts`).
-    const missingUnit = missingPlacementUnitParam(visibleParams, formValues);
+    // The pair is found by its widget hints, which `dialogParams` no longer
+    // carries: read the declared params, of those asked for now.
+    const asked = new Set(dialogParams.map((p) => p.name));
+    const missingUnit = missingPlacementUnitParam(visibleParams.filter((p) => asked.has(p.name)), askedValues);
     if (missingUnit && !newErrors[missingUnit]) newErrors[missingUnit] = 'actionDialog.placementIncomplete';
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
@@ -1124,7 +1253,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     }
     // Map upload params (file/image) from their rich widget objects to the
     // storage id(s) the API expects before resolving.
-    const collected = serializeParamValues(dialogParams, formValues);
+    const collected = serializeParamValues(dialogParams, askedValues);
     if (state.run) {
       // Run from inside the dialog and close only on success (objectui#13161).
       // Closing first is what lost the input: the refusal landed on a dialog
@@ -1180,6 +1309,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   const returnFocus = useActionDialogReturnFocus(state.open);
   const errorText = (param: ActionParamDef): string | undefined => {
     const key = errors[param.name];
+    if (key === REFUSED_AMOUNT) return refusedAmounts?.[param.name];
     return key ? t(key, { label: param.label, field: param.label, ...paramLimitNumbers(param, key) }) : undefined;
   };
 
@@ -1368,7 +1498,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             // chain was always live and host-independent; this line supplies
             // the one INPUT no host could otherwise deliver.
             const cascadeProps = paramNeedsDependentValues(field.type)
-              ? { dependentValues: values }
+              ? { dependentValues: cascadeValues }
               : {};
             // A picker param that fell back to text for want of a declared
             // target keeps the "paste an ID" placeholder/help hints (objectstack-ai/objectstack#3405).
@@ -1515,7 +1645,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             variant={state.destructive ? 'destructive' : undefined}
             className="h-11 sm:h-10"
             onClick={() => { void handleSubmit(); }}
-            disabled={submitting || anyUploading || !!unresolvedKey}
+            disabled={submitting || anyUploading || asksUnresolved}
             aria-busy={submitting || undefined}
           >
             {submitting && <Loader2 className="me-2 size-4 animate-spin" aria-hidden="true" />}

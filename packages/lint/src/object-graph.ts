@@ -946,6 +946,27 @@ export function closureDependencyRemedy(object: string, packageId: string, alter
   );
 }
 
+/**
+ * [#47982] What a package-closure refusal says when the object is the written
+ * package's own draft (`RuntimePackageScope.ownDraftObjects`): it is not
+ * published, and publishing it is the fix. Declaring a dependency on the
+ * package being written is no fix. `undefined` for any other object, which
+ * keeps the closure sentence and {@link closureDependencyRemedy}.
+ *
+ * `subject` is what the author publishes: `view`, `page`.
+ */
+export function ownDraftObjectWords(
+  object: string,
+  scope: { readonly packageId: string; readonly ownDraftObjects?: readonly string[] },
+  subject: string,
+): { readonly is: string; readonly hint: string } | undefined {
+  if (scope.ownDraftObjects?.includes(object) !== true) return undefined;
+  return {
+    is: `which is not published yet: it is a draft of package "${scope.packageId}", and a draft does not count`,
+    hint: `Publish the object "${object}" before the ${subject} or together with it.`,
+  };
+}
+
 function distance(a: string, b: string): number {
   const m = a.length;
   const n = b.length;

@@ -128,10 +128,11 @@ describe('ScriptConfigSchema — the step carries its script (#47329)', () => {
     expect(ScriptConfigSchema.parse({ body: { language: 'js', source } }).body?.capabilities).toEqual([]);
   });
 
-  it('refuses every capability that reaches data, mail or the timeline, naming the step to use', () => {
+  it('refuses every capability that reaches data, mail, the timeline or the calendar, naming what to use instead', () => {
     for (const [capability, step] of [
       ['api.read', 'get_record'], ['api.write', 'update_record'], ['api.transaction', 'create_record'],
-      ['email.send', 'notify'], ['activity.append', 'a step of the flow'],
+      ['email.send', 'notify'], ['activity.append', 'a step of the flow'], ['calendar.read', 'addWorkingDays'],
+      ['notification.send', 'notify'],
     ]) {
       const [[path, message], ...rest] = refusals({ language: 'js', source, capabilities: ['log', capability] });
       expect(rest).toEqual([]);

@@ -34,10 +34,12 @@
  * reads it. A blank day or start answers blank (a due date with no start has
  * none); a blank count, and a blank end of `workingDaysBetween`, refuse.
  *
- * `calendar` is a calendar code, written as a quoted literal: the caller loads
- * the calendars an expression names before evaluating it, from the calls it
- * spells, so a computed code names a calendar nobody loaded. Without it the
- * call counts with the organization's default calendar (D2).
+ * `calendar` is a calendar code, written as a quoted literal or read from a
+ * text field stored on the same record (`record.calendar_code`): the caller
+ * loads the calendars an expression names before evaluating it, from the calls
+ * it spells and the row, so any other code names a calendar nobody loaded.
+ * Without it, or with a blank one, the call counts with the organization's
+ * default calendar (D2). A code no calendar has is a refusal, never the default.
  *
  * ## Refusals (D2, D8)
  *
@@ -73,19 +75,20 @@ export function workCalendarsNotLoadedMessage(fn: WorkingDayFunction): string {
 
 function codeNotLoadedMessage(fn: WorkingDayFunction, code: string): string {
   return `${fn}() names the working calendar '${code}', which this evaluation was not given: ` +
-    'write the calendar code as a quoted literal in the call, so the engine loads that calendar before it evaluates.';
+    'write the calendar code as a quoted literal in the call, or read it from a text field stored on the same record, ' +
+    'so the engine loads that calendar before it evaluates.';
 }
 
 /** The calendar a call counts with, or the throw that says why it has none. */
 function calendarFor(fn: WorkingDayFunction, calendars: EvalWorkCalendars | undefined, code?: unknown): WorkCalendar {
   if (!calendars) throw new Error(workCalendarsNotLoadedMessage(fn));
   let entry: unknown;
-  if (code === undefined) {
+  if (isBlank(code)) {
     entry = calendars.default;
     if (entry === undefined) throw new Error(workCalendarsNotLoadedMessage(fn));
   } else {
-    if (typeof code !== 'string' || code.trim() === '') {
-      throw new Error(`${fn}() takes a calendar code as text, such as 'cn_mainland'; got ${code === null ? 'null' : typeof code}.`);
+    if (typeof code !== 'string') {
+      throw new Error(`${fn}() takes a calendar code as text, such as 'cn_mainland'; got ${typeof code}.`);
     }
     const byCode = calendars.byCode ?? {};
     entry = Object.prototype.hasOwnProperty.call(byCode, code) ? byCode[code] : undefined;
@@ -158,7 +161,8 @@ function dayTimestamp(day: string): Date {
  * Register the three functions, each reading its calendars through `read` when
  * it is CALLED (the stdlib's binding pattern, `registerBoundStdLib`). Each has
  * a two-argument form (the organization default) and a three-argument form
- * (a named calendar). Registered unconditionally: whether the names EXIST is a
+ * (a named calendar), once for text and once for the `null` an empty field
+ * holds, so that a number as the code is still a type error. Registered unconditionally: whether the names EXIST is a
  * fact about the platform, never about one call site's data.
  */
 export function registerWorkingDayFunctions(env: Environment, read: () => EvalWorkCalendars | undefined): Environment {
@@ -188,8 +192,11 @@ export function registerWorkingDayFunctions(env: Environment, read: () => EvalWo
   return env
     .registerFunction('addWorkingDays(dyn, dyn): google.protobuf.Timestamp', (d: unknown, n: unknown) => addDays(d, n))
     .registerFunction('addWorkingDays(dyn, dyn, string): google.protobuf.Timestamp', (d: unknown, n: unknown, c: unknown) => addDays(d, n, c))
+    .registerFunction('addWorkingDays(dyn, dyn, null): google.protobuf.Timestamp', (d: unknown, n: unknown) => addDays(d, n))
     .registerFunction('workingDaysBetween(dyn, dyn): int', (s: unknown, e: unknown) => between(s, e))
     .registerFunction('workingDaysBetween(dyn, dyn, string): int', (s: unknown, e: unknown, c: unknown) => between(s, e, c))
+    .registerFunction('workingDaysBetween(dyn, dyn, null): int', (s: unknown, e: unknown) => between(s, e))
     .registerFunction('addWorkingHours(dyn, dyn): google.protobuf.Timestamp', (t: unknown, h: unknown) => addHours(t, h))
-    .registerFunction('addWorkingHours(dyn, dyn, string): google.protobuf.Timestamp', (t: unknown, h: unknown, c: unknown) => addHours(t, h, c));
+    .registerFunction('addWorkingHours(dyn, dyn, string): google.protobuf.Timestamp', (t: unknown, h: unknown, c: unknown) => addHours(t, h, c))
+    .registerFunction('addWorkingHours(dyn, dyn, null): google.protobuf.Timestamp', (t: unknown, h: unknown) => addHours(t, h));
 }

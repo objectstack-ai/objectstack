@@ -303,7 +303,9 @@ export interface AutomationServicePluginOptions {
      * token request of an `oauth2` instance (client credentials, code exchange
      * and refresh), the exchange of an `app-credential` instance, and the
      * discovery and client registration requests of an `mcp` instance
-     * (ADR-0143 D2, D4). Absent, the global `fetch`. A rejection it throws is
+     * (ADR-0143 D2, D4). Absent, the global `fetch`. It is handed each
+     * request's `redirect` mode and timeout `signal`, and must honor both as
+     * the global `fetch` does. A rejection it throws is
      * answered as any failed request is: the authorization server could not
      * be reached. The calls of a connector's own actions are sent by its
      * provider, never with this.

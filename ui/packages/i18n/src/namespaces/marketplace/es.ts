@@ -117,8 +117,14 @@ const es = {
       versions: "Versiones",
       noApprovedVersions: "Sin versiones aprobadas.",
       prerelease: "Prelanzamiento",
+      notes: {
+        administrators: "Para administradores",
+        developers: "Para desarrolladores",
+        onlyIn: "Esta nota solo está disponible en: {{languages}}",
+      },
       notInstallableHosted: "No instalable en entornos alojados",
       notInstallableHostedReason: "Un plugin de código: los entornos alojados no ejecutan plugins de código. Instálelo en un runtime autoalojado o Enterprise.",
+      prereleaseOnly: "Esta aplicación aún no tiene una versión final. La más reciente, v{{version}}, es una versión preliminar.",
       moreOptions: "Más opciones de instalación",
       uninstallFromRuntime: "Desinstalar de este runtime",
       addSampleData: 'Agregar datos de ejemplo',
@@ -337,6 +343,7 @@ const es = {
         atMost: "hasta {{count}}",
         byLanguage: "depende del idioma de la instalación",
         sampleNote: "Los registros de ejemplo se cargan con la aplicación. Puedes borrarlos desde esta página después de instalar.",
+        neededRecords: "Registros que la aplicación necesita: {{total}}. Se cargan siempre, también sin los datos de ejemplo: {{objects}}.",
         suggestsEveryone: "Después sugerirá conceder «{{set}}» a todos los usuarios con sesión iniciada (la posición Everyone). No se concede nada hasta que lo aceptes.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'La reinstalación vuelve a registrar este paquete, con lo siguiente:',
@@ -372,6 +379,15 @@ const es = {
         wayBackPending: "Para recuperarlo tras la actualización, elimine el ajuste en Avisos de actualización o vuelva a ajustar el conjunto.",
         reason: "Motivo: {{reason}}",
         open: "Abrir Avisos de actualización",
+      },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "Algunas partes de esta aplicación no funcionan en este servidor",
+        flows: "Sus flujos no se ejecutan.",
+        flowStarts: "Sus flujos no se inician por sí solos.",
+        approvals: "Sus aprobaciones no se inician.",
+        turnOn: "El servidor no ejecuta estos servicios: {{names}}. Debe activarlos quien administra el servidor. El registro del servidor indica cómo.",
+        notInEdition: "Esta edición no incluye estos servicios: {{names}}. No se pueden activar en este servidor.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

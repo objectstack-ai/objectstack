@@ -50,12 +50,13 @@ const DEFS: Record<string, any> = {
       starts_at: { type: 'date' },
       ends_at: { type: 'date' },
       customer: { type: 'lookup', reference: 'customer' },
+      status: { type: 'select', options: [{ value: 'in_progress', label: 'In Progress' }] },
     },
   },
   customer: { name: 'customer', nameField: 'company_title', fields: { company_title: { type: 'text' } } },
 };
 const visit = (customer: unknown) => ({
-  id: 'visit-1', subject: 'Yearly visit', starts_at: '2026-01-05', ends_at: '2026-01-09', latitude: 47, longitude: 8, customer,
+  id: 'visit-1', subject: 'Yearly visit', starts_at: '2026-01-05', ends_at: '2026-01-09', latitude: 47, longitude: 8, status: 'in_progress', customer,
 });
 const source = (customer: unknown, wait = 0): any => ({
   find: vi.fn(async () => ({ data: [visit(customer)], total: 1 })),
@@ -106,5 +107,18 @@ describe('a gantt titled by a field that points at another record', () => {
     render(<ObjectGantt schema={gantt('customer.company_title')} dataSource={source(ACME)} />);
     await waitFor(() => expect(bars).toHaveLength(1));
     expect([...drawn]).toEqual(['Acme']);
+  });
+});
+
+describe('a gantt titled by a choice (objectstack#48323)', () => {
+  it('the bar has the option\'s label, and a text typed over it is not written into the field', async () => {
+    const dataSource = source(ID);
+    render(<ObjectGantt schema={gantt('status')} dataSource={dataSource} />);
+    await waitFor(() => expect(bars).toHaveLength(1));
+    expect([...drawn]).toEqual(['In Progress']);
+    let written: unknown;
+    await act(async () => { written = await view.onTaskUpdate(bars[0], { title: 'Almost done' }); });
+    expect(written).toBe(false);
+    expect(dataSource.update).not.toHaveBeenCalled();
   });
 });

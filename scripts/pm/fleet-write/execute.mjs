@@ -139,9 +139,8 @@
  * judged at once and refused. It then reads the job list of the run's attempt
  * 1, which is the read-back's baseline: the names of the jobs that concluded
  * `failure` or ended at their own time limit. Which cancelled job did is read
- * on its check run, one GET per cancelled job, and for a run that reads
- * `cancelled` the runs of its workflow on its head are listed too
- * (`rerunCancelReading`). It then reads `GET /repos/{repo}/actions/runs/{run_id}`
+ * on its check run, one GET per cancelled job, and the runs of its workflow
+ * on its head are listed too, whatever it concluded (`rerunCancelReading`). It then reads `GET /repos/{repo}/actions/runs/{run_id}`
  * again and, for the pull the run names (`pull_requests[0].number`), that pull's own
  * `GET /repos/{repo}/pulls/{n}` — the last two requests before the POST — and
  * judges the five fences on those answers. The head fence compares the run's
@@ -149,7 +148,7 @@
  * the run embeds, and a run naming no pull is refused by name without a pull
  * read. A run or pull that could not be read, a fence that fails (every
  * failing one named, with what was read), a baseline, a cancelled job's
- * annotations or a cancelled run's list that could not be read whole, or a baseline with no such job
+ * annotations or the list of the runs on its head that could not be read whole, or a baseline with no such job
  * stops the action with the POST NOT SENT: its row says `not sent`, zero writes, exit 5. A run re-run, or a pull
  * pushed to, by anyone between the seat's request and these reads is refused
  * here. ⛔ The seat wrapper's earlier check is advisory and is never trusted
@@ -2507,7 +2506,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // nothing is read or sent after the flip or the create, on a Tier H diff too.
   [PR_READY_QUIET_BATTERY]: 9,
   // 17 → 21 with the head fence: a stale head, the embedded copy never trusted, a run naming no pull, a pull unread.
-  "the run_rerun_failed: the five fences judged HERE on the run and its pull, read immediately before ONE bodiless POST — the pull's current head by its own GET, never the run's embedded copy, and a run naming no pull refused by name; each refused with the POST not sent and accepted on the measured run; a run, pull, baseline or fence that fails is zero writes; the 201 confirmed only by reading attempt 2 back with its failed jobs queued or in progress, naming their job ids; attempt 2 never seen, a failed job completed, or a job list unread is FAILED; no annotation": 31,
+  "the run_rerun_failed: the five fences judged HERE on the run and its pull, read immediately before ONE bodiless POST — the pull's current head by its own GET, never the run's embedded copy, and a run naming no pull refused by name; each refused with the POST not sent and accepted on the measured run; a run, pull, baseline or fence that fails is zero writes; the 201 confirmed only by reading attempt 2 back with its failed jobs queued or in progress, naming their job ids; attempt 2 never seen, a failed job completed, or a job list unread is FAILED; no annotation": 32,
   "the pr_enqueue_front: the pull's own GET, its whole file list and its base's queue read immediately before ONE enqueuePullRequest mutation with jump true and the expected head — open, ready, its head, not Version Packages, no governed path, at most the human-merge line count, a queue read whole with no jumped entry; each fence refused with the mutation not sent; GraphQL errors FAILED naming the missing grant; the 200 confirmed only by reading the queue back with the pull jumped and nothing ahead; queued without the jump or behind another is FAILED, never re-sent; the queue read unpaced; no annotation": 21,
   // 9 → 12 with a carrying comment that opens with a seat signature refused, its other way, and no reader carrying nothing;
   // the other way flipped (still 12) when a signature on ANY line refused the carry, not only the first.
@@ -3048,14 +3047,17 @@ export async function selfTest() {
       let clock = 0;
       const timing = { sleep: async (ms) => { clock += ms; }, now: () => clock };
       const stroke = base([{ op: 'run_rerun_failed', run_id: RUN }]);
-      const happy = { ...allowed, [A1]: attempt1, [RUN_GET]: [runAt(), runAt(), attempt2Run], [PULL_GET]: pullAt(), [RERUN]: { status: 201, json: {} }, [A2]: attempt2() };
+      // The runs of its workflow on its head: this one, and `more`.
+      const LATER = `GET /repos/${REPO}/actions/workflows/77/runs`;
+      const onHead = (...more) => ({ status: 200, json: { total_count: 1 + more.length, workflow_runs: [...more, runAt().json] } });
+      const happy = { ...allowed, [A1]: attempt1, [LATER]: onHead(), [RUN_GET]: [runAt(), runAt(), attempt2Run], [PULL_GET]: pullAt(), [RERUN]: { status: 201, json: {} }, [A2]: attempt2() };
       const LANDED = 'attempt 2 · re-run: `Test Core (3/6)` job 119642047246 queued · not listed yet: `Test Core` (a job is listed when its needs finish)';
 
       clock = 0;
       // Its own pace log, never the shared one: the shared log's later cases spend write-pace's hourly budget for the
       // fixture token exactly (measured: one more write there refuses the annotations battery's third write, exit 10).
       const ok = await run(stroke, happy, timing);
-      t('⭐ the measured run passes every fence: the sender gate, the run (completed, so its job list is final), attempt 1\'s jobs (the baseline), the run again and then its pull — by the pull\'s own GET, the two reads immediately before the POST — then ONE POST, then the run and attempt 2\'s jobs read back; exit 0', [ok.exit, ok.seen.map((s) => s.call)], [EXIT_OK, [PERM, RUN_GET, A1, RUN_GET, PULL_GET, RERUN, RUN_GET, A2]], ok.logs.join(' | '));
+      t('⭐ the measured run passes every fence: the sender gate, the run (completed, so its job list is final), attempt 1\'s jobs (the baseline) and the runs on its head, the run again and then its pull — by the pull\'s own GET, the two reads immediately before the POST — then ONE POST, then the run and attempt 2\'s jobs read back; exit 0', [ok.exit, ok.seen.map((s) => s.call)], [EXIT_OK, [PERM, RUN_GET, A1, LATER, RUN_GET, PULL_GET, RERUN, RUN_GET, A2]], ok.logs.join(' | '));
       t('…the one write is that POST with NO body, under the App token like every request', [writes(ok.seen).map((s) => [s.call, s.body]), ok.seen.every((s) => s.auth === `Bearer ${TOKEN}`)], [[[RERUN, null]], true]);
       t('…the 201 is confirmed by the read-back: the row names attempt 2, the failed shard\'s new job id queued, and the aggregate not listed yet', [ok.rows[0]?.status, ok.rows[0]?.result, ok.summary.includes(`| 1 | \`run_rerun_failed\` | \`${RERUN}\` | 201 | ${LANDED} |`)], [201, LANDED, true], ok.summary);
       t('…no other actions/* write leaves, and no annotation is emitted', [ok.seen.filter((s) => s.call.includes('/actions/') && !s.call.startsWith('GET ') && s.call !== RERUN), ok.annotations, ok.logs.filter((l) => l.startsWith('::'))], [[], [], []]);
@@ -3105,15 +3107,13 @@ export async function selfTest() {
       const REPLACED = 'Canceling since a higher priority waiting request for ci-CI-pull_request-47463 exists';
       const cutJobs = (...more) => ({ status: 200, json: { total_count: 2 + more.length, jobs: [{ id: CUT, name: 'Test UI (10/16)', run_attempt: 1, status: 'completed', conclusion: 'cancelled' }, { id: 5, name: 'Test UI', run_attempt: 1, status: 'completed', conclusion: 'failure' }, ...more] } });
       const again = (...names) => ({ status: 200, json: { total_count: names.length, jobs: names.map((name, i) => ({ id: 900 + i, name, run_attempt: 2, status: 'queued', conclusion: null })) } });
-      const LATER = `GET /repos/${REPO}/actions/workflows/77/runs`;
       const cutRun = runAt({ conclusion: 'cancelled' });
-      const onHead = (...more) => ({ status: 200, json: { total_count: 1 + more.length, workflow_runs: [...more, cutRun.json] } });
-      const cut = { ...happy, [A1]: cutJobs(), [NOTES]: said(LIMIT), [LATER]: onHead(), [RUN_GET]: [cutRun, cutRun, attempt2Run], [A2]: again('Test UI (10/16)') };
+      const cut = { ...happy, [A1]: cutJobs(), [NOTES]: said(LIMIT), [RUN_GET]: [cutRun, cutRun, attempt2Run], [A2]: again('Test UI (10/16)') };
       clock = 0;
       const limited = await run(stroke, cut, timing);
       t("⭐ a run that reads cancelled because a job met its time limit is re-run: the run read completed first, then the reason on that job's check run and the runs on its head, then the run again and the pull, then ONE POST, and the read-back looks for the job at its limit beside the one that failed", [limited.exit, limited.seen.map((s) => s.call), limited.rows[0]?.result], [EXIT_OK, [PERM, RUN_GET, A1, NOTES, LATER, RUN_GET, PULL_GET, RERUN, RUN_GET, A2], 'attempt 2 · re-run: `Test UI (10/16)` job 900 queued · not listed yet: `Test UI` (a job is listed when its needs finish)'], limited.logs.join(' | '));
       const both = await run(stroke, { ...cut, [RUN_GET]: [runAt(), runAt(), attempt2Run], [A2]: again('Test UI (10/16)', 'Test UI') }, timing);
-      t('…a run that reads failure and holds a job at its limit: both are expected in attempt 2, and the runs on its head are not asked', [both.exit, both.rows[0]?.result, both.seen.some((s) => s.call === LATER)], [EXIT_OK, 'attempt 2 · re-run: `Test UI (10/16)` job 900 queued, `Test UI` job 901 queued', false]);
+      t('…a run that reads failure and holds a job at its limit: both are expected in attempt 2', [both.exit, both.rows[0]?.result], [EXIT_OK, 'attempt 2 · re-run: `Test UI (10/16)` job 900 queued, `Test UI` job 901 queued']);
       const stopped = async (answers) => {
         const r = await run(stroke, { ...cut, [RUN_GET]: cutRun, ...answers });
         return [r.exit, writes(r.seen).length, r.rows[0]?.status, r.rows[0]?.result ?? ''];
@@ -3132,6 +3132,8 @@ export async function selfTest() {
       const other = (id, run_started_at) => ({ ...cutRun.json, id, run_started_at });
       t('⛔ a later run of the workflow on the same head is refused, named, though every cancelled job was at its limit', refusedFor(await stopped({ [LATER]: onHead(other(8, '2027-01-01T19:40:00Z')) }), 'ended by its own time limit (Test UI (10/16)), and a later run on its head (8)'), [EXIT_ACTION_FAILED, 0, 'not sent', true]);
       t('⛔ …and so is a list of those runs that cannot be read: zero writes, the POST not sent, the read named', refusedFor(await stopped({ [LATER]: { status: 403, json: { message: 'Resource not accessible by integration' } } }), 'whether a later run stands on head 25b3a6c4bf could not be read'), [EXIT_ACTION_FAILED, 0, 'not sent', true]);
+      const failedRun = { [A1]: attempt1, [RUN_GET]: runAt() };
+      t('⛔ …and both hold for a run that reads failure, whose re-run would end the later one as well', [refusedFor(await stopped({ ...failedRun, [LATER]: onHead(other(8, '2027-01-01T19:40:00Z')) }), 'conclusion failure, and a later run on its head (8)'), refusedFor(await stopped({ ...failedRun, [LATER]: { status: 403, json: { message: 'Resource not accessible by integration' } } }), 'whether a later run stands on head 25b3a6c4bf could not be read')], Array(2).fill([EXIT_ACTION_FAILED, 0, 'not sent', true]));
       const before = await run(stroke, { ...cut, [LATER]: onHead(other(7, '2027-01-01T18:00:00Z')), [RUN_GET]: [cutRun, cutRun, attempt2Run] }, timing);
       t('…while an earlier run on the head changes nothing: the re-run is sent', [before.exit, writes(before.seen).length], [EXIT_OK, 1]);
       const cutStale = await run(stroke, { ...cut, [PULL_GET]: pullAt(MOVED) });

@@ -178,9 +178,9 @@ function registerObject(rawConfig: unknown) {
 
 ---
 
-## 7. Package Ecosystem (79 packages)
+## 7. Package Ecosystem (77 packages)
 
-The workspace publishes 79 packages under the `@objectstack` scope. The table
+The workspace publishes 77 packages under the `@objectstack` scope. The table
 below is a curated entry-point list, not the full set — drivers, connectors,
 triggers, plugins and kernel-managed services each form their own family.
 
@@ -196,7 +196,6 @@ triggers, plugins and kernel-managed services each form their own family.
 | `@objectstack/client-react` | React hooks for client |
 | `@objectstack/cli` | Command-line interface |
 | `@objectstack/hono` | Hono adapter |
-| `@objectstack/driver-memory` | In-memory database driver |
 | `@objectstack/driver-sql` | SQL database driver |
 | `@objectstack/types` | Shared TypeScript utilities |
 

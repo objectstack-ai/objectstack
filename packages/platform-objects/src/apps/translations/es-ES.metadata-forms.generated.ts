@@ -176,6 +176,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo de importe",
         helpText: "El campo del hijo (numérico o de moneda) que la tabla totaliza bajo sus filas, en los formularios del padre y en el estado de edición de la página del registro. Sin definir: ningún total. Solo se permite con Lista relacionada."
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "Motivo para editar durante la aprobación",
+        helpText: "Una aprobación bloquea el registro y sus filas maestro-detalle, pero no las filas de una tabla vinculada por un campo de búsqueda. Si aquí es intencionado, escriba el motivo: la comprobación lo muestra entonces como nota en lugar de una advertencia. Este campo no bloquea nada. Quien pueda leer la definición del objeto puede leer este texto. Solo se permite con Lista relacionada."
+      },
       "fieldGroups.collapse": {
         label: "Contraer",
         helpText: "Si la sección se puede contraer. El formulario de entrada lo aplica tal como está definido. En la página de registro predeterminada el lector puede contraer cualquier grupo con título, así que allí solo fija el estado inicial: Collapsed empieza contraído y los demás, abiertos. Sin definir: none.",
@@ -594,6 +598,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "sharing.controlledByParent.writeRequiresMasterRead": {
         label: "Leer el registro principal basta para escribir",
         helpText: "Activado: quien pueda leer el registro principal puede insertar, actualizar y eliminar filas de detalle, según lo permitan los permisos propios del detalle, la seguridad a nivel de fila y la seguridad a nivel de campo. Desactivado (el predeterminado): cada escritura de un detalle necesita acceso de edición a su registro principal. No lo active junto con «El propietario puede editar», que esta opción ya cubre."
+      },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "Dentro de la empresa del registro",
+        helpText: "Para un grupo de empresas que comparten el registro principal. Activado: entre quienes pueden leer el registro principal, solo leen una fila de detalle las personas cuyos puestos les dan este objeto en la empresa de la propia fila, y su propietario. Ver todos los registros, o el alcance de registros 'org', en este objeto lo levanta. Desactivado (valor predeterminado): quien pueda leer el registro principal lee todas las filas de detalle. No cambia nada mientras la organización tenga menos de dos empresas."
       },
       access: {
         label: "Acceso",
@@ -3302,8 +3310,17 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Heredar de la fila",
         helpText: "Envía el valor del registro tal cual: se muestra de solo lectura, no se edita y siempre se envía. Requiere Predeterminado desde la fila."
       },
+      "params.visibleWhen": {
+        label: "Condición de visibilidad",
+        helpText: "Pedir esta entrada solo mientras la condición se cumpla con lo introducido en el diálogo, p. ej. record.reason == 'duplicate'. Mientras está oculta no es obligatoria y su valor no se envía."
+      },
+      "params.requiredWhen": {
+        label: "Condición de obligatoriedad",
+        helpText: "Exigir un valor mientras la condición se cumpla con lo introducido en el diálogo, p. ej. record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "Condición de visibilidad"
+        label: "Quién la ve",
+        helpText: "Ofrecer esta entrada solo cuando la condición se cumpla para la persona o la página, p. ej. 'admin' in current_user.positions. No puede leer las demás entradas."
       },
       "params.requiresFeature": {
         label: "Requiere función",
@@ -4220,7 +4237,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.capabilities": {
         label: "Capacidades",
-        helpText: "Lo que puede usar el script: api.read, api.write, api.transaction, crypto.uuid, log, email.send o activity.append."
+        helpText: "Lo que puede usar el script: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read o notification.send."
       },
       "body.memoryMb": {
         label: "Límite de memoria (MB)",

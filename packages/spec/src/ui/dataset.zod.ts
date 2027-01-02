@@ -9,6 +9,8 @@ import { OverrideDeclarationFields } from '../kernel/override-declaration.zod';
 import { analyticsCarrierFilter } from './analytics-carrier-filter';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
 import { I18nLabelSchema } from './i18n.zod';
+import { DATASET_MEMBER_DESCRIPTION_MAX_LENGTH } from './dataset-member-description-limit';
+import { normalizeDatasetTerm } from './dataset-term';
 import { AggregationFunction, DateGranularity } from '../data/query.zod';
 import {
   ANALYTICS_BASE_COLUMN,
@@ -122,23 +124,6 @@ const DATASET_POLARITY_NOT_A_FLAG =
  */
 const DATASET_SYNONYM_MAX_LENGTH = 60;
 const DATASET_MEMBER_SYNONYMS_MAX = 20;
-const DATASET_MEMBER_DESCRIPTION_MAX_LENGTH = 500;
-
-/**
- * [ADR-0149 D1/D3] The ONE normalization a vocabulary term is compared under —
- * the dataset's uniqueness validation below and the dataset tools' term matcher
- * call this same function, so whether two words are "the same word" has one
- * answer everywhere.
- *
- * NFKC (full-width and compatibility forms fold to their plain spelling), then
- * Unicode lower case, then `_` and `-` fold to a space, then every run of
- * whitespace collapses to one space and the ends are trimmed — so
- * `total_amount`, `Total Amount` and `ＴＯＴＡＬ－ＡＭＯＵＮＴ` are one term. Equality
- * after this is a match; a substring, a stem or a neighbour is not.
- */
-export function normalizeDatasetTerm(term: string): string {
-  return term.normalize('NFKC').toLowerCase().replace(/[_-]/g, ' ').replace(/\s+/g, ' ').trim();
-}
 
 const DATASET_SYNONYM_NOT_TRIMMED =
   'a synonym is one word or phrase as a person types it in a question: not empty, no leading or '

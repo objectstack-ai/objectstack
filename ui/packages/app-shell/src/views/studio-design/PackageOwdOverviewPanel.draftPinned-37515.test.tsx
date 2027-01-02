@@ -26,6 +26,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // The first load is paid at collection, not inside a case's timeout.
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MetadataClient, type MetadataError } from '@object-ui/data-objectstack';
 import { t } from '../metadata-admin/i18n';
@@ -463,7 +464,13 @@ describe('the OWD overview — loads are sequenced (objectstack#37515)', () => {
     const { saving, bumpNonce } = renderPanel(server);
     await pick('a_alpha', PUBLIC_READ_WRITE);
     await pick('b_beta', PUBLIC_READ);
-    anotherAdminPublishes(server, 'a_alpha', 'public_read');
+    // Between the row's draft and its publish: the publish is refused, and the row cannot be read again to put both together.
+    server.onPublish.set('a_alpha', () => {
+      anotherAdminPublishes(server, 'a_alpha', 'public_read');
+      server.onSaveLayers.set('a_alpha', () => {
+        throw new Error('offline');
+      });
+    });
     // Hold the next two loads: the package-publish re-read, then the Save's kept-edit re-read.
     const plain = deferred();
     const keep = deferred();
@@ -487,11 +494,11 @@ describe('the OWD overview — loads are sequenced (objectstack#37515)', () => {
     await waitFor(() => expect(screen.queryByTestId('owd-dirty-b_beta')).toBeNull(), WAIT);
     expect(screen.getByTestId('owd-dirty-a_alpha')).toBeInTheDocument();
 
-    // Alpha's next publish is still pinned to the row its edit was made on: asked, never published over theirs.
+    // Alpha's next Save still starts from the row its edit was made on: asked, never published over theirs.
     const before = server.publishes.length;
     await save(saving);
-    await nextDialog();
-    expect(pins(server.publishes.slice(before))).toEqual([['a_alpha', 'pub:alpha0', undefined]]);
+    await waitFor(() => expect(screen.getByTestId('live-clash-dialog')).toHaveTextContent('a_alpha'), WAIT);
+    expect(server.publishes).toHaveLength(before);
     expect(liveSharing(server, 'a_alpha')).toBe('public_read');
   });
 });

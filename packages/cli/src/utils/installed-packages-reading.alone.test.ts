@@ -17,10 +17,13 @@ import {
   measureInstalledAppsAlone,
   namedNotRead,
   refuseWithoutAppObjects,
+  externalNames,
+  unexaminedFields,
   verifiedRunIncomplete,
   verifiedRunRecordedOver,
   verifiedRunRefusal,
   withUnexaminedNamed,
+  type InstalledAppsAlone,
   type ObjectOutOfReach,
 } from './installed-packages-reading.js';
 // Pay the first transform of these dist-resolved workspace deps at MODULE LOAD: the
@@ -177,9 +180,18 @@ describe('the answers of a boot with a project', () => {
   });
 
   it('a narrowed run names both an object that could not be reached and an external one', () => {
-    const both = over({ outOfReach: [FAR, { ...FAR, object: 'crm_remote', datasource: 'remote' }], external: ['crm_remote'] });
+    const both = over({ outOfReach: [FAR], external: [{ ...FAR, object: 'crm_remote', datasource: 'remote' }] });
     expect(namedNotRead(both, ['crm_far', 'crm_remote'])).toMatch(/\(crm_far of .*\), and 1 object\(s\) are kept in an external datasource.*\(crm_remote of /);
     expect(namedNotRead(both, ['crm_lead'])).toBeNull();
+  });
+
+  it('over an external object alone: nothing is refused, incomplete or unseen', () => {
+    const external = over({ external: [FAR] });
+    expect(refusal(external)).toBeNull();
+    expect(dataInUseUnseen(external)).toBeNull();
+    expect(verifiedRunIncomplete(external, 'No violation found', null)).toBeNull();
+    expect(unexaminedFields(external)).toEqual({ externalObjects: [FAR] });
+    expect(externalNames(external)).toEqual(['crm_far']);
   });
 
   it('over an app that could not be read: refused, as before', () => {
@@ -225,25 +237,68 @@ describe('withUnexaminedNamed', () => {
     expect(booted.composition.installedAppsAlone?.outOfReach).toEqual([{ object: 'own_far', package: 'com.example.own', datasource: 'far' }]);
   });
 
-  it('leaves out an object the command checks nothing of, and a federated one, where the run is not refused', async () => {
-    const own = { own_far: {}, own_text: {}, own_remote: { external: { remoteName: 'remote' } } } as Record<string, object>;
+  it('leaves out an object the command checks nothing of, and sets one of an external datasource apart', async () => {
+    const mode: Record<string, string | undefined> = { remote_ds: 'external', checked_ds: 'validate-only', plain_ds: undefined, typo_ds: 'externel' };
+    // The block of the object says nothing: `own_typo` and `own_plain` carry one, `own_bare` does not.
+    const own: Record<string, { datasource: string; external?: object }> = {
+      own_bare: { datasource: 'remote_ds' }, own_checked: { datasource: 'checked_ds', external: {} }, own_far: { datasource: 'plain_ds' },
+      own_plain: { datasource: 'plain_ds', external: {} }, own_remote: { datasource: 'remote_ds', external: {} },
+      own_text: { datasource: 'plain_ds' }, own_typo: { datasource: 'typo_ds', external: {} },
+    };
     const service = {
       registry: {
-        getAllObjects: () => Object.entries(own).map(([name, body]) => ({ name, ...body })),
-        getObject: (name: string) => own[name], getObjectOwner: () => ({ packageId: 'com.example.own' }),
+        getAllObjects: () => Object.entries(own).map(([name, body]) => ({ name, ...body })), getObjectOwner: () => ({ packageId: 'com.example.own' }),
       },
-      resolveEffectiveDatasource: () => 'far', getDriverForObject: () => undefined,
+      listDatasourceDefs: () => Object.entries(mode).map(([name, schemaMode]) => ({ name, ...(schemaMode ? { schemaMode } : {}) })),
+      resolveEffectiveDatasource: (name: string) => own[name]?.datasource, getDriverForObject: () => undefined,
     };
-    const named = async (composition: object, covered: string[]) =>
-      ((await withUnexaminedNamed(stack(composition, service) as never, async () => covered) as ReturnType<typeof stack>)
-        .composition.installedAppsAlone?.outOfReach as ObjectOutOfReach[]).map(({ object }) => object);
-    expect(await named(reading([]), ['own_far', 'own_remote'])).toEqual(['own_far']);
-    // Beside an object made in Studio the run is not refused either, and the federated one is named.
+    const names = (objects: readonly ObjectOutOfReach[] = []) => objects.map(({ object }) => object);
+    const named = async (composition: object, options?: { fileFields: boolean }) => {
+      const covered = async () => Object.keys(own).filter((name) => name !== 'own_text' && name !== 'own_bare');
+      const { composition: { installedAppsAlone } } = await withUnexaminedNamed(stack(composition, service) as never, covered, options) as { composition: { installedAppsAlone: InstalledAppsAlone } };
+      return { far: names(installedAppsAlone.outOfReach), external: names(installedAppsAlone.external), files: installedAppsAlone.externalWithFiles };
+    };
+    const external = ['own_bare', 'own_checked', 'own_remote'];
+    expect(await named(reading([]))).toEqual({ far: ['own_far', 'own_plain', 'own_typo'], external, files: undefined });
+    expect((await named(reading([]), { fileFields: true })).files).toEqual(['own_checked', 'own_remote']);
     Object.assign(service.registry, { getObjectContributors: () => [{ ownership: 'own', definition: { _provenance: 'org' } }] });
-    expect(await named({ ...NO_PROJECT, ...reading([APP]) }, ['own_far', 'own_remote'])).toEqual(['own_far', 'own_remote']);
+    expect(await named({ ...NO_PROJECT, ...reading([APP]) })).toMatchObject({ far: ['own_far', 'own_plain', 'own_typo'], external });
     Object.assign(service.registry, { getObjectContributors: () => [] });
-    // The installed apps alone: --apply is refused over each, so the dry run names each.
-    expect(await named({ ...NO_PROJECT, ...reading([APP]) }, ['own_far', 'own_remote'])).toEqual(['own_far', 'own_remote', 'own_text']);
+    // The installed apps alone: --apply is refused over each that is down, so the dry run names each.
+    expect(await named({ ...NO_PROJECT, ...reading([APP]) })).toMatchObject({ far: ['own_far', 'own_plain', 'own_text', 'own_typo'], external });
+    // The commands that record nothing answer as they did: an external object is one that could not be connected.
+    const other = await measureInstalledAppsAlone({ composition: { ...NO_PROJECT, ...reading([APP]) } as never, driver: {}, kernel: { getService: () => service } });
+    expect(names(other?.outOfReach)).toEqual(Object.keys(own));
+    expect(other?.external).toBeUndefined();
+  });
+
+  it.each<{ why: string; rows: Array<[string, string, unknown]>; legacy?: string[]; tried?: boolean; inCode?: boolean; unanswered?: boolean; far: boolean }>([
+    { why: 'external', rows: [['1', 'made', { schemaMode: 'external' }]], far: false },
+    { why: 'external, with a verdict that its connect failed', rows: [['1', 'made', { schemaMode: 'external' }]], tried: true, far: false },
+    { why: 'the platform\'s own, beside a legacy organization\'s external row', rows: [['1', 'made', {}], ['2', 'made', { schemaMode: 'external' }]], legacy: ['2'], far: true },
+    { why: 'external, where no one can say which rows are a legacy organization\'s', rows: [['1', 'made', { schemaMode: 'external' }]], unanswered: true, far: true },
+    { why: 'external, under a definition in code of the same name', rows: [['1', 'made', { schemaMode: 'external' }]], inCode: true, far: true },
+    { why: 'a row that does not parse', rows: [['1', 'made', '{']], far: true },
+  ])('a datasource stored as $why', async ({ rows, legacy = [], tried, inCode, unanswered, far }) => {
+    const driver = unanswered ? { dialectName: 'sqlite' } : {
+      dialectName: 'sqlite',
+      execute: async (sql: string) => (sql.includes('pragma_table_info') ? (legacy.length > 0 ? [{ column_name: 'organization_id' }, { column_name: 'id' }] : [{ column_name: 'id' }])
+        : legacy.map((id) => ({ id, organization_id: 'org1' }))),
+    };
+    const services: Record<string, unknown> = {
+      objectql: {
+        registry: { getAllObjects: () => [{ name: 'own_far' }], getObjectOwner: () => ({ packageId: 'com.example.own' }) },
+        listDatasourceDefs: () => (inCode ? [{ name: 'made', schemaMode: 'managed' }] : []),
+        resolveEffectiveDatasource: () => 'made', getDriverForObject: (name: string) => (name === 'sys_metadata' ? driver : undefined),
+        find: async () => rows.map(([id, name, metadata]) => ({ id, name, metadata: typeof metadata === 'string' ? metadata : JSON.stringify(metadata) })),
+      },
+      'datasource-connection': { getConnectionState: () => (tried ? { status: 'failed' } : undefined) },
+    };
+    const booted = { ...stack(reading([])), kernel: { getService: (name: string) => services[name] } };
+    await withUnexaminedNamed(booted as never, async () => ['own_far']);
+    const alone = (booted.composition as unknown as { installedAppsAlone: InstalledAppsAlone }).installedAppsAlone;
+    expect({ far: alone.outOfReach.length, external: alone.external?.length ?? 0 }).toEqual(far ? { far: 1, external: 0 } : { far: 0, external: 1 });
+    expect(alone.madeInSetup).toEqual(tried ? [] : ['made']);
   });
 });
 
@@ -254,10 +309,11 @@ describe('engineWithinReach', () => {
     async find(_object: string) { return this.#rows; }
     count() { return this.#rows.length; }
   }
-  const alone = (outOfReach: ObjectOutOfReach[]) => ({ ...NO_PROJECT, ...reading([APP]), installedAppsAlone: { ...ALONE, outOfReach } }) as never;
+  const alone = (outOfReach: ObjectOutOfReach[], external: ObjectOutOfReach[] = []) => ({ ...NO_PROJECT, ...reading([APP]), installedAppsAlone: { ...ALONE, outOfReach, external } }) as never;
 
-  it('leaves out the objects that could not be reached, and nothing else', async () => {
-    const view = engineWithinReach(new Engine(), alone([{ object: 'crm_far', package: APP.id, datasource: 'far' }]));
+  const FAR = [{ object: 'crm_far', package: APP.id, datasource: 'far' }];
+  it.each([['could not be reached', alone(FAR)], ['are external', alone([], FAR)]])('leaves out the objects that %s, and nothing else', async (_case, composition) => {
+    const view = engineWithinReach(new Engine(), composition);
     expect(Object.keys(view.getConfigs())).toEqual(['crm_lead']);
     expect(await view.find('crm_far')).toEqual([]);
     expect(await view.find('crm_lead')).toHaveLength(1);

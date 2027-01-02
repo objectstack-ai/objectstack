@@ -242,7 +242,11 @@ describe('[#33529] a hook condition reading `previous` unguarded on an insert ev
   it('on insert AND update the fix is a guard; on insert alone it is to drop the read', () => {
     const mixed = insertFindings(hookWith(['beforeInsert', 'beforeUpdate'], "previous.status == 'x'"))[0].message;
     expect(mixed).toContain('`previous != null && previous.status …`');
-    expect(mixed).toContain('`previous.?status.orValue(<default>)`');
+    expect(mixed).toContain('`coalesce(previous.?status.orValue(null), <default>)`');
+    // [#47965] No next check refuses it, in an ordering of a field that can be empty either.
+    for (const accepted of ["coalesce(previous.?status.orValue(null), 'x') == 'x'", "coalesce(previous.?status.orValue(null), 'x') > 'a'"]) {
+      expect(allFindings(hookWith(['beforeInsert', 'beforeUpdate'], accepted)), accepted).toEqual([]);
+    }
     const insertOnly = insertFindings(hookWith(['afterInsert'], "previous.status == 'x'"))[0].message;
     expect(insertOnly).toContain('`previous` is always null');
     expect(insertOnly).not.toContain('previous != null &&');
@@ -319,10 +323,10 @@ describe('[#33529] a hook condition reading `previous` unguarded on an insert ev
     expect(found.filter((i) => i.message.includes('previous != null && previous.amount != null'))).toHaveLength(1);
   });
 
-  it('an index read in an ordering is refused here: the null guard does not resolve `previous[...]`', () => {
+  it('[#47965] a read in brackets in an ordering is left to the null guard, as the dot read is: one finding', () => {
     const found = allFindings(hookWith(['beforeInsert', 'beforeUpdate'], "previous['amount'] > 5"));
     expect(found).toHaveLength(1);
-    expect(found[0]!.message).toContain('the condition reads `previous.amount`, but');
+    expect(found[0]!.message).toContain('previous != null && previous.amount != null');
   });
 
   for (const [title, events, condition] of [

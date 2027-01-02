@@ -9,9 +9,11 @@
 // Loaded by the code under test with `import()`: paid here, never inside a test's own clock.
 import '@objectstack/spec/kernel';
 import '@objectstack/formula/eval-permissions';
+import { translateMetadataDocument } from '@objectstack/spec/system';
+import '@objectstack/metadata-core';
 import { describe, expect, it } from 'vitest';
 import type { TranslationItemClient } from './metadata-admin/translationItemWrite';
-import { editHeld, NO_PENDING_TEXTS, pendingMatches, readHeldTexts, shownHeld, splitStagedHeld, writeHeldTexts } from './ownItemTexts';
+import { editHeld, NO_PENDING_TEXTS, pendingMatches, readHeldTexts, shownHeld, splitStagedHeld, textsAsSaved, writeHeldTexts } from './ownItemTexts';
 
 const COPY = 'com.example.crm-copy';
 type Body = Record<string, any>;
@@ -64,7 +66,19 @@ const CASES: Array<{ type: string; name: string; doc: Body; node: string[]; slot
     rename: (d, label) => ({ ...d, label }),
   },
   { type: 'action', name: 'export_all', doc: { name: 'export_all', label: 'Old' }, node: ['globalActions', 'export_all'], slot: ['label'], rename: (d, label) => ({ ...d, label }) },
+  {
+    type: 'view',
+    name: 'crm_lead.all_leads',
+    doc: { name: 'crm_lead.all_leads', object: 'crm_lead', viewKind: 'list', label: 'Old', config: { type: 'grid' } },
+    node: ['objects', 'crm_lead', '_views', 'all_leads'],
+    slot: ['label'],
+    rename: (d, label) => ({ ...d, label }),
+  },
 ];
+
+for (const [type, name] of [['permission', 'crm_rep'], ['position', 'crm_lead']] as const) {
+  CASES.push({ type, name, doc: { name, label: 'Old' }, node: [type === 'permission' ? 'permissions' : 'positions', name], slot: ['label'], rename: (d, label) => ({ ...d, label }) });
+}
 
 const nest = (path: readonly string[], text: string): Body => path.reduceRight<any>((below, key) => ({ [key]: below }), text);
 const read = (doc: Body | undefined, path: readonly string[]) => path.reduce<any>((node, key) => node?.[key], doc);
@@ -128,6 +142,17 @@ describe.each(CASES)('the name of $type at $slot in a copied app (objectstack#47
     expect(saved).toEqual(['crm_zh_cn']);
     expect(read(live.get('crm_zh_cn'), path)).toBe('新名');
     expect(live.get('crm_en')).toEqual(items()[0]);
+  });
+
+  it('saved under a name somebody else gave it, its translation in the source language is that one (ADR-0171 D5)', async () => {
+    const theirs = at.rename(at.doc, 'Theirs');
+    for (const [language, tag, stored] of [['en', 'crm_en', 'Theirs'], ['zh-CN', 'crm_zh_cn', 'Mine']] as const) {
+      const { client, live } = server(items());
+      const held = (await readHeldTexts(client, { type: at.type, name: at.name, packageId: COPY, language, doc: at.doc }, LOCALES))!;
+      const { pending } = editHeld({ doc: at.doc, pending: NO_PENDING_TEXTS }, at.rename(at.doc, 'Mine'), held);
+      await writeHeldTexts(client, COPY, held, textsAsSaved(theirs, pending, held), { pendingDraft: 'pending' });
+      expect(read(live.get(tag), path)).toBe(stored);
+    }
   });
 
   it('CONTROL: with no stored translation the name is the item’s own, in either language', async () => {
@@ -220,4 +245,19 @@ describe('a document staged by the design mode (objectstack#47973)', () => {
     const edited = { ...opened, description: '按阶段' };
     expect(await split('zh-CN', 'zh', edited)).toEqual({ doc: edited, pending: new Map() });
   });
+});
+
+it('a view named in another language keeps the label of its list, which its editor writes with the name', async () => {
+  const doc = { name: 'crm_lead.all_leads', object: 'crm_lead', label: 'All', config: { type: 'grid', label: 'All' } };
+  const node = ['objects', 'crm_lead', '_views', 'all_leads', 'label'];
+  const { client } = server([{ name: 'crm_en', locale: 'en', ...nest(node, 'All') }, { name: 'crm_zh_cn', locale: 'zh-CN', ...nest(node, '全部') }]);
+  const both = (d: Body, label: string) => ({ ...d, label, config: { ...d.config, label } });
+  const view = { type: 'view', name: doc.name, doc, node: [], slot: [], rename: both };
+  expect((await edit(client, view, 'zh-CN', '所有')).body).toEqual(doc);
+  expect((await edit(client, view, 'en', 'Every')).body).toEqual(both(doc, 'Every'));
+});
+
+it.each(CASES)('the name of $type at $slot is written where the server reads it', ({ type, doc, node, slot, rename }) => {
+  const bundle = { 'zh-CN': nest([...node, ...slot], '新名') };
+  expect(translateMetadataDocument(type, doc, bundle as never, { locale: 'zh-CN' })).toEqual(rename(doc, '新名'));
 });

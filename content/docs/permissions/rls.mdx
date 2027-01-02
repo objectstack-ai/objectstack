@@ -352,7 +352,9 @@ Layer 1 (business RLS)       ─┘
 - A superuser bypasses business policies but **not** tenant isolation —
   crossing tenants requires a genuine platform admin.
 - Children of a master-detail parent with `sharingModel: 'controlled_by_parent'`
-  derive access from the master record instead. A child whose master is
+  derive access from the master record instead. In a group of companies a child
+  can also be [kept to its own company](/docs/permissions/group-of-companies#a-detail-kept-to-its-own-company).
+  A child whose master is
   optional (`required: false`) and empty is read by its
   owner and by View All on the child, and written by its owner and by Modify
   All on the child.

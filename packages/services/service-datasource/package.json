@@ -38,7 +38,6 @@
   },
   "dependencies": {
     "@objectstack/core": "workspace:*",
-    "@objectstack/driver-memory": "workspace:*",
     "@objectstack/driver-sql": "workspace:*",
     "@objectstack/metadata-core": "workspace:*",
     "@objectstack/spec": "workspace:*",
@@ -47,14 +46,10 @@
     "pinyin-pro": "3.29.4"
   },
   "peerDependencies": {
-    "@objectstack/driver-mongodb": "workspace:^",
     "@objectstack/driver-sqlite-wasm": "workspace:^",
     "@objectstack/driver-turso": "workspace:^"
   },
   "peerDependenciesMeta": {
-    "@objectstack/driver-mongodb": {
-      "optional": true
-    },
     "@objectstack/driver-sqlite-wasm": {
       "optional": true
     },
@@ -63,7 +58,6 @@
     }
   },
   "devDependencies": {
-    "@objectstack/driver-mongodb": "workspace:*",
     "@objectstack/driver-odata": "workspace:*",
     "@objectstack/driver-sqlite-wasm": "workspace:*",
     "@objectstack/driver-turso": "workspace:*",

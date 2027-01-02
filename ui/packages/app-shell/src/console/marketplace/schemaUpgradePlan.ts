@@ -149,12 +149,16 @@ export function schemaUpgradeRefusalOf(error: unknown): SchemaUpgradeReading | n
   return reading.status === 'confirm' ? reading : null;
 }
 
-/** `GET /api/v1/cloud/packages/:id/upgrade-plan?environment_id=` on the control plane, read as a verdict. */
-export async function readSchemaUpgradePlan(packageId: string, environmentId: string): Promise<SchemaUpgradeReading> {
+/**
+ * `GET /api/v1/cloud/packages/:id/upgrade-plan?environment_id=` on the control plane, read as a verdict:
+ * of the latest release, or of the `version` the install names.
+ */
+export async function readSchemaUpgradePlan(packageId: string, environmentId: string, version?: string): Promise<SchemaUpgradeReading> {
   try {
     const res = await createAuthenticatedFetch()(
       `${SERVER_URL}/api/v1/cloud/packages/${encodeURIComponent(packageId)}/upgrade-plan`
-        + `?environment_id=${encodeURIComponent(environmentId)}`,
+        + `?environment_id=${encodeURIComponent(environmentId)}`
+        + (version ? `&version=${encodeURIComponent(version)}` : ''),
       { credentials: 'include', headers: { 'Accept': 'application/json' } },
     );
     if (!res.ok) return { status: 'unreadable' };
@@ -184,6 +188,8 @@ export async function readSchemaUpgradePlan(packageId: string, environmentId: st
 export function useSchemaUpgradePlan(input: {
   packageId: string | undefined;
   environmentId: string;
+  /** The version the install names, when it names one. */
+  version?: string;
   active: boolean;
   installed: boolean;
   /** The door serves the plan route; `false` reads nothing and shows only a refusal's findings. Default `true`. */
@@ -194,8 +200,8 @@ export function useSchemaUpgradePlan(input: {
   refuse: (reading: SchemaUpgradeReading | null) => void;
   clearRefusal: () => void;
 } {
-  const { packageId, environmentId, active, installed, readable = true } = input;
-  const pair = packageId && environmentId ? `${packageId}|${environmentId}` : '';
+  const { packageId, environmentId, version, active, installed, readable = true } = input;
+  const pair = packageId && environmentId ? `${packageId}|${environmentId}${version ? `|${version}` : ''}` : '';
   const [forced, setForced] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
   const [answer, setAnswer] = useState<{ key: string; reading: SchemaUpgradeReading } | null>(null);
@@ -220,11 +226,11 @@ export function useSchemaUpgradePlan(input: {
   useEffect(() => {
     if (!reads || !readable || !packageId || adoptedKey.current === key) return;
     let cancelled = false;
-    void readSchemaUpgradePlan(packageId, environmentId).then((reading) => {
+    void readSchemaUpgradePlan(packageId, environmentId, version).then((reading) => {
       if (!cancelled) setAnswer({ key, reading });
     });
     return () => { cancelled = true; };
-  }, [reads, readable, packageId, environmentId, key]);
+  }, [reads, readable, packageId, environmentId, version, key]);
 
   // A door with no plan route has only what a refusal carried: nothing else is coming.
   const plan: SchemaUpgradePlanView = !reads

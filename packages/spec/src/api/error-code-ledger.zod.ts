@@ -162,7 +162,7 @@
  * unregistered by #8035) is a BOOT refusal — the CLI rethrows it pre-HTTP and
  * aborts, and the one request-reachable trigger sits inside a documented
  * best-effort catch that logs and continues. Its throw site and constant
- * (`MULTI_TENANT_UNSUPPORTED_CODE`, `@objectstack/driver-mongodb`) live on:
+ * (`MULTI_TENANT_UNSUPPORTED_CODE`, `@objectstack/driver-mongodb`) lived on:
  * host boot matching is not wire vocabulary.
  * ⚠️ That SECOND ground is superseded by #16404 ("Door or no door" above): a
  * boot refusal that ships in `dist` is owed a row, so the codes left out or
@@ -173,7 +173,9 @@
  * `MONGODB_MULTI_TENANT_UNSUPPORTED` itself, back under
  * `@objectstack/driver-mongodb` with the #8035 removal reversed on the
  * record. What still retires a row is the FIRST ground only: no producer
- * left anywhere in `packages/**` source.
+ * left anywhere in `packages/**` source. That is how this one left for good:
+ * its package was deleted (#47615), and how
+ * `MEMORY_MULTI_TENANT_UNSUPPORTED` left with `@objectstack/driver-memory` (#47616).
  * Before deleting a row, check that no producer remains repo-wide AND
  * that no consumer — including `objectui` and `cloud` — reads the literal;
  * tests that merely CONSTRUCT the code are not producers, and a test pinned to
@@ -512,8 +514,8 @@ export const ERROR_CODE_LEDGER = {
     // (`multi-replica-package-refusal.ts`), plus the flow and permission-set
     // clone doors when the copy would CREATE the source's paired
     // customization package (its App's pair, `pairOf`). Each change would reach only the serving
-    // replica: the registry is read at boot and the enable/disable choice is
-    // kept per replica. The string is the shared constant one package over
+    // replica: the registry and the enable/disable choice are read at boot.
+    // The string is the shared constant one package over
     // (see the `@objectstack/cloud-connection` row and PROVENANCE_WAIVERS);
     // this row records runtime's own doors.
     'MULTI_REPLICA_PACKAGE_CHANGE_REFUSED',
@@ -2022,70 +2024,6 @@ export const ERROR_CODE_LEDGER = {
     // `UNDECLARED` are tokens none carries).
     'WALLED_MEMBERSHIP_POLICY_UNDECLARED',
   ],
-  '@objectstack/driver-memory': [
-    // [#13254] Provenance for the in-memory driver's uniqueness refusal, which
-    // commit 56c093c4d (field-level `unique`) and #13239 (declared `indexes[]` entries)
-    // made real: a colliding write is REFUSED rather than landed. Stamped in
-    // ONE place for both declaration surfaces — `conflictRefusal`
-    // (`packages/drivers/driver-memory/src/memory-unique-constraint.ts`),
-    // `code: 'UNIQUE_VIOLATION'` / `status: 409` via the package's exported
-    // `UNIQUE_VIOLATION_CODE` / `UNIQUE_VIOLATION_STATUS`.
-    //
-    // Second EMITTER of the code `@objectstack/rest` already registers for the
-    // SQL conflict; the wire identity is deliberately the SAME, so a suite that
-    // swaps this driver for SQLite sees ONE envelope. Per this file's header, a
-    // code emitted by several packages is listed once per emitting package —
-    // provenance, not identity.
-    //
-    // Wire-reachable by the test the "Retiring a code" section above applies
-    // (#8035): an ordinary create/update on an object with a `unique` field
-    // reaches `InMemoryDriver.create` on a server already serving HTTP, and
-    // `resolveThrownHttpError` puts the driver's `code`/`status` on the
-    // envelope. This row adds provenance ONLY: the code was already registered,
-    // so the union, its casing and every other package's rows are unchanged.
-    // Registered late for exactly the reason the row is worth having — no
-    // admission rule checks WHO emits, so an unlisted emitter is invisible to
-    // every gate the repo has.
-    'UNIQUE_VIOLATION',
-    // [commit 613bfbd3d] The in-memory driver's tenancy refusal —
-    // `MemoryMultiTenantUnsupportedError` (`memory-tenancy-guard.ts`) carries
-    // this code as `code` via the exported `MULTI_TENANT_UNSUPPORTED_CODE`,
-    // no `status`; thrown by `assertSingleTenantPosture` and
-    // `assertObjectsNotTenantScoped`, which `memory-driver.ts` calls.
-    // Registered under the #16404 ruling (door or no door; see the header):
-    // the code ships in this package's `dist/index.js` (measured), so its
-    // spelling is the face a host's `code` match pins — "host boot matching
-    // is not wire vocabulary" (#8035) no longer exempts a shipped code.
-    // `door: 'none'` on this tree — the reading its `boot-refusal` row in
-    // `dispatcher-error-vocabulary.ts` recorded and this row ratchets out:
-    // the driver-memory twin of the `driver-mongodb` row below, same guard
-    // shape, same constant name, same pre-HTTP abort. Not a synonym of any
-    // standard member (`MEMORY`, `TENANT`, `UNSUPPORTED` are tokens none
-    // carries).
-    'MEMORY_MULTI_TENANT_UNSUPPORTED',
-  ],
-  '@objectstack/driver-mongodb': [
-    // [commit 613bfbd3d] The MongoDB driver's tenancy refusal —
-    // `MongoDBMultiTenantUnsupportedError` (`mongodb-tenancy-guard.ts`)
-    // carries this code as `code` via the exported
-    // `MULTI_TENANT_UNSUPPORTED_CODE`, no `status`; thrown by
-    // `assertSingleTenantPosture` and `assertObjectsNotTenantScoped`, which
-    // `mongodb-driver.ts` calls. Registered by #3724, UNregistered by #8035
-    // on "host boot matching is not wire vocabulary" (this owner key came
-    // out with it, the package's only row), and re-registered here under the
-    // #16404 ruling, which supersedes exactly that ground — a deliberate
-    // reversal on the record, not drift; the header's "Retiring a code"
-    // section carries both halves. The code ships in this package's
-    // `dist/index.js` (measured). `door: 'none'` on this tree — the reading
-    // its `boot-refusal` row in `dispatcher-error-vocabulary.ts` recorded and
-    // this row ratchets out, re-checked at the host: `packages/cli/src/commands/serve.ts`
-    // matches `e?.code === 'MONGODB_MULTI_TENANT_UNSUPPORTED'` and RETHROWS,
-    // so `os serve` aborts pre-HTTP rather than booting with no driver.
-    // #8035's reading of the one request-reachable trigger (a documented
-    // best-effort catch that logs and continues) is that ruling's, not
-    // re-measured here. Not a synonym of any standard member.
-    'MONGODB_MULTI_TENANT_UNSUPPORTED',
-  ],
   '@objectstack/driver-sql': [
     // [#11991] The #11756 ruling's refusal (maintainer, 2026-08-25, verbatim
     // 「同意」 on 「C，但 pgnative 归入 Postgres 家族」): a knex client this
@@ -2114,8 +2052,8 @@ export const ERROR_CODE_LEDGER = {
     // row for it. The ruling on #21185 (record 5934879010, refinement 2) chose
     // the code `create()` answers for the same collision, and ⛔ no new code.
     //
-    // Provenance ONLY: a code `@objectstack/types`, `@objectstack/plugin-security`
-    // and `@objectstack/driver-memory` already register, so the union, its casing
+    // Provenance ONLY: a code `@objectstack/types` and `@objectstack/plugin-security`
+    // already register, so the union, its casing
     // and every other package's rows are byte-unchanged. Per this file's
     // header, a code emitted by several packages is listed once per emitting
     // package.
@@ -2785,8 +2723,8 @@ export const PROVENANCE_WAIVERS: readonly ProvenanceWaiver[] = [
     code: 'ANALYTICS_DATE_RANGE_UNRECOGNIZED',
     registeredUnder: '@objectstack/runtime',
     reason: 'Shared constructor one package over: `analyticsDateRangeUnrecognizedError` ' +
-      '(utils/analytics-date-range.ts) spells the string ONCE so driver-memory\'s cube face ' +
-      'and BOTH service-analytics strategies refuse an unrecognised `dateRange` identically ' +
+      '(utils/analytics-date-range.ts) spells the string ONCE so ' +
+      'BOTH service-analytics strategies refuse an unrecognised `dateRange` identically ' +
       '— which is the property the shared date-range conformance fixture exists to hold, ' +
       'and which two independent refusals could not give. Core ships no HTTP door; the wire ' +
       'emission stays runtime\'s, whose row names this exact second moment. ⛔ Deliberately ' +

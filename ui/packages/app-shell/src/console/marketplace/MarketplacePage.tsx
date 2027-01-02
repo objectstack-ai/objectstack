@@ -44,6 +44,7 @@ import { MarketplaceDisabled } from './MarketplaceDisabled.js';
 import { MarketplaceEmptyNextStep } from './MarketplaceEmptyNextStep.js';
 import { localizePackage } from './usePackageL10n.js';
 import {
+  getMarketplacePackage,
   listMarketplacePackages,
   listLocalInstalls,
   listOrgPackages,
@@ -54,6 +55,7 @@ import {
   type MarketplaceFacetCount,
   type MarketplaceListParams,
   type MarketplacePackageSummary,
+  type MarketplacePackageVersion,
   type LocalInstallEntry,
   type OrgPackageSummary,
   type OpenAddress,
@@ -77,9 +79,12 @@ import { MarketplaceNamespaceGate } from './MarketplaceNamespaceGate.js';
 import { MarketplaceFacetFilters } from './MarketplaceFacetFilters.js';
 import { CardLanguagesLine } from './MarketplaceLanguages.js';
 import { indexInstalls, offerOf, type InstallIndex } from './installState.js';
+import { prereleaseOfferOf } from './prereleaseOffer.js';
 import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
 import { ClosedSetsNote } from './ClosedSetsNote.js';
 import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
+import { MissingCapabilitiesNote } from './MissingCapabilitiesNote.js';
+import { missingCapabilitiesOf, type MissingCapabilities } from './missingCapabilities.js';
 import { FlowAddressesNote, type InstallAdvisories } from './FlowAddressesNote.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
 import {
@@ -371,6 +376,8 @@ function MarketplacePageBody() {
   // `AppShellRuntimeConfig.cloudUrl`.
   const cloudBase = getCloudBase();
   const [items, setItems] = useState<MarketplacePackageSummary[]>([]);
+  // By listing id: the newest pre-release of an app the list names no version of.
+  const [prereleaseOffers, setPrereleaseOffers] = useState<Readonly<Record<string, MarketplacePackageVersion>>>({});
   // Seeded from the flag rather than settled by the effect: a runtime with
   // no catalog is not "loading", it is done. Writing that from inside the
   // effect would be a second `react-hooks/set-state-in-effect` site.
@@ -427,6 +434,8 @@ function MarketplacePageBody() {
     openAddresses?: OpenAddress[] | null;
     // The permission sets this update left granting nothing (`closedSets.ts`).
     closedSets?: ClosedPermissionSet[];
+    // objectstack#48202 — the services the app requires that this server does not run.
+    missingCapabilities?: MissingCapabilities;
     // objectstack#44414 — the answer's own list: the flows whose short address this install ended.
     advisories?: InstallAdvisories;
   } | null>(null);
@@ -553,6 +562,23 @@ function MarketplacePageBody() {
     };
   }, [marketplaceEnabled, catalogRequestKey]);
 
+  // objectstack#48215 — the list names the latest release only, so a row
+  // without one is asked about by itself: an app with pre-releases only is
+  // drawn at its newest. A page where every row has a release asks nothing; an
+  // answer that fails leaves the card without a version, as it was.
+  useEffect(() => {
+    const unreleased = items.filter((it) => !it.latest_version);
+    if (unreleased.length === 0) return;
+    let cancelled = false;
+    for (const it of unreleased) {
+      void getMarketplacePackage(it.id).then((detail) => {
+        const offer = prereleaseOfferOf(detail.package?.latest_version, detail.versions);
+        if (!cancelled && offer) setPrereleaseOffers((known) => ({ ...known, [it.id]: offer }));
+      }, () => {});
+    }
+    return () => { cancelled = true; };
+  }, [items]);
+
   // The search box reads once typing pauses, from the first page.
   useEffect(() => {
     const id = setTimeout(() => {
@@ -662,6 +688,7 @@ function MarketplacePageBody() {
           ...(protocolNote ? { protocolNote } : {}),
           openAddresses: result.openAddresses,
           closedSets: closedSetsOf(result),
+          missingCapabilities: missingCapabilitiesOf(result),
           advisories: result.advisories,
         });
         await load();
@@ -887,6 +914,7 @@ function MarketplacePageBody() {
             <div role="status" className={`whitespace-pre-wrap rounded-md border p-3 text-sm ${orgMsg.ok ? 'border-green-500/30 bg-green-500/5 text-green-700 dark:text-green-400' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}>
               {orgMsg.refusal ? <InstallRefusalText refusal={orgMsg.refusal} /> : orgMsg.text}
               {orgMsg.protocolNote ? <ProtocolCheckSkippedNote text={orgMsg.protocolNote} /> : null}
+              <MissingCapabilitiesNote missing={orgMsg.missingCapabilities} />
               <ClosedSetsNote sets={orgMsg.closedSets} />
               <FlowAddressesNote advisories={orgMsg.advisories} />
               <OpenAddressesNote source={orgMsg} />
@@ -1039,8 +1067,10 @@ function MarketplacePageBody() {
           {shown.map(({ it: pkg, taxonomy }) => {
             const primaryFunction = taxonomy.businessFunctions[0];
             const installEntry = installIndex.installed.get(pkg.manifest_id);
-            const { updateTo, unfit } = offerOf(installEntry, pkg.latest_version);
-            const need = unfit ? rowNeedText(t, pkg.latest_version?.protocol_check) : null;
+            const prerelease = pkg.latest_version ? undefined : prereleaseOffers[pkg.id];
+            const latest = pkg.latest_version ?? prerelease;
+            const { updateTo, unfit } = offerOf(installEntry, latest);
+            const need = unfit ? rowNeedText(t, latest?.protocol_check) : null;
             const loc = localizePackage(pkg, language);
             return (
               <Card
@@ -1066,7 +1096,7 @@ function MarketplacePageBody() {
                   {/* The languages the latest version ships, with coverage
                       (`MarketplaceLanguages.tsx`); nothing on a catalog that
                       does not serve them. */}
-                  <CardLanguagesLine version={pkg.latest_version} />
+                  <CardLanguagesLine version={latest} />
                   <div className="flex items-center gap-2 mt-auto pt-2 flex-wrap">
                     {/* objectui#11760 — a local install this runtime refused to
                         load at startup (the listing's `notLoaded` marker) is not
@@ -1099,10 +1129,15 @@ function MarketplacePageBody() {
                         data-testid="marketplace-card-update"
                       />
                     )}
-                    {pkg.latest_version?.version && (
+                    {latest?.version && (
                       <Badge variant="outline" className="text-xs">
                         <Package className="h-3 w-3 me-1" aria-hidden="true" />
-                        {t('marketplace.versionBadge', { version: pkg.latest_version.version })}
+                        {t('marketplace.versionBadge', { version: latest.version })}
+                      </Badge>
+                    )}
+                    {prerelease && (
+                      <Badge variant="secondary" className="text-xs" data-testid="marketplace-card-prerelease">
+                        {t('marketplace.detail.prerelease')}
                       </Badge>
                     )}
                     {unfit && <VersionUnfitBadge />}
@@ -1118,9 +1153,9 @@ function MarketplacePageBody() {
                         {t('marketplace.maturity.beta')}
                       </Badge>
                     )}
-                    {pkg.latest_version?.published_at && (
+                    {latest?.published_at && (
                       <span className="text-xs text-muted-foreground ms-auto">
-                        {formatRelative(pkg.latest_version.published_at)}
+                        {formatRelative(latest.published_at)}
                       </span>
                     )}
                   </div>

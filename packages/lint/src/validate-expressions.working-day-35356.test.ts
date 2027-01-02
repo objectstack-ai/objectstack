@@ -4,7 +4,8 @@
  * ADR-0157 D4/D6 (#35356): the working-day formula functions count with a
  * working calendar the engine loads for a formula field's or a computed
  * field's `expression` only. The publish lint accepts them there (with the
- * calendar code a quoted literal, the engine's loading contract) and refuses
+ * calendar code a quoted literal or a text field stored on the same record,
+ * the engine's loading contract) and refuses
  * them at every other expression site, prescribing the stored due-time field.
  * A sharing rule's condition is also refused by the enforceability pass,
  * which lowers it to a filter: no calendar arithmetic runs in SQL.
@@ -64,13 +65,52 @@ describe('publish lint — working-day functions at the two served sites (ADR-01
     expect(errorsOf({ objects: [ticket({ due_at })] })).toEqual([]);
   });
 
-  it('refuses a calendar code that is not a quoted literal, prescribing the branch between literal calls', () => {
-    const due = { type: 'formula', label: 'Due', expression: 'addWorkingDays(record.start, 3, record.region)' };
-    const errors = errorsOf({ objects: [ticket({ due })] });
+  const site = { type: 'lookup', label: 'Site', reference: 'site_probe' };
+  const siteObject = { name: 'site_probe', label: 'Site probe', fields: { name: { type: 'text', label: 'Name' }, calendar: { type: 'text', label: 'Calendar' } } };
+  const withCode = (code: string, type: 'formula' | 'datetime' = 'formula') => errorsOf({
+    objects: [siteObject, ticket({
+      site, level: { type: 'number', label: 'Level' },
+      kind: { type: 'select', label: 'Kind', options: [{ label: 'A', value: 'a' }] },
+      virtual_code: { type: 'formula', label: 'Virtual code', expression: 'record.region' },
+      computed_code: { type: 'text', label: 'Computed code', expression: 'record.region' },
+      due: { type, label: 'Due', expression: `addWorkingDays(record.start, 3, ${code})` },
+    })],
+  });
+
+  it.each(['formula', 'datetime'] as const)('accepts the code from a text field stored on the same record, in a %s field', (type) => {
+    expect(withCode('record.region', type)).toEqual([]);
+  });
+
+  it.each(["'cn_' + record.region", 'record.site.calendar'])('refuses the computed code `%s`, naming the two ways to write it', (code) => {
+    const errors = withCode(code);
     expect(errors).toHaveLength(1);
     expect(errors[0]!.message).toContain('addWorkingDays() names its working calendar with an expression');
-    expect(errors[0]!.message).toContain('write the calendar code as a quoted literal');
-    expect(errors[0]!.message).toContain("record.region == 'us' ? addWorkingDays(record.start, 3, 'us')");
+    expect(errors[0]!.message).toContain("addWorkingDays(record.start, 3, 'cn_mainland')");
+    expect(errors[0]!.message).toContain('addWorkingDays(record.start, 3, record.calendar_code)');
+  });
+
+  it.each([
+    ['site', 'a `lookup` field'], ['level', 'a `number` field'], ['kind', 'a `select` field'],
+    ['virtual_code', 'a `formula` field, which is not stored'], ['computed_code', 'a computed field'],
+  ])('refuses the code from `record.%s`', (field, why) => {
+    const errors = withCode(`record.${field}`);
+    expect(errors.map((e) => e.message)).toEqual([expect.stringContaining(`\`record.${field}\`, ${why}`)]);
+  });
+
+  it('refuses the code from a field that does not exist, once', () => {
+    expect(withCode('record.regoin').map((e) => e.message)).toEqual([expect.stringContaining('regoin')]);
+  });
+
+  it('judges a code field that an extension adds', () => {
+    const extended = (type: string) => errorsOf({
+      objects: [ticket()],
+      objectExtensions: [{ extend: 'ticket_probe', fields: {
+        cal: { type, label: 'Calendar' },
+        due: { type: 'formula', label: 'Due', expression: 'addWorkingDays(record.start, 3, record.cal)' },
+      } }],
+    });
+    expect(extended('text')).toEqual([]);
+    expect(extended('number').map((e) => e.message)).toEqual([expect.stringContaining('`record.cal`, a `number` field')]);
   });
 });
 

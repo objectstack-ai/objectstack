@@ -311,7 +311,7 @@ describe('claimSeedOwnership', () => {
     expect(ql.find).not.toHaveBeenCalled();
     // [#23354] The NULL arm carries the seed's ids; the seed identity arm does not.
     const batches = Array.from({ length: 250 / HANDOVER_ROWS }, (_, b) =>
-      ({ owner_id: null, id: { $in: seeded.slice(b * HANDOVER_ROWS, (b + 1) * HANDOVER_ROWS) } }));
+      ({ owner_id: null, queue: null, id: { $in: seeded.slice(b * HANDOVER_ROWS, (b + 1) * HANDOVER_ROWS) } }));
     expect(writes.map((w) => w.where)).toEqual([...batches, { owner_id: SYSTEM }]);
     // Every write carries the payload only — no `id` in `data`, which is what
     // routes the engine down `updateMany` instead of the single-id door.
@@ -668,7 +668,7 @@ describe('claimSeedOwnership — the NULL arm re-owns only the rows the seed rep
       legacy_1: ADMIN,
     });
     expect(writes.map((w) => w.where)).toEqual([
-      { owner_id: null, id: { $in: ['seed_1'] } },
+      { owner_id: null, queue: null, id: { $in: ['seed_1'] } },
       { owner_id: SYSTEM },
     ]);
   });
@@ -685,6 +685,42 @@ describe('claimSeedOwnership — the NULL arm re-owns only the rows the seed rep
       await claimSeedOwnership(ql, ADMIN, { seededRecordIds: seededIds({ crm_case: ['seed_hooked'] }) }),
     ).toEqual([]);
     expect(rows[0].owner_id).toBe('usr_set_by_hook');
+  });
+
+  it('[ADR-0142 D3] a seeded row that sits in a queue stays there, on this pass and every later one', async () => {
+    const schemas = [{ name: 'crm_case', fields: [{ name: 'owner_id' }] }];
+    const rows = [
+      { id: 'parked', owner_id: null, queue: 'intake' },       // an assignment rule parked it
+      { id: 'plain', owner_id: null, queue: null },
+      { id: 'legacy_home', owner_id: SYSTEM, queue: 'intake' }, // owned, with a home queue: not sitting
+    ];
+    const { ql } = makeQL(schemas, { crm_case: rows });
+    const options = { seededRecordIds: seededIds({ crm_case: ['parked', 'plain'] }) };
+
+    expect(await claimSeedOwnership(ql, ADMIN, options)).toEqual([{ object: 'crm_case', count: 2 }]);
+    expect(await claimSeedOwnership(ql, ADMIN, options)).toEqual([]);
+    expect(rows).toEqual([
+      { id: 'parked', owner_id: null, queue: 'intake' },
+      { id: 'plain', owner_id: ADMIN, queue: null },
+      { id: 'legacy_home', owner_id: ADMIN, queue: 'intake' },
+    ]);
+  });
+
+  it('[ADR-0142 D3] a business field the author named `queue` keeps no row from the admin', async () => {
+    // Outside the `user` ownership tier the platform injects no `queue`, so the
+    // column is the author's and says nothing about ownership.
+    const schemas = [{
+      name: 'crm_print_job',
+      ownership: 'org',
+      fields: { owner_id: { type: 'lookup', reference: 'sys_user' }, queue: { type: 'text', label: 'Printer queue' } },
+    }];
+    const rows = [{ id: 'p1', owner_id: null, queue: 'laser' }];
+    const { ql, writes } = makeQL(schemas, { crm_print_job: rows });
+
+    expect(
+      await claimSeedOwnership(ql, ADMIN, { seededRecordIds: seededIds({ crm_print_job: ['p1'] }) }),
+    ).toEqual([{ object: 'crm_print_job', count: 1 }]);
+    expect(writes[0].where).toEqual({ owner_id: null, id: { $in: ['p1'] } });
   });
 
   it('without a seeded reading the NULL arm re-owns NOTHING — never every unowned row — and the pass says so', async () => {

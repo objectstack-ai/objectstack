@@ -117,8 +117,14 @@ const fr = {
       versions: "Versions",
       noApprovedVersions: "Aucune version approuvée.",
       prerelease: "Prélancement",
+      notes: {
+        administrators: "Pour les administrateurs",
+        developers: "Pour les développeurs",
+        onlyIn: "Cette note n’existe qu’en : {{languages}}",
+      },
       notInstallableHosted: "Non installable sur les environnements hébergés",
       notInstallableHostedReason: "Un plugin de code : les environnements hébergés n'exécutent pas de plugins de code. Installez-le sur un runtime auto-hébergé ou Enterprise.",
+      prereleaseOnly: "Cette application n'a pas encore de version finale. La plus récente, v{{version}}, est une préversion.",
       moreOptions: "Plus d'options d'installation",
       uninstallFromRuntime: "Désinstaller de ce runtime",
       addSampleData: 'Ajouter des données d\'exemple',
@@ -337,6 +343,7 @@ const fr = {
         atMost: "jusqu'à {{count}}",
         byLanguage: "dépend de la langue de l'installation",
         sampleNote: "Les enregistrements d'exemple sont chargés avec l'application. Vous pouvez les supprimer depuis cette page après l'installation.",
+        neededRecords: "Enregistrements dont l'application a besoin : {{total}}. Ils sont toujours chargés, même sans les données d'exemple : {{objects}}.",
         suggestsEveryone: "Ensuite, il suggérera d'accorder « {{set}} » à tous les utilisateurs connectés (position Everyone). Rien n'est accordé tant que vous n'acceptez pas.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'La réinstallation enregistre de nouveau ce paquet, avec ce qui suit :',
@@ -372,6 +379,15 @@ const fr = {
         wayBackPending: "Pour le rétablir après la mise à jour, supprimez l’ajustement dans Avis de mise à niveau ou ajustez de nouveau l’ensemble.",
         reason: "Raison : {{reason}}",
         open: "Ouvrir Avis de mise à niveau",
+      },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "Certaines parties de cette application ne fonctionnent pas sur ce serveur",
+        flows: "Ses flux ne s’exécutent pas.",
+        flowStarts: "Ses flux ne démarrent pas d’eux-mêmes.",
+        approvals: "Ses approbations ne démarrent pas.",
+        turnOn: "Le serveur n’exécute pas ces services : {{names}}. La personne qui gère le serveur doit les activer. Le journal du serveur indique comment.",
+        notInEdition: "Cette édition ne comprend pas ces services : {{names}}. Ils ne peuvent pas être activés sur ce serveur.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

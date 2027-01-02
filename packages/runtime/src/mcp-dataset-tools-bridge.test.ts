@@ -91,6 +91,7 @@ describe('[ADR-0149 D2] the MCP bridge\'s dataset members', () => {
         await bridge.listDatasets({ terms: ['营收'] });
         expect(executor.listDatasets).toHaveBeenCalledWith({ terms: ['营收'] }, EC);
         expect(await bound[0].loadDatasets(EC)).toEqual(SAVED);
+        expect(await bound[0].loadDatasetsAsWritten!(EC)).toEqual(SAVED);
         expect(protocol.getMetaItems).toHaveBeenCalledWith({ type: 'dataset' });
     });
 

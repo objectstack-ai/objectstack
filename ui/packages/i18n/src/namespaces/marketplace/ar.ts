@@ -129,8 +129,14 @@ const ar = {
       versions: "الإصدارات",
       noApprovedVersions: "لا توجد إصدارات معتمدة.",
       prerelease: "ما قبل الإصدار",
+      notes: {
+        administrators: "للمسؤولين",
+        developers: "للمطورين",
+        onlyIn: "هذه الملاحظات متاحة فقط باللغات: {{languages}}",
+      },
       notInstallableHosted: "غير قابل للتثبيت على البيئات المستضافة",
       notInstallableHostedReason: "إضافة برمجية: البيئات المستضافة لا تشغّل الإضافات البرمجية. ثبّتها على بيئة تشغيل ذاتية الاستضافة أو بيئة Enterprise.",
+      prereleaseOnly: "لا يوجد إصدار نهائي لهذا التطبيق بعد. أحدث إصدار له، v{{version}}، هو إصدار تمهيدي.",
       moreOptions: "مزيد من خيارات التثبيت",
       uninstallFromRuntime: "إلغاء التثبيت من هذا الوقت التشغيل",
       addSampleData: 'إضافة بيانات تجريبية',
@@ -380,6 +386,7 @@ const ar = {
         atMost: "حتى {{count}}",
         byLanguage: "يعتمد على لغة التثبيت",
         sampleNote: "تُحمَّل السجلات التجريبية مع التطبيق. يمكنك حذفها من هذه الصفحة بعد التثبيت.",
+        neededRecords: "السجلات التي يحتاجها التطبيق: {{total}}. تُحمَّل دائمًا، حتى بدون البيانات التجريبية: {{objects}}.",
         suggestsEveryone: "بعد التثبيت سيقترح منح «{{set}}» لجميع المستخدمين المسجّلين (موضع Everyone). لن يُمنح أي شيء حتى توافق.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'تعيد إعادة التثبيت تسجيل هذه الحزمة بما يلي:',
@@ -421,6 +428,15 @@ const ar = {
         wayBackPending: "لاستعادتها بعد التحديث، احذف التعديل في «إشعارات الترقية» أو عدّل المجموعة من جديد.",
         reason: "السبب: {{reason}}",
         open: "فتح إشعارات الترقية",
+      },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "أجزاء من هذا التطبيق لا تعمل على هذا الخادم",
+        flows: "تدفقاته لا تعمل.",
+        flowStarts: "تدفقاته لا تبدأ من تلقاء نفسها.",
+        approvals: "موافقاته لا تبدأ.",
+        turnOn: "لا يشغّل الخادم هذه الخدمات: {{names}}. يجب أن يفعّلها من يدير الخادم، وسجل الخادم يوضح الطريقة.",
+        notInEdition: "لا يتضمن هذا الإصدار هذه الخدمات: {{names}}. لا يمكن تفعيلها على هذا الخادم.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

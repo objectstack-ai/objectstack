@@ -3940,6 +3940,40 @@ describe('runtime authoring gate on PAGE writes — a props-bag CEL slot over th
         const stack = { pages: [page(WITHIN)] };
         expect(runAuthoringRules('build', { normalized: stack, parsed: stack }).filter((f) => f.rule === RULE)).toEqual([]);
     });
+
+    // #47847: size was the only thing judged on a tab's condition.
+    it.each([
+        ['record.a >', 'visibility-predicate-syntax'],
+        ['nope(1) > 2', 'visibility-predicate-unknown-function'],
+        ['record.?a > 1', 'visibility-predicate-type-fault'],
+        ['1 + "x" > 2', 'visibility-predicate-type-fault'],
+    ])('(d) REFUSES a tab whose condition can never be evaluated, `%s`; nothing stored', async (source, rule) => {
+        const { protocol, rows } = makeProtocol();
+
+        const err = await savePage(protocol, page(source)).catch((e: any) => e);
+
+        expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expect((err.issues ?? []).map((i: any) => [i.rule, i.severity, i.path])).toEqual([[rule, 'error', TAB_PATH]]);
+        expect(activePageRows(rows)).toEqual([]);
+    });
+
+    it('(d) REFUSES a banner whose condition can never be evaluated; a template text saves as written', async () => {
+        const banner = (visible: string) => ({
+            ...page(WITHIN),
+            regions: [{ name: 'main', components: [{ type: 'record:alert', properties: { title: 'Late', visible } }] }],
+        });
+        const { protocol, rows } = makeProtocol();
+
+        const err = await savePage(protocol, banner('record.a >')).catch((e: any) => e);
+        expect((err.issues ?? []).map((i: any) => i.rule)).toEqual(['page-predicate-never-evaluates']);
+        expect(activePageRows(rows)).toEqual([]);
+
+        // The console reads this spelling from the stored text, so the text must be stored as written.
+        const template = '${record.a === 1}';
+        await expect(savePage(protocol, banner(template))).resolves.toMatchObject({ success: true });
+        const [row] = activePageRows(rows);
+        expect(JSON.stringify(row)).toContain(template);
+    });
 });
 
 // A page component's `data` prop naming the retired view-level `api` provider,
@@ -5929,6 +5963,43 @@ describe('runtime authoring gate — a page block naming an unknown field (#4403
         expect((result.advisories ?? []).map((a: any) => [a.rule, a.severity, a.path])).toEqual([
             ['page-field-unknown', 'warning', `${AT}.userFilters.tabs[0].filter[0].field`],
         ]);
+        expect(activePages(rows)).toHaveLength(1);
+    });
+
+    // #46918 — a grid that groups its rows draws tabs and a search box; one that does not draws neither.
+    const gridList = (properties: Record<string, unknown>) => ({ type: 'list-view', properties: {
+        data: { provider: 'object', object: OBJECT }, columns: ['subject'], ...properties,
+    } });
+    const GROUPED = { grouping: { fields: [{ field: 'subject' }] } };
+    const openTab = (field: string, isDefault: boolean) => ({ userFilters: { element: 'tabs', tabs: [
+        { name: 'open', label: 'Open', isDefault, filter: [{ field, operator: 'equals', value: 'x' }] },
+    ] } });
+    const TAB_PATH = 'userFilters.tabs[0].filter[0].field';
+
+    it.each<[string, (field: string) => Record<string, unknown>, string]>([
+        ['a tab filter of a grouped grid', (field) => ({ ...GROUPED, ...openTab(field, false) }), TAB_PATH],
+        ['a search field of a grouped grid', (field) => ({ ...GROUPED, searchableFields: [field] }), 'searchableFields[0]'],
+    ])('refuses %s at the save and in os validate, and accepts a declared field in both', async (_slot, properties, path) => {
+        const { protocol, rows } = host();
+        const err = await savePage(protocol, gridList(properties('subjcet'))).catch((e: any) => e);
+        expect([err?.status, err?.code]).toEqual([422, 'INVALID_METADATA']);
+        expect(err.issues).toEqual([expect.objectContaining({ rule: 'page-field-unknown', severity: 'error', path: `${AT}.${path}` })]);
+        expect(activePages(rows)).toEqual([]);
+        expect(validated(gridList(properties('subjcet')))).toEqual([['error', `${AT}.${path}`]]);
+
+        const good = await savePage(protocol, gridList(properties('subject')));
+        expect(good).toMatchObject({ success: true });
+        expect('advisories' in good, JSON.stringify(good.advisories)).toBe(false);
+        expect(validated(gridList(properties('subject')))).toEqual([]);
+    });
+
+    it.each<[string, Record<string, unknown>, string]>([
+        ['the default tab of an ungrouped grid', openTab('subjcet', true), TAB_PATH],
+        ['the search fields of an ungrouped grid', { searchableFields: ['subjcet'] }, 'searchableFields[0]'],
+    ])('saves %s, and returns the advisory', async (_slot, properties, path) => {
+        const { protocol, rows } = host();
+        const result = await savePage(protocol, gridList(properties));
+        expect((result.advisories ?? []).map((a: any) => [a.rule, a.severity, a.path])).toEqual([['page-field-unknown', 'warning', `${AT}.${path}`]]);
         expect(activePages(rows)).toHaveLength(1);
     });
 

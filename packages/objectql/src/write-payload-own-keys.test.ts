@@ -3,7 +3,8 @@
 // A check judges the row that is written: every later reader of a write reads
 // one image of the row. A row that would present a readable column that is not
 // its own is reduced to its own columns, so no check weighs a value the write
-// never keeps; an ordinary row is left as it is.
+// never keeps. The row is always the write's own copy, so nothing the write puts
+// into it comes back as the caller's value when the caller sends the row again.
 
 import { describe, it, expect } from 'vitest';
 import { ObjectQL } from './engine.js';
@@ -34,14 +35,20 @@ function recordingDriver() {
 const RESERVED = '__proto__';
 
 describe('writePayloadOwnKeys — a row reduced to the keys that are its own', () => {
-    it('leaves a plain row as the same reference', () => {
+    it('copies a plain row, so that what the write puts into it stays out of the caller\'s', () => {
         const row = { a: 1, b: { nested: true } };
-        expect(writePayloadOwnKeys(row)).toBe(row);
+        const out = writePayloadOwnKeys(row);
+        expect(out).not.toBe(row);
+        expect(out).toEqual(row);
+        expect(out.b).toBe(row.b);
     });
 
-    it('leaves a null-prototype row as the same reference', () => {
+    it('copies a null-prototype row to a plain record', () => {
         const row = Object.assign(Object.create(null), { a: 1 });
-        expect(writePayloadOwnKeys(row)).toBe(row);
+        const out = writePayloadOwnKeys(row);
+        expect(out).not.toBe(row);
+        expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+        expect(out).toEqual({ a: 1 });
     });
 
     it('reduces a class instance to a plain record, keeping its own data and dropping what it reads through its prototype', () => {
@@ -92,9 +99,16 @@ describe('writePayloadOwnKeys — a row reduced to the keys that are its own', (
         expect(Object.keys(out[0])).toEqual(['code']);
     });
 
-    it('writeDataOwnKeys hands back the caller\'s own array when no row changed', () => {
+    it('writeDataOwnKeys hands back a new batch of new rows, in the same order', () => {
         const batch = [{ code: 'a' }, { code: 'b' }];
-        expect(writeDataOwnKeys(batch)).toBe(batch);
+        const out = writeDataOwnKeys(batch);
+        expect(out).toEqual(batch);
+        expect(out).not.toBe(batch);
+        out.forEach((row, i) => expect(row).not.toBe(batch[i]));
+    });
+
+    it('writeDataOwnKeys returns a value that is no row as it is', () => {
+        for (const value of [null, undefined, 'x', 7]) expect(writeDataOwnKeys(value)).toBe(value);
     });
 });
 
@@ -187,4 +201,29 @@ describe('the engine reads a written row by its own columns', () => {
         expect((updates.at(-1) as any).code).toBe('b');
         expect((updates.at(-1) as any).owner_id ?? null).toBeNull();
     });
+
+    // [#48146] A middleware fills the owner into the row it is handed, as the security
+    // plugin does. The caller's object must not keep it: an import sends it again.
+    const stampOwner = (ql: any) => ql.registerMiddleware(async (opCtx: any, next: any) => {
+        for (const row of (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data])) row.owner_id = 'platform';
+        await next();
+    }, { object: 'wpk_doc' });
+    const doors: Array<[string, (ql: any, row: Record<string, unknown>) => Promise<unknown>]> = [
+        ['insert, one row', (ql, row) => ql.insert('wpk_doc', row, SYS)],
+        ['insert, several rows', (ql, row) => ql.insert('wpk_doc', [row], SYS)],
+        ['insertMany', (ql, row) => ql.insertMany('wpk_doc', [row], SYS)],
+        ['update by id', (ql, row) => ql.update('wpk_doc', row, { where: { id: 'r1' }, ...SYS })],
+        ['update with multi', (ql, row) => ql.update('wpk_doc', row, { multi: true, where: {}, ...SYS })],
+    ];
+    for (const [door, write] of doors) {
+        it(`what a middleware puts into the row is stored and is not in the caller's row: ${door}`, async () => {
+            const { ql, creates, updates } = await engine();
+            await ql.insert('wpk_doc', { id: 'r1', code: 'a' }, SYS);
+            stampOwner(ql);
+            const row = { code: 'b' };
+            await write(ql, row);
+            expect(row).toEqual({ code: 'b' });
+            expect(((door.startsWith('update') ? updates : creates).at(-1) as any).owner_id).toBe('platform');
+        });
+    }
 });

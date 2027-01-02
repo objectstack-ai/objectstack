@@ -269,10 +269,13 @@ async function valuesThatAreNoRecord(
         const fields = (served?.fields ?? {}) as Record<string, { type?: string } | undefined>;
         const title = resolveDisplayField({ nameField: served?.nameField, displayNameField: served?.displayNameField } as never);
         return await readReferenceValues(values, {
-          rowsBy: async (groupBy, condition) => (await aggregate(target, {
+          rowsBy: async (groupBy, condition, mark) => (await aggregate(target, {
             where: condition,
             groupBy,
-            aggregations: [{ function: 'count', field: 'id', alias: '_c' }],
+            aggregations: [
+              { function: 'count', field: 'id', alias: '_c' },
+              ...(mark ? [{ function: 'count' as const, field: 'id', alias: '_m', filter: mark }] : []),
+            ],
           })) as Record<string, unknown>[],
           idType: fields.id?.type,
           nameField: title !== undefined && fields[title] && !isVirtualSearchField(fields[title]) ? title : undefined,

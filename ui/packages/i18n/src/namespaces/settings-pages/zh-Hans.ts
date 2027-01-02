@@ -406,6 +406,13 @@ const zh = {
       connect: '连接',
     },
   },
+  // The Organization section of Setup → Company Information (objectstack#48185).
+  companyOrganization: {
+    title: "组织",
+    nameHelp: "邀请邮件和邀请页上显示这个名称。系统里有多个组织时，控制台也显示它。",
+    logoHelp: "组织自己的徽标。登录页和首页顶部的徽标是另一项设置。",
+    noLogo: "没有徽标",
+  },
 };
 
 export default zh;

@@ -16,7 +16,7 @@
  *    own (ADR-0102 D2). Only the compiled engine code is handed over (D3).
  *  - **Host calls are answered here**, in the async context the run was started
  *    in, so an ambient transaction is still joined. `ctx.api`, the transaction
- *    handles, `ctx.log` and the two doors never leave this thread; the worker
+ *    handles, `ctx.log` and the three doors never leave this thread; the worker
  *    holds a number for a transaction and an error, never the object. Waiting
  *    for an answer is idle time on the worker, so it is not charged to the CPU
  *    budget (ADR-0102 D1), as in process.
@@ -28,7 +28,7 @@
  *    process, as hooks and actions do, said once at `warn` with the reason.
  *
  * What crosses is the surface a job body has: `api`, `log`, `crypto`, `email`,
- * `activity` and the plain values of its context. `ctx.crypto.randomUUID()`
+ * `activity`, `workCalendar` and the plain values of its context. `ctx.crypto.randomUUID()`
  * answers from the worker's own generator, because the call is synchronous.
  */
 
@@ -40,6 +40,7 @@ import { Worker } from 'node:worker_threads';
 import { runWithLockWaitLimit } from '@objectstack/core';
 import type { HookBodyCapability } from '@objectstack/spec/data';
 
+import { maintainedSpanOf, type MaintainedSpan } from './maintained-span.js';
 import { rememberBodyErrorPosition, type BodyErrorPosition } from './body-error-position.js';
 import type { ScriptContext, ScriptOrigin, ScriptResult } from './script-runner.js';
 import {
@@ -77,6 +78,8 @@ export interface JobRunSeams {
   log: boolean;
   email: boolean;
   activity: boolean;
+  workCalendar: boolean;
+  notification: boolean;
 }
 
 /** The one message a worker is started for. */
@@ -93,7 +96,10 @@ export type JobHostCall =
   | { on: 'api'; object: string; method: string; args: unknown[]; tx?: number }
   | { on: 'begin' }
   | { on: 'commit' | 'rollback'; tx: number }
-  | { on: 'email' | 'activity'; input: unknown };
+  | { on: 'email' | 'activity' | 'workCalendar' | 'notification'; input: unknown };
+
+/** The one function of each door. */
+const DOOR_FUNCTION = { email: 'send', activity: 'append', workCalendar: 'workingDays', notification: 'send' } as const;
 
 /** What a host call came to. */
 export type JobHostAnswer =
@@ -277,7 +283,7 @@ function serveRun(worker: Worker, run: JobRun, ctx: ScriptContext, wasm: Compile
         return { none: true };
       default: {
         const door = ctx[call.on] as unknown as Record<string, (input: unknown) => Promise<unknown>>;
-        return { json: safeJsonStringify(await door[call.on === 'email' ? 'send' : 'append'](call.input)) };
+        return { json: safeJsonStringify(await door[DOOR_FUNCTION[call.on]](call.input)) };
       }
     }
   };
@@ -347,6 +353,8 @@ function serveRun(worker: Worker, run: JobRun, ctx: ScriptContext, wasm: Compile
         log: ctx.log !== undefined,
         email: seamIs(ctx.email, 'send'),
         activity: seamIs(ctx.activity, 'append'),
+        workCalendar: seamIs(ctx.workCalendar, 'workingDays'),
+        notification: seamIs(ctx.notification, 'send'),
       },
       wasm,
     } satisfies JobHostMessage);
@@ -369,7 +377,7 @@ interface CrossingError {
   /** What the value was: a `SandboxError`, another `Error`, or a thrown non-error. */
   is: 'sandbox' | 'error' | 'value';
   message: string;
-  own: { name?: unknown; code?: unknown; fields?: unknown; status?: unknown; userMessage?: unknown; innerMessage?: unknown };
+  own: { name?: unknown; code?: unknown; fields?: unknown; status?: unknown; userMessage?: unknown; innerMessage?: unknown } & Partial<MaintainedSpan>;
   marks?: SandboxErrorMarks;
 }
 
@@ -386,6 +394,7 @@ export function encodeError(err: unknown): string {
       status: e?.status,
       userMessage: e?.userMessage,
       innerMessage: e?.innerMessage,
+      ...maintainedSpanOf(err),
     },
     marks: readSandboxErrorMarks(err),
   } satisfies CrossingError);

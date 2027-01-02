@@ -520,6 +520,12 @@ export interface UpdateIncrementOptions {
  *   is on a datasource no engine transaction covers (any but the default one).
  *   SQLite declares the bit: it has one writer at a time, so the same code runs
  *   there.
+ * - **A driver with short transactions only** (`supports.lockRowsInShortTransaction`,
+ *   Turso's remote transport) holds the records inside one that is open:
+ *   `ctx.api.transaction` or an atomic batch. Elsewhere the read is refused,
+ *   `501 NOT_IMPLEMENTED` and not 428, because `engine.transaction()` opens none
+ *   there and the hook of a single save cannot be given one. A `before*` hook
+ *   that opens one itself is refused too: it ends before the save is written.
  * - **Order.** Several records are held in id order, whatever order the query
  *   asks for, so two transactions that hold the same records queue instead of
  *   deadlocking. The answer keeps the query's order.

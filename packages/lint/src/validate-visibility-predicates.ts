@@ -566,6 +566,21 @@
  * `visibility-root-mislayered` stands down, for exactly that subtree. An element
  * beside it, and one under an OBJECT data source, keeps the advisory.
  *
+ * ## One tab of a `page:tabs` (#47847)
+ *
+ * `properties.items[].visibleWhen` shows or hides one tab, and the console hides
+ * the tab from every viewer when it cannot be evaluated. It is judged for what
+ * no binding can repair, with the component's ids and wording: syntax, an
+ * unregistered function, a refused `has()` argument and a type fault. Size is
+ * `validate-page-predicate-bounds.ts`' verdict, which reads this slot already.
+ *
+ * The judgments about names stop at the component. The tab's evaluator binds
+ * more (`PageTabsProps.items[].visibleWhen`): the record's own fields are there
+ * as bare names, so `status == 'open'` answers, and `data` is the record. And
+ * `record.a == 1 || page.x != ''` answers on some records with no variable `x`.
+ * A text holding `${` is not judged either: the console still reads that older
+ * spelling, and it works.
+ *
  * ## A `page.NAME` the page does not declare (#28725)
  *
  * `page` is a declared root on a page component (`VIEW_PAGE_EXTRA_ROOTS`), so
@@ -713,6 +728,13 @@ interface VisibilitySubject {
 }
 
 type AnyRec = Record<string, unknown>;
+
+/**
+ * [#47847] The console evaluates a bare text that holds this with its older
+ * reader, not as CEL, so the engine's refusal of it says nothing about a slot
+ * inside a component's `properties`.
+ */
+export const LEGACY_TEMPLATE_HOLE = '${';
 
 /**
  * The canonical predicate key (ADR-0089), and the one read.
@@ -921,6 +943,12 @@ const ELEMENT_SURFACE: SyntaxSurface = {
 /** The same remedies on a page component, which the console hides on a fault. */
 const PAGE_SURFACE: SyntaxSurface = { ...ELEMENT_SURFACE, consequence: NEVER_EVALUATES_ON_PAGE };
 
+/** [#47847] And on one tab of a `page:tabs`, hidden on a fault, header and panel. */
+const TAB_SURFACE: SyntaxSurface = {
+  ...ELEMENT_SURFACE,
+  consequence: 'so it never evaluates and the tab is hidden from every viewer',
+};
+
 const NAV_SURFACE: SyntaxSurface = {
   consequence: 'so it never evaluates and the entry is hidden from every viewer',
   // The spec's own example on the nav `visible` key (`app.zod.ts`).
@@ -1091,7 +1119,7 @@ function navEngineRefusalFinding(source: string, refusal: EngineRefusal, where: 
  * over-budget predicate. Same defect family as #7073 at the producer and
  * #6778 / PR #6831 on the RLS side.
  */
-function celRefusal(source: string): CelRefusal | null {
+export function celRefusal(source: string): CelRefusal | null {
   // A blank predicate is not a fault at all. The front end answers `empty` for a
   // whitespace-only source, and without this the rule would report
   // `visibleWhen: '   '` — which is "no predicate", exactly what the author
@@ -1587,6 +1615,7 @@ function checkElement(
   literalRhs = false,
   pageVariables?: ReadonlySet<string>,
   bindsApiData = false,
+  onTab = false,
 ): void {
   // (1) mis-layered binding root — check the effective predicate (canonical wins)
   // against the root expected for this layer.
@@ -1600,7 +1629,7 @@ function checkElement(
   const rule = MISLAYER_BY_LAYER[layer];
   const onPage = subject.surface === 'page';
   const outcome = onPage ? 'the component is hidden from every viewer' : 'the element always renders';
-  const surface = onPage ? PAGE_SURFACE : ELEMENT_SURFACE;
+  const surface = onTab ? TAB_SURFACE : onPage ? PAGE_SURFACE : ELEMENT_SURFACE;
   // [#45680] `data` is bound here when an `api` data source binds it — see the
   // module note, §`data` under an `api` data source.
   const bound = bindsApiData && rule.forbiddenRoot === 'data';
@@ -1627,7 +1656,8 @@ function checkElement(
   // predicate that is flawless CEL and merely over a `DEFAULT_LIMITS` bound gets
   // a SIZE finding under its own id; only a genuine dialect/syntax fault keeps
   // the wording (and the id) #6253 shipped.
-  if (source && refusal?.kind === 'bounds') {
+  // A tab's size is `validatePagePredicateBounds`' finding (#47847).
+  if (source && refusal?.kind === 'bounds' && !onTab) {
     findings.push(overBudgetFinding(refusal, where, path, surface, CANONICAL_ROOT_BY_LAYER[layer]));
   }
   if (source && refusal?.kind === 'syntax') {
@@ -1780,7 +1810,9 @@ function checkElement(
   // is false, because the literal reading works today. `literalRhs` is set only
   // where that replacement rule actually fires, so the token is never silenced,
   // only diagnosed once.
-  if (source && !refusal) {
+  //
+  // #47847 — and not on a tab, where the record's fields are bound bare.
+  if (source && !refusal && !onTab) {
     const unbound = firstUnboundReference(source, literalRhs);
     if (unbound?.rooted) {
       // [#22212] The same failure through a namespace: `foo.x` resolves to
@@ -1825,6 +1857,16 @@ function checkElement(
 function hasApiDataSource(component: AnyRec): boolean {
   const dataSource = component.dataSource;
   return !!dataSource && typeof dataSource === 'object' && (dataSource as AnyRec).provider === 'api';
+}
+
+/** [#47847] The items of a `page:tabs` whose `visibleWhen` the console reads as CEL. */
+function tabItems(component: AnyRec): Array<{ item: AnyRec; index: number }> {
+  const props = component.properties as AnyRec | null | undefined;
+  if (component.type !== 'page:tabs' || !props || typeof props !== 'object' || !Array.isArray(props.items)) return [];
+  return props.items.flatMap((item: unknown, index: number) => {
+    const source = isFieldObject(item) ? celPredicateSource(item[CANONICAL]) : undefined;
+    return source === undefined || source.includes(LEGACY_TEMPLATE_HOLE) ? [] : [{ item: item as AnyRec, index }];
+  });
 }
 
 /** A section field entry is either a bare field name or `{ field, visibleWhen, … }`. */
@@ -1973,6 +2015,15 @@ export function validateVisibilityPredicates(
       // a metadata-editing form, so `opts.layer` is the only answer available
       // (#7815).
       checkElement(component, where, pageSubject, path, declaredLayer, findings, false, pageVariables, bindsApiData);
+
+      // [#47847] The condition of each tab — module note, §One tab of a `page:tabs`.
+      // `runtime` always: a tab binds the record, whatever the caller's layer.
+      for (const tab of tabItems(component)) {
+        checkElement(
+          tab.item, `${where} · page:tabs`, pageSubject, `${path}.properties.items[${tab.index}].visibleWhen`,
+          'runtime', findings, false, undefined, true, true,
+        );
+      }
     }
   }
 
@@ -2001,7 +2052,7 @@ export function validateVisibilityPredicates(
 }
 
 /**
- * [#28663] A nav entry's `visible` as CEL source, or `undefined` when it is not
+ * [#28663] A nav entry's `visible`, or a tab's `visibleWhen` (#47847), as CEL source, or `undefined` when it is not
  * a CEL predicate. A bare string is CEL by the spec's shorthand
  * (`EvaluatedExpressionInputSchema`) and the console reads it so since #27457;
  * a `{ dialect: 'cel', source }` envelope is the parse's own spelling of the
@@ -2009,7 +2060,7 @@ export function validateVisibilityPredicates(
  * reading, not CEL, so this rule has no verdict on it; a boolean is not a
  * predicate at all.
  */
-function navPredicateSource(v: unknown): string | undefined {
+function celPredicateSource(v: unknown): string | undefined {
   if (typeof v === 'string') return v;
   if (v && typeof v === 'object' && (v as AnyRec).dialect === 'cel' && typeof (v as AnyRec).source === 'string') {
     return (v as AnyRec).source as string;
@@ -2036,7 +2087,7 @@ function walkNavPredicates(
     if (!nav || typeof nav !== 'object' || Array.isArray(nav)) continue;
     const entry = nav as AnyRec;
     const navPath = `${basePath}[${i}]`;
-    const source = navPredicateSource(entry.visible);
+    const source = celPredicateSource(entry.visible);
     const refusal = source ? celRefusal(source) : null;
     const engineSays = source && !refusal ? engineRefusal(source) : null;
     if (source && (refusal || engineSays)) {

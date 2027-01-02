@@ -30,6 +30,13 @@ describe('companySettingsManifest', () => {
     expect(byKey('country').pattern).toBe('^[A-Za-z]{2}$');
   });
 
+  it('the legal name says what it is for, and that it starts as the organization\'s name (#48185)', () => {
+    const specs = companySettingsManifest.specifiers as any[];
+    const help = specs.find((s) => s.key === 'legal_name').description;
+    expect(help).toMatch(/for contracts and invoices/);
+    expect(help).toMatch(/Until you save one, it is the same as the organization's name/);
+  });
+
   it('country declares the iso_3166_alpha2 value domain (#6579)', () => {
     // #5712's fourth case: the description promised ISO 3166-1 all along while
     // `^[A-Za-z]{2}$` constrained shape only (`ZZ` and `UK` passed the write

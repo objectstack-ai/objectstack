@@ -759,13 +759,14 @@ export const HookSchema = lazySchema(() => strictObject(
    * `js` body granted `email.send` is refused at parse
    * (`refuseHookBodyMailGrant`). Mail on a record change goes through an
    * action, a job or a flow. A hook body may add a timeline entry
-   * (`activity.append`); the entry commits or rolls back with the write.
+   * (`activity.append`) and send a notification (`notification.send`); each
+   * commits or rolls back with the write.
    */
   body: HookBodySchema.optional().describe(
     'Hook body — expression (L1) or sandboxed JS (L2). A hook body cannot send mail: a js body granted ' +
       'email.send is refused, because a message cannot be taken back if the write that runs the hook rolls ' +
       'back; send mail on a record change from an action, a job or a flow. A hook body may add a timeline ' +
-      'entry (activity.append), which commits or rolls back with the write.',
+      'entry (activity.append) and send a notification (notification.send), each of which commits or rolls back with the write.',
   ),
 
   /**
@@ -2030,7 +2031,7 @@ export const HookContextSchema = lazySchema(() => z.object({
    * Usage in hooks — this example COMPILES, and is pinned as a compile probe
    * by `contracts/scoped-context.test.ts` so that it keeps doing so:
    *
-   *   const owner = await ctx.api?.object('user').findOne({
+   *   const owner = await ctx.api?.object('sys_user').findOne({
    *     where: { id: ctx.input.owner_id },
    *   });
    *

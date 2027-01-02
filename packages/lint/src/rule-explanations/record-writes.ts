@@ -256,8 +256,9 @@ const BODY_GATES_PARAGRAPH =
   'The sandbox gates these calls, each behind its own token: the `ctx.api.object(…)` read leaves (`find`, ' +
   '`findOne`, `count`, `aggregate`) behind `api.read`, the write leaves behind `api.write`, ' +
   '`ctx.api.transaction(…)` behind `api.transaction`, `ctx.log.debug|info|warn|error(…)` behind `log`, ' +
-  '`ctx.crypto.randomUUID()` behind `crypto.uuid`, `ctx.email.send(…)` behind `email.send` and ' +
-  '`ctx.activity.append(…)` behind `activity.append`. A `find` or `findOne` with `lockRows: true` holds its ' +
+  '`ctx.crypto.randomUUID()` behind `crypto.uuid`, `ctx.email.send(…)` behind `email.send`, ' +
+  '`ctx.activity.append(…)` behind `activity.append`, `ctx.workCalendar.workingDays(…)` behind `calendar.read` and ' +
+  '`ctx.notification.send(…)` behind `notification.send`. A `find` or `findOne` with `lockRows: true` holds its ' +
   'records against other writers, so it needs `api.write` beside `api.read`; without it a hook body is warned about ' +
   'under this id, and an action body under `action-body-write-capability-undeclared`. A ' +
   'call the body was not granted throws at the call site with `403 INSUFFICIENT_PRIVILEGES`.';
@@ -458,6 +459,31 @@ export const SEED_RECORD_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
     'To fix it, spell the key as the field it means, declare the field on the object, or remove the ' +
       'key. `defineSeed` refuses such a key when it runs; this rule asks the same of a plain ' +
       '`data: [{ object, records }]` entry and of a seed saved at the runtime save door.',
+  ],
+};
+
+export const SEED_NEEDED_ROW_NAMES_SAMPLE_EXPLANATION: RuleExplanation = {
+  rule: 'seed-needed-row-names-sample',
+  covers: 'why a seed row the app needs should not link to a sample row',
+  paragraphs: [
+    'A dataset with `sample: false` holds rows the app needs on every installation. Every other dataset is ' +
+      'sample data: a company purges it, and an install can leave it out. A needed row that names a sample row ' +
+      'in a reference field then has nothing to link to. The load leaves an optional link empty and refuses a ' +
+      'row whose link is required.',
+    'To fix it, move the row it names to a dataset with `sample: false`, or take the link out. An optional ' +
+      'link that may be empty can stay: this is a warning.',
+  ],
+};
+
+export const SEED_NEEDED_OBJECT_NOT_OWN_EXPLANATION: RuleExplanation = {
+  rule: 'seed-needed-object-not-own',
+  covers: 'why `sample: false` is for the objects of the package itself',
+  paragraphs: [
+    'A dataset with `sample: false` holds rows that come with the app on every installation, also where nobody ' +
+      'asked for sample data. A package marks as needed only data of its own objects: an object it defines, not a ' +
+      'platform object, one of another package, or one it only extends. `os validate`, `os lint` and `os build` ' +
+      'refuse any other dataset with the key, and the install does too.',
+    'To fix it, leave the key away. The rows then load as sample data.',
   ],
 };
 
@@ -684,8 +710,8 @@ export const FLOW_SCRIPT_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
     'A `script` step computes a value and returns it. Its `body` may write to the log (`log`) and make an id ' +
       '(`crypto.uuid`), each named in `body.capabilities`; the sandbox refuses a call that is not named there, ' +
       'at every run that reaches it, and the step fails.',
-    'The step has no access to records, mail or activity, so naming `api.read`, `api.write`, `email.send` or ' +
-      '`activity.append` is refused as well. The other steps of the flow do that work: read a record with ' +
+    'The step has no access to records, mail, activity, notifications or the working calendar, so naming `api.read`, `api.write`, ' +
+      '`email.send`, `activity.append`, `calendar.read` or `notification.send` is refused as well. The other steps of the flow do that work: read a record with ' +
       '`get_record` before the script and pass its value in `inputs`, write the returned value with ' +
       '`create_record` or `update_record`, and send a message with `notify`.',
   ],

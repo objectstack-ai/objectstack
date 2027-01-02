@@ -974,8 +974,9 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // stored JSON text as a substring.
     //
     // Those refusals fire at COMPILE time, and `'unknown'` is also what a
-    // NON-SQL datasource (memory, mongodb) answers. There the plugin's raw-SQL
-    // bridge would have answered `RAW_SQL_UNSUPPORTED` at EXECUTE time and
+    // datasource answers whose driver names no dialect and may run no SQL (a
+    // plugin's driver). There the raw-SQL bridge
+    // would have answered `RAW_SQL_UNSUPPORTED` at EXECUTE time and
     // `AnalyticsService` would have handed the query to the ObjectQL strategy,
     // whose engine answers membership. The compile-time refusal preempted that
     // hand-off and refused a query the platform answers. So the query routes
@@ -1277,8 +1278,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
    * `JSON_COLUMN_INCOMPATIBLE_OPERATORS`, or implicit equality, on a JSON-stored
    * field (`json-column-comparison-refusal.ts`). It needs no JSON function, and
    * on a named dialect it refuses; on `'unknown'` the query is declined here
-   * instead, so a non-SQL datasource keeps its engine's answer (`driver-memory`
-   * refuses the same operators, and `driver-mongodb` answers them) rather than
+   * instead, so a non-SQL datasource keeps its engine's answer rather than
    * meeting this compiler's refusal ahead of the hand-off.
    *
    * It reads every filter this strategy would compile through those emitters:
@@ -1893,8 +1893,8 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
         this.resolveFieldSql(cube, td.dimension, tableName, joins);
         if (td.dateRange) {
           // [#16322] The STRING arm is the CLOSED preset vocabulary (#16041),
-          // lowered by the ONE shared resolver `driver-memory` and the ObjectQL
-          // strategy also call — so one dashboard's `last_30_days` opens on the
+          // lowered by the ONE shared resolver the ObjectQL strategy also
+          // calls — so one dashboard's `last_30_days` opens on the
           // same instant on every backend — and REFUSED with the ADR-0112
           // `400 ANALYTICS_DATE_RANGE_UNRECOGNIZED` envelope when it is not a
           // preset name. ⛔ It used to become the point window

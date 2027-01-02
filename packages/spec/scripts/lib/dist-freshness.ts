@@ -133,7 +133,7 @@ export type DistReadMode = 'generate' | 'check';
  * Finds the LAST `packages` path segment and takes EVERYTHING after it. The
  * workspace nests some packages one directory down (`packages/drivers/*`,
  * `packages/services/*`), and taking only the next segment named the group
- * directory: a stale `packages/drivers/driver-memory` was reported as
+ * directory: a stale `packages/drivers/driver-sql` would be reported as
  * `packages/drivers`, a path that holds no `src` and no `dist` (#31112).
  *
  * "Last", so a path with an ancestor directory also named `packages`

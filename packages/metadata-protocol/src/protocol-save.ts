@@ -100,6 +100,7 @@ import type { SaveMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange } from './protocol-stored-expression-fill.js';
 import { captureFlowBareAddresses } from './protocol-flow-address-advisory.js';
+import { jobNotScheduledAdvisory } from './protocol-job-schedule-advisory.js';
 import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
 import { reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
@@ -2254,6 +2255,9 @@ export class ProtocolSaveFacet {
             ...((singularType === 'object' || singularType === 'object_extension') && request.plannedObjectNames !== undefined
                 ? { pending: { objectNames: request.plannedObjectNames } }
                 : {}),
+            // [#48246] The datasets the same install writes, or a carried body binds already.
+            ...(request.plannedDatasetNames !== undefined ? { plannedDatasetNames: request.plannedDatasetNames } : {}),
+            ...(request.carriedDatasetNames !== undefined ? { carriedDatasetNames: request.carriedDatasetNames } : {}),
             // [#20611] The redaction context. The read path withholds a
             // credential from every served definition (a flow's start-node
             // `config.secret`), so a body saved back after a read arrives
@@ -2926,6 +2930,9 @@ export class ProtocolSaveFacet {
             // other nodes serve the change while the rows are written; before
             // the answer, which reports the counts.
             saveNotices.push(...await fillStoredExpressionChange(storedExpressions, { storageRefused: storageSyncRefused }));
+            // [#48223] A job that is stored and not scheduled says so here, as the batch publish does on the job's element.
+            const schedule = jobNotScheduledAdvisory(singularTypeForRepo, request.name, projectionApplied, request.item, request.userTextLocales ?? []);
+            if (schedule) saveNotices.push(schedule);
             // [ADR-0153 D3] A job this save switched on beside another that
             // writes the same records, or off, is told so.
             for (const { issue } of sharedSyncs?.notices(request.userTextLocales ?? []) ?? []) saveNotices.push(issue);

@@ -549,6 +549,10 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
     try {
       const target = action.target || action.name;
       const params = action.params || {};
+      const fieldsOf = async (name: string | undefined) => {
+        await metadata.ensureType('object').catch(() => []);
+        return withKnownObjects(objects, metadata.objects).find((o: any) => o?.name === name)?.fields;
+      };
 
       // Absolute HTTP target — bypass dataSource. A DECLARED action whose
       // target is a path on this origin goes through the action door, so the
@@ -619,6 +623,17 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         // subject row's id and the params bag — the row stash and everything
         // built below stay out of it.
         const doorObject = action.objectName || objApiName;
+        // objectstack#46838 — what the dialog was filled with and nobody
+        // entered is sent as the record holds it now. A read that fails leaves
+        // the values as they are.
+        if (doorObject && rowRecord && action.actionParams) {
+          const objectFields = await fieldsOf(doorObject);
+          Object.assign(resolvedParams, await import('../utils/writeActionFields.js')
+            .then((m) => m.currentActionValues({
+              dataSource, objectName: doorObject, recordId: rowRecord.id, values: resolvedParams, action, row: rowRecord, objectFields,
+            }))
+            .catch(() => null));
+        }
         if (isSameOriginApiTarget(targetStr) && doorObject && action.name) {
           // Ask the store for the object type BEFORE the lookup, as the flow
           // launch does: "this click names no declared action" is then an
@@ -774,9 +789,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
       // expanded, for the write and for its Undo. They are looked up the way the
       // param dialog looks them up: the caller's `objects` first, then the
       // console's metadata store, asked to load before it answers.
-      if (action.actionParams || action.undoable) await metadata.ensureType('object').catch(() => []);
-      const objectFields = withKnownObjects(objects, metadata.objects)
-        .find((o: any) => o?.name === obj)?.fields;
+      const objectFields = action.actionParams || action.undoable ? await fieldsOf(obj) : undefined;
 
       let write: ActionFieldsWrite | undefined;
       if (obj && typeof dataSource?.execute === 'function') {

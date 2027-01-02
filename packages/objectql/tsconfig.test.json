@@ -11,7 +11,7 @@
 // against the build config puts 536 files in the program and **0** of the
 // package's 251 `*.test.ts` files among them, while 50 `src/**` non-test files
 // ARE there — so the zero is the `exclude` line, not a probe that sees nothing.
-// The directional control is `packages/drivers/driver-memory`, whose tsconfig
+// The directional control was `packages/drivers/driver-memory` (deleted since, #47616), whose tsconfig
 // carries no test exclusion: the same probe puts **38 of its 38** test files in
 // the program. `pnpm --filter @objectstack/objectql typecheck` exiting 0 was a
 // true sentence carrying no information about any test file in this package.

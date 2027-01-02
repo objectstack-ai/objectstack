@@ -54,6 +54,7 @@ import {
 } from './objectDesignerTabs.js';
 import { SyncRunsPanel } from '../sync-wizard/SyncRunsPanel.js';
 import { RECORDS_SCROLLBAR_VISIBLE, revealColumn } from './recordsGridChrome.js';
+import { OwnTextsUnread } from '../OwnTextsUnread.js';
 import { StudioRefusalStrip } from './StudioRefusalStrip.js';
 import { pairIdOf } from './AutomationsFlowRail.js';
 import {
@@ -109,7 +110,7 @@ import {
 } from '../metadata-admin/inspector-registry.js';
 import type { FormViewSpec } from '../metadata-admin/form-spec.js';
 import { useMetadataClient, useMetadataTypes } from '../metadata-admin/useMetadata.js';
-import { publishedPinOf, isPublishConflictKeptEditing, readDraftForSave, useDraftSaveGuard, loadDraftPinSchemas } from '../metadata-admin/DraftConflictDialog.js';
+import { publishedBasis, publishedPinOf, isPublishConflictKeptEditing, readDraftForSave, useDraftSaveGuard, loadDraftPinSchemas } from '../metadata-admin/DraftConflictDialog.js';
 import {
   authoredObjectBuffer,
   authoredPublishedObject,
@@ -125,7 +126,7 @@ import {
 } from '../metadata-admin/draftVerdict.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import { useObjectTranslation, useReloadAppTranslations } from '@object-ui/i18n';
-import { holdsTexts, pendingMatches, textsUnreadSentence, useHeldEdits, useHeldTextNote } from '../ownItemTexts.js';
+import { holdsTexts, pendingMatches, useHeldEdits, useHeldTextNote } from '../ownItemTexts.js';
 import { publishSavedItem, readPublishedPin, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
 import { agreedTo, irreversibleFieldChanges, type ConfirmedRemovals } from './objectSaveConfirm.js';
 import { useIrreversibleChangesConfirm } from './useIrreversibleChangesConfirm.js';
@@ -750,6 +751,7 @@ export function DataPillar({
     publish: publishObj,
     // objectstack#37440 — the version the buffer's own Save wrote, which pins its publish.
     heldDraftVersion: heldObjDraftVersion,
+    liveBody: liveObj,
     dialog: objConflictDialog,
   } = useDraftSaveGuard(client, reloadObjDraft);
   // objectstack#28575 — the extension buffer's own guard, pinned by its draft read at the pair.
@@ -914,7 +916,14 @@ export function DataPillar({
         // objectui#11773 — the next save is pinned to what the draft read served.
         recordObjRead('object', current.name, packageId, draftRead.pin);
         // objectstack#36601 — …and its publish to the published row the layers served.
-        recordObjPublished('object', current.name, packageId, publishedPinOf(pinSchemas, layRaw));
+        // [ADR-0171 D5] …whose own document a Save puts what went live since into.
+        recordObjPublished(
+          'object',
+          current.name,
+          packageId,
+          publishedPinOf(pinSchemas, layRaw),
+          publishedBasis(layRaw, (layers) => dropServedPicklistOptions(authoredPublishedObject(layers as ObjectLayers)), readLayers),
+        );
         // objectui#11272 — the buffer installed is clean, as every pillar's
         // is: an edit a period began while it was another object's is dropped
         // with it, never sent as this object's.
@@ -1706,7 +1715,11 @@ export function DataPillar({
           order: 0,
           dirty,
           held: objSaveHeld,
-          save: () => doSave(),
+          // objectstack#47973 — refused before the object is written: its names and their translations stay as they were.
+          save: async () =>
+            (await fieldTranslations.blocked(client)) || (await ownTexts.blocked(client))
+              ? { kind: 'refused', reason: t('designer.field.translationPendingDraft', locale) }
+              : doSave(),
           cancel: () => {
             setDestructive(null);
             reloadObjDraft();
@@ -1738,6 +1751,8 @@ export function DataPillar({
         }
       : null,
   );
+  // ADR-0171 D5 — the object as its Save just made it live, with what came in.
+  const objNow = () => (current ? liveObj('object', current.name, packageId) : null);
   // objectstack#39470 — a base field's label typed outside the source
   // language, staged as that language's translation in the pair and written
   // by the same Save, after the extension. objectstack#47973 — on an object of
@@ -1753,7 +1768,7 @@ export function DataPillar({
         : customization
           ? extPairFor(customization)
           : Promise.reject(new Error('no customization pair')),
-    own: readOnly ? null : { packageId, fieldsNow: () => objStoredRef.current?.fields },
+    own: readOnly ? null : { packageId, fieldsNow: () => (objNow() ?? objStoredRef.current)?.fields, settled: () => objNow() !== null || !dirty },
     client,
     locale,
     savedFields: objDraft.fields,
@@ -1800,9 +1815,9 @@ export function DataPillar({
           held: null,
           save: async (): Promise<StudioSaveResult> => {
             // The object's own save was refused: its new name is not live, so its translation waits too.
-            if (ownTexts.held && !pendingMatches(objStoredRef.current ?? {}, ownTexts.pending, ownTexts.held)) return { kind: 'declined' };
+            if (dirty && ownTexts.held && !pendingMatches(objStoredRef.current ?? {}, ownTexts.pending, ownTexts.held)) return { kind: 'declined' };
             try {
-              await ownTexts.save(client, { pendingDraft: t('designer.field.translationPendingDraft', locale) });
+              await ownTexts.save(client, { pendingDraft: t('designer.field.translationPendingDraft', locale) }, objNow() ?? objStoredRef.current);
             } catch (err) {
               return { kind: 'refused', reason: err instanceof Error ? err.message : String(err) };
             }
@@ -2502,11 +2517,7 @@ export function DataPillar({
                     <Loader2 className="h-4 w-4 animate-spin" /> {t('engine.studio.loading', locale)}
                   </div>
                 ) : (
-                  <StudioRefusalStrip
-                    refusal={{ message: textsUnreadSentence(current.name, ownTexts.unread, locale) }}
-                    locale={locale}
-                    className={cn('my-3 px-3 py-2 text-xs', bodyFlush && 'mx-6')}
-                  />
+                  <OwnTextsUnread name={current.name} texts={ownTexts} locale={locale} className={cn('my-3', bodyFlush && 'mx-6')} />
                 )
               ) : viewMode === 'rules' ? (
                 <DraftVerdictContext.Provider value={rulesStanding?.verdict}>
@@ -2908,6 +2919,7 @@ export function DataPillar({
                     onClose={() => setFieldSel(null)}
                     readOnly={readOnly && !layoutWritable}
                     locale={locale}
+                    objectForm={typeForms.object}
                   />
                   </InspectorShellHostProvider>
                 ) : inspector ? (

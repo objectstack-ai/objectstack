@@ -176,6 +176,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "金額項目",
         helpText: "この表が行の下で合計する子の項目（数値または通貨項目）。親のフォームとレコードページの編集状態で使われます。未設定: 合計なし。「関連リスト」と一緒にのみ指定できます。"
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "承認待ち中に編集できる理由",
+        helpText: "承認は、レコードとその主従関係の行をロックしますが、参照項目で関連付けられた表の行はロックしません。それが意図どおりであれば、ここに理由を書いてください。該当するチェックは、警告の代わりにその理由を引用した情報を表示します。この設定自体は何もロックしません。オブジェクトの定義を読める人は誰でもこの文章を読めます。「関連リスト」と一緒にのみ指定できます。"
+      },
       "fieldGroups.collapse": {
         label: "折りたたみ",
         helpText: "セクションを折りたためるかどうか。入力フォームは設定どおりに動作します。既定のレコードページでは閲覧者がタイトル付きのグループをすべて折りたためるため、そこでは初期状態だけを決めます。collapsed は閉じた状態、それ以外は開いた状態で始まります。未設定の場合は none です。",
@@ -594,6 +598,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "sharing.controlledByParent.writeRequiresMasterRead": {
         label: "親レコードの読み取りで書き込み可",
         helpText: "オン: 親レコードを読み取れる人は、子オブジェクト自身の権限、行レベルセキュリティ、項目レベルセキュリティが許す範囲で、子レコードを挿入・更新・削除できます。オフ（デフォルト）: 子レコードのすべての書き込みに親レコードの編集権限が必要です。「所有者は編集可」と同時にオンにしないでください。この設定がそれを含みます。"
+      },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "レコードの会社内に限定",
+        helpText: "複数の会社が親レコードを共有するグループ向けです。オン: 親レコードを読み取れる人のうち、その子レコードの会社でこのオブジェクトの読み取りを役職から与えられている人と、子レコードの所有者だけが読み取れます。このオブジェクトの「すべて表示」またはレコード範囲 'org' を持つ人には適用されません。オフ（既定）: 親レコードを読み取れる人は、すべての子レコードを読み取れます。組織の会社が 2 社未満の間は何も変わりません。"
       },
       access: {
         label: "アクセス設定",
@@ -3302,8 +3310,17 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "値の引き継ぎ",
         helpText: "レコードの値をそのまま送ります。読み取り専用で表示され、編集できず、常に送信されます。「行から既定値を取得」が必要です。"
       },
+      "params.visibleWhen": {
+        label: "表示条件",
+        helpText: "ダイアログに入力された内容が条件を満たす間だけ、この入力を求めます（例: record.reason == 'duplicate'）。非表示の間は必須ではなく、値も送信されません。"
+      },
+      "params.requiredWhen": {
+        label: "必須条件",
+        helpText: "ダイアログに入力された内容が条件を満たす間、値を必須にします（例: record.reason == 'duplicate'）。"
+      },
       "params.visible": {
-        label: "表示条件"
+        label: "表示対象",
+        helpText: "条件がユーザーまたはページについて成り立つときだけ、この入力を表示します（例: 'admin' in current_user.positions）。他の入力は読み取れません。"
       },
       "params.requiresFeature": {
         label: "必要な機能",
@@ -4220,7 +4237,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.capabilities": {
         label: "ケイパビリティ",
-        helpText: "スクリプトが使える機能: api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append。"
+        helpText: "スクリプトが使える機能: api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append、calendar.read、notification.send。"
       },
       "body.memoryMb": {
         label: "メモリ上限（MB）",

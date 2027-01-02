@@ -13,7 +13,7 @@
   (CEL、`matches-filter`、RLS 谓词求值)、`plugin-pinyin-search`(落点在编译与查询核心)。
 - `objectql/src/metadata-facade.ts` 名字带 metadata,仍归本节。
 - `packages/metadata*`(加载、注册、持久化、缓存、目录)、`packages/platform-objects`。
-- `packages/drivers/driver-*`:driver-memory、driver-mongodb、driver-sql、
+- `packages/drivers/driver-*`:driver-sql、
   driver-sqlite-wasm、driver-turso。
 - 本车道包的 `content/docs` 页随本席,判据见 `devx.md`;`packages/lint` 归属见 SKILL.md 的 devx 行。
 

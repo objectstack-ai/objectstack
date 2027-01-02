@@ -107,7 +107,8 @@ import { actionBodyCrashOf, isCalledByDoor, markCalledByOther } from './action-c
 import { isHookResultNotCarried } from './hook-result-carry.js';
 import { sayWriteIsStored } from './hook-result-stored.js';
 import { buildActionTextSurface, buildHookTextSurface, mayOpenTransaction } from './hook-text.js';
-import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors.js';
+import { buildBodyDoors, callerScopeOf, type BodyDoorCaller, type BodyDoorTransaction } from './body-doors.js';
+import { buildWorkCalendarDoor } from './body-work-calendar.js';
 import { jobExecutionContext } from '../job-execution-context.js';
 import { apiOfBodyOwner, deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
 
@@ -123,9 +124,10 @@ export interface FactoryOptions {
    */
   i18n?: HookRefusalI18nSource;
   /**
-   * Kernel service lookup for the two platform doors a body reaches
-   * (`ctx.email.send`, `ctx.activity.append`; `body-doors.ts`), read at call
-   * time. Absent, a body that calls either door is told it is unavailable.
+   * Kernel service lookup for the platform doors a body reaches
+   * (`ctx.email.send`, `ctx.activity.append`, `ctx.notification.send`; `body-doors.ts`, and
+   * `ctx.workCalendar.workingDays`; `body-work-calendar.ts`), read at call
+   * time. Absent, a body that calls a door is told it is unavailable.
    */
   getService?: (name: string) => unknown;
   /**
@@ -802,6 +804,7 @@ export function hookBodyRunnerFactory(
         { kind: 'hook', name: hook.name },
         hookDoorCaller(engineCtx, hook.name, opts.logger),
         engineCtx?.transaction,
+        { organizationId: hookCalendarOrganization(engineCtx, batchRows), underPlatformRead: firesOnPlatformRead(engineCtx) },
       );
       // On an `after*` event the body's change to `ctx.result` is carried back,
       // as an in-process handler's change reaches the engine. An `async` hook
@@ -1652,8 +1655,10 @@ function buildEngineRepoFacade(ql: any, objectName: string, context?: any) {
  * deletes enter the recycle bin, whatever envelope the body runs under.
  */
 /**
- * Install the two platform doors (`body-doors.ts`) on a body's sandbox
- * context, built with the caller the HOST resolved for this invocation.
+ * Install the platform doors (`body-doors.ts`, `body-work-calendar.ts`) on a
+ * body's sandbox context, built with the caller the HOST resolved for this
+ * invocation. `calendar` is what a hook says of its own; an action and a job
+ * read the calendar of the caller's organization.
  */
 function installBodyDoors(
   sandboxCtx: ScriptContext,
@@ -1661,22 +1666,59 @@ function installBodyDoors(
   origin: { kind: 'hook' | 'action' | 'job'; name: string },
   caller: BodyDoorCaller,
   threadedTransaction?: unknown,
+  calendar: { organizationId: string | undefined; underPlatformRead: boolean } = {
+    organizationId: caller.organizationId,
+    underPlatformRead: false,
+  },
 ): void {
+  // Read at call time: the transaction the write that runs this body stands
+  // in, the engine's ambient one or the handle the write's context carries.
+  const openTransaction = (): BodyDoorTransaction => {
+    const kind = openTransactionKind(opts.ql, threadedTransaction);
+    return kind === 'separate' ? { kind, handle: threadedTransaction } : { kind };
+  };
   const doors = buildBodyDoors({
     ql: opts.ql,
     getService: opts.getService,
     packageId: opts.originPackageId ?? opts.appId,
+    ...(opts.originPackageId ? { callerPackageId: opts.originPackageId } : {}),
     origin,
     caller,
-    // Read at call time: the transaction the write that runs this body stands
-    // in, the engine's ambient one or the handle the write's context carries.
-    openTransaction: () => {
-      const kind = openTransactionKind(opts.ql, threadedTransaction);
-      return kind === 'separate' ? { kind, handle: threadedTransaction } : { kind };
-    },
+    openTransaction,
   });
   sandboxCtx.email = doors.email;
   sandboxCtx.activity = doors.activity;
+  sandboxCtx.notification = doors.notification;
+  sandboxCtx.workCalendar = buildWorkCalendarDoor({
+    getService: opts.getService,
+    organizationId: calendar.organizationId,
+    openTransaction,
+    // A body that a hook on such a read set off holds that read up as well.
+    underPlatformRead: calendar.underPlatformRead || NO_ZONE_WAIT.getStore() === true,
+  });
+}
+
+/**
+ * The organization whose working calendar a hook body reads: the record's own
+ * (ADR-0157 open point 4), never one a body can write.
+ *
+ * `previous` is the stored record as the engine read it, and no body writes to
+ * it. Where there is none the write's organization is the record's: an insert
+ * is stored under it. A write with no organization of its own (the system's)
+ * stores the one the record names, so only then is it read off the record. A
+ * batch hook runs once for all its records: their one organization, or none
+ * when they belong to several, which the calendar service then refuses.
+ */
+function hookCalendarOrganization(engineCtx: any, batchRows: readonly unknown[] | undefined): string | undefined {
+  const session = nonEmptyString(engineCtx?.session?.organizationId);
+  const organizationOf = (row: any): string | undefined =>
+    nonEmptyString(row?.previous?.organization_id)
+    ?? session
+    ?? nonEmptyString(row?.result?.organization_id)
+    ?? nonEmptyString(row?.input?.data?.organization_id);
+  if (!batchRows) return organizationOf(engineCtx);
+  const organizations = new Set(batchRows.map(organizationOf));
+  return organizations.size === 1 ? [...organizations][0] : undefined;
 }
 
 function nonEmptyString(value: unknown): string | undefined {

@@ -108,6 +108,32 @@ written. A dry run answers the same. Repair the entry and publish the package
 again. A package that is already installed still loads at the next start with
 the entry as it is, and the log reports it as `[metadata_spec_invalid]`.
 
+### A service the package needs and the server does not run
+
+A server runs the services named in the `requires` list of the app it starts
+from. An app that is installed later brings its own `requires` list, and that
+list turns nothing on. The package is installed all the same, and the answer
+says what will not work: an entry of `advisories` with the rule
+`required-capability-not-running` names the services and how to turn them on. A
+dry run, an upgrade and an unmanaged copy answer the same. `os package install`
+prints the entry, the Console shows it where the install ends, and the server
+logs it at the install. At every start the server logs one line for each
+managed package that still lacks something.
+
+To turn a service on, add its name to the `requires` list and restart the
+server. Where that list is depends on how the server was started:
+
+| The server starts from | The list |
+|:---|:---|
+| no app (`os start` in an empty directory) | in the file `dist/objectstack.json` under the ObjectStack home directory. The message gives the whole path |
+| an app | in that app's `objectstack.config.ts`. Build the app again before the restart |
+
+A service that belongs to another edition of ObjectStack is named in an entry
+of its own, which says that it cannot be turned on on this server. In an
+environment that someone else hosts, one entry names them all and says that
+whoever provides the environment has to turn them on. An app that declares no
+`requires` gets no entry for its flows, so declare what your app needs.
+
 A runtime that predates install modes ignores the field and installs the
 package managed. If you asked for `unmanaged`, the CLI says so and exits `1`.
 The install door itself, credentials included, is described under

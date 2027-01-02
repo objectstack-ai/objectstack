@@ -247,7 +247,7 @@ export function WorkbenchHomePage() {
       <div className="px-4 pt-7 pb-16 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
           {!opensWithGreeting && (customize || sidebarExpand) && (
-            <div className="flex items-center empty:hidden [&>a]:ms-auto">
+            <div className="flex items-center empty:hidden">
               {sidebarExpand}
               {customize}
             </div>

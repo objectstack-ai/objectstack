@@ -545,6 +545,8 @@ export {
   seedLandedKey,
   isSeedRecordAsCreated,
 } from './seed-loader.js';
+// [#48059] The seed datasets an install or a start without sample data loads.
+export { isNeededSeed, neededSeeds, withoutSamples } from './seed-needed-sets.js';
 export type { SeedRowsWithoutOwner } from './seed-load-owner.js';
 export { publishedItemReader, runBuildProbes } from './build-probes.js';
 export type {

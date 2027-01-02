@@ -135,12 +135,12 @@ others in force.
 
 A version before this one keeps one assignment of a position for each person in
 an organization, whatever the unit. A database upgraded from it loses the old
-rule in two steps. First the new rule is built, by a start that syncs the schema
-or by [`os migrate apply`](/docs/deployment/cli#runtime-owned-indexes-apply-builds).
-Then the next schema sync that applies safe changes, or the next `os migrate
-apply`, retires the old one. So where no start has built the new rule yet, run
-`os migrate apply` twice. Until the old rule is gone, a second unit is still
-refused. MySQL before 8.0.13 and MariaDB before 10.3 cannot build the new rule:
+rule in two steps: the new rule is built, then the old one is retired.
+[`os migrate apply`](/docs/deployment/cli#runtime-owned-indexes-apply-builds)
+does both in one run. A start that syncs the schema builds the new rule, and the
+next schema sync that applies safe changes, or the next `os migrate apply`,
+retires the old one. Until the old rule is gone, a second unit is still refused.
+MySQL before 8.0.13 and MariaDB before 10.3 cannot build the new rule:
 they keep the old one, and a second unit stays refused there.
 
 [`os migrate record-depth`](/docs/deployment/cli) lists, for a deployment that

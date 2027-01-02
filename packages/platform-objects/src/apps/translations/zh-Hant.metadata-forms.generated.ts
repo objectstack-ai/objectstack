@@ -176,6 +176,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "金額欄位",
         helpText: "這張表在各列下方合計的子物件欄位（數字或貨幣欄位），用於父記錄的表單和記錄頁的編輯狀態。未設定：不顯示合計。只能與「相關清單」一起使用。"
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "核准期間可改的理由",
+        helpText: "核准會鎖定記錄和它的主從子表列，但不鎖定透過查找欄位關聯的表格列。如果這是有意的，請在這裡寫明理由：相應的檢查會把警告改成一則引用該理由的說明。它本身不鎖定任何內容。能讀取物件定義的人都能看到這段文字。只能與「相關清單」一起使用。"
+      },
       "fieldGroups.collapse": {
         label: "摺疊",
         helpText: "該分割區能否摺疊。輸入表單依設定執行；預設記錄頁面上讀者可以摺疊每個有標題的分組，因此那裡只決定初始狀態：collapsed 先收合，其餘先展開。未設定：none。",
@@ -594,6 +598,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "sharing.controlledByParent.writeRequiresMasterRead": {
         label: "可讀父記錄即可寫入",
         helpText: "開啟：凡能讀取父記錄的人，都可以在子物件自身的權限、列層級安全和欄位層級安全允許的範圍內，新增、更新和刪除子記錄。關閉（預設）：子記錄的每一次寫入都需要對其父記錄的編輯權限。不要與「擁有者可編輯」同時開啟，本開關已涵蓋它。"
+      },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "限本公司",
+        helpText: "適用於幾家公司共用父記錄的集團。開啟：能讀取父記錄的人當中，只有職位在該子記錄所屬公司給了本物件讀取權限的人，以及子記錄的擁有者，才能讀取這筆子記錄。在本物件上有「檢視全部」或記錄範圍 'org' 的人不受此限。關閉（預設）：能讀取父記錄的人可以讀取它的全部子記錄。組織不足兩家公司時沒有任何影響。"
       },
       access: {
         label: "存取策略",
@@ -3302,8 +3310,17 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "沿用行值",
         helpText: "原樣傳送記錄中的值：唯讀顯示、不可編輯、一律傳送。需要同時開啟「預設取自目前列」。"
       },
+      "params.visibleWhen": {
+        label: "可見條件",
+        helpText: "僅當對話方塊中已填的內容符合條件時才詢問此輸入項，例如 record.reason == 'duplicate'。隱藏時不必填，其值也不會傳送。"
+      },
+      "params.requiredWhen": {
+        label: "必填條件",
+        helpText: "當對話方塊中已填的內容符合條件時，此輸入項必須有值，例如 record.reason == 'duplicate'。"
+      },
       "params.visible": {
-        label: "可見條件"
+        label: "誰能看到",
+        helpText: "僅當條件對目前使用者或頁面成立時才提供此輸入項，例如 'admin' in current_user.positions。它讀不到其他輸入項。"
       },
       "params.requiresFeature": {
         label: "所需功能",
@@ -4220,7 +4237,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "body.capabilities": {
         label: "能力",
-        helpText: "指令碼可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send 或 activity.append。"
+        helpText: "指令碼可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append、calendar.read 或 notification.send。"
       },
       "body.memoryMb": {
         label: "記憶體上限（MB）",

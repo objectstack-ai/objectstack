@@ -43,6 +43,16 @@ const CRYPTO_HASH_RETIRED =
  *   record's activity timeline. The actor, the organization and the origin are
  *   stamped by the platform (`BodyActivityAppendInputSchema`). The entry
  *   commits or rolls back with the write that runs the body.
+ * - `calendar.read` — `ctx.workCalendar.workingDays(input)`: read the working
+ *   days of a span on the organization's working calendar
+ *   (`BodyWorkingDaysInputSchema`). The organization is stamped by the
+ *   platform. It answers days, not working hours.
+ * - `notification.send` — `ctx.notification.send(input)`: send one notification
+ *   to the in-app inbox of people of the organization, by user id or by an audience such as
+ *   `position:NAME`. The actor and the organization are stamped, and who an
+ *   audience names is decided, by the platform
+ *   (`BodyNotificationSendInputSchema`). It commits or rolls back with the
+ *   write that runs the body.
  *
  * `http.fetch` is intentionally absent — outbound calls go through Connector
  * recipes (separate spec) so they remain auditable and replayable.
@@ -62,6 +72,8 @@ export const HookBodyCapability = z.enum([
   'log',
   'email.send',
   'activity.append',
+  'calendar.read',
+  'notification.send',
 ], {
   // Only the value that USED to be legal gets the retirement prescription —
   // telling the author of `crypto.hsah` that their value "was removed" would

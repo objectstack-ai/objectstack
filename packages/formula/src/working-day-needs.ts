@@ -5,7 +5,9 @@
  * off the calls it spells, so a caller can resolve exactly those calendars
  * BEFORE evaluating it. The working-day functions compute synchronously over
  * pinned data (`working-day.ts`); the calendar service is asynchronous; this is
- * the bridge, and the reason a calendar code is written as a quoted literal.
+ * the bridge, and the reason a calendar code is written as a quoted literal or
+ * read from a text field stored on the same record (`record.calendar_code`):
+ * both are known from the source and the row, with nothing evaluated.
  */
 
 import { parseCelToAst } from './cel-engine';
@@ -21,12 +23,24 @@ export function callsWorkingDayFunction(source: unknown): boolean {
 
 /** The calendars one expression counts with. */
 export interface WorkingDayCalendarNeeds {
-  /** Some call names no calendar, so it counts with the organization default. */
+  /** Some call names no calendar (or the empty code `''`), so it counts with the organization default. */
   readonly default: boolean;
   /** The calendar codes calls name as quoted literals, each once, in source order. */
   readonly codes: readonly string[];
-  /** The functions called with a calendar argument that is not a quoted literal, each once. */
+  /**
+   * The fields of the record calls take their code from (`record.calendar_code`),
+   * each once, in source order. A record that holds no value there counts with
+   * the organization default.
+   */
+  readonly codeFields: readonly WorkingDayCodeField[];
+  /** The functions called with a calendar argument that is neither of the two, each once. */
   readonly computedCode: readonly WorkingDayFunction[];
+}
+
+/** A field of the record that holds a calendar code, and the first function that takes its code from it. */
+export interface WorkingDayCodeField {
+  readonly field: string;
+  readonly fn: WorkingDayFunction;
 }
 
 const NAMES = new Set<string>(WORKING_DAY_FUNCTIONS);
@@ -55,6 +69,7 @@ function analyze(source: string): WorkingDayCalendarNeeds | undefined {
   if (ast == null) return undefined;
   let usesDefault = false;
   const codes: string[] = [];
+  const codeFields: WorkingDayCodeField[] = [];
   const computed: WorkingDayFunction[] = [];
   let any = false;
   const visited = new Set<object>();
@@ -73,29 +88,63 @@ function analyze(source: string): WorkingDayCalendarNeeds | undefined {
       if (callArgs.length === 2) usesDefault = true;
       else if (callArgs.length === 3) {
         const code = callArgs[2] as { op?: unknown; args?: unknown } | undefined;
+        const field = recordFieldOf(code);
         if (code?.op === 'value' && typeof code.args === 'string') {
-          if (!codes.includes(code.args)) codes.push(code.args);
+          if (code.args.trim() === '') usesDefault = true;
+          else if (!codes.includes(code.args)) codes.push(code.args);
+        } else if (field !== undefined) {
+          if (!codeFields.some((known) => known.field === field)) codeFields.push({ field, fn });
         } else if (!computed.includes(fn)) computed.push(fn);
       }
     }
     if (args !== undefined) walk(args);
   };
   walk(ast);
-  return any ? { default: usesDefault, codes, computedCode: computed } : undefined;
+  return any ? { default: usesDefault, codes, codeFields, computedCode: computed } : undefined;
+}
+
+/** The field a plain `record.<field>` read names; `undefined` for every other expression. */
+function recordFieldOf(node: { op?: unknown; args?: unknown } | undefined): string | undefined {
+  if (node?.op !== '.' || !Array.isArray(node.args)) return undefined;
+  const [receiver, member] = node.args as [{ op?: unknown; args?: unknown } | undefined, unknown];
+  return receiver?.op === 'id' && receiver.args === 'record' && typeof member === 'string' ? member : undefined;
+}
+
+/** Why a code field's declaration cannot hold the code, or `undefined` when it can (or is not known here). */
+function unusableCodeField(def: unknown): string | undefined {
+  if (!def || typeof def !== 'object') return undefined;
+  const { type, expression } = def as { type?: unknown; expression?: unknown };
+  if (type === 'formula') return 'a `formula` field, which is not stored';
+  if (type !== 'text') return `a \`${String(type)}\` field`;
+  return expression ? 'a computed field' : undefined;
 }
 
 /**
- * The authoring refusal for a working-day call whose calendar is not a quoted
- * literal, or `undefined` when every call names its calendar that way (or
- * names none).
+ * The authoring refusal for a working-day call whose calendar is neither a
+ * quoted literal nor a text field stored on the same record, or `undefined`
+ * when every call names its calendar in one of the two ways (or names none).
+ *
+ * `fieldDefOf` resolves a field of the same object by name. Without it, and for
+ * a name it does not know, only the spelling is judged: a field that does not
+ * exist is the expression check's own refusal.
  */
-export function computedCalendarCodeMessage(source: unknown): string | undefined {
+export function computedCalendarCodeMessage(source: unknown, fieldDefOf?: (name: string) => unknown): string | undefined {
   const needs = workingDayCalendarNeeds(source);
-  if (!needs || needs.computedCode.length === 0) return undefined;
-  const fns = needs.computedCode.map((fn) => `${fn}()`).join(', ');
-  return `${fns} names its working calendar with an expression; write the calendar code as a quoted literal ` +
-    "(`addWorkingDays(record.start, 3, 'cn_mainland')`), because the engine loads the calendars an expression " +
-    'names before it evaluates it, and a computed code names a calendar nobody loaded. To choose a calendar per ' +
-    "record, branch between literal calls: `record.region == 'us' ? addWorkingDays(record.start, 3, 'us') : " +
-    "addWorkingDays(record.start, 3, 'cn_mainland')`.";
+  if (!needs) return undefined;
+  const loads = 'the engine loads the calendars an expression names before it evaluates it';
+  if (needs.computedCode.length > 0) {
+    const fns = needs.computedCode.map((fn) => `${fn}()`).join(', ');
+    return `${fns} names its working calendar with an expression; write the calendar code as a quoted literal ` +
+      "(`addWorkingDays(record.start, 3, 'cn_mainland')`), or keep it in a text field of the same record and name " +
+      `that field (\`addWorkingDays(record.start, 3, record.calendar_code)\`), because ${loads}. A record whose ` +
+      "field is empty counts with the organization's default calendar.";
+  }
+  for (const { field, fn } of needs.codeFields) {
+    const why = unusableCodeField(fieldDefOf?.(field));
+    if (why === undefined) continue;
+    return `${fn}() takes its working calendar from \`record.${field}\`, ${why}; the calendar code must come from a ` +
+      `plain text field stored on the same record, because ${loads}. Add a text field that holds the code ` +
+      `(\`calendar_code\`), fill it when the record is written, and name that field in the call.`;
+  }
+  return undefined;
 }

@@ -1884,6 +1884,16 @@ export default class Serve extends Command {
   ];
 
   /**
+   * [#48201] The seam a package-state store is registered through
+   * (`PACKAGE_STATE_STORE_PLUGIN_NAME`, `@objectstack/runtime`): every store's
+   * plugin carries this one name, so a host that brought its own keeps it.
+   */
+  static readonly PACKAGE_STATE_IDENTITIES: readonly string[] = [
+    'com.objectstack.package-state-store',
+    'SharedPackageStatePlugin',
+  ];
+
+  /**
    * Identities of the server-pushed runtime-config surface
    * (`RuntimeConfigPlugin`), matched EXACTLY by {@link Serve.providesCapability}.
    *
@@ -3675,14 +3685,6 @@ export default class Serve extends Command {
            // The legacy telemetry file could not be merged back (ADR-0057 §3.6
            // amendment): booting on would stop reading its rows without a word.
            if (e instanceof LegacyTelemetryMergeError) throw e;
-           // Same class of fatal (#3724): a driver that refuses to run in this
-           // deployment's tenancy mode — driver-mongodb has no row-level tenant
-           // isolation and rejects a non-`single` posture. Swallowing it would
-           // boot the server with NO driver at all, burying "your database
-           // cannot isolate tenants" under a later, unrelated failure. Matched
-           // by `code` (duck-typed) so the CLI keeps no dependency on the
-           // driver package and cross-realm `instanceof` can't bite.
-           if (e?.code === 'MONGODB_MULTI_TENANT_UNSUPPORTED') throw e;
            // silent
          }
       } else if (standaloneSqlitePrimary !== undefined) {
@@ -4349,6 +4351,7 @@ export default class Serve extends Command {
             RuntimeConfigPlugin,
             createCloudConnectionPlugin,
             resolveCloudUrl,
+            SharedPackageStatePlugin,
           } = await import(/* webpackIgnore: true */ ccPkg);
           const marketplaceUrl = resolveCloudUrl();
           const wiring = Serve.planMarketplaceWiring({ isRuntimeHostKernel, marketplaceUrl, plugins });
@@ -4440,6 +4443,12 @@ export default class Serve extends Command {
               await kernel.use(new RuntimeConfigPlugin({ ...Serve.RUNTIME_CONFIG_OPTIONS }));
               trackPlugin('RuntimeConfig');
             }
+          }
+          // [#48201] Which packages are switched off follows the database when
+          // it is one several replicas share, as the install records do. A host
+          // that registers a store of its own keeps it.
+          if (!Serve.providesCapability(plugins, Serve.PACKAGE_STATE_IDENTITIES)) {
+            await kernel.use(new SharedPackageStatePlugin());
           }
         } catch (err: any) {
           console.warn(chalk.yellow(`  \u26a0 Marketplace/cloud-connection wiring failed: ${err?.message ?? err}`));
@@ -8327,10 +8336,8 @@ export function describeRegisteredDriver(
 ): { label: string; url: string; sqliteFile?: string } | null {
   const candidates = [
     'driver.com.objectstack.driver.sql',
-    'driver.com.objectstack.driver.mongodb',
     'driver.com.objectstack.driver.turso',
-    'driver.com.objectstack.driver.memory',
-    'driver.sql', 'driver.mongodb', 'driver.turso', 'driver.memory',
+    'driver.sql', 'driver.turso',
   ];
   for (const name of candidates) {
     let driver: any;
@@ -8342,23 +8349,20 @@ export function describeRegisteredDriver(
 
     // Read the address by shape, not by which branch matches first. Every
     // driver here has a `config` property — SqlDriver's is knex-shaped,
-    // MongoDBDriver's holds a top-level `url`, InMemoryDriver's is `{}` — so
-    // returning early on "has a config" meant the mongo and in-memory arms
-    // below never ran and every non-SqlDriver boot banner read `(unknown)`.
+    // a remote TursoDriver's holds a top-level `url` — so returning early
+    // on "has a config" meant the arm for the other shape below never ran and
+    // every non-SqlDriver boot banner read `(unknown)`.
     // `driver.url` still covers a driver that keeps its DSN on the instance.
     const url = describeDriverConnection(cfg)
       ?? (typeof driver.url === 'string' && driver.url ? redactConnectionUrl(driver.url) : undefined);
 
-    // A memory driver has no address to show — say so, rather than
-    // `(unknown)`, which reads as "we looked for one and failed".
-    //
     // `sqliteFile` is the same config read a second time asking a DIFFERENT
     // question: not "what do I print" but "which file on this filesystem", so
     // a caller can `stat` it. Absent for every driver that serves no on-disk
     // SQLite file, which is the majority of them.
     return {
       label,
-      url: url ?? (name.endsWith('.memory') ? '(in-memory)' : '(unknown)'),
+      url: url ?? '(unknown)',
       sqliteFile: describeDriverSqliteFile(cfg),
     };
   }

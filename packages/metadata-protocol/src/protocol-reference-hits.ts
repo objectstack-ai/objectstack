@@ -7,6 +7,8 @@
 // above `ObjectStackProtocolImplementation`; only the imports and the export list at the foot
 // are new. `protocol.ts` re-exports what it exported.
 
+import type { ConnectorReferenceSite } from './reference-sites.js';
+
 /**
  * Phase 3a-references: how a reference is FOUND in a stored document, given the
  * derived site index in `./reference-sites.ts`.
@@ -151,5 +153,38 @@ function collectCompositeKeyHeadHits(
     return hits;
 }
 
+/**
+ * [#47900] Every place a stored document names the connector `targetName`, at
+ * the one site its type has (`CONNECTOR_REFERENCE_SITES`, `./reference-sites.ts`).
+ *
+ * A separate walk because the site is a BLOCK, not a property: the walk above
+ * matches `connector` wherever it occurs, and would report a value a step sends
+ * as a use of the connector. Hits carry the same path grammar, indices elided
+ * (`nodes[].connectorConfig.connectorId`).
+ */
+function collectConnectorReferenceHits(
+    item: unknown,
+    site: ConnectorReferenceSite,
+    targetName: string,
+): Array<{ path: string; property: string }> {
+    const hits: Array<{ path: string; property: string }> = [];
+    const seenNodes = new Set<unknown>();
+    const walk = (node: unknown, at: string): void => {
+        if (!node || typeof node !== 'object' || seenNodes.has(node)) return;
+        seenNodes.add(node);
+        if (Array.isArray(node)) {
+            node.forEach((element, i) => walk(element, `${at}[${i}]`));
+            return;
+        }
+        const record = node as Record<string, unknown>;
+        if (record[site.property] === targetName && site.block.test(at)) {
+            hits.push({ path: `${at.replace(/\[\d+\]/g, '[]')}.${site.property}`, property: site.property });
+        }
+        for (const [key, value] of Object.entries(record)) walk(value, at ? `${at}.${key}` : key);
+    };
+    walk(item, '');
+    return hits;
+}
+
 // Shared with `protocol.ts` and the sibling preamble modules; module-private before the move.
-export { collectCompositeKeyHeadHits, collectReferenceHits };
+export { collectCompositeKeyHeadHits, collectConnectorReferenceHits, collectReferenceHits };

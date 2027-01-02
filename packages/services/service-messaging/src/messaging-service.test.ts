@@ -277,6 +277,13 @@ describe('MessagingService', () => {
             expect(r2.delivered).toBe(2);
         });
 
+        it('says which topics the deployment lists as mandatory, by exact name or prefix', () => {
+            const svc = new MessagingService({ logger: silentLogger(), mandatoryTopics: ['security.', 'billing.due'] });
+            expect(['security.breach', 'billing.due', 'billing.due.soon', 'notify'].map((t) => svc.isMandatoryTopic(t)))
+                .toEqual([true, true, false, false]);
+            expect(new MessagingService({ logger: silentLogger() }).isMandatoryTopic('security.breach')).toBe(false);
+        });
+
         it('reports a failed delivery per recipient when a channel is unregistered, without throwing', async () => {
             const result = await service.emit({
                 topic: 't',

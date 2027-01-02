@@ -176,6 +176,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo de valor",
         helpText: "O campo do filho (numérico ou de moeda) que a tabela totaliza abaixo das linhas, nos formulários do pai e no estado de edição da página do registro. Não definido: nenhum total. Permitido somente com Lista relacionada."
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "Motivo para editar durante a aprovação",
+        helpText: "Uma aprovação bloqueia o registro e suas linhas mestre-detalhe, mas não as linhas de uma tabela vinculada por um campo de pesquisa. Se isso for intencional, escreva o motivo: a verificação passa a mostrá-lo como nota em vez de um aviso. Este campo não bloqueia nada. Quem pode ler a definição do objeto pode ler este texto. Permitido somente com Lista relacionada."
+      },
       "fieldGroups.collapse": {
         label: "Recolher",
         helpText: "Se a seção pode ser recolhida. O formulário de entrada segue a configuração. Na página de registro padrão, o leitor pode recolher qualquer grupo com título, então ali ela define só o estado inicial: Collapsed começa recolhida e as demais, abertas. Não definido: nenhuma.",
@@ -594,6 +598,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "sharing.controlledByParent.writeRequiresMasterRead": {
         label: "Ler o mestre basta para gravar",
         helpText: "Ativado: quem pode ler o mestre pode inserir, atualizar e excluir linhas de detalhe, conforme as permissões do próprio detalhe, a segurança em nível de linha e a segurança em nível de campo permitirem. Desativado (o padrão): toda gravação de um detalhe precisa de acesso de edição ao mestre dele. Não ative junto com \"Proprietário pode editar\", que esta opção já cobre."
+      },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "Dentro da empresa do registro",
+        helpText: "Para um grupo de empresas que compartilham o registro mestre. Ativado: entre quem pode ler o mestre, uma linha de detalhe só é lida pelas pessoas cujos cargos lhes dão este objeto na empresa da própria linha, e pelo proprietário dela. Ver todos os registros, ou o escopo de registros 'org', neste objeto remove o limite. Desativado (padrão): quem pode ler o mestre lê todas as linhas de detalhe. Não muda nada enquanto a organização tiver menos de duas empresas."
       },
       access: {
         label: "Acesso",
@@ -3302,8 +3310,17 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Transferir",
         helpText: "Envia o valor do registro como está: exibido somente leitura, nunca editado, sempre enviado. Requer Padrão a partir da linha."
       },
+      "params.visibleWhen": {
+        label: "Visível quando",
+        helpText: "Pedir esta entrada apenas enquanto a condição for verdadeira para o que foi preenchido na caixa de diálogo, por exemplo record.reason == 'duplicate'. Oculta, ela não é obrigatória e o valor não é enviado."
+      },
+      "params.requiredWhen": {
+        label: "Obrigatório quando",
+        helpText: "Exigir um valor enquanto a condição for verdadeira para o que foi preenchido na caixa de diálogo, por exemplo record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "Visível quando"
+        label: "Quem vê",
+        helpText: "Oferecer esta entrada apenas quando a condição for verdadeira para a pessoa ou a página, por exemplo 'admin' in current_user.positions. Ela não pode ler as outras entradas."
       },
       "params.requiresFeature": {
         label: "Exige recurso",
@@ -4220,7 +4237,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.capabilities": {
         label: "Recursos",
-        helpText: "O que o script pode usar: api.read, api.write, api.transaction, crypto.uuid, log, email.send ou activity.append."
+        helpText: "O que o script pode usar: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read ou notification.send."
       },
       "body.memoryMb": {
         label: "Limite de memória (MB)",

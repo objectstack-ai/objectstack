@@ -106,7 +106,9 @@
  *   - `log`: `ctx.log.debug|info|warn|error(…)`;
  *   - `crypto.uuid`: `ctx.crypto.randomUUID(…)`;
  *   - `email.send`: `ctx.email.send(…)`; `activity.append`:
- *     `ctx.activity.append(…)`.
+ *     `ctx.activity.append(…)`; `calendar.read`:
+ *     `ctx.workCalendar.workingDays(…)`; `notification.send`:
+ *     `ctx.notification.send(…)`.
  *
  * Ids: an action body's missing `api.write` keeps its own id and words
  * ({@link ACTION_BODY_WRITE_CAPABILITY_UNDECLARED}); every other token on an
@@ -218,7 +220,7 @@ export interface SandboxCapabilityGate {
  * Every capability gate `installCtx` (`packages/runtime/src/sandbox/
  * quickjs-runner.ts`) puts on a body's `ctx`, in the runner's order. Pinned to
  * the runner's source by this rule's test: the token set, the read and write
- * leaves, the log levels and the two doors.
+ * leaves, the log levels and the three doors.
  */
 export const SANDBOX_CAPABILITY_GATES: readonly SandboxCapabilityGate[] = [
   { token: 'api.read', member: 'api', shape: 'object-leaf', leaves: SANDBOX_API_READ_METHODS, kinds: ['action', 'hook'] },
@@ -228,6 +230,8 @@ export const SANDBOX_CAPABILITY_GATES: readonly SandboxCapabilityGate[] = [
   { token: 'crypto.uuid', member: 'crypto', shape: 'member-leaf', leaves: ['randomUUID'], kinds: ['action', 'hook'] },
   { token: 'email.send', member: 'email', shape: 'member-leaf', leaves: ['send'], kinds: ['action', 'hook'] },
   { token: 'activity.append', member: 'activity', shape: 'member-leaf', leaves: ['append'], kinds: ['action', 'hook'] },
+  { token: 'calendar.read', member: 'workCalendar', shape: 'member-leaf', leaves: ['workingDays'], kinds: ['action', 'hook'] },
+  { token: 'notification.send', member: 'notification', shape: 'member-leaf', leaves: ['send'], kinds: ['action', 'hook'] },
   // `ctx.title` is built only where the host builds its seam: hook bodies.
   { token: 'api.read', member: 'title', shape: 'called-with-argument', leaves: [], kinds: ['hook'] },
 ];

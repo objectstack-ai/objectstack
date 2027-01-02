@@ -40,7 +40,7 @@ import { isServiceNotRegisteredError, type PluginContext } from '@objectstack/co
 import { publicFormsOf, type RestProtocol } from '@objectstack/rest';
 import type { IMetadataService } from '@objectstack/spec/contracts';
 import { anonymousFormIntakeSlug } from '@objectstack/spec/ui';
-import type { InstalledManifestEntry, LocalManifestSource } from './local-manifest-source.js';
+import type { InstalledManifestEntry } from './local-manifest-source.js';
 
 /** One address an installed app opens to callers who are not signed in, as the ledger keeps it. */
 export type InstalledOpenAddress = NonNullable<InstalledManifestEntry['openAddresses']>[number];
@@ -254,7 +254,7 @@ export async function listOpenAddresses(
  */
 export async function recordOpenAddresses(
     ctx: PluginContext,
-    ledger: Pick<LocalManifestSource, 'write'>,
+    ledger: { write(entry: InstalledManifestEntry): void | Promise<void> },
     loaded: ReadonlyArray<{ entry: InstalledManifestEntry; unit: readonly string[] }>,
 ): Promise<void> {
     for (const { entry, unit } of loaded) {
@@ -273,7 +273,7 @@ export async function recordOpenAddresses(
             }
             if (open.length > 0) entry.openAddresses = open;
             else delete entry.openAddresses;
-            ledger.write(entry);
+            await ledger.write(entry);
         } catch (err: any) {
             ctx.logger?.warn?.(
                 `[MarketplaceInstallLocal] ${entry.manifestId}: its install record could not be brought up to date with the `

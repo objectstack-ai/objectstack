@@ -818,7 +818,7 @@ async function admitResolvedAction(
     // An agent's `json` param takes the list or the object, never its text; a
     // person's integration over REST that sends text is read as before.
     const paramError = actionExec.enforceActionParams(
-        deps, actionDef, actionSchema, params, { objectName, actionName, refuseJsonText: posture === 'ai' },
+        deps, actionDef, actionSchema, params, { objectName, actionName, refuseJsonText: posture === 'ai', ec: wiring.ec },
     );
     if (paramError) return refuse({ message: paramError, status: 400 });
 

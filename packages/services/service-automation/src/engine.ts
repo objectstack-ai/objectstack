@@ -2029,12 +2029,9 @@ export class AutomationEngine implements IAutomationService {
      * {@link registerFlow}. Returns the names it disarmed so the host can say
      * so in its bootstrap audit.
      *
-     * [#34655] A row switching a flow ON is offered to the arming gate
-     * (`ExtensionsModule#activateFlowTrigger`, idempotent, still declined by a disarming
-     * `status`), so a flow its package ships off that an administrator
-     * switched on is armed after a restart on a host whose trigger was
-     * registered before the pull. The return value names only what it
-     * disarmed.
+     * [#34655] A row switching a flow ON is offered to the arming gate (`ExtensionsModule#activateFlowTrigger`, idempotent,
+     * still declined by a disarming `status`), so a flow its package ships off that an administrator switched on is armed after a
+     * restart on a host whose trigger was registered before the pull. The return value names only what it disarmed.
      *
      * An empty ledger — the stock-boot case — disarms nothing and rebinds
      * nothing, which is §4's "an empty ledger changes nothing anywhere" for
@@ -2044,6 +2041,9 @@ export class AutomationEngine implements IAutomationService {
     hydrateFlowActivations(): Promise<string[]> {
         return this.enablement.hydrateFlowActivations();
     }
+
+    attachFlowActivationPubSub(pubsub: IPubSub, nodeId: string): () => void { return this.enablement.attachFlowActivationPubSub(pubsub, nodeId); } // lane 7 of cluster.mdx §6.2: see `EnablementModule.attachFlowActivationPubSub`
+    resyncFlowActivationPubSub(): Promise<void> { return this.enablement.resyncFlowActivationPubSub(); } // its `cluster.resync` answer
 
     /**
      * [ADR-0126 §7.2] Flip a PACKAGED flow's activation — THE sanctioned

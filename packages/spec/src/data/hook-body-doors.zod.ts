@@ -2,26 +2,32 @@
 
 import { z } from 'zod';
 import { requiredOneOf } from '../shared/refinement-projection';
+import { strictObject } from '../shared/strict-object';
+import { CalendarDateValueSchema } from './field-value.zod';
 
 /**
  * The two platform doors a sandboxed script body (a hook, action or job body)
  * reaches for records it may not write itself: mail goes through the mail
- * service, and a timeline entry goes through the activity door. A body asks for
- * each with its own capability token (`email.send`, `activity.append`,
- * {@link HookBodyCapability}), and calls it as `ctx.email.send(input)` /
- * `ctx.activity.append(input)`.
+ * service, and a timeline entry goes through the activity door. A third one
+ * tells people: a notification goes through the messaging service to the in-app
+ * inbox. A body asks for each with its own capability token (`email.send`,
+ * `activity.append`, `notification.send`, {@link HookBodyCapability}), and calls
+ * it as `ctx.email.send(input)` / `ctx.activity.append(input)` /
+ * `ctx.notification.send(input)`. A fourth door only reads: the working days of
+ * a span, `ctx.workCalendar.workingDays(input)` (`calendar.read`).
  *
  * Each input below is what the BODY may say. What the platform says about the
  * message or the entry is stamped by the door and is not an input: the sender,
  * the user the mail is sent by, the organization it belongs to, the actor of a
- * timeline entry and the origin naming the body that wrote it. A key outside
+ * notification or a timeline entry, the origin naming the body that wrote it, and the
+ * organization whose calendar is read. A key outside
  * the shape is refused, never dropped, so a body that names one of those is
  * told at the call.
  *
  * A message cannot be taken back, so mail is sent from an action or a job
  * body, never from a hook body; mail on a record change goes through an
- * action, a job or a flow. A timeline entry is written with the write that
- * runs the body, and commits or rolls back with it.
+ * action, a job or a flow. A notification and a timeline entry are written with
+ * the write that runs the body, and commit or roll back with it.
  */
 
 /** The most recipients one `ctx.email.send` call may name, across `to`, `cc` and `bcc`. */
@@ -147,3 +153,136 @@ export const BodyActivityAppendInputSchema = z
       `metadata is at most ${BODY_ACTIVITY_METADATA_LIMIT} characters as JSON.`,
   );
 export type BodyActivityAppendInput = z.input<typeof BodyActivityAppendInputSchema>;
+
+/** The most days one `ctx.workCalendar.workingDays` call may cover, both ends counted: five years. */
+export const BODY_WORKING_DAYS_SPAN_LIMIT = 1827;
+
+/**
+ * `ctx.workCalendar.workingDays(input)` — the working days of a span, for a
+ * body that plans many dates in one run.
+ *
+ * `from` and `through` are calendar days and both are in the span, which is at
+ * most {@link BODY_WORKING_DAYS_SPAN_LIMIT} days (a limit across two fields,
+ * which the door holds and the description states). `calendar` names a calendar
+ * by its code; left out, empty or `null`, it is the organization's default.
+ *
+ * The organization is the call's, stamped by the platform, and the calendar is
+ * read for the body, so a user who cannot open the calendar's own records is
+ * still answered. The answer is days: working hours are not in it.
+ */
+export const BodyWorkingDaysInputSchema = z
+  .object({
+    from: CalendarDateValueSchema.describe('First day of the span, YYYY-MM-DD'),
+    through: CalendarDateValueSchema.describe('Last day of the span, YYYY-MM-DD; it is in the span'),
+    calendar: z
+      .string()
+      .max(255)
+      .nullish()
+      .describe("Code of the calendar; left out, empty or null, the organization's default calendar"),
+  })
+  .strict()
+  .describe(
+    'ctx.workCalendar.workingDays input: the span whose working days a script body reads, both ends included, ' +
+      `at most ${BODY_WORKING_DAYS_SPAN_LIMIT} days.`,
+  );
+export type BodyWorkingDaysInput = z.input<typeof BodyWorkingDaysInputSchema>;
+
+/**
+ * What `ctx.workCalendar.workingDays(input)` answers.
+ *
+ * A span that leaves the maintained one is refused
+ * (`ERR_WORK_CALENDAR_NOT_MAINTAINED`, ADR-0157 D8), and the error a body
+ * catches carries the same `maintained_from` and `maintained_through`, so the
+ * body can ask again for the part that is maintained.
+ */
+export interface BodyWorkingDays {
+  /** Code of the calendar that answered. */
+  code: string;
+  /** The first and the last day the calendar is maintained for, `YYYY-MM-DD`. */
+  maintained_from: string;
+  maintained_through: string;
+  /** The working days of the span in order, `YYYY-MM-DD`: no holiday, and every make-up working day. */
+  days: string[];
+}
+
+/** The most recipients (people and audience selectors) one `ctx.notification.send` call may name. */
+export const BODY_NOTIFICATION_RECIPIENT_LIMIT = 100;
+
+/** One recipient of a notification: a user id, or an audience selector. */
+const BodyNotificationRecipientSchema = z.string().trim().min(1).max(400);
+
+/**
+ * `ctx.notification.send(input)` — one notification a body sends through the
+ * messaging service to the in-app inbox, to the audience a flow's `notify` step has: a user id,
+ * `position:NAME` (the people who hold that position now), `role:NAME`,
+ * `team:ID`, `org:members`, `owner_of:OBJECT:ID`, `queue:NAME` or
+ * `queue_of:OBJECT:ID`. The platform decides who each selector names: in the
+ * caller's organization only, by current membership, and for a position by the
+ * validity window of each assignment and by bans. An address or a phone number
+ * is no recipient here: `ctx.email.send` sends to an address.
+ *
+ * The door sends to the inbox only; other channels are a later decision. An
+ * input with a `channels` key is refused and told so, and so is a `topic` the
+ * deployment lists as mandatory.
+ *
+ * The door stamps the actor (the calling user) and the organization. `related`
+ * is the record a click on the notification opens, and must be one the caller
+ * can read, as must the record of an `owner_of:` or `queue_of:` recipient.
+ *
+ * It answers how many deliveries were made or queued, never whom they reach. A
+ * recipient that names nobody (a position nobody holds) is no error: a body
+ * that must know reads `delivered + enqueued`.
+ */
+export const BodyNotificationSendInputSchema = strictObject(
+  {
+    surface: 'this `ctx.notification.send` input',
+    history: 'Declared closed from its first day: an unrecognized key is refused, never dropped.',
+    guidance: { channels: 'The door sends to the inbox only; other channels are a later decision.' },
+  },
+  {
+    recipients: z
+      .union([
+        BodyNotificationRecipientSchema,
+        z.array(BodyNotificationRecipientSchema).min(1).max(BODY_NOTIFICATION_RECIPIENT_LIMIT),
+      ])
+      .describe(
+        'Who is told: a user id or an audience selector (position:NAME, role:NAME, team:ID, org:members, ' +
+          'owner_of:OBJECT:ID, queue:NAME, queue_of:OBJECT:ID), or a list of them',
+      ),
+    title: z.string().min(1).max(255).describe('Title of the notification'),
+    message: z.string().max(10_000).optional().describe('Text of the notification'),
+    topic: z
+      .string()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe(
+        'Topic that preferences and templates pick the notification by; `notify` when absent. ' +
+          'One the deployment lists as mandatory is refused',
+      ),
+    severity: z.enum(['info', 'warning', 'critical']).optional().describe('How urgent it is; `info` when absent'),
+    related: BodyDoorRecordRefSchema.optional().describe('The record the notification is about, opened by a click on it'),
+    actionUrl: z
+      .string()
+      .max(2000)
+      .regex(/^(?:\/(?!\/)|https?:\/\/)/, 'A path that starts with `/`, or an http(s) address.')
+      .optional()
+      .describe('Where a click leads instead of the related record: a path that starts with /, or an http(s) address'),
+  },
+).describe(
+  'ctx.notification.send input: one notification a script body sends to the in-app inbox of people of its organization; ' +
+    'it commits or rolls back with the write that runs the body.',
+);
+export type BodyNotificationSendInput = z.input<typeof BodyNotificationSendInputSchema>;
+
+/** What `ctx.notification.send` answers: counts, never the people reached. */
+export interface BodyNotificationSendResult {
+  /** Id of the notification. */
+  id: string;
+  /** Deliveries a channel has accepted already. */
+  delivered: number;
+  /** Deliveries accepted for sending and not sent yet. */
+  enqueued: number;
+  /** Deliveries that failed. */
+  failed: number;
+}

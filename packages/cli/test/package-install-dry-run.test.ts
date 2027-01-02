@@ -111,6 +111,19 @@ describe('os package install --dry-run (#30884)', () => {
     expect(out).not.toContain('Package installed');
   });
 
+  it('prints what the answer warns of after the plan, with the way out (#48202)', async () => {
+    const advisories = [{
+      rule: 'required-capability-not-running', severity: 'warning', where: 'package "com.acme.crm"', path: 'requires',
+      message: '"com.acme.crm" requires "automation", which this server does not run: its flows do not run.',
+      hint: 'To turn this on, add "automation" to the `requires` list, then restart the server.',
+    }];
+    stubRuntime({ ok: true, status: 200, body: { success: true, data: { ...PLAN_ANSWER, advisories } } });
+    const { out, exit } = await runInstall(['--dry-run']);
+    expect(exit).toBeUndefined();
+    expect(out.indexOf(advisories[0]!.message)).toBeGreaterThan(out.indexOf('Suspected renames'));
+    expect(out).toContain(advisories[0]!.hint);
+  });
+
   it('the plan lines', () => {
     expect(renderUpgradePlan(PLAN_ANSWER)).toEqual([
       '  Objects',

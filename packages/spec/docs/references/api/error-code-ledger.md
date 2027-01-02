@@ -163,7 +163,7 @@ from birth: `MONGODB_MULTI_TENANT_UNSUPPORTED` (registered by #3724,
 unregistered by #8035) is a BOOT refusal — the CLI rethrows it pre-HTTP and
 aborts, and the one request-reachable trigger sits inside a documented
 best-effort catch that logs and continues. Its throw site and constant
-(`MULTI_TENANT_UNSUPPORTED_CODE`, `@objectstack/driver-mongodb`) live on:
+(`MULTI_TENANT_UNSUPPORTED_CODE`, `@objectstack/driver-mongodb`) lived on:
 host boot matching is not wire vocabulary.
 ⚠️ That SECOND ground is superseded by #16404 ("Door or no door" above): a
 boot refusal that ships in `dist` is owed a row, so the codes left out or
@@ -174,7 +174,9 @@ measured on its tree, and commit 613bfbd3d the fourteen `boot-refusal` rows
 `MONGODB_MULTI_TENANT_UNSUPPORTED` itself, back under
 `@objectstack/driver-mongodb` with the #8035 removal reversed on the
 record. What still retires a row is the FIRST ground only: no producer
-left anywhere in `packages/**` source.
+left anywhere in `packages/**` source. That is how this one left for good:
+its package was deleted (#47615), and how
+`MEMORY_MULTI_TENANT_UNSUPPORTED` left with `@objectstack/driver-memory` (#47616).
 Before deleting a row, check that no producer remains repo-wide AND
 that no consumer — including `objectui` and `cloud` — reads the literal;
 tests that merely CONSTRUCT the code are not producers, and a test pinned to
@@ -453,13 +455,11 @@ const result = ErrorCode.parse(data);
 * `MARKETPLACE_PROXY_FAILED`
 * `MARKETPLACE_STORAGE_FAILED`
 * `MARKETPLACE_UNAVAILABLE`
-* `MEMORY_MULTI_TENANT_UNSUPPORTED`
 * `METADATA_BRANCH`
 * `METADATA_CONFLICT`
 * `METADATA_NOT_FOUND`
 * `METADATA_SCHEMA_INVALID`
 * `MIXED_ARTIFACT_COLLECTION_SHAPE`
-* `MONGODB_MULTI_TENANT_UNSUPPORTED`
 * `MOVE_FAILED`
 * `MULTI_REPLICA_PACKAGE_CHANGE_REFUSED`
 * `MULTI_UPDATE_HOOK_KEY_DIVERGENCE`

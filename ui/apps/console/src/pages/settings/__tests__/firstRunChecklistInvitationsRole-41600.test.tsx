@@ -107,7 +107,7 @@ const ADMIN: MePermissionsAuthenticatedResponse & { systemPermissions: string[] 
   permissionSets: [],
   objects: {},
   fields: {},
-  systemPermissions: ['setup.access', 'setup.write', 'manage_platform_settings'],
+  systemPermissions: ['setup.access', 'setup.write', 'manage_platform_settings', 'studio.access'],
 };
 
 function tree() {

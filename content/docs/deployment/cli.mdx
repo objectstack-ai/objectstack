@@ -1187,6 +1187,9 @@ are the exception: repair them first, then run it again for the rest.
   `stageField` / `highlightFields` pointers, replay-unsafe seeds, ambiguous
   flow status, …)
 - Conversion notices (a deprecated shape converted at load)
+- A TypeScript file under `src` named as metadata (`NAME.object.ts`, `NAME.hook.ts`)
+  that the config does not load, usually because its folder's `index.ts` does not
+  export it
 
 **What fails the run under `--strict`.** `--strict` makes a run with one or
 more warnings exit 1 exactly as an error does, and says why — `Strict mode:
@@ -1607,6 +1610,8 @@ safe. No flag skips these refusals:
   the run verified.
 - Every destructive change waits while an installed app could not be read. See
   [When this release cannot load an installed app](#when-this-release-cannot-load-an-installed-app).
+- Every destructive change waits while an object or a field saved in Studio was not read. See
+  [Changes saved in Studio that were not read](#changes-saved-in-studio-that-were-not-read).
 
 Each refusal holds the whole `--allow-destructive` run: nothing in it is
 created, applied or dropped, the run's other changes included. A run without
@@ -1618,7 +1623,7 @@ created, applied or dropped, the run's other changes included. A run without
 
 | Op | What it means |
 |----|---------------|
-| `create_index` | Metadata declares an index the database does not have. A `UNIQUE` one runs the same duplicate pre-flight probe `recreate_index` does: rows that already violate it **block** the op with a report naming the conflicting key groups and their row counts, instead of failing a boot on the database's own error, and the declared constraint stays unenforced until they are resolved |
+| `create_index` | Metadata declares an index the database does not have. A `UNIQUE` one runs the same duplicate pre-flight probe `recreate_index` does: rows that already violate it **block** the op with a report naming the conflicting key groups and their row counts, instead of failing a boot on the database's own error, and the declared constraint stays unenforced until they are resolved. On PostgreSQL it is also listed when the database holds the index as `INVALID`, after a build that stopped halfway: the apply drops an index with a generated name and builds it again; for a name you chose, the plan gives the `DROP INDEX CONCURRENTLY` statement to run first |
 | `replace_unique_index` | A field's `unique` used to be enforced installation-wide, but metadata now scopes it per organization — the legacy single-column index is swapped for the NULL-safe `(COALESCE(organization_id, '__global__'), field)` composite. The same step carries a wider scope to `unique: 'company'`. A pure relaxation: it creates before it drops, and cannot fail |
 | `recreate_index` | An index exists under the declared name but with different columns/uniqueness. The additive sync skips it by name, so it must be dropped and rebuilt. This is also how a per-organization unique becomes NULL-safe: a **tightening**, so it runs a duplicate pre-flight probe first — rows the old NULL-distinct index wrongly admitted **block** the op with a report instead of failing a boot, and the old index stays in place until they are resolved |
 | `drop_index` | An index carrying ObjectStack's generated naming (`uniq_…` / `idx_…`) that metadata no longer declares. Category `destructive`, with one exception: a plain lookup index that a platform release itself stopped declaring is `safe`. It enforces no constraint, so dropping it loses no data, and a plain `os migrate apply` drops it. Its line in the plan names the release and the reason. A `UNIQUE` index is never one of these |
@@ -1670,9 +1675,12 @@ it reconciles via a table rebuild (copy → swap) that preserves your data.
 #### Apps installed on the deployment
 
 An app installed with `os package install` or in Setup is not in your compiled
-artifact. Its record is in the install ledger under `OS_HOME`. These commands
-read it from there, as the served deployment does, and write nothing to the
-ledger: `plan`, `apply`, `unmapped-columns`, `security-catalog-overlays`,
+artifact. Its record is in the install ledger under `OS_HOME`, and on a database
+server (PostgreSQL, MySQL or a remote libSQL database) in the database as well.
+There the database decides: a command that runs on another machine, or in a new
+container, finds the installed apps without the deployment's `OS_HOME`. These
+commands read the records as the served deployment does, and write none of
+them: `plan`, `apply`, `unmapped-columns`, `security-catalog-overlays`,
 `packageless-overlays`, `stored-forms`, `protocol`, `stored-references` (and
 `bind`), `organization-ownership --apply`, `record-depth`, and the commands that
 read or rewrite the rows of your objects: `value-shapes`, `files-to-references`,
@@ -1708,8 +1716,9 @@ project's source (`meta`) or on an interrupted migration run (`resume`).
   project's root, or install the app again for that run. Only if the data is no
   longer needed, back the tables up and remove them. A run narrowed with
   `--object` is not refused.
-- **Without a project, an app's own datasource has to be reachable.** Where it
-  cannot be connected, `value-shapes` and `files-to-references` do not read the
+- **Without a project, an app's own datasource has to be reachable.** An
+  [external one](#data-a-verified-run-did-not-see) is the exception: it stops
+  nothing. Where another cannot be connected, `value-shapes` and `files-to-references` do not read the
   app's objects there, and read no other database in their place. They name each
   one, the answer is incomplete, and a full `--apply` is refused. A run narrowed
   with `--object` says when the object it names is one of them.
@@ -1742,16 +1751,20 @@ project's source (`meta`) or on an interrupted migration run (`resume`).
 Under `--json`, `installedPackages` holds the directory (`ledger`), the packages
 read (`read`) and the ones that could not be (`notRead`, each with `file`, `id`,
 `version`, `reason` and `message`). It is `null` where no install record was
-looked at, which does not mean that none is installed. `plan` and `apply` list
+looked at, which does not mean that none is installed. Where the records come from
+the database and the directory of this machine does not hold the same ones, `ledger`
+is a temporary copy, gone when the command ends, and `readFrom` says where they came
+from. `plan` and `apply` list
 the kept columns in `keptInstalledColumns`, with a `reason` of `leftover` or
 `app_not_read`; they are never in `changes`, `applied` or `skipped`. The commands
 that read or rewrite rows carry `incomplete`, `null` when the run covered the
 deployment and otherwise `installed_packages_not_read`, `host_config_unloadable`
 or `tables_not_declared`; `value-shapes` and `files-to-references` then list the
-tables in `undeclaredTables`. They list the objects whose datasource could not be connected,
-and the external ones they name, in `objectsOutOfReach` (`object`, `package`, `datasource`), with
-`incomplete` at `installed_packages_not_read`. Both fields appear with a project
-as well as without one.
+tables in `undeclaredTables`. They list the objects whose datasource could not be connected
+in `objectsOutOfReach` (`object`, `package`, `datasource`), with
+`incomplete` at `installed_packages_not_read`. The objects of an external datasource stand
+in `externalObjects`, in the same shape, and leave `incomplete` at `null`. Each field
+appears with a project as well as without one.
 
 ##### Data a verified run did not see
 
@@ -1769,20 +1782,33 @@ text and under `--json`, except in the cases named below:
   `files-to-references` checks file fields, and `value-shapes` checks reference
   fields (a lookup, for example) and structured fields (a location, for example).
   An object without such a field has nothing to check, so it changes no answer.
-- **An external datasource** (`schemaMode` other than `managed`) is not examined.
-  No `os migrate` command connects one, because the remote owns its data, and
-  the flag can be recorded without it. This is about an object with an `external`
-  block. One without it in such a datasource counts as one that cannot be
-  connected, so give it the block. Without a project, beside an object made in
-  Studio, each external object with a field the command checks is named. In a
-  project it is not named, and `value-shapes` still fails over one, as an object it
-  cannot read. Where `--apply` is refused over an app's own datasource (without a
-  project and without an object made in Studio), it is refused over an external one
-  too.
+- **An external datasource stops nothing.** It is one whose own definition says
+  `schemaMode: 'external'` or `'validate-only'`: another system owns that database.
+  No `os migrate` command connects one, up or down, so its objects are **not
+  examined**, by design, and the recorded flag says nothing about their values.
+  Both commands name every such object in one sentence, and under `--json` in
+  `externalObjects`; the record lists the names too. The run goes on, exits `0` and
+  records the flag when the rest is clean.
+  An `external` block on the object does not count here. Where the datasource has no
+  `schemaMode`, `'managed'` or a mistyped one, the second row applies. A mistyped one is never
+  connected, also when its database is up: correct the mode.
+  For a datasource made in Setup, the definition stored there counts in the same
+  way.
+  A lookup to an external object is stored in your own table, and its value is
+  checked there; whether the other system has that record is not.
+- **Files named in an external database.** A record of an external object that was
+  written through the server owns a file it names by its id, and the file is kept.
+  A file of this platform that only a row of an external object names, by an id the other system
+  wrote or in an older form (a URL or inline metadata), is not counted as in use:
+  its bytes can be deleted once the last record of this platform lets it go. Before
+  `--apply`, keep a copy of such a file. Where this server is allowed to write to
+  that object, you can write the value again as the id of a stored file instead. `files-to-references` says this, in the dry run
+  too, and names the objects with a file field.
 - **A datasource made in Setup** is connected by the server when it starts, never
   by these commands, even when its database is up. While an object that the command
   checks names it, the second row applies, the message says so, and no verified run
-  can be recorded. These commands do not notice yet when only an app's
+  can be recorded. One stored as external stops nothing, like any other external
+  datasource. These commands do not notice yet when only an app's
   `defaultDatasource` names it.
 - In the last two rows the run does the rest, leaves that data out and reads no
   other database in its place. `gatePassed` is `false`, no media column is moved,
@@ -1821,7 +1847,7 @@ knowing it:
 | `os migrate apply --allow-destructive` | the plan holds a destructive change. Without the flag it applies the other changes | `message: refused_installed_packages_not_read` |
 | `os migrate packageless-overlays --apply` | always | `error: installed_packages_not_read` |
 | `os migrate stored-references bind` | always | `error: installed_packages_not_read` |
-| `os migrate value-shapes --apply`, `os migrate files-to-references --apply` | always, unless narrowed with `--object`: the flag they record vouches for every table. The same holds while the project's config exists and cannot be loaded, and, without a project, while a table that nothing declares holds rows or an app's own datasource cannot be connected. The one exception: without a project, where an object made in Studio is loaded, only an install record that cannot be read at all stops them | `error: installed_packages_not_read`, `host_config_unloadable` or `tables_not_declared` |
+| `os migrate value-shapes --apply`, `os migrate files-to-references --apply` | always, unless narrowed with `--object`: the flag they record vouches for every table. The same holds while the project's config exists and cannot be loaded, and, without a project, while a table that nothing declares holds rows or an app's own datasource, other than an external one, cannot be connected. The one exception: without a project, where an object made in Studio is loaded, only an install record that cannot be read at all stops them | `error: installed_packages_not_read`, `host_config_unloadable` or `tables_not_declared` |
 | `os migrate protocol --to 19`, the preview included | it would change a stored form that may be the app's: see below | `canSwitch: false`, the forms in `formsOfUnreadPackages` |
 
 The switch changes a stored form when it moves the form, removes it, or folds
@@ -1871,15 +1897,16 @@ although `notRead` names them. The other runs stop there too.
 
 An install record that cannot be read has to be repaired, or removed. Removing it
 uninstalls the app by hand: no run waits for the app any more, and the switch places
-its stored forms without knowing which forms it ships. Repair the record where you
-mean to keep the app. For any other app there are two ways on: uninstall it on the
+its stored forms without knowing which forms it ships. Where the database holds the
+records too, a file that cannot be read is written again from there, and deleting a
+file removes nothing. Repair the record where you mean to keep the app. For any other app there are two ways on: uninstall it on the
 release you are running, or install a version that the new release loads. A running
 server of the new release takes it with [`os package install`](#os-package-install).
 Before the switch to protocol 19 no such server starts on the deployment's database,
 so use one on an empty database, with a copy of the install ledger:
 
-1. Stop the deployment, and copy its install ledger, the directory the run prints,
-   into a new home:
+1. Stop the deployment, and copy its install ledger, `installed-packages` under
+   its `OS_HOME`, into a new home:
    `mkdir /tmp/scratch && cp -r HOME_OF_THE_DEPLOYMENT/installed-packages /tmp/scratch/`
 2. Check the datasources that your project and the installed apps declare. The server
    of the next step has an empty primary database only: it connects every other
@@ -1899,6 +1926,11 @@ so use one on an empty database, with a copy of the install ledger:
    On the empty database the server marks the other apps as restored without their
    sample data. If you ran it with the deployment's own `OS_HOME`, Setup now offers to
    load sample data for apps that have theirs: do not take that offer.
+   Where the deployment's database holds the install records too, the copied record
+   is taken from the file because it is the later install. A record you only edit
+   keeps its install time, and the database's copy then replaces it. The record of
+   an app that was removed from the deployment is deleted: install the app
+   again instead.
 6. Delete `/tmp/scratch`, and run the command again.
 7. After the first start of the new release on the deployment's database, read its
    access report. An install over an older version checks whether the new one undoes
@@ -1914,6 +1946,84 @@ so use one on an empty database, with a copy of the install ledger:
 
 If the app has no version for the new release, uninstall it, or stay on the release
 you are running.
+
+#### Changes saved in Studio that were not read
+
+A field added in Studio is declared by its saved record in `sys_metadata` and by
+nothing else. `plan`, `apply` and `unmapped-columns` read these records. Where a saved
+object or object extension was not read, the column of a field it declares looks like
+one that nothing declares. So while the plan holds a destructive change,
+`os migrate apply --allow-destructive` refuses the whole run: it writes nothing, exits
+`1`, and answers `message: refused_saved_changes_not_read` with the reason in `detail`
+under `--json`. Without the flag the other changes are applied. `plan` and
+`unmapped-columns` are not refused: they say that the answer is incomplete, and
+name what was not read.
+
+| What was not read | `savedChanges` under `--json` | What ends the refusal |
+|---|---|---|
+| A saved record, named with its type, name and package: it is damaged, or it is an extension whose `package_id` is empty | `state: record_not_read`, the records in `notRead` | The log above the refusal says what is wrong with each one. Correct it, in Studio or through the metadata API, or restore it from a backup. For an empty `package_id`, set it to the customization package the extension was saved in (`<app id>.custom`). Delete a record only if the fields it declares are no longer wanted: their columns, and the values in them, can be dropped after that |
+| The table `sys_metadata` | `state: store_not_read` | Make the table readable again. Where it is damaged, restore the database from a backup |
+| Any saved record, because your config brings an `ObjectQLPlugin` of its own that does not read them | `state: not_asked`, with a `reason` | See the next table |
+
+Do not drop such a column by hand: it may hold values that people entered. A saved
+view, flow or other record that cannot be read declares no column, so it refuses
+nothing.
+
+With `state: not_asked` the database can be healthy. It is the project that does not
+read the records, or does not say what it read:
+
+| `reason` | The cause | What ends the refusal |
+|---|---|---|
+| `engine_does_not_say` | The project's `@objectstack/objectql` is older than the CLI. `notRead` is empty, and the run is refused even where nothing was saved in Studio | Update it to the version of `@objectstack/cli` |
+| `protocol_does_not_say` | The project's `@objectstack/metadata-protocol` is older than its `@objectstack/objectql` | Update it to the version of `@objectstack/objectql` |
+| `hydration_off` | The `ObjectQLPlugin` has an `environmentId` and does not set `hydrateMetadataFromDb: true` | Set it, if both conditions below hold |
+| `no_protocol` | The `ObjectQLPlugin` has `registerProtocol: false`, and nothing in its place reads the records | Remove that option, or add `createMetadataProtocolPlugin()` from `@objectstack/metadata-protocol` |
+
+The last three refuse only where `sys_metadata` holds a saved object or object
+extension, and name each one in `notRead`.
+
+Set `hydrateMetadataFromDb: true` only where `sys_metadata` is in this kernel's own
+database, not in that of a control plane, and where no other kernel shares its
+registry. Otherwise leave it out, and run the command on the host that the saved
+records belong to.
+
+##### Fields an earlier release saved on an app's object
+
+An earlier release saved a change to an app's object as a record of the whole object.
+Such a record can be read, but it no longer takes effect. `plan` lists the columns of
+the fields that only this record declares, and the indexes over them that would be
+dropped with them. `apply` keeps them, with `--allow-destructive` too, and makes every
+other change. Nothing is refused for them.
+
+The keeping ends once something in effect declares the field. There are two ways:
+
+- **The name ends in `__c`**: add the field under the same name to the object's
+  customization in Studio.
+- **Any other name** cannot be added there. The app declares the field in its next
+  version, or you add a field named `<field>__c` with a label of its own and copy the
+  values into it. [`os migrate unmapped-columns`](#os-migrate-unmapped-columns) reads
+  them. The old column stays.
+
+##### Under `--json`
+
+`plan`, `apply` and `unmapped-columns` carry `savedChanges`. It is `null` where the run
+started no data engine, and otherwise holds:
+
+- `state`: `read` when every saved object and object extension was read, or one of the
+  values above.
+- `reason`: one of the values above beside `not_asked`, and `null` beside every other
+  state. It is `null` beside `not_asked` too where the start ended before it read them;
+  the log says why.
+- `notRead`: the records not read, each with `type`, `name` and `packageId`
+  (`null` where the record names no package).
+- `unservedObjects`: the whole-object records that no longer take effect, each with
+  `name`, `packageId` and `fields`.
+
+`plan` and `apply` list what is kept in `keptSavedFields`, each with `table`, `column`,
+`index` (the name of the index where that is what is kept, otherwise `null`) and
+`object`. These are never in `changes`, `applied` or `skipped`. The `message` of an
+entry in `changes` still names the command that would drop its column, so read
+`savedChanges.state` before you act on one.
 
 #### `os migrate multi-value-columns`
 
@@ -2012,6 +2122,9 @@ them into the declared fields with your own script, then run
 `os migrate apply --allow-destructive` to drop the columns. For the table of an
 [app installed on the deployment](#apps-installed-on-the-deployment) the last
 step does not apply: `apply` keeps its leftover columns, and the command says so.
+Nor does it for the columns of
+[fields an earlier release saved on an app's object](#fields-an-earlier-release-saved-on-an-apps-object),
+which this command reads although `plan` lists them as kept.
 
 - **One column set.** It reads exactly the columns `os migrate plan` reports as
   `unmapped_column` for that object's table: the same differ, the same boot.
@@ -2076,7 +2189,7 @@ where the data lives.
 | `os migrate meta --stored` | Replay the metadata conversion chain over this deployment's `sys_metadata` rows and rewrite the ones still carrying a pre-protocol shape. Hygiene, not a gate — nothing depends on it having run |
 | `os migrate security-catalog-overlays` | List the environment-wide permission-set and position rows (the legacy plurals `permissions` / `positions` included) stored over a name a configured package holds — the rows a v18 cold boot refuses — each with the package that holds its name; a permission set stored for a package that declares a namespace of its own (not the holder's, not a shared one such as `base`, not the holder's customization package) is that package's own, unless the platform requests the name itself, and is neither listed nor deleted; `--apply` deletes each listed row, one history tombstone per row. Run it before the first v18 boot, with the flags and environment the deployment boots with: the platform security plugin's sets are held only where `os serve` composes it (an auth secret set, and the `auth` tier on), and the step takes `serve`'s `--preset` and `--dev` with `serve`'s meaning. Adopts nothing; exits 1 while it lists a row, or while [an installed app could not be read](#when-this-release-cannot-load-an-installed-app) |
 | `os migrate packageless-overlays` | List the package-less view, dashboard, report, translation and email-template rows stored over a name exactly one installed package ships — the customizations Setup saved before that write was closed — and with `--apply` move each into that package's paired `<base>.custom` (created when absent) as a declared override, `basedOn` the base's installed version; the package-less row is deleted only after the moved one reads back as served. A name no package ships is environment metadata and is not touched, including a row left behind when its app was uninstalled, which a reinstall makes that app's customization again; a name several packages ship, or one the pair already holds a row of, is listed and left with the reason. So is a view container (`list` and `listViews`, and the `form` / `formViews` members a row stored before protocol 19 holds): only a single view declares an override, so it is listed `cannot_declare` and never attempted, with the way out — save each of its lists into the pair as a single view, then, once `os migrate protocol --to 19 --apply` has moved its form members, delete the container row. Takes `serve`'s `--preset` and `--dev`. Idempotent: a second run moves nothing. Run it once after upgrading |
-| `os migrate record-depth` | Read-only: list the people whose record reach changes when the record depths `unit`, `unit_and_below` and `own_and_reports` (`readScope` / `writeScope`) begin to apply, and are read post by post. The hierarchy resolver that applies them comes with the platform; a deployment that ran without one kept each person to their own records, and that is what the list takes as before the upgrade. If a distribution's own resolver was running, pass `--resolver-before`: the depths then applied already, and the list holds only what the rules below change. Post by post means: a unit depth applies in the business unit its assignment names and, for a post without a unit, in every unit the person belongs to; `own_and_reports` stands beside another post's unit depth; and a write depth counts when the post's permission sets, together with the person's direct grants and the `everyone` baseline, grant a write on the object. A business unit membership counts within its dates, and a unit that is switched off gives its own people nothing. Run it against the deployment's database before upgrading. Per person, object and read/write it prints the "reach before" (their own records, or with `--resolver-before` what a version with a resolver and without these rules reads for the person) and the "reach after" (what these rules read), counting and showing what is gained before what is lost, and what to do: give the assignment its unit, anchor it at a common parent unit, assign the same position in the other unit too (a version before these rules refuses that: there, assign a second position), replace a direct grant with a position, set the depth to `own` to keep the people who hold the permission set to their own records, add the write grant a write depth needs, to the post's position or directly, correct the dates of a membership, or switch a unit on. A section of its own names the people who own records and have a membership that has ended or not begun: the unit, the dates, the number of records on each object, who no longer reaches them, and the repair (hand the records over, correct the date, or move the person). An object whose records could not be counted is named. Another section names every assignment without a unit that brings a unit depth to a person who belongs to several units, whether or not their reach changes; a last one, for information, the people whose posts bring different depths in different units. The permission sets are those of the served composition, the packages installed on the deployment (`os package install`, Setup) included: it reads their install records from `OS_HOME`, so run it with the deployment's `OS_HOME` and from its directory, and it writes none of them. For a deployment started with `os start`, that is the `Home` it prints at startup, also when `OS_HOME` was not set there. Every run prints the directory it read and the packages it found in it. An installed package the release would not load (one built for another protocol major, a record that cannot be read) is named with the reason, and the list then says that it is incomplete; `--json` carries all of it under `installedPackages` (`ledger`, `read`, `notRead`), which is `null` where the composition cannot install packages. It says what it does not cover: among it, the sharing rules, queues, approval steps and delegated administration a membership outside its dates no longer counts for, where it gives the number of such memberships and no names. Exits `0` when the list was made, whoever it names, and `1` when it could not be made. No `--apply`. Takes `--resolver-before`, `serve`'s `--preset` and `--dev`, and `--json`, which names the side taken as before in `before` (`own_records` or `depths`). See [Record depth with several positions](/docs/permissions/positions#record-depth-with-several-positions) |
+| `os migrate record-depth` | Read-only: list the people whose record reach changes when the record depths `unit`, `unit_and_below` and `own_and_reports` (`readScope` / `writeScope`) begin to apply, and are read post by post. The hierarchy resolver that applies them comes with the platform; a deployment that ran without one kept each person to their own records, and that is what the list takes as before the upgrade. If a distribution's own resolver was running, pass `--resolver-before`: the depths then applied already, and the list holds only what the rules below change. Post by post means: a unit depth applies in the business unit its assignment names and, for a post without a unit, in every unit the person belongs to; `own_and_reports` stands beside another post's unit depth; and a write depth counts when the post's permission sets, together with the person's direct grants and the `everyone` baseline, grant a write on the object. A business unit membership counts within its dates, and a unit that is switched off gives its own people nothing. Run it against the deployment's database before upgrading. Per person, object and read/write it prints the "reach before" (their own records, or with `--resolver-before` what a version with a resolver and without these rules reads for the person) and the "reach after" (what these rules read), counting and showing what is gained before what is lost, and what to do: give the assignment its unit, anchor it at a common parent unit, assign the same position in the other unit too (a version before these rules refuses that: there, assign a second position), replace a direct grant with a position, set the depth to `own` to keep the people who hold the permission set to their own records, add the write grant a write depth needs, to the post's position or directly, correct the dates of a membership, or switch a unit on. A section of its own names the people who own records and have a membership that has ended or not begun: the unit, the dates, the number of records on each object, who no longer reaches them, and the repair (hand the records over, correct the date, or move the person). An object whose records could not be counted is named. Another section names every assignment without a unit that brings a unit depth to a person who belongs to several units, whether or not their reach changes; a last one, for information, the people whose posts bring different depths in different units. The permission sets are those of the served composition, the packages installed on the deployment (`os package install`, Setup) included: it reads their install records from `OS_HOME`, and on a database server from the database, so on a SQLite file run it with the deployment's `OS_HOME` and from its directory, and it writes none of them. For a deployment started with `os start`, that is the `Home` it prints at startup, also when `OS_HOME` was not set there. Every run prints the directory it read and the packages it found in it. An installed package the release would not load (one built for another protocol major, a record that cannot be read) is named with the reason, and the list then says that it is incomplete; `--json` carries all of it under `installedPackages` (`ledger`, `read`, `notRead`), which is `null` where the composition cannot install packages. It says what it does not cover: among it, the sharing rules, queues, approval steps and delegated administration a membership outside its dates no longer counts for, where it gives the number of such memberships and no names. Exits `0` when the list was made, whoever it names, and `1` when it could not be made. No `--apply`. Takes `--resolver-before`, `serve`'s `--preset` and `--dev`, and `--json`, which names the side taken as before in `before` (`own_records` or `depths`). See [Record depth with several positions](/docs/permissions/positions#record-depth-with-several-positions) |
 | `os migrate stored-forms` | Read-only: list what the upgrade to protocol 19 does with every stored row that still holds a form in an old shape (a view container's `form`, a `formViews` entry, a `viewKind: 'form'` item) — kept, moved, folded, removed as an internal record form, or left in place — and whether that upgrade can switch, naming each row that holds it (its `.custom` pair cannot be created, or its form content cannot be read) with the action for its cause, and listing the old-shape drafts that cannot be published after the upgrade. No `--apply`: the move runs only inside the upgrade command. Takes `serve`'s `--preset` and `--dev`. See [Check stored forms before the next major](/docs/deployment/stored-forms-upgrade) |
 | `os migrate protocol --to 19` | The protocol-19 switch of one deployment. Previews by default: what the switch does with every stored form in an old shape, and whether it can switch, exiting `1` with each holding row and its action when it cannot, or with each form that may be that of [an installed app that could not be read](#when-this-release-cannot-load-an-installed-app). `--apply` moves the stored forms all or nothing, runs the check again, and only when nothing is left to move or remove records the switch as a verified `sys_migration` row (`adr-0159-form-type-switch`); a held run writes nothing. Refused on a database whose driver cannot roll back a transaction. Takes `serve`'s `--preset` and `--dev`, and `--json`. See [What the upgrade command writes](/docs/deployment/stored-forms-upgrade#what-the-upgrade-command-writes) |
 | `os migrate stored-references` | List the stored references the upgrade left naming no package because the one resolution rule refuses them: a user's permission-set assignment, an audience-binding suggestion, a managed sharing rule, a queue membership, an open approval request, a paused flow run, a flow credential, a flow dispatch key, a connector connection, an assignment cursor or a legacy email template whose name more than one package holds, each with its row id and every candidate by its qualified address (`namespace/name`). A suggestion a package wrote naming an environment-authored permission set, or one held only outside the package's declared dependencies, is listed with the fix and is never bindable. Also lists the packaged fields whose picklist the rule refuses (served with no options) the names two packages held before the one-holder rule, and each installed package whose namespace spells a literal segment of the address grammar (`actions`, `connectors`, `global`, `hooks`, `oauth`, `runs`, `trigger`): the boot keeps it with one warning, its items are read with `?package=ID`, and only a rename of its namespace gives them qualified addresses at the door that reads the literal (for `runs` that door is the inbound hook alone, reached at its bare address until then). Read-only, and `--json` prints the same bytes on every run. Run before the release's first boot, it reads a table that has no package column yet as nothing bound yet, lists the rows that boot's backfill will leave unbound, and says so once; it adds no column. A table this composition does not carry (automation, approvals) is named, not skipped: compose as `os serve` does, with `--preset`/`--dev`. Then `os migrate stored-references bind --table T --id ID --package P` writes the package you chose into that one row: it asks the rule again first and refuses, writing nothing, when the row is already bound, now resolves on its own, or the package is no longer a candidate (a stale report), and refuses (`duplicate`) a bind the table's unique key refuses because a row bound to that package already holds the key, such as a connector connection the instance already has in that organization. Each bind leaves a `sys_audit_log` row; a second run writes nothing. Confirm with `--yes`. For a flow credential, prefer saving it again on the flow, because the row does not say which package saved it; bind it only after checking with the system that signs or receives the calls |
@@ -4884,8 +4997,10 @@ The environment is resolved exactly as
 [`os package publish --install`](#os-package-publish) resolves it: `--env`,
 then the active environment for this control plane, then your organization's
 only environment. Every refusal comes before anything is written: not logged
-in, no environment to name, a failed build (its errors are printed), or a
-`manifest.version` that is not semver. A build the environment itself reports
+in, no environment to name, a failed build (its errors are printed), a
+`manifest.version` that is not semver, or release notes that
+[`os package publish`](#os-package-publish) refuses (a deploy sends the file
+`releaseNotesPath` names too). A build the environment itself reports
 as failed prints the environment's reason and exits `1`; so does a wait that
 times out, naming what it waited for. An environment rebuilds only when it gets
 a request, so while it waits the command sends it one on every poll. A failing
@@ -5387,7 +5502,7 @@ be refused until that widening is accepted, instead of saying it would apply.
 | `--icon-file <path>` | — | Local PNG/JPEG/WebP/SVG (≤256 KB) uploaded to the icon CDN, which returns a stable URL and rewrites `icon_url` for you. Mutually exclusive with `--icon-url` |
 | `--homepage-url <url>` | — | Public project / docs URL, surfaced in the catalog |
 | `--license <spdx>` | — | SPDX identifier (`Apache-2.0`, `MIT`, …) |
-| `-n, --note <markdown>` | — | Release notes |
+| `-n, --note <markdown>` | — | Release notes. Default: the file `releaseNotesPath` names in `objectstack.manifest.json` |
 | `--timeout <ms>` | `OS_CLOUD_TIMEOUT_MS` | HTTP timeout in milliseconds, default `120000`. `0` disables it |
 
 **Every id is held to one rule, whichever source it came from.** An explicit,
@@ -5408,8 +5523,8 @@ and rebuild.
 
 **`objectstack.manifest.json` supplies the listing fields.** When that file is
 present in the working directory, publish reads `manifestId`, `displayName`,
-`description`, `tags`, `iconUrl`, `homepageUrl`, `license`, `readmePath`, a
-`translations` map and the marketplace facets — `businessFunctions`,
+`description`, `tags`, `iconUrl`, `homepageUrl`, `license`, `readmePath`,
+`releaseNotesPath`, a `translations` map and the marketplace facets — `businessFunctions`,
 `industries`, `solutionType` and `maturity` — from it, so a listing need not be
 retyped as flags on every publish. **CLI flags always win.** Each facet is
 checked against the spec's schema before anything is sent, and a declared
@@ -5418,7 +5533,11 @@ install mode, a `connector` a declared connector. The retired `category` — in
 the file, or as `--category` — is refused before any network call, with the
 facets that replace the value it held, and so is a `visibility` in the file
 (pass `--visibility`) and a `publisher` in the file (the platform assigns the
-trust tier from your credentials). The retired `name`, `specVersion`, `skills`,
+trust tier from your credentials). Release notes that hold a part for
+administrators and a part for developers are checked before any network call, in
+the file and in `--note`
+([the form](/docs/deployment/marketplace-handbook#release-notes-for-two-readers)).
+The retired `name`, `specVersion`, `skills`,
 `scaffold` and `isStarter`, which never changed what publish sent, are named in
 a warning for deletion. `tags` has no flag and is
 sent as written: the control plane judges the list, and a refusal is its 400,
@@ -5451,8 +5570,8 @@ leaving them in the server log.
 
 Installs a package into a **running** runtime through its local install
 endpoint: the app is registered into the live kernel, and the
-manifest is cached on the runtime host so the install re-registers on every boot
-and survives restarts. This is the other half of publish — publish uploads to
+manifest is kept on the runtime host, and on a database server in the database, so
+the install re-registers on every boot of every replica and survives restarts. This is the other half of publish — publish uploads to
 the cloud, install puts an app into a runtime.
 
 Two modes, chosen by the shape of the argument:
