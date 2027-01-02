@@ -165,7 +165,9 @@ The default contract is `$search: string` (plus existing `$filter`/scope). **Fie
   > search itself is not refused, which departs from the loud refusal both texts ask of a driver that cannot run a
   > shape: the caller asked for no such clause, and a refusal would take the object's own columns from every user.
   > The mirror field of `content/docs/data-modeling/schema-design.mdx` stays the remedy for
-  > (a), for (b), and for a search by a related field other than the name.
+  > (a), for (b), and for a search by a related field other than the name, but not for a name that is
+  > `internal: true` or a credential. A mirror is a field of its own object and carries its own read permission (that
+  > page, "Who can read the mirror").
 - **Per-object relevance ranking is server-side (Tier 2)**; the client retains only the **cross-object merge sort** for global fan-out (unavoidable without a unified index).
 
 ### D5 — Security: search is a thin layer over the gated `find()`
