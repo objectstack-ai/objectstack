@@ -8,6 +8,8 @@
  * connector, which the panel renders as "Safe to delete.".
  */
 
+// Pays the lint root's first load at collection, never inside a clocked case.
+import './lint-root-preload.testkit.js';
 import { describe, expect, it } from 'vitest';
 import { FlowSchema } from '@objectstack/spec/automation';
 import { DatasourceSchema, MappingSchema } from '@objectstack/spec/data';
