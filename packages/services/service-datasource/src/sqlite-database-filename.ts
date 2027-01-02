@@ -14,7 +14,8 @@ const IN_MEMORY = ':memory:';
  *
  * Judged where the test, the create and the update doors all judge `config`
  * (`DatasourceAdminService.assertValidConfig`), so a draft that tests red is
- * also refused at Save, and one that tests green can be saved.
+ * also refused at Save, and one that tests green can be saved. The metadata
+ * save asks it too (`datasource-file-save-gate.ts`).
  *
  * ## Why `:memory:/…` passed
  *

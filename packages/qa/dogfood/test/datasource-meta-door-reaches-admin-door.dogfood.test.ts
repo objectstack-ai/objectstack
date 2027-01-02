@@ -42,7 +42,7 @@ import showcaseStack, { onEnable } from '@objectstack/example-showcase';
 import { registerDatasourceAdminRoutes } from '@objectstack/service-datasource';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensurePair } from './customization-pair.js';
@@ -242,6 +242,18 @@ describe('[#21923] the metadata door and the admin door agree on a runtime datas
   it('a `file:` path in a SQLite `filename` is refused by both doors with one sentence, and nothing is stored', async () => {
     const name = 'dogfood_file_url_47269';
     const body = { name, label: 'File url', driver: 'sqlite', config: { filename: 'file:data/x.db' } };
+    const post = refusal(await call('POST', '/datasources', { ...body, package: PAIR_PKG }));
+    const answer = await call('PUT', `/meta/datasource/${name}?package=${PAIR_PKG}`, body);
+    expect(refusal(answer), JSON.stringify(answer.json)).toEqual(post);
+    expect({ status: post.status, code: post.code }).toEqual({ status: 400, code: 'DATASOURCE_ADMIN_ERROR' });
+    expect(JSON.stringify(answer.json)).toContain('"path":"config.filename"');
+    expect(await storedRows(name)).toEqual([]);
+  });
+
+  it('a SQLite path the disk refuses is refused by both doors with one sentence, and nothing is stored', async () => {
+    const name = 'dogfood_disk_refuses_47785';
+    writeFileSync(join(dir, 'plain-file'), '');
+    const body = { name, label: 'Disk refuses', driver: 'sqlite', config: { filename: join(dir, 'plain-file', 'x.db') } };
     const post = refusal(await call('POST', '/datasources', { ...body, package: PAIR_PKG }));
     const answer = await call('PUT', `/meta/datasource/${name}?package=${PAIR_PKG}`, body);
     expect(refusal(answer), JSON.stringify(answer.json)).toEqual(post);
