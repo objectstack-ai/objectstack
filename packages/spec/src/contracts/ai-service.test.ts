@@ -460,7 +460,7 @@ export type IAIServiceHasNoPendingActionMember = Assert<
 >;
 /** The pending-confirmation service carries the whole lifecycle, every member required. */
 export type ConfirmationServiceLifecycle = Assert<
-  Eq<keyof IActionConfirmationService, 'submit' | 'list' | 'get' | 'approve' | 'reject'>
+  Eq<keyof IActionConfirmationService, 'submit' | 'accepts' | 'list' | 'get' | 'approve' | 'reject'>
 >;
 
 /** A full pending-confirmation service, the in-app door's items included. */
