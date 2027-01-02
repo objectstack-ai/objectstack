@@ -1,5 +1,5 @@
 ---
-"@objectstack/cloud-connection": minor
+"@objectstack/cloud-connection": patch
 "@object-ui/app-shell": patch
 "@object-ui/i18n": patch
 ---
