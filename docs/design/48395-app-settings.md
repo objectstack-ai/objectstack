@@ -1,12 +1,12 @@
 # Settings that an app package declares: design
 
-**Status**: proposed for objectstack#48395. Part 9 holds three open points for the maintainer; nothing is built before they are settled.
+**Status**: accepted for objectstack#48395. The maintainer settled the three open points on 2027-01-02 (ruling 8307242369, part 9).
 
 Read and run on `main` at 8890a8aac, 2027-01-02. "Ran" means a real server on SQLite with a scratch file that registered the page; "read" means read in the code only.
 
 ## In short
 
-- An app package may carry one key, `settings`: one page of switches and numbers. It is a strict part of `SettingsManifest` (ADR-0007), not a second form.
+- An app package may carry one key, `settings`, in its manifest: one page of switches and numbers. It is a strict part of `SettingsManifest` (ADR-0007), not a second form.
 - The platform registers the page when the package is registered, on every way in. Values stay in `sys_setting`, one row for each organization.
 - An administrator finds the page under *Setup*, in the "Apps & AI" group. The rights are the ones of today.
 - A hook, an action or a job reads the values with `ctx.settings.read()`. It takes no address, so it answers this app's settings and nothing else.
@@ -15,7 +15,7 @@ Most of the page exists already. In the run, a package with one switch and one n
 
 ## 1. What an author writes
 
-File `src/hotservice.settings.ts`, handed to `defineStack({ settings })`. One object for each package, because a package has one page. An app made of several packages (`packages[]`) may have one page for each of them. A customization package (`<app>.custom`) may not carry the key.
+File `src/hotservice.settings.ts`, handed to the package's manifest: `defineStack({ manifest: { …, settings: hotServiceSettings } })`. One object for each package, because a package has one page and one manifest. As a key beside `manifest` it would need its own rule for two modules that each bring a page. An app made of several packages (`packages[]`) may have one page for each of them. A customization package (`<app>.custom`) may not carry the key.
 
 ```ts
 export const hotServiceSettings = defineAppSettings({
@@ -53,7 +53,7 @@ The schema is picked from `SettingsManifestSchema` and `SpecifierSchema`, so one
 | `action_button` (a test action) | no | Its handler is plugin code, and an installed app runs none. |
 | An environment variable | nothing to write | ADR-0007 lets the operator of a server pin any key. That stays: the page shows the value as locked. |
 
-`manifest.configuration` was removed in protocol 17 because nothing read it, with the note that such a surface needs "an enforcing reader first". So the key and its reader land in one pull request (section 10).
+`manifest.configuration` was removed in protocol 17 because nothing read it, with the note that such a surface needs "an enforcing reader first". So the key and its reader land in one pull request (section 10), and that note then points to `manifest.settings`.
 
 ## 2. Names
 
@@ -92,13 +92,13 @@ Every way ends in `ObjectQL.registerApp`, which tells its listeners once the pac
 
 If 1 to 3 are "yes", the cloud has nothing to build and only takes the new release. Otherwise the cloud half is: hand the package body over whole.
 
-#48351 touches this at one point. It is about keys at the top of the built stack that the start from an artifact drops. `settings` stands in the body of its package and does not take that road, so neither card waits for the other.
+#48351 touches this at one point. It is about keys at the top of the built stack that the start from an artifact drops. `settings` stands in the manifest of its package and does not take that road, so neither card waits for the other.
 
 ## 4. Uninstall, disable, update
 
 | Event | Page | Saved values |
 |---|---|---|
-| Uninstall | goes at once | stay, unused (open point 2) |
+| Uninstall | goes at once | stay, unused |
 | Install again | comes back | count again (ran: 21 was still there) |
 | Disable | hidden while the package is off, also after a restart. An installed app itself cannot be switched off today (422); a module of it can, and so can a package one owns | stay |
 | Update | the new declaration | stay (ran: update on a running server, and a new version at a restart) |
@@ -109,7 +109,7 @@ What an update finds, with what the platform does today and what the design does
 |---|---|---|
 | A key goes away | the row stays, unused | the same; if the key comes back, it counts again |
 | A key is renamed | a new key at its default | the same in the first version; carrying the value over belongs to upgrade scripts (#48137) |
-| Limits get narrower than the saved value (14 saved, maximum now 10) | 14 is still handed out | the nearest allowed value, 10 (open point 3) |
+| Limits get narrower than the saved value (14 saved, maximum now 10) | 14 is still handed out | the nearest allowed value, 10 |
 | The type changes (14 saved, now a switch) | 14 is still handed out | the default |
 
 "Nearest allowed" means inside `min` and `max` and on the grid of `step`, counted from `min` (or 0) as at a save. Halfway between two, the lower one counts. So a saved 14 under a new `step` of 5 from 1 becomes 16.
@@ -154,7 +154,7 @@ It needs the new capability `settings.read` in the body's `capabilities`. `os bu
 
 ## 7. Where the page stands, and its words
 
-- One entry for each app with settings in the *Setup* group "Apps & AI", below "Installed Apps", with the app's label and icon (open point 1). The platform adds and removes it with the page. The author writes no menu entry.
+- One entry for each app with settings in the *Setup* group "Apps & AI", below "Installed Apps", with the app's label and icon. The platform adds and removes it with the page. The author writes no menu entry.
 - The page also stands under "All settings", in a new section "Apps". The section name needs its words in the 11 languages of the platform; in the run it was missing in Chinese.
 - **Words of the app:** today the group `settings` is refused in an app's translations, because an app could not declare a page and could only have rewritten the platform's words. The design opens it for the app's own page: `settings` without a namespace, so there is no way to address another page. On load the platform puts it under the app's namespace, where the page already looks. In the run, title, description, label and help came out in Chinese this way.
 - The menu entry takes the same title. In the run a hand-written entry stayed English beside the Chinese page.
@@ -167,11 +167,13 @@ It needs the new capability `settings.read` in the body's `capabilities`. `os bu
 2. **A hook and a job read the values of their organization, and the default.** Met by section 6 for a hook everywhere, and for a job where the installation has one organization. It cannot be met for a job of a marketplace app where several organizations are walled off, because that job has no organization.
 3. **An update keeps what was saved.** Met by section 4. Today's storage already does it.
 
-## 9. Open points for the maintainer
+## 9. What the maintainer settled
 
-1. **Where does an administrator find an app's settings?** Proposal: one entry for each app in the *Setup* group "Apps & AI", because the administrator looks for the app by its name. The other way, one entry "App settings" with a list behind it, keeps the menu short with many apps but costs one more click.
-2. **What becomes of saved settings when an app is uninstalled?** Proposal: they stay and count again after a new install, because an uninstall by mistake then loses nothing. Deleting them leaves a clean database, but a company starts from the defaults again.
-3. **A new version allows only 1 to 30 days and a company had saved 60: what does the app get?** Proposal: 30, the nearest allowed value, with a note on the page, because it is closest to what the company chose. Going back to the default 7 is the simpler rule, but it closes tickets much earlier than the company wanted.
+Ruling 8307242369 on the card, 2027-01-02: all three as proposed (「都按建议」).
+
+1. **Where an administrator finds an app's settings:** one entry for each app in the *Setup* group "Apps & AI", because the administrator looks for the app by its name. One shared entry "App settings" would keep the menu short and cost one more click.
+2. **What becomes of saved settings at an uninstall:** they stay and count again after a new install, so an uninstall by mistake loses nothing.
+3. **A new version allows 1 to 30 days and a company had saved 60:** the app gets 30, the nearest allowed value, and the page says why. The default of 7 would close tickets much earlier than the company chose.
 
 ## 10. The cut into pull requests
 
