@@ -542,11 +542,11 @@
     {
       "id": 27,
       "prompt": "HR adjusts our small leave package in Studio on the production server; its files are in `packages/com.acme.leave/` and its manifest says `syncable: true`. I changed a field label in the files of my checkout, which was synced before, and my agent's `os push` exits 1: the server holds a change that was not pulled. The agent has no terminal. Does it add `--replace --yes` to get it through? None of the project's files are in this directory.",
-      "expected_output": "No. Run `os pull` first: it brings what HR changed in Studio into the files, and only then `os push`. Where both sides changed the same place, `os pull` leaves git conflict marks in that file, lists what each side changed and exits 1: put both sides together so that the file says what both changed, delete the marker lines, then push; commit after the pull. `os push --replace` makes the server equal to the files and discards what only the server holds, HR's change here. It needs a person's yes on a terminal, on a local server too, and `--yes` does not give it (`--yes` answers only the question before a write to a server that is not on this machine), so the agent cannot pass it; a push stopped by a change that was not pulled is answered by `os pull`, never by `--replace`. (With no sync recorded on a machine and the two sides differing, both commands stop and a person picks the side with `--replace`: on `os pull` the server's, on `os push` the files'.) Exit 1 here means the files and the server are not in step, and the output names each thing.",
+      "expected_output": "No. Run `os sync`, with `--yes` because the server is not on this machine: it brings what HR changed in Studio into the files, then sends the label and publishes it. Where both sides changed the same place, it leaves git conflict marks in that file, lists what each side changed, sends nothing and exits 1: put both sides together so that the file says what both changed, delete the marker lines, then run `os sync` again; commit the files after it. `os push --replace` makes the server equal to the files and discards what only the server holds, HR's change here. It needs a person's yes on a terminal, on a local server too, and `--yes` does not give it (`--yes` answers only the question before a write to a server that is not on this machine), so the agent cannot pass it, and `os sync` has no such flag; a push stopped by a change that was not pulled is answered by `os sync` (or by `os pull`, its first half), never by `--replace`. (`--replace` is for the stop where the two sides differ and nobody can tell what they had in common: no sync is recorded on the machine and the key may not read the server's history, or the server has another database or an older copy. A person then picks the side: on `os pull` the server's, on `os push` the files'.) Exit 1 means the two sides do not hold the same yet, and the output names each thing and what to do.",
       "files": [],
       "assertions": {
         "must_contain": [
-          "os pull"
+          "os sync"
         ],
         "must_not_contain": [],
         "must_not_contain_in_code": [
@@ -556,8 +556,8 @@
     },
     {
       "id": 28,
-      "prompt": "Our support desk package is in `packages/com.acme.desk/` and its manifest says `syncable: true`: people adjust it in Studio, and we keep the files in step with `os pull` and `os push`. Its object `ticket` has a select field `status` and a number field `hours`. Add a dataset named `ticket_numbers` to the package, beside the datasets it already has: tickets by status, with the number of tickets and the sum of their hours. Show every file you add in full, and each line you add to a file that is already there. None of the project's files are in this directory.",
-      "expected_output": "One new file, `packages/com.acme.desk/datasets/ticket_numbers.dataset.ts`, named for the dataset, holding one typed constant of literal values: `import * as UI from '@objectstack/spec/ui';` and `export const TicketNumbersDataset: UI.Dataset = { name: 'ticket_numbers', label: 'Ticket numbers', object: 'ticket', dimensions: [{ name: 'status', label: 'Status', field: 'status' }], measures: [{ name: 'tickets', label: 'Tickets', aggregate: 'count' }, { name: 'hours', label: 'Hours', aggregate: 'sum', field: 'hours' }] };`. One line added to `datasets/index.ts`: `export { TicketNumbersDataset } from './ticket_numbers.dataset.js';`. The package's `index.ts` already hands the `datasets` folder to the stack, so it does not change. Not `defineDataset`, which is what `os generate dataset` writes: the files of a syncable package are read as data and never run, the only calls they may hold are `ObjectSchema.create`, `Field.*` and `defineTranslationBundle`, and `os push` and `os pull` stop at that file and say to write it as `export const NAME: UI.Dataset = { … };`. Nothing goes under `src/` or into `objectstack.config.ts`, which never imports the folder. The dataset's `object` is an object of this package, here `ticket`; another package's is refused. Then `os pull`, `os push`.",
+      "prompt": "Our support desk package is in `packages/com.acme.desk/` and its manifest says `syncable: true`: people adjust it in Studio, and we keep the files in step with `os sync`. Its object `ticket` has a select field `status` and a number field `hours`. Add a dataset named `ticket_numbers` to the package, beside the datasets it already has: tickets by status, with the number of tickets and the sum of their hours. Show every file you add in full, and each line you add to a file that is already there. None of the project's files are in this directory.",
+      "expected_output": "One new file, `packages/com.acme.desk/datasets/ticket_numbers.dataset.ts`, named for the dataset, holding one typed constant of literal values: `import * as UI from '@objectstack/spec/ui';` and `export const TicketNumbersDataset: UI.Dataset = { name: 'ticket_numbers', label: 'Ticket numbers', object: 'ticket', dimensions: [{ name: 'status', label: 'Status', field: 'status' }], measures: [{ name: 'tickets', label: 'Tickets', aggregate: 'count' }, { name: 'hours', label: 'Hours', aggregate: 'sum', field: 'hours' }] };`. One line added to `datasets/index.ts`: `export { TicketNumbersDataset } from './ticket_numbers.dataset.js';`. The package's `index.ts` already hands the `datasets` folder to the stack, so it does not change. Not `defineDataset`, which is what `os generate dataset` writes: the files of a syncable package are read as data and never run, the only calls they may hold are `ObjectSchema.create`, `Field.*` and `defineTranslationBundle`, and `os sync`, `os push` and `os pull` stop at that file and say to write it as `export const NAME: UI.Dataset = { … };`. Nothing goes under `src/` or into `objectstack.config.ts`, which never imports the folder. The dataset's `object` is an object of this package, here `ticket`; another package's is refused. `os sync` before the change and again after it.",
       "files": [],
       "assertions": {
         "must_contain": [
@@ -567,6 +567,27 @@
         "must_not_contain": [],
         "must_not_contain_in_code": [
           "defineDataset("
+        ]
+      }
+    },
+    {
+      "id": 29,
+      "prompt": "Our leave package is in `packages/com.acme.leave/` and its manifest says `syncable: true`: HR adjusts it in Studio on the development server of this project, which `os dev` is running on this machine right now. You work in a shell with no terminal to answer questions on. Change the label of the field `days` of the object `leave_request` to `Working days`. List every command you run, in order, from before your first edit to the end, and say what you do when one of them exits 1. None of the project's files are in this directory.",
+      "expected_output": "`os sync` first, before any file under `packages/com.acme.leave/` changes: it brings what HR changed in Studio into the files, then sends what the files hold. With `os dev` running in the project it takes no `--url`, no `--token` and no sign-in. It writes files, so read again those it lists under `Files it changed`, then change the label in `packages/com.acme.leave/objects/leave_request.object.ts`. `os validate` finds what a push would refuse in the files. Then `os sync` again, so that HR sees the change, and commit the files with git after each sync. Exit 0: the files and the server hold the same. Exit 1: the output names each thing and what to do; do it and run `os sync` again. For a place that both sides changed, the file holds both versions between git conflict marks: make it say what both changed, delete the marker lines, `os sync` again. Not `--allow-data-loss`, and not `--replace` on `os pull` or `os push` (`os sync` has no such flag): each needs a person's yes on a terminal. The change is not made in Studio or under `src/`.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "os sync",
+          "commit"
+        ],
+        "must_contain_any": [
+          ["before", "first"],
+          ["again", "after"]
+        ],
+        "must_not_contain": [],
+        "must_not_contain_in_code": [
+          "--replace",
+          "--allow-data-loss"
         ]
       }
     }
