@@ -82,6 +82,7 @@ const en = {
         },
         notInstallableHosted: 'Not installable on hosted',
         notInstallableHostedReason: 'A code plugin: hosted environments do not run code plugins. Install it on a self-hosted or Enterprise runtime.',
+        prereleaseOnly: 'This app has no release yet. Its newest version, v{{version}}, is a pre-release.',
         moreOptions: 'More install options',
         uninstallFromRuntime: 'Uninstall from this runtime',
         addSampleData: 'Add sample data',

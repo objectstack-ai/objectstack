@@ -124,6 +124,7 @@ const es = {
       },
       notInstallableHosted: "No instalable en entornos alojados",
       notInstallableHostedReason: "Un plugin de código: los entornos alojados no ejecutan plugins de código. Instálelo en un runtime autoalojado o Enterprise.",
+      prereleaseOnly: "Esta aplicación aún no tiene una versión final. La más reciente, v{{version}}, es una versión preliminar.",
       moreOptions: "Más opciones de instalación",
       uninstallFromRuntime: "Desinstalar de este runtime",
       addSampleData: 'Agregar datos de ejemplo',

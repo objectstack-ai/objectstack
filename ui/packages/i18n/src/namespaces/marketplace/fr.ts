@@ -124,6 +124,7 @@ const fr = {
       },
       notInstallableHosted: "Non installable sur les environnements hébergés",
       notInstallableHostedReason: "Un plugin de code : les environnements hébergés n'exécutent pas de plugins de code. Installez-le sur un runtime auto-hébergé ou Enterprise.",
+      prereleaseOnly: "Cette application n'a pas encore de version finale. La plus récente, v{{version}}, est une préversion.",
       moreOptions: "Plus d'options d'installation",
       uninstallFromRuntime: "Désinstaller de ce runtime",
       addSampleData: 'Ajouter des données d\'exemple',
