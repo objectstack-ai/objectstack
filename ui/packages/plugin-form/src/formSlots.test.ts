@@ -54,6 +54,25 @@ describe('placeFormSlots (objectstack#35889)', () => {
   });
 });
 
+describe('the placing group\'s visibleWhen (objectstack#48062)', () => {
+  const visibleWhen = { dialect: 'cel', source: "record.ref == 'go'" };
+  const slotOf = (fieldGroups: unknown[]) => {
+    const item = placeFormSlots([{ name: 'header' }], named, fieldGroups, [lines]).sequence.find((i) => 'slot' in i);
+    return (item as { slot: FormSlotRequest }).slot;
+  };
+
+  it('rides on the slot row, hidden on a fault, as on a group\'s heading', () => {
+    const row = formSlotRow(slotOf([groups[0], { ...groups[1], visibleWhen }]), new FormSlotStore());
+    expect(row).toMatchObject({ type: 'form-slot', visibleWhen, visibleWhenFault: 'hidden' });
+  });
+
+  it('a group without a rule leaves the row without one', () => {
+    const row = formSlotRow(slotOf(groups), new FormSlotStore());
+    expect(row).not.toHaveProperty('visibleWhen');
+    expect(row).not.toHaveProperty('visibleWhenFault');
+  });
+});
+
 describe('FormSlotStore (objectstack#35889)', () => {
   it('draws a collection in place until a layout claims it, then in its slot, and nowhere while the slot is unmounted', () => {
     const store = new FormSlotStore();

@@ -181,8 +181,43 @@ describe('#47490 — a person named by email is found in any letter case', () =>
   it('a reassign to an address already on the slate in another spelling is refused as already pending', async () => {
     const id = await open('again', [{ type: 'user', value: 'u_alice' }, { type: 'user', value: STORED }]);
     await expect(svc.reassign(id, { actorId: 'u_alice', to: WRITTEN }, asUser('u_alice')))
-      .rejects.toThrow(/already a pending approver/);
+      .rejects.toThrow(`VALIDATION_FAILED: '${WRITTEN}' is already a pending approver`);
     expect(await slateOf(id)).toBe(`u_alice,${STORED}`);
+    // The sentence for the person names them, whichever spelling was typed.
+    await expect(svc.reassign(id, { actorId: 'u_alice', to: WRITTEN }, asUser('u_alice')))
+      .rejects.toMatchObject({ userMessage: expect.stringContaining('Mia Mail') });
+  });
+
+  it('a user id in another letter case, on a store that ignores it: the slate holds the account\'s own id', async () => {
+    const original = engine.find;
+    const find = original.bind(engine);
+    engine.find = (async (object: string, options?: any) => {
+      const asked = options?.where?.id;
+      if (object !== 'sys_user' || typeof asked !== 'string') return find(object, options);
+      const meant = USERS.find((u) => u.id.toLowerCase() === asked.toLowerCase());
+      return find(object, { ...options, where: { ...options.where, id: meant?.id ?? asked } });
+    }) as typeof engine.find;
+    try {
+      const id = await open('idcase', [{ type: 'user', value: 'u_alice' }, { type: 'user', value: 'u_stand' }], { excludeSubmitter: true });
+      await expect(svc.reassign(id, { actorId: 'u_alice', to: 'U_Stand' }, asUser('u_alice')))
+        .rejects.toThrow("VALIDATION_FAILED: 'U_Stand' is already a pending approver");
+      await expect(svc.reassign(id, { actorId: 'u_alice', to: 'U_Sub' }, asUser('u_alice')))
+        .rejects.toThrow("cannot reassign to 'U_Sub' — it names the request's submitter");
+      expect(await slateOf(id)).toBe('u_alice,u_stand');
+      await svc.reassign(id, { actorId: 'u_alice', to: 'U_Mail' }, asUser('u_alice'));
+      expect(await slateOf(id)).toBe('u_mail,u_stand');
+      expect((await actionsOf(id)).find((a) => a.action === 'reassign')).toMatchObject({ reassign_from: 'u_alice', reassign_to: 'u_mail' });
+      expect(await inboxOf('u_mail')).toContain(id);
+
+      const late = await open('idcaselate', [{ type: 'user', value: 'u_alice' }], {
+        escalation: { timeoutHours: 1, action: 'reassign', escalateTo: 'U_Mail', notifySubmitter: false },
+      });
+      now += 2 * 3_600_000;
+      await svc.runEscalations();
+      expect(await slateOf(late)).toBe('u_mail');
+    } finally {
+      engine.find = original;
+    }
   });
 
   it('an SLA escalation\'s `escalateTo`', async () => {
@@ -299,9 +334,12 @@ describe('#47490 — a person named by email is found in any letter case', () =>
     const told = async () => ((await engine.find(INBOX_OBJECT, {
       where: { topic: 'approval.sla_breached' }, fields: ['user_id'], context: SYSTEM,
     } satisfies EngineQueryOptions)) as any[]).map((r) => r.user_id).sort();
-    const id = await open('tell', [{ type: 'user', value: 'u_alice' }], {
-      escalation: { timeoutHours: 1, action: 'notify', escalateTo: WRITTEN, notifySubmitter: false },
+    const tell = (key: string, escalateTo: string) => open(key, [{ type: 'user', value: 'u_alice' }], {
+      escalation: { timeoutHours: 1, action: 'notify', escalateTo, notifySubmitter: false },
     });
+    const id = await tell('tell', WRITTEN);
+    // An account that is itself stored in mixed case.
+    await tell('tellmixed', 'max.mixed@example.com');
     svc.attachMessaging(messaging as any);
     try {
       now += 2 * 3_600_000;
@@ -309,7 +347,7 @@ describe('#47490 — a person named by email is found in any letter case', () =>
     } finally {
       svc.attachMessaging(undefined as any);
     }
-    expect(await told()).toEqual(['u_alice', 'u_mail']);
+    expect(await told()).toEqual(['u_alice', 'u_alice', 'u_mail', 'u_mixed']);
     expect(await slateOf(id)).toBe('u_alice');
   });
 
