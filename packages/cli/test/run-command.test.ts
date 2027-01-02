@@ -19,6 +19,7 @@ import { linkSpec } from './helpers/define-stack-fixture.js';
 import '@objectstack/cloud-connection';
 import '@objectstack/driver-sql';
 import '@objectstack/driver-turso';
+import '@objectstack/metadata-protocol';
 import '@objectstack/objectql/core';
 import '@objectstack/platform-objects/identity';
 import '@objectstack/platform-objects/plugin';

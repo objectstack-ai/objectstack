@@ -149,7 +149,7 @@ function maskedSource(source: string): string {
       blank(i, end);
       i = end - 1;
     } else if (ch === '/') {
-      const close = afterValue ? -1 : closeOfRegExp(source, i);
+      const close: number = afterValue ? -1 : closeOfRegExp(source, i);
       if (close !== -1) {
         blank(i + 1, close);
         i = close;
