@@ -1786,6 +1786,7 @@ const ko = {
     cancelApprovalTooltipUnlocked: "대기 중인 승인 요청 취소",
     cancelApprovalFailed: "승인 취소 실패",
     cancelApprovalUnavailable: "이 데이터 소스에서는 승인 취소가 지원되지 않습니다",
+    cancelApprovalIncomplete: "요청은 회수되었지만 이후 단계가 모두 실행되지는 않았습니다. 레코드에 이전 상태가 그대로 표시되면 관리자에게 알려 주세요.",
     pathLabel: '레코드 경로',
     pathStageCompleted: '{{stage}}, 완료됨',
     pathStageCurrent: '{{stage}}, 현재 단계',

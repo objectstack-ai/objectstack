@@ -1872,6 +1872,7 @@ const ja = {
     cancelApprovalTooltipUnlocked: "承認待ちリクエストを取り消す",
     cancelApprovalFailed: "承認の取り消しに失敗しました",
     cancelApprovalUnavailable: "このデータソースでは承認の取り消しはサポートされていません",
+    cancelApprovalIncomplete: "申請は取り下げましたが、その後の処理の一部が実行されませんでした。レコードが以前の状態のままであれば、管理者に連絡してください。",
     pathLabel: 'レコードパス',
     pathStageCompleted: '{{stage}}、完了',
     pathStageCurrent: '{{stage}}、現在のステージ',

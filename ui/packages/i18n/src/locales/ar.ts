@@ -1951,6 +1951,7 @@ const ar = {
     cancelApprovalTooltipUnlocked: "إلغاء طلب الموافقة المعلق",
     cancelApprovalFailed: "فشل إلغاء الموافقة",
     cancelApprovalUnavailable: "إلغاء الموافقات غير مدعوم من مصدر البيانات هذا",
+    cancelApprovalIncomplete: "تم سحب الطلب، لكن الخطوات التالية لم تُنفَّذ كلها. إذا كان السجل لا يزال يعرض الحالة القديمة، فأبلغ المسؤول.",
     pathLabel: 'مسار السجل',
     pathStageCompleted: '{{stage}}، مكتملة',
     pathStageCurrent: '{{stage}}، المرحلة الحالية',

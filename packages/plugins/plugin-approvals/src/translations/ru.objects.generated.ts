@@ -244,6 +244,9 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "Отозвать",
         description: "Отозвать этот запрос? Согласующие больше не смогут по нему действовать, а запись будет разблокирована. Значения записи могут вернуться к тем, что были до запроса.",
         successMessage: "«{{ result.request.record_title }}» отозвано",
+        outcomeMessages: {
+          continuation_failed: "«{{ result.request.record_title }}» отозвано, но следующие шаги выполнены не полностью. Проверьте запись и сообщите администратору, если в ней остался прежний статус."
+        },
         params: {
           comment: {
             label: "Комментарий"

@@ -925,7 +925,8 @@ export const DetailView: React.FC<DetailViewProps> = ({
     setIsCancellingApproval(true);
     setSaveError(null);
     try {
-      await dataSource.cancelPendingApproval(String(schema.objectName), String(schema.resourceId));
+      const recalled = await dataSource.cancelPendingApproval(String(schema.objectName), String(schema.resourceId));
+      if (recalled?.incomplete) setSaveError(t('detail.cancelApprovalIncomplete'));
       // Refresh local data immediately so the lock badge disappears even
       // when our `data` was supplied via parent context (which bypasses
       // the load effect's reloadTick path).

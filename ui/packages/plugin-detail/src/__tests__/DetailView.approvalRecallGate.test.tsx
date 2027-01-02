@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DetailView } from '../DetailView';
 import { InlineEditProvider, type ApprovalProgress } from '@object-ui/react';
 import type { DetailViewSchema } from '@object-ui/types';
@@ -237,5 +237,21 @@ describe('DetailView – recall is the submitter\'s lever (objectui#6464)', () =
     rerender(tree(undefined));
     expect(screen.getByRole('button', { name: RECALL })).toBeInTheDocument();
     expectBandRendered('Locked for approval');
+  });
+
+  /**
+   * objectstack#48354. The request is recalled and the flow stopped on the way:
+   * the record may still say that it waits for approval, so the press says so.
+   */
+  it.each([[true, 1], [undefined, 0]])('after a recall with incomplete: %s, says it %i times', async (incomplete, times) => {
+    const dataSource = makeDataSource({
+      cancelPendingApproval: vi.fn(async () => ({ requestId: 'r1', status: 'recalled', incomplete })),
+      findOne: vi.fn(async () => ({ id: 'r1' })),
+    });
+    renderBand({ locked: true, approvalPending: true, approvalIsSubmitter: true, approvalProgress: QUORUM }, dataSource);
+    fireEvent.click(screen.getByRole('button', { name: RECALL }));
+    await waitFor(() => expect(screen.getByRole('button', { name: RECALL })).toBeEnabled());
+    expect(dataSource.cancelPendingApproval).toHaveBeenCalledTimes(1);
+    expect(screen.queryAllByText(/steps that follow did not all run/)).toHaveLength(times);
   });
 });
