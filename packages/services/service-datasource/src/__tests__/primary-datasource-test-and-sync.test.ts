@@ -34,7 +34,7 @@
  * The composition is the real one, end to end: a real `ObjectQL` engine (its
  * source, through this package's vitest alias), the real connection service
  * and driver factory, the real `ExternalDatasourceServicePlugin` wiring, and
- * the real admin routes over a Hono server. The SQL and memory drivers are
+ * the real admin routes over a Hono server. The SQL driver is
  * imported by the factory as packages, so they are their built `dist/`.
  */
 
@@ -42,6 +42,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // Pay the driver's first load at collection, not inside a clocked `it()`
 // (`check:test-source-alias`).
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { ObjectQL } from '@objectstack/objectql';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import type { IDataDriver } from '@objectstack/spec/contracts';
@@ -51,11 +52,29 @@ import {
   registeredDriverName,
 } from '../datasource-connection-service.js';
 import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
+import type { IDatasourceDriverFactory } from '../contracts/index.js';
 import { ExternalDatasourceServicePlugin } from '../plugin.js';
 import { ExternalDatasourceService } from '../external-datasource-service.js';
 import { DatasourceAdminService } from '../datasource-admin-service.js';
 import { registerDatasourceAdminRoutes } from '../admin-routes.js';
 import { ENTITLED_CREDENTIAL, createSessionAuthService, createGrantsEngine } from './entitled-caller.fixture.js';
+
+/**
+ * The default factory, and beside it a plugin's driver (`vendor.flat`) that
+ * implements no `introspectSchema`: SQLite with that one method taken away.
+ */
+function flatFactory(): IDatasourceDriverFactory {
+  const real = createDefaultDatasourceDriverFactory({});
+  return {
+    supports: (id) => id === 'vendor.flat' || real.supports(id),
+    create: async (spec) => {
+      if (spec.driver !== 'vendor.flat') return real.create(spec);
+      const handle = await real.create({ ...spec, driver: 'sqlite', config: { filename: ':memory:' } });
+      (handle.driver as { introspectSchema?: unknown }).introspectSchema = undefined;
+      return handle;
+    },
+  };
+}
 
 const teardowns: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -78,20 +97,21 @@ type Table = { string(n: string): { primary(): void } };
 const RECORDS = [
   { name: 'default', driver: 'sqlite', origin: 'code', config: {} },
   { name: 'warehouse', driver: 'sqlite', origin: 'runtime', config: {} },
-  { name: 'scratch', driver: 'memory', origin: 'runtime', config: {} },
-  { name: 'stream', driver: 'memory', origin: 'runtime', schemaMode: 'external', external: {}, config: {} },
+  { name: 'scratch', driver: 'vendor.flat', origin: 'runtime', config: {} },
+  { name: 'stream', driver: 'vendor.flat', origin: 'runtime', schemaMode: 'external', external: {}, config: {} },
   { name: 'ghost', driver: 'sqlite', origin: 'runtime', config: {} },
 ];
 
 /**
  * The page's composition: the primary datasource connected `asDefault` (the
  * `DefaultDatasourcePlugin.init()` call, verbatim), a managed runtime SQLite
- * datasource like the one the tester created, and runtime `memory` ones.
+ * datasource like the one the tester created, and two on a driver that
+ * lists no tables, as a plugin's may not.
  */
 async function boot() {
   const ql = new ObjectQL();
   const connection = new DatasourceConnectionService({
-    factory: () => createDefaultDatasourceDriverFactory({}),
+    factory: () => flatFactory(),
     engine: () => ql as never,
   });
   teardowns.push(() => connection.disconnectAll());
@@ -105,11 +125,11 @@ async function boot() {
     { context: { origin: 'runtime', trigger: 'runtime-admin' } },
   );
   await connection.connect(
-    { name: 'scratch', driver: 'memory', config: {}, origin: 'runtime' },
+    { name: 'scratch', driver: 'vendor.flat', config: {}, origin: 'runtime' },
     { context: { origin: 'runtime', trigger: 'runtime-admin' } },
   );
   await connection.connect(
-    { name: 'stream', driver: 'memory', schemaMode: 'external', external: {}, config: {}, origin: 'runtime' },
+    { name: 'stream', driver: 'vendor.flat', schemaMode: 'external', external: {}, config: {}, origin: 'runtime' },
     { context: { origin: 'runtime', trigger: 'runtime-admin' } },
   );
 

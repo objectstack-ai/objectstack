@@ -599,7 +599,7 @@ function blankComments(source: string): string {
   return out.join('');
 }
 
-const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | 'api.transaction' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append' | 'notification.send' }> = [
+const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | 'api.transaction' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append' | 'calendar.read' | 'notification.send' }> = [
   // Match `ctx.api.object(...)` directly OR a local alias like
   // `const api = ctx.api;` then `api.object(...)`. We accept any
   // identifier (or chain) ending in `.object(...)` followed by a known
@@ -681,6 +681,7 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   // build like `ctx.email.send(…)`.
   { rx: memberLeafRx('ctx', 'email', 'send'), cap: 'email.send' },
   { rx: memberLeafRx('ctx', 'activity', 'append'), cap: 'activity.append' },
+  { rx: memberLeafRx('ctx', 'workCalendar', 'workingDays'), cap: 'calendar.read' },
   { rx: memberLeafRx('ctx', 'notification', 'send'), cap: 'notification.send' },
 ];
 
@@ -768,7 +769,7 @@ export interface ExtractedBody {
    * is retired (see this file's header). An author whose needs differ from what
    * inference derives writes `body.capabilities` on the hook instead.
    */
-  capabilities: Array<'api.read' | 'api.write' | 'api.transaction' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append' | 'notification.send'>;
+  capabilities: Array<'api.read' | 'api.write' | 'api.transaction' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append' | 'calendar.read' | 'notification.send'>;
   /** True when source is a single expression (arrow with implicit return). */
   isExpression: boolean;
 }
@@ -979,10 +980,10 @@ interface ParameterRebind {
   /** Names bound to the WHOLE context: an identifier parameter, an object-rest element. */
   contextRoots: readonly string[];
   /** Names bound to ONE capability-bearing member: `({ log: l })` binds `l` to `ctx.log`. */
-  memberLocals: Readonly<Record<'log' | 'crypto' | 'title' | 'email' | 'activity' | 'notification', readonly string[]>>;
+  memberLocals: Readonly<Record<'log' | 'crypto' | 'title' | 'email' | 'activity' | 'workCalendar' | 'notification', readonly string[]>>;
 }
 
-const NO_REBIND: ParameterRebind = { prologue: '', contextRoots: [], memberLocals: { log: [], crypto: [], title: [], email: [], activity: [], notification: [] } };
+const NO_REBIND: ParameterRebind = { prologue: '', contextRoots: [], memberLocals: { log: [], crypto: [], title: [], email: [], activity: [], workCalendar: [], notification: [] } };
 
 /**
  * The context members {@link CAPABILITY_PATTERNS} infers a token from. A
@@ -991,7 +992,7 @@ const NO_REBIND: ParameterRebind = { prologue: '', contextRoots: [], memberLocal
  * computed key under one of them could not be followed, and a body the build
  * under-grants is refused by the sandbox at run time.
  */
-const CAPABILITY_BEARING_MEMBERS: ReadonlySet<string> = new Set(['api', 'log', 'crypto', 'title', 'email', 'activity', 'notification']);
+const CAPABILITY_BEARING_MEMBERS: ReadonlySet<string> = new Set(['api', 'log', 'crypto', 'title', 'email', 'activity', 'workCalendar', 'notification']);
 
 /**
  * A hook-face refusal that names the PARAMETER, in the family's wording: what
@@ -1123,7 +1124,7 @@ function contextParameterBindings(
   const name = param.name;
   const text = param.getText();
   const contextRoots: string[] = [];
-  const memberLocals: Record<'log' | 'crypto' | 'title' | 'email' | 'activity' | 'notification', string[]> = { log: [], crypto: [], title: [], email: [], activity: [], notification: [] };
+  const memberLocals: Record<'log' | 'crypto' | 'title' | 'email' | 'activity' | 'workCalendar' | 'notification', string[]> = { log: [], crypto: [], title: [], email: [], activity: [], workCalendar: [], notification: [] };
   if (ts.isIdentifier(name)) {
     contextRoots.push(name.text);
   } else if (ts.isObjectBindingPattern(name)) {
@@ -1149,7 +1150,7 @@ function contextParameterBindings(
         );
       }
       if (key === 'api' || (key === 'title' && face !== 'hook')) continue;
-      memberLocals[key as 'log' | 'crypto' | 'title' | 'email' | 'activity' | 'notification'].push(el.name.text);
+      memberLocals[key as 'log' | 'crypto' | 'title' | 'email' | 'activity' | 'workCalendar' | 'notification'].push(el.name.text);
     }
   }
   return { contextRoots, memberLocals };
@@ -1335,9 +1336,9 @@ function escapeRx(name: string): string {
 }
 
 /** The members a body-local alias can stand for, each to the names bound to it. */
-type MemberLocals = Readonly<Record<'log' | 'crypto' | 'title' | 'email' | 'activity' | 'notification', readonly string[]>>;
+type MemberLocals = Readonly<Record<'log' | 'crypto' | 'title' | 'email' | 'activity' | 'workCalendar' | 'notification', readonly string[]>>;
 
-const NO_MEMBER_LOCALS: MemberLocals = { log: [], crypto: [], title: [], email: [], activity: [], notification: [] };
+const NO_MEMBER_LOCALS: MemberLocals = { log: [], crypto: [], title: [], email: [], activity: [], workCalendar: [], notification: [] };
 
 /** What {@link bodyMemberAliases} reads off a handler's body. */
 interface BodyAliases {
@@ -1355,15 +1356,16 @@ interface BodyAliases {
 const NO_BODY_ALIASES: BodyAliases = { roots: [], members: NO_MEMBER_LOCALS };
 
 /** The gated leaves of each member-leaf gate, as one alternation, and the token the call needs. */
-const MEMBER_LEAVES: Readonly<Record<'log' | 'crypto' | 'email' | 'activity' | 'notification', { leaves: string; cap: ExtractedBody['capabilities'][number] }>> = {
+const MEMBER_LEAVES: Readonly<Record<'log' | 'crypto' | 'email' | 'activity' | 'workCalendar' | 'notification', { leaves: string; cap: ExtractedBody['capabilities'][number] }>> = {
   log: { leaves: 'info|warn|error|debug', cap: 'log' },
   crypto: { leaves: 'randomUUID', cap: 'crypto.uuid' },
   email: { leaves: 'send', cap: 'email.send' },
   activity: { leaves: 'append', cap: 'activity.append' },
+  workCalendar: { leaves: 'workingDays', cap: 'calendar.read' },
   notification: { leaves: 'send', cap: 'notification.send' },
 };
 
-const ALIASABLE_MEMBERS: ReadonlySet<string> = new Set(['log', 'crypto', 'title', 'email', 'activity', 'notification']);
+const ALIASABLE_MEMBERS: ReadonlySet<string> = new Set(['log', 'crypto', 'title', 'email', 'activity', 'workCalendar', 'notification']);
 
 /**
  * [#38690] The body-local aliases of a capability-bearing member, in exactly
@@ -1464,7 +1466,7 @@ function bodyMemberAliases(fn: ts.FunctionLikeDeclarationBase, face: LoweringFac
     if (seeds.has(from) && !seeds.has(local) && boundOnce(local)) roots.push(local);
   }
   const isRoot = (n: string): boolean => seeds.has(n) || roots.includes(n);
-  const out: Record<'log' | 'crypto' | 'title' | 'email' | 'activity' | 'notification', string[]> = { log: [], crypto: [], title: [], email: [], activity: [], notification: [] };
+  const out: Record<'log' | 'crypto' | 'title' | 'email' | 'activity' | 'workCalendar' | 'notification', string[]> = { log: [], crypto: [], title: [], email: [], activity: [], workCalendar: [], notification: [] };
   for (const { member, local, from } of candidates) {
     if (member === 'title' && face !== 'hook') continue;
     if (!isRoot(from) || !boundOnce(local)) continue;
@@ -1501,7 +1503,7 @@ function reboundCapabilities(
   // receivers: a CALL of a gated leaf off it (`?.` allowed on either side), and
   // for `title` a call with an argument. A field read is no call.
   const aliasRoot = (n: string): string => String.raw`(?<![\w$.])${escapeRx(n)}`;
-  for (const member of ['log', 'crypto', 'email', 'activity', 'notification'] as const) {
+  for (const member of ['log', 'crypto', 'email', 'activity', 'workCalendar', 'notification'] as const) {
     const { leaves, cap } = MEMBER_LEAVES[member];
     for (const l of aliases.members[member]) {
       if (new RegExp(String.raw`${aliasRoot(l)}\s*\??\.\s*(?:${leaves})(?![\w$])\s*(?:\?\.\s*)?\(`).test(source)) out.push(cap);
@@ -1517,12 +1519,12 @@ function reboundCapabilities(
   }
   // [#38690] Each step through MEMBER_STEP, like the ctx-anchored patterns.
   for (const r of rebind.contextRoots) {
-    for (const member of ['log', 'crypto', 'email', 'activity', 'notification'] as const) {
+    for (const member of ['log', 'crypto', 'email', 'activity', 'workCalendar', 'notification'] as const) {
       const { leaves, cap } = MEMBER_LEAVES[member];
       if (memberLeafRx(root(r), member, leaves).test(source)) out.push(cap);
     }
   }
-  for (const member of ['log', 'crypto', 'email', 'activity', 'notification'] as const) {
+  for (const member of ['log', 'crypto', 'email', 'activity', 'workCalendar', 'notification'] as const) {
     const { leaves, cap } = MEMBER_LEAVES[member];
     for (const l of rebind.memberLocals[member]) {
       if (new RegExp(String.raw`${root(l)}${MEMBER_STEP}(?:${leaves})\b`).test(source)) out.push(cap);

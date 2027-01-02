@@ -1005,7 +1005,8 @@ export const PlantSweepJob = defineJob({
 });
 ```
 
-Every run form runs as it: a `body`'s `ctx.api`, a `pull`'s reads and writes, and
+Every run form runs as it: a `body`'s `ctx.api`, the working calendar it reads with
+[`ctx.workCalendar`](/docs/automation/hook-bodies#planning-many-dates--ctxworkcalendar), a `pull`'s reads and writes, and
 the `executionContext` a `handler` is handed are all system access carrying that
 organization, so a tenant-scoped row the job writes is stamped with it. Whether the
 key is required depends on the deployment's tenancy posture and the job's run form.

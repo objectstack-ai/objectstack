@@ -8,6 +8,7 @@ import {
   BODY_NOTIFICATION_RECIPIENT_LIMIT,
   BodyActivityAppendInputSchema,
   BodyMailSendInputSchema,
+  BodyWorkingDaysInputSchema,
   BodyNotificationSendInputSchema,
 } from './hook-body-doors.zod';
 import { SYS_ACTIVITY_BUILTIN_TYPES, SYS_ACTIVITY_PLATFORM_TYPES } from './feed.zod';
@@ -123,6 +124,29 @@ describe('ctx.activity.append input: the actor, organization and origin are not 
       expect(BodyActivityAppendInputSchema.safeParse({ ...entry, [key]: 'x' }).success).toBe(false);
     });
   }
+});
+
+describe('ctx.workCalendar.workingDays input: the organization is not an input', () => {
+  const span = { from: '2027-01-01', through: '2027-12-31' };
+
+  it('takes a span, with or without the code of a calendar', () => {
+    for (const calendar of [undefined, null, '', 'cn_mainland']) {
+      expect(BodyWorkingDaysInputSchema.safeParse({ ...span, calendar }).success, String(calendar)).toBe(true);
+    }
+    expect(BodyWorkingDaysInputSchema.safeParse(span).success).toBe(true);
+  });
+
+  for (const key of ['organizationId', 'organization_id', 'to', 'hours']) {
+    it(`refuses \`${key}\`: the door stamps it, or does not take it`, () => {
+      expect(BodyWorkingDaysInputSchema.safeParse({ ...span, [key]: 'x' }).success).toBe(false);
+    });
+  }
+
+  it('takes days, not instants or dates of another shape', () => {
+    for (const from of ['2027-01-01T00:00:00Z', '2027-1-1', '', 20270101, new Date(0)]) {
+      expect(BodyWorkingDaysInputSchema.safeParse({ ...span, from }).success, String(from)).toBe(false);
+    }
+  });
 });
 
 describe('the platform-only activity types', () => {

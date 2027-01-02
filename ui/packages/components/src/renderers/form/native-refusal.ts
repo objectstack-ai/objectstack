@@ -40,6 +40,16 @@ function decimalPlaces(n: number): number {
   return Math.max(0, (mantissa.split('.')[1]?.length ?? 0) - Number(exponent));
 }
 
+/**
+ * The decimal places a widget writes on its box as `data-decimal-places`: an
+ * amount's are its currency's, which the widget resolves and the field does not
+ * declare (objectstack#47742).
+ */
+function placesOfBox(control: HTMLInputElement): number | undefined {
+  const places = control.dataset.decimalPlaces;
+  return places === undefined ? undefined : Number(places);
+}
+
 /** `n` at the precision a double holds, without its binary residue. */
 const tidy = (n: number): number => Number(n.toPrecision(12));
 
@@ -52,7 +62,8 @@ function decimalsMessage(places: number, { t, field }: NativeRefusalContext): st
 function numberRefusal(control: HTMLInputElement, context: NativeRefusalContext): string | null {
   const value = Number(control.value);
   if (control.value === '' || !Number.isFinite(value)) return null;
-  const { scale, t, field } = context;
+  const { t, field } = context;
+  const scale = placesOfBox(control) ?? context.scale;
   if (scale !== undefined && decimalPlaces(value) > scale) return decimalsMessage(scale, context);
 
   const step = Number(control.step);

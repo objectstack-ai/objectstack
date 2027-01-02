@@ -71,6 +71,7 @@ import { openHookResultCarry, type HookResultCarry } from './hook-result-carry.j
 import { isStoredWriteRefusal } from './stored-write-mark.js';
 import { actionCrashMarker, isCalledByOther } from './action-crash-mark.js';
 import { limitBodyMemory } from './body-memory.js';
+import { maintainedSpanOf } from './maintained-span.js';
 import { runJobInWorker } from './quickjs-job-worker-host.js';
 import { SandboxMemoryPool, type CompiledWasm, type EngineLease } from './sandbox-memory.js';
 import { createRequire } from 'node:module';
@@ -1368,7 +1369,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     vm.setProp(ctxObj, 'crypto', cryptoObj);
     cryptoObj.dispose();
 
-    // ── The platform doors: `ctx.email.send`, `ctx.activity.append`, `ctx.notification.send` ──
+    // ── The platform doors: `ctx.email.send`, `ctx.activity.append`, `ctx.workCalendar.workingDays` and `ctx.notification.send` ──
     //
     // Each behind its own token, checked before anything else. The host seam
     // (`body-doors.ts`) is built with the caller the HOST resolved, so a body
@@ -1382,12 +1383,15 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // RESOURCE_CONFLICT`): a door reads and writes outside the body's
     // transaction, so what it wrote would outlive a rollback and what the body
     // wrote inside it is not yet readable to it. Called after the transaction
-    // settles, it acts on what was committed.
+    // settles, it acts on what was committed. The calendar door only reads, and
+    // is refused there too: its read would ask for a connection beside the one
+    // the transaction holds.
     const installDoor = (
-      member: 'email' | 'activity' | 'notification',
-      fnName: 'send' | 'append',
-      token: 'email.send' | 'activity.append' | 'notification.send',
+      member: 'email' | 'activity' | 'workCalendar' | 'notification',
+      fnName: 'send' | 'append' | 'workingDays',
+      token: 'email.send' | 'activity.append' | 'calendar.read' | 'notification.send',
     ): void => {
+      const reads = token === 'calendar.read';
       const doorObj = vm.newObject();
       const doorFn = vm.newFunction(fnName, (inputH) => {
         if (!caps.has(token)) {
@@ -1406,8 +1410,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
             if (txState.open) {
               throw Object.assign(
                 new Error(
-                  `ctx.${member}.${fnName} cannot be called inside ctx.api.transaction: the door acts outside the transaction, ` +
-                    'so a rollback would not undo it. Call it after the transaction commits.',
+                  `ctx.${member}.${fnName} cannot be called inside ctx.api.transaction: ` +
+                    (reads
+                      ? 'its read cannot join the transaction. Call it before the transaction starts, and use the days inside it.'
+                      : 'the door acts outside the transaction, so a rollback would not undo it. Call it after the transaction commits.'),
                 ),
                 { code: 'RESOURCE_CONFLICT', status: 409, statusCode: 409 },
               );
@@ -1419,9 +1425,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
                 { code: 'NOT_IMPLEMENTED', status: 501, statusCode: 501 },
               );
             }
-            txState.mayBeStored = true;
+            if (!reads) txState.mayBeStored = true;
             const value = await seam(input);
-            txState.stored = true;
+            if (!reads) txState.stored = true;
             if (deferreds.ended) return;
             const h = jsonToHandle(vm, value ?? null);
             deferred.resolve(h);
@@ -1442,6 +1448,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     };
     installDoor('email', 'send', 'email.send');
     installDoor('activity', 'append', 'activity.append');
+    installDoor('workCalendar', 'workingDays', 'calendar.read');
     installDoor('notification', 'send', 'notification.send');
 
     // ── [#11293] `ctx.title(field?)` — "what is this record called?" ────────
@@ -2487,6 +2494,12 @@ function hostErrorToVm(vm: QuickJSContext, err: unknown): QuickJSHandle {
     if (typeof e?.status === 'number' && Number.isFinite(e.status)) {
       const h = vm.newNumber(e.status);
       vm.setProp(errH, 'status', h);
+      h.dispose();
+    }
+    // The maintained span on the calendar's refusal (ADR-0157 D8), so a body can ask again for that part.
+    for (const [bound, day] of Object.entries(maintainedSpanOf(err) ?? {})) {
+      const h = vm.newString(day);
+      vm.setProp(errH, bound, h);
       h.dispose();
     }
     // [commit 79c46da90] Non-empty strings only, same one-read rule as every other

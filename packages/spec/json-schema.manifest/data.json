@@ -19,7 +19,7 @@
     "data/BodyActivityAppendInput",
     "data/BodyDoorRecordRef",
     "data/BodyMailSendInput",
-    "data/BodyNotificationSendInput",
+    "data/BodyWorkingDaysInput",
     "data/CalendarDateValue",
     "data/ClockTimeValue",
     "data/ColumnApplyOn",

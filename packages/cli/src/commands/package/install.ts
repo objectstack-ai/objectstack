@@ -80,6 +80,7 @@ import { Args, Command, Flags } from '@oclif/core';
 import { INSTALL_MODES, customizationBasePackageId, type InstallMode } from '@objectstack/spec/kernel';
 import { printHeader, printKV, printSuccess, printWarning, printError, printInfo, printStep, isExitSignal } from '../../utils/format.js';
 import { takesActionsOnce, withoutRepeatedActions } from '../../utils/artifact-actions.js';
+import { describePackageBody, installSizeNotice } from '../../utils/package-body-size.js';
 import { DEFAULT_RUNTIME_INSTALL_URL, runtimeInstallTarget } from '../../utils/runtime-target.js';
 import {
   readSchemaUpgradeRefusal,
@@ -462,6 +463,8 @@ export default class PackageInstall extends Command {
       const repeats = smaller !== undefined && JSON.stringify(smaller).length < JSON.stringify(body.manifest).length;
       const sendsOnce = repeats && takesActionsOnce(await this.serverVersion(runtime, flags.timeout));
       if (sendsOnce) body.manifest = smaller;
+      const sizeNotice = body.manifest ? installSizeNotice(body.manifest) : undefined;
+      if (sizeNotice) printWarning(sizeNotice);
       const res = await this.request(`${runtime}/api/v1/marketplace/install-local`, {
         method: 'POST',
         headers: {
@@ -562,6 +565,11 @@ export default class PackageInstall extends Command {
           printError(`Install failed (${res.status}${code}): ${res.error}`);
           if (res.status === 413 && repeats && !sendsOnce) {
             console.log('  A server of 19.1.0 or newer is sent this package without its repeated actions, which is smaller: upgrade the server.');
+          }
+          // [#47976] The server, or a proxy in front of it, refused the size.
+          if (res.status === 413 && body.manifest) {
+            console.log(`  The package sent is ${describePackageBody(body.manifest)}.`);
+            console.log('  A proxy in front of the server has a limit of its own: raise that one too.');
           }
         }
         this.exit(1);

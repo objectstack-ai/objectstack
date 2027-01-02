@@ -12,6 +12,7 @@ import {
   type StoredDatasource,
 } from '../datasource-admin-service.js';
 import { DATASOURCE_REFUSAL_MESSAGE_MAX } from '../datasource-refusal.js';
+import { MOVE_FROM_MONGODB_URL } from '../retired-database-driver.js';
 import {
   ENTITLED_CREDENTIAL,
   createSessionAuthService,
@@ -179,14 +180,37 @@ describe('every datasource-admin refusal names its reason, keeps its status and 
     const r = await refusalOf(
       await send('POST', '/datasources', {
         name: 'mg',
-        driver: 'mongodb',
-        config: { url: 'mongodb://127.0.0.1:27017/qa' },
+        ...PG,
+        schemaMode: 'managed',
+        external: { allowWrites: true },
         secret: PLACEHOLDER,
       }),
       'invalid_record',
     );
     expect(r.message).toMatch(/^Invalid datasource 'mg'/);
     expect(records.has('mg')).toBe(false);
+  });
+
+  // The credential in the address is in the draft on purpose: `refusalOf` holds
+  // that the answer carries none of it.
+  it.each([
+    ['mongodb', { url: `mongodb://app:${PLACEHOLDER}@db.internal:27017/qa` }, 'Use PostgreSQL or MySQL.', MOVE_FROM_MONGODB_URL],
+    ['mongo', { url: `mongodb://app:${PLACEHOLDER}@db.internal:27017/qa` }, 'Use PostgreSQL or MySQL.', MOVE_FROM_MONGODB_URL],
+    ['memory', {}, "Use SQLite with the filename ':memory:'.", "driver: 'sqlite'"],
+  ])('driver_retired: %s is refused on create, external or managed, and on a move onto it', async (driver, config, line, hint) => {
+    const { send, records } = makeDoor({ seed: [{ name: 'lite', ...SQLITE, origin: 'runtime' }] });
+    const answers = [
+      await send('POST', '/datasources', { name: 'rt', driver, config }),
+      await send('POST', '/datasources', { name: 'rt', driver, config, schemaMode: 'external', external: {} }),
+      await send('PATCH', '/datasources/lite', { driver, config }),
+    ];
+    for (const answer of answers) {
+      const r = await refusalOf(answer, 'driver_retired');
+      expect(r.message).toContain(`Driver '${driver}' is no longer supported. ${line}`);
+      expect(r.details.hint).toContain(hint);
+    }
+    expect(records.has('rt')).toBe(false);
+    expect(records.get('lite')?.driver).toBe('sqlite');
   });
 
   it('undeclared_key: names the key in the line and in details.keys, the spec prescription in the hint', async () => {
@@ -287,6 +311,41 @@ describe('every datasource-admin refusal names its reason, keeps its status and 
   });
 });
 
+// A row saved on one of the two drivers before 19.2 is never connected, and it
+// must stay possible to see it, rename it, switch it off, move it and remove it.
+describe('a datasource stored on a retired driver stays manageable', () => {
+  const stored = (): StoredDatasource => ({
+    name: 'old_mongo',
+    driver: 'mongodb',
+    origin: 'runtime',
+    config: { url: `mongodb://app:${PLACEHOLDER}@db.internal:27017/qa` },
+  });
+
+  it('is listed and read with its credential withheld', async () => {
+    const { send } = makeDoor({ seed: [stored()] });
+    for (const path of ['/datasources', '/datasources/old_mongo']) {
+      const res = await send('GET', path);
+      const raw = await res.text();
+      expect(res.status, path).toBe(200);
+      expect(raw, path).toContain('old_mongo');
+      expect(raw, path).not.toContain(PLACEHOLDER);
+    }
+  });
+
+  it('is renamed, sent back untouched, switched off, moved to PostgreSQL and removed', async () => {
+    const { send, records } = makeDoor({ seed: [stored()] });
+    const served = ((await (await send('GET', '/datasources/old_mongo')).json()) as { data: { datasource: { config: unknown } } }).data.datasource.config;
+    for (const edit of [{ label: 'Old' }, { label: 'Older', config: served }, { active: false }]) {
+      const res = await send('PATCH', '/datasources/old_mongo', edit);
+      expect(res.status, JSON.stringify(edit)).toBe(200);
+    }
+    expect(records.get('old_mongo')).toMatchObject({ driver: 'mongodb', label: 'Older', active: false, config: stored().config });
+    expect((await send('PATCH', '/datasources/old_mongo', { ...PG })).status).toBe(200);
+    expect(records.get('old_mongo')?.driver).toBe('postgres');
+    expect((await send('DELETE', '/datasources/old_mongo')).status).toBe(204);
+  });
+});
+
 describe('the connection test keeps the whole account in its text answer', () => {
   it('an inline ssl.key answers the line and the hint as `error`', async () => {
     const { send } = makeDoor();
@@ -297,5 +356,15 @@ describe('the connection test keeps the whole account in its text answer', () =>
     expect(result?.error).toContain('`ssl.key` (a TLS client private key) is not accepted');
     expect(result?.error).toContain('It would be stored in cleartext');
     expect(result?.error).not.toContain(PLACEHOLDER);
+  });
+
+  it.each(['mongodb', 'mongo', 'memory'])('a draft on %s answers the refusal as `error`, with nothing opened', async (driver) => {
+    const { send } = makeDoor();
+    const config = driver === 'memory' ? {} : { url: `mongodb://app:${PLACEHOLDER}@db.internal:27017/qa` };
+    const res = await send('POST', '/datasources/test', { driver, config });
+    const body = (await res.json()) as { data?: { result?: { ok: boolean; error?: string } } };
+    expect(body.data?.result?.ok).toBe(false);
+    expect(body.data?.result?.error).toContain('no longer support');
+    expect(JSON.stringify(body)).not.toContain(PLACEHOLDER);
   });
 });

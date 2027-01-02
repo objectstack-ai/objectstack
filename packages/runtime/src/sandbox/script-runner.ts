@@ -560,6 +560,11 @@ export interface ScriptContext {
    */
   activity?: { append: (input: unknown) => Promise<unknown> };
   /**
+   * The calendar door (`body-work-calendar.ts`):
+   * `ctx.workCalendar.workingDays(input)`, behind the `calendar.read`
+   * capability. The organization whose calendar is read is the host's.
+   */
+  workCalendar?: { workingDays: (input: unknown) => Promise<unknown> };
    * The notification door (`body-doors.ts`): `ctx.notification.send(input)`,
    * behind the `notification.send` capability. Same provenance as {@link email}.
    */

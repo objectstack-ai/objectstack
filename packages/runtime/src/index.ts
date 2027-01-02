@@ -130,6 +130,9 @@ export {
     namesRetiredMemoryEngine,
     retiredMemoryEngineMessage,
 } from './resolve-project-database.js';
+// MongoDB's retirement, declared one package down and re-exported for the same
+// reason: the CLI's own resolver refuses it in this host's words.
+export { namesRetiredMongodbDriver, retiredMongodbDriverMessage } from '@objectstack/service-datasource';
 export type {
     ResolveProjectDatabaseUrlOptions,
     ResolvedProjectDatabaseUrl,

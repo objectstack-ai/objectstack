@@ -64,7 +64,7 @@ import {
   type RecordEditSession,
 } from '@object-ui/plugin-form';
 import { useOccSave } from '@object-ui/plugin-form/core';
-import { UploadInFlightNotice, isUntouchedNewRow } from '@object-ui/fields';
+import { UploadInFlightNotice, amountRefusals, isUntouchedNewRow } from '@object-ui/fields';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -91,7 +91,7 @@ import {
   useReportRecordChanges,
   type RelatedRecordActionsValue,
 } from '@object-ui/react';
-import { useObjectTranslation } from '@object-ui/i18n';
+import { useLocalization, useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import { RecordBodyTableEditorSlotContext, draftToWrite, useInlineEditUploadGate, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
 import { canServeApiOperation } from '@objectstack/spec/browser-safe';
 import { useRegisterUnsavedEdits } from '../chrome/unsavedEdits.js';
@@ -356,6 +356,8 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   const [dirtyTables, setDirtyTables] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const { t } = useObjectTranslation();
+  const { fieldLabel } = useSafeFieldLabel();
+  const { currency: tenantCurrency } = useLocalization();
   // A line that is no refusal ("not submitted, the environment is starting",
   // "not known yet whether this was saved"), held beside the session's `error`
   // it was put in: it is drawn as a warning only while the two are still the
@@ -521,6 +523,22 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
     inline.setError(null);
     inline.setFieldErrors(null);
     for (const h of handles) h.setErrors(null);
+    // A typed amount past its currency's decimal places is refused before
+    // anything is written, and never rounded (objectstack#47742).
+    const fields = (pageRecord?.objectSchema as { fields?: Record<string, { label?: string } | undefined> } | undefined)?.fields;
+    const refused = amountRefusals({
+      fields,
+      changes: draft,
+      saved: pageRecord?.data as Record<string, unknown> | null | undefined,
+      tenantCurrency,
+      labelOf: (name) => fieldLabel(objectName, name, fields?.[name]?.label || name),
+      t,
+    });
+    if (refused) {
+      inline.setFieldErrors(refused);
+      inline.setError(Object.values(refused).join('; '));
+      return;
+    }
     const tables = bodyTablesEditable
       ? handles.flatMap((h) => {
           const snap = h.snapshot();
@@ -623,7 +641,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       inline.setSaving(false);
       setSaving(false);
     }
-  }, [inline, saving, uploading, dataSource, objectName, recordId, bodyTablesEditable, closedStates, pageRecord, predicateScope, finish, cancel, saveOpen, saveStep, untouchedNotSaved, saveWithOcc, attemptSave, saveBatchWithOcc, t]);
+  }, [inline, saving, uploading, dataSource, objectName, recordId, bodyTablesEditable, closedStates, pageRecord, predicateScope, finish, cancel, saveOpen, saveStep, untouchedNotSaved, saveWithOcc, attemptSave, saveBatchWithOcc, fieldLabel, tenantCurrency, t]);
 
   controlRef.current = active ? { save, cancel } : null;
 

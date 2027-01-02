@@ -2,21 +2,24 @@
 
 import { z } from 'zod';
 import { requiredOneOf } from '../shared/refinement-projection';
+import { CalendarDateValueSchema } from './field-value.zod';
 
 /**
  * The two platform doors a sandboxed script body (a hook, action or job body)
  * reaches for records it may not write itself: mail goes through the mail
  * service, and a timeline entry goes through the activity door. A third one
- * tells people: a notification goes through the messaging service. A body asks
- * for each with its own capability token (`email.send`, `activity.append`,
- * `notification.send`, {@link HookBodyCapability}), and calls it as
- * `ctx.email.send(input)` / `ctx.activity.append(input)` /
- * `ctx.notification.send(input)`.
+ * tells people: a notification goes through the messaging service to the in-app
+ * inbox. A body asks for each with its own capability token (`email.send`,
+ * `activity.append`, `notification.send`, {@link HookBodyCapability}), and calls
+ * it as `ctx.email.send(input)` / `ctx.activity.append(input)` /
+ * `ctx.notification.send(input)`. A fourth door only reads: the working days of
+ * a span, `ctx.workCalendar.workingDays(input)` (`calendar.read`).
  *
  * Each input below is what the BODY may say. What the platform says about the
  * message or the entry is stamped by the door and is not an input: the sender,
  * the user the mail is sent by, the organization it belongs to, the actor of a
- * notification or a timeline entry and the origin naming the body that wrote it. A key outside
+ * notification or a timeline entry, the origin naming the body that wrote it, and the
+ * organization whose calendar is read. A key outside
  * the shape is refused, never dropped, so a body that names one of those is
  * told at the call.
  *
@@ -149,6 +152,57 @@ export const BodyActivityAppendInputSchema = z
       `metadata is at most ${BODY_ACTIVITY_METADATA_LIMIT} characters as JSON.`,
   );
 export type BodyActivityAppendInput = z.input<typeof BodyActivityAppendInputSchema>;
+
+/** The most days one `ctx.workCalendar.workingDays` call may cover, both ends counted: five years. */
+export const BODY_WORKING_DAYS_SPAN_LIMIT = 1827;
+
+/**
+ * `ctx.workCalendar.workingDays(input)` — the working days of a span, for a
+ * body that plans many dates in one run.
+ *
+ * `from` and `through` are calendar days and both are in the span, which is at
+ * most {@link BODY_WORKING_DAYS_SPAN_LIMIT} days (a limit across two fields,
+ * which the door holds and the description states). `calendar` names a calendar
+ * by its code; left out, empty or `null`, it is the organization's default.
+ *
+ * The organization is the call's, stamped by the platform, and the calendar is
+ * read for the body, so a user who cannot open the calendar's own records is
+ * still answered. The answer is days: working hours are not in it.
+ */
+export const BodyWorkingDaysInputSchema = z
+  .object({
+    from: CalendarDateValueSchema.describe('First day of the span, YYYY-MM-DD'),
+    through: CalendarDateValueSchema.describe('Last day of the span, YYYY-MM-DD; it is in the span'),
+    calendar: z
+      .string()
+      .max(255)
+      .nullish()
+      .describe("Code of the calendar; left out, empty or null, the organization's default calendar"),
+  })
+  .strict()
+  .describe(
+    'ctx.workCalendar.workingDays input: the span whose working days a script body reads, both ends included, ' +
+      `at most ${BODY_WORKING_DAYS_SPAN_LIMIT} days.`,
+  );
+export type BodyWorkingDaysInput = z.input<typeof BodyWorkingDaysInputSchema>;
+
+/**
+ * What `ctx.workCalendar.workingDays(input)` answers.
+ *
+ * A span that leaves the maintained one is refused
+ * (`ERR_WORK_CALENDAR_NOT_MAINTAINED`, ADR-0157 D8), and the error a body
+ * catches carries the same `maintained_from` and `maintained_through`, so the
+ * body can ask again for the part that is maintained.
+ */
+export interface BodyWorkingDays {
+  /** Code of the calendar that answered. */
+  code: string;
+  /** The first and the last day the calendar is maintained for, `YYYY-MM-DD`. */
+  maintained_from: string;
+  maintained_through: string;
+  /** The working days of the span in order, `YYYY-MM-DD`: no holiday, and every make-up working day. */
+  days: string[];
+}
 
 /** The most recipients (people and audience selectors) one `ctx.notification.send` call may name. */
 export const BODY_NOTIFICATION_RECIPIENT_LIMIT = 100;

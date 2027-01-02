@@ -252,6 +252,11 @@ const landed = (org: string = ORG) =>
         .filter((r) => r.organization_id === org)
         .map((r) => `${r.object_name}:${(JSON.parse(r.seed_key) as Array<[string, string]>).map(([, v]) => v).join('|')}`)
         .sort();
+/** [#47863] The packages whose samples `org` purged. */
+const purges = (org: string = ORG) =>
+    (store[LEDGER] ?? [])
+        .filter((r) => r.organization_id === org && r.object_name === LEDGER)
+        .map((r) => (JSON.parse(r.seed_key) as Array<[string, string]>)[0][1]);
 /** A person deletes the seed row `name` of `object` in `org`. */
 const removeRow = (object: string, name: string, org: string = ORG) => {
     store[object] = (store[object] ?? []).filter((r) => !(r.name === name && r.organization_id === org));
@@ -374,14 +379,120 @@ describe.each(BUNDLES)('$kind bundle: install-local keeps and honours the record
         expect(names('lk_account')).toEqual([]);
         expect(names('lk_order')).toEqual([]);
 
-        // Every seeded object empty again: the restart leaves it empty. (The
-        // reinstall cleared the purge flag, so the restore marks the sample data
-        // as not loaded — an offer to load, which loads nothing by itself.)
+        // Every seeded object empty again: the restart leaves it empty, and
+        // offers no load of samples somebody purged (#47863: the reinstall
+        // keeps the purge flag).
         const restart = await boot();
         expect(names('lk_account')).toEqual([]);
         expect(names('lk_order')).toEqual([]);
         expect(bootSeedOutcome(restart, id)).toBeUndefined();
-        expect(notLoadedMark(id)).toEqual({ reason: 'restored' });
+        expect(notLoadedMark(id)).toBeUndefined();
+    });
+
+    // ── [#47863] A purge holds for the rows that never landed, too ───────────
+    it('after a purge a higher version adds no sample; loading it again does, and ends the purge', async () => {
+        const rt = await boot();
+        await rt.install(body('1.0.0'));
+        await rt.purge(id);
+        expect(purges()).toEqual([id]);
+
+        const upgrade = await rt.install(body('2.0.0'));
+        expect(upgrade.payload.data.seeded).toMatchObject({ mode: 'inline', inserted: 0, skipped: 5, errors: 0 });
+        expect([...names('lk_account'), ...names('lk_order')]).toEqual([]);
+        expect(rt.logger.info.mock.calls.flat().join('\n')).toContain(`5 seed row(s) of '${id}' were not loaded`);
+
+        const reseed = await rt.reseed(id);
+        expect(reseed.payload.data).toMatchObject({ inserted: 5, errors: 0 });
+        expect(purges()).toEqual([]);
+        // A row deleted by hand is one row again, not a purge.
+        removeRow('lk_account', 'Initech');
+        await rt.install(body('2.0.0'));
+        expect(names('lk_account')).toEqual(['Acme', 'Globex']);
+    });
+
+    it('purging again is one mark, and an uninstall leaves it', async () => {
+        const rt = await boot();
+        await rt.install(body('1.0.0'));
+        await rt.purge(id);
+        await rt.purge(id);
+        expect(purges()).toEqual([id]);
+        new LocalManifestSource(dir).remove(id);
+        await rt.install(body('2.0.0'));
+        expect(names('lk_account')).toEqual([]);
+    });
+
+    it('a purge speaks for one organization', async () => {
+        store.sys_organization.push({ id: 'org_other', slug: 'other', name: 'Other' });
+        const rt = await boot({ posture: 'isolated' });
+        await rt.install(body('1.0.0'));
+        await rt.replayer()('org_other');
+        await rt.purge(id);
+
+        await rt.install(body('2.0.0'));
+        expect(names('lk_account')).toEqual([]);
+        await rt.replayer()('org_other');
+        await rt.replayer()('org_new');
+        for (const org of ['org_other', 'org_new']) expect(names('lk_account', org)).toEqual(['Acme', 'Globex', 'Initech']);
+
+        // The replay honours the purge too, and its deliberate re-seed ends it.
+        expect(await rt.replayer()(ORG)).toMatchObject({ inserted: 0, errors: [] });
+        expect(await rt.replayer()(ORG, { reseed: true })).toMatchObject({ inserted: 5, errors: [] });
+        expect(purges()).toEqual([]);
+    });
+
+    it('a purge speaks for one package: another one that seeds the same object is not touched', async () => {
+        const other = (rows: string[]) => ({
+            id: 'com.example.lkother', name: 'Other', version: `${rows.length}.0.0`, type: 'app',
+            data: [{ object: 'lk_account', externalId: 'name', records: rows.map((name) => ({ name })) }],
+        });
+        const rt = await boot();
+        await rt.install(body('1.0.0'));
+        await rt.install(other(['Umbrella']));
+        await rt.purge(id);
+        expect(names('lk_account')).toEqual(['Umbrella']);
+
+        await rt.install(other(['Umbrella', 'Initech']));
+        await rt.install(body('2.0.0'));
+        expect(names('lk_account')).toEqual(['Initech', 'Umbrella']);
+    });
+
+    it('a purge from before this record: the install record still says so, without a wall', async () => {
+        const rt = await boot();
+        await rt.install(body('1.0.0'));
+        await rt.purge(id);
+        store[LEDGER] = store[LEDGER].filter((row) => row.object_name !== LEDGER);
+        const source = new LocalManifestSource(dir);
+        const entry = source.read(id).entry!;
+        delete entry.samplePurgeRecorded;
+        source.write(entry);
+
+        await rt.install(body('2.0.0'));
+        expect(names('lk_account')).toEqual([]);
+        expect(purges()).toEqual([id]);
+
+        // Loaded again by the host's own re-seed, which the install record does
+        // not learn of: that purge is not recorded a second time.
+        await rt.replayer()(ORG, { reseed: true });
+        removeRow('lk_account', 'Initech');
+        store[LEDGER] = store[LEDGER].filter((row) => !String(row.seed_key).includes('Initech'));
+        await rt.install(body('2.0.0'));
+        expect(names('lk_account')).toEqual(['Acme', 'Globex', 'Initech']);
+        expect(purges()).toEqual([]);
+    });
+
+    it('a purge that cannot be recorded deletes nothing', async () => {
+        const rt = await boot();
+        await rt.install(body('1.0.0'));
+        const engine = rt.ctx.getService('objectql');
+        const insert = engine.insert;
+        engine.insert = async (object: string, ...rest: unknown[]) => {
+            if (object === LEDGER) throw new Error('disk full');
+            return insert(object, ...rest);
+        };
+        const res = await rt.purge(id);
+        expect(res.status).toBe(500);
+        expect(res.payload.error).toMatchObject({ code: 'MARKETPLACE_STORAGE_FAILED', message: expect.not.stringContaining('disk full') });
+        expect(names('lk_account')).toEqual(['Acme', 'Globex']);
     });
 
     it('the per-organization replayer honours it per organization, and `{ reseed: true }` brings a removed row back', async () => {
@@ -428,6 +539,15 @@ describe('an unmanaged copy\'s sample data: the install honours the record, the 
 
         expect(await seed('reseed')).toMatchObject({ mode: 'inline', inserted: 1, errors: 0 });
         expect(names('lk_account')).toEqual(['Acme', 'Globex']);
+
+        // [#47863] A copy's install loads samples only when its request asks,
+        // so over a purge it loads them all, and the purge has ended.
+        const { SeedLoaderService } = await import('@objectstack/runtime');
+        store.lk_account = [];
+        await new SeedLoaderService(rt.ctx.getService('objectql'), rt.ctx.getService('metadata'), rt.logger as any)
+            .recordSamplePurge('com.example.lkflat-copy');
+        expect(await seed('install')).toMatchObject({ mode: 'inline', inserted: 2, errors: 0 });
+        expect(purges()).toEqual([]);
     });
 });
 

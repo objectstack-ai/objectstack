@@ -113,6 +113,7 @@ The script sees only what the surrounding `ctx` object exposes:
 | `ctx.log.{info,warn,error}` | Structured logging. | `log` |
 | `ctx.email.send({ to, subject, text })` | Sends mail through the mail service, from the configured sender, as the calling user and under the caller's organization. An action or a job body only: a hook body cannot send mail, because a message cannot be taken back if the write that runs the hook rolls back. A hook whose body is granted `email.send` is refused when it is saved, validated, built or bound, and the Console does not offer the grant on a hook. Send mail on a record change from an action, a job or a flow. See [Email service](/docs/kernel/runtime-services/email-service#from-a-script-body). | `email.send` |
 | `ctx.activity.append({ object, recordId, type, summary })` | Adds an entry to a record's activity timeline. The platform stamps the calling user as the actor and the package and body as the entry's `origin`. `type` may not be one only the platform records (`SYS_ACTIVITY_PLATFORM_TYPES`), the record must be one the caller can read, and `metadata` takes at most 8,000 characters as JSON. The entry commits or rolls back with the write that runs the body. Refused inside the body's own `ctx.api.transaction`. | `activity.append` |
+| `ctx.workCalendar.workingDays({ from, through, calendar? })` | The working days of a span on the organization's working calendar, holidays out and make-up working days in. Hook, action and job bodies. See [Planning many dates](#planning-many-dates--ctxworkcalendar). | `calendar.read` |
 | `ctx.notification.send({ recipients, title, message })` | Sends one notification to people of the caller's organization, to the same audiences a flow's `notify` step has: a user id, `position:NAME` (whoever holds the position now), `team:ID`, `org:members`, `owner_of:OBJECT:ID`, `queue:NAME` or `queue_of:OBJECT:ID`. Answers `{ id, delivered, enqueued, failed }`. Hook, action and job bodies. It commits or rolls back with the write that runs the body. Refused inside the body's own `ctx.api.transaction`. See [Telling people](#telling-people--ctxnotificationsend). | `notification.send` |
 | `ctx.connector(name).<method>(...)` _(planned)_ | Outbound HTTP / SaaS calls. **Not yet wired into the sandbox** — ships with the separate Connector spec. | (separate Connector spec) |
 
@@ -141,6 +142,55 @@ This is the day `today()` answers in a formula for a signed-in user of that orga
 - **A job** reads the zone of its [`organization`](/docs/automation/jobs), or the deployment's when it declares none. The `timezone` of its schedule is another thing: it only says when the job fires.
 - **An anonymous request** reads `UTC`, as `today()` does there. So does a hook that fires on a read of a platform table (`sys_*`) made by the system, since the zone itself is read from one.
 - **Known limit.** An action `handler` registered in code has no `ctx.timezone`; an action `body` and an inline hook `handler` do.
+
+### Planning many dates — `ctx.workCalendar`
+
+A production plan, a material requirement or a project schedule counts working days for thousands of dates in one run. Read the working days of the whole span once, and count in the list:
+
+```js
+// capabilities: ['calendar.read', 'api.read', 'api.write']
+const { days } = await ctx.workCalendar.workingDays({ from: '2027-01-01', through: '2027-12-31' });
+
+/** The working day `n` working days before `date`. */
+const before = (date, n) => {
+  const at = days.findLastIndex((day) => day < date) - (n - 1);
+  if (at < 0) throw { code: 'PLAN_OUT_OF_RANGE' }; // declared in the action's `refusals`
+  return days[at];
+};
+```
+
+The answer is `{ code, maintained_from, maintained_through, days }`: the code of the calendar, the span it is maintained for, and the working days in order as `YYYY-MM-DD`. Both `from` and `through` are in the span. A holiday is not in `days`, and a Saturday worked in exchange for one is. They are the days [`addWorkingDays` and `workingDaysBetween`](/docs/data-modeling/formulas#working-days) count.
+
+**A formula or this call.** For a date on a record, write a formula or a stored `expression` with `addWorkingDays`, `workingDaysBetween` or `addWorkingHours`: it needs no script and counts again when the record changes. Use this call when a script works out many dates itself. It answers days only. For working hours, use `addWorkingHours` in a field.
+
+- **Which calendar.** `calendar` is a calendar's code. Left out, empty or `null`, it is the organization's default one.
+- **Whose calendar.** The platform decides, and the body cannot name an organization: the caller's in an action, the job's declared [`organization`](/docs/automation/jobs#the-organization-a-job-runs-as), and the record's own in a hook. A job that declares none, and a batch hook whose records belong to several organizations, are refused with `ERR_WORK_CALENDAR_UNRESOLVED`, except in the `single` tenancy posture. The user who starts the script needs no right to read the calendar's records.
+- **How much at once.** One call covers at most 1,827 days, five years. Call once for a run, not once for each date.
+
+The call is refused, never answered with a guess. What a body can read on the error:
+
+| `e.code` | When |
+|---|---|
+| `ERR_WORK_CALENDAR_UNRESOLVED` | The organization has no default calendar, or none with that code. |
+| `ERR_WORK_CALENDAR_NOT_MAINTAINED` | The span leaves the one the calendar is maintained for. `e.maintained_from` and `e.maintained_through` say which part you can ask for. |
+| `ERR_WORK_CALENDAR_INVALID` | A stored period or time zone of the calendar cannot be read. |
+| `VALIDATION_ERROR` | `from` or `through` is missing or is no day, `through` is before `from`, the span is over the limit, or the input has another key. |
+| `RESOURCE_CONFLICT` | Called inside `ctx.api.transaction`, or from a hook that fires on a read of a platform table (`sys_*`). Read the days before the transaction. |
+
+To plan as far as the calendar goes, ask again for the part it is maintained for:
+
+```js
+const span = { from: '2027-12-01', through: '2028-03-31' };
+let plan;
+try {
+  plan = await ctx.workCalendar.workingDays(span);
+} catch (e) {
+  if (e.code !== 'ERR_WORK_CALENDAR_NOT_MAINTAINED' || e.maintained_through < span.from) throw e;
+  plan = await ctx.workCalendar.workingDays({ from: span.from, through: e.maintained_through });
+}
+```
+
+A flow's `script` step cannot make this call. Give the record a field that counts the date, or plan in an action or a job.
 
 ### Taking from or adding to a stored number
 
@@ -831,6 +881,7 @@ The extractor scans each body for known patterns and adds the matching capabilit
 | `ctx.log.info / warn / error / debug`, or the same calls on a local alias of `ctx.log` (`const l = ctx.log; l.info(…)`, `const { log } = ctx; log.warn(…)`) | `log` |
 | `ctx.email.send`, or a `send(…)` call on a local alias of `ctx.email` (`const e = ctx.email; e.send(…)`, `const { email } = ctx; email.send(…)`) | `email.send` |
 | `ctx.activity.append`, or an `append(…)` call on a local alias of `ctx.activity` (`const a = ctx.activity; a.append(…)`, `const { activity } = ctx; activity.append(…)`) | `activity.append` |
+| `ctx.workCalendar.workingDays`, or a `workingDays(…)` call on a local alias of `ctx.workCalendar` (`const w = ctx.workCalendar; w.workingDays(…)`, `const { workCalendar } = ctx; workCalendar.workingDays(…)`) | `calendar.read` |
 | `ctx.notification.send`, or a `send(…)` call on a local alias of `ctx.notification` (`const n = ctx.notification; n.send(…)`, `const { notification } = ctx; notification.send(…)`) | `notification.send` |
 | `*.title(<argument>)` — the related-record form only; bare `ctx.title()` names this record and needs no token. On a hook, also a call with an argument on a local alias of `ctx.title` (`const t = ctx.title; t('account_id')`, `const { title } = ctx; title('account_id')`) | `api.read` |
 

@@ -100,6 +100,7 @@ import { ServedWidgetTextContext, servedWidgetTextOf } from './studio-design/ser
 import { DatasetPublishAuthoringContext, type DatasetPublishAuthoring } from './studio-design/datasetCreate.js';
 import { studioPackagePath } from './studio-design/studioAddress.js';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
+import { holdsTexts, readHeldTexts, splitStagedHeld, useHeldTextNote, useHeldTexts, writeHeldTexts, type HeldTexts } from './ownItemTexts.js';
 import { planItemTexts, stagedTextLanguage, storesTextsOnly, useItemTextNote, writeItemTexts } from './itemTextTranslation.js';
 
 /** Where the editor would save, as read at open (nothing is written to open). */
@@ -352,6 +353,7 @@ export function DashboardEditPanel({
   shipped = null,
   datasetPublish = null,
   namesTranslated = false,
+  heldTexts = null,
 }: {
   name: string;
   draft: Record<string, unknown>;
@@ -359,6 +361,8 @@ export function DashboardEditPanel({
   datasetPublish?: DatasetPublishAuthoring | null;
   /** The Save writes a name typed outside the source language as its translation. */
   namesTranslated?: boolean;
+  /** The translations of its names its writable package stores ({@link DashboardInPageEdit.heldTexts}). */
+  heldTexts?: HeldTexts | null;
   /** The dashboard as the page serves it, in the session's language. */
   served?: Record<string, unknown> | null;
   /** The stored document the edit state opened, before any change. */
@@ -382,7 +386,10 @@ export function DashboardEditPanel({
   const addedCard =
     selection?.kind === 'widget' &&
     !(Array.isArray(published?.widgets) && published.widgets.some((w: { id?: unknown } | null) => w?.id === selection.id));
-  const languageNote = useItemTextNote({ active: namesTranslated && !addedCard, published, served, locale });
+  const itemNote = useItemTextNote({ active: namesTranslated && !heldTexts && !addedCard, published, served, locale });
+  const named = (path: readonly string[]) => (selection?.kind === 'widget' ? path[1] === selection.id : path.length === 1);
+  const heldNote = useHeldTextNote(!!published && holdsTexts(published, heldTexts, named), heldTexts, locale);
+  const languageNote = itemNote ?? heldNote;
 
   React.useEffect(() => {
     if (!revealFilters || selection) return;
@@ -450,6 +457,8 @@ export function DashboardEditPanel({
 
 /** The client {@link useDashboardInPageEdit} reads and writes through. */
 export type DashboardEditClient = DashboardEditReader & {
+  /** Lists a writable package's translation items, which may hold the names edited here (objectstack#47973). */
+  list: (type: string, options?: { packageId?: string }) => Promise<unknown[]>;
   save: (...args: any[]) => Promise<unknown>;
   publish: (...args: any[]) => Promise<unknown>;
   reset: (...args: any[]) => Promise<unknown>;
@@ -528,15 +537,28 @@ export async function commitStagedDashboard(
     staged.target.kind === 'customization' && staged.language
       ? await planItemTexts({ opened: staged.published, edited: staged.draft, language: staged.language })
       : { body: staged.draft, translation: null };
-  const held = dashboardHeldEdit(plan.body, locale);
+  // objectstack#47973 — a package that can be written may store a translation
+  // of them too, as an app installed as a copy does: it is changed with them.
+  const writeTo = staged.target;
+  const stored =
+    writeTo.kind === 'package' && staged.language
+      ? await readHeldTexts(ctx.client, { type: 'dashboard', name, packageId: writeTo.packageId, language: staged.language, doc: staged.published })
+      : null;
+  const own = splitStagedHeld({ opened: staged.published, edited: plan.body, language: staged.language ?? '' }, stored);
+  const held = dashboardHeldEdit(own.doc, locale);
   if (held) return { held: tFormat('engine.studio.held.lineExplicit', locale, { clause: held.clause }) };
-  const body = await dashboardSaveBody(plan.body, staged.target);
+  const body = await dashboardSaveBody(own.doc, staged.target);
   if (!body) throw new Error(ctx.texts.saveFailed);
   const target = await ensureDashboardSaveTarget(staged.target, ctx.doors);
   if (plan.translation && target.kind === 'customization') {
     await writeItemTexts({ type: 'dashboard', name, ...plan.translation }, target.packageId, ctx.texts, { client: ctx.client });
     emitMetadataRefresh();
     if (storesTextsOnly(plan, staged.published, target.base)) return;
+  }
+  if (stored && own.pending.size > 0) {
+    await writeHeldTexts(ctx.client, stored.packageId, stored, own.pending, ctx.texts);
+    emitMetadataRefresh();
+    if (JSON.stringify(own.doc) === JSON.stringify(staged.published)) return;
   }
   const outcome = await saveDashboardInPlace(name, body, target, {
     metadataClient: ctx.client,
@@ -604,8 +626,10 @@ export interface DashboardInPageEdit {
    * when there is no package to name.
    */
   datasetPublish: DatasetPublishAuthoring | null;
-  /** objectstack#43802 — an installed app's dashboard: a name typed outside the source language is saved as a translation. */
+  /** objectstack#43802 — an installed app's dashboard: a name typed outside the source language is saved as a translation. Also one whose own package stores its translation. */
   namesTranslated: boolean;
+  /** objectstack#47973 — the translations of its names that the writable package it is saved into stores. */
+  heldTexts: HeldTexts | null;
   selection: MetadataSelection | null;
   revealFilters: boolean;
   /** Enter the mode with this dashboard selected; `false` when the mode refuses (it says why). */
@@ -624,6 +648,8 @@ export interface DashboardInPageEdit {
   requestFilters: () => void;
   filtersRevealed: () => void;
 }
+
+const NO_DOC: Record<string, unknown> = {};
 
 type ReadyOpening = Extract<DashboardEditOpening, { kind: 'ready' }>;
 
@@ -766,6 +792,15 @@ export function useDashboardInPageEdit({
   const editTarget = editing ? current!.target : null;
   const datasetPublish = React.useMemo(() => datasetPublishFor(editTarget), [editTarget]);
 
+  const heldTexts = useHeldTexts({
+    client,
+    type: 'dashboard',
+    name,
+    packageId: editTarget?.kind === 'package' ? editTarget.packageId : null,
+    doc: current?.published ?? NO_DOC,
+    reads: generation,
+  });
+
   const enterOpening = mode?.enterOpening;
   const open = React.useCallback(
     () => (enterOpening && name ? enterOpening({ select: { type: 'dashboard', name } }) : false),
@@ -789,7 +824,8 @@ export function useDashboardInPageEdit({
     shipped: editing ? current!.shipped : null,
     dirty: change.value !== undefined,
     datasetPublish,
-    namesTranslated: editTarget?.kind === 'customization',
+    namesTranslated: editTarget?.kind === 'customization' || (editing && holdsTexts(current!.published, heldTexts)),
+    heldTexts,
     selection: editing ? selection : null,
     revealFilters,
     open,
