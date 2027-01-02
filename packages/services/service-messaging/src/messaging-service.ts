@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { IDataEngine, MarkReadOptions } from '@objectstack/spec/contracts';
+import type { IDataEngine, IPositionCompanyHoldersService, MarkReadOptions } from '@objectstack/spec/contracts';
 import { memberOrganizationsOf, memberOrganizationsWhere } from '@objectstack/core';
 import { runInSavepoint } from '@objectstack/objectql';
 import { isUniqueViolationError } from '@objectstack/types';
@@ -11,7 +11,7 @@ import type {
     MessagingChannelContext,
     Notification,
 } from './channel.js';
-import { RecipientResolver, isOrganizationAudience, type QueueMemberSource } from './recipient-resolver.js';
+import { RecipientResolver, isOrganizationAudience, type PositionsWithinCompany, type QueueMemberSource } from './recipient-resolver.js';
 import { PreferenceResolver, type EffectivePreferences, type PreferenceTarget } from './preference-resolver.js';
 import type { EnqueueDeliveryInput, INotificationOutbox } from './outbox.js';
 import type { NewDeliveryOutbox } from './sql-outbox.js';
@@ -232,6 +232,13 @@ export interface EmitInput {
      * declare names nobody.
      */
     readonly callerPackageId?: string;
+    /**
+     * Keep every `position:NAME` in the audience to the holders whose post
+     * covers the company of the record the notification is about: `company` is
+     * the one that record is marked with, `null` when it is marked with none.
+     * Absent, every holder. See `ResolveContext.positionsWithinCompany`.
+     */
+    readonly positionsWithinCompany?: PositionsWithinCompany;
     /** Channels to fan out to. Defaults to `['inbox']` (always on). */
     readonly channels?: string[];
 }
@@ -320,6 +327,8 @@ export interface MessagingServiceContext extends MessagingChannelContext {
     recipientResolver?: RecipientResolver;
     /** The `ownership-queue` service the default recipient resolver expands `queue:` / `queue_of:` through, asked per use. */
     getOwnershipQueues?(): QueueMemberSource | undefined;
+    /** The `position-company-holders` service the default recipient resolver keeps a position within a company through, asked per use. */
+    getPositionCompanyHolders?(): IPositionCompanyHoldersService | undefined;
     /** Override the preference resolver (tests). Defaults to a data-backed one. */
     preferenceResolver?: PreferenceResolver;
     /**
@@ -417,6 +426,7 @@ export class MessagingService {
             new RecipientResolver({
                 getData: () => ctx.getData?.(),
                 getOwnershipQueues: () => ctx.getOwnershipQueues?.(),
+                getPositionCompanyHolders: () => ctx.getPositionCompanyHolders?.(),
                 logger: ctx.logger,
             });
         this.preferences =
@@ -1544,7 +1554,7 @@ export class MessagingService {
         //    `org:members` resolves with the producer's organization alone —
         //    it names nobody when the producer names none.
         const recipients = await this.resolveAudience(
-            input.audience, input.organizationId, owned.organizationId, input.callerPackageId,
+            input.audience, input.organizationId, owned.organizationId, input.callerPackageId, input.positionsWithinCompany,
         );
         if (recipients.length === 0) {
             this.ctx.logger.warn(`[messaging] emit: topic '${input.topic}' resolved to 0 recipients`);
@@ -1657,8 +1667,12 @@ export class MessagingService {
         producerOrganization: string | undefined,
         emittingOrganization: string | undefined,
         callerPackageId: string | undefined,
+        positionsWithinCompany: PositionsWithinCompany | undefined,
     ): Promise<string[]> {
-        const from = callerPackageId ? { callerPackageId } : {};
+        const from = {
+            ...(callerPackageId ? { callerPackageId } : {}),
+            ...(positionsWithinCompany ? { positionsWithinCompany } : {}),
+        };
         if (emittingOrganization === producerOrganization) {
             return this.resolver.resolve(audience, { organizationId: producerOrganization, ...from });
         }
