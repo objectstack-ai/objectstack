@@ -126,6 +126,19 @@ describe('[#48282] an unmanaged install of a package that charts its own dataset
         }
     }, TIMEOUT);
 
+    it('a page with a chart on a dataset of the file is judged as before, without the dataset', async () => {
+        const rig = await boot();
+        await rig.install({
+            objects: [object('trp_stop', { fields: { name: { type: 'text', label: 'Name' }, day: { type: 'date', label: 'Day' } } })],
+            pages: [{ name: 'trp_home', label: 'Home', type: 'home', regions: [{ name: 'main', components: [{
+                type: 'object-chart',
+                properties: { chartType: 'bar', dataset: 'trp_stops', dimensions: ['by_name'], values: ['stops'], filter: { day: 'last_30_days' } },
+            }] }] }],
+            datasets: [dataset()],
+        });
+        expect(Object.keys(await rig.stored(COPY)).sort()).toEqual(['dataset/trp_stops', 'object/trp_stop', 'page/trp_home']);
+    }, TIMEOUT);
+
     it('a fault of the dataset is refused at the dataset, not at the object it stands on', async () => {
         const rig = await boot();
         const refused = await refusalOf(() => rig.install({

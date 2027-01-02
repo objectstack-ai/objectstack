@@ -16,8 +16,13 @@ import type { RuntimePendingDeclarations } from './runtime-authoring-gate.js';
 
 const isRec = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The types written before `dataset` whose rules read what a chart binds. A later type finds the datasets stored. */
-const CHARTS_BEFORE_DATASETS: ReadonlySet<string> = new Set(['object', 'view', 'page']);
+/**
+ * The types written before `dataset` whose chart is refused for a dataset that
+ * is not there. A later type finds the datasets stored. ⛔ Not `page`: no rule
+ * refuses a page's chart for a missing dataset, and told of one, a page write
+ * is refused for a filter it is stored with today.
+ */
+const CHARTS_BEFORE_DATASETS: ReadonlySet<string> = new Set(['object', 'view']);
 
 /** The `dataset` items among `items`, as `plannedDatasets` states them: each under the name it is written as. */
 export function plannedDatasetsOf(items: ReadonlyArray<{ type: string; name: string; item: unknown }>): Array<Record<string, unknown>> {
