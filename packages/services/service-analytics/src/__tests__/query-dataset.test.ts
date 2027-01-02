@@ -290,7 +290,8 @@ describe('AnalyticsService.queryDataset', () => {
     // `object` is not drill metadata: it names the answer's subject, and every
     // dataset answer carries it whether or not a dimension is drillable (#20644).
     expect(result.object).toBe('opportunity');
-    // …and, absent a `dateGranularity`, no RANGE sidecar either (it's not a bucket).
+    // …and, absent a `dateGranularity` and with no field type to spell a value by,
+    // no RANGE sidecar either (a `date` or `datetime` field has one: #48593).
     expect(result.drillRanges).toBeUndefined();
   });
 

@@ -1215,6 +1215,73 @@ describe('DatasetWidget table drill — measure drill scopes (#30615)', () => {
   });
 });
 
+// ── #48593 / #48594 — a line with a date or an empty dimension ──
+// One line per person and day, as the server answers it: a day is stated as its
+// own range, an empty one by no entry, and `person` declares its empty name.
+describe('DatasetWidget table — a line opens the records it counts, and an empty dimension has its name', () => {
+  const DAY = { field: 'visit_day', gte: '2026-01-05', lt: '2026-01-06' };
+  const visits = (drillRanges: Array<Record<string, unknown>> | undefined) => ({
+    queryDataset: vi.fn(async () => ({
+      rows: [
+        { person: null, day: '2026-01-05', visits: 1 },
+        { person: 'Ann', day: '2026-01-05', visits: 2 },
+        { person: 'Ann', day: null, visits: 3 },
+      ],
+      fields: [
+        { name: 'person', type: 'string', label: 'Person', nullLabel: 'Project Directors' },
+        { name: 'day', type: 'time', label: 'Day' },
+        { name: 'visits', type: 'number', label: 'Visits' },
+      ],
+      object: 'visit',
+      dimensionFields: { person: 'owner_id' },
+      drillRawRows: [{ person: null }, { person: 'u1' }, { person: 'u1' }],
+      drillScopes: { visits: {} },
+      ...(drillRanges ? { drillRanges } : {}),
+    })),
+    find: vi.fn(async (_object: string, _params: unknown) => ({ data: [] })),
+    getObjectSchema: vi.fn(async () => ({ fields: {} })),
+  });
+  const renderVisits = (src: ReturnType<typeof visits>, type = 'table') =>
+    render(<DatasetWidget widget={{ type, title: 'Visits', dataset: 'visits', dimensions: ['person', 'day'], values: ['visits'] }} dataSource={src} />);
+  const openLine = async (src: ReturnType<typeof visits>, line: RegExp) => {
+    renderVisits(src);
+    fireEvent.click(await screen.findByRole('row', { name: line }));
+    await waitFor(() => expect(src.find).toHaveBeenCalled());
+    return (src.find.mock.calls[0][1] as any).$filter;
+  };
+  const STATED = [{ day: DAY }, { day: DAY }, {}];
+
+  it('a line with a day lists that day', async () => {
+    expect(await openLine(visits(STATED), /^Ann 2026-01-05/)).toEqual({ owner_id: 'u1', visit_day: { $gte: '2026-01-05', $lt: '2026-01-06' } });
+  });
+
+  it('a line with an empty day lists the records without one', async () => {
+    expect(await openLine(visits(STATED), /^Ann — 3/)).toEqual({ owner_id: 'u1', visit_day: { $null: true } });
+  });
+
+  it('a line whose day cannot be passed on lists nothing and says so', async () => {
+    const src = visits(undefined);
+    renderVisits(src);
+    fireEvent.click(await screen.findByRole('row', { name: /^Ann 2026-01-05/ }));
+    await waitFor(() => expect(screen.getByTestId('drill-down-notice')).toHaveAttribute('data-notice', 'unavailable'));
+    expect(src.find).not.toHaveBeenCalled();
+  });
+
+  it('the empty person has its declared name, sorts last and opens its records', async () => {
+    const src = visits(STATED);
+    const filter = await openLine(src, /^Project Directors 2026-01-05/);
+    expect(filter).toEqual({ owner_id: { $null: true }, visit_day: { $gte: '2026-01-05', $lt: '2026-01-06' } });
+    expect(await screen.findByRole('dialog', { name: /Project Directors/ })).toBeInTheDocument();
+    const names = screen.getAllByTestId('dataset-drill-row').map((row) => row.textContent);
+    expect(names[names.length - 1]).toContain('Project Directors');
+  });
+
+  it('a cross-tab names the empty person in its header too', async () => {
+    renderVisits(visits(STATED), 'pivot');
+    expect(await screen.findByRole('cell', { name: 'Project Directors' })).toBeInTheDocument();
+  });
+});
+
 /* ────────────────────────────────────────────────────────────────────────────
  * ADR-0150 D3 — a dataset query names the package of the dashboard it belongs
  * to, as served (`_packageId`), as the READER's package (`callerPackage`): the

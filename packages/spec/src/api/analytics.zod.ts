@@ -256,15 +256,18 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
     drillRanges: drillRangeRows().optional().describe(
       'Drill-through sidecar for date ranges, aligned to `rows` by index: date '
       + 'dimension name to the half-open range `[gte, lt)` that row\'s records fall in '
-      + 'on that dimension\'s field. A time bucket gets the span it covers; a '
+      + 'on that dimension\'s field. A time bucket gets the span it covers; a date grouped '
+      + 'with no granularity gets its own value (the day on a `date` field, the millisecond '
+      + 'on a `datetime` one); a '
       + '`timeDimensions[].dateRange` window gets the window the query filtered by on '
       + 'every row, or narrows the bucket entry on the same field to the part inside '
       + 'the window. Bounds are `YYYY-MM-DD` calendar days, or ISO-8601 instants when '
       + 'the source field is `datetime` (a bucket\'s at midnight in the reference '
-      + 'timezone); a row whose bucket value is null gets no bucket entry, and a window '
+      + 'timezone); a row whose value on a grouped date is null gets no entry for it (its '
+      + 'records are the ones with no value in that field), and a window '
       + 'whose end is an instant or the last supported day gets none. Set only on a '
       + 'dataset answer that has rows and groups by at least one `type: \'date\'` '
-      + 'dimension with a `field` and a granularity, or carries a `dateRange` on a '
+      + 'dimension with a `field`, or carries a `dateRange` on a '
       + 'dimension with a `field`; independent of `dimensionFields`. Absent on a cube '
       + 'query answer.',
     ),

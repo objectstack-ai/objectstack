@@ -283,7 +283,10 @@ export interface AnalyticsResult {
      *
      * Two things bound a row on a date field. A time bucket ("2026-Q2") groups
      * a span of records, so it drills by range rather than by the equality
-     * `drillRawRows` carries; its entry is the span the bucket covers. A
+     * `drillRawRows` carries; its entry is the span the bucket covers. A date
+     * grouped with no granularity holds one stored value per row, and its entry
+     * is that value's own: the day on a `date` field, the millisecond on a
+     * `datetime` one. A
      * `selection.timeDimensions[].dateRange` window filters every row, so its
      * dimension gets an entry on every row: the window the query filtered by,
      * a preset as resolved in the reference timezone, an explicit `[a, b]`
@@ -297,18 +300,21 @@ export interface AnalyticsResult {
      * `gte` and `lt` are `YYYY-MM-DD` calendar days, except for a dimension
      * whose source field is `datetime`: those are ISO-8601 instants, a
      * bucket's at the start of a day in the reference timezone (the selection's
-     * `timezone`, else the request's, else UTC). A row whose bucket value is
-     * `null` gets no bucket entry. A window with no exact half-open spelling
+     * `timezone`, else the request's, else UTC). A row whose value on a grouped
+     * date is `null` gets no entry for it: its records are the ones with no
+     * value in that field, and a host lists them so, or offers no list. A
+     * grouped date with no entry and a value cannot be stated, and ⛔ a list
+     * without it holds more records than the row counted. A window with no exact half-open spelling
      * gets no entry: an explicit end that is an instant, or one on the last
      * supported day.
      *
      * Set only on a `queryDataset` answer that has rows and whose selection
-     * groups by at least one `type: 'date'` dimension with a `field` and a
-     * granularity (the selection's, else the dimension's `dateGranularity`),
-     * or carries a `dateRange` on a dimension with a `field`. Such a
+     * groups by at least one `type: 'date'` dimension with a `field`, or
+     * carries a `dateRange` on a dimension with a `field`. Such a
      * dimension is left out when its source field is neither `date` nor
-     * `datetime` (or its type is unknown) and the reference timezone is not
-     * UTC. Independent of `dimensionFields`: a date-only grouping carries
+     * `datetime` (or its type is unknown) and it is grouped with no granularity
+     * (the selection's, else the dimension's `dateGranularity`) or the
+     * reference timezone is not UTC. Independent of `dimensionFields`: a date-only grouping carries
      * `drillRanges` and none of the equality sidecars.
      */
     drillRanges?: Array<Record<string, { field: string; gte: string; lt: string }>>;
