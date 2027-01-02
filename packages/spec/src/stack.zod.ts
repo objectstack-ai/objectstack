@@ -88,7 +88,7 @@ import { FlowSchema } from './automation/flow.zod';
 import { resolveFlowTriggerKind } from './automation/flow-trigger-kind';
 import { FlowFunctionEntrySchema, FlowFunctionEffectSchema, FlowFunctionLoweredDeclarationSchema } from './automation/flow-function.zod';
 import { isPullOnlyJob, JobSchema } from './system/job.zod';
-import { refuseUpgradeScriptAbovePackage, UpgradeScriptSchema } from './system/upgrade-script.zod';
+import { refuseUpgradeScriptUnfitForPackage, UpgradeScriptSchema } from './system/upgrade-script.zod';
 
 // Security Protocol
 import { PositionSchema } from './identity/position.zod';
@@ -2691,7 +2691,7 @@ export const ObjectStackDefinitionSchema = lazySchema(() => strictObject({
   .superRefine(applyControlledByParentExtensionGate)
   .superRefine(applyPositionExtensionPairGate)
   .superRefine(applyPermissionExtensionPairGate)
-  .superRefine(refuseUpgradeScriptAbovePackage)
+  .superRefine(refuseUpgradeScriptUnfitForPackage)
   .superRefine(refuseSyncablePackageInStack));
 
 export type ObjectStackDefinition = z.input<typeof ObjectStackDefinitionSchema>;

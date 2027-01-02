@@ -53,12 +53,12 @@ are `manifest`, `packages`, `objects`, `objectExtensions`, `picklists`,
 `devHint`, `devLogins`, `demoStaff`, `requires`, `tiers`, `onEnable`, `appName`, `email`, `sms`, `push`.
 
 **No** `workflows` or `approvals`:
-an approval is a flow with an Approval node; record
+an approval is a flow with Approval nodes; record
 state machines are a `state_machine` validation rule.
 A phantom key (`roles:`):
 the top level refuses it and the stack fails to load.
 Each `objects[]` entry or field refuses an undeclared key. A surface not
-closed yet (`connectors`) only warns that the key's
+closed yet (e.g. `connectors`) only warns that the key's
 `value is dropped at load`.
 
 `queues` (`defineQueue`, `@objectstack/spec/security`; objectstack-data),

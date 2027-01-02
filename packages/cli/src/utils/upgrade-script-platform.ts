@@ -4,10 +4,9 @@ import { lowestAdmittedVersionAbove, rangeAdmitsVersion } from '@objectstack/met
 import { UPGRADE_SCRIPTS_PLATFORM_RELEASE } from '@objectstack/spec/system';
 
 /**
- * A package with `upgradeScripts` needs a platform that knows the key. An older
- * one would refuse it as an unknown key, and the administrator could not tell
- * what to do; with the release in `engines.platform` the install names both
- * versions. So `os build` writes that release into every package body that
+ * A package with `upgradeScripts` needs a platform that runs them. With that
+ * release in `engines.platform`, an install on an older one names both versions
+ * (releases up to 19.1 do not read the range). So `os build` writes that release into every package body that
  * carries a script, and into the artifact's own manifest, which the install
  * judges first.
  */

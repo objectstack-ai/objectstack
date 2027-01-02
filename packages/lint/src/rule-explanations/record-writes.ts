@@ -385,7 +385,7 @@ export const UPGRADE_SCRIPT_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
       'organization of every customer, after the upgrade. That is why the finding is an error.',
     'A field is not free to go one release after the script that emptied it. A customer on 7.2 may upgrade to 7.4 ' +
       'directly, and then the script of 7.3 runs on 7.4. Keep the field declared for as long as the package carries a ' +
-      'script that names it, or remove both together once no customer is left on a version before the script.',
+      'script that names it.',
     'The script is parsed, never run. Names written out in `where`, `fields`, `orderBy`, `groupBy`, `expand` and in the data of ' +
       'a write are read, also through a variable bound once. A computed name, a condition on a related record and an ' +
       'object of another package are not judged; such a name fails the first batch that reaches it.',

@@ -26,9 +26,12 @@ import { strictObject } from '../shared/strict-object';
  */
 
 /**
- * The first platform release that knows the key. An older one refuses the key
- * by its name alone, so `os build` states this release in the package's
- * `engines.platform`, and the install is refused with the two versions instead.
+ * The first platform release that runs upgrade scripts. `os build` states it in
+ * the package's `engines.platform`, so that a release which reads that range
+ * refuses an older platform with both versions. Releases up to 19.1 do not read
+ * it. The number is in every artifact built since, so it must be true when it
+ * ships: a test of `@objectstack/cloud-connection` holds it to the release that
+ * gets the runner.
  */
 export const UPGRADE_SCRIPTS_PLATFORM_RELEASE = '19.2.0';
 
@@ -36,15 +39,16 @@ export const UPGRADE_SCRIPTS_PLATFORM_RELEASE = '19.2.0';
 export const UPGRADE_SCRIPT_MAX_TIMEOUT_MS = 300_000;
 
 /**
- * What an upgrade script may be granted. Two tokens of the sandbox are missing
- * on purpose: a repeated batch would send a message twice (`email.send`) or
+ * What an upgrade script may be granted. Three tokens of the sandbox are missing
+ * on purpose: a repeated batch would send a message twice (`email.send`,
+ * `notification.send`) or
  * write a timeline line on every row once more (`activity.append`).
  */
 export const UPGRADE_SCRIPT_CAPABILITIES = ['api.read', 'api.write', 'api.transaction', 'crypto.uuid', 'log'] as const;
 
 const capabilityRefusal = (token: unknown): string =>
   `An upgrade script cannot be granted '${String(token)}' (it can have ${UPGRADE_SCRIPT_CAPABILITIES.join(', ')}). `
-  + (token === 'email.send' || token === 'activity.append'
+  + (token === 'email.send' || token === 'notification.send' || token === 'activity.append'
     ? 'A batch that is repeated after an interruption would do it a second time, and nothing takes it back.'
     : 'Remove it.');
 
@@ -102,7 +106,7 @@ export const UpgradeScriptSchema = lazySchema(() => strictObject({
   ),
   objects: z.array(z.string().min(1)).min(1).describe(
     'The objects the script writes. They are shown before the upgrade, and a write to any other object fails the batch. '
-    + 'What the script only reads is not listed.',
+    + 'Each is an object this package declares or extends. What the script only reads is not listed.',
   ),
   /**
    * The code, as on a job. A function has no JSON form, so the key publishes as
@@ -113,7 +117,8 @@ export const UpgradeScriptSchema = lazySchema(() => strictObject({
     'The code of one batch: a function that a file in `logic/` exports, with `capabilities` beside it. `os build` '
     + 'bundles it with its imports into `body` and fails when it cannot. It is called as `(ctx)`. `ctx.cursor` is `null` '
     + 'in the first batch and then what the batch before returned. It returns `{ cursor, done, skipped? }`, and is '
-    + 'called again until `done` is true. Write it so that a batch that runs twice does no harm.',
+    + 'called again until `done` is true. The cursor is JSON of at most 2 KB, and differs from the one before while '
+    + '`done` is false. Write it so that a batch that runs twice does no harm.',
   ),
   capabilities: z.array(HookBodyCapability).optional().describe(
     `What the function in \`handler\` may use (${UPGRADE_SCRIPT_CAPABILITIES.join(', ')}; \`[]\` when it uses nothing). `
@@ -143,7 +148,7 @@ export type UpgradeScriptParsed = z.infer<typeof UpgradeScriptSchema>;
 export type UpgradeScriptCursor = string | number | boolean | null | { readonly [key: string]: UpgradeScriptCursor } | readonly UpgradeScriptCursor[];
 
 /** `ctx` of an upgrade script's body, for one batch in one organization. */
-export interface UpgradeScriptContext<C extends UpgradeScriptCursor = any> extends Omit<BodyContext, 'activity' | 'workCalendar'> {
+export interface UpgradeScriptContext<C extends UpgradeScriptCursor = any> extends Omit<BodyContext, 'activity' | 'notification' | 'workCalendar'> {
   /** What the batch before returned as `cursor`; `null` in the first one. */
   readonly cursor: C | null;
 }
@@ -187,36 +192,58 @@ function releaseCore(version: unknown): [number, number, number] | undefined {
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
 }
 
+/** The objects a package body declares or extends; a platform object is never its own. */
+function ownObjectsOf(body: Record<string, unknown>): ReadonlySet<unknown> {
+  const names = (collection: unknown, key: string): unknown[] =>
+    (Array.isArray(collection) ? collection.map((entry: unknown) => (isRecord(entry) ? entry[key] : undefined)) : []);
+  return new Set([...names(body.objects, 'name'), ...names(body.objectExtensions, 'extend')]
+    .filter((name) => typeof name === 'string' && !name.startsWith('sys_')));
+}
+
 /**
- * Refuse a script whose `version` is above the package that carries it: it
- * would never run there. Judged per package: a stack of several packages
- * repeats their scripts at its top level, where no one version is theirs.
+ * Refuse a script that does not fit the package that carries it: a `version`
+ * above the package's own, which would never run there, and an entry of
+ * `objects` the package neither declares nor extends. Judged per package: a
+ * stack of several packages repeats their scripts at its top level, where no
+ * one version is theirs.
  */
-export function refuseUpgradeScriptAbovePackage(
+export function refuseUpgradeScriptUnfitForPackage(
   config: { manifest?: unknown; upgradeScripts?: unknown; packages?: unknown },
   ctx: z.core.$RefinementCtx,
 ): void {
-  const judge = (scripts: unknown, version: unknown, path: (string | number)[]): void => {
+  const judge = (body: Record<string, unknown>, version: unknown, path: (string | number)[]): void => {
     const own = releaseCore(version);
-    if (!own || !Array.isArray(scripts)) return;
-    scripts.forEach((script: unknown, i) => {
-      const at = isRecord(script) ? releaseCore(script.version) : undefined;
+    if (!own || !Array.isArray(body.upgradeScripts)) return;
+    const ownObjects = ownObjectsOf(body);
+    body.upgradeScripts.forEach((script: unknown, i) => {
+      if (!isRecord(script)) return;
+      (Array.isArray(script.objects) ? script.objects : []).forEach((object: unknown, j) => {
+        if (ownObjects.has(object)) return;
+        ctx.addIssue({
+          code: 'custom',
+          path: [...path, i, 'objects', j],
+          message: `Upgrade script '${String(script.name)}' lists '${String(object)}', which this package neither declares `
+            + 'nor extends. A script writes the objects of its own package only, and no platform object. Correct the name, '
+            + 'or put the script in the package that declares the object.',
+        });
+      });
+      const at = releaseCore(script.version);
       if (!at || (at[0] - own[0] || at[1] - own[1] || at[2] - own[2]) <= 0) return;
       ctx.addIssue({
         code: 'custom',
         path: [...path, i, 'version'],
-        message: `Upgrade script '${String((script as { name?: unknown }).name)}' belongs to release `
-          + `${String((script as { version?: unknown }).version)}, and this package is version ${String(version)}. Raise `
+        message: `Upgrade script '${String(script.name)}' belongs to release `
+          + `${String(script.version)}, and this package is version ${String(version)}. Raise `
           + '`manifest.version`, or state the release that brings the script.',
       });
     });
   };
   const packages = Array.isArray(config.packages) ? config.packages : [];
   if (packages.length === 0) {
-    judge(config.upgradeScripts, isRecord(config.manifest) ? config.manifest.version : undefined, ['upgradeScripts']);
+    judge(config, isRecord(config.manifest) ? config.manifest.version : undefined, ['upgradeScripts']);
   }
   packages.forEach((entry: unknown, i) => {
     const body = isRecord(entry) ? entry.manifest : undefined;
-    if (isRecord(body)) judge(body.upgradeScripts, body.version, ['packages', i, 'manifest', 'upgradeScripts']);
+    if (isRecord(body)) judge(body, body.version, ['packages', i, 'manifest', 'upgradeScripts']);
   });
 }

@@ -72,7 +72,7 @@ export default defineStack({
 | `name` | Unique in the package for ever. What has run is recorded under it, so never reuse or rename it. |
 | `version` | The release that brings the script, as `x.y.z`. Older releases run first. |
 | `description` | One sentence for the administrator who decides on the upgrade. |
-| `objects` | The objects the script **writes**. A write to any other object fails the batch. What it only reads is not listed. |
+| `objects` | The objects the script **writes**. Each is an object this package declares or extends, never a platform object. A write to any other object fails the batch. What it only reads is not listed. |
 | `handler` | The function. `os build` bundles it into the script's `body`, as it does for a [hook, action or job](/docs/automation/hook-bodies#shared-code--a-handler-from-logic). |
 | `capabilities` | What the function uses: `api.read`, `api.write`, `api.transaction`, `crypto.uuid`, `log`. |
 | `timeoutMs`, `memoryMb` | Limits of **one batch**. `timeoutMs` is at most 300000. The whole run has no limit. |
@@ -80,7 +80,8 @@ export default defineStack({
 ## One batch
 
 `ctx.cursor` is `null` in the first batch, and then what the batch before
-returned as `cursor`. Return `done: true` when nothing is left. `skipped` is the
+returned as `cursor`. It is JSON of at most 2 KB, and it must differ from the one
+before while `done` is `false`. Return `done: true` when nothing is left. `skipped` is the
 number of records the batch looked at and left; the platform counts the changed
 ones itself.
 
@@ -89,7 +90,7 @@ middle of one, and then the batch starts again. The example does it with a
 condition beside the `id` of each write: a record that has an owner by now is
 left alone.
 
-A script cannot send mail or write to a record's timeline, because a repeated
+A script cannot send mail or a notification, or write to a record's timeline, because a repeated
 batch would do so twice. It also cannot assign positions or permission sets.
 
 ## What the build refuses
@@ -100,12 +101,13 @@ batch would do so twice. It also cannot assign positions or permission sets.
 - a `version` above the version of the package;
 - a capability an upgrade script cannot have;
 - a field the script names that the package's own object does not declare;
+- an object in `objects` that the package neither declares nor extends;
 - a write to an object that `objects` does not list.
 
-The last two read the names written out in the code. A computed name is not
+The checks on fields and writes read the names written out in the code. A computed name is not
 found there, and fails when the script runs.
 
-`os build` also writes the platform release the scripts need, `>=19.2.0`, into
+`os build` also writes the first platform release that runs scripts, `>=19.2.0`, into
 `engines.platform` of the artifact, and prints a line when it does. If the range
 you state admits only older releases, the build stops.
 

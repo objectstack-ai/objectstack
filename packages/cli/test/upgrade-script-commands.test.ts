@@ -77,6 +77,8 @@ export default defineStack({
     fields: { name: { type: 'text', label: 'Name' }, state: { type: 'text', label: 'State' },
       amount: { type: 'number', label: 'Amount' }, total: { type: 'number', label: 'Total' } },
     listViews: { all: { type: 'grid', label: 'All', columns: ['name', 'state', 'amount', 'total'] } },
+  }, {
+    name: 'bnd_other', label: 'Other', pluralLabel: 'Others', sharingModel: 'public_read_write', fields: { name: { type: 'text', label: 'Name' } },
   }],
   apps: [{ name: 'bnd_app', label: 'Bills',
     navigation: [{ id: 'nav_bills', type: 'object', objectName: 'bnd_bill', label: 'Bills' }] }],
@@ -116,6 +118,7 @@ describe('an upgrade script', () => {
     ['mail', { script: "capabilities: ['email.send']," }, /cannot be granted 'email\.send'/],
     ['gone', { code: logic('old_state') }, /names the field 'old_state' of 'bnd_bill'/],
     ['unlisted', { script: "objects: ['bnd_other']," }, /`objects` does not list/],
+    ['foreign', { script: "objects: ['bnd_bill', 'sys_user']," }, /lists 'sys_user', which this package neither declares nor extends/],
     ['ungranted', { script: "capabilities: ['api.read']," }, /api\.write/],
     ['range', { platform: '^18.0.0' }, /admits no platform release that runs upgrade scripts/],
     ['context', { code: logic().replace('limit: LIMIT });', 'limit: LIMIT }); ctx.email;') }, /email/],

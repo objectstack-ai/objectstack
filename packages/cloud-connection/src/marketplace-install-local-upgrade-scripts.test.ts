@@ -7,13 +7,14 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 // The install binds the package's handlers through `@objectstack/runtime` (a
 // lazy `import()` inside the plugin); its first load is paid here, at module
 // top — never inside a clocked `it` (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/runtime';
+import { UPGRADE_SCRIPTS_PLATFORM_RELEASE } from '@objectstack/spec/system';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 
@@ -81,6 +82,17 @@ describe('install-local of a package with upgrade scripts', () => {
         expect(res.payload.error.message).toContain('does not run them yet');
         expect(registered).toEqual([]);
         expect(ledger).toEqual([]);
+    });
+
+    // `os build` writes this release into every artifact with a script, as the first that runs one. A release with
+    // that number, or a prerelease of it, must not go out while the door above still refuses them.
+    it('refuses only on a platform below the release that is said to run them', () => {
+        const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+        const [is, runs] = [version.replace(/-.*$/, ''), UPGRADE_SCRIPTS_PLATFORM_RELEASE].map((v) => v.split('.').map(Number));
+        expect(
+            is![0]! - runs![0]! || is![1]! - runs![1]! || is![2]! - runs![2]!,
+            `this is platform ${version} and has no runner: move UPGRADE_SCRIPTS_PLATFORM_RELEASE to the release that gets it`,
+        ).toBeLessThan(0);
     });
 
     it('installs a package whose list is empty', async () => {

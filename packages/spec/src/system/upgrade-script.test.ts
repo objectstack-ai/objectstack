@@ -16,6 +16,7 @@ const built = (over: Record<string, unknown> = {}, body: Record<string, unknown>
   ...script(), handler: undefined, capabilities: undefined,
   body: { language: 'js', source: 'return { cursor: null, done: true };', capabilities: ['api.read'], ...body }, ...over,
 });
+const crmInvoice = { name: 'crm_invoice', label: 'Invoice', fields: { name: { type: 'text', label: 'Name' } } };
 const messages = (value: unknown): string => {
   const result = UpgradeScriptSchema.safeParse(value);
   return result.success ? '' : result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('\n');
@@ -55,7 +56,8 @@ describe('UpgradeScriptSchema', () => {
 
 describe('upgradeScripts of a stack', () => {
   const stack = (version: string, scripts: unknown[], more: Record<string, unknown> = {}): Record<string, unknown> => ({
-    manifest: { id: 'com.example.crm', name: 'CRM', namespace: 'crm', version, type: 'app' }, upgradeScripts: scripts, ...more,
+    manifest: { id: 'com.example.crm', name: 'CRM', namespace: 'crm', version, type: 'app' },
+    objects: [crmInvoice], upgradeScripts: scripts, ...more,
   });
   const issues = (value: unknown): string => {
     const result = ObjectStackDefinitionSchema.safeParse(value);
@@ -71,12 +73,20 @@ describe('upgradeScripts of a stack', () => {
 
   it('judges the scripts of several packages each against its own package', () => {
     const entry = (id: string, version: string): Record<string, unknown> => ({
-      manifest: { id, name: id, namespace: 'crm', version, type: 'app', upgradeScripts: [built()] },
+      manifest: { id, name: id, namespace: 'crm', version, type: 'app', objects: [crmInvoice], upgradeScripts: [built()] },
     });
     const text = issues(stack('1.0.0', [built()], { packages: [entry('com.example.new', '1.1.0'), entry('com.example.old', '1.0.0')] }));
     expect(text).toMatch(/packages\.1\.manifest\.upgradeScripts\.0\.version/);
     expect(text).not.toMatch(/packages\.0\.manifest\.upgradeScripts/);
     expect(text).not.toMatch(/^upgradeScripts/m);
+  });
+
+  it('refuses an object the package neither declares nor extends, and every platform object', () => {
+    const extended = { objectExtensions: [{ extend: 'crm_order', fields: {} }, { extend: 'sys_user', fields: {} }] };
+    expect(issues(stack('1.1.0', [built({ objects: ['crm_invoice', 'crm_order'] })], extended))).toBe('');
+    expect(issues(stack('1.1.0', [built({ objects: ['crm_invoice', 'crm_order'] })])))
+      .toMatch(/upgradeScripts\.0\.objects\.1: Upgrade script 'fill_owner' lists 'crm_order', which this package neither declares nor extends/);
+    expect(issues(stack('1.1.0', [built({ objects: ['sys_user'] })], extended))).toMatch(/objects\.0: .*no platform object/);
   });
 
   it('refuses two scripts of one name', () => {
