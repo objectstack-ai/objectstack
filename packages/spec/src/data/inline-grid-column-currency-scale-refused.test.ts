@@ -179,8 +179,10 @@ describe('SHAPE PARITY with the currency FIELD refusal (its ruled text carried, 
     expect(columnIssue.message.startsWith(COLUMN_FIRST_SENTENCE)).toBe(true);
     for (const message of [fieldIssue.message, columnIssue.message]) {
       expect(message).toContain(FRACTION_DIGITS_CLAUSE);
-      expect(message).not.toMatch(/currencyConfig|precision/);
+      expect(message).not.toMatch(/currencyConfig(?!\.maxDecimals: 'currency'`)|precision/);
     }
+    // The field's own setting for the limit (#48129) is no key of a column.
+    expect(columnIssue.message).not.toContain('maxDecimals');
   });
 });
 
