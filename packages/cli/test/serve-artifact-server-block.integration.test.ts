@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 30 — spawns the real producer once per single-cause fixture: one `os start` boot of the source entry (the supervisor and its `serve` child) and its requests; slowest of two local readings 21.5 s (no CI reading yet) x 1.25, rounded up
+// test-budget: 30 — spawns the real producer once per single-cause fixture: one `os start` boot (the supervisor and its `serve` child) with its requests, beside one refused `os serve` boot, both of the source entry; slowest of two local readings 21.5 s (no CI reading yet) x 1.25, rounded up
 
 /**
  * `os start --artifact <file>` in a directory with no project puts the
@@ -20,6 +20,10 @@
  *     spends its budget, and a second address behind the same proxy that keeps
  *     its own. That second half is `trustProxy` at the dispatcher.
  *
+ * A second boot reads the same door with a block the platform refuses: the bare
+ * `trustProxy: true` names no proxy, so that start must stop and say so. It was
+ * ignored while the block was not read.
+ *
  * The test is the proxy: it connects from the loopback address and sets
  * `X-Forwarded-For`. The supervisor and its `serve` child are the source
  * entry, whose development posture seeds the administrator.
@@ -37,6 +41,8 @@ import {
   KERNEL_ASSIGNED_PORT,
   probeThroughChild,
   readKernelAssignedPort,
+  runServe,
+  type ServeRun,
 } from './helpers/serve-process.js';
 
 const READY = /Press Ctrl\+C to stop/;
@@ -72,6 +78,7 @@ let base = '';
 let address: Answer;
 let spent: number[] = [];
 let fresh: Answer;
+let refused: ServeRun;
 
 function start(artifactPath: string, cwd: string, home: string): Promise<string> {
   return new Promise((done, fail) => {
@@ -163,7 +170,18 @@ beforeAll(async () => {
   const artifactPath = join(root, 'objectstack.json');
   writeFileSync(artifactPath, JSON.stringify(ARTIFACT), 'utf8');
 
-  base = await start(artifactPath, empty, home);
+  const refusedDir = join(root, 'refused');
+  mkdirSync(refusedDir);
+  const refusedArtifact = join(root, 'refused.json');
+  writeFileSync(refusedArtifact, JSON.stringify({ ...ARTIFACT, server: { trustProxy: true } }), 'utf8');
+
+  [base, refused] = await Promise.all([
+    start(artifactPath, empty, home),
+    runServe(refusedDir, [], {
+      waitFor: READY,
+      env: { OS_CLOUD_URL: 'off', OS_ARTIFACT_URL: undefined, OS_ARTIFACT_PATH: refusedArtifact, OS_HOME: join(root, 'refused-home') },
+    }),
+  ]);
 
   const signIn = await forwarded(ADMIN_ADDRESS, 'POST', '/api/v1/auth/sign-in/email', {
     body: { email: 'admin@objectos.ai', password: 'admin123' },
@@ -194,5 +212,13 @@ describe('`os start --artifact` with no project puts the artifact\'s `server` bl
 
   it('meters each client behind the proxy on its own', () => {
     expect(fresh.status).toBe(200);
+  });
+
+  it('stops the start on a `trustProxy` that names no proxy, and says what to write', () => {
+    const printed = refused.stdout + refused.stderr;
+    expect(printed).toContain('[server.trustProxy] `true` is refused');
+    expect(printed).toContain('{ networks: [');
+    expect(printed).not.toMatch(READY);
+    expect(refused.exitCode).toBe(1);
   });
 });
