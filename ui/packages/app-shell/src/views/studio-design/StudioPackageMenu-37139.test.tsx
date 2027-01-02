@@ -221,6 +221,7 @@ beforeEach(() => {
   srv.deleted = new Set();
   srv.refuseNextWrite = null;
   vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.warning).mockClear();
   vi.mocked(toast.error).mockClear();
   vi.mocked(DisablePackageDialog).mockClear();
   vi.mocked(DeletePackageDialog).mockClear();
@@ -1156,6 +1157,21 @@ describe('Delete asks with Setup’s confirmation, and Studio leaves for its ent
       expect.objectContaining({ description: 'The records stay.\nfor the developer' }),
     ));
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('a table the uninstall could not drop is a warning that stays, not a success', async () => {
+    const dialog = await openDelete();
+    fireEvent.click(within(dialog).getByTestId('pkg-detail-delete-mode-all'));
+    typeName(dialog, 'Sales');
+    srv.refuseNextWrite = { status: 200, body: { success: true, data: { advisories: [
+      { rule: 'object-storage-left', path: '', where: 'object "crm_note"', message: 'for the developer', hint: '', severity: 'warning', userMessage: 'The table stays.' },
+    ] } } };
+    fireEvent.click(within(dialog).getByTestId('pkg-detail-delete-confirm'));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(
+      tFormat('engine.studio.packageMenu.deleted', 'en-US', { name: 'Sales' }),
+      expect.objectContaining({ description: 'The table stays.', duration: Infinity }),
+    ));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('a delete the server refuses closes the confirmation, shows the refusal, and Studio stays on the package', async () => {

@@ -23,7 +23,17 @@
  * itself), `hierarchy-security` (mounts nothing), and a word this release does
  * not know.
  *
- * Nothing is refused over this, and nothing is mounted.
+ * Nothing is refused over this, and nothing is mounted here.
+ *
+ * ## What the next start turns on
+ *
+ * `os serve` reads the install ledger before it chooses the services, and
+ * mounts the `INSTALLED_APP_CAPABILITIES` the installed apps require (ruling
+ * 8302147803). It says so by registering
+ * {@link INSTALLED_APP_CAPABILITIES_SERVICE}; only then does an install answer
+ * "restart the server" for them. A host that composes this door by itself
+ * registers nothing and keeps the advice to edit the list, and so does an
+ * unmanaged copy, whose `requires` is stored nowhere.
  */
 
 import { join } from 'node:path';
@@ -39,8 +49,38 @@ import {
 } from '@objectstack/core';
 import { classifyRequiredCapability, type CapabilityEdition } from '@objectstack/spec/kernel';
 
+import { dataEngineOf } from './marketplace-install-local-package-records.js';
+import { sharedDatabaseDriver } from './package-records.js';
+
 /** The rule id of the warning. */
 export const REQUIRED_CAPABILITY_NOT_RUNNING = 'required-capability-not-running';
+
+/** The kernel service a start registers when it mounts what the installed apps require. */
+export const INSTALLED_APP_CAPABILITIES_SERVICE = 'deployment.installed-app-capabilities';
+
+/** What a start registers under {@link INSTALLED_APP_CAPABILITIES_SERVICE}. */
+export interface InstalledAppCapabilitiesDeclaration {
+    /** The services such a start mounts for an installed app. */
+    readonly capabilities: readonly string[];
+    /** Those of them this start tried for an installed app and could not load. */
+    readonly notLoaded: ReadonlySet<string>;
+    /**
+     * This server's start cannot ask the database which apps are installed: the
+     * project connects it with a driver plugin of its own. On a database that
+     * holds the installs, a start on a new disk then mounts nothing for them.
+     */
+    readonly databaseNotAsked?: boolean;
+}
+
+/** What the warning is about: an install (the default), a start, or an unmanaged copy. */
+export type MissingCapabilityOccasion = 'install' | 'start' | 'unmanaged-copy';
+
+function startDeclaration(ctx: PluginContext): InstalledAppCapabilitiesDeclaration | undefined {
+    let declaration: InstalledAppCapabilitiesDeclaration | undefined;
+    try { declaration = ctx.getService<InstalledAppCapabilitiesDeclaration>(INSTALLED_APP_CAPABILITIES_SERVICE) ?? undefined; } catch { return undefined; }
+    // A restart is not promised where it may not be enough.
+    return declaration?.databaseNotAsked && sharedDatabaseDriver(dataEngineOf(ctx)) ? undefined : declaration;
+}
 
 /** One service a package requires and this server does not run, and the edition that has it. */
 interface MissingCapability {
@@ -59,7 +99,8 @@ export interface MissingCapabilityAdvisory {
     message: string;
     hint: string;
     packageId: string;
-    capabilities: Array<{ capability: string; edition: CapabilityEdition }>;
+    /** `atRestart`: the next start of this server turns it on for this package, and nobody has to edit anything. */
+    capabilities: Array<{ capability: string; edition: CapabilityEdition; atRestart?: true }>;
     /** Set where someone else provides the environment: whoever does can turn on each of them, whichever edition has it. */
     hosted?: true;
 }
@@ -148,7 +189,18 @@ async function howToTurnOn(ctx: PluginContext, names: readonly string[]): Promis
         ...(add.length > 0 ? [`To turn this on, add ${listed(add)} to ${way}, then restart the server.`] : []),
         ...(noPush ? [noApp
             ? '"push" cannot be turned on on this server as it is started: it has no control plane.'
-            : '"push" is not turned on by that list alone: this server has no control plane, so the app it starts from has to set up a push transport of its own.'] : []),
+            : 'Add "push" to the `requires` list of the app this server starts from, and set up a push transport of its own in that app: this server has no control plane.'] : []),
+    ].join(' ');
+}
+
+/** The way for what the next start turns on by itself. */
+function atRestart(names: readonly string[], notLoaded: ReadonlySet<string>): string {
+    const failed = names.filter((name) => notLoaded.has(name));
+    return [
+        `After the install, restart the server: it turns on ${listed(names)} at its next start.`,
+        ...(names.some((name) => name === 'automation' || name === 'triggers')
+            ? ['The scheduled flows of apps that are installed already start then, too.'] : []),
+        ...(failed.length > 0 ? [`The last start could not load ${listed(failed)}. Its log says why, and that has to be repaired first.`] : []),
     ].join(' ');
 }
 
@@ -160,10 +212,15 @@ export async function missingCapabilityAdvisories(
     ctx: PluginContext,
     packageId: string,
     body: unknown,
+    occasion: MissingCapabilityOccasion = 'install',
 ): Promise<MissingCapabilityAdvisory[]> {
-    const missing = await missingCapabilitiesOf(ctx, body);
-    if (missing.length === 0) return [];
     const hosted = isCloudManaged() || undefined;
+    const declaration = hosted || occasion === 'unmanaged-copy' ? undefined : startDeclaration(ctx);
+    const byStart = (capability: string) => declaration?.capabilities.includes(capability) === true;
+    // A start has tried what an installed app requires and said itself what it could not load. What is missing of these
+    // without that belongs to an app that is switched off.
+    const missing = (await missingCapabilitiesOf(ctx, body)).filter((m) => occasion !== 'start' || !byStart(m.capability));
+    if (missing.length === 0) return [];
     const advisory = (of: readonly MissingCapability[], message: string, hint: string): MissingCapabilityAdvisory => ({
         rule: REQUIRED_CAPABILITY_NOT_RUNNING,
         severity: 'warning',
@@ -172,7 +229,7 @@ export async function missingCapabilityAdvisories(
         message,
         hint,
         packageId,
-        capabilities: of.map(({ capability, edition }) => ({ capability, edition })),
+        capabilities: of.map(({ capability, edition }) => ({ capability, edition, ...(byStart(capability) ? { atRestart: true as const } : {}) })),
         ...(hosted ? { hosted } : {}),
     });
     // A hosted environment runs the edition that has them all, so nothing is said of an edition there.
@@ -184,7 +241,10 @@ export async function missingCapabilityAdvisories(
         out.push(advisory(
             here,
             `"${packageId}" requires ${listed(names)}, which this server does not run: ${consequence(names)}.`,
-            await howToTurnOn(ctx, names),
+            [
+                ...(names.some(byStart) ? [atRestart(names.filter(byStart), declaration!.notLoaded)] : []),
+                ...(names.every(byStart) ? [] : [await howToTurnOn(ctx, names.filter((name) => !byStart(name)))]),
+            ].join(' '),
         ));
     }
     if (elsewhere.length > 0) {

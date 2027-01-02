@@ -292,6 +292,8 @@ type DeleteMetaItemRequest = {
      * ({@link dropStorageRemainingRowsRefusal}).
      */
     dropStorage?: boolean;
+    /** [#48252] The locales `advisories[].userMessage` is composed in; an uninstall states its own. Absent: `en`. */
+    userTextLocales?: readonly (string | undefined)[];
     /** [#22877] The bundle member to reset — {@link resolveBundleMemberSelector}; omitted, the canonical one. */
     member?: string;
     /**
