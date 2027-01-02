@@ -7,7 +7,9 @@
  * (`external-import-digits-45055.dogfood.test.ts`).
  */
 
-import '@objectstack/driver-sql'; // its first load is paid here, not inside a clocked case
+// Their first load is paid here, not inside a clocked case.
+import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { describe, expect, it } from 'vitest';
 import type { ImportObjectOpts, IntrospectedColumn, IntrospectedSchema } from '@objectstack/spec/contracts';
 import { ObjectSchema } from '@objectstack/spec/data';
