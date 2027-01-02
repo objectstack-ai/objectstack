@@ -67,12 +67,12 @@ describe('a reassign that names an approver who has left the list (#48053)', () 
     }, as('u_sub'));
   };
   const stored = async (id: string) => {
-    const [row]: any[] = await engine.find('sys_approval_request', { where: { id }, context: SYSTEM } as any);
+    const [row]: any[] = await engine.find('sys_approval_request', { where: { id }, context: SYSTEM });
     return { pending: row.pending_approvers, status: row.status, updated: row.updated_at, config: row.node_config_json };
   };
   const moves = async (id: string): Promise<any[]> => engine.find('sys_approval_action', {
     where: { request_id: id, action: 'reassign' }, context: SYSTEM,
-  } as any);
+  });
   const refusal = (call: Promise<unknown>): Promise<any> => call.then(
     () => { throw new Error('the call was taken'); }, (err) => err,
   );
