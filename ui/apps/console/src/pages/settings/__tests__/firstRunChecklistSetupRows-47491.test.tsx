@@ -268,15 +268,23 @@ describe('the first-app row on a deployment that runs itself', () => {
     expect(link('first_app')?.getAttribute('href')).toBe('/apps/setup/system/marketplace');
   });
 
-  it('draws no button for an administrator the marketplace is not for, or where none is mounted', async () => {
-    await draw(ORG_ADMIN);
-    expect(row('first_app')).not.toBeNull();
-    expect(link('first_app')).toBeNull();
-    cleanup();
+  it('opens App Studio, by its name, where no marketplace is mounted', async () => {
     SHELL.apps = [setupApp()];
     await draw(PLATFORM_ADMIN);
-    expect(row('first_app')).not.toBeNull();
-    expect(link('first_app')).toBeNull();
+    expect(link('first_app')?.getAttribute('href')).toBe('/studio');
+    expect(link('first_app')?.textContent).toBe('App Studio');
+  });
+
+  it('opens the marketplace for an administrator without App Studio', async () => {
+    await draw([...ORG_ADMIN, 'manage_metadata']);
+    expect(link('first_app')?.getAttribute('href')).toBe('/apps/setup/system/marketplace');
+  });
+
+  it('is left out, and not counted, for an administrator who can open neither', async () => {
+    await draw(ORG_ADMIN);
+    expect(row('first_app')).toBeNull();
+    // The basics, the invitation and the positions.
+    expect(screen.getByTestId('first-run-checklist-progress').textContent).toBe('0 of 3 done');
   });
 
   it('is done once an app that is not the platform\'s own is on the launcher', async () => {
