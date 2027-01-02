@@ -220,6 +220,26 @@ describe('#47490 — a person named by email is found in any letter case', () =>
     expect(await inboxOf('u_stand')).toContain(byAddress);
   });
 
+  it('a delegate named by address who is away too: the slot goes on to their own delegate, and a loop ends', async () => {
+    const away = (delegator_id: string, delegate_id: string) => engine.insert('sys_approval_delegation', {
+      id: `del_chain_${delegator_id}`, delegator_id, delegate_id, organization_id: DEFAULT_ORGANIZATION_ID,
+      valid_from: '2026-01-01T00:00:00.000Z', valid_until: '2027-01-01T00:00:00.000Z',
+    }, { context: SYSTEM } as any);
+    for (const [key, second, slate] of [['on', 'u_mixed', 'u_mixed'], ['loop', 'u_stand', STORED], ['self', WRITTEN, STORED]] as const) {
+      await away('u_stand', WRITTEN);
+      await away('u_mail', second);
+      try {
+        const id = await open(`chain_${key}`, [{ type: 'user', value: 'u_stand' }]);
+        expect(await slateOf(id), key).toBe(slate);
+        expect(await inboxOf(slate === STORED ? 'u_mail' : slate), key).toContain(id);
+      } finally {
+        for (const delegator of ['u_stand', 'u_mail']) {
+          await engine.delete('sys_approval_delegation', { where: { id: `del_chain_${delegator}` }, context: SYSTEM } as any);
+        }
+      }
+    }
+  });
+
   it('[#47530] `field` and `expression` approvers named by address: a delegation of that person moves the slot too', async () => {
     const collected = async (key: string, approver: any, record = {}) => {
       const id = await open(key, [approver], {}, record);

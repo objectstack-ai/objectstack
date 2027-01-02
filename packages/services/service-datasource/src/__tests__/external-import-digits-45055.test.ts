@@ -75,6 +75,18 @@ describe('[#45055] an import stores the digits of its columns', () => {
     expect(review[0]!.note).toContain('sets no limit');
   });
 
+  it("the decimal places alone of Oracle's NUMBER(*,s), which limits no other digit", async () => {
+    const { store, import: run } = shop('oracle');
+    const { definition, review } = await run([
+      column('price', 'NUMBER(*,2)'), column('whole', 'NUMBER(*,0)'), column('capped', 'NUMBER(10,2)'), column('free', 'NUMBER'),
+    ]);
+    expect(digitsOf(store.get('orders'))).toEqual({
+      price: [undefined, 2], whole: [undefined, 0], capped: [10, 2], free: [undefined, undefined],
+    });
+    expect(ObjectSchema.safeParse(definition).success).toBe(true);
+    expect(review).toEqual([]);
+  });
+
   it('under the field name, where the column is renamed', async () => {
     const { store, import: run } = shop();
     await run([column('NetAmount', 'numeric', 12, 2), column('Tax', 'numeric', 8, 3)], { rename: { Tax: 'vat' } });
