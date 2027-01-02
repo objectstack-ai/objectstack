@@ -3009,8 +3009,12 @@ export interface IAutomationService {
      * `authorization_code` instance. Rejects with an ADR-0112 `code` +
      * `status`: an instance no installed package declares (`404
      * RESOURCE_NOT_FOUND`); one whose auth is not `oauth2` with `grant:
-     * 'authorization_code'` (`400 VALIDATION_ERROR`); a caller with no
-     * organization (`400`); a deployment that cannot read the store (`503`).
+     * 'authorization_code'`, or whose declaration cannot be served, such as an
+     * endpoint that is missing or not over https (`400 VALIDATION_ERROR`); one
+     * whose provider no installed plugin registers, or whose provider does not
+     * apply the credential handle, while the organization has no stored
+     * connection of it (`400 VALIDATION_ERROR`); a caller with no organization
+     * (`400`); a deployment that cannot read the store (`503`).
      *
      * Optional for the reason {@link getConnectorDescriptors} is.
      */
@@ -3022,8 +3026,9 @@ export interface IAutomationService {
      * `state` and `S256` PKCE pair bound to the caller, and the authorization
      * URL to send the browser to. Nothing is stored in the connection record
      * until the callback completes. Rejects as {@link getConnectorConnection}
-     * does, plus `503 SERVICE_UNAVAILABLE` when the deployment has no fixed
-     * origin for the redirect URI, and `400 VALIDATION_ERROR` for an instance
+     * does, for the two provider refusals (`400 VALIDATION_ERROR`) also where a
+     * connection is stored, plus `503 SERVICE_UNAVAILABLE` when the deployment
+     * has no fixed origin for the redirect URI, and `400 VALIDATION_ERROR` for an instance
      * declaring `clientSource: 'installer'` begun without `client`, or any
      * other instance begun with one (ADR-0143 D2.1, 2026-11-02 amendment).
      */

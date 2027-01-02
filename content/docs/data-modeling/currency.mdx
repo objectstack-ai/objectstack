@@ -68,7 +68,8 @@ database that adds binary numbers can answer `3.3000000000000003` for three line
   different amounts, it is refused (`VALIDATION_FAILED`, an `invalid_value` error on the amount)
   and nothing is written. Update those rows by id. A new code with the same number of decimals
   changes no amount and goes through.
-- An amount a person or a client types is not rounded; only a computed one is. A client that
+- An amount a person or a client types is not rounded; only a computed one is. A field can refuse
+  one with too many decimals: see [Typed amounts](#typed-amounts). A client that
   sends its own unrounded product (`1.1025`) for a computed amount is told the value did not
   stand (`droppedFields`, reason `stored_expression`). Send the rounded amount, or none.
 - Publishing another currency for the field (its `currencyMode`, the `defaultCurrency` of a
@@ -83,6 +84,42 @@ database that adds binary numbers can answer `3.3000000000000003` for three line
   when the rounded amount breaks the field's own `min` or `max`, also when the save changes another
   field only. Correct the inputs of the amount in the same save, or change the limit. The command
   lists such a record as a failure and leaves it as it is.
+
+## Typed amounts
+
+An amount that a person, a client, an import, a flow or a hook writes is stored as sent: the server
+neither rounds nor refuses 10.005 USD. `currencyConfig.maxDecimals` says something else for one
+field:
+
+```typescript
+{ name: 'total', type: 'currency', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'USD', maxDecimals: 'currency' } }
+```
+
+| `maxDecimals` | An amount with more decimals than its currency has |
+|:---|:---|
+| not declared | is stored as sent |
+| `'currency'` | is refused: `VALIDATION_FAILED` / 400, a `max_scale` error on the amount whose `constraint` holds the `scale` allowed, the `actual` count and the `currency` |
+| `'any'` | is meant, and is stored as sent, such as a unit price of 0.0125 USD |
+
+With `'currency'`:
+
+- The currency is the field's own, as for [a computed amount](#computed-amounts), and its decimal
+  places are CLDR's: 2 for USD, 0 for JPY, 3 for KWD. With no currency known, or one CLDR does not
+  list, such as `BTC`, there is no limit.
+- The rule is the same for every write: one record or many, an import and its preview, sample data,
+  a flow, a hook and a system write. The amount judged is the one left by the hooks. A batch that
+  refuses its other faulty rows one by one does so here too.
+- The number is counted as sent. A client that adds up 0.1 and 0.2 in binary sends
+  `0.30000000000000004` and is refused: round the sum first.
+- A save that changes only the currency is refused when the new one cannot hold the stored amount:
+  10.125 KWD does not become 10.125 JPY. Send the new amount in the same save. The same holds for a
+  child record moved to a parent in another currency.
+- An amount that stays as it is stored, in the same currency, passes. A record from before the
+  declaration stays open to every other edit, and a restore from the recycle bin brings it back. A
+  copy of it is a new record, and is refused.
+- An update by condition is refused whole when one matched record would hold such an amount.
+- An amount the server computes is not judged, and neither is a `readonly` field. The key is refused
+  on a field with an `expression`, a `formula` and a `summary`.
 
 ## The record mode
 

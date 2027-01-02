@@ -83,6 +83,7 @@
  */
 
 import { carriedFieldTargets } from './carried-field-targets.js';
+import { boundDatasetNames } from './protocol-dataset-read-refusals.js';
 import { isPlatformRecordRow } from '@objectstack/metadata';
 import { hashSpec } from '@objectstack/metadata-core';
 import { engineCanRollBack, isPackageScopedType } from '@objectstack/core';
@@ -652,6 +653,7 @@ export class ProtocolPackageMoveInFacet {
                     carriesDefinitionOver: true,
                     // [#46730] …and a field whose target is gone moves as it stands.
                     plannedObjectNames: carriedFieldTargets(body),
+                    carriedDatasetNames: boundDatasetNames(body),
                     ...(request.actor ? { actor: request.actor } : {}),
                 } as Parameters<MoveHost['saveMetaItem']>[0]);
                 if (state === 'active') wrote.set(commitPlanKey({ type: item.type, name: item.name, ...(item.bundleMember ? { member: item.bundleMember } : {}) }), saved.version);

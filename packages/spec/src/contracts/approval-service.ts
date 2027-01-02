@@ -2073,7 +2073,9 @@ export interface IApprovalService {
    *    the same `RESUME_FAILED` envelope the original decision did,
    *    `repairable` and all, so a second restore-and-continue is possible;
    *  - [#43129] it is refused `INVALID_STATE` while a {@link resubmit} of the
-   *    request is being carried out: that call continues the run itself.
+   *    request is being carried out: that call continues the run itself. A
+   *    resubmit that was cut off continues nothing, and holds the request for
+   *    ten minutes all the same; after them this call is taken again.
    *
    * **Why it takes no {@link ExecutionContext}** — deliberately shaped like
    * the engine verb it completes. The decision it replays was authorized and

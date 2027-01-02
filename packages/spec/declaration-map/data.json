@@ -34,6 +34,8 @@
     "BodyDoorRecordRefSchema": "data/BodyDoorRecordRef",
     "BodyMailSendInput": "data/BodyMailSendInput",
     "BodyMailSendInputSchema": "data/BodyMailSendInput",
+    "BodyNotificationSendInput": "data/BodyNotificationSendInput",
+    "BodyNotificationSendInputSchema": "data/BodyNotificationSendInput",
     "BodyWorkingDaysInput": "data/BodyWorkingDaysInput",
     "BodyWorkingDaysInputSchema": "data/BodyWorkingDaysInput",
     "CalendarDateValue": "data/CalendarDateValue",

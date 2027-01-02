@@ -32,6 +32,10 @@
  * field is therefore not "missing" on that submit — it is server-owned, and
  * nothing the client evaluates may declare it required (#4069 / #4085).
  *
+ * One exception, and it is the form renderer's to make: where it works a CEL
+ * default out and shows it, the field opened filled, and an empty one was
+ * emptied by somebody. There `required` stands (objectstack#47129).
+ *
  * ## Create only
  *
  * On an EDIT form the token was already resolved at insert. The control shows
@@ -76,8 +80,7 @@ function isExpressionEnvelope(v: unknown): boolean {
  *      {@link isServerOwnedValue}, read by `resolveFieldRuleState`;
  *   4. the "Set automatically when saved." hint (objectui#12108) — the form
  *      renderer reads the same {@link isServerOwnedValue} answer it hands to
- *      `resolveFieldRuleState`, so the hint and the lowered `required` are
- *      one verdict.
+ *      `resolveFieldRuleState`, and never shows it on a field it requires.
  */
 export function isRuntimeDefault(v: unknown): boolean {
   return isRuntimeDefaultToken(v) || isExpressionEnvelope(v);

@@ -70,7 +70,7 @@ describe('ImportWizard: a blank the app may fill (objectstack#44465)', () => {
       { row: 3, ok: true, action: 'created', warnings: [blank('unit', 'ERR_UNIT_CODE_REQUIRED')] },
     ]);
     expect(button).toHaveTextContent('Import 3 Rows');
-    expect(screen.getByTestId('import-validate-result')).toHaveTextContent('All 3 rows are valid.');
+    expect(screen.getByTestId('import-validate-result')).toHaveTextContent('All 3 rows passed this check.');
     expect(screen.getByTestId('import-validate-app-may-fill')).toHaveTextContent(
       'Your app may fill these blank fields when the rows are saved: Location, Unit. A row where one stays blank is not imported.',
     );

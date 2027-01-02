@@ -16,7 +16,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { REFERENCE_VALUES_MAX } from '@objectstack/core';
+import { REFERENCE_VALUES_MAX, resolveFilterTokens } from '@objectstack/core';
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import type { McpDataBridge } from './mcp-http-tools.js';
 
@@ -178,6 +178,9 @@ describe('[#47902] a reference field compared with a value that is no record the
     sys_user: { name: 'sys_user', nameField: 'name', fields: { name: { type: 'text' } } },
   };
   const UNITS = [{ id: 'u1', name: 'Sales' }, { id: 'u2', name: 'Twin' }, { id: 'u3', name: 'Twin' }];
+  const LOGIN = 'usr_mei';
+  /** What the engine makes of a filter: each placeholder resolved by the platform's own resolver. */
+  const filled = <T>(filter: T): T => resolveFilterTokens(filter, { userId: LOGIN });
   const SPEECH = /^A field in notAnOption that refers to a record stores the id/;
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   afterEach(() => { warn.mockClear(); });
@@ -205,13 +208,20 @@ describe('[#47902] a reference field compared with a value that is no record the
           const groupBy = o.groupBy as string[];
           reads.push({ object, groupBy, where: o.where });
           if (opts.refuse !== undefined) throw opts.refuse;
-          const [[column, { $in }]] = Object.entries(o.where as Record<string, { $in: unknown[] }>);
-          const rows = UNITS.filter((unit) => $in.includes(unit[column as 'id']));
+          const [[column, { $in }]] = Object.entries(filled(o.where) as Record<string, { $in: unknown[] }>);
+          const rows = (object === 'sys_user' ? [{ id: LOGIN, name: 'Mei' }] : UNITS).filter((row) => $in.includes(row[column as 'id']));
           const keys = [...new Set(rows.map((row) => JSON.stringify(groupBy.map((name) => row[name as 'id']))))];
-          return keys.map((key) => ({
-            ...Object.fromEntries(groupBy.map((name, i) => [name, JSON.parse(key)[i]])),
-            _c: rows.filter((row) => JSON.stringify(groupBy.map((name) => row[name as 'id'])) === key).length,
-          }));
+          return keys.map((key) => {
+            const group = rows.filter((row) => JSON.stringify(groupBy.map((name) => row[name as 'id'])) === key);
+            return {
+              ...Object.fromEntries(groupBy.map((name, i) => [name, JSON.parse(key)[i]])),
+              // Each count under its own alias, over the records its own filter takes.
+              ...Object.fromEntries(o.aggregations!.map(({ alias, filter }) => {
+                const own = Object.entries(filled(filter ?? {}) as Record<string, unknown>);
+                return [alias, group.filter((row) => own.every(([name, value]) => row[name as 'id'] === value)).length];
+              })),
+            };
+          });
         },
       }),
     };
@@ -243,12 +253,28 @@ describe('[#47902] a reference field compared with a value that is no record the
   });
 
   it.each(TOOLS)('%s: reads nothing for a filter that compares no reference field with a value', async (_title, tool, args, noteOf) => {
-    for (const where of [{}, { stage: 'Closed Won' }, { unit: null }, { unit: { $exists: true } }, { unit: { name: 'Sales' } }, { owner: '{current_user_id}' }]) {
+    for (const where of [{}, { stage: 'Closed Won' }, { unit: null }, { unit: { $exists: true } }, { unit: { name: 'Sales' } }, { unit: '{today}' }, { org: '{current_org_id}' }]) {
       const { call, reads } = door();
       const answer = noteOf(await call(tool, { ...args, where }));
       expect(reads, JSON.stringify(where)).toEqual([]);
       expect(answer.ifNotAnOption ?? '', JSON.stringify(where)).not.toMatch(SPEECH);
     }
+  });
+
+  it.each(TOOLS)('[#48317] %s: {current_user_id} gets the note the login id written out gets, shown as sent', async (_title, tool, args, noteOf) => {
+    const ask = async (where: Record<string, unknown>) => {
+      const { call, reads } = door();
+      const { notAnOption, ifNotAnOption } = noteOf(await call(tool, { ...args, where }));
+      return { notAnOption, ifNotAnOption, reads: reads.map(({ object, groupBy }) => [object, groupBy]) };
+    };
+    for (const filterOf of [(value: string) => ({ unit: value }), (value: string) => ({ unit: { $ne: value } })]) {
+      const placeholder = await ask(filterOf('{current_user_id}'));
+      expect(placeholder.notAnOption).toEqual([{ field: 'unit', values: [{ value: '{current_user_id}' }], reference: 'hr_unit' }]);
+      expect(placeholder.ifNotAnOption).toMatch(SPEECH);
+      expect(JSON.stringify(placeholder)).toBe(JSON.stringify(await ask(filterOf(LOGIN))).replaceAll(LOGIN, '{current_user_id}'));
+    }
+    // On a field that does hold the login: one read, no note.
+    expect(await ask({ owner: '{current_user_id}' })).toEqual({ notAnOption: undefined, ifNotAnOption: undefined, reads: [['sys_user', ['id']]] });
   });
 
   it('a delete_records preview says so for a negated name and deletes nothing; a right id gets no note', async () => {
@@ -298,7 +324,7 @@ describe('[#47902] a reference field compared with a value that is no record the
   });
 
   it('an object the caller may not read answers one thing for every value, and is not named', async () => {
-    const values = ['u1', 'Sales', 'made up'];
+    const values = ['u1', 'Sales', 'made up', LOGIN, '{current_user_id}'];
     const note = [{ field: 'unit', values: values.map((value) => ({ value })) }];
     const where = { unit: { $in: values } };
     for (const refuse of [
@@ -310,7 +336,7 @@ describe('[#47902] a reference field compared with a value that is no record the
     const unserved = door({ defs: { hr_unit: null } });
     expect((await unserved.call('query_records', { where })).notAnOption).toEqual(note);
     const guarded = door();
-    expect((await guarded.call('query_records', { where: { org: 'x', owner: 'u1' } })).notAnOption).toEqual([{ field: 'org', values: [{ value: 'x' }] }]);
+    expect((await guarded.call('query_records', { where: { org: 'x', owner: LOGIN } })).notAnOption).toEqual([{ field: 'org', values: [{ value: 'x' }] }]);
     expect([unserved.reads.length, guarded.reads.map(({ object }) => object)]).toEqual([0, ['sys_user']]);
     expect(warn).not.toHaveBeenCalled();
   });

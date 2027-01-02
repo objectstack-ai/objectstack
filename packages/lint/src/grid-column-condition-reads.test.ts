@@ -27,6 +27,8 @@ const LINE = {
   fields: {
     receipt: { type: 'master_detail', label: 'Receipt', reference: 'wms_receipt', required: true },
     shelf: { type: 'text', label: 'Shelf' },
+    flags: { type: 'tags', label: 'Flags' },
+    locked: { type: 'boolean', label: 'Locked' },
   },
 };
 const group = (visibleWhen: unknown) => ({
@@ -148,5 +150,104 @@ describe('#46579 — formColumns[].readonlyWhen and .requiredWhen', () => {
 
   it.each(['readonlyWhen', 'requiredWhen'])('leaves a %s that does not parse to the syntax check, reported once', (slot) => {
     expect(withRule(slot, 'record.shelf ==')).toHaveLength(1);
+  });
+});
+
+describe('#47896 — the fields a cell rule reads', () => {
+  const judged = (columns: Record<string, unknown>[], relatedList = 'wms_receipt_line', objects: unknown[] = [LINE]) => validateStackExpressions({
+    objects: [{ ...RECEIPT, fieldGroups: [{ key: 'lines', label: 'Lines', relatedList, formColumns: columns }] }, ...objects],
+  } as never).map((f) => [f.where, f.severity, f.message]);
+  const withRule = (slot: string, source: string, ...more: [string?, unknown[]?]) => judged([{ name: 'shelf', [slot]: source }], ...more);
+  const CONSEQUENCE = { readonlyWhen: 'so it never locks the cell.', requiredWhen: 'so it never marks the cell as required.' } as const;
+
+  describe.each(['readonlyWhen', 'requiredWhen'] as const)('%s', (slot) => {
+    const at = `object 'wms_receipt' · field group 'lines' · column 'shelf' ${slot}`;
+    const says = (read: string, holder: string, tail: string) => [[at, 'error',
+      `\`${slot}\` of a grid column reads \`${read}\`, but the ${holder} has no field \`${read.split('.')[1]}\`${tail} ` +
+      `The grid cannot evaluate that read, ${CONSEQUENCE[slot]}`]];
+
+    it('refuses a name the line does not have, and one the header does not have', () => {
+      expect(withRule(slot, "record.shelff == 'A'")).toEqual(says('record.shelff', "line 'wms_receipt_line'", ': did you mean `shelf`?'));
+      expect(withRule(slot, 'record.no_such_field == 1')).toEqual(says('record.no_such_field', "line 'wms_receipt_line'", '.'));
+      expect(withRule(slot, 'parent.has_shelve == true')).toEqual(says('parent.has_shelve', "header 'wms_receipt'", ': did you mean `has_shelves`?'));
+    });
+
+    it('does not take a field of one record for a field of the other', () => {
+      expect(withRule(slot, 'record.has_shelves == true')).toHaveLength(1);
+      expect(withRule(slot, "parent.shelf == 'A'")).toHaveLength(1);
+    });
+
+    it('refuses it beside a read the grid answers, and under a reference', () => {
+      expect(withRule(slot, "record.locked == true || record.shelff == 'A'")).toHaveLength(1);
+      expect(withRule(slot, 'record.recipt.status == 1')).toHaveLength(1);
+    });
+
+    it('accepts the columns the platform adds to either record', () => {
+      expect(withRule(slot, 'record.id != null && record.created_at > daysAgo(3) && parent.created_at > daysAgo(3)')).toEqual([]);
+    });
+
+    it('is refused in the group an object extension adds, at the save of the extension too', () => {
+      const extension = (source: string) => ({
+        extend: 'wms_receipt',
+        fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'wms_receipt_line', formColumns: [{ name: 'shelf', [slot]: source }] }],
+      });
+      const built = (source: string) => validateStackExpressions({ objects: [RECEIPT, LINE], objectExtensions: [extension(source)] } as never)
+        .map((f) => [f.where, f.message]);
+      const saved = (source: string) => runRuntimeAuthoringRules({
+        type: 'object_extension', item: extension(source), context: { objects: [RECEIPT, LINE] },
+      }).errors.filter((f) => f.rule === EXPRESSION_INVALID).map((f) => [f.where, f.message]);
+      const extAt = `object 'wms_receipt' · objectExtensions[0] · field group 'lines' · column 'shelf' ${slot}`;
+      for (const [source, read] of [["record.shelff == 'A'", 'record.shelff'], ['parent.has_shelve == true', 'parent.has_shelve']] as const) {
+        const refusal = [[extAt, expect.stringContaining(`reads \`${read}\``)]];
+        expect(built(source)).toEqual(refusal);
+        expect(saved(source)).toEqual(refusal);
+      }
+      for (const source of ["record.shelf == 'A'", 'parent.has_shelves == true']) {
+        expect(built(source)).toEqual([]);
+        expect(saved(source)).toEqual([]);
+      }
+    });
+
+    it('reads the child of a list named with its reference field', () => {
+      expect(withRule(slot, "record.shelff == 'A'", 'wms_receipt_line.receipt')).toHaveLength(1);
+      expect(withRule(slot, "record.shelf == 'A'", 'wms_receipt_line.receipt')).toEqual([]);
+    });
+
+    it('a line object the stack does not declare: its fields are not judged, the header\'s and the roots are', () => {
+      expect(withRule(slot, 'record.anything == 1', 'crm_line', [])).toEqual([]);
+      expect(withRule(slot, 'record.anything == 1 && parent.has_shelve', 'crm_line', [])).toHaveLength(1);
+      expect(withRule(slot, 'data.anything == 1', 'crm_line', [])).toHaveLength(1);
+    });
+
+    it('a condition that gives its own variable the name of a record is not judged for that record', () => {
+      expect(withRule(slot, '[{"qty": 1}].exists(record, record.qty == 1)')).toEqual([]);
+      expect(withRule(slot, '[{"qty": 1}].exists(record, record.qty == 1) && parent.has_shelve')).toHaveLength(1);
+    });
+  });
+
+  it('a computed column that is no field: fine in `requiredWhen`, refused in `readonlyWhen`, which is asked of saved lines', () => {
+    const computed = { name: 'double', computed: true, expr: 'record.qty * 2' };
+    const rule = (slot: string, field = 'double') => ({ name: 'shelf', [slot]: `record.${field} != null` });
+    expect(judged([computed, rule('requiredWhen')])).toEqual([]);
+    const [[, severity, message] = []] = judged([computed, rule('readonlyWhen')]);
+    expect(severity).toBe('error');
+    for (const part of ['`record.double`', 'a computed column of the grid that is no field', 'only once someone edits the line', "a field of 'wms_receipt_line'"]) {
+      expect(message).toContain(part);
+    }
+    // The grid writes nothing for a column without `expr`, or one that is not computed.
+    expect(judged([{ name: 'double', computed: true }, rule('requiredWhen')])).toHaveLength(1);
+    expect(judged([{ name: 'double' }, rule('requiredWhen')])).toHaveLength(1);
+    // A computed column over a field of the line is a stored value.
+    expect(judged([{ name: 'shelf', computed: true, expr: 'record.qty * 2' }, rule('readonlyWhen', 'shelf')])).toEqual([]);
+  });
+
+  it('is refused where an object is saved, too', () => {
+    const saved = (source: string) => runRuntimeAuthoringRules({
+      type: 'object',
+      item: { ...RECEIPT, fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'wms_receipt_line', formColumns: [{ name: 'shelf', readonlyWhen: source }] }] },
+      context: { objects: [LINE] },
+    }).errors.filter((f) => f.rule === EXPRESSION_INVALID).length;
+    expect(saved("record.shelff == 'A'")).toBe(1);
+    expect(saved("record.shelf == 'A'")).toBe(0);
   });
 });

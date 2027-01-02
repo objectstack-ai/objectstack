@@ -50,10 +50,16 @@ export function AuthGuard({
   loadingFallback,
   children,
 }: AuthGuardProps) {
-  const { isAuthenticated, isLoading, user } = useAuth();
+  const { isAuthenticated, isLoading, sessionReadFailure, user } = useAuth();
 
   if (isLoading) {
     return <>{loadingFallback ?? null}</>;
+  }
+
+  // The session was not refused, nobody answered (objectstack#48244): stay, and
+  // let the loading frame say so. A host with no frame keeps its `fallback`.
+  if (!isAuthenticated && sessionReadFailure && loadingFallback) {
+    return <>{loadingFallback}</>;
   }
 
   if (!isAuthenticated) {

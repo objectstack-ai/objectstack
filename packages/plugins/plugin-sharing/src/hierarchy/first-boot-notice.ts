@@ -25,7 +25,13 @@
  * Whatever cannot be read or recorded is told, not assumed: with no ledger, or
  * one that cannot be read or written, the line comes again at the next boot. If
  * the permission sets cannot be read, nothing is recorded and the next boot
- * asks again.
+ * asks again. A receipt the store refuses is logged, unless another replica wrote
+ * it first.
+ *
+ * Only the boot that created the database can tell that it is new: to the next one
+ * it is a database an earlier release made. So on a new database
+ * (`isNewDatabase`) the caller settles the notice before the boot ends, where a
+ * shutdown cannot drop it (`hierarchy-wiring.ts`).
  */
 
 import { securityCatalogReaderOf } from '@objectstack/core';
@@ -131,8 +137,8 @@ async function isSettled(engine: NoticeEngine): Promise<boolean> {
   }
 }
 
-/** Did this boot create the store that holds the ledger? "Cannot say" is no. */
-function isNewDatabase(engine: NoticeEngine): boolean {
+/** Did this boot create the store that holds the ledger? It asks the driver's tally, not the database. "Cannot say" is no. */
+export function isNewDatabase(engine: NoticeEngine): boolean {
   try {
     if (!engine.getObject?.(LEDGER)) return false;
     const stats = engine.getDriverForObject?.(LEDGER)?.getSchemaSyncStats?.();
@@ -142,8 +148,12 @@ function isNewDatabase(engine: NoticeEngine): boolean {
   }
 }
 
-/** Write the receipt. One that cannot be written costs a second line at the next boot, never this one. */
-async function settle({ engine, now = new Date() }: FirstBootNoticeInput, outcome: FirstBootNoticeOutcome, declared: readonly DeclaredDepths[] = []): Promise<void> {
+/**
+ * Write the receipt. One that cannot be written is logged and never thrown: the
+ * next boot asks the question again. Another replica that wrote the row first
+ * settled it as well, so its refusal of ours is no failure.
+ */
+async function settle({ engine, logger, now = new Date() }: FirstBootNoticeInput, outcome: FirstBootNoticeOutcome, declared: readonly DeclaredDepths[] = []): Promise<void> {
   const at = now.toISOString();
   const row: DataMigrationFlag = {
     id: RECORD_DEPTHS_APPLY_ID, last_run_at: at, applied_at: at, verified_at: null, blocking: 0,
@@ -152,7 +162,14 @@ async function settle({ engine, now = new Date() }: FirstBootNoticeInput, outcom
   try {
     if (!engine.getObject?.(LEDGER)) return;
     await engine.insert?.(LEDGER, { ...row, created_at: at, updated_at: at }, { context: SYSTEM });
-  } catch { /* another replica wrote it, or the next boot says the line again */ }
+  } catch (error) {
+    if (await isSettled(engine)) return;
+    logger.warn(
+      `[sharing] the receipt '${RECORD_DEPTHS_APPLY_ID}' (${outcome}) could not be written to ${LEDGER}: ` +
+        `${error instanceof Error ? error.message : String(error)}. Nothing else depends on it; until it is written, ` +
+        'a later boot can say again, or for the first time, that the record depths begin to apply.',
+    );
+  }
 }
 
 /** Say the line if it is owed, and record that it is settled (module doc). Never throws. */

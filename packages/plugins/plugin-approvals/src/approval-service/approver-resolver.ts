@@ -372,13 +372,19 @@ export class ApproverResolver {
     if (!slotsFollowDelegation) return [start];
     const mark = collector?.length ?? 0;
     let current = start;
-    const visited = new Set<string>([current]);
+    // A delegation names its delegator by user id, so a delegate named by email
+    // is asked, and recognised again, as the id of the account carrying it; the
+    // slot keeps the address.
+    let asked = start;
+    const visited = new Set<string>([asked]);
     for (let hop = 0; hop < OOO_MAX_CHAIN; hop++) {
-      const del = await this.lookupActiveDelegation(current, now, organizationId);
+      const del = await this.lookupActiveDelegation(asked, now, organizationId);
       if (!del) break;
       const named = String(del.delegate_id ?? '').trim();
-      const to = (await this.accountForEmail(named))?.email ?? named;
-      if (!to || to === current || visited.has(to)) break; // no-op / self / cycle
+      const account = await this.accountForEmail(named);
+      const to = account?.email ?? named;
+      const person = account?.id ?? named;
+      if (!to || visited.has(person)) break; // no-op / self / cycle
       if (!readsAsPlatformAdminAddress(to) && await this.isOutsideSlateOrganization(to, membership)) {
         this.logger?.warn?.(
           `[approvals] out-of-office delegate '${to}' of '${start}' holds no current membership in the request's `
@@ -390,8 +396,9 @@ export class ApproverResolver {
         return [start];
       }
       collector?.push({ from: current, to, reason: del.reason != null ? String(del.reason) : null });
-      visited.add(to);
+      visited.add(person);
       current = to;
+      asked = person;
     }
     // #27752: a delegate no account carries, or a banned one, is a slot no one can take. The
     // original approver is a person the route already named, and delegation is

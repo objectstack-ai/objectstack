@@ -331,7 +331,7 @@ import { defineForm } from '@objectstack/spec';
 export const WebToLead = defineForm({
   name: 'crm_lead.web_to_lead',  // OBJECT.KEY: the prefix equals `object`
   object: 'crm_lead',
-  sections: [{ group: 'contact_info', columns: 2 }],
+  sections: [{ fields: ['name', 'email'] }],
   // public: GET /api/v1/forms/contact-us, POST …/submit
   sharing: { enabled: true, allowAnonymous: true, publicLink: 'contact-us' },
 });
@@ -339,9 +339,9 @@ export const WebToLead = defineForm({
 
 - The body is at the top level. `viewKind`, `config` and `data` are refused:
   a form is bound with `object`.
-- `type`: `simple` (stacked, the default), `tabbed` (a tab per
-  section) or `wizard` (a step per section, each listing `fields`, never
-  `{ group }`). A form draws no child lines.
+- `type`: `simple` (stacked, default), `tabbed` (a tab per
+  section) or `wizard` (a step per section, listing `fields`, never
+  `{ group }`, as on public forms). Forms draw no child lines.
 - A form left open on a public address another form holds is refused, naming
   both (`form-public-address-taken`; a save answers `409 FORM_ADDRESS_TAKEN`).
   A form holds its address while `publicLink` names it, switched on or off:

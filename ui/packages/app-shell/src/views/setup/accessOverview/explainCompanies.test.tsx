@@ -121,6 +121,20 @@ describe('the record\'s company and the reason, in one sentence', () => {
     }
   });
 
+  it('⭐ [#48183] a record kept to its own company, under one the person can read', () => {
+    const base = RECORDED['chen read quote east']!;
+    const d: ExplainDecision = { ...base, reason: { kind: 'other_company' }, companies: { ...base.companies!, reason: { kind: 'other_company' } } };
+    expect(ExplainDecisionSchema.safeParse(d).success).toBe(true);
+    expect(saidOf(d, 'Chen').lines.at(-1)).toBe("The record belongs to East; records here stay within their own company, and no position that lets Chen view them covers this one's.");
+    expect(saidOf(d, 'Chen', 'zh-CN').lines.at(-1)).toBe('这条记录属于 East；这类记录只给本公司看，Chen 的岗位里，能查看这类记录的都不管这家公司。');
+    for (const language of Object.keys(builtInLocales) as Array<keyof typeof builtInLocales>) {
+      const { co } = (builtInLocales[language].setupAccess.accessOverview as unknown as { explain: { co: Record<string, string> } }).explain;
+      expect(co.otherCompany, language).toContain('{{person}}');
+    }
+    // Without the companies the answer is the general one: never "something opens it".
+    expect(saidOf({ ...d, companies: undefined }, 'Chen').lines).toEqual(['This record is outside the records of "Quote" that Chen can view.']);
+  });
+
   it('the companies that count are named where the default or a held scope goes by company, and only those', () => {
     const base = RECORDED['chen update note of zhang']!;
     const scope = { through: 'scope' as const, permissionSets: ['enc_sales_manager'], companies: [{ id: 'enc_north', name: 'North' }], coversRecord: false };

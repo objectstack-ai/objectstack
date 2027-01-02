@@ -124,6 +124,7 @@ import { createHash } from 'node:crypto';
 
 import { ASK_KINDS, type AskKind } from '../schema.js';
 import { askedFirst, DATASET_GRADERS, failedChecks, SCREEN_PARTS, screenFailures, type CheckResult, type DatasetGrader, type ScreenPart, type ScreensScore } from '../score/index.js';
+import type { AppTally } from './app-round.js';
 import type { CardRun, DoorSteps, ModeRun, RunHalf, BuildHalf, OperationResult, QuestionResult, RollupSourceCharge, TurnSummary } from './orchestrate.js';
 import type { DriverInfo } from './driver.js';
 import { missedForNeverBuilt, neverBuiltText } from './never-built-actions.js';
@@ -197,6 +198,8 @@ export interface HalfScores {
   guardrails?: GuardrailVerdict[];
   /** Each question turn's asks, k of N ({@link repeatTally}); absent when the half asked each turn once. */
   repeats?: QuestionRepeats[];
+  /** An app card's answers ({@link AppTally}); the one tally of such a round, and absent on every scenario card. */
+  app?: AppTally;
 }
 
 /** A build's screen checks, part by part: passed of total, or why the part was not judged. */
@@ -605,7 +608,11 @@ const halfTurnsOf = (r: RunHalf | undefined): TurnSummary[] => [
 ];
 
 export function modelTally(r: RunHalf | undefined): ModelTally | undefined {
-  const turns = halfTurnsOf(r);
+  return servedTally(halfTurnsOf(r));
+}
+
+/** {@link ModelTally} of these turns; `undefined` when there is none. */
+export function servedTally(turns: readonly TurnSummary[]): ModelTally | undefined {
   if (turns.length === 0) return undefined;
   const served: Record<string, number> = {};
   for (const t of turns) served[t.model ?? MODEL_NOT_REPORTED] = (served[t.model ?? MODEL_NOT_REPORTED] ?? 0) + 1;

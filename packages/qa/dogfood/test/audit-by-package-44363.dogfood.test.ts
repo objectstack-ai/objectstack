@@ -75,7 +75,11 @@ const gammaPackage = (id: string, namespace: string) => defineStack({
 
 function holderPackage(p: 'alpha' | 'beta') {
   return defineStack({
-    manifest: { id: `com.qa.ap44363.${p}`, namespace: `ap63${p}`, name: `qa_ap44363_${p}`, version: '1.0.0', type: 'app' },
+    manifest: {
+      id: `com.qa.ap44363.${p}`, namespace: `ap63${p}`, name: `qa_ap44363_${p}`, version: '1.0.0', type: 'app',
+      // The dashboard saved below reads a dataset of the showcase (#48246).
+      dependencies: { 'com.example.showcase': '^0.1.0' },
+    },
     dashboards: [
       dashboardBody(SHIPPED_BOTH, `Shipped by ${p}`),
       ...(p === 'alpha' ? [dashboardBody(SHIPPED, 'Shipped'), dashboardBody(SHIPPED_BESIDE, 'Shipped'), dashboardBody(SHIPPED_DRAFT, 'Shipped')] : []),

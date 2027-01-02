@@ -108,7 +108,7 @@ export interface OptionalReadSpelling {
    * author's own expression with `plain` in it.
    */
   readonly guarded?: string;
-  /** The read with a default, `record.?a.orValue(<default>)`, which a stored null passes through. */
+  /** The read with a default for a missing value and for null: `coalesce(record.?a.orValue(null), <default>)`. */
   readonly defaulted?: string;
   /** What replaces the author's whole null test (`== null`), or the read handed to a function that takes null (`isBlank()`): `record.?a.orValue(null)`. */
   readonly nullTest?: string;

@@ -39,7 +39,7 @@ workable default:
 | Variable | Why it must be set |
 |:---|:---|
 | `OS_DATABASE_URL` | Without it, data lands in a SQLite file under the ObjectStack home directory (`~/.objectstack`, or `<cwd>/.objectstack` next to a project config) — fine for one box, wrong for containers. Use `postgres://…`, `mysql://…`, `libsql://…`, or a mounted `file:…` path (`postgres://…`'s driver is an **optional** package too — `npm install pg`, or the boot fails loudly rather than degrading to SQLite; `libsql://` / Turso is inferred, but its driver is an **optional** package — `npm install @objectstack/driver-turso`, or the boot fails loudly rather than degrading to SQLite; see [Drivers](/docs/data-modeling/drivers)). `mysql://…` is a supported deployment target that carries four dialect caveats — three of them integrity guarantees MySQL cannot enforce at the database — see [Drivers → MySQL dialect caveats](/docs/data-modeling/drivers#mysql-dialect-caveats) before choosing it; its driver is likewise an **optional** package — `npm install mysql2`, or the boot fails loudly rather than degrading to SQLite. MongoDB is removed in 19.2: see [MongoDB and the in-memory driver](/docs/data-modeling/drivers#mongodb-and-the-in-memory-driver). |
-| `OS_AUTH_SECRET` | Session secret for the auth plugin (`AUTH_SECRET` is the legacy alias). Without it, `os start` generates one and keeps it in `auth-secret` under the ObjectStack home directory, reused on restart: lose that file (a replaced container) and everyone is signed out. Several replicas declared over the redis cluster driver need one value set on every replica: there `os start` refuses to generate one. |
+| `OS_AUTH_SECRET` | Session secret for the auth plugin (`AUTH_SECRET` is the legacy alias). Without it, `os start` generates one and keeps it in `auth-secret` under the ObjectStack home directory, reused on restart: lose that file (a replaced container) and everyone is signed out. Several replicas declared over the redis cluster driver need one value set on every replica: there `os start` refuses to generate one. It also gives the key of the local file storage adapter's upload and download links. |
 | `OS_SECRET_KEY` | 32-byte master key encrypting every stored secret (`openssl rand -hex 32`). On a container's ephemeral filesystem the auto-minted key is **lost on restart**, making previously-encrypted secrets undecryptable. |
 | `OS_PORT` | `os start` **fails loudly** if the port is busy (it never auto-shifts like `os dev`). Pin it and keep your reverse-proxy upstream in sync. |
 
@@ -154,7 +154,7 @@ rotate. Two variables would make "URL updated, hash not" a state you can reach.
 | `#sha256=` present, content differs | **Refuses to boot**, naming the expected *and* the actual digest. |
 | `#sha256=` present, artifact host unreachable | Falls back to the cached copy **only** if it still hashes to the pin, with a loud warning that the instance is running on cached content. |
 | Artifact's `engines.protocol` excludes this runtime | **Refuses to boot** — the safety belt of the two-axis split. Repoint the reference, or run a matching image version. |
-| The artifact needs a destructive schema change | Safe migrations run at boot; a destructive one **refuses to boot** and names each change. Run `os migrate apply --allow-destructive` deliberately, then restart. Never skipped in silence. |
+| The artifact needs a destructive schema change | Safe migrations run at boot; a destructive one **refuses to boot** and names each change. Run `os migrate apply --allow-destructive` deliberately, then restart. Never skipped in silence. A column that this command [keeps](/docs/deployment/cli#fields-an-earlier-release-saved-on-an-apps-object) does not stop the start. Nor does a column or index that nothing declares while a [change saved in Studio was not read](/docs/deployment/cli#changes-saved-in-studio-that-were-not-read): the start names it, names a damaged record, and drops nothing. Any other destructive change still refuses, and the message then says to settle the record first. |
 | The app's stack lists code plugins (`plugins: [new XPlugin()]`) | Boots **without them**: an artifact carries the app's metadata and hook handlers, not its code plugins, so nothing those plugins register exists. The boot warns once, naming each listed plugin the kernel does not run. To run them, boot a host config that loads the artifact and lists the plugins in its own `plugins`, or package them as a plugin (`os plugin build`, then `os plugin install`). |
 
 **Recommended production discipline** (convention, not enforced by the runtime):
@@ -193,6 +193,8 @@ RUN npx os build              # → dist/objectstack.json
 # ── Runtime: the official ObjectStack runtime image ──────────────────
 FROM ghcr.io/objectstack-ai/objectstack:19.1.0
 COPY --from=build --chown=node:node /app/dist/objectstack.json /srv/app/objectstack.json
+# The image's user must own the directory a volume for uploads is mounted on.
+RUN mkdir -p /srv/app/.objectstack
 ```
 
 ```bash
@@ -238,6 +240,54 @@ filesystem and dies with it.
 ## Docker Compose with Postgres
 
 See [Docker → Compose with PostgreSQL](https://docs.objectos.ai/docs/deploy/docker#compose-with-postgresql) in the ObjectOS docs.
+
+The `docker-compose.yml` of a new project (`npm create objectstack`) asks for
+`OS_BASE_URL` in `.env`, the address people open, and refuses to start without
+it: signing in at any other address is refused. It keeps uploaded files in the
+`appdata` volume, mounted on `/srv/app/.objectstack`.
+
+### A project created before its compose file had both
+
+Until you change it, such a deployment lets people sign in only at
+`http://localhost:8080`, and **loses every uploaded file when the container is
+replaced**, which an update does. Copy the files out before anything else:
+
+```bash
+docker compose stop app
+docker compose cp app:/srv/app/.objectstack ./appdata-copy   # "not found": nothing was uploaded
+```
+
+Then make these changes:
+
+1. In `Dockerfile`, after the last `COPY` line, add
+   `RUN mkdir -p /srv/app/.objectstack`. Without it the new volume belongs to
+   root and uploads fail.
+2. In `docker-compose.yml`, add to the `app` service and to the volume list:
+
+   ```yaml
+   services:
+     app:
+       environment:
+         OS_BASE_URL: ${OS_BASE_URL:?set it in .env}
+       volumes:
+         - appdata:/srv/app/.objectstack
+
+   volumes:
+     appdata:
+   ```
+
+3. In `.env`, set `OS_BASE_URL` to the address people open, for example
+   `https://crm.example.com`.
+
+Start the new container and put the files back:
+
+```bash
+docker compose up -d --build
+docker compose cp ./appdata-copy/. app:/srv/app/.objectstack
+docker compose exec -u root app chown -R node:node /srv/app/.objectstack
+```
+
+Open one old attachment before you delete `appdata-copy`.
 
 ## File preview (Word, Excel, PowerPoint)
 
@@ -656,6 +706,34 @@ the status code. The check is one `PING` bounded at 500 ms and cached ~1s, like
 the data-driver check, and recovery needs no restart. A single-node deployment
 sees no change: its body and status code are exactly what they were, and its
 Redis, if any, is never probed.
+
+**Apps installed on the running deployment are in the database.** On a database
+server (PostgreSQL, MySQL or a remote libSQL database) an app installed with
+[`os package install`](/docs/deployment/cli#os-package-install) or in Setup, and a
+package somebody switched off, are records of the default database
+(`sys_package_record`), so every replica starts with the same apps and a
+replica needs no volume for them. Each replica also keeps a copy of the install
+records under its `OS_HOME`. It brings that copy up to date when it starts, so a
+new container with an empty disk loads the same apps. `OS_HOME` must be writable:
+a server that cannot write the copy does not load the app, one that cannot delete
+the copy of a removed app still loads it, and both log an error that names the
+app. A project that mounts its own database driver plugin, instead of
+`OS_DATABASE_URL`, keeps the switched-off packages in a file under `OS_HOME`; the
+server logs a warning about it at every start. On a SQLite file the
+files under `OS_HOME` are the only record: keep that directory on a volume, as
+you keep the database file.
+
+The change itself is still made in a maintenance window. A running replica does
+not load what another one installed, so while several replicas are declared an
+install, an uninstall and a switch are refused with
+`MULTI_REPLICA_PACKAGE_CHANGE_REFUSED`. Scale to one replica and restart it with
+`OS_CLUSTER_REPLICAS=1` and `OS_EXPECT_MULTI_NODE` unset, make the change, then
+restore the count and the declaration and restart every replica.
+
+The first start of a release that has this record takes in the installs and the
+switched-off packages that the server finds under its `OS_HOME`. So start the
+replica that holds them first, or with its volume still mounted: a replica whose
+disk was empty all along has nothing to bring.
 
 **`/ready` reports whether the boot seed has landed.** When the app declares
 seed data, the 200 body carries `seed`: `"pending"` while the boot seed is

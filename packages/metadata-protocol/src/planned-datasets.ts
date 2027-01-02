@@ -57,6 +57,10 @@ function asChartsReadIt({ filter: _ownFilter, ...dataset }: Record<string, unkno
     return { ...dataset, measures };
 }
 
+/** [#48246] Their names: a binding to one of them is not refused for who else holds the name. */
+export const datasetNamesOf = (planned: readonly unknown[]): string[] =>
+    planned.flatMap((entry) => (isRec(entry) && typeof entry.name === 'string' ? [entry.name] : []));
+
 /** Where `body` names a dataset (`….dataset`), at any depth: each name once, with its first path. */
 export function datasetReferencesOf(body: unknown): Array<{ dataset: string; at: string }> {
     const found = new Map<string, string>();

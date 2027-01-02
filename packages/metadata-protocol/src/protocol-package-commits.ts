@@ -28,6 +28,7 @@
 import { touchedByRollback } from './action-lock-object.js';
 import { carriedFieldTargets } from './carried-field-targets.js';
 import { datasetReferencesOf, plannedDatasetsOf } from './planned-datasets.js';
+import { boundDatasetNames } from './protocol-dataset-read-refusals.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { ImportUnmanagedPackageRequestSchema } from '@objectstack/spec/api';
@@ -880,6 +881,8 @@ export class ProtocolPackageCommitsFacet {
                         : {}),
                     // [#48282] …and, for an object's own charts, every dataset.
                     ...(singular === 'object' ? { plannedDatasets } : {}),
+                    // [#48246] A dataset the source binds is copied as it stands.
+                    carriedDatasetNames: boundDatasetNames(rewritten),
                     ...(request.actor ? { actor: request.actor } : {}),
                 });
                 if (calls.length > 0) {

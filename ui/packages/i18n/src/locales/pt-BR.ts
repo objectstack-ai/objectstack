@@ -2958,6 +2958,8 @@ const pt = {
       firstRecord: { title: 'Adicione seu primeiro registro', todo: 'Ninguém criou um registro nos seus aplicativos ainda.', done: 'Um registro foi criado nos seus aplicativos.', action: 'Abrir aplicativo' },
     },
     error: {
+      offline: "Sem conexão de rede",
+      offlineHint: "Verifique sua rede. Esta página abrirá sozinha quando a conexão voltar.",
       connectionFailed: "Não é possível conectar ao servidor",
       checkServer: "Verifique sua conexão de rede ou se o backend está em execução.",
       notAnswering: "Após {{seconds}} segundos de espera, o sistema ainda não responde.",

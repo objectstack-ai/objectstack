@@ -118,10 +118,19 @@ type SaveMetaItemRequest = {
      * an item written before them may chart one. Read by the publish gate on
      * the types written before `dataset` (`planned-datasets.ts`,
      * `pending.datasets`). One of a stored dataset's name stands in its place,
-     * as it will once the step ends. Set by server code only; no HTTP door
-     * forwards it.
+     * as it will once the step ends. [#48246] Their names are read on every
+     * write that binds a dataset: one of them resolves as it will once the step
+     * ends. Set by server code only; no HTTP door forwards it.
      */
     plannedDatasets?: readonly unknown[],
+    /**
+     * [#48246] The datasets a stored body already binds (`boundDatasetNames`),
+     * stated by the doors that carry it to another address, the package copy
+     * and the move into a package: none is judged again.
+     * Additive only: a name can let a binding through, never refuse one. Set by
+     * server code only; no HTTP door forwards it.
+     */
+    carriedDatasetNames?: readonly string[],
     /**
      * [#32656] The locales the findings' user sentences are composed in, in
      * ladder order: the request's locale, then the workspace default

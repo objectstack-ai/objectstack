@@ -700,6 +700,7 @@ const fr = {
           approval: "une approbation le concernant attend {{person}}", queue: "{{person}} est membre de la file où il se trouve",
           parent: "il suit un autre enregistrement, qui décide qui peut le {{op}}",
           readMissing: "{{person}} a le droit de le {{op}}, mais pas de le consulter ; accordez aussi le droit de le consulter",
+          otherCompany: "les enregistrements de ce type restent dans leur propre entreprise, et aucun poste permettant à {{person}} de les consulter ne couvre celle de cet enregistrement",
           others: "par entreprise, {{person}} ne peut {{op}} que des enregistrements de {{companies}}, et rien d’autre ne permet de {{op}} celui-ci",
           noCompany: "aucune entreprise ne compte pour {{person}}, et rien d’autre ne permet de le {{op}}", nothing: "rien ne permet à {{person}} de le {{op}}",
           ruleUnnamed: "une règle de partage l’ouvre à {{person}}", other: "un autre réglage d’accès l’ouvre à {{person}}",
@@ -1261,7 +1262,7 @@ const fr = {
         celOptionalRead: "« {{reference}} » est une lecture facultative, qui peut ne donner aucune valeur ; {{operator}} ne peut pas s’y appliquer directement.",
         celOptionalNullTest: "Écrivez {{nullTest}}.",
         celOptionalGuard: "Vous pouvez d’abord vérifier qu’il y a une valeur : {{guarded}}. Mettez l’expression d’origine entre les parenthèses, en y remplaçant {{reference}} par {{plain}}.",
-        celOptionalDefault: "Vous pouvez lui donner une valeur par défaut : {{defaulted}}. Elle ne sert que s’il n’y a pas de valeur, et non si le champ contient null.",
+        celOptionalDefault: "Vous pouvez lui donner une valeur par défaut : {{defaulted}}. Elle sert s’il n’y a pas de valeur, et aussi si le champ contient null.",
       },
     },
     sharingRule: {

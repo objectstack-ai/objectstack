@@ -9,6 +9,7 @@
  */
 
 export * from './app.js';
+export * from './app-round.js';
 export * from './background.js';
 export * from './background-card.js';
 export * from './door.js';

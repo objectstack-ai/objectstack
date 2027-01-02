@@ -7,7 +7,12 @@
  *   --cards DIR          the card directory (default: the repo's docs/qa/scenarios,
  *                        or the copy the published package carries, `library.ts`);
  *                        any other directory is loaded as the private overlay,
- *                        where a `generic` card is refused (`libraryOf`)
+ *                        where a `generic` card is refused (`libraryOf`).
+ *                        A directory of a real app's questions holds app cards
+ *                        (`../app-card.ts`); a round over them is
+ *                        `--modes ask --driver recorded:F` (`app-round.ts`),
+ *                        takes --template to name the build, and never mixes
+ *                        with the other cards
  *   --only ID[,ID]       run only these cards
  *   --modes M[,M]        scratch, template, ask, door (default: scratch,template);
  *                        ask runs only the questions and operations on a
@@ -123,6 +128,8 @@
  *   --no-iterate-run     skip the Run half after the iterate (scratch mode)
  *   --out DIR            where records go (default docs/qa/platform-checklist/runs, git-ignored;
  *                        ./scenario-runs when run from the published package)
+ *   --details FILE       app cards: also write each reply beside what its card
+ *                        expects of it; private, refused inside a git checkout
  *   --work DIR           where projects are scaffolded (default: a temp dir)
  *   --create-version V   the create-objectstack version (default latest)
  *   --packages P         where the @objectstack/* packages come from (`packages.ts`):
@@ -152,8 +159,9 @@
  * Exit codes: 2 a refused argument, or no card to run; 1 a
  * thrown error; 3 (`NOTHING_MEASURED_EXIT`) a card's ask mode asked none of its
  * planned turns (`askPhaseNotRun`: the host never became ready, the build was
- * not installed, no turn reached the driver); otherwise 0. Every record is
- * still written either way.
+ * not installed, no turn reached the driver); 4 (`NOT_ALL_PASSED_EXIT`, app
+ * cards only) an answer failed, was not measured or is left for a reader to
+ * judge; otherwise 0. Every record is still written either way.
  *
  * ⛔ No API-billed model: the live driver refuses to start when an API key is
  * configured (the cost ruling on cloud#3600).
@@ -167,6 +175,7 @@ import { fileURLToPath } from 'node:url';
 
 import { formatRefusal, libraryOf, loadScenarios, readCapabilityAreas, type LoadedScenario } from '../loader.js';
 import { HttpApp } from './app.js';
+import { appRoundRefusal, runAppRound } from './app-round.js';
 import { askSkillsText } from './ask-skills.js';
 import { backgroundMain } from './background.js';
 import { DOOR_RULES_ENV, doorArmText, doorModeRefusal, readDoorRules } from './door.js';
@@ -246,6 +255,8 @@ export interface CliArgs {
   /** The rule ids and set names left out of the rules file (`--door-rules-omit`). */
   doorRulesOmit?: string;
   out?: string;
+  /** App cards: the private file each reply is written to beside what was expected of it (`--details`). */
+  details?: string;
   work?: string;
   createVersion?: string;
   /** `--packages`: where the `@objectstack/*` packages come from. */
@@ -342,6 +353,7 @@ export function parseArgs(argv: readonly string[]): CliArgs {
       a.schemaMasking = m as SchemaMasking;
     }
     else if (flag === '--out') a.out = val();
+    else if (flag === '--details') a.details = val();
     else if (flag === '--work') a.work = val();
     else if (flag === '--create-version') a.createVersion = val();
     else if (flag === '--packages') {
@@ -351,7 +363,8 @@ export function parseArgs(argv: readonly string[]): CliArgs {
     } else throw new Error(`unknown flag \`${flag}\``);
   }
   const askRefusal = askModeRefusal(a.modes, a.template !== undefined);
-  if (askRefusal) throw new Error(askRefusal);
+  // A recording judged over `--cards` may be an app card's, which needs no build: `main` refuses it once it has read the cards.
+  if (askRefusal && !(a.cards !== undefined && a.driver.startsWith('recorded:'))) throw new Error(askRefusal);
   if (a.templateSampleData && !a.modes.includes('template')) throw new Error('--template-sample-data sets how template mode seeds its Run half, and --modes does not include template');
   const doorFlags = [['--door-skills', a.doorSkills], ['--door-skill-omit', a.doorSkillOmit], ['--door-rules', a.doorRules], ['--door-rules-omit', a.doorRulesOmit]].filter(([, v]) => v !== undefined).map(([f]) => f as string);
   if (doorFlags.length && !a.modes.includes('door')) throw new Error(`${doorFlags.join(', ')} ${doorFlags.length === 1 ? 'sets' : 'set'} door mode's arm, and --modes does not include door`);
@@ -548,6 +561,15 @@ export function templateProvenanceWarning(
   return `template provenance: ${file} names card ${card.id} sha256 ${provenance.cardSha256.slice(0, 12)}, but the card this run grades is sha256 ${card.sha256.slice(0, 12)} — refresh its cardSha256 by PR`;
 }
 
+/** The commit the checkout `repo` stands on; `undefined` when git does not answer. */
+function frameworkCommit(repo: string): string | undefined {
+  try {
+    return execSync('git rev-parse --short HEAD', { cwd: repo, encoding: 'utf8' }).trim();
+  } catch {
+    return undefined;
+  }
+}
+
 export async function main(argv: readonly string[]): Promise<number> {
   // `summary` reads records back; it runs nothing (`summary.ts`).
   if (argv[0] === 'summary') return summaryMain(argv.slice(1));
@@ -571,17 +593,36 @@ export async function main(argv: readonly string[]): Promise<number> {
   mkdirSync(work, { recursive: true });
   mkdirSync(outDir, { recursive: true });
 
-  const { cards, refusals } = loadScenarios(cardsDir, {
+  const { cards, apps = [], refusals } = loadScenarios(cardsDir, {
     areas: readCapabilityAreas(join(repo, CAPABILITY_AREAS_DIR)),
     library: libraryOf(cardsDir, repo),
   });
   for (const r of refusals) console.error(formatRefusal(r));
   const picked = args.only ? cards.filter((c) => args.only!.includes(c.card.id)) : cards;
+  const pickedApps = args.only ? apps.filter((a) => args.only!.includes(a.card.id)) : apps;
+  const promptChoice = promptChoiceOf(args);
+  if (pickedApps.length > 0) {
+    // A round that left a refused card out would read as the whole directory's.
+    const refusal =
+      picked.length > 0 ? 'app cards and scenario cards do not share a round: name one kind with --only'
+      : refusals.length > 0 && !args.only ? 'a card of this directory is refused (above): mend it, or name the cards to run with --only'
+      : appRoundRefusal(args);
+    if (refusal) {
+      console.error(refusal);
+      return 2;
+    }
+    const replay = makeDriver(args.driver, args) as RecordedDriver;
+    replay.assertPromptChoice(promptChoice);
+    const framework = checkout ? frameworkCommit(repo) : undefined;
+    return runAppRound(pickedApps, replay, args, { outDir, ...(promptChoice ? { choice: promptChoice } : {}), ...(framework ? { framework } : {}) });
+  }
   if (picked.length === 0) {
     console.error(`no card to run under ${cardsDir}${args.only ? ` matching ${args.only.join(',')}` : ''}`);
     return 2;
   }
-  const promptChoice = promptChoiceOf(args);
+  const askRefusal = askModeRefusal(args.modes, args.template !== undefined);
+  if (askRefusal) throw new Error(askRefusal);
+  if (args.details !== undefined) throw new Error('--details applies to app cards only: a scenario card’s record holds its grades already');
   // A card that lacks a text the run would render in the chosen language is skipped here, before any scaffold or boot; the others run.
   const chosen = picked.filter((c) => {
     const refusal = promptLanguageRefusal(c.card, promptChoice, args.modes);
@@ -659,13 +700,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   const template = templateBytes ? JSON.parse(templateBytes.toString('utf8')) : undefined;
   /** The template's file name and sha256, for a record whose template or ask mode installed it (`SuppliedTemplate`). */
   const supplied = args.template && templateBytes ? suppliedTemplateOf(args.template, templateBytes) : undefined;
-  let framework: string | undefined;
-  try {
-    // Only a checkout has a framework commit: an installed package may sit in someone else's repository.
-    if (checkout) framework = execSync('git rev-parse --short HEAD', { cwd: repo, encoding: 'utf8' }).trim();
-  } catch {
-    /* not a checkout */
-  }
+  // Only a checkout has a framework commit: an installed package may sit in someone else's repository.
+  const framework = checkout ? frameworkCommit(repo) : undefined;
   const date = new Date().toISOString().slice(0, 10);
   /** Each card whose ask mode asked none of its planned turns (`askPhaseNotRun`): the round exits apart from a clean one. */
   const notRun: string[] = [];
