@@ -92,6 +92,24 @@ describe('detailEditableWhilePendingReason acknowledges one placed table (#48061
     ]);
   });
 
+  it('two groups naming one lookup: only the first, which draws the table, answers for it', () => {
+    const expense = child('expense', 'report', 'old_report');
+    const old: Rec = { key: 'old', label: 'Old', relatedList: 'expense.old_report' };
+    const severityOf = (...groups: Rec[]) =>
+      Object.fromEntries(
+        run([report(...groups), expense]).map((f) => [/expense\.\w+/.exec(f.message)?.[0], f.severity]),
+      );
+    // `old` draws expense.old_report and gives no reason; the bare group's is not its.
+    expect(severityOf(old, group(ACK))).toEqual({ 'expense.report': 'info', 'expense.old_report': 'warning' });
+    // The bare group comes first, so it draws both.
+    expect(severityOf(group(ACK), old)).toEqual({ 'expense.report': 'info', 'expense.old_report': 'info' });
+    // A reason on a group that draws nothing acknowledges nothing.
+    expect(severityOf(group(), { ...old, ...ACK })).toEqual({
+      'expense.report': 'warning',
+      'expense.old_report': 'warning',
+    });
+  });
+
   it('answers for every approval of the object', () => {
     const findings = run([report(group(ACK)), child('expense', 'report')], { flows: [flow(), flow('second')] });
     expect(findings.map((f) => f.severity)).toEqual(['info', 'info']);

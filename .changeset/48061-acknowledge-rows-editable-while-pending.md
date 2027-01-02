@@ -20,4 +20,5 @@ An approval locks the record and its `master_detail` rows, not the rows of a `lo
 
 - **Effect:** the warning for that table becomes an `info` note that quotes the reason. Every other finding is unchanged, and the warning itself now names the key. The key locks nothing, and the runtime does not read it. It is served with the object's definition, so write nothing confidential in it.
 - **Refused:** a blank reason, and a reason on a group without `relatedList`.
-- Studio's object form has a box for it, in every shipped language.
+- **Where two groups name the same list,** the first draws the table, so only its reason counts.
+- The key is written in source. Studio's field layout has no box for it yet.

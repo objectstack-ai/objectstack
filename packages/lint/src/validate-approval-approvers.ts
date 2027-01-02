@@ -134,21 +134,21 @@ function unlockedDetailTablesOf(
 /**
  * [#48061] The served group that places `child` through `field` and says why
  * its rows may stay editable while the record waits for approval
- * (`detailEditableWhilePendingReason`), or `undefined`. A group naming the bare
- * child answers for each of its lookups, as it places each. Read before the
- * parse that refuses a blank reason, so a blank one acknowledges nothing here.
+ * (`detailEditableWhilePendingReason`), or `undefined`. Where two groups name
+ * the relationship, the record page and the forms draw the table in the FIRST,
+ * so only that one's reason counts. A group naming the bare child answers for
+ * each of its lookups it places. Read before the parse that refuses a blank
+ * reason, so a blank one acknowledges nothing here.
  */
 function acknowledgingGroupOf(
   groups: unknown,
   child: string,
   field: string,
 ): { group: AnyRec; reason: string } | undefined {
-  for (const group of recordsOf(groups)) {
-    const reason = group.detailEditableWhilePendingReason;
-    if (typeof reason !== 'string' || reason.trim() === '') continue;
-    if (fieldGroupsPlaceRelationship([group], child, field)) return { group, reason: reason.trim() };
-  }
-  return undefined;
+  const group = recordsOf(groups).find((g) => fieldGroupsPlaceRelationship([g], child, field));
+  const reason = group?.detailEditableWhilePendingReason;
+  if (!group || typeof reason !== 'string' || reason.trim() === '') return undefined;
+  return { group, reason: reason.trim() };
 }
 
 /**
