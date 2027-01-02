@@ -76,6 +76,7 @@ const CALLED_WITH: Readonly<Record<BundledHandler['slot'], string>> = {
   hook: 'a hook calls it as `(ctx)`',
   action: 'an action calls it as `(input, ctx)`',
   job: 'a job calls it as `(ctx)`',
+  'upgrade script': 'an upgrade script calls it as `(ctx)`',
   flow: 'a step of a flow calls it as `(ctx)`',
 };
 
@@ -93,6 +94,7 @@ export function checkHandlerTypes(configPath: string, bundled: readonly BundledH
     "import type { JobContext } from '@objectstack/spec/system';",
     // Only then: an app may still install a `spec` without it.
     ...(bundled.some(({ slot }) => slot === 'flow') ? ["import type { FlowScriptContext } from '@objectstack/spec/automation';"] : []),
+    ...(bundled.some(({ slot }) => slot === 'upgrade script') ? ["import type { UpgradeScriptContext } from '@objectstack/spec/system';"] : []),
     'export declare const anyHook: HookContext;',
     ...bundled.map(({ context }, i) => `export declare const context${i}: ${context};`),
   ].join('\n');
@@ -174,7 +176,7 @@ export function checkHandlerTypes(configPath: string, bundled: readonly BundledH
       // The untyped context of an in-process handler is a fair way to write a hook too, but not one with `batch: true`.
       .filter((member) => !given.getProperty(member) && !(slot === 'hook' && !batch && anyHook.getProperty(member)));
     if (missing.length > 0) {
-      return `needs ${missing.map((member) => `\`ctx.${member}\``).join(', ')}, which ${slot === 'action' ? 'an action' : slot === 'flow' ? 'a script step' : `a ${slot}`}${batch ? ' with `batch: true`' : ''} does not have.`;
+      return `needs ${missing.map((member) => `\`ctx.${member}\``).join(', ')}, which ${slot === 'action' ? 'an action' : slot === 'flow' ? 'a script step' : slot === 'upgrade script' ? 'an upgrade script' : `a ${slot}`}${batch ? ' with `batch: true`' : ''} does not have.`;
     }
     // A context type of the app's own is held to its members alone: how it
     // spells `api` is its own affair. The platform's type names the object.

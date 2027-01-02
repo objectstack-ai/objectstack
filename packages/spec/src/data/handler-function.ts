@@ -65,7 +65,7 @@ export const actionScriptCapabilities = z.array(z.enum(HookBodyCapability.option
     : HookBodyCapability.def.error?.(issue as never)),
 }));
 
-type Slot = 'hook' | 'action' | 'job';
+type Slot = 'hook' | 'action' | 'job' | 'upgrade script';
 
 interface HandlerSlots {
   handler?: unknown;
@@ -100,6 +100,11 @@ export function refuseHandlerFunctionContradictions(slot: Slot) {
       ctx.addIssue({ code: 'custom', path, message });
     };
 
+    if (slot === 'upgrade script' && def.handler !== undefined && !isFunction) {
+      refuse(['handler'],
+        'The `handler` of an upgrade script is a function that a file in `logic/` exports, not a name.');
+      return;
+    }
     if (slot === 'action' && def.handler !== undefined && !isFunction) {
       refuse(['handler'],
         'The `handler` of an action is a function that a file in `logic/` exports, not a name. To call a registered '
@@ -128,7 +133,7 @@ export function refuseHandlerFunctionContradictions(slot: Slot) {
         return;
       }
       refuse(['capabilities'],
-        `${slot === 'action' ? 'An' : 'A'} ${slot} whose \`handler\` is a function states what its script may use: add \`capabilities\`, for example `
+        `${slot === 'action' || slot === 'upgrade script' ? 'An' : 'A'} ${slot} whose \`handler\` is a function states what its script may use: add \`capabilities\`, for example `
         + '`capabilities: [\'api.read\']`, or `capabilities: []` when it uses nothing.');
     }
     if (def.body !== undefined) {
@@ -145,7 +150,7 @@ export function refuseHandlerFunctionContradictions(slot: Slot) {
           + 'action, a job or a flow.');
       }
     }
-    if (slot !== 'job' && def.timeoutMs !== undefined
+    if (slot !== 'job' && slot !== 'upgrade script' && def.timeoutMs !== undefined
       && !(Number.isInteger(def.timeoutMs) && def.timeoutMs > 0 && def.timeoutMs <= BODY_TIMEOUT_MAX_MS)) {
       refuse(['timeoutMs'],
         `\`timeoutMs\` beside a \`handler\` function limits a sandboxed script: a whole number of milliseconds from 1 `

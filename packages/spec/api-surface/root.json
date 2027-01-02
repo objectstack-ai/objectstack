@@ -179,6 +179,7 @@
     "defineStack (function)",
     "defineTool (function)",
     "defineTranslationBundle (function)",
+    "defineUpgradeScript (function)",
     "defineView (function)",
     "defineViewItem (function)",
     "defineWebhook (function)",

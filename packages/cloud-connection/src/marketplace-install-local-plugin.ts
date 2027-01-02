@@ -3877,6 +3877,35 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }
         }
 
+        // 1c-upgrade-scripts. [#48137] A PACKAGE WITH UPGRADE SCRIPTS IS REFUSED
+        //     while this platform has no runner for them: admitted, it would
+        //     put the new version over rows its scripts were written to
+        //     correct, and nothing would say so. The unmanaged mode is refused
+        //     too, so the answer does not depend on it. This block goes when
+        //     the runner lands.
+        {
+            const scriptsOf = (body: unknown): unknown[] =>
+                isPlainObject(body) && Array.isArray((body as any).upgradeScripts) ? (body as any).upgradeScripts : [];
+            const delivered: unknown[] = [manifest, ...(Array.isArray(manifest.packages)
+                ? manifest.packages.map((entry: unknown) => (isPlainObject(entry) ? (entry as any).manifest : undefined))
+                : [])];
+            const scripts = [...new Set(delivered
+                .flatMap((body) => [...scriptsOf(body), ...scriptsOf(isPlainObject(body) ? flattenPackageBody(body as any) : undefined)])
+                .map((script) => String(isPlainObject(script) ? (script as any).name : script)))];
+            if (scripts.length > 0) {
+                return c.json({
+                    success: false,
+                    error: {
+                        code: UNRUNNABLE_REFUSAL_CODE,
+                        message: `Package '${manifestId}' cannot be installed: it carries upgrade scripts (${scripts.join(', ')}), `
+                            + 'and this platform release does not run them yet, so the rows they correct would stay wrong. '
+                            + 'Install it on a release that runs upgrade scripts. Nothing was installed or written.',
+                        details: { upgradeScripts: scripts },
+                    },
+                }, UNRUNNABLE_REFUSAL_STATUS);
+            }
+        }
+
         // 1c-arrangement. [ADR-0146 D10] ⭐ THE WHOLE ARRANGEMENT OF AN EXTENDED
         //     OBJECT is the paired `.custom` package's, judged where the `__c`
         //     reservation is and for the same reason: before the manifest

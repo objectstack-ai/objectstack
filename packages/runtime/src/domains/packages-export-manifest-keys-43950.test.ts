@@ -104,6 +104,7 @@ const LEFT_OUT: Record<string, [value: unknown, entry: Record<string, unknown>]>
     devLogins: [[{ email: 'a@example.com', password: MARK }], { count: 1, reason: 'deployment_settings' }],
     demoStaff: [[{ email: 'b@example.com', name: MARK }], { count: 1, reason: 'deployment_settings' }],
     devPlugins: [[MARK], { count: 1, reason: 'code' }],
+    upgradeScripts: [[{ name: MARK, body: { language: 'js', source: MARK } }], { count: 1, reason: 'code' }],
     syncable: [true, { count: 1, reason: 'not_supported' }],
 };
 

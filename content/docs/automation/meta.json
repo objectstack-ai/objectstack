@@ -10,6 +10,7 @@
     "webhooks",
     "connectors",
     "jobs",
+    "upgrade-scripts",
     "email-templates"
   ]
 }

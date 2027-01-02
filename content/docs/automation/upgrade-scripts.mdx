@@ -1,0 +1,134 @@
+---
+title: Upgrade scripts — correct existing records in a new release
+navTitle: Upgrade Scripts
+description: Ship a script with a package release that corrects the records earlier versions wrote. What an author writes, what the build refuses, and how long a script stays in the package.
+---
+
+A new release of a package sometimes needs the records of the old one changed:
+a field that was optional is now filled, or two states became one. An **upgrade
+script** is the code for that. You write it in the package, and the platform
+runs it after the upgrade, once in each organization, one batch at a time.
+
+<Callout type="warn">
+**This release checks and builds upgrade scripts, and does not run them yet.** Until a
+release that does, installing a package that carries one is refused with
+`422 VALIDATION_ERROR`, and nothing is written. An app started from its own
+artifact with `os start` starts, and its scripts do not run.
+</Callout>
+
+## Write a script
+
+The code of one batch is a function that a file of `logic/` exports:
+
+```typescript
+// src/logic/fill-invoice-owner.ts
+import type { UpgradeScriptContext } from '@objectstack/spec/system';
+
+const LIMIT = 200;
+
+export async function fillInvoiceOwner(ctx: UpgradeScriptContext<string>) {
+  const ownerless = { owner_id: { $null: true } };
+  const invoices = ctx.api.object('crm_invoice');
+  const rows = await invoices.find({
+    where: ctx.cursor ? { ...ownerless, id: { $gt: ctx.cursor } } : ownerless,
+    fields: ['id', 'crm_account'],
+    orderBy: [{ field: 'id', order: 'asc' }],
+    limit: LIMIT,
+  });
+  const writes = [];
+  for (const row of rows) {
+    const account = await ctx.api.object('crm_account').findOne({ where: { id: row.crm_account } });
+    if (account?.owner_id) writes.push({ where: { id: row.id, ...ownerless }, data: { owner_id: account.owner_id } });
+  }
+  if (writes.length > 0) await invoices.updateEach(writes);
+  return { cursor: rows.at(-1)?.id ?? ctx.cursor, done: rows.length < LIMIT, skipped: rows.length - writes.length };
+}
+```
+
+The package names it in `upgradeScripts`:
+
+```typescript
+// objectstack.config.ts
+import { defineStack, defineUpgradeScript } from '@objectstack/spec';
+import { fillInvoiceOwner } from './src/logic/fill-invoice-owner.js';
+
+export default defineStack({
+  // …
+  upgradeScripts: [
+    defineUpgradeScript({
+      name: 'fill_invoice_owner',
+      version: '7.3.0',
+      description: 'Gives an invoice without an owner the owner of its account.',
+      objects: ['crm_invoice'],
+      handler: fillInvoiceOwner,
+      capabilities: ['api.read', 'api.write'],
+    }),
+  ],
+});
+```
+
+| Key | What it says |
+|:--|:--|
+| `name` | Unique in the package for ever. What has run is recorded under it, so never reuse or rename it. |
+| `version` | The release that brings the script, as `x.y.z`. Older releases run first. |
+| `description` | One sentence for the administrator who decides on the upgrade. |
+| `objects` | The objects the script **writes**. Each is an object this package declares or extends, never a platform object. A write to any other object fails the batch. What it only reads is not listed. |
+| `handler` | The function. `os build` bundles it into the script's `body`, as it does for a [hook, action or job](/docs/automation/hook-bodies#shared-code--a-handler-from-logic). |
+| `capabilities` | What the function uses: `api.read`, `api.write`, `api.transaction`, `crypto.uuid`, `log`. |
+| `timeoutMs`, `memoryMb` | Limits of **one batch**. `timeoutMs` is at most 300000. The whole run has no limit. |
+
+## One batch
+
+`ctx.cursor` is `null` in the first batch, and then what the batch before
+returned as `cursor`. It is JSON of at most 2 KB, and it must differ from the one
+before while `done` is `false`. Return `done: true` when nothing is left. `skipped` is the
+number of records the batch looked at and left; the platform counts the changed
+ones itself.
+
+**Write a batch so that running it twice does no harm.** A server can stop in the
+middle of one, and then the batch starts again. The example does it with a
+condition beside the `id` of each write: a record that has an owner by now is
+left alone.
+
+A script cannot send mail or a notification, or write to a record's timeline, because a repeated
+batch would do so twice. It also cannot assign positions or permission sets.
+
+## What the build refuses
+
+`os validate` and `os build` refuse:
+
+- two scripts of one name;
+- a `version` above the version of the package;
+- a capability an upgrade script cannot have;
+- a field the script names that the package's own object does not declare;
+- an object in `objects` that the package neither declares nor extends;
+- a write to an object that `objects` does not list.
+
+The checks on fields and writes read the names written out in the calls. A computed name is not
+found there, and fails when the script runs.
+
+`os build` also writes the first platform release that runs scripts, `>=19.2.0`, into
+`engines.platform` of the artifact, and prints a line when it does. If the range
+you state admits only older releases, the build stops.
+
+## How long a script stays
+
+Keep a script in the package after its release. A customer on 7.2 may upgrade to
+7.4 directly, and needs the script of 7.3.
+
+For the same reason, **keep every object and field a script uses declared for as long as the
+script is there**, even if nothing else uses it any more. The build refuses the package when an object in
+`objects` is gone, or a field of the package's own object that it finds named in a call on that object: in a
+condition, in `fields`, in the order, or in the data of a write. It does not find every name.
+
+- Do not count on it for an object a script only reads, a field added to another package's object, a computed
+  name or a name handed to a function. Without one of those the script fails when it runs.
+- Do not count on it either for a field the script only takes from a record it has read, and there the script
+  does not fail: the field is empty, and the script may finish with its work not done. Name a field of your own
+  object in `fields`, and the build finds it.
+
+A script that has finished in an organization is not run there again, even if its
+text changes. For new work, write a new script under a new name.
+
+An [unmanaged copy](/docs/deployment/install-modes) follows no upgrade, so its
+scripts never run.

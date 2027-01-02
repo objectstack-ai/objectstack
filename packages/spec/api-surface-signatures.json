@@ -25,6 +25,7 @@
   "defineStack": "sha256:4d36d9603c011c44",
   "defineTool": "sha256:47ab5254a14f1cf5",
   "defineTranslationBundle": "sha256:2716798bbd575af2",
+  "defineUpgradeScript": "sha256:3afd9ffd4ce37bab",
   "defineView": "sha256:00cf9d0d2f44e843",
   "defineViewItem": "sha256:7043cc1e7214215d",
   "defineWebhook": "sha256:2140f9f797563709"

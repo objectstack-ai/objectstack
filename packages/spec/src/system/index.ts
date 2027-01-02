@@ -130,6 +130,7 @@ export * from './settings-client.zod';
 export * from './job.zod';
 export * from './job.metadata-form';
 export type { JobContext } from './job-context';
+export * from './upgrade-script.zod';
 export * from './worker.zod';
 export * from './notification.zod';
 export * from './translation.zod';
