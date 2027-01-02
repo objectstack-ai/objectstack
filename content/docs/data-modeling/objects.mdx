@@ -471,10 +471,23 @@ object extension adds lookups of its own, at a place in the list:
 owningCompany: { inheritFrom: [{ field: 'quote', before: 'contract' }] }
 ```
 
-The company is read once, at create. A record created while the organization had no
-company, sample data loaded before the business units among them, stays empty until
-a system write names one. Changing the owner, the master or a source
-document later leaves it, and an ordinary edit cannot set it. The record scope
+The company is read at create, and once more for a record that has none: **when an
+update gives such a record an owner, it gets its company then**, from the list above
+without line 4 and without the person who writes. That covers a lead taken from a queue,
+**Change Owner**, an edit, an import, a flow and an update of many records by a
+condition. The company is written together with the owner, and the writer needs no right
+to move records for it. An owner who is in no company leaves it empty, and the next
+owner is asked again. Where the company already holds the record's value of a field that
+is unique in it, the whole update is refused.
+
+**A company that is there stays.** Changing the owner, the master or a source document
+later leaves it, also where the record went back to its queue and somebody of another
+company takes it, and an ordinary edit cannot set it. A record created while the
+organization had no company, sample data loaded before the business units among them,
+stays empty until it gets another owner or a system write names one. On a database that
+cannot lock rows (the in-memory driver), an update of many records leaves out a
+record that got its company from somebody else at the same moment; the count it answers
+says how many it wrote. The record scope
 `company` ([the rule](/docs/permissions/permission-sets#one-company-of-a-group)), a default
 visibility that says [own company](/docs/permissions/sharing-rules#own-company), a sharing rule that
 shares only within the record's company (`withinRecordCompany`, below), and a row rule or a

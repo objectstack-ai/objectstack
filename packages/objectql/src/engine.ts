@@ -961,7 +961,7 @@ export class ObjectQL implements IObjectQLEngine {
     event: 'afterUpdate' | 'afterDelete',
     rows: Record<string, unknown>[],
     batchCtx: HookContext,
-    payload?: Record<string, unknown>,
+    payload?: Parameters<typeof buildPerRowAfterContexts>[4],
   ): HookContext[] {
     // [#25522 cut 6] The body moved to `engine-hook-dispatch.ts`, its docblock with it (see `HookDispatchHost`).
     const readRegistry = () => this._registry;
