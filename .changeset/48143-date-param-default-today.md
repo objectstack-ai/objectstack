@@ -9,7 +9,7 @@ feat(ui): a date asked for in an action's dialog can open on today
 
 Clause-②: yes (widening)
 Metadata-protocol: added
-Skills-docs: follow-up owed
+Skills-docs: follow-up #48236
 
 - An action's inline `date` param takes a CEL expression as its `defaultValue`, worked out each time the dialog opens: `{ dialect: 'cel', source: 'today()' }`, or `daysFromNow(7)`. The day is the organization's, in its time zone.
 - The dialog of a selection of records does the same with the `default` of a `bulkActionDefs` param. That key already accepted the expression, and the dialog put it into the field as written instead of the day.
