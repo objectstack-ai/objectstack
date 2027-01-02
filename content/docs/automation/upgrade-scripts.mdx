@@ -116,8 +116,10 @@ you state admits only older releases, the build stops.
 Keep a script in the package after its release. A customer on 7.2 may upgrade to
 7.4 directly, and needs the script of 7.3.
 
-For the same reason, **keep an object or a field declared for as long as a script
-names it**, even if nothing else uses it any more. The build refuses the package otherwise.
+For the same reason, **keep an object a script writes, or a field it names, declared for as
+long as the script is there**, even if nothing else uses it any more. The build refuses the package
+otherwise. It does not check an object a script only reads, and the script fails without it when it
+runs: keep that one declared too.
 
 A script that has finished in an organization is not run there again, even if its
 text changes. For new work, write a new script under a new name.
