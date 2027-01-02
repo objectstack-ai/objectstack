@@ -2653,6 +2653,14 @@ const PROTOCOL_MAJOR_CHILD =
   '}\n';
 
 /**
+ * The majors already evaluated, by the module's whole text. The reader takes that text
+ * and nothing else, so equal text is the same answer at any rev and in any repository.
+ * Only an answer is kept: a refusal is evaluated again. The self-test asks for the same
+ * few texts in dozens of fixtures, and each answer costs a node process.
+ */
+const protocolMajorOfText = new Map();
+
+/**
  * The `PROTOCOL_MAJOR` a rev implements: `PROTOCOL_SOURCE` read at that rev and
  * EVALUATED by `loadProtocolMajor`, never re-parsed here. `problem` is set, and
  * `major` null, when the file is missing or the reader refuses -- a red in `scan()`.
@@ -2663,6 +2671,7 @@ export function protocolMajorAt(rev, cwd) {
   const fail = (why) => ({ major: null, problem: `cannot read PROTOCOL_MAJOR at ${rev}: ${why}` });
   const text = showOrNull(rev, PROTOCOL_SOURCE, cwd);
   if (text === null) return fail(`${PROTOCOL_SOURCE} does not exist there.`);
+  if (protocolMajorOfText.has(text)) return { major: protocolMajorOfText.get(text), problem: null };
   const dir = mkdtempSync(join(tmpdir(), 'adr0087-protocol-major-'));
   try {
     const file = join(dir, 'protocol-version.ts');
@@ -2677,6 +2686,7 @@ export function protocolMajorAt(rev, cwd) {
       const said = `${r.stderr ?? ''}${r.error ? String(r.error) : ''}`.trim().split('\n')[0];
       return fail(`${PROTOCOL_SOURCE} did not evaluate to a major (${said || `exit ${r.status}, output "${out}"`}).`);
     }
+    protocolMajorOfText.set(text, Number(out));
     return { major: Number(out), problem: null };
   } finally {
     rmSync(dir, { recursive: true, force: true });
