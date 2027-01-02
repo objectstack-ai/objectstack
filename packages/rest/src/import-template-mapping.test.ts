@@ -76,6 +76,25 @@ describe('[#44963] the columns of a mapping\'s template', () => {
     expect(columns.map((c) => c.description)).toEqual(['first: Given name\nlast: Family name', 'last: Family name', 'Excluding tax', undefined]);
   });
 
+  it('[#47115] shows the app\'s example where the column holds the whole value of one field', () => {
+    const schema = { fields: {
+      first: { type: 'text', placeholder: 'Mary Ann' }, last: { type: 'text', placeholder: 'Lovelace' }, code: { type: 'text', placeholder: 'ab-12' },
+      phone: { type: 'phone', placeholder: '010-5555 0100' },
+    } };
+    const columns = mappingTemplateColumns([
+      { source: 'Code', target: 'code' }, { source: 'Upper', target: 'code', transform: 'uppercase' },
+      { source: 'Shop', target: 'code', transform: 'map', params: { valueMap: { East: 'e' } } },
+      // "Mary Ann" holds the separator, so the import would cut it in two.
+      { source: 'Name', target: ['first', 'last'], transform: 'split' },
+      { source: 'Pair', target: ['first', 'last'], transform: 'split', params: { separator: ';' } },
+      { source: ['Area', 'Number'], target: 'phone', transform: 'join', params: { separator: '-' } },
+    ], describeTemplateColumns(schema, Object.keys(schema.fields)), { schema });
+    expect(columns.map((c) => [c.header, c.example])).toEqual([
+      ['Code', 'ab-12'], ['Upper', 'AB-12'], ['Shop', 'East'], ['Name', 'Sample Lovelace'], ['Pair', 'Mary Ann;Lovelace'],
+      ['Area', '+1 202 555 0100'], ['Number', '+1 202 555 0100'],
+    ]);
+  });
+
   it('leaves out a column whose field the caller may not write', () => {
     expect(columnsOf([{ source: 'Client', target: 'code' }, { source: 'Pay', target: 'salary' }], ['salary']).map((c) => c.header)).toEqual(['Client *']);
   });

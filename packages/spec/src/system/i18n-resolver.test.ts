@@ -4671,6 +4671,29 @@ describe('translateObject — a field\'s translated help is served on `descripti
     expect(en.credit_limit.nullLabel).toBe('Unlimited');
   });
 
+  it('serves the translated `placeholder` where the field authors one, and gives none where it does not (#47115)', () => {
+    const packaged = {
+      name: 'rate',
+      fields: {
+        week: { name: 'week', type: 'text', label: 'Week', placeholder: '2026-W46' },
+        note: { name: 'note', type: 'text', label: 'Note', placeholder: 'Dry bulk, CFR' },
+        bare: { name: 'bare', type: 'text', label: 'Bare' },
+      },
+    };
+    const bundle = {
+      'zh-CN': { objects: { rate: { fields: { note: { placeholder: '干散货,到岸价' }, bare: { placeholder: '无' } } } } },
+    } as unknown as TranslationBundle;
+    const zh = fieldsOf(translateObject(clone(packaged), bundle, { locale: 'zh-CN', packagedBase: packaged }));
+    expect(zh.note.placeholder).toBe('干散货,到岸价');
+    expect(zh.week.placeholder, 'no entry: the authored text stands').toBe('2026-W46');
+    expect('placeholder' in zh.bare, 'an entry alone gives a field none').toBe(false);
+    expect(unrecognizedKeys(zh.note)).toEqual([]);
+    // A tenant's own text is not replaced by the package's translation.
+    const edited = clone(packaged);
+    edited.fields.note.placeholder = 'Liquid bulk';
+    expect(fieldsOf(translateObject(edited, bundle, { locale: 'zh-CN', packagedBase: packaged })).note.placeholder).toBe('Liquid bulk');
+  });
+
   it('leaves a field with no bundle entry exactly as it came — the control', () => {
     const doc = clone(PACKAGED);
     const field = fieldsOf(translateObject(doc, BUNDLE, { locale: 'zh-CN', packagedBase: PACKAGED })).nickname;
