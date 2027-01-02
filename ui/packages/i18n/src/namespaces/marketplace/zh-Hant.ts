@@ -72,6 +72,11 @@ const zhHant = {
         versions: '版本',
         noApprovedVersions: '暫無已稽核版本。',
         prerelease: '預釋出',
+        notes: {
+          administrators: '管理員須知',
+          developers: '開發者說明',
+          onlyIn: '此說明僅提供{{languages}}',
+        },
         notInstallableHosted: '託管環境無法安裝',
         notInstallableHostedReason: '這是程式碼外掛：託管環境不執行程式碼外掛。請在自託管或企業版執行環境中安裝。',
         moreOptions: '更多安裝選項',

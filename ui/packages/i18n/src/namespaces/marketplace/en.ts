@@ -75,6 +75,11 @@ const en = {
         versions: 'Versions',
         noApprovedVersions: 'No approved versions.',
         prerelease: 'pre',
+        notes: {
+          administrators: 'For administrators',
+          developers: 'For developers',
+          onlyIn: 'This note is only available in {{languages}}',
+        },
         notInstallableHosted: 'Not installable on hosted',
         notInstallableHostedReason: 'A code plugin: hosted environments do not run code plugins. Install it on a self-hosted or Enterprise runtime.',
         moreOptions: 'More install options',

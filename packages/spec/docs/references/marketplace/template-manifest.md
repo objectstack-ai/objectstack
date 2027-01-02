@@ -59,6 +59,7 @@ objectstack.manifest.json — template / package source descriptor
 | **preview** | `{ screenshots?: string[]; demoUrl?: string }` | optional |  |
 | **scaffold** | `never` | optional | [REMOVED] `TemplateManifest.scaffold` was removed in @objectstack/spec 18 (ADR-0049) — nothing read it: create-objectstack never prompted for `scaffold.variables` nor ran `scaffold.postInstall`. Delete the key. |
 | **readmePath** | `string` | optional | Path (relative to manifest) to long-form README |
+| **releaseNotesPath** | `string` | optional | Path (relative to manifest) to the release notes of this version: one Markdown file, which may hold a part for administrators and a part for developers, each in several languages |
 
 ### Nested Shape: `TemplateManifest.translations[string]`
 

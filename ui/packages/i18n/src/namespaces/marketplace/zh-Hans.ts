@@ -77,6 +77,11 @@ const zh = {
         versions: '版本',
         noApprovedVersions: '暂无已审核版本。',
         prerelease: '预发布',
+        notes: {
+          administrators: '管理员须知',
+          developers: '开发者说明',
+          onlyIn: '此说明仅提供{{languages}}',
+        },
         notInstallableHosted: '托管环境无法安装',
         notInstallableHostedReason: '这是代码插件：托管环境不运行代码插件。请在自托管或企业版运行时中安装。',
         moreOptions: '更多安装选项',

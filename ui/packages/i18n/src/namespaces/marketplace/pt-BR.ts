@@ -117,6 +117,11 @@ const pt = {
       versions: "Versões",
       noApprovedVersions: "Sem versões aprovadas.",
       prerelease: "Pré-lançamento",
+      notes: {
+        administrators: "Para administradores",
+        developers: "Para desenvolvedores",
+        onlyIn: "Esta nota só está disponível em: {{languages}}",
+      },
       notInstallableHosted: "Não instalável em ambientes hospedados",
       notInstallableHostedReason: "Um plugin de código: ambientes hospedados não executam plugins de código. Instale-o em um runtime auto-hospedado ou Enterprise.",
       moreOptions: "Mais opções de instalação",

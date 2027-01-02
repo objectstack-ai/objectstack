@@ -5324,7 +5324,7 @@ be refused until that widening is accepted, instead of saying it would apply.
 | `--icon-file <path>` | — | Local PNG/JPEG/WebP/SVG (≤256 KB) uploaded to the icon CDN, which returns a stable URL and rewrites `icon_url` for you. Mutually exclusive with `--icon-url` |
 | `--homepage-url <url>` | — | Public project / docs URL, surfaced in the catalog |
 | `--license <spdx>` | — | SPDX identifier (`Apache-2.0`, `MIT`, …) |
-| `-n, --note <markdown>` | — | Release notes |
+| `-n, --note <markdown>` | — | Release notes. Default: the file `releaseNotesPath` names in `objectstack.manifest.json` |
 | `--timeout <ms>` | `OS_CLOUD_TIMEOUT_MS` | HTTP timeout in milliseconds, default `120000`. `0` disables it |
 
 **Every id is held to one rule, whichever source it came from.** An explicit,
@@ -5345,8 +5345,8 @@ and rebuild.
 
 **`objectstack.manifest.json` supplies the listing fields.** When that file is
 present in the working directory, publish reads `manifestId`, `displayName`,
-`description`, `tags`, `iconUrl`, `homepageUrl`, `license`, `readmePath`, a
-`translations` map and the marketplace facets — `businessFunctions`,
+`description`, `tags`, `iconUrl`, `homepageUrl`, `license`, `readmePath`,
+`releaseNotesPath`, a `translations` map and the marketplace facets — `businessFunctions`,
 `industries`, `solutionType` and `maturity` — from it, so a listing need not be
 retyped as flags on every publish. **CLI flags always win.** Each facet is
 checked against the spec's schema before anything is sent, and a declared
@@ -5355,7 +5355,11 @@ install mode, a `connector` a declared connector. The retired `category` — in
 the file, or as `--category` — is refused before any network call, with the
 facets that replace the value it held, and so is a `visibility` in the file
 (pass `--visibility`) and a `publisher` in the file (the platform assigns the
-trust tier from your credentials). The retired `name`, `specVersion`, `skills`,
+trust tier from your credentials). Release notes that hold a part for
+administrators and a part for developers are checked before any network call, in
+the file and in `--note`
+([the form](/docs/deployment/marketplace-handbook#release-notes-for-two-readers)).
+The retired `name`, `specVersion`, `skills`,
 `scaffold` and `isStarter`, which never changed what publish sent, are named in
 a warning for deletion. `tags` has no flag and is
 sent as written: the control plane judges the list, and a refusal is its 400,

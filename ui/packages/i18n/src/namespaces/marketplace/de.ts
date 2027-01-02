@@ -113,6 +113,11 @@ const de = {
       versions: "Versionen",
       noApprovedVersions: "Keine genehmigten Versionen.",
       prerelease: "Vorab",
+      notes: {
+        administrators: "Für Administratoren",
+        developers: "Für Entwickler",
+        onlyIn: "Dieser Hinweis ist nur verfügbar auf: {{languages}}",
+      },
       notInstallableHosted: "Nicht in gehosteten Umgebungen installierbar",
       notInstallableHostedReason: "Ein Code-Plugin: Gehostete Umgebungen führen keine Code-Plugins aus. Installieren Sie es auf einer selbst gehosteten oder Enterprise-Laufzeit.",
       moreOptions: "Weitere Installationsoptionen",

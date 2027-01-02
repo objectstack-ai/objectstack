@@ -186,6 +186,8 @@ export const TemplateManifestSchema = lazySchema(() =>
       isStarter: retiredKey(retiredTemplateManifestKeyGuidance('isStarter')),
       readmePath: z.string().optional()
         .describe('Path (relative to manifest) to long-form README'),
+      releaseNotesPath: z.string().optional()
+        .describe('Path (relative to manifest) to the release notes of this version: one Markdown file, which may hold a part for administrators and a part for developers, each in several languages'),
     })
     .describe('objectstack.manifest.json — template / package source descriptor')
 );
