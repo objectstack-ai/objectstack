@@ -642,15 +642,22 @@ an environment scope (no `X-Environment-Id` header and no hostname mapping).
 ## Size Limit Errors (413)
 
 `PAYLOAD_TOO_LARGE` is an [error-code ledger](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/error-code-ledger.md) code, listed
-under each package that answers it — `@objectstack/rest` and `@objectstack/service-storage` — not a
-standard-catalog member, so its status is published here rather than inherited from a category.
-The standard catalog names no `413` member.
+under each package that answers it — `@objectstack/rest`, `@objectstack/service-storage`,
+`@objectstack/plugin-hono-server` and `@objectstack/cloud-connection` — not a standard-catalog
+member, so its status is published here rather than inherited from a category. The standard
+catalog names no `413` member.
 
 ### `PAYLOAD_TOO_LARGE`
 
 **HTTP Status:** 413  
 **Cause:** The request carries more than its door accepts:
 
+- **A request body over the server's limit**: 10 MiB unless the operator sets
+  [`OS_HTTP_MAX_BODY_BYTES`](/docs/deployment/environment-variables). File uploads and package
+  installs have limits of their own, below.
+- **A package install over 32 MiB** (`POST /api/v1/marketplace/install-local`, which
+  `os package install` calls with a file). When `OS_HTTP_MAX_BODY_BYTES` is higher, that value is
+  the limit. Nothing is installed.
 - **An upload over the File Storage settings' `max_upload_mb`.** The presigned-upload door (the
   declared `size`), the chunked-upload start (the declared `totalSize`), the local adapter's raw
   upload (the body) and the chunk door (the bytes the upload already holds plus the chunk) refuse
@@ -662,9 +669,11 @@ The standard catalog names no `413` member.
 - **An export whose file would be larger than 150 MB**
   ([how many rows an export holds](/docs/api/data-api#how-many-rows-an-export-holds)).
 
-**Fix:** Raise the setting (or, with nothing saved, the host's `maxUploadMb`) or send a smaller
-file; split the import across requests; export fewer rows or fewer columns. Resending
-the same request cannot succeed.  
+**Fix:** Send a smaller body or package, or have the operator raise `OS_HTTP_MAX_BODY_BYTES`, which
+raises the limit of every route that reads a body under it. For an upload, raise the setting (or,
+with nothing saved, the host's `maxUploadMb`) or send a smaller file. Split the
+import across requests; export fewer rows or fewer columns. Resending the same request cannot
+succeed.  
 **Retry:** `no_retry`
 
 ---
@@ -1087,7 +1096,7 @@ async function handleApiCall() {
 | 403 | `authorization` | `PERMISSION_DENIED`, `FIELD_NOT_ACCESSIBLE`, `LICENSE_REQUIRED`, `API_KEY_EXPIRED`, `API_KEY_INACTIVE`, `API_KEY_REVOKED` |
 | 404 | `not_found` | `RECORD_NOT_FOUND`, `OBJECT_NOT_FOUND`, `ENDPOINT_NOT_FOUND` |
 | 409 | `conflict` | `CONCURRENT_MODIFICATION`, `UNIQUE_VIOLATION`, `DELETE_RESTRICTED` |
-| 413 | `validation` | `PAYLOAD_TOO_LARGE` — an upload over the storage settings' `max_upload_mb`, an import over its row ceiling, or an export over 150 MB (see [above](#payload_too_large)) |
+| 413 | `validation` | `PAYLOAD_TOO_LARGE` — a request body over the server's limit, a package install over its own, an upload over the storage settings' `max_upload_mb`, an import over its row ceiling, or an export over 150 MB (see [above](#payload_too_large)) |
 | 422 | `validation` | `MISSING_REQUIRED_FIELD` on a `controlled_by_parent` detail whose stored reference to a required master is null; an optional master's empty reference is not an error (see [above](#missing_required_field)) — this row is an exception to the 400 row, not a second home for the code |
 | 429 | `rate_limit` | `RATE_LIMIT_EXCEEDED`, `QUOTA_EXCEEDED` |
 | 500 | `server` | `INTERNAL_ERROR`, `DATABASE_ERROR` |

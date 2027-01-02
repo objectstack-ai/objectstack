@@ -25,7 +25,7 @@
  * pinned by `rls-predicate.test.ts`'s import-graph assertion.
  */
 
-import { isPushdownableCel } from './cel-to-filter';
+import { isPushdownableCel, type CelFilterFieldTypes } from './cel-to-filter';
 
 /**
  * Recognize whether an RLS `using` / `check` expression matches one of the SHAPES
@@ -45,8 +45,12 @@ import { isPushdownableCel } from './cel-to-filter';
  * no longer aspirational. Until then the function had no non-test consumer
  * anywhere — a declared-but-never-read helper written to fix
  * declared-but-never-read.
+ *
+ * `options.fields` are the declared columns of the object the predicate is
+ * about, as {@link isPushdownableCel} takes them: with them a yes/no field may
+ * stand alone (`active`, `!record.active`), without them it is not supported.
  */
-export function isSupportedRlsExpression(expression: string): boolean {
+export function isSupportedRlsExpression(expression: string, options: { fields?: CelFilterFieldTypes } = {}): boolean {
   if (!expression || !expression.trim()) return false;
   // ADR-0058 D1: a single canonical shape gate. We bridge the legacy SQL-ish
   // subset (`=`, `IN`) to canonical CEL, then ask the ONE pushdown compiler
@@ -56,7 +60,7 @@ export function isSupportedRlsExpression(expression: string): boolean {
   // It is SHAPE-only: whether a referenced `current_user.*` variable is exposed
   // at runtime is a separate availability concern (an unexposed var fails closed
   // at resolution — see RLSCompiler.compileExpression).
-  return isPushdownableCel(sqlPredicateToCel(expression)).ok;
+  return isPushdownableCel(sqlPredicateToCel(expression), { fields: options.fields }).ok;
 }
 
 /**

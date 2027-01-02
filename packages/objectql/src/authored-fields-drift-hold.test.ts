@@ -58,6 +58,15 @@ describe('AuthoredFieldsDriftHold (#46638)', () => {
     expect(d.said).toEqual(['a: drop', expect.stringMatching(/^b: keep, /)]);
   });
 
+  it('keeps a table with a saved field that no longer takes effect, and only that table (#47834)', async () => {
+    const d = driver();
+    const hold = new AuthoredFieldsDriftHold([d]);
+    d.sync('a');
+    d.sync('b');
+    await hold.settle('read', new Set(['a']));
+    expect(d.said).toEqual([expect.stringMatching(/^a: keep, an earlier release saved fields/), 'b: drop']);
+  });
+
   it('a boot that stops first takes its marks off and says nothing', async () => {
     const d = driver();
     const hold = new AuthoredFieldsDriftHold([d]);

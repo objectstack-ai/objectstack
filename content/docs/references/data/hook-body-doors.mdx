@@ -8,26 +8,24 @@ description: "The two platform doors a sandboxed script body (a hook, action or 
 
 The two platform doors a sandboxed script body (a hook, action or job body)
 reaches for records it may not write itself: mail goes through the mail
-service, and a timeline entry goes through the activity door. A third one
-tells people: a notification goes through the messaging service to the in-app
-inbox. A body asks for each with its own capability token (`email.send`,
-`activity.append`, `notification.send`, `HookBodyCapability`), and calls
-it as `ctx.email.send(input)` / `ctx.activity.append(input)` /
-`ctx.notification.send(input)`. A fourth door only reads: the working days of
-a span, `ctx.workCalendar.workingDays(input)` (`calendar.read`).
+service, and a timeline entry goes through the activity door. A body asks for
+each with its own capability token (`email.send`, `activity.append`,
+`HookBodyCapability`), and calls it as `ctx.email.send(input)` /
+`ctx.activity.append(input)`. A third door only reads: the working days of a
+span, `ctx.workCalendar.workingDays(input)` (`calendar.read`).
 
 Each input below is what the BODY may say. What the platform says about the
 message or the entry is stamped by the door and is not an input: the sender,
 the user the mail is sent by, the organization it belongs to, the actor of a
-notification or a timeline entry, the origin naming the body that wrote it, and the
+timeline entry, the origin naming the body that wrote it, and the
 organization whose calendar is read. A key outside
 the shape is refused, never dropped, so a body that names one of those is
 told at the call.
 
 A message cannot be taken back, so mail is sent from an action or a job
 body, never from a hook body; mail on a record change goes through an
-action, a job or a flow. A notification and a timeline entry are written with
-the write that runs the body, and commit or roll back with it.
+action, a job or a flow. A timeline entry is written with the write that
+runs the body, and commits or rolls back with it.
 
 <Callout type="info">
 **Source:** `packages/spec/src/data/hook-body-doors.zod.ts`
@@ -36,8 +34,8 @@ the write that runs the body, and commit or roll back with it.
 ## TypeScript Usage
 
 ```typescript
-import { BodyActivityAppendInputSchema, BodyDoorRecordRefSchema, BodyMailSendInputSchema, BodyNotificationSendInputSchema, BodyWorkingDaysInputSchema } from '@objectstack/spec/data';
-import type { BodyActivityAppendInput, BodyDoorRecordRef, BodyMailSendInput, BodyNotificationSendInput, BodyWorkingDaysInput } from '@objectstack/spec/data';
+import { BodyActivityAppendInputSchema, BodyDoorRecordRefSchema, BodyMailSendInputSchema, BodyWorkingDaysInputSchema } from '@objectstack/spec/data';
+import type { BodyActivityAppendInput, BodyDoorRecordRef, BodyMailSendInput, BodyWorkingDaysInput } from '@objectstack/spec/data';
 
 // Validate data
 const result = BodyActivityAppendInputSchema.parse(data);
@@ -103,32 +101,6 @@ ctx.email.send input: a message an action or a job body hands to the mail servic
 | **related** | `{ object: string; id: string }` | optional | The record the message is about |
 
 ### Nested Shape: `BodyMailSendInput.related`
-
-| Property | Type | Required | Description |
-| :--- | :--- | :--- | :--- |
-| **object** | `string` | ✅ | Object name of the record |
-| **id** | `string` | ✅ | Record id |
-
-
----
-
-## BodyNotificationSendInput
-
-ctx.notification.send input: one notification a script body sends to the in-app inbox of people of its organization; it commits or rolls back with the write that runs the body.
-
-### Properties
-
-| Property | Type | Required | Description |
-| :--- | :--- | :--- | :--- |
-| **recipients** | `string \| string[]` | ✅ | Who is told: a user id or an audience selector (position:NAME, role:NAME, team:ID, org:members, owner_of:OBJECT:ID, queue:NAME, queue_of:OBJECT:ID), or a list of them |
-| **title** | `string` | ✅ | Title of the notification |
-| **message** | `string` | optional | Text of the notification |
-| **topic** | `string` | optional | Topic that preferences and templates pick the notification by; `notify` when absent. One the deployment lists as mandatory is refused |
-| **severity** | `Enum<'info' \| 'warning' \| 'critical'>` | optional | How urgent it is; `info` when absent |
-| **related** | `{ object: string; id: string }` | optional | The record the notification is about, opened by a click on it |
-| **actionUrl** | `string` | optional | Where a click leads instead of the related record: a path that starts with /, or an http(s) address |
-
-### Nested Shape: `BodyNotificationSendInput.related`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |

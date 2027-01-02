@@ -1,0 +1,7 @@
+{
+  "file": "packages/plugins/plugin-auth/src/directory-remembered-ids.ts",
+  "adrs": [
+    "ADR-0166"
+  ],
+  "invariant": "ADR-0166 D8 rules 5 and 11 — every removal of a binding of a bind-only provider leaves the vendor's id behind as a keyed digest, in the deletion's own unit of work, so that a directory sync does not create the person again. The id itself is never stored, and nothing says whose it was."
+}

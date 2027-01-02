@@ -270,7 +270,7 @@ const GATES: GateRow[] = [
 ];
 
 /** `apply`'s refusals that are not a drop gate's. */
-const NOT_A_DROP_GATE = ['refused_unloadable_host_config', 'refused_installed_packages_not_read'];
+const NOT_A_DROP_GATE = ['refused_unloadable_host_config', 'refused_installed_packages_not_read', 'refused_saved_changes_not_read'];
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -278,6 +278,8 @@ const NOT_A_DROP_GATE = ['refused_unloadable_host_config', 'refused_installed_pa
 
 let flushSchemaDdl: ReturnType<typeof vi.fn>;
 let applyMigrationEntries: ReturnType<typeof vi.fn>;
+
+const SAVED_CHANGES_READ = { [Symbol.for('objectstack.objectql.savedMetadata')]: { reading: () => ({ state: 'read', notRead: [] }) } };
 
 /** Boot a stack whose drift is `drift` and whose `objectql` service reads `db`; answer the engine. */
 function bootOver(drift: Entry[], db: DatabaseState): Engine {
@@ -305,7 +307,8 @@ function bootOver(drift: Entry[], db: DatabaseState): Engine {
     nonObjectTables: [],
     tableAbsent: () => false,
     allObjects: () => [],
-    kernel: { getService: (name: string) => (name === 'objectql' ? engine : undefined) },
+    // [#47834] …which read every change saved in Studio.
+    kernel: { getService: (name: string) => (name === 'objectql' ? Object.assign(engine, SAVED_CHANGES_READ) : undefined) },
     flushSchemaDdl,
     applyMigrationEntries,
     shutdown: async () => {},

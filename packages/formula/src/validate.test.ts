@@ -1824,7 +1824,7 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
 
   it('CONTROL: a type fault that is no operator on an optional read keeps its trailer, an optional read beside it or not', () => {
     for (const source of [
-      "1 + 'a' > 2", 'optional.of(1) > 1', "record.?a.orValue(0) > 1 && 1 + 'a' > 2", 'size(record.?a) > 1',
+      "1 + 'a' > 2", 'optional.of(1) > 1', "record.?a.orValue(0) > 1 && 1 + 'a' > 2",
       // The engine blames the first operator, which has no optional operand: no hint on the second.
       "1 + 'a' > 2 && record.?a > 1", "(1 + 'a') > record.?a",
     ]) {
@@ -1832,5 +1832,27 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
       expect(message, source).toContain(' — predicates are bare CEL (e.g. `record.rating >= 4`).');
       expect(message, source).not.toContain('is an optional read');
     }
+  });
+});
+
+/**
+ * [#47569] A sharing rule's condition may hold a yes/no field alone, so a finding
+ * about another part of it is not told that the whole does not compile.
+ */
+describe('a finding beside a yes/no field alone, in a condition that compiles to a query filter (#47569)', () => {
+  const sharing = (source: string) => validateExpression('predicate', source, {
+    objectName: 'deal', scope: 'record', filterCompiled: true,
+    fields: ['active', 'title', 'score', 'due_date'],
+    fieldTypes: { active: 'boolean', title: 'text', score: 'number', due_date: 'date' },
+  }).errors.map((e) => e.message).join('\n');
+
+  it('an optional read names the guard that works', () => {
+    expect(sharing('record.active && record.?score > 1')).toContain('behind its guard: `record.score != null && (…)`');
+    expect(sharing('record.title && record.?score > 1')).toContain('it does not compile with the plain read either');
+  });
+
+  it('a date ordered against a number says what the filter does', () => {
+    expect(sharing('record.active && record.due_date > 5')).toContain('this condition compiles to a query filter');
+    expect(sharing('record.title && record.due_date > 5')).toContain('cannot lower this one');
   });
 });

@@ -770,6 +770,7 @@ export const ERROR_CODE_LEDGER = {
     'PHONE_NOT_ENABLED',
     'ROLE_NOT_FOUND',             // [#24750] 400 on /organization/invite-member and /organization/update-member-role: the requested membership role is outside the closed vocabulary, refused before any invitation or membership row is written; better-auth's code, stamped by plugin-auth on the invite door (`invite-role-not-found-code.ts`), pass-through from better-auth on update-member-role
     'SAML_REGISTER_FAILED',
+    'SIGN_IN_METHOD_HELD',        // 403 on a provider sign-in of a linked account whose binding a directory sync holds (ADR-0166 D8 rule 10, `directory-hold.ts`); the callback redirects to the login page with it as `error`, and only an administrator, or the person being found in the directory again, ends it
     'SELF_REGISTRATION_CLOSED',   // [#11739] audience posture invite_only: self-registration is closed (no pending invitation for this address)
     'SSO_REGISTER_FAILED',
     'SSO_REGISTER_FORBIDDEN',
