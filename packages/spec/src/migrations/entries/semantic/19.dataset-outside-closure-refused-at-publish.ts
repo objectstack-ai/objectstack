@@ -12,7 +12,7 @@ export const entry: SemanticMigration = {
   id: 'dataset-outside-closure-refused-at-publish',
   surface:
     'A live save (`PUT /api/v1/meta/:type/:name`), a publish (per item and `POST /api/v1/packages/:id/publish-drafts`), a '
-    + 'rollback and an install through the save door of a `dashboard`, `report`, `view` or `object` that newly binds a '
+    + 'rollback and an install through the save door (a package file, or an organization\'s customization package) of a `dashboard`, `report`, `view` or `object` that newly binds a '
     + '`dataset` held only by packages the item\'s package does not declare, or by two packages it does',
   replacement:
     'Add the package the message names to `dependencies` in the manifest of the package that holds the dashboard, report or '

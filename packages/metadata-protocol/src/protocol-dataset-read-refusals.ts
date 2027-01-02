@@ -44,7 +44,7 @@ export interface DatasetBindingWrite {
     readonly packageId: string | null;
     /** The datasets the same publish batch writes into that package. */
     readonly batchDatasets: readonly unknown[] | undefined;
-    /** The datasets the same install writes into that package, one at a time: the batch's own, by name. */
+    /** The datasets one install writes into that package, item by item, by name: judged as a batch's are. */
     readonly planned: readonly string[] | undefined;
     /** The datasets a body carried over from another address binds already: never judged again. */
     readonly carried: readonly string[] | undefined;
