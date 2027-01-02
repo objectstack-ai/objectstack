@@ -5,7 +5,15 @@
 "@objectstack/spec": minor
 ---
 
-**BREAKING**: publishing a dashboard, a report or a list-view chart on a dataset its package cannot reach is refused
+fix(metadata-protocol)!: publishing a dashboard, a report or a list-view chart on a dataset its package cannot reach is refused
+
+Clause-②: no (narrowing)
+Metadata-protocol: narrowed
+Skills-docs: none — no published skill says which package's dataset a chart may bind
+
+<!-- adr-0087: registered dataset-outside-closure-refused-at-publish -->
+
+**BREAKING** accept-set narrowing at the metadata doors of a running system (Studio, REST `PUT /api/v1/meta/TYPE/NAME`, MCP).
 
 A package could publish a dashboard or a report on a dataset of an app it does not declare as a dependency. The save and the publish answered `200`, and everybody who opened the item got `409 RESOURCE_CONFLICT`. A live save and a publish now ask the question the read asks. They refuse the item with `422 INVALID_METADATA`, under `widget-dataset-unknown` or `chart-dataset-unknown`, and the message names the package that holds the dataset and the dependency to declare. A name that two declared packages hold is refused too.
 
