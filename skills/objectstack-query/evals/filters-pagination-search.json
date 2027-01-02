@@ -40,7 +40,7 @@
     {
       "id": 4,
       "prompt": "Search tasks by keyword across the title and the parent project's name, and show each task's assignee name and email.",
-      "expected_output": "`engine.find('task', { search: 'term', searchFields: ['title', 'project_name'], fields: ['title', 'status', 'owner_id'], expand: { owner_id: { object: 'user', fields: ['name', 'email'] } } })`: `search` never traverses, so the project name is a stored mirror field on `task` (objectstack-data), never a dotted `project_id.name`; the assignee is the record owner `owner_id`, and the projection keeps that FK column or `expand` resolves nothing. No `fuzzy` / `boost` / `highlight` knobs — validated then ignored.",
+      "expected_output": "`engine.find('task', { search: 'term', searchFields: ['title', 'project_name'], fields: ['title', 'status', 'owner_id'], expand: { owner_id: { object: 'sys_user', fields: ['name', 'email'] } } })`: `search` never traverses, so the project name is a stored mirror field on `task` (objectstack-data), never a dotted `project_id.name`; the assignee is the record owner `owner_id`, and the projection keeps that FK column or `expand` resolves nothing. No `fuzzy` / `boost` / `highlight` knobs — validated then ignored.",
       "files": [],
       "assertions": {
         "must_contain": ["searchFields", "expand", "fields", "stored", "owner_id"],
@@ -184,6 +184,17 @@
         "must_contain": ["offset"],
         "must_contain_any": [["declared", "option order", "order of the options", "order of its options", "options' order"], ["urgent, high, normal, low", "`urgent`, `high`, `normal`, `low`", "urgent → high → normal → low", "`urgent` → `high` → `normal` → `low`", "urgent > high > normal > low", "`urgent` > `high` > `normal` > `low`", "urgent, then high, then normal, then low", "1. urgent\n2. high\n3. normal\n4. low", "1. `urgent`\n2. `high`\n3. `normal`\n4. `low`"]],
         "must_not_contain": ["Yes, the paging is right", "so the paging is right"]
+      }
+    },
+    {
+      "id": 18,
+      "prompt": "Reception types a caller's number into our search box as `(202) 555-0133`. `contact.phone` is a `phone` field on PostgreSQL and older rows hold it as `+12025550133` or `202.555.0133`. We plan a second text field that stores only the digits, filled by a hook and a backfill. Do we need it? And will `x12` or `55` find anything there?",
+      "expected_output": "No second field, hook or backfill: on a SQL driver `search` matches a `phone` field by its digits, in what is typed and in what is stored. Spaces, hyphens, brackets, dots and a leading `+` or `00` do not count, so `engine.find('contact', { search: '(202) 555-0133', searchFields: ['phone'] })` finds both spellings, in older rows too, and no stored value changes. `x12` (another character) and `55` (under three digits) are matched as plain text, so they find only a stored text that holds them as typed.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["search", "digits"],
+        "must_contain_any": [["as text", "as plain text", "literal text", "as-is", "text match"]],
+        "must_not_contain": ["phone_digits:", "regexp_replace"]
       }
     }
   ]

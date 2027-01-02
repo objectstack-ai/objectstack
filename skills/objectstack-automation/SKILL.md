@@ -39,7 +39,6 @@ definition as code.
   [examples-flows.md](./references/examples-flows.md)
 - An approval, a send-back, an escalation, a state machine:
   [state-machines-and-approvals.md](./references/state-machines-and-approvals.md)
-  — its state-introspection route is `GET /api/v1/meta/object/:name/state/:field?from=:state`
 - A vendor integration or callback:
   [integration-recipes.md](./references/integration-recipes.md)
 
@@ -67,7 +66,7 @@ Guard a flow that writes its own object, or it re-triggers itself.
 | `assignment` | Set variables |
 | `create_record` / `update_record` / `delete_record` | `create_record` with a list in `collection` (CEL envelope or inline array, at most 10,000 items) creates one record per item, instead of a `loop`. `fields` read each as `item`; `iteratorVariable` renames it, refused without `collection` |
 | `get_record` | Fetch one record by filter; with `limit` above 1, a list (**no `query_record`**). Unordered without `sort: [{ field, order }]`; a misspelt or dotted field is refused at save |
-| `save_notice` | Tell the saver what this save started — not after a pause; translated under `flows.{flow}.notices.{node_id}.message` in the saver's locale: **objectstack-data** `rules/lifecycle.md` § Save Notice |
+| `save_notice` | Tell the saver what this save started — not after a pause: **objectstack-data** `rules/lifecycle.md` § Save Notice |
 
 #### External Integration
 
@@ -95,10 +94,9 @@ Guard a flow that writes its own object, or it re-triggers itself.
 - `title` is inline XOR `template`. With no `sourceObject` + `sourceId` and no
   `actionUrl` the notice links to the trigger record.
 - `dedupKey` — text slot: while the key's notification is kept
-  (90 days by default), one send per key in this organization, flow and step,
-  so a rerun on the same record needs no "already sent" field. Key on the record's id and what
-  makes a notice new (a date, a status). A repeat skips the step on every
-  channel, with a step warning.
+  (90 days by default), one send per key in this organization, flow and step.
+  Key on the record's id and what makes a notice new (a date, a status). A repeat
+  skips the step, with a warning.
 
 An option label in a notice: `{{ stage | option:opportunity.stage }}` in the mail
 `template` (each recipient's language; refused in inline `title` / `message`) — never `label()` in `templateData`, evaluated only once per run.
@@ -114,7 +112,10 @@ An option label in a notice: `{{ stage | option:opportunity.stage }}` in the mai
 - **Elevation stops at identity assignment**: a `runAs: 'system'` flow or a
   job writing `sys_user_position`, `sys_user_permission_set`, `sys_invitation`
   or `sys_member` gets `PERMISSION_DENIED`, as does an update or delete on a
-  `managedBy: 'append-only'` object (`sys_audit_log`). Grant from a
+  `managedBy: 'append-only'` object (`sys_audit_log`, `sys_email`), or an insert
+  into one the flow's or job's own app does not own. Send mail with `notify` or a
+  job's `ctx.email.send`, add a timeline entry with a job's `ctx.activity.append`,
+  keep records of your own in an append-only object your app declares. Grant from a
   `runAs: 'user'` flow: the delegated-administration gate judges the user it
   acts for (after approval, the decider), named in `granted_by`. A permission
   set needs `reason` and a future `valid_until`.

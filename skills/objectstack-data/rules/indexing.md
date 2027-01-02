@@ -88,6 +88,13 @@ Notes an author has to know:
   must find for the whole organization stays `'organization'`. Not on an
   `autonumber`: its counter runs per organization and rendered prefix. Refused
   at parse unless the object is `ownership: 'user'`, stored by the platform.
+- **A new unique rule over records that already repeat the key is refused**, at the
+  save and again when a draft is published: `409 DESTRUCTIVE_CHANGE`, finding
+  `unique_over_duplicates`. `force` does not lift it: correct the records first. It
+  also covers a field renamed with `renamedFrom`, and a new field with a constant
+  `defaultValue` when two records would then share the key (two of one organization
+  or company, any two under `'global'`). An install is not refused: its answer names
+  each rule not in force (`unique-rule-not-in-force`).
 - **You never write the posture.** The same declaration is correct under every
   tenancy posture — state the business boundary, not the deployment shape.
 - **`'tenant'` and `'org'` are rejected.** The word is `'organization'`.
@@ -173,11 +180,6 @@ Follow that shape: declare the coarse index (or none) in metadata, and build
 the partial form in a migration, as the platform does for its own overlay
 uniqueness.
 
-**Benefits of a partial index, when you do build one:**
-- Smaller index size
-- Faster writes (fewer rows to maintain)
-- Faster queries (focused data subset)
-
 > Drift detection understands database-authored partial indexes and leaves them
 > alone — it reads partiality back out of the database's own DDL, so a partial
 > index you create in a migration is not reported as drift and is never
@@ -225,15 +227,3 @@ These three want a specialised access method (`fulltext`, `gin`, `gist`), which
 is **not** declarable — see "Access methods and partial indexes" above. Declare
 the plain index if the column is also filtered or sorted normally, and create
 the specialised one from a database-layer migration on the dialect you run.
-
-<!-- os:check -->
-```typescript
-import type { ObjectIndex } from '@objectstack/spec/data';
-
-// Declaration: plain, portable, and all the driver can build
-const indexes: ObjectIndex[] = [
-  { fields: ['description'] },   // text search: add a fulltext/GIN index in a migration
-  { fields: ['tags'] },          // containment (tags @> [...]): GIN, in a migration
-  { fields: ['location'] },      // ST_DWithin(...): GIST, in a migration
-];
-```
