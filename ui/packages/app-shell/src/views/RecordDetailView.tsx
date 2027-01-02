@@ -103,6 +103,7 @@ import { actionContextUser } from '../utils/actionContextUser.js';
 import { editFormLockedByState } from '../utils/editFormLockedByState.js';
 import { matchAppBySegment, resolveHostAppSegment } from '../utils/appRoute.js';
 import { hostInConsolePath } from '../utils/hostInConsolePath.js';
+import { writeActionFields } from '../utils/writeActionFields.js';
 import { RelatedReadersContext } from '@object-ui/react';
 import { useShellPageActionsSlot, useShellSidebarExpandSlot } from '../layout/shellPageActionsSlot.js';
 import { DesignModeHeaderPins, useObjectPins } from '../layout/DesignModeHeaderPins.js';
@@ -2265,6 +2266,22 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
           const isThisRecord =
             targetObject === objectName && String(targetId) === String(pureRecordId);
           if (Object.keys(params).length > 0 && targetObject && targetId != null) {
+            // The record as the person saw it: the row the action ran on, else
+            // this page's record (objectstack#46838).
+            const row = rowRecord && String(rowRecord.id) === String(targetId) ? rowRecord : undefined;
+            const fieldsOf = targetObject === objectName
+              ? objectDef?.fields
+              : objects.find((o: any) => o?.name === targetObject)?.fields;
+            const write = await writeActionFields({
+              dataSource, objectName: targetObject, recordId: String(targetId), values: params, action,
+              row, seen: row ?? (isThisRecord ? loadedRecord : undefined), objectFields: fieldsOf,
+            });
+            if (write.outcome === 'overtaken') {
+              notifyDataChanged({ objectName: targetObject, recordId: String(targetId) });
+              const asked = Array.isArray(action.actionParams) && action.actionParams.length > 0;
+              return { success: false, error: t(asked ? 'form.conflictMessage' : 'detail.concurrentUpdateTitle') };
+            }
+
             // Undoable single-record update: capture the changed fields' prior
             // values from the loaded record so the success toast can offer Undo.
             // Only this page's record has its prior values loaded, so child-row
@@ -2288,11 +2305,10 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
             // reference. The rule reads which fields are relations from this
             // object's field definitions, the same ones that built `$expand`.
             let undoMissing: string[] | undefined;
-            if (action.undoable && isThisRecord && loadedRecord) {
-              const record = loadedRecord as Record<string, unknown>;
-              const written = Object.keys(params);
-              const objectFields = objectDef?.fields;
-              const undoData = captureUpdateUndoData(written, record, objectFields);
+            if (action.undoable && isThisRecord && loadedRecord && write.outcome === 'written') {
+              const { sent, before: record = loadedRecord as Record<string, unknown> } = write;
+              const written = Object.keys(sent);
+              const undoData = captureUpdateUndoData(written, record, fieldsOf);
               if (undoData) {
                 undo = {
                   id: `undo-${targetObject}-${targetId}-${Date.now()}`,
@@ -2304,14 +2320,13 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
                   // Redo toast supplies the verb from a pack key (see the runner's twin).
                   description: action.label || targetObject,
                   undoData,
-                  redoData: { ...params },
+                  redoData: { ...sent },
+                  ...captureUpdateUndoVersions(record, write.updated),
                 };
               } else {
-                undoMissing = written.filter((k) => captureUpdateUndoData([k], record, objectFields) === undefined);
+                undoMissing = written.filter((k) => captureUpdateUndoData([k], record, fieldsOf) === undefined);
               }
             }
-            const updated = await dataSource.update(targetObject, String(targetId), params);
-            if (undo) Object.assign(undo, captureUpdateUndoVersions(loadedRecord, updated));
             if (undoMissing) {
               console.warn(
                 '[RecordDetailView] `undoable` action succeeded but offers no Undo: the record it ran on '

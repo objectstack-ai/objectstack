@@ -80,6 +80,7 @@ import { actionContextOrg } from '../utils/actionContextOrg.js';
 import { actionContextUser } from '../utils/actionContextUser.js';
 import { resolveHostAppSegment } from '../utils/appRoute.js';
 import { hostInConsolePath } from '../utils/hostInConsolePath.js';
+import { writeActionFields, type ActionFieldsWrite } from '../utils/writeActionFields.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
 import { CONFIGURED_SERVER_ORIGIN } from '../console/configuredServerOrigin.js';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
@@ -769,11 +770,24 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         Object.assign(fields, action.bodyExtra);
       }
 
-      let updated: unknown;
+      // The written object's field definitions say which values the row carries
+      // expanded, for the write and for the Undo snapshot below.
+      const asked = Array.isArray(action.actionParams) && action.actionParams.length > 0;
+      if (asked || action.undoable) await metadata.ensureType('object').catch(() => []);
+      const objectFields = withKnownObjects(objects, metadata.objects)
+        .find((o: any) => o?.name === obj)?.fields;
+
+      let write: ActionFieldsWrite | undefined;
       if (obj && typeof dataSource?.execute === 'function') {
         await dataSource.execute(obj, target, fields);
       } else if (obj && recId && Object.keys(fields).length > 0 && typeof dataSource?.update === 'function') {
-        updated = await dataSource.update(obj, recId, fields);
+        write = await writeActionFields({
+          dataSource, objectName: obj, recordId: recId, values: fields, action, row: rowRecord, seen: rowRecord, objectFields,
+        });
+        if (write.outcome === 'overtaken') {
+          refresh();
+          return { success: false, error: t(asked ? 'form.conflictMessage' : 'detail.concurrentUpdateTitle') };
+        }
       }
 
       // Undoable single-record update: capture the prior values of the changed
@@ -798,13 +812,10 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
       // dialog looks them up (the caller's `objects` first, then the console's
       // metadata store, asked to load before it answers).
       let undo: ActionResult['undo'];
-      if (action.undoable && obj && recId && rowRecord && Object.keys(fields).length > 0
-          && typeof dataSource?.update === 'function') {
-        const written = Object.keys(fields);
-        await metadata.ensureType('object').catch(() => []);
-        const objectFields = withKnownObjects(objects, metadata.objects)
-          .find((o: any) => o?.name === obj)?.fields;
-        const undoData = captureUpdateUndoData(written, rowRecord, objectFields);
+      if (action.undoable && obj && recId && rowRecord && write?.outcome === 'written') {
+        const { sent, before = rowRecord, updated } = write;
+        const written = Object.keys(sent);
+        const undoData = captureUpdateUndoData(written, before, objectFields);
         if (undoData) {
           undo = {
             id: `undo-${obj}-${recId}-${Date.now()}`,
@@ -816,11 +827,11 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
             // toast supplies the verb from a pack key (see the runner's twin).
             description: action.label || obj,
             undoData,
-            redoData: { ...fields },
-            ...captureUpdateUndoVersions(rowRecord, updated),
+            redoData: { ...sent },
+            ...captureUpdateUndoVersions(before, updated),
           };
         } else {
-          const missing = written.filter((k) => captureUpdateUndoData([k], rowRecord, objectFields) === undefined);
+          const missing = written.filter((k) => captureUpdateUndoData([k], before, objectFields) === undefined);
           console.warn(
             '[useConsoleActionRuntime] `undoable` action succeeded but offers no Undo: the row it ran on '
             + 'does not carry every field it wrote, so their prior values are unknown and an Undo would '
