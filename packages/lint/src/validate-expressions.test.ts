@@ -6750,9 +6750,11 @@ describe('[#22227] settledWhen — the deadline settle predicate in the field-ru
     it.each([
       ['parent', "parent.status == 'done'", /keep a copy of it in a field of this object/],
       ['parent', 'has(parent.status)', /keep a copy of it in a field of this object/],
-      ['parent', "record.status == 'done' || parent.status == 'done'", /keep a copy of it in a field of this object/],
-      ['previous', "previous.status == 'done'", /so read it as `record\.<field>`/],
-      ['previous', 'previous == null', /so read it as `record\.<field>`/],
+      ['parent', "record.status == 'done' || parent.status == 'done'", /Where the rest of the condition settles it by itself, drop only that part/],
+      ['parent', "parent.status == 'done' || record.status == 'done'", /Where the rest of the condition settles it by itself, drop only that part/],
+      ['parent', "record.done ? true : parent.status == 'done'", /Where the rest of the condition settles it by itself, drop only that part/],
+      ['previous', "previous.status == 'done'", /read the row in its place, as `record\.<field>`/],
+      ['previous', 'previous == null', /read the row in its place, as `record\.<field>`/],
     ])('[#41514] refuses `%s`, which no screen binds here: %s', (root, source, fix) => {
       const errors = errorsAt(validateStackExpressions(stackWith(source)));
       expect(errors).toHaveLength(1);

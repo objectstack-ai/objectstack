@@ -17,16 +17,20 @@ export const entry: SemanticMigration = {
     + 'block binds (dataSource.object, then objectName). The sections[] of an object-form block were refused for it '
     + 'already (option-label-four-more-positions-refused), with the same literals and fields left unjudged',
   replacement:
-    '(1) Read the row itself: record.status == \'done\' in place of previous.status == \'done\'. For a value that lives '
-    + 'on the header, keep a copy of it in a field of this object and read that field as record.FIELD; or drop '
-    + 'settledWhen. (2) Write the option\'s value in place of its label (record.status == \'confirmed\'), as the refusal '
+    '(1) Where the part that reads record settles the deadline by itself, drop only the part that reads parent or '
+    + 'previous, and the result stays what it was: record.status == \'done\' in place of record.status == \'done\' || '
+    + 'parent.status == \'done\'. Otherwise read the '
+    + 'row itself: record.status == \'done\' in place of previous.status == \'done\'. For a value that lives '
+    + 'on the header, keep a copy of it in a field of this object and read that field as record.FIELD; drop '
+    + 'settledWhen only if nothing else is in it. (2) Write the option\'s value in place of its label (record.status == \'confirmed\'), as the refusal '
     + 'names it, or drop the condition',
   reason:
     '(1) The console evaluates settledWhen for a row on screen with that row as record. No write is in flight and no '
-    + 'line grid is drawn, so nothing binds previous or parent: reading either faults, the deadline counts as not '
-    + 'settled, and a finished record keeps showing as overdue. A condition that is already true through record '
-    + '(record.status == \'done\' || parent.status == \'done\', on a row that is done) did settle the deadline, and is '
-    + 'refused too, because its other half never can. (2) The block draws its parent half with the form an object-form '
+    + 'line grid is drawn, so nothing binds previous or parent: reading either faults, and that part never '
+    + 'settles the deadline; where it is the whole condition, a finished record keeps showing as overdue. A condition '
+    + 'that the record part alone makes true (record.status == \'done\' || parent.status == \'done\' in either order, or '
+    + 'record.done ? true : parent.done, on a row that is done) did settle the deadline, and is refused too, because its '
+    + 'other part never can. (2) The block draws its parent half with the form an object-form '
     + 'block draws, over stored values, so a label never equals the field: with == or in, the section or field never '
     + 'shows; with != or a negated in, it always does. Both published with no finding. os validate, os build, os lint '
     + 'and the metadata publish door (422 INVALID_METADATA on an object, object_extension or page write) now refuse '

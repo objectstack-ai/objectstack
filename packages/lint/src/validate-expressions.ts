@@ -1615,12 +1615,12 @@ export function fieldRuleRootIssue(
       root,
       message:
         `\`settledWhen\` reads \`${root}\`, but a deadline's settle condition binds only \`record\`, the row that ` +
-        `holds the date — \`${root}\` is unbound on every screen that shows it, so the condition faults where it ` +
-        `reads it and the deadline is never settled by it: a finished record still shows as overdue. ` +
+        `holds the date — \`${root}\` is unbound on every screen that shows it, so the part that reads it can never ` +
+        `be evaluated and never settles the deadline. Where the rest of the condition settles it by itself, drop only that part; otherwise ` +
         (root === 'parent'
-          ? `Read a field of this object, as \`record.<field>\`; for a value that lives on the header, keep a copy of it ` +
-            `in a field of this object.`
-          : `The row on screen is the saved one, so read it as \`record.<field>\`.`),
+          ? `read a field of this object in its place, as \`record.<field>\`; for a value that lives on the header, ` +
+            `keep a copy of it in a field of this object.`
+          : `read the row in its place, as \`record.<field>\`: the row on screen is the saved one.`),
     };
   }
   // The roots this slot binds, as the message and its prescriptions name them.
