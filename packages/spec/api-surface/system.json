@@ -470,6 +470,7 @@
     "OPERATION_MESSAGE_KEY_PREFIX (const)",
     "ORGANIZATION_OWNERSHIP_MIGRATION_ID (const)",
     "ORGANIZATION_OWNERSHIP_SHAPE_GENERATION (const)",
+    "ORGANIZATION_TIME_ZONE (const)",
     "ORSet (type)",
     "ORSetElement (type)",
     "ORSetElementParsed (type)",
