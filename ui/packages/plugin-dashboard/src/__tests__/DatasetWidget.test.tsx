@@ -1263,7 +1263,7 @@ describe('DatasetWidget table — a line opens the records it counts, and an emp
     const src = visits(undefined);
     renderVisits(src);
     fireEvent.click(await screen.findByRole('row', { name: /^Ann 2026-01-05/ }));
-    expect(await screen.findByTestId('drill-down-notice')).toHaveAttribute('data-notice', 'unavailable');
+    await waitFor(() => expect(screen.getByTestId('drill-down-notice')).toHaveAttribute('data-notice', 'unavailable'));
     expect(src.find).not.toHaveBeenCalled();
   });
 
