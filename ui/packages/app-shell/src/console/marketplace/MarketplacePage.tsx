@@ -86,6 +86,7 @@ import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
 import { MissingCapabilitiesNote } from './MissingCapabilitiesNote.js';
 import { missingCapabilitiesOf, type MissingCapabilities } from './missingCapabilities.js';
 import { FlowAddressesNote, type InstallAdvisories } from './FlowAddressesNote.js';
+import { UniqueRulesNote } from './UniqueRulesNote.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
 import {
   confirmationsWith,
@@ -917,6 +918,7 @@ function MarketplacePageBody() {
               <MissingCapabilitiesNote missing={orgMsg.missingCapabilities} />
               <ClosedSetsNote sets={orgMsg.closedSets} />
               <FlowAddressesNote advisories={orgMsg.advisories} />
+              <UniqueRulesNote advisories={orgMsg.advisories} remedy="reinstall" />
               <OpenAddressesNote source={orgMsg} />
               {orgMsg.ok && orgMsg.credentials ? (
                 <ConnectorCredentialsStep

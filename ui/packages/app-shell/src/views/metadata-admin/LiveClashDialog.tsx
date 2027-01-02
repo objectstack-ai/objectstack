@@ -17,8 +17,9 @@ import {
   AlertDialogTitle,
   Button,
 } from '@object-ui/components';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { differingPlaces } from './differingPlaces.js';
-import { t, tFormat, translateMetadataType } from './i18n.js';
+import { designerLocaleOf, t, tFormat, translateMetadataType } from './i18n.js';
 import type { AskClash, ClashAnswer, LiveClashQuestion } from './liveMerge.js';
 
 /** As many places as a person reads through; the rest are counted. */
@@ -100,6 +101,14 @@ export function useLiveClash(locale: string): { ask: AskClash; dialog: React.Rea
     answerRef.current = null;
   }, []);
   return { ask, dialog: <LiveClashDialog question={question} onAnswer={answer} locale={locale} /> };
+}
+
+/** Loads the words of this file for a page that is not Studio's, and says in which locale they are. */
+export async function loadDialogWords(language: string): Promise<string> {
+  const locale = designerLocaleOf(language);
+  // A catalogue that fails to load leaves the built-in English words.
+  await loadStudioCatalogue(locale).catch(() => undefined);
+  return locale;
 }
 
 /** Says what a Save put into `edit` of what went live meanwhile; `refused`, that the server refused it with that in. */
