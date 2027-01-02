@@ -53,6 +53,6 @@ export const entry: SemanticMigration = {
     + '[OBJECT OPTIONAL].',
   relevantWhen: {
     kind: 'stack-declares',
-    keys: ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'assignmentRules', 'flows', 'data'],
+    keys: ['objects', 'objectExtensions', 'actions', 'apps', 'forms', 'pages', 'hooks', 'assignmentRules', 'flows', 'data'],
   },
 };
