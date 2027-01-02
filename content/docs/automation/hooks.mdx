@@ -132,9 +132,9 @@ record as the write replaced it, with what other people stored since the
 `before*` hooks ran. So a hook or a flow that starts when a field changes starts
 for the save that changed it, and not again for another save at the same moment.
 Where the row cannot be locked (remote Turso / libSQL, MongoDB, the memory
-driver, an external object, or an object written outside a transaction that is
-open on another datasource) the record is read right before the write instead, so
-a save that lands between the two can still be missed.
+driver, an external object, or an object written by `id` outside a transaction
+that is open on another datasource) the record is read right before the write
+instead, so a save that lands between the two can still be missed.
 
 One limit: when a write matches several records and another writer takes some of
 them first, the platform needs row locks to tell which are left. PostgreSQL,

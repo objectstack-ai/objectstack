@@ -213,6 +213,26 @@ describe('[#47876] the rows answered are the ones the statement replaced (`readA
     expect(s.statements[0]!.where).toEqual({ $and: [{ is_low: false }, { id: { $in: ['r0', 'r1'] } }] });
   });
 
+  it('no row locks, and the one row was moved after that read: it is not written unseen, but read and written once more', async () => {
+    const noting = { keys: ['shelf'], noted: [] as Row[] };
+    let reads = 0;
+    const s = titled(1, [], {}, {
+      noting,
+      readAgain: async () => {
+        const row = { ...s.store.get('r0')! };
+        if (++reads === 1) s.store.set('r0', { ...row, shelf: 'y' });
+        return [row];
+      },
+    });
+    const out = await s.run();
+    expect(reads).toBe(2);
+    expect(s.statements).toHaveLength(2);
+    expect(s.statements[0]!.where).toMatchObject({ $and: [expect.anything(), { shelf: 'x' }] });
+    expect(JSON.stringify(s.statements[1]!.where)).not.toContain('shelf');
+    expect(out).toMatchObject({ result: 1, written: [{ id: 'r0', shelf: 'y' }] });
+    expect(noting.noted).toEqual([{ id: 'r0', shelf: 'y' }]);
+  });
+
   it('no after hook asks (`null`): nothing is read', async () => {
     const s = titled(2, [], LOCKS, { matched: null });
     await s.run();

@@ -468,11 +468,13 @@ await data.update('case', { status: 'escalated' }, { multi: true, where: { sever
 //   cases already escalated do not fire.
 ```
 
-The matched rows are read once for the whole batch and reused for every per-row
-evaluation in both phases, so this costs one extra query per write, not one per
-row. With `after*` hooks and several matched rows, a database with row locks also
-locks the rows by id just before the write, in a short transaction when none is open.
-An update that stores a computed value reads the rows once more there
+The matched rows are read once for the whole batch, and every `before*`
+evaluation uses that read, so this costs one extra query per write, not one per
+row. An update with `after*` hooks reads the rows once more just before the write,
+and a delete with them does so when it matched several rows on a database with row
+locks. Such a database locks the rows with that read, in a short transaction when
+none is open. After an update, `previous` in the `after*` phase is the row as that
+read found it. An update that stores a computed value uses the same read
 ([Two people save the same record at once](#two-people-save-the-same-record-at-once)).
 Above 10 000 matched rows a predicate write against an object carrying
 per-row hooks in **either** phase is **refused** rather than fanned out — one

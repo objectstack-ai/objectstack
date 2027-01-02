@@ -16,14 +16,14 @@
  *
  * - **A count of 0** wrote no row. No driver needs help with this one.
  * - **One row read:** its id joins the condition, so the count (0 or 1) speaks
- *   about that row and no other.
+ *   about that row and no other. (An update on a driver that locks rows reads it
+ *   again, as several rows are: #47876 below.)
  * - **Several rows read, and a driver that locks rows** (`supports.lockRows`):
  *   the ids that still match are read again under the lock, in the open
  *   transaction or one opened here for these two statements, and the write
- *   follows. No other writer reaches a locked row in between. This read serves
- *   the statement only: the hooks and validation keep the one read of D7, as
- *   they do beside the locked read of a predicate delete that walks a cascade.
- *   (An update that stores an expression is the exception, below.)
+ *   follows. No other writer reaches a locked row in between. For a delete this
+ *   read serves the statement only. The `before*` hooks and validation keep the
+ *   one read of D7. (An update that stores an expression is the exception, below.)
  *
  * [#47876] The `afterUpdate` handlers are handed `previous`, and a flow that
  * starts on a change compares it. Read before the hooks, it put another update's
@@ -105,7 +105,7 @@ export interface PredicateWrite {
 export interface PredicateWriteOutcome {
   /** The driver's answer, as given: the affected count. */
   result: unknown;
-  /** The rows of `matched` to dispatch `after*` hooks for; `null` when `matched` was. */
+  /** The rows to dispatch `after*` hooks for, as read last: those of `matched`, or the same read again (`readAgain`). `null` when `matched` was. */
   written: Row[] | null;
 }
 
@@ -234,18 +234,36 @@ async function writeInSlices(w: PredicateWrite, rows: Row[], driverOptions: Driv
  * statement. A row that is not found any more stays as it was read, because the
  * count decides what was written.
  *
- * Where the caller needs foreign keys, this read takes them along, so
- * `summary-moved-parent.ts` makes none of its own. It then covers every row the
- * write reaches, and the write keeps to the rows it found, as there.
+ * Where the caller needs foreign keys, this read takes them along in place of
+ * the one `summary-moved-parent.ts` makes. It then covers every row the write
+ * reaches, and the write keeps to the rows it found, as there. One row is
+ * written only if it still holds those keys, as there too: where another save
+ * moved it since, it is read and written once more.
  */
 async function writeUnlocked(w: PredicateWrite, matched: Row[], target: QueryAST): Promise<PredicateWriteOutcome> {
-  if (!w.readAgain) return byCount(matched, await w.write(target, w.driverOptions));
-  const notes = (w.noting?.keys.length ?? 0) > 0;
-  const rows = await w.readAgain(notes ? target : reachOf(w.ast, matched, w.schema, w.idLimit), w.driverOptions);
-  if (notes) noteKeys(w, rows);
-  const now = new Map(rows.map((row) => [String(row?.id), row]));
-  const reach = notes ? reachOf(target, rows, w.schema, w.idLimit) : target;
-  return byCount(matched.map((row) => now.get(String(row.id)) ?? row), await w.write(reach, w.driverOptions));
+  const { readAgain, noting, driverOptions } = w;
+  if (!readAgain) return byCount(matched, await w.write(target, driverOptions));
+  const notes = noting && noting.keys.length > 0 ? noting : undefined;
+  const before = notes?.noted.length ?? 0;
+  const read = async () => {
+    const rows = await readAgain(notes ? target : reachOf(w.ast, matched, w.schema, w.idLimit), driverOptions);
+    if (notes) notes.noted.length = before;
+    noteKeys(w, rows);
+    return rows;
+  };
+  const answer = (rows: Row[], result: unknown) => {
+    const now = new Map(rows.map((row) => [String(row?.id), row]));
+    return byCount(matched.map((row) => now.get(String(row.id)) ?? row), result);
+  };
+  let rows = await read();
+  const reach = () => (notes ? reachOf(target, rows, w.schema, w.idLimit) : target);
+  if (notes && rows.length === 1) {
+    const links = Object.fromEntries(notes.keys.map((key) => [key, rows[0]![key] ?? null]));
+    const result = await w.write(holdingLinks(reach(), links), driverOptions);
+    if (result !== 0) return answer(rows, result);
+    rows = await read();
+  }
+  return answer(rows, await w.write(reach(), driverOptions));
 }
 
 /** The keys alone: the rows themselves may go to the hooks, which may edit them. */

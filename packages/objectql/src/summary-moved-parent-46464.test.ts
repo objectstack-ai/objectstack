@@ -363,6 +363,21 @@ describe('[#46847] a line another save moved, and this save does not know', () =
     });
   }
 
+  it('saved by a condition with an after hook, no row locks, and moved after the read before the statement: its new parent is visited', async () => {
+    const s = await scene('no row locks');
+    s.engine.registerHook('afterUpdate', async () => {}, { object: 'line' });
+    const find = s.driver.find.bind(s.driver);
+    let reads = 0;
+    s.driver.find = async (object: string, ...rest: unknown[]) => {
+      const rows = await find(object, ...rest);
+      if (object === 'line' && ++reads === 2) s.rowsOf('line').set('m', { ...s.rowsOf('line').get('m')!, shelf: 'y' } as Row);
+      return rows;
+    };
+    expect(await saveWhere(s.engine, { id: { $in: ['m'] } }, { qty: 5 })).toBe(1);
+    expect(s.rowsOf('line').get('m')).toMatchObject({ shelf: 'y', qty: 5 });
+    expect(s.totals()).toEqual(s.right());
+  });
+
   it('a database that counts the changed rows only answers 0 for a line stored as it was: it is saved, and every total is right', async () => {
     // By id the line is compared where no after hook has it held ([#47837]), so a second statement follows. By condition it is held ([#47876]).
     for (const [followed, statements, work] of [[false, 2, (e: ObjectQL) => save(e, 'm', { shelf: 'x', qty: 9 })], [true, 1, (e: ObjectQL) => saveWhere(e, { id: { $in: ['m'] } }, { qty: 9 })]] as const) {
