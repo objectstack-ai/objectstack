@@ -179,6 +179,15 @@ describe('the answers of a boot with a project', () => {
     expect(both).toContain(`Make each other datasource named here reachable from where this runs. Then run this again. ${setup}`);
   });
 
+  // [#47949] The two commands that record a verified run connect those, so each has a reason.
+  it('over a datasource made in Setup that a run tried to connect: the reason, and what to do', () => {
+    const made = { ...FAR, object: 'crm_made', datasource: 'made' };
+    const said = dataInUseUnseen(over({ outOfReach: [made], madeInSetup: [], setupNotConnected: new Map([['made', 'connection refused.'], ['idle', 'not asked about']]) }));
+    expect(said).toContain("reachable from where this runs. Made in Setup, and not connected here: 'made' (connection refused). Then run this again. ");
+    expect(said).toContain("schemaMode 'external'");
+    expect(said).not.toContain('idle');
+  });
+
   it('a narrowed run names both an object that could not be reached and an external one', () => {
     const both = over({ outOfReach: [FAR], external: [{ ...FAR, object: 'crm_remote', datasource: 'remote' }] });
     expect(namedNotRead(both, ['crm_far', 'crm_remote'])).toMatch(/\(crm_far of .*\), and 1 object\(s\) are kept in an external datasource.*\(crm_remote of /);
