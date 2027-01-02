@@ -45,6 +45,14 @@ describe('features.signUpOffer from the host option', () => {
     expect(features({ signUpOffer: () => offer }).signUpOffer).toEqual(offer);
   });
 
+  it('serves the application the host names, unchanged', () => {
+    const withApplication = {
+      ...offer,
+      application: { heading: 'Heading as written', tagline: 'Tagline.', iconUrl: 'https://cdn.example.com/i.svg' },
+    };
+    expect(features({ signUpOffer: () => withApplication }).signUpOffer).toEqual(withApplication);
+  });
+
   it('CONTROL: no host option serves no signUpOffer key', () => {
     expect(features({})).not.toHaveProperty('signUpOffer');
   });
@@ -68,6 +76,7 @@ describe('features.signUpOffer from the host option', () => {
       ['a blank translated line', () => ({ ...offer, lines: ['ok', ''] }), 'lines.1'],
       ['no lines', () => ({ ...offer, lines: [] }), 'lines'],
       ['four lines', () => ({ ...offer, lines: ['1', '2', '3', '4'] }), 'lines'],
+      ['an http application icon', () => ({ ...offer, application: { heading: 'H', iconUrl: 'http://x.example/i.svg' } }), 'application.iconUrl'],
       ['a 41-character line', () => ({ ...offer, lines: ['ok', 'x'.repeat(41)] }), 'lines.1'],
     ])('%s: the config is served without the key, one error logged once', (_name, answer, where) => {
       const { manager, logger } = withLogger(answer as SignUpOfferOption);
