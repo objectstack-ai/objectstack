@@ -58,16 +58,15 @@ export async function readTablesTogether(
 ): Promise<SchemaReading> {
   const reading: SchemaReading = new Map();
   if (tables.length === 0) return reading;
-  for (const [table, facts] of await orderedColumnFactsOf(knex, dialect, tables)) {
+  const [columns, indexRows] = await Promise.all([orderedColumnFactsOf(knex, dialect, tables), indexRowsOf(knex, dialect, tables)]);
+  for (const [table, facts] of columns) {
     if (dialect === 'mysql' && [...facts.values()].some((f) => f.type === 'longtext')) continue;
     reading.set(table, {
       columns: columnsOfFacts([...facts.keys()], Object.fromEntries(facts), { isMysql: dialect === 'mysql', isSqlite: false }),
       indexes: [],
     });
   }
-  const present = [...reading.keys()];
-  if (present.length === 0) return reading;
-  for (const [table, rows] of await indexRowsOf(knex, dialect, present)) {
+  for (const [table, rows] of indexRows) {
     const entry = reading.get(table);
     if (!entry) continue;
     if (dialect === 'postgres') {
