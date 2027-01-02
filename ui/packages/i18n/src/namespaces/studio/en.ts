@@ -4476,7 +4476,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.duplicateJobsOff': 'These background jobs run by themselves, so they were saved switched off in the copy: {jobs}. To run one as well, open it in the copy, under {place}, and switch it on.',
   'engine.studio.packageMenu.duplicateJobsShared': 'These jobs still write to objects the original uses: {jobs}. Once switched on, each writes the same records as the original’s job. To keep the copy’s data apart, first point the job’s field mapping at an object of its own.',
   'engine.studio.packageMenu.duplicateJobInto': '{job} (into {object})',
-  'engine.studio.packageMenu.duplicateUniqueNotInForce': 'The “Unique” setting is off here, because existing records repeat a value: {rules}. Change or delete them, then save the object in the copy again.',
+  'engine.studio.packageMenu.duplicateUniqueNotInForce': 'The “Unique” setting is not in force yet, because existing records repeat a value: {rules}. Repeated values can still be entered. Change or delete the repeated records, then open the object in the copy, make any change, for example to its description, and save.',
   'engine.studio.packageMenu.duplicateListSeparator': ', ',
   'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
   'engine.studio.packageMenu.duplicateClose': 'Close',
