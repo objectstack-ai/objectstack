@@ -471,6 +471,14 @@ const LEDGER: Record<string, LedgerRow> = {
       'prevent. The blank-column consequence belongs to the surface that RENDERS the anchor ' +
       '(validate-page-field-bindings, #8340), not to the bundle that names it.',
   },
+  'validate-upgrade-script-fields.ts': {
+    kind: 'rule',
+    reach: ['transitive'],
+    asksProvenance: false,
+    why: 'Imports IMPLICIT_FIELDS from validate-hook-body-writes.ts. An external object\'s rows belong to its remote ' +
+      'database, which no release of a package corrects; a script that names an unprovisioned anchor there fails its ' +
+      'first batch with the column\'s name, and its run stops before anything is written.',
+  },
   // [#14275] `validate-widget-bindings.ts` LEFT the population. Its one blanket
   // `.has` read site was the `dashboard-filter-field-unknown` branch, which now
   // resolves through `resolveFieldPath` and therefore through the PER-OBJECT
