@@ -245,7 +245,7 @@ function makeProgram(files: string[]): ts.Program {
  * would go DORMANT — green forever, indistinguishable from clean. Neither edge
  * is observable from the real surface, where both answers look plausible.
  */
-function selfTest(): never {
+function selfTest(): 0 {
   const fail = (message: string): never => {
     console.error(`✗ self-test: ${message}`);
     process.exit(1);
@@ -333,86 +333,90 @@ function selfTest(): never {
   }
 
   console.log('✅  self-test: re-exports share one origin, distinct declarations do not, aliases resolve to the declaration.');
-  process.exit(0);
+  return 0;
 }
 
-if (SELF_TEST) selfTest();
+// No `process.exit(0)` on the green path: in Node 24 it can wait for ever (nodejs/node#64274).
+if (SELF_TEST) process.exitCode = selfTest();
+else main();
 
 // ── Generate / check ─────────────────────────────────────────────────────────
 
-const entries = collectSourceEntries(PKG_DIR);
+function main(): void {
+  const entries = collectSourceEntries(PKG_DIR);
 
-// The pins each asserted this floor themselves (`> 10` entry points) because an
-// enumeration that silently found nothing makes every `not.toContain` below it
-// true. The floor moves here, once, for all of them.
-if (Object.keys(entries).length <= 10) {
-  console.error(
-    `❌  enumerated only ${Object.keys(entries).length} TypeScript entry point(s) from package.json's ` +
-      `exports map. @objectstack/spec publishes far more; something is wrong with the map or with ` +
-      `this reader, and writing the artifact anyway would hand every pin an empty surface.`,
-  );
-  process.exit(1);
-}
-
-const { byEntry, undeclared } = resolveOrigins(makeProgram(Object.values(entries)), entries, PKG_DIR);
-
-if (undeclared.length > 0) {
-  console.error(
-    `❌  ${undeclared.length} export(s) resolved to a symbol with no declaration — the compiler could ` +
-      `not follow them to a source file:\n`,
-  );
-  for (const line of undeclared) console.error(`    • ${line}`);
-  process.exit(1);
-}
-
-const totalExports = Object.values(byEntry).reduce((sum, names) => sum + Object.keys(names).length, 0);
-const shardTexts = exportOriginsShardTexts(byEntry);
-
-if (!CHECK) {
-  const { written, removed } = writeShards(ORIGINS_DIR, shardTexts);
-  console.log(
-    `✅  ${EXPORT_ORIGINS_DIR_NAME}/: ${totalExports} exports across ${Object.keys(byEntry).length} entry ` +
-      `points — ${written.length} shard(s) rewritten${removed.length ? `, ${removed.length} removed` : ''}.`,
-  );
-  process.exit(0);
-}
-
-const onDisk = readExportOriginShards(ORIGINS_DIR);
-const problems: string[] = [];
-
-for (const [name, text] of [...shardTexts].sort(([a], [b]) => (a < b ? -1 : 1))) {
-  const found = onDisk.get(name);
-  if (found === undefined) {
-    problems.push(`missing shard ${EXPORT_ORIGINS_DIR_NAME}/${name}.json`);
-  } else if (found.raw !== text) {
-    problems.push(`${EXPORT_ORIGINS_DIR_NAME}/${name}.json is stale — the source resolves differently`);
+  // The pins each asserted this floor themselves (`> 10` entry points) because an
+  // enumeration that silently found nothing makes every `not.toContain` below it
+  // true. The floor moves here, once, for all of them.
+  if (Object.keys(entries).length <= 10) {
+    console.error(
+      `❌  enumerated only ${Object.keys(entries).length} TypeScript entry point(s) from package.json's ` +
+        `exports map. @objectstack/spec publishes far more; something is wrong with the map or with ` +
+        `this reader, and writing the artifact anyway would hand every pin an empty surface.`,
+    );
+    process.exit(1);
   }
-}
-for (const name of onDisk.keys()) {
-  if (!shardTexts.has(name)) {
-    problems.push(`${EXPORT_ORIGINS_DIR_NAME}/${name}.json is for an entry point that no longer exists`);
+
+  const { byEntry, undeclared } = resolveOrigins(makeProgram(Object.values(entries)), entries, PKG_DIR);
+
+  if (undeclared.length > 0) {
+    console.error(
+      `❌  ${undeclared.length} export(s) resolved to a symbol with no declaration — the compiler could ` +
+        `not follow them to a source file:\n`,
+    );
+    for (const line of undeclared) console.error(`    • ${line}`);
+    process.exit(1);
   }
-}
 
-if (problems.length === 0) {
-  console.log(
-    `✅  ${EXPORT_ORIGINS_DIR_NAME}/ is current: ${totalExports} exports across ` +
-      `${Object.keys(byEntry).length} entry points resolve exactly as recorded.`,
+  const totalExports = Object.values(byEntry).reduce((sum, names) => sum + Object.keys(names).length, 0);
+  const shardTexts = exportOriginsShardTexts(byEntry);
+
+  if (!CHECK) {
+    const { written, removed } = writeShards(ORIGINS_DIR, shardTexts);
+    console.log(
+      `✅  ${EXPORT_ORIGINS_DIR_NAME}/: ${totalExports} exports across ${Object.keys(byEntry).length} entry ` +
+        `points — ${written.length} shard(s) rewritten${removed.length ? `, ${removed.length} removed` : ''}.`,
+    );
+    return;
+  }
+
+  const onDisk = readExportOriginShards(ORIGINS_DIR);
+  const problems: string[] = [];
+
+  for (const [name, text] of [...shardTexts].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const found = onDisk.get(name);
+    if (found === undefined) {
+      problems.push(`missing shard ${EXPORT_ORIGINS_DIR_NAME}/${name}.json`);
+    } else if (found.raw !== text) {
+      problems.push(`${EXPORT_ORIGINS_DIR_NAME}/${name}.json is stale — the source resolves differently`);
+    }
+  }
+  for (const name of onDisk.keys()) {
+    if (!shardTexts.has(name)) {
+      problems.push(`${EXPORT_ORIGINS_DIR_NAME}/${name}.json is for an entry point that no longer exists`);
+    }
+  }
+
+  if (problems.length === 0) {
+    console.log(
+      `✅  ${EXPORT_ORIGINS_DIR_NAME}/ is current: ${totalExports} exports across ` +
+        `${Object.keys(byEntry).length} entry points resolve exactly as recorded.`,
+    );
+    return;
+  }
+
+  console.error(`❌  ${problems.length} problem(s) with ${EXPORT_ORIGINS_DIR_NAME}/:\n`);
+  for (const problem of problems) console.error(`    • ${problem}`);
+  console.error(
+    `\nThis artifact records WHICH SOURCE DECLARATION each public entry point exports under each name.\n` +
+      `The export-surface pin tests read it instead of building their own TypeScript program, so it\n` +
+      `being current is what makes them mean anything (#4796).\n\n` +
+      `If you changed the export surface on purpose — added, removed, renamed or re-homed an export —\n` +
+      `regenerate and commit the diff:\n\n` +
+      `    pnpm --filter @objectstack/spec gen:export-origins\n\n` +
+      `Then READ the diff. A name whose origin moved to a different file is a re-homed declaration; a\n` +
+      `name that gained an entry with a DIFFERENT origin is a new dual-source, the #4411 trap, and the\n` +
+      `fix is at the declaration rather than here (see check:dual-source-exports).`,
   );
-  process.exit(0);
+  process.exitCode = 1;
 }
-
-console.error(`❌  ${problems.length} problem(s) with ${EXPORT_ORIGINS_DIR_NAME}/:\n`);
-for (const problem of problems) console.error(`    • ${problem}`);
-console.error(
-  `\nThis artifact records WHICH SOURCE DECLARATION each public entry point exports under each name.\n` +
-    `The export-surface pin tests read it instead of building their own TypeScript program, so it\n` +
-    `being current is what makes them mean anything (#4796).\n\n` +
-    `If you changed the export surface on purpose — added, removed, renamed or re-homed an export —\n` +
-    `regenerate and commit the diff:\n\n` +
-    `    pnpm --filter @objectstack/spec gen:export-origins\n\n` +
-    `Then READ the diff. A name whose origin moved to a different file is a re-homed declaration; a\n` +
-    `name that gained an entry with a DIFFERENT origin is a new dual-source, the #4411 trap, and the\n` +
-    `fix is at the declaration rather than here (see check:dual-source-exports).`,
-);
-process.exit(1);

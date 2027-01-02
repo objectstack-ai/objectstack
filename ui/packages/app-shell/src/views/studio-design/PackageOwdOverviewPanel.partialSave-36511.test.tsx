@@ -23,8 +23,9 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // The first load is paid at collection, not inside a case's timeout.
 import '@objectstack/formula/eval-permissions';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { t } from '../metadata-admin/i18n';
+import { emitMetadataRefresh } from '../../assistant/assistantBus';
 import { PackageOwdOverviewPanel } from './PackageOwdOverviewPanel';
 import { StudioSaveHarness, pressStudioCancel, pressStudioSave } from './__tests__/studioSaveHarness';
 
@@ -49,6 +50,9 @@ function destructive() {
 }
 
 interface Server {
+  /** How many times the table read the object list; `hold` runs before a read answers. */
+  reads: number;
+  hold?: () => Promise<void>;
   published: Record<string, Body>;
   drafts: Record<string, Body>;
   writes: Array<{ op: 'save' | 'publish' | 'reset'; name: string; force?: boolean; state?: string; packageId?: string }>;
@@ -58,8 +62,10 @@ interface Server {
  * A server double. `refusePublish` names an object whose publish is refused;
  * `prereq` names one whose unforced save answers 409 DESTRUCTIVE_CHANGE.
  */
-function renderPanel({ refusePublish, prereq }: { refusePublish?: string; prereq?: string } = {}): Server {
+function renderPanel({ refusePublish, prereq, hold }: { refusePublish?: string; prereq?: string; hold?: Server['hold'] } = {}): Server {
   const server: Server = {
+    reads: 0,
+    hold,
     published: {
       a_alpha: { name: 'a_alpha', label: 'Alpha', sharingModel: 'private', fields: { name: { type: 'text' } } },
       b_beta: {
@@ -73,7 +79,11 @@ function renderPanel({ refusePublish, prereq }: { refusePublish?: string; prereq
     writes: [],
   };
   const client = {
-    list: async () => Object.values(server.published).map((b) => ({ name: b.name, label: b.label })),
+    list: async () => {
+      server.reads += 1;
+      await server.hold?.();
+      return Object.values(server.published).map((b) => ({ name: b.name, label: b.label }));
+    },
     listDrafts: async () => Object.keys(server.drafts).map((name) => ({ name })),
     layered: async (_t: string, name: string) => ({ effective: server.published[name] ?? {}, code: null }),
     getDraft: async (_t: string, name: string) =>
@@ -188,5 +198,71 @@ describe('the OWD overview when not every row goes through (objectstack#36511)',
       { op: 'publish', name: 'b_beta', packageId: PACKAGE },
     ]);
     await waitFor(() => expect(screen.queryByTestId('owd-dirty-b_beta')).toBeNull());
+  });
+});
+
+describe('the OWD overview follows what is published elsewhere (objectstack#48074)', () => {
+  const pulse = () => act(async () => emitMetadataRefresh());
+  const publishElsewhere = (server: Server, name: string, sharingModel: string) => {
+    server.published[name] = { ...server.published[name], sharingModel };
+  };
+
+  it('the table follows, staying on screen meanwhile; a read that fails leaves it as it was', async () => {
+    const server = renderPanel();
+    await screen.findByTestId('owd-row-a_alpha');
+    publishElsewhere(server, 'a_alpha', 'public_read');
+    let land = (): void => {};
+    server.hold = () => new Promise<void>((resolve) => (land = resolve));
+    await pulse();
+    expect(shown('a_alpha')).toEqual(PRIVATE);
+    await act(async () => land());
+    await waitFor(() => expect(shown('a_alpha')).toEqual(PUBLIC_READ));
+
+    server.hold = () => Promise.reject(new Error('offline'));
+    await pulse();
+    await waitFor(() => expect(server.reads).toBe(3));
+    expect(shown('a_alpha')).toEqual(PUBLIC_READ);
+  });
+
+  it('a table that could not be read says so until a read lands', async () => {
+    const server = renderPanel({ hold: () => Promise.reject(new Error('offline')) });
+    await screen.findByText(L('engine.studio.owd.loadFailed'));
+    server.hold = undefined;
+    await pulse();
+    await screen.findByTestId('owd-row-a_alpha');
+  });
+
+  it('an unsaved edit stays, whether it was made before the signal or while the table is read; after Cancel the table follows', async () => {
+    const server = renderPanel();
+    await screen.findByTestId('owd-row-a_alpha');
+    publishElsewhere(server, 'a_alpha', 'public_read');
+    let land = (): void => {};
+    server.hold = () => new Promise<void>((resolve) => (land = resolve));
+    await pulse();
+    await pick('b_beta', PUBLIC_READ);
+    server.hold = undefined;
+    await act(async () => land());
+    expect(shown('b_beta')).toEqual(PUBLIC_READ);
+    expect(screen.getByTestId('owd-dirty-b_beta')).toBeInTheDocument();
+    await pressStudioCancel();
+    await waitFor(() => expect(shown('a_alpha')).toEqual(PUBLIC_READ));
+    expect(shown('b_beta')).toEqual(PRIVATE);
+
+    await pick('b_beta', PUBLIC_READ);
+    publishElsewhere(server, 'a_alpha', 'private');
+    const reads = server.reads;
+    await pulse();
+    expect(server.reads, 'nothing is read over an unsaved edit').toBe(reads);
+    await pressStudioCancel();
+    await waitFor(() => expect(shown('a_alpha')).toEqual(PRIVATE));
+  });
+
+  it('its own Save reads the table once, not once more for the signal the Save sends', async () => {
+    const server = renderPanel();
+    await pick('a_alpha', PUBLIC_READ);
+    await pressStudioSave();
+    await waitFor(() => expect(screen.queryByTestId('owd-dirty-a_alpha')).toBeNull());
+    expect(shown('a_alpha')).toEqual(PUBLIC_READ);
+    expect(server.reads).toBe(2);
   });
 });

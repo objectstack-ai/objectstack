@@ -48,6 +48,7 @@ import { authorableForm } from '../../setup/publicForms.js';
 import type { ListedPackageSummary } from '../packages-io.js';
 import { fetchListedPackageSummaries } from '../packageSummaryRead.js';
 import { setupCounterpartPath } from '../setupCounterpart.js';
+import { useMetadataRefreshNonce } from '../useMetadataRefreshNonce.js';
 import { useStudioEntryPermissions } from '../studioEntryPermissions.js';
 import type { StudioBaseCustomization, StudioSavedDraft } from '../StudioPillarKit.js';
 import { formListState } from './formListColumns.js';
@@ -176,6 +177,12 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [dragging, setDragging] = React.useState<string | null>(null);
 
+  // What is published past this tab (`os push`) is read on the live-metadata
+  // pulse (objectstack#48074): the lists and the object at once, the open form
+  // while it holds no edit and no draft (below).
+  const metadataRefresh = useMetadataRefreshNonce();
+  const openRefresh = useMetadataRefreshNonce(busy !== null || open?.dirty === true || open?.hasDraft === true);
+
   const canWrite = !readOnly || (customization !== null && !customization.walled);
   const objectName = open?.model.object ?? creating?.object ?? '';
   const fields = React.useMemo(() => fillableFields(objectDef), [objectDef]);
@@ -234,7 +241,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     return () => {
       live = false;
     };
-  }, [client, listNonce, publishNonce]);
+  }, [client, listNonce, publishNonce, metadataRefresh]);
 
   // The object the open (or new) form submits into: its fields.
   React.useEffect(() => {
@@ -249,12 +256,12 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
         if (live) setObjectDef(isDoc(def) ? def : null);
       })
       .catch(() => {
-        if (live) setObjectDef(null);
+        if (live) setObjectDef((held) => (held?.name === objectName ? held : null));
       });
     return () => {
       live = false;
     };
-  }, [client, objectName]);
+  }, [client, objectName, metadataRefresh]);
 
   /** Where an existing form's draft is read and saved. */
   const addressOf = React.useCallback(
@@ -266,38 +273,66 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     [readOnly, packageId, customization],
   );
 
+  const readForm = React.useCallback(
+    async (formName: string, owner: string | null): Promise<OpenForm> => {
+      const at = addressOf(owner);
+      // The form as it stands: read at its own address, else at the package that serves it.
+      let layers = await client.layered<FormDoc>(FORM_TYPE, formName, at ? { packageId: at } : owner ? { packageId: owner } : {});
+      if (!isDoc(layers.effective) && !isDoc(layers.code) && !isDoc((layers as FormDoc).draft) && owner) {
+        layers = await client.layered<FormDoc>(FORM_TYPE, formName, { packageId: owner });
+      }
+      const draft = isDoc((layers as FormDoc).draft) ? ((layers as FormDoc).draft as FormDoc) : null;
+      const stored = draft ?? (isDoc(layers.effective) ? layers.effective : isDoc(layers.code) ? layers.code : null);
+      if (!stored) throw new Error(tFormat('engine.studio.publicForms.unreadable', locale, { name: formName }));
+      return {
+        name: formName,
+        base: stored,
+        owner,
+        hasDraft: !!draft,
+        at,
+        model: publicFormModelOf({ ...stored, name: formName }),
+        dirty: false,
+      };
+    },
+    [client, addressOf, locale],
+  );
+
   const openForm = React.useCallback(
     async (formName: string, owner: string | null) => {
       setNotice(null);
       setConfirmDelete(false);
       setBusy('load');
       try {
-        const at = addressOf(owner);
-        // The form as it stands: read at its own address, else at the package that serves it.
-        let layers = await client.layered<FormDoc>(FORM_TYPE, formName, at ? { packageId: at } : owner ? { packageId: owner } : {});
-        if (!isDoc(layers.effective) && !isDoc(layers.code) && !isDoc((layers as FormDoc).draft) && owner) {
-          layers = await client.layered<FormDoc>(FORM_TYPE, formName, { packageId: owner });
-        }
-        const draft = isDoc((layers as FormDoc).draft) ? ((layers as FormDoc).draft as FormDoc) : null;
-        const stored = draft ?? (isDoc(layers.effective) ? layers.effective : isDoc(layers.code) ? layers.code : null);
-        if (!stored) throw new Error(tFormat('engine.studio.publicForms.unreadable', locale, { name: formName }));
-        setOpen({
-          name: formName,
-          base: stored,
-          owner,
-          hasDraft: !!draft,
-          at,
-          model: publicFormModelOf({ ...stored, name: formName }),
-          dirty: false,
-        });
+        setOpen(await readForm(formName, owner));
       } catch (err) {
         setNotice(err instanceof Error ? err.message : String(err));
       } finally {
         setBusy(null);
       }
     },
-    [client, addressOf, locale],
+    [readForm],
   );
+
+  // The open form, read again on the pulse: another stored form takes its
+  // place unless it was edited meanwhile; a failed read changes nothing.
+  const openRef = React.useRef(open);
+  React.useLayoutEffect(() => {
+    openRef.current = open;
+  });
+  const readAtRefresh = React.useRef(openRefresh);
+  React.useEffect(() => {
+    if (readAtRefresh.current === openRefresh) return;
+    readAtRefresh.current = openRefresh;
+    const from = openRef.current;
+    if (!from || from.base === null) return;
+    void readForm(from.name, from.owner).then(
+      (next) => {
+        const same = next.hasDraft === from.hasDraft && JSON.stringify(next.base) === JSON.stringify(from.base);
+        if (!same) setOpen((now) => (now === from ? next : now));
+      },
+      () => undefined,
+    );
+  }, [openRefresh, readForm]);
 
   // An existing form opens once the environment's forms say which package serves it.
   const opened = React.useRef<string | null>(null);
