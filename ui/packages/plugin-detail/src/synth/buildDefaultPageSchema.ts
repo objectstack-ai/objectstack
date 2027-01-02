@@ -1246,13 +1246,15 @@ function synthTabs(
     }
   }
   // objectstack#48062 — a table a group places is that group's whole content,
-  // so the group's `visibleWhen` gates the table: the node carries it, and the
-  // renderer hides the node when the predicate is FALSE or faults. Only the
+  // so the group's `visibleWhen` gates the table. The node names its group
+  // (`placingGroup`, internal: no key of the block, never authored), and the
+  // block judges the group's rule as a group of fields is judged
+  // (`placedTableAdmitted`), not as a page node's own `visibleWhen`. Only the
   // placed table is gated; the list's own tab (`keepsTab`) is not the group.
   const tableGroups = (def?.fieldGroups ?? []) as Array<{ key?: string; relatedList?: unknown; visibleWhen?: unknown }>;
   const placedTable = (rel: (typeof related)[number], group: (typeof tableGroups)[number] | undefined) => {
     const node = relatedNode(asBodyTable(rel), BODY_TABLE_PAGE_SIZE);
-    return group?.visibleWhen == null ? node : { ...node, visibleWhen: group.visibleWhen };
+    return group?.visibleWhen == null ? node : { ...node, placingGroup: group.key };
   };
   const bodies = related
     .filter((rel) => isBody(rel) && !inFieldTab.has(rel))

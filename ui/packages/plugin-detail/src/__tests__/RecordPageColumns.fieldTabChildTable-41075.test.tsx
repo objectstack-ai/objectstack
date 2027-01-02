@@ -158,7 +158,7 @@ describe('RecordPageColumns — a child table in a field tab (objectstack#41075)
     const ruled = (source: string, groups = ['demand']) =>
       ({
         ...account,
-        fields: { ...account.fields, stage: { name: 'stage', label: 'Stage', type: 'text' } },
+        fields: { ...account.fields, stage: { name: 'stage', label: 'Stage', type: 'text' }, owner: { name: 'owner', label: 'Owner', type: 'lookup', reference: 'sys_user' } },
         fieldGroups: account.fieldGroups!.map((g) => (g.key === 'demand' ? { ...g, visibleWhen: { dialect: 'cel', source } } : g)),
         fieldTabs: [{ key: 'demand', groups }],
       }) as unknown as ObjectDefLike;
@@ -173,6 +173,8 @@ describe('RecordPageColumns — a child table in a field tab (objectstack#41075)
     expect(drawnFor(ruled(won), 'won')).toBe(true);
     // A rule that cannot be evaluated hides the group.
     expect(drawnFor(ruled('record.not_served == 1'), 'won')).toBe(false);
+    // As a group of fields: a declared field the reader is not served reads as empty.
+    expect(drawnFor(ruled('record.owner == null'), 'won')).toBe(true);
     // The tab stays for another of its groups.
     expect(drawnFor(ruled(won, ['basic', 'demand']), 'lead')).toBe(true);
   });

@@ -3690,6 +3690,35 @@ describe('RecordDetailView.recordEditState-35599', () => {
     await waitFor(() => expect(details(shown.container)).toContain('Anvil'), { timeout: 5000 });
   });
 
+  it.each([
+    ["a lookup served opened, the rule holds", "record.owner == 'u1'", true],
+    ["a lookup served opened, the rule does not hold", "record.owner != 'u1'", false],
+    ["a declared field the reader is not served", "record.note == null && record.note != 'x'", true],
+  ])('one rule, one answer for a group of fields and a group that places a table: %s (objectstack#48062)', async (_what, visibleWhen, shown) => {
+    const objects = objectsWith().map((o) =>
+      o.name === PARENT
+        ? {
+            ...o,
+            fields: {
+              ...o.fields,
+              owner: { type: 'lookup', reference: 'sys_user', label: 'Owner' },
+              note: { type: 'text', label: 'Note' },
+              plain: { type: 'text', label: 'Plain field', group: 'plain' },
+            },
+            fieldGroups: [
+              ...(o as { fieldGroups: Array<{ key: string }> }).fieldGroups.map((g) => (g.key === 'lines' ? { ...g, visibleWhen } : g)),
+              { key: 'plain', label: 'Plain group', visibleWhen },
+            ],
+          }
+        : o,
+    ) as unknown as ReturnType<typeof objectsWith>;
+    const view = renderPage(objects, { record: { owner: { id: 'u1', name: 'Ada' }, plain: 'Plain value' } });
+    const details = () => view.container.querySelector('[data-record-column="details"]')?.textContent ?? '';
+    await waitFor(() => expect(details()).toContain('Call'), { timeout: 5000 });
+    if (shown) await waitFor(() => expect(details()).toContain('Anvil'), { timeout: 5000 });
+    expect({ table: details().includes('Anvil'), fields: details().includes('Plain value') }).toEqual({ table: shown, fields: shown });
+  });
+
   it('item 5: a child without bulk keeps its table read-only in the edit state, with the notice', async () => {
     const view = renderPage(objectsWith({ lineEnable: { apiMethods: ['get', 'list', 'create', 'update', 'delete'] } }));
     await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });

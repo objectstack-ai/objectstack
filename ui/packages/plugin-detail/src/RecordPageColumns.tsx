@@ -12,6 +12,7 @@ import type { FieldContainerLike } from '@object-ui/core';
 import { SchemaRenderer, toRenderableSchema, usePredicateScope, useInlineEdit, useRecordContext, useRecordPagePreferences, useSafeFieldLabel } from '@object-ui/react';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import type { FieldRulePredicate } from '@object-ui/core';
+import { placedTableAdmitted } from './renderers/record-related-list';
 import {
   RECORD_PAGE_DETAILS_MIN_WIDTH,
   RECORD_PAGE_DETAILS_WIDTH,
@@ -303,8 +304,8 @@ function drawDetailsNodes(nodes: any[]): React.ReactNode {
  * group (fail-closed). The verdict is
  * lifted here, where the tab row is built, so a tab whose groups are all
  * hidden or missing (a `.custom` package's `fieldGroups` replaced them) draws
- * no tab at all. A group that places a related table counts by the rule its
- * table's node carries (objectstack#48062). Without an object definition on the record context (nothing
+ * no tab at all. A group that places a related table counts by the verdict
+ * its table is drawn by (objectstack#48062). Without an object definition on the record context (nothing
  * to judge against) every tab is kept, as its body is.
  */
 function useDrawnFieldTabs(tabs: readonly RecordPageFieldTab[]): RecordPageFieldTab[] {
@@ -331,16 +332,9 @@ function useDrawnFieldTabs(tabs: readonly RecordPageFieldTab[]): RecordPageField
     );
   };
   // objectstack#41075 — a tab drawing a related table is drawn for it, unless
-  // the rule of the group that places the table hides it (objectstack#48062).
-  // Judged on the record as it was served, as the table's own node is, so the
-  // tab and its table never disagree: not on the draft, and a rule naming a
-  // field this reader is not served hides both.
-  const served = () => (ctx as { data?: Record<string, unknown> } | null)?.data ?? {};
-  const servedGate = { record: served, previous: served, scope };
-  const tableDrawn = (node: any): boolean =>
-    relatedNodeId(node) !== null &&
-    (node.visibleWhen == null ||
-      fieldGroupPredicateVisible(node.visibleWhen as FieldRulePredicate, servedGate, `table of a field tab on object '${objectName}'`));
+  // the rule of the group that places the table hides it (objectstack#48062):
+  // the verdict the table itself is drawn by.
+  const tableDrawn = (node: any): boolean => relatedNodeId(node) !== null && placedTableAdmitted(node.placingGroup, ctx, scope);
   return tabs.filter((tab) => tab.children.some(tableDrawn) || tab.groups.some(drawn));
 }
 
