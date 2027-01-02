@@ -29,6 +29,8 @@ value for each organization, and a hook, an action or a job reads them with
   what is saved.
 - An app with `settings` names the release it needs in `engines.platform`, and
   cannot be installed as an editable copy or duplicated.
+- An action of the app that an administrator customized still reads the app's
+  settings.
 - **BREAKING** for a plugin: settings namespaces that start with `app_` are kept for app
   packages. `SettingsService.registerManifest` refuses one from a plugin.
   FROM `registerManifest({ namespace: 'app_mail', … })`

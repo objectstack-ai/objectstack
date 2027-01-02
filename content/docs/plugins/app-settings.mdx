@@ -44,7 +44,7 @@ export default defineStack({
 - `engines.platform` is required beside `settings`, because an older release would install the app without its page. Name the release you build with.
 - The package id may have at most 59 characters, and a hyphen counts as two.
 
-`os validate` and `os build` refuse a declaration that breaks one of these, and so does the install. Never put a password or a key in a setting: scripts of the app read every value.
+`os validate` and `os build` refuse a declaration that breaks one of these. The install refuses it too, except for a missing `engines.platform`, which only the two commands ask for. Never put a password or a key in a setting: scripts of the app read every value.
 
 Each package has one page. In an app of several packages, put a setting in the package whose script reads it. A customization package (`<app>.custom`) cannot declare settings, and an app that does cannot be installed as an editable copy or duplicated.
 
@@ -57,7 +57,7 @@ const { auto_close, auto_close_days } = await ctx.settings.read();
 if (!auto_close) return;
 ```
 
-Every declared key is there: the value the organization saved, or the `default`. See [the app's settings in a script body](/docs/automation/hook-bodies#the-apps-own-settings--ctxsettings) for whose organization is read, and where the call is refused.
+Every declared key is there: the value the organization saved, or the `default`. An action of the app that an administrator customized still reads the app's settings; a script written in Studio for no app has none to read. See [the app's settings in a script body](/docs/automation/hook-bodies#the-apps-own-settings--ctxsettings) for whose organization is read, and where the call is refused.
 
 ## What happens to saved values
 
@@ -80,3 +80,5 @@ The operator of a server can set any setting with an environment variable, and t
 ```bash
 OS_APP_COM_EXAMPLE_HELP__AUTO_CLOSE_DAYS=14
 ```
+
+A toggle takes `true` or `false`.

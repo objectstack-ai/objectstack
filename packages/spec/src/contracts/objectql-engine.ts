@@ -819,8 +819,13 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
     // ── Default runners & hook metrics (first-wins setters, #4251) ───────
     setDefaultBodyRunner(runner: any): boolean;
     getDefaultBodyRunner(): any;
-    setDefaultActionRunner(runner: (actionDef: any) => ((ctx: any) => Promise<unknown>) | undefined): boolean;
-    getDefaultActionRunner(): ((actionDef: any) => ((ctx: any) => Promise<unknown>) | undefined) | undefined;
+    /**
+     * `binding.overrideOf` names the package whose action the definition
+     * replaces, where the binder judged it a declared override: a body that
+     * customizes an app's action still reads that app's settings.
+     */
+    setDefaultActionRunner(runner: (actionDef: any, binding?: { overrideOf?: string }) => ((ctx: any) => Promise<unknown>) | undefined): boolean;
+    getDefaultActionRunner(): ((actionDef: any, binding?: { overrideOf?: string }) => ((ctx: any) => Promise<unknown>) | undefined) | undefined;
     setHookMetricsRecorder(recorder: unknown): void;
     getHookMetricsRecorder(): any;
 

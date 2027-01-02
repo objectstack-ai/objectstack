@@ -212,7 +212,7 @@ An app package can [declare settings](/docs/plugins/app-settings): switches and 
 const { auto_close, auto_close_days } = await ctx.settings.read();
 ```
 
-The answer has every key the package declares, with the saved value or the declared default. The call takes no argument: a body reads the page of the package that ships it, never another package's. A body written in Studio belongs to no installed app, and the call is refused there.
+The answer has every key the package declares, with the saved value or the declared default. The call takes no argument: a body reads the page of the package that ships it, never another package's. An action of an app that an administrator customized reads the page of that app. Any other body written in Studio belongs to no installed app, and the call is refused there.
 
 The organization is the caller's in an action, the record's own in a hook, and the one the job declares in a job. Where there are several organizations and the call belongs to none of them, or a batch hook has records of several, it is refused with `VALIDATION_ERROR` and never answered with the defaults. The reader needs no right to open **Setup**.
 

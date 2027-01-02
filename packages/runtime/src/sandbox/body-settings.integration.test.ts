@@ -76,8 +76,8 @@ describe('a script body reads the settings of its own app', () => {
       e, settings,
       save: (organization: string, values: Record<string, unknown>) =>
         settings.setMany(appSettingsNamespace(ID), values, { tenantId: organization }),
-      async action(source: string, context: Record<string, unknown> = ann, more: Record<string, unknown> = {}, capabilities?: string[]): Promise<any> {
-        const handler = actionBodyRunnerFactory(runner, { ...opts, ...more } as any)({ name: 'close', object: 'bst_ticket', type: 'script', body: body(source, capabilities) } as any)!;
+      async action(source: string, context: Record<string, unknown> = ann, more: Record<string, unknown> = {}, capabilities?: string[], binding?: { overrideOf?: string }): Promise<any> {
+        const handler = actionBodyRunnerFactory(runner, { ...opts, ...more } as any)({ name: 'close', object: 'bst_ticket', type: 'script', body: body(source, capabilities) } as any, binding)!;
         return handler({ object: 'bst_ticket', params: {}, user: { id: context.userId }, executionContext: { ...context, isSystem: true } } as any);
       },
       /** A job's answer is no value of its run, so the body stores it. */
@@ -121,6 +121,12 @@ describe('a script body reads the settings of its own app', () => {
     const row = (await t.e.insert('bst_ticket', { title: 'x', organization_id: 'org_b' }, { context: { isSystem: true } } as any)) as { id: string };
     await t.e.update('bst_ticket', { id: row.id, title: 'y' }, { context: { isSystem: true } } as any);
     expect(answers).toEqual([b, b]);
+  });
+
+  it('a customized action reads the settings of the app whose action it replaces', async () => {
+    const t = await boot();
+    await t.save('org_a', { auto_close_days: 21 });
+    expect(await t.action(ask(), ann, { appId: RUNTIME_AUTHORED_APP_ID }, undefined, { overrideOf: ID })).toEqual({ auto_close: false, auto_close_days: 21 });
   });
 
   it('a call for no organization is refused, never answered with the defaults', async () => {

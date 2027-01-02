@@ -423,6 +423,19 @@ describe('[#30065] a declared .custom action override rebinds the body, and rest
     await expect(run()).resolves.toBe('ran:BASE BODY');
   });
 
+  it('the runner is told whose action a declared override replaces, and nothing for an undeclared row', async () => {
+    const told: unknown[] = [];
+    const { ql, resync } = harness({ baseBound: false });
+    const runner = ql.getDefaultActionRunner()!;
+    vi.spyOn(ql, 'getDefaultActionRunner').mockReturnValue((action, binding) => { told.push(binding); return runner(action); });
+
+    await resync([overrideRow(PAIR, 'OVERRIDE')]);
+    await resync([overrideRow(PAIR, 'UNDECLARED', {})]);
+    await resync([overrideRow(DEPENDENT, 'DEPENDENT')]);
+
+    expect(told).toEqual([{ overrideOf: BASE }, undefined, undefined]);
+  });
+
   it('a base bound AFTER the override\'s resync (a marketplace base\'s rehydrate) slots beneath it: the override runs, and a restore runs the base body', async () => {
     // Boot order for an installed base: ObjectQLPlugin's `kernel:ready`
     // resync runs before the install plugin's rehydrate registers the base

@@ -7,7 +7,8 @@
  *
  * Neither the package nor the organization is an input. The package is the one
  * that shipped the body, so a script never reads another package's settings; a
- * body that no package shipped has none. The organization is the one the host
+ * customized action reads those of the app whose action it replaces, and any
+ * other body that no package shipped has none. The organization is the one the host
  * resolved: the record's own in a hook, the caller's in an action, the declared
  * one in a job. The `settings` service reads in it elevated, so a member who
  * cannot open Setup is still answered.
@@ -22,7 +23,7 @@ const DOOR = 'ctx.settings.read';
 export interface SettingsDoorOptions extends ReadingDoorPlace {
   /** Kernel service lookup, read at call time; `undefined` when the runner was built without one. */
   getService?: (name: string) => unknown;
-  /** The package that shipped the body; `undefined` for a body that none did. */
+  /** The package that shipped the body, or whose action it customizes; `undefined` for a body with neither. */
   packageId: string | undefined;
   /** The organization whose values are read, as the host resolved it; `undefined` when the call has none. */
   organizationId: string | undefined;

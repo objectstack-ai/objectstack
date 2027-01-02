@@ -943,10 +943,13 @@ export function actionBodyRunnerFactory(
   timeoutMs?: number;
   refusals?: unknown;
   texts?: unknown;
+}, binding?: {
+  /** The package whose action this one replaces, as the binder judged the override. */
+  overrideOf?: string;
 }) =>
   | ((actionCtx: any) => Promise<unknown>)
   | undefined {
-  return (action) => {
+  return (action, binding) => {
     const raw = action.body;
     if (!raw) return undefined;
 
@@ -1035,6 +1038,8 @@ export function actionBodyRunnerFactory(
         { kind: 'action', name: action.name },
         doorCaller,
         actionCtx?.executionContext?.transaction,
+        undefined,
+        binding?.overrideOf,
       );
       // [#44366] Every dispatch path hands an execution context. Host code that
       // calls `engine.executeAction` with none runs the action as the system.
@@ -1675,6 +1680,8 @@ function installBodyDoors(
     organizationId: caller.organizationId,
     underPlatformRead: false,
   },
+  /** The package whose action the body replaces: its settings are the ones the body reads. */
+  overrideOf?: string,
 ): void {
   // Read at call time: the transaction the write that runs this body stands
   // in, the engine's ambient one or the handle the write's context carries.
@@ -1704,7 +1711,7 @@ function installBodyDoors(
   sandboxCtx.workCalendar = buildWorkCalendarDoor(reading);
   sandboxCtx.settings = buildSettingsDoor({
     ...reading,
-    packageId: opts.originPackageId ?? (opts.appId === RUNTIME_AUTHORED_APP_ID ? undefined : opts.appId),
+    packageId: overrideOf ?? opts.originPackageId ?? (opts.appId === RUNTIME_AUTHORED_APP_ID ? undefined : opts.appId),
   });
 }
 
