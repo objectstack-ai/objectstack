@@ -1,5 +1,5 @@
 ---
-"@objectstack/connector-mcp": minor
+"@objectstack/connector-mcp": patch
 ---
 
 feat(connector-mcp): the `mcp` provider accepts a host fetch
