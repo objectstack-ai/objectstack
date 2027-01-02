@@ -18,8 +18,8 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
  * collapse whitespace, `_` and `-` folded to a space) — and EQUALITY is a hit.
  * A term with no such hit in any listed dataset is compared once more, with
  * 多少 and 的 taken off both sides ({@link bareForm}), and equality is again a
- * hit: 欠我多少报销款 is the declared 欠我的报销款. A substring, a stem or a near neighbour is not a hit. The match targets are
- * the member's `name`, its `label` in every locale of an inline map, plus the
+ * hit: 欠我多少报销款 is the declared 欠我的报销款. A substring, a stem or a
+ * near neighbour is not a hit. The match targets are the member's `name`, its `label` in every locale of an inline map, plus the
  * one translation-bundle label resolved for the caller's locale, and each of
  * its `synonyms`; a word in another language hits only as an authored synonym
  * (ADR-0149 D3 rule 1's amendment note, ruled 「A+C 本语言标签+同义词」).
@@ -44,9 +44,9 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
  * members are near enough to offer is the executor's rule (the note of
  * 2026-11-17): containment of the term on whole words ({@link containsWords};
  * inside a word only in the scripts that do not space their words), as written
- * or without 多少 and 的, and, for a
- * term near nothing, of the same phrase without its total words ("total", 合计), its joining words and
- * what follows "by", "per"…, put to measures only. Nothing else is taken off:
+ * or without 多少 and 的, and, for a term near nothing, of the same phrase
+ * without its total words ("total", 合计), its joining words and what follows
+ * "by", "per"…, put to measures only. Nothing else is taken off:
  * a phrase that keeps another word beside its noun ("overdue balance") is
  * never read by that noun alone (the note of 2026-12-03).
  *
@@ -101,8 +101,8 @@ type WordForm = (word: string) => string;
 const bareWord: WordForm = (word) => bareForm(normalizeDatasetTerm(word));
 
 /**
- * Which of `member`'s words `term` equals, each read in `form`, or `undefined`. One
- * member answers once: `name` before `label` before `synonym`, so a word that
+ * Which of `member`'s words `term` equals, each read in `form`, or `undefined`.
+ * One member answers once: `name` before `label` before `synonym`, so a word that
  * is both the member's name and one of its synonyms is reported as `name`.
  */
 function matchedOn(term: string, member: MatchableMember, form: WordForm): DatasetTermMatchedOn | undefined {
@@ -327,9 +327,9 @@ function containsWords(text: string, words: string): boolean {
 /**
  * Whether `member` is NEAR `normalizedTerm`, as both are written or with 多少
  * and 的 taken off both ({@link bareForm}), so 多少报销款 is offered what 报销款
- * is. Near: one
- * of its match targets, after the one normalization, contains the term, or the term contains the target, on
- * whole words ({@link containsWords}), both at least
+ * is. Near: after the one normalization, one of its match targets contains the
+ * term, or the term contains the target, on whole words
+ * ({@link containsWords}), both at least
  * {@link DATASET_TERM_NEAR_MIN_CODE_POINTS} code points long. `金额` is near
  * `合同金额` and `合同金额` is near `金额`. No edit distance, stem or embedding: a
  * containment test is a string comparison a unit test can pin (ADR-0149 D3),
@@ -492,12 +492,10 @@ export interface DatasetTermReading {
  *   lists.
  * - Only for a term with NO hit in any dataset given, judged by the same two
  *   comparisons {@link matchListedDatasetTerms} reports as `matches`
- *   ({@link hitTest}): a candidate is
- *   never a hit, and a term with a hit anywhere has no candidate.
+ *   ({@link hitTest}): a candidate is never a hit, and a term with a hit anywhere has no candidate.
  * - Near is {@link isNear}: containment either way after normalization, on
  *   whole words, both sides at least two code points, as written or without
- *   多少 and 的. A term near no member of any dataset
- *   given is read a second time, as its stripped phrase
+ *   多少 and 的. A term near no member of any dataset given is read a second time, as its stripped phrase
  *   ({@link strippedPhrase}): a MEASURE near that phrase is near the term.
  *   The phrase names the thing measured, so the second reading offers no
  *   dimension: a phrase near no measure leaves the term with no candidate

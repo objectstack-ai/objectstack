@@ -292,7 +292,7 @@ is installed:
 | `resume_run` | Finish a flow action that paused on a screen, by submitting the screen's values |
 | `read_file` | Read a file a record carries: its text (text files, PDF, Word `.docx`) or the image itself, with its size, the byte cap and a short-lived download link |
 | `create_upload_link` | Hand the user a single-use link that uploads a file onto a record's file field or its attachments (up to 10 files, sent together, for a multi-file field) |
-| `list_datasets` | List the governed datasets (business metrics) you may query: their measures and dimensions with business labels, descriptions and synonyms, and which of the question's words each one matches exactly |
+| `list_datasets` | List the governed datasets (business metrics) you may query: their measures and dimensions with business labels, descriptions and synonyms, and which of the question's words each one matches |
 | `query_dataset` | Compute a governed metric by the names `list_datasets` gives; the answer carries its provenance (the dataset and measures used) |
 | `search_knowledge` | Search the app's knowledge sources by meaning and answer the most relevant passages, each naming its source and, for an indexed record, that record. Only sources whose `aiExposed` is not `false` are searched, and a passage from a record the caller cannot read is dropped (registered with the `data:read` scope) |
 
@@ -396,6 +396,10 @@ label, dataset label and description, and is never treated as a match; no match
 and no candidates falls back to `query_records` / `aggregate_records`, saying
 the answer is not from a governed metric. A token without `data:read` gets
 neither tool and no such sentence.
+
+The platform's comparison goes one step further than that rule: a word that
+equals nothing in any listed dataset is compared once more with 多少 and 的 left
+out of both sides, so 欠供应商多少货款 matches the declared 欠供应商的货款.
 
 The instructions scope that question about a candidate four ways:
 

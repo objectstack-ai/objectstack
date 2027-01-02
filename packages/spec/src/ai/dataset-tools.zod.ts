@@ -90,15 +90,20 @@ export const ListDatasetsInputSchema = lazySchema(() => strictObject(
  */
 export const DatasetTermMatchedOn = z.enum(['name', 'label', 'synonym']);
 
-/** One term that matched one member of a listed dataset. */
+/**
+ * One term that matched one member of a listed dataset. What a match is, both
+ * comparisons of it, is stated once: the `matches` describe of
+ * {@link DatasetToolCatalogEntrySchema}. "Equals" and "matched", said of a term
+ * and a member anywhere in this file, mean that.
+ */
 export const DatasetTermMatchSchema = lazySchema(() => z.object({
   term: z.string().describe('The caller\'s term, as sent in `terms`'),
   member: z.string().regex(/^(dimensions|measures)\.[a-z][a-z0-9_]*$/).describe(
     'The member the term matched, as `measures.<name>` or `dimensions.<name>`',
   ),
   matchedOn: DatasetTermMatchedOn.describe(
-    'Which of the member\'s words the term equals after normalization: its `name`, its `label` (any locale) or '
-    + 'one of its `synonyms`',
+    'Which of the member\'s words the term equals, in either comparison `matches` describes: its `name`, its '
+    + '`label` (any locale) or one of its `synonyms`',
   ),
 }));
 
@@ -118,10 +123,11 @@ export const LIST_DATASETS_MAX_CANDIDATES_PER_TERM = 5;
  * amendment note under its rules).
  *
  * A candidate is NOT a match. A match ({@link DatasetTermMatchSchema}) says
- * the term equals one of the member's words after normalization, and D3 rule
- * 2 lets one match win. A candidate says only that the platform offers the
- * member as a possible reading; what counts as a match is unchanged, and a
- * term has candidates only when it has no match anywhere in the answer.
+ * the term equals one of the member's words, in one of the two comparisons the
+ * `matches` describe states, and D3 rule 2 lets one match win. A candidate
+ * says only that the platform offers the member as a possible reading; what
+ * counts as a match is unchanged, and a term has candidates only when it has
+ * no match anywhere in the answer.
  *
  * What a term's candidates are offered for is read from all of them together
  * (ADR-0149 D3, the amendment note of 2026-11-19). A term with a measure
@@ -131,11 +137,11 @@ export const LIST_DATASETS_MAX_CANDIDATES_PER_TERM = 5;
  * shape: the kind is the `measures.` or `dimensions.` prefix of `member`.
  *
  * A measure that carries a `filter` and whose aggregated field the term names
- * (the term equals, or is inside, that field's label or its name) is not
- * offered for the term (ADR-0149 D3, the amendment note of 2026-12-01): the
- * field answers the term under rule 4's labelled fallback, the measure is
- * mentioned as a narrower declared metric, and `nextStep.note` names the
- * field. Its dataset's entry still lists it. Which labels are tested, and the
+ * (the term equals, or is inside, that field's label or its name, as written
+ * or with 多少 and 的 left out of both) is not offered for the term
+ * (ADR-0149 D3, the amendment note of 2026-12-01): the field answers the term
+ * under rule 4's labelled fallback, the measure is mentioned as a narrower
+ * declared metric, and `nextStep.note` names the field. Its dataset's entry still lists it. Which labels are tested, and the
  * cases the note leaves to today's question, are the executor's account.
  *
  * A term with a measure among its candidates is owed no question when the
@@ -171,7 +177,7 @@ export const DatasetTermCandidateSchema = lazySchema(() => z.object({
   ),
   member: DatasetTermMatchSchema.shape.member.describe(
     'The member offered, as `measures.<name>` or `dimensions.<name>`: a member that dataset\'s entry lists. The '
-    + 'term does not equal any of its words after normalization',
+    + 'term equals none of its words, in either comparison `matches` describes',
   ),
 }));
 
@@ -181,7 +187,8 @@ export const DatasetTermCandidateSchema = lazySchema(() => z.object({
  *
  * D3 selects a MEASURE, so the values count measures. A term that equals a
  * dimension and no measure is in `no_measure`: a grouping is not a number
- * (rule 5).
+ * (rule 5). "Equals" is a match in either comparison the `matches` describe of
+ * {@link DatasetToolCatalogEntrySchema} states.
  *
  * - `one_measure`: the term equals exactly one measure (rule 2).
  * - `several_measures`: it equals more than one measure, in one dataset or in
@@ -236,7 +243,8 @@ export const DatasetNextStepSchema = lazySchema(() => z.object({
     + 'answer\'s `matches` and `candidates`. `one_measure`: the term equals exactly one measure. '
     + '`several_measures`: it equals more than one measure, in one dataset or in several. `candidates_only`: it '
     + 'matched no member and has entries in `candidates`. `no_measure`: it equals no measure and has no entry in '
-    + '`candidates`. A dimension the term equals is not counted',
+    + '`candidates`. A term equals a member when `matches` lists it there. '
+    + 'A dimension the term equals is not counted',
   ),
   terms: z.array(z.string()).min(1).describe(
     'The caller\'s terms the decision is about, each as sent in the tool\'s `terms` input. This is the reference to '
@@ -357,8 +365,13 @@ export const DatasetToolCatalogEntrySchema = lazySchema(() => z.object({
     'The measures this caller may read; empty on a `short` entry, whose `short.measures` holds their labels',
   ),
   matches: z.array(DatasetTermMatchSchema).optional().describe(
-    'Each of the caller\'s `terms` that matched a member of this dataset, computed by the platform under the '
-    + 'same normalization the dataset\'s own validation uses. Absent when no `terms` were sent',
+    'Each of the caller\'s `terms` that matched a member of this dataset, computed by the platform. A term matches '
+    + 'a member when it equals one of its words (name, label or synonym) under the same normalization the dataset\'s '
+    + 'own validation uses. A term that equals no word of any listed dataset that way is compared once more with 多少 '
+    + 'and 的 left out of both sides, provided at least two characters of the term stay: 欠供应商多少货款 matches the '
+    + 'declared 欠供应商的货款. A term equal to several members then matches them all. No other word is left out, and '
+    + 'a term that only contains a declared word, or is contained in one, is not a match. Absent when no '
+    + '`terms` were sent',
   ),
 }));
 
@@ -382,8 +395,8 @@ export const ListDatasetsOutputSchema = lazySchema(() => z.object({
     + 'clarifying question when a measure is among the term\'s candidates. A term whose candidates are all '
     + 'dimensions is offered them as a possible grouping, not for a question, and does not stop a matched '
     + 'measure. A measure that carries a filter and whose aggregated field the term names (the term equals, or is '
-    + 'inside, that field\'s label or name) is not offered for that term: the field answers it, labelled as not '
-    + 'from a governed metric, and `nextStep.note` names the field and mentions the measure as a narrower declared '
+    + 'inside, that field\'s label or name, as written or with 多少 and 的 left out of both) is not offered for that term: '
+    + 'the field answers it, labelled as not from a governed metric, and `nextStep.note` names the field and mentions the measure as a narrower declared '
     + 'metric; its dataset\'s entry still lists it. Such a measure is still offered when the term names different '
     + 'fields through different candidates, and a measure with no filter is offered as before; with another measure '
     + 'candidate left for the term, that one is asked about first and the field answers only if the question settles '
