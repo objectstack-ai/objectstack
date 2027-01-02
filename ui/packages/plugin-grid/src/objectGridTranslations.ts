@@ -189,6 +189,9 @@ export const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.range.selectedMissing': '{{count}} of the {{total}} selected record(s) no longer exist, or you do not have access to them.',
   'grid.range.selectedMissing_one': '{{count}} of the {{total}} selected records no longer exists, or you do not have access to it.',
   'grid.range.selectedMissing_other': '{{count}} of the {{total}} selected records no longer exist, or you do not have access to them.',
+  // objectstack#48595 — a bulk flow action whose run waits for a timer or an approval (`BulkActionDialog`).
+  'grid.range.resultWaiting': ' \u00b7 Waiting {{count}}',
+  'grid.range.waitingRecords': 'The flow is not finished for these records. It is waiting, and will continue when the wait is over:',
 };
 
 /**

@@ -1153,3 +1153,73 @@ describe('an aggregate bulk flow that pauses or refuses (objectstack#48192)', ()
     expect(screen.queryByText(/Waiting for input|Refused/)).not.toBeInTheDocument();
   });
 });
+
+/**
+ * objectstack#48595 — the third hand-off: the run waits for a timer or an
+ * approval. Nothing opens for it, and before the fix the grid read only
+ * `refusal` and `paused`, so both dispatches said "Succeeded N / N".
+ */
+describe('a bulk flow that waits for a timer or an approval (objectstack#48595)', () => {
+  const LEADS = [
+    { id: 'l1', name: 'Ann' },
+    { id: 'l2', name: 'Bea' },
+    { id: 'l3', name: 'Cy' },
+  ];
+  const WAITING = { success: true, silent: true, handedOff: true, waiting: true };
+
+  async function run(action: Record<string, any>, answer: (id: string) => Record<string, unknown>, aggregate: boolean) {
+    const handler = vi.fn(async (act: any) => answer(String(act.params?._rowRecord?.id)));
+    const ds = renderGrid({
+      objectActions: [action],
+      schema: aggregate
+        ? { bulkActionDefs: [{ name: action.name, operation: 'custom', execution: 'aggregate' }] }
+        : { bulkActions: [action.name] },
+      handlers: { flow: handler },
+      rows: LEADS,
+    });
+    await waitFor(() => expect(screen.getByText('Ann')).toBeInTheDocument());
+    await waitFor(() => expect(document.querySelector('thead [role="checkbox"]')).toBeTruthy());
+    fireEvent.click(document.querySelector('thead [role="checkbox"]') as HTMLElement);
+    fireEvent.click(await screen.findByTestId(`bulk-action-${action.name}`));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run' }));
+    await screen.findByRole('button', { name: 'Done' });
+    expect(handler).toHaveBeenCalledTimes(aggregate ? 1 : LEADS.length);
+    return ds;
+  }
+
+  const SUBMIT = { name: 'submit', label: 'Submit', type: 'flow', target: 'submit_flow' };
+
+  it('per record: the waiting records are counted and named apart, and not as waiting for input', async () => {
+    await run(SUBMIT, (id) => (id === 'l2' ? { success: true } : { ...WAITING }), false);
+
+    expect(screen.getByText(/Succeeded 1 \/ 3/)).toHaveTextContent('Waiting 2');
+    expect(screen.queryByText(/Waiting for input/)).not.toBeInTheDocument();
+    const list = screen.getByTestId('bulk-waiting-records');
+    expect(list).toHaveTextContent('continue when the wait is over');
+    expect(screen.getByTestId('bulk-waiting-row-l1')).toHaveTextContent('Ann');
+    expect(screen.getByTestId('bulk-waiting-row-l3')).toHaveTextContent('Cy');
+    expect(screen.queryByTestId('bulk-waiting-row-l2')).not.toBeInTheDocument();
+    expect(screen.getByTestId('bulk-succeeded-records')).toHaveTextContent('Bea');
+    expect(screen.queryByTestId('bulk-error-inspector')).not.toBeInTheDocument();
+  });
+
+  it('whole selection: every record waits, and closing clears the selection and re-reads the grid', async () => {
+    const ds = await run(SUBMIT, () => ({ ...WAITING }), true);
+
+    expect(screen.getByText(/Succeeded 0 \/ 3/)).toHaveTextContent('Waiting 3');
+    for (const { id, name } of LEADS) expect(screen.getByTestId(`bulk-waiting-row-${id}`)).toHaveTextContent(name);
+    expect(screen.queryByTestId('bulk-succeeded-records')).not.toBeInTheDocument();
+    const before = ds.find.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(ds.find.mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(document.querySelector('thead [role="checkbox"]')?.getAttribute('data-state')).toBe('unchecked'));
+  });
+
+  it("whole selection: the action's own message is said beside the counts", async () => {
+    await run({ ...SUBMIT, successMessage: 'Submitted for approval' },
+      () => ({ success: true, handedOff: true, waiting: true, data: { status: 'paused' } }), true);
+
+    expect(screen.getByTestId('bulk-aggregate-message')).toHaveTextContent('Submitted for approval');
+    expect(screen.getByText(/Succeeded 0 \/ 3/)).toHaveTextContent('Waiting 3');
+  });
+});

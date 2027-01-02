@@ -45,6 +45,8 @@ const ja = {
       selectedMissing: "選択した {{total}} 件のレコードのうち {{count}} 件は、すでに存在しないか、アクセスする権限がありません。",
       selectedMissing_one: "選択した {{total}} 件のレコードのうち {{count}} 件は、すでに存在しないか、アクセスする権限がありません。",
       selectedMissing_other: "選択した {{total}} 件のレコードのうち {{count}} 件は、すでに存在しないか、アクセスする権限がありません。",
+      resultWaiting: ' · 待機中 {{count}}',
+      waitingRecords: 'これらのレコードのフローはまだ完了していません。現在待機中で、待機が終わると続行します:',
     },
   },
 };

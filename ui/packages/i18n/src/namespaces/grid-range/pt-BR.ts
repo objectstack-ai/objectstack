@@ -48,6 +48,8 @@ const pt = {
       selectedMissing_one: '{{count}} dos {{total}} registros selecionados não existe mais ou você não tem acesso a ele.',
       selectedMissing_many: '{{count}} dos {{total}} registros selecionados não existem mais ou você não tem acesso a eles.',
       selectedMissing_other: '{{count}} dos {{total}} registros selecionados não existem mais ou você não tem acesso a eles.',
+      resultWaiting: ' · Em espera {{count}}',
+      waitingRecords: 'O fluxo ainda não terminou para estes registros. Ele está em espera e continuará quando a espera terminar:',
     },
   },
 };

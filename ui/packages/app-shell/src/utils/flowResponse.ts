@@ -919,7 +919,8 @@ export interface FlowLaunchJudgement<S = unknown> {
  *   the run later does not hop either.
  * - `waiting` — the run paused with no screen to answer (objectstack#44726). It
  *   started and goes on later, so the result is `handedOff` (no hop: the run
- *   has not completed). By {@link flowWaitingCopy} the runner speaks the
+ *   has not completed) and carries `waiting`, which a bulk run counts it by
+ *   (objectstack#48595). By {@link flowWaitingCopy} the runner speaks the
  *   action's `successMessage`, filled from the paused answer. Without one, or
  *   when `showOnSuccess` is `false` and the runner would say nothing, the
  *   result is `silent` and the waiting notice is spoken instead. The host refreshes as on `done`: the steps before the pause
@@ -971,7 +972,7 @@ export function judgeFlowLaunch<S = unknown>(
             };
         case 'waiting': {
             const refresh = refreshAfter !== false;
-            const result: ActionResult = { success: true, handedOff: true, reload: refresh };
+            const result: ActionResult = { success: true, handedOff: true, waiting: true, reload: refresh };
             if (showOnSuccess !== false && flowWaitingCopy(actionSuccessMessage) !== undefined) {
                 return { result: { ...result, data: outcome.data }, refresh };
             }

@@ -48,6 +48,8 @@ const fr = {
       selectedMissing_one: "{{count}} des {{total}} enregistrements sélectionnés n’existe plus, ou vous n’y avez pas accès.",
       selectedMissing_many: "{{count}} des {{total}} enregistrements sélectionnés n’existent plus, ou vous n’y avez pas accès.",
       selectedMissing_other: "{{count}} des {{total}} enregistrements sélectionnés n’existent plus, ou vous n’y avez pas accès.",
+      resultWaiting: ' · En attente {{count}}',
+      waitingRecords: 'Le flux n’est pas encore terminé pour ces enregistrements. Il est en attente et reprendra à la fin de l’attente :',
     },
   },
 };

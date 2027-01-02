@@ -62,15 +62,27 @@ export interface BulkRowPause {
 }
 
 /**
+ * A record whose run waits for something other than input at a screen: a timer,
+ * a signal or an approval (`ActionResult.waiting`, objectstack#48595). Counted
+ * apart as a {@link BulkRowPause} is, and told apart from it because nothing
+ * opens for it and the person has nothing to fill in.
+ */
+export interface BulkRowWait {
+  id: string;
+}
+
+/**
  * What a per-record dispatch ({@link BulkExecutorOptions.runAction}) resolves
  * with when the action answered a refusal, or started a run that paused at a
- * screen. Resolving with nothing means the record succeeded. An aggregate
- * dispatch ({@link BulkExecutorOptions.runAggregate}) hands over the same
- * verdict for its one run.
+ * screen or waits for a timer or an approval. Resolving with nothing means the
+ * record succeeded. An aggregate dispatch
+ * ({@link BulkExecutorOptions.runAggregate}) hands over the same verdict for
+ * its one run.
  */
 export type BulkRecordVerdict =
-  | { refusal: { message: string }; paused?: undefined }
-  | { paused: true; refusal?: undefined };
+  | { refusal: { message: string }; paused?: undefined; waiting?: undefined }
+  | { paused: true; refusal?: undefined; waiting?: undefined }
+  | { waiting: true; refusal?: undefined; paused?: undefined };
 
 export interface BulkProgress {
   total: number;
@@ -80,6 +92,8 @@ export interface BulkProgress {
   refused: number;
   /** Records whose per-record run paused at a screen ({@link BulkRowPause}). */
   paused: number;
+  /** Records whose run waits for a timer or an approval ({@link BulkRowWait}). */
+  waiting: number;
   inFlight: boolean;
 }
 
@@ -109,6 +123,13 @@ export interface BulkResult {
    * aggregate run paused: every dispatched record, all at the one screen.
    */
   paused?: BulkRowPause[];
+  /**
+   * Set only when the run of one or more records waits for a timer, a signal
+   * or an approval: those records, ordered as `paused` is, and counted in no
+   * other member, so they are one more term of the sum `paused` states. When
+   * an aggregate run waits: every dispatched record.
+   */
+  waiting?: BulkRowWait[];
   /**
    * Set only when an `execution: 'aggregate'` run (objectui#3139) REJECTED.
    *
@@ -310,7 +331,9 @@ export interface BulkExecutorOptions {
    * sentence. The executor counts it as refused, never succeeded, and lists it
    * with its own sentence (`BulkResult.refused`). A record whose run PAUSED at
    * a screen resolves with `{ paused: true }`: the executor counts it as
-   * waiting for input, never succeeded (`BulkResult.paused`).
+   * waiting for input, never succeeded (`BulkResult.paused`). One that waits
+   * for a timer or an approval resolves with `{ waiting: true }`
+   * (`BulkResult.waiting`).
    *
    * When absent, `operation: 'custom'` keeps its historical meaning: no
    * mutation, the consumer wires `onComplete`.
@@ -422,6 +445,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
     failed: 0,
     refused: 0,
     paused: 0,
+    waiting: 0,
     inFlight: false,
   });
   const [result, setResult] = useState<BulkResult | null>(null);
@@ -458,7 +482,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
   );
 
   const reset = useCallback(() => {
-    setProgress({ total: 0, done: 0, failed: 0, refused: 0, paused: 0, inFlight: false });
+    setProgress({ total: 0, done: 0, failed: 0, refused: 0, paused: 0, waiting: 0, inFlight: false });
     setResult(null);
     setUndoable(false);
     undoRef.current = { prior: new Map(), written: new Set(), versions: new Map(), undone: false };
@@ -489,6 +513,9 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
       // Record ids whose per-record run paused at a screen (custom runner only).
       const pausedIds = new Set<string>();
       const paused: BulkRowPause[] = [];
+      // Record ids whose per-record run waits off screen (custom runner only).
+      const waitingIds = new Set<string>();
+      const waiting: BulkRowWait[] = [];
       let succeeded = 0;
       let failed = 0;
       let aggregateRejection: BulkResult['aggregateRejection'];
@@ -497,7 +524,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
       let aggregateReport: BulkResult['aggregateReport'];
 
       setResult(null);
-      setProgress({ total, done: 0, failed: 0, refused: 0, paused: 0, inFlight: true });
+      setProgress({ total, done: 0, failed: 0, refused: 0, paused: 0, waiting: 0, inFlight: true });
 
       const buildPatch = (): Record<string, unknown> =>
         normalizeMultiValuePatch({ ...(def.patch ?? {}), ...params }, objectFields);
@@ -539,7 +566,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
           }
 
           if (validIds.length === 0) {
-            setProgress({ total, done: succeeded, failed, refused: refused.length, paused: paused.length, inFlight: true });
+            setProgress({ total, done: succeeded, failed, refused: refused.length, paused: paused.length, waiting: waiting.length, inFlight: true });
             continue;
           }
 
@@ -573,17 +600,22 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
                 (verdict) => { verdicts.push(verdict); },
               );
               const refusal = verdicts.find((verdict) => verdict.refusal)?.refusal;
-              const waits = verdicts.some((verdict) => verdict.paused);
+              const pauses = verdicts.some((verdict) => verdict.paused);
+              const waits = verdicts.some((verdict) => verdict.waiting);
               const reading = await readAggregateResult(resolved, validIds);
               if (report && reading.kind !== 'unreadable') {
-                aggregateReport = { ...report, perRow: reading.kind === 'rows' };
+                // A run that waits is counted too: the message alone would
+                // read as done.
+                aggregateReport = { ...report, perRow: reading.kind === 'rows' || waits };
               }
               if (refusal) {
                 // One run, one answer: it covers every record it was given
                 // (objectstack#48192).
                 refused.push(...validIds.map((id) => ({ id, message: refusal.message })));
-              } else if (waits) {
+              } else if (pauses) {
                 paused.push(...validIds.map((id) => ({ id })));
+              } else if (waits) {
+                waiting.push(...validIds.map((id) => ({ id })));
               } else if (reading.kind === 'none') {
                 succeeded += validIds.length;
               } else if (reading.kind === 'unreadable') {
@@ -606,7 +638,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
                 ...(missing > 0 ? { missing } : {}),
               };
             }
-            setProgress({ total, done: succeeded, failed, refused: refused.length, paused: paused.length, inFlight: true });
+            setProgress({ total, done: succeeded, failed, refused: refused.length, paused: paused.length, waiting: waiting.length, inFlight: true });
             continue;
           }
 
@@ -650,6 +682,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
                     (verdict) => {
                       if (verdict?.refusal) refusalMessages.set(id, verdict.refusal.message);
                       else if (verdict?.paused) pausedIds.add(id);
+                      else if (verdict?.waiting) waitingIds.add(id);
                     },
                   )
                   : Promise.resolve();
@@ -671,10 +704,13 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
           // So did a record whose run paused at a screen; it waits instead.
           const batchPaused = validIds.filter((id) => pausedIds.has(id)).map((id) => ({ id }));
           paused.push(...batchPaused);
-          succeeded += outcome.succeeded - batchRefused.length - batchPaused.length;
+          // And one whose run waits for a timer or an approval.
+          const batchWaiting = validIds.filter((id) => waitingIds.has(id)).map((id) => ({ id }));
+          waiting.push(...batchWaiting);
+          succeeded += outcome.succeeded - batchRefused.length - batchPaused.length - batchWaiting.length;
           failed += outcome.failed;
           errors.push(...outcome.errors);
-          setProgress({ total, done: succeeded, failed, refused: refused.length, paused: paused.length, inFlight: true });
+          setProgress({ total, done: succeeded, failed, refused: refused.length, paused: paused.length, waiting: waiting.length, inFlight: true });
         }
       });
 
@@ -685,6 +721,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
         errors,
         ...(refused.length > 0 ? { refused } : {}),
         ...(paused.length > 0 ? { paused } : {}),
+        ...(waiting.length > 0 ? { waiting } : {}),
         ...(aggregateRejection ? { aggregateRejection } : {}),
         ...(aggregateUnreadable ? { aggregateUnreadable: true as const } : {}),
         ...(aggregateUnconfirmed.length > 0 ? { aggregateUnconfirmed } : {}),
@@ -699,7 +736,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
       undoRef.current = { prior, written, versions, undone: false };
       setUndoable(succeeded > 0 && isEveryPriorKnown(undoRef.current));
       lastRunRef.current = { def, rows, params };
-      setProgress({ total, done: succeeded, failed, refused: refused.length, paused: paused.length, inFlight: false });
+      setProgress({ total, done: succeeded, failed, refused: refused.length, paused: paused.length, waiting: waiting.length, inFlight: false });
       setResult(finalResult);
       // Mutating any row in `resource` may have changed how many records
       // belong to a parent (e.g. deleting Contacts under an Account). Drop
@@ -707,8 +744,8 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
       // re-probes. Cheap — counts are 1-int values. A rejected or unreadable
       // aggregate run, or one that left rows unconfirmed, may have written
       // rows nobody counted, so it invalidates too, and so does a run that
-      // paused at a screen: its steps before the screen may have written.
-      if (succeeded > 0 || paused.length > 0 || aggregateRejection || aggregateUnreadable || aggregateUnconfirmed.length > 0) {
+      // paused at a screen or waits: its steps before that may have written.
+      if (succeeded > 0 || paused.length > 0 || waiting.length > 0 || aggregateRejection || aggregateUnreadable || aggregateUnconfirmed.length > 0) {
         RelatedCountStore.invalidate(resource);
       }
       return finalResult;
@@ -746,7 +783,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
     let failed = 0;
 
     setResult(null);
-    setProgress({ total, done: 0, failed: 0, refused: 0, paused: 0, inFlight: true });
+    setProgress({ total, done: 0, failed: 0, refused: 0, paused: 0, waiting: 0, inFlight: true });
 
     // One refresh for the whole replay, not one per reverted row.
     const settled = await holdingMutationEvents(() =>
@@ -774,7 +811,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
     // row that could not be restored is retried from them.
     state.undone = true;
     setUndoable(false);
-    setProgress({ total, done: succeeded, failed, refused: 0, paused: 0, inFlight: false });
+    setProgress({ total, done: succeeded, failed, refused: 0, paused: 0, waiting: 0, inFlight: false });
     setResult(undoResult);
     // A restored relation moves the record back under its old parent.
     if (succeeded > 0) RelatedCountStore.invalidate(resource);
@@ -787,8 +824,8 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
    * could not restore, and the retry is that restore, never the change the
    * person has just taken back. Returns true on success. A refused row is not
    * offered for retry (the dialog lists it apart, with no button): it was a
-   * deliberate answer, not a transient failure. Nor is a paused row: its run
-   * waits at a screen, and a re-run would start a second one.
+   * deliberate answer, not a transient failure. Nor is a paused or waiting
+   * row: its run goes on later, and a re-run would start a second one.
    */
   const retry = useCallback(
     async (rowId: string): Promise<boolean> => {
@@ -854,6 +891,19 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
                     errors: prev.errors.filter(e => e.id !== rowId),
                     failed: Math.max(0, prev.failed - 1),
                     paused: [...(prev.paused ?? []).filter(p => p.id !== rowId), { id: rowId }],
+                  };
+                });
+                return false;
+              }
+              if (verdict?.waiting) {
+                // Nor is it one while the re-run waits for a timer or an approval.
+                setResult(prev => {
+                  if (!prev) return prev;
+                  return {
+                    ...prev,
+                    errors: prev.errors.filter(e => e.id !== rowId),
+                    failed: Math.max(0, prev.failed - 1),
+                    waiting: [...(prev.waiting ?? []).filter(w => w.id !== rowId), { id: rowId }],
                   };
                 });
                 return false;

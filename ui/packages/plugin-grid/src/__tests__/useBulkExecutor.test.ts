@@ -993,6 +993,43 @@ describe('useBulkExecutor — a paused per-record dispatch is counted apart', ()
     expect(result.current.result?.paused).toBeUndefined();
   });
 
+  // objectstack#48595 — a run that waits for a timer or an approval.
+  it('a waiting, a paused and a refused record each land in their own category', async () => {
+    const runAction = vi.fn(async (_def: BulkActionDef, row: Record<string, unknown>) => {
+      if (row.id === 'l1') return { waiting: true as const };
+      if (row.id === 'l2') return { paused: true as const };
+      if (row.id === 'l3') return { refusal: { message: 'No.' } };
+      return undefined;
+    });
+    const { result } = renderHook(() => useBulkExecutor({ resource: 'crm_lead', dataSource: ds(), runAction }));
+
+    await act(async () => {
+      await result.current.run(promoted(), [{ id: 'l1' }, { id: 'l2' }, { id: 'l3' }, { id: 'l4' }], {});
+    });
+
+    expect(result.current.result).toMatchObject({
+      total: 4, succeeded: 1, failed: 0, waiting: [{ id: 'l1' }], paused: [{ id: 'l2' }], refused: [{ id: 'l3' }],
+    });
+    expect(result.current.progress).toMatchObject({ done: 1, waiting: 1, paused: 1, refused: 1 });
+  });
+
+  it('retry() of a failed record whose re-run waits moves it to waiting and is no success', async () => {
+    const runAction = vi.fn()
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce({ waiting: true });
+    const { result } = renderHook(() => useBulkExecutor({ resource: 'crm_lead', dataSource: ds(), runAction }));
+
+    await act(async () => {
+      await result.current.run(promoted(), [{ id: 'l1' }], {});
+    });
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.retry('l1');
+    });
+    expect(ok).toBe(false);
+    expect(result.current.result).toMatchObject({ succeeded: 0, failed: 0, errors: [], waiting: [{ id: 'l1' }] });
+  });
+
   it('retry() of a failed record whose re-run pauses moves it to waiting and is no success', async () => {
     let attempt = 0;
     const runAction = vi.fn(async () => {
