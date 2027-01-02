@@ -40,6 +40,8 @@ export interface ConditionField {
   referenceTo?: string;
   displayField?: string;
   idField?: string;
+  /** The list a text value is taken from: a country code is picked and read by the country's name. */
+  valueDomain?: string;
   /** Named but not choosable anew: a sort kept only because it is in use, a computed field in the filter. */
   disabled?: boolean;
   /**

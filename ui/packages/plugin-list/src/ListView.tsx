@@ -117,7 +117,7 @@ import {
 } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
 import { keepWithheldEntries } from './withheldEntries';
-import { ReferenceReads } from '@object-ui/fields';
+import { ReferenceReads, countryChoices, isCountryCodeField } from '@object-ui/fields';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
 import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices, type ObjectGridComponentProps, type RelatedColumnFace } from '@object-ui/plugin-grid';
 import { useGroupedGridLoad, type GroupedGridHostedFetch } from './groupedGridLoad';
@@ -2492,6 +2492,7 @@ export interface ConditionCandidateField {
   referenceTo?: string;
   displayField?: string;
   currencyField?: string;
+  valueDomain?: string;
 }
 
 /** The object a field points at; `undefined` when it names none that can be read. */
@@ -2516,6 +2517,8 @@ export function conditionCandidatesOf(
   defs: Record<string, any>,
   label: (field: string, fallback: string) => string,
   options: (field: string, raw: unknown) => any[] | undefined,
+  /** The reader's language, in which a country field's options are named. Absent, it has none. */
+  locale?: string,
 ): ConditionCandidateField[] {
   return Object.entries(defs).map(([key, field]: [string, any]) => ({
     value: key,
@@ -2545,6 +2548,8 @@ export function conditionCandidatesOf(
     // ADR-0144 D6: a `record`-mode amount's row pairs with its code
     // field, so the filter compares within one currency.
     ...(recordCurrencyField(field) ? { currencyField: recordCurrencyField(field) } : {}),
+    // A text field that holds a country code is filtered by the country list.
+    ...(locale && isCountryCodeField(field) ? { valueDomain: field.valueDomain, options: countryChoices(locale) } : {}),
   }));
 }
 
@@ -2600,8 +2605,8 @@ export function filterConditionFieldsOf<T extends { value: string; type: string;
 }
 
 /** A related record's field as the Filter picker lists it: the mapping its own object's fields take. */
-export function relatedConditionFieldOf({ path, label, def }: Pick<RelatedConditionSource, 'path' | 'label' | 'def'>): ConditionCandidateField {
-  return conditionCandidatesOf({ [path]: def }, () => label, (_field, raw) => conditionOptionsOf(raw))[0];
+export function relatedConditionFieldOf({ path, label, def }: Pick<RelatedConditionSource, 'path' | 'label' | 'def'>, locale: string): ConditionCandidateField {
+  return conditionCandidatesOf({ [path]: def }, () => label, (_field, raw) => conditionOptionsOf(raw), locale)[0];
 }
 
 /**
@@ -7004,7 +7009,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * The two narrowings now sit downstream of it, one per builder.
    */
   const candidateFields = React.useMemo(() => {
-    let fields: Array<{ value: string; label: string; type: string; multiple?: boolean; options?: any; referenceTo?: string; displayField?: string }>;
+    let fields: Array<{ value: string; label: string; type: string; multiple?: boolean; options?: any; referenceTo?: string; displayField?: string; valueDomain?: string }>;
 
     // Translate select-field option labels through the i18n resolver.
     // fieldDef.options may be an array of { value, label } or a keyed object;
@@ -7040,11 +7045,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // The definition's fields, read by the one shared mapping
         // (`conditionCandidatesOf`, above), so every host of these controls
         // offers the same list.
-        fields = conditionCandidatesOf(objectDef.fields, tFieldLabel, buildOptions);
+        fields = conditionCandidatesOf(objectDef.fields, tFieldLabel, buildOptions, displayLocale);
     }
 
     return fields;
-  }, [objectDef, schema.columns, schema.objectName, tFieldLabel, translateOptions]);
+  }, [objectDef, schema.columns, schema.objectName, tFieldLabel, translateOptions, displayLocale]);
 
   /**
    * The FILTER builder's candidates, in the order its field list draws them.
@@ -7113,7 +7118,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       withRelatedConditionFields(
         ownFilterFields, candidateFields,
         { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel },
-        relatedConditionFieldOf,
+        (source) => relatedConditionFieldOf(source, displayLocale),
       ),
       {
         rows: currentFilters.conditions ?? [],
@@ -7122,10 +7127,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // Not before the definition is read, or could not be.
         isUnread: (name) => !objectDefLoaded || relatedUnread.has(name),
         label: relatedGoneLabel,
-        toField: (path, label) => relatedConditionFieldOf({ path, label, def: { type: 'text' } }),
+        toField: (path, label) => relatedConditionFieldOf({ path, label, def: { type: 'text' } }, displayLocale),
       },
     ),
-    [ownFilterFields, candidateFields, relatedSources, relatedLoading, relatedGoneLabel, currentFilters.conditions, authoredFilter, isConditionClosed, objectDefLoaded, relatedUnread],
+    [ownFilterFields, candidateFields, relatedSources, relatedLoading, relatedGoneLabel, currentFilters.conditions, authoredFilter, isConditionClosed, objectDefLoaded, relatedUnread, displayLocale],
   );
 
   // Sort candidates: ALL fields the view can name, minus the ones the sort

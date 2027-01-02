@@ -30,7 +30,7 @@
 import * as React from 'react';
 import { type FilterBuilderRowGroup, type SortItem } from '@object-ui/components';
 import { omitRelatedConditions, readObjectSortability } from '@object-ui/core';
-import { useObjectLabel, useSafeFieldLabel } from '@object-ui/i18n';
+import { useDisplayLocale, useObjectLabel, useSafeFieldLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource } from '@object-ui/types';
 import {
@@ -106,6 +106,7 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
   const { t } = useListViewTranslation();
   const { fieldLabel } = useObjectLabel();
   const { translateOptions } = useSafeFieldLabel();
+  const locale = useDisplayLocale();
   const perms = usePermissions();
   const defs = objectDef?.fields;
 
@@ -119,8 +120,9 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
         if (!options) return undefined;
         return objectName ? translateOptions(objectName, field, options) : options;
       },
+      locale,
     );
-  }, [defs, objectName, fieldLabel, translateOptions]);
+  }, [defs, objectName, fieldLabel, translateOptions, locale]);
   const draftOnly = React.useMemo(() => readDraftOnlyFieldNames(objectDef), [objectDef]);
   const platformSortability = React.useMemo(() => readObjectSortability(objectDef), [objectDef]);
   const shownKey = (shownFields ?? []).join('\n');
@@ -144,16 +146,16 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
   });
   const filterFields = React.useMemo(
     () => withClosedConditionFields(
-      withRelatedConditionFields(ownFilterFields, candidates, { sources, loading, goneLabel }, relatedConditionFieldOf),
+      withRelatedConditionFields(ownFilterFields, candidates, { sources, loading, goneLabel }, (source) => relatedConditionFieldOf(source, locale)),
       {
         rows: filters.conditions ?? [],
         isClosed: (name) => closedCompared.has(name) || isConditionFieldClosed(perms, objectName, objectDef, name),
         isUnread: (name) => unread.has(name),
         label: goneLabel,
-        toField: (path, label) => relatedConditionFieldOf({ path, label, def: { type: 'text' } }),
+        toField: (path, label) => relatedConditionFieldOf({ path, label, def: { type: 'text' } }, locale),
       },
     ),
-    [ownFilterFields, candidates, sources, loading, goneLabel, closedCompared, unread, filters.conditions, perms, objectName, objectDef],
+    [ownFilterFields, candidates, sources, loading, goneLabel, closedCompared, unread, filters.conditions, perms, objectName, objectDef, locale],
   );
   const sortFields = React.useMemo(() => {
     const inUse = new Set(sort.map((item) => item.field).filter(Boolean));

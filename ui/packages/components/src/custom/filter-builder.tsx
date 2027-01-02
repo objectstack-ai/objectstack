@@ -185,6 +185,12 @@ export interface FilterBuilderProps {
      * code = C` — see `filterRecordCurrency.ts`. Absent for every other field.
      */
     currencyField?: string
+    /**
+     * The list a text field's value is taken from. `iso_3166_alpha2` (a
+     * country code) takes the operators of a select, and the host's own
+     * country picker as its value control.
+     */
+    valueDomain?: string
   }>
   value?: FilterBuilderRowGroup
   onChange?: (value: FilterBuilderRowGroup) => void
@@ -991,6 +997,7 @@ export function retypeFilterValue(
 type OptionBearingField = {
   type?: string
   multiple?: boolean
+  valueDomain?: string
   options?: ReadonlyArray<{ value: string; label: string }>
 }
 
@@ -1082,7 +1089,8 @@ function isOptionDrivenValueControl(
       return (
         selectLikeTypes.includes(type) ||
         lookupLikeTypes.includes(type) ||
-        jsonColumnFilterOperators(field) !== undefined
+        jsonColumnFilterOperators(field) !== undefined ||
+        (isCountryCodeField(field) && comparesWholeValue(operator))
       )
   }
 }
@@ -1425,6 +1433,26 @@ const NULLNESS_PAIR: ReadonlySet<string> = new Set(["is_null", "is_not_null"])
 export interface FilterFieldStorageFacts {
   type?: string
   multiple?: boolean
+  valueDomain?: string
+}
+
+/** Whether `field` is a text field that holds a country code (the spec's `iso_3166_alpha2` value domain). */
+function isCountryCodeField(field: { valueDomain?: string } | undefined): boolean {
+  return field?.valueDomain === "iso_3166_alpha2"
+}
+
+/** An operator whose one value is a whole stored value, not a part of its text. */
+function comparesWholeValue(operator: string): boolean {
+  const held = normalizeFilterBuilderOperator(operator)
+  return held === "equals" || held === "not_equals"
+}
+
+/**
+ * The type whose operators a field takes. A country code is one of a list, so
+ * it takes a select's: a part of a code names no country.
+ */
+function operatorTypeOf(field: FilterFieldStorageFacts | undefined): string | undefined {
+  return isCountryCodeField(field) ? "select" : field?.type
 }
 
 /**
@@ -1505,7 +1533,7 @@ export function operatorsForField(
   extraOperators: readonly string[] = [],
 ): ReadonlyArray<{ value: string; label: string }> {
   const json = jsonColumnFilterOperators(field)
-  if (!json) return operatorsForFieldType(field?.type, extraOperators)
+  if (!json) return operatorsForFieldType(operatorTypeOf(field), extraOperators)
   return defaultOperators.filter((op) => json.includes(op.value))
 }
 
@@ -1544,7 +1572,7 @@ function offeredOperatorsForRow(
   const held = normalizeFilterBuilderOperator(rowOperator)
   const offered = jsonColumnFilterOperators(field)
     ? operatorsForField(field, extraOperators)
-    : operatorsForFieldType(field?.type, extraOperators).filter(
+    : operatorsForFieldType(operatorTypeOf(field), extraOperators).filter(
         (op) => emptyCheckArm(field) !== "null_only" || !NULLNESS_PAIR.has(op.value),
       )
   return defaultOperators.filter(
@@ -2062,6 +2090,21 @@ function FilterBuilder({
           value={condition.value}
           multiple={isMultiOperator}
           onChange={(value) => updateCondition(condition.id, { value })}
+        />
+      )
+    }
+
+    // A country code: the host's own country picker, where it registered one.
+    const countryWidget = registeredCountryWidget(field)
+    if (countryWidget && (isMultiOperator || comparesWholeValue(condition.operator))) {
+      return (
+        <CountryValueEditor
+          widget={countryWidget}
+          field={field!}
+          value={condition.value}
+          multiple={isMultiOperator}
+          onChange={(value) => updateCondition(condition.id, { value })}
+          testId={`filter-value-${condition.field}`}
         />
       )
     }
@@ -2840,6 +2883,91 @@ function TemporalValueEditor({
           onChange={handleChange}
           error={error}
           className={cn("h-9 text-sm", className)}
+        />
+      </React.Suspense>
+    </div>
+  )
+}
+
+// ============================================================================
+// CountryValueEditor — the country picker on a country code row
+// ============================================================================
+
+/**
+ * The widget that picks a country code: the host's registered text widget,
+ * which draws the country list for a field whose value domain is the country
+ * code. Read from the registry for the reason {@link registeredTemporalWidget}
+ * gives. With nothing registered the row keeps its `options`, or a plain input.
+ */
+function registeredCountryWidget(
+  field: { valueDomain?: string } | undefined,
+): React.ComponentType<Record<string, unknown>> | undefined {
+  if (!isCountryCodeField(field)) return undefined
+  return ComponentRegistry.get("text", "field") as React.ComponentType<Record<string, unknown>> | undefined
+}
+
+interface CountryValueEditorProps {
+  widget: React.ComponentType<Record<string, unknown>>
+  field: { value: string; label: string; valueDomain?: string; options?: Array<{ value: string; label: string }> }
+  value: FilterBuilderRow["value"]
+  multiple: boolean
+  onChange: (value: FilterBuilderRow["value"]) => void
+  testId: string
+}
+
+/**
+ * One country, or a list of them: each picked country is a tag under its name,
+ * and the picker after them adds the next one. The value is always the code; a
+ * stored value that is no code is shown as it is, and can be removed.
+ */
+function CountryValueEditor({ widget: Widget, field, value, multiple, onChange, testId }: CountryValueEditorProps) {
+  const { t } = useSafeFilterTranslation()
+  const held = multiple ? normalizeToArray(value) : []
+  const placeholder = t(multiple ? "filterBuilder.addValue" : "filterBuilder.selectValue")
+  const pick = (next: unknown) => {
+    const code = typeof next === "string" ? next : ""
+    if (!multiple) onChange(code)
+    else if (code && !held.includes(code)) onChange([...held, code])
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-1" data-testid={testId}>
+      {held.length > 0 && (
+        <div className={VALUE_LIST_BOX_CLASS}>
+          {held.map((entry) => {
+            const name = field.options?.find((option) => option.value === entry)?.label ?? String(entry)
+            return (
+              <Badge key={String(entry)} variant="secondary" className={VALUE_LIST_TAG_CLASS}>
+                <span className="truncate">{name}</span>
+                <button
+                  type="button"
+                  onClick={() => onChange(held.filter((other) => other !== entry))}
+                  className={VALUE_LIST_REMOVE_CLASS}
+                  aria-label={t("filterBuilder.removeValue", { value: name })}
+                >
+                  <X className="h-3 w-3 max-sm:h-4 max-sm:w-4" />
+                </button>
+              </Badge>
+            )
+          })}
+        </div>
+      )}
+      <React.Suspense
+        fallback={<div aria-busy="true" className="h-9 w-full rounded-md border border-input bg-muted/40 max-sm:h-11" />}
+      >
+        <Widget
+          field={{
+            name: field.value,
+            label: field.label,
+            type: "text",
+            valueDomain: field.valueDomain,
+            placeholder,
+            // A row starts empty and is removed as a row, so no Clear is drawn.
+            required: true,
+          }}
+          value={multiple ? "" : displayScalarValue(value)}
+          onChange={pick}
+          aria-label={multiple ? placeholder : t("filterBuilder.value")}
+          className="h-9 text-sm max-sm:h-11 max-sm:text-base"
         />
       </React.Suspense>
     </div>

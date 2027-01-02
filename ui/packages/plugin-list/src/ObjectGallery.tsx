@@ -442,6 +442,8 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         // (ADR-0158). Without it a card read `H87` where the table reads the
         // unit's name.
         if (def.unitConfig) enriched.unitConfig = def.unitConfig;
+        // The list a text value is taken from: a country code reads as its name.
+        if (def.valueDomain) enriched.valueDomain = def.valueDomain;
         if (def.precision !== undefined) enriched.precision = def.precision;
         // `scale` is the member the number and percent cell renderers pad
         // decimals to (`precision` is the TOTAL digit count, never read for
