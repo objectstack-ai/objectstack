@@ -176,6 +176,7 @@ import { validateAfterFindRelationCap } from './validate-after-find-relation-cap
 import { validateBodyUnrunnableReads } from './validate-body-unrunnable-reads.js';
 import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
+import { validateSeedNeededLinks } from './validate-seed-needed-links.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
 import { validateFlowScriptBodies } from './validate-flow-script-bodies.js';
 import { validateHookAndJobBodyCompiles } from './validate-hook-body-compiles.js';
@@ -2663,6 +2664,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['seed'],
     run: (stack) => validateSeedRepeatedKeys(stack),
+  },
+  // [#48059] A record of a dataset with `sample: false`, a row the app needs on
+  // every installation, whose reference names a row of the sample data
+  // (`seed-needed-row-names-sample`). Once the samples are purged, or were not
+  // loaded, the link lands empty or the record is refused. ADVISORY: an
+  // optional link is fine without its sample. Judges two datasets against each
+  // other, so the runtime door, which sees one `seed` item, does not ask it.
+  {
+    name: 'validateSeedNeededLinks',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-seed-needed-links.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: RUNTIME_NEEDS_FULL_SNAPSHOT,
+    run: (stack, ctx) => validateSeedNeededLinks({ ...stack, objects: objectsAsServed(stack, ctx.storedObjectExtensions ?? []).objects }),
   },
   // An active state machine with no (or an empty) `initialStates`: a record
   // can be born in any state, and a `''` target can never land (the engine

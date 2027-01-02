@@ -1,0 +1,190 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+//
+// GOLDEN REGRESSION — the seed rows an app needs are no sample data (#48059).
+//
+// ## What was measured before the fix
+//
+// Every seed row of an installed app was a sample: "Purge sample data" deleted
+// the settings record and the default plan with it, no upgrade brought them
+// back, and an unmanaged copy without the sample data started without them.
+//
+// ## What this file pins, through the real doors and engine
+//
+// A dataset with `sample: false`, next to one without the key in every case:
+//
+//   1. the purge leaves its rows, with the company's own value, and the counts
+//      and the listing leave them out; a needed row a person deletes after
+//      that stays deleted, and a new one of a later version loads;
+//   2. a company that purged before its app declared the key gets the rows
+//      back with the upgrade, and no sample;
+//   3. a sample keyed on a needed row is still found and purged, and a sample
+//      that a needed row requires stays;
+//   4. an app whose every dataset has the key has no sample data;
+//   5. an install that holds its samples because an earlier install left some
+//      loads the needed rows at once;
+//   6. an unmanaged copy without the sample data has the needed rows alone;
+//   7. an app restored into an empty database gets them back.
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { type VerifyStack } from '@objectstack/verify';
+import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
+import type { IObjectQLEngine } from '@objectstack/spec/contracts';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { bootShowcase } from './showcase-boot.js';
+
+const SYS = { isSystem: true } as ExecutionContext;
+const BASE = '/marketplace/install-local';
+const ERP = 'com.example.nerp';
+const LIMIT_MS = 120_000;
+
+const object = (name: string, fields: Record<string, object>) => ({
+  name, label: name, sharingModel: 'public_read_write',
+  fields: Object.fromEntries(Object.entries({ name: { type: 'text', required: true }, ...fields }).map(([field, def]) => [field, { name: field, label: field, ...def }])),
+});
+const OBJECTS = [
+  object('nerp_setting', { day_limit: { type: 'number' } }),
+  object('nerp_product', {}),
+  object('nerp_price', { product: { type: 'lookup', reference: 'nerp_product' }, setting: { type: 'lookup', reference: 'nerp_setting' } }),
+];
+const NEEDED = { sample: false };
+const settings = (names: string[], extra: object = NEEDED) =>
+  ({ object: 'nerp_setting', externalId: 'name', ...extra, records: names.map((name) => ({ name, day_limit: 5 })) });
+const products = (names: string[], extra: object = {}) => ({ object: 'nerp_product', externalId: 'name', ...extra, records: names.map((name) => ({ name })) });
+/** Keyed on the setting it belongs to. */
+const prices = { object: 'nerp_price', externalId: ['name', 'setting'], records: [{ name: 'List', setting: 'default', product: 'Desk' }] };
+const erp = (version: string, data: object[], objects = OBJECTS) =>
+  ({ manifest: { id: ERP, namespace: 'nerp', name: 'ERP', version, type: 'app', installModes: ['managed', 'unmanaged'], objects, data } });
+
+let stack: VerifyStack;
+let token: string;
+let dir: string;
+
+const ql = () => stack.kernel.getService<IObjectQLEngine>('objectql');
+const call = async (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, status = 200) => {
+  const res = await stack.apiAs(token, method, path, body);
+  const answer: any = await res.json().catch(() => null);
+  expect(res.status, `${method} ${path}: ${JSON.stringify(answer)}`).toBe(status);
+  return status === 200 ? answer.data ?? answer : answer.error;
+};
+const install = async (body: object, options: object = {}) => (await call('POST', BASE, { ...body, ...options })).seeded;
+const purge = (status?: number) => call('POST', `${BASE}/${ERP}/purge-sample-data`, {}, status);
+const count = () => call('GET', `${BASE}/${ERP}/sample-data`);
+const listed = async () => {
+  const answer = await call('GET', BASE);
+  return (answer.items ?? answer.packages ?? answer).find((entry: any) => entry.manifestId === ERP);
+};
+const rows = async (name: string) => (await ql().find(name, { context: SYS })) as Array<Record<string, any>>;
+const names = async (name: string) => (await rows(name)).map((row) => row.name).sort();
+const remove = async (name: string, row: string) => {
+  for (const { id } of (await rows(name)).filter((r) => r.name === row)) await ql().delete(name, { where: { id }, context: SYS });
+};
+
+const boot = async (databaseFile?: string) => {
+  stack = await bootShowcase({
+    ...(databaseFile ? { databaseFile } : {}),
+    extraPlugins: [new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: join(dir, 'ledger') })],
+  });
+  token = await stack.signIn();
+};
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'dogfood-needed-seeds-')); });
+afterEach(async () => {
+  await stack?.stop?.();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('dogfood: seed rows an app needs are no sample data', () => {
+  it('the purge, its counts and the next version', async () => {
+    await boot();
+    const report = await install(erp('1.0.0', [settings(['default', 'plan']), products(['Desk', 'Lamp']), prices]));
+    expect(report).toMatchObject({ inserted: 5, errors: 0 });
+    expect(report.objects.find((o: any) => o.object === 'nerp_setting')).toMatchObject({ inserted: 2, sample: false });
+    expect(report.objects.filter((o: any) => o.object !== 'nerp_setting').every((o: any) => !('sample' in o))).toBe(true);
+    const [setting] = (await rows('nerp_setting')).filter((row) => row.name === 'default');
+    await ql().update('nerp_setting', { id: setting.id, day_limit: 9 }, { context: SYS });
+    expect(await count()).toMatchObject({ count: 3, unidentified: 0 });
+
+    // The price is keyed on the needed setting, and is found by it.
+    expect(await purge()).toMatchObject({ deleted: 3, errors: 0, withSampleData: false });
+    expect(await rows('nerp_setting')).toMatchObject([{ name: 'default', day_limit: 9 }, { name: 'plan' }]);
+    expect(await count()).toMatchObject({ count: 0, unidentified: 0 });
+    expect(await listed()).toMatchObject({ withSampleData: false });
+
+    // A person's removal after the purge holds; a new needed row loads; no sample does.
+    await remove('nerp_setting', 'plan');
+    expect(await install(erp('2.0.0', [settings(['default', 'plan', 'tax']), products(['Desk', 'Chair']), prices]))).toMatchObject({ inserted: 1, errors: 0 });
+    expect(await names('nerp_setting')).toEqual(['default', 'tax']);
+    expect(await names('nerp_product')).toEqual([]);
+    expect(await count()).toMatchObject({ count: 0 });
+
+    // Loading the samples again counts the samples.
+    expect(await call('POST', `${BASE}/${ERP}/reseed-sample-data`, {})).toMatchObject({ inserted: 3, skipped: 0, withSampleData: true });
+  }, LIMIT_MS);
+
+  it('purged before the app declared the key, then upgraded', async () => {
+    await boot();
+    await install(erp('1.0.0', [settings(['default'], {}), products(['Desk'])]));
+    expect(await purge()).toMatchObject({ deleted: 2 });
+    expect(await names('nerp_setting')).toEqual([]);
+
+    expect(await install(erp('2.0.0', [settings(['default']), products(['Desk', 'Chair'])]))).toMatchObject({ inserted: 1, errors: 0 });
+    expect(await names('nerp_setting')).toEqual(['default']);
+    expect(await names('nerp_product')).toEqual([]);
+    await remove('nerp_setting', 'default');
+    expect(await install(erp('3.0.0', [settings(['default']), products(['Desk'])]))).toMatchObject({ inserted: 0 });
+  }, LIMIT_MS);
+
+  it('a needed row that requires a sample keeps it; an app without samples has nothing to purge', async () => {
+    await boot();
+    const objects = [OBJECTS[0], OBJECTS[1], object('nerp_price', { product: { type: 'lookup', reference: 'nerp_product', required: true } })];
+    const needed = { object: 'nerp_price', externalId: 'name', sample: false, records: [{ name: 'List', product: 'Desk' }] };
+    await install(erp('1.0.0', [products(['Desk', 'Lamp']), needed], objects));
+    expect(await count()).toMatchObject({ count: 1, kept: { count: 1 } });
+    expect(await purge()).toMatchObject({ deleted: 1, kept: { count: 1 } });
+    expect([await names('nerp_product'), await names('nerp_price')]).toEqual([['Desk'], ['List']]);
+
+    await install(erp('2.0.0', [products(['Desk', 'Lamp'], NEEDED), needed], objects));
+    expect(await count()).toMatchObject({ count: 0 });
+    expect(await listed()).toMatchObject({ withSampleData: false });
+    expect(await purge(400)).toMatchObject({ code: 'NOTHING_TO_PURGE' });
+    expect(await names('nerp_product')).toEqual(['Desk', 'Lamp']);
+  }, LIMIT_MS);
+
+  it('an install that holds its samples loads the needed rows', async () => {
+    await boot();
+    await install(erp('1.0.0', [settings(['default']), products(['Desk'])]));
+    await call('DELETE', `${BASE}/${ERP}`);
+    const held = await install(erp('2.0.0', [settings(['default', 'tax']), products(['Desk', 'Chair'])]), { earlierSampleData: 'ask' });
+    expect(held).toMatchObject({ mode: 'skipped', reason: 'earlier-sample-data', earlierSampleData: { count: 1 } });
+    expect(await names('nerp_setting')).toEqual(['default', 'tax']);
+    expect(await names('nerp_product')).toEqual(['Desk']);
+  }, LIMIT_MS);
+
+  it('an unmanaged copy without the sample data', async () => {
+    await boot();
+    const body = erp('1.0.0', [settings(['default'], { ...NEEDED, dependsOn: ['nerp_product'] }), products(['Desk'])]);
+    const answer = await call('POST', BASE, { ...body, installMode: 'unmanaged' });
+    expect(answer.seeded).toMatchObject({ mode: 'inline', inserted: 1, errors: 0 });
+    expect(answer.copied.filter((item: any) => item.type === 'seed')).toHaveLength(1);
+    expect(await names('nerp_setting')).toEqual(['default']);
+    expect(await names('nerp_product')).toEqual([]);
+
+    const copy = `${BASE}/${answer.targetPackageId}`;
+    expect(await call('GET', `${copy}/sample-data`)).toMatchObject({ count: 0 });
+    expect(await call('POST', `${copy}/purge-sample-data`, {}, 400)).toMatchObject({ code: 'NOTHING_TO_PURGE' });
+    expect(await names('nerp_setting')).toEqual(['default']);
+  }, LIMIT_MS);
+
+  it('an app restored into an empty database', async () => {
+    await boot(join(dir, 'one.db'));
+    await install(erp('1.0.0', [settings(['default']), products(['Desk'])]));
+    await stack.stop();
+    await boot(join(dir, 'two.db'));
+    expect(await names('nerp_setting')).toEqual(['default']);
+    expect(await names('nerp_product')).toEqual([]);
+    expect(await listed()).toMatchObject({ withSampleData: false, sampleDataNotLoaded: { reason: 'restored' } });
+  }, LIMIT_MS);
+});

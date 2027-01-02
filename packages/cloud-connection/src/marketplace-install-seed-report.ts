@@ -53,6 +53,20 @@ export interface SeedObjectTally {
     /** Skipped rows of an `update` dataset whose key found no row. */
     noRowToUpdate: number;
     errors: number;
+    /** [#48059] `false`: these rows are of datasets that declare `sample: false`, no sample data. Absent for sample rows. */
+    sample?: false;
+}
+
+/** [#48059] The rows of a run that are no sample data: what a count of sample rows leaves out. */
+export function neededRowsOf(tallies: readonly SeedObjectTally[] | undefined): { inserted: number; updated: number; skipped: number } {
+    const rows = { inserted: 0, updated: 0, skipped: 0 };
+    for (const t of tallies ?? []) {
+        if (t.sample !== false) continue;
+        rows.inserted += t.inserted;
+        rows.updated += t.updated;
+        rows.skipped += t.existing + t.withdrawn + t.noRowToUpdate;
+    }
+    return rows;
 }
 
 interface LoaderDatasetResult {
@@ -83,9 +97,15 @@ export function packageObjectNames(objects: readonly unknown[]): Set<string> {
 /**
  * The run split by object, in the order the loader wrote them. `results` is
  * the loader's `results` (one entry per dataset). `packageObjects` absent:
- * every object reads as the package's.
+ * every object reads as the package's. [#48059] `isNeeded` says which results
+ * are of datasets that are no sample data: an object seeded both ways has one
+ * entry for each.
  */
-export function tallySeedObjects(results: unknown, packageObjects?: ReadonlySet<string>): SeedObjectTally[] {
+export function tallySeedObjects(
+    results: unknown,
+    packageObjects?: ReadonlySet<string>,
+    isNeeded: (result: unknown) => boolean = () => false,
+): SeedObjectTally[] {
     const byObject = new Map<string, SeedObjectTally>();
     for (const raw of Array.isArray(results) ? results : []) {
         const r = (raw ?? {}) as LoaderDatasetResult;
@@ -98,7 +118,9 @@ export function tallySeedObjects(results: unknown, packageObjects?: ReadonlySet<
         // inserted and updated rows are the rest of `landedIds`.
         const existing = Math.min(skipped, Math.max(0, landed - inserted - updated));
         const unmatched = skipped - existing;
-        let tally = byObject.get(r.object);
+        const needed = isNeeded(raw);
+        const slot = JSON.stringify([r.object, needed]);
+        let tally = byObject.get(slot);
         if (!tally) {
             tally = {
                 object: r.object,
@@ -109,8 +131,9 @@ export function tallySeedObjects(results: unknown, packageObjects?: ReadonlySet<
                 withdrawn: 0,
                 noRowToUpdate: 0,
                 errors: 0,
+                ...(needed ? { sample: false as const } : {}),
             };
-            byObject.set(r.object, tally);
+            byObject.set(slot, tally);
         }
         tally.inserted += inserted;
         tally.updated += updated;

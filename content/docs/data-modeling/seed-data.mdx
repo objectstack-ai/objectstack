@@ -244,7 +244,7 @@ throwaway one), or call the `seed-replayer` service from host code as above.
 
 Purging the sample data of an installed package is remembered for the
 organization and the package, in `sys_seed_landed_key`. From then on an install
-of any version and an organization replay insert no seed row of that package: no
+of any version and an organization replay insert no sample row of that package: no
 new one, and none for another language. The install answers the rows it holds
 back as skipped, and the log says how many there were. Seed rows that are still
 there are treated as before.
@@ -255,9 +255,9 @@ sample data (`seedSampleData: true`). That loads the set of the organization's
 language and ends the purge. If it loads nothing because every record fails, the
 purge still holds. Deleting the sample records one by one is not a purge.
 
-- **All seed data of a package counts as sample data here**, as it does for the
-  purge itself: settings and other rows every installation needs too. After a
-  purge, a new row of that kind waits until the sample data is loaded again.
+- **Every dataset counts as sample data unless it says otherwise**, as it does for
+  the purge itself. Declare [`sample: false`](#rows-the-app-needs--sample-false) on
+  settings and other rows every installation needs.
 - **A purge from before this version** is known only on a server without an
   organization wall, and only if the package was not upgraded, reinstalled or
   uninstalled since. The next upgrade or reinstall then records it, and it holds
@@ -265,6 +265,58 @@ purge still holds. Deleting the sample records one by one is not a purge.
   Purge again to remove it: that purge is remembered.
 - **A server without an organization wall that has no organization, or several,**
   remembers no purge and no loaded row.
+
+### Rows the App Needs — `sample: false`
+
+`sample: false` on a dataset says: these rows are not sample data, the app needs
+them on every installation. A settings record is one, or the default plan a hook
+reads.
+
+```typescript
+defineSeed(ErpSettings, {
+  sample: false,
+  records: [{ name: 'default', daily_limit: 5 }],
+});
+
+// Sample data, like every dataset without the key
+defineSeed(Product, {
+  records: [{ name: 'Desk' }, { name: 'Lamp' }],
+});
+```
+
+For an installed package, the key changes three things:
+
+| Case | A dataset with `sample: false` | Any other dataset |
+|---|---|---|
+| The sample data is purged | Its rows stay, and no sample-data count includes them | Its rows are deleted |
+| A version is installed after a purge | Its missing rows load | Nothing loads until the sample data is loaded again |
+| The package is installed without its sample data | Its rows load | Nothing loads |
+
+The last case is an unmanaged copy that did not ask for sample data
+(`seedSampleData`), an install that holds its sample data because an earlier
+install left some, and a package restored into an empty database.
+
+Everything else follows the dataset's other keys: `mode`, `env` and `locale` mean
+what they always do, and a row a person deleted
+[stays deleted](#a-deleted-seed-row-stays-deleted). A package whose every dataset
+has the key has no sample data to purge.
+
+- **Adding the key to an app that is already in use.** An organization that purged
+  the sample data earlier lost these rows too. The next install of a version with
+  the key brings them back, once, with the values of the seed: what the
+  organization had typed into the old rows is lost. A row that a person had
+  deleted before the purge comes back as well. A purge behind an organization wall
+  from before purges were remembered is not known, so there the rows come back
+  only when the sample data is loaded again.
+- **Name only needed rows from a needed row.** When a needed row links to a
+  sample row, a load after a purge leaves an optional link empty and refuses a
+  row whose link is required. `os validate` warns about such a link. A sample row
+  may name a needed one.
+- **Declare the platform version.** A server from before this key refuses it. An
+  install there succeeds and then loads none of the package's datasets, and a
+  server that starts the app from its artifact stops and names the key. Set
+  `engines.platform` in the manifest to the first platform version that has the
+  key.
 
 ### What a Purge Keeps
 
@@ -1163,6 +1215,7 @@ function defineSeed<
     env?: Array<'prod' | 'dev' | 'test'>;  // default: ['prod','dev','test']
     locale?: string[];                      // BCP-47 tags; omitted = every locale
     fallback?: true;                        // also load for a locale no other set of the object names (needs locale)
+    sample?: false;                         // the app needs these rows: no sample data (see "Rows the App Needs")
     dependsOn?: string[];                   // objects this dataset loads after (see "Load Order")
     records: Array<SeedRecord<TObj['fields']>>;  // declared fields + injectable system columns
   }

@@ -395,7 +395,7 @@ import { closedSetAdvisories, logClosedSets, withClosedSets, type InstallClosedS
 import { captureInstallFlowAddresses } from './marketplace-install-flow-addresses.js';
 import { bodyDeclarations, copiedDeclarations, itemDeclarations, uniqueRuleAdvisories } from './marketplace-install-unique-rules.js';
 import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
-import { countSeedRows, matchSeedRows, purgeSeedRows, recordSamplePurge, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
+import { confirmNeededRows, countSeedRows, matchSeedRows, purgeSeedRows, recordSamplePurge, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
 import {
     INSTALL_LOCAL_DOOR_SERVICE, TARGET_NAMESPACE_ON_MANAGED_INSTALL_MESSAGE, grantRefusalEvent, recordUnmanagedImportEvent,
@@ -475,6 +475,8 @@ import type {
 // before any write), the read-only-package rule (a namespace held by a WRITABLE base is
 // this environment's own metadata), and the client-facing sentence rule.
 import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SCOPES, clientFacingFailureText, captureUninstallDeclared, undoableMetaItemSaves, type MetaItemSavesUndo, type UndoableMetaItemSaves } from '@objectstack/metadata-protocol';
+// [#48059] Which seed datasets are no sample data, and what a load without the sample data loads.
+import { isNeededSeed, neededSeeds } from '@objectstack/metadata-protocol';
 // [ADR-0146 D3, #30106] What a pair-shaped package's manifest must declare —
 // the predicate every package install asks of such an id — asked by the pair
 // install before the pair's ensure door.
@@ -531,6 +533,7 @@ import { shownCredentialReference } from '@objectstack/spec/shared';
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import {
     describeSeedTally,
+    neededRowsOf,
     packageObjectNames,
     resolveSeedLocaleForPreview,
     SEED_LOCALE_QUERY_PARAMS,
@@ -2008,6 +2011,9 @@ function seedDatasetsOf(body: unknown): PurgeSeedDataset[] {
         .filter((d: any) => d && d.object && Array.isArray(d.records)) as PurgeSeedDataset[];
 }
 
+/** [#48059] Does the package carry sample data at all? One whose every dataset declares `sample: false` does not. */
+const hasSampleData = (datasets: readonly PurgeSeedDataset[]): boolean => datasets.some((dataset) => !isNeededSeed(dataset));
+
 /**
  * [#21822, #31566] The marker the GET listing puts on a ledger entry this
  * boot's `kernel:ready` rehydrate refused to load. A CLOSED union, one arm per
@@ -2801,6 +2807,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * listing answers it, and Setup offers the one-click load — the reseed
      * door, which seeds in the organization's language.
      *
+     * [#48059] The datasets that are no sample data (`sample: false`) are seeded
+     * here: the app needs their rows on every installation.
+     *
      * Marked only when:
      *   • the cached manifest bundles seed datasets, AND
      *   • the user never explicitly purged them (`sampleDataPurged` — an empty
@@ -2827,8 +2836,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ctx.logger?.warn?.(`[MarketplaceInstallLocal] sample-data heal for ${entry.manifestId} skipped: its seed datasets could not be read: ${err?.message ?? err}`);
             return;
         }
+        const needed = neededSeeds(datasets);
         if (datasets.length === 0) return;
-        if (entry.sampleDataPurged === true) return;
+        if (entry.sampleDataPurged === true && needed.length === 0) return;
         if (organizationWallActive(ctx)) {
             ctx.logger?.info?.(`[MarketplaceInstallLocal] organization wall active — sample-data heal for ${entry.manifestId} left to per-org replay`);
             return;
@@ -2847,6 +2857,22 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 if (first !== undefined && first !== null) return;
             } catch { /* unknown/missing table reads as empty — keep probing */ }
         }
+
+        // [#48059] The app needs these on every installation, this one too. The
+        // language is the one a load with no organization and no person
+        // resolves: the environment's setting, then the app's default.
+        if (needed.length > 0) {
+            try {
+                const s = await this.runInlineSeed(ctx, needed, 'honour', undefined, { app: converted }, {
+                    userId: null, door: 'restore', none: 'a restart has no person',
+                }, String(converted?.id ?? entry.manifestId));
+                ctx.logger?.info?.(`[MarketplaceInstallLocal] restored the seed rows ${entry.manifestId} needs: inserted=${s.inserted} skipped=${s.skipped} errors=${s.errors}`);
+                if (s.errors > 0) ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${entry.manifestId}: ${s.errors} seed row(s) the app needs could not be restored: ${s.errorSample ?? 'no reason given'}`);
+            } catch (err: any) {
+                ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${entry.manifestId}: the seed rows the app needs could not be restored: ${err?.message ?? err}`);
+            }
+        }
+        if (entry.sampleDataPurged === true || !hasSampleData(datasets)) return;
 
         entry.withSampleData = false;
         entry.sampleDataNotLoaded = { reason: 'restored' };
@@ -4879,8 +4905,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // [#34405] A row the landed-key record keeps out (a person deleted it)
         // is in `skipped` too, and is not there: it is taken off again. The
         // listing reads the rows, not this flag.
-        const keptOut = (seededSummary.seeded.objects ?? []).reduce((sum, tally) => sum + tally.withdrawn, 0);
-        const seededRows = (seededSummary.seeded.inserted ?? 0) + (seededSummary.seeded.updated ?? 0) + (seededSummary.seeded.skipped ?? 0) - keptOut;
+        // [#48059] So are the rows that are no sample data.
+        const keptOut = (seededSummary.seeded.objects ?? []).reduce((sum, tally) => sum + (tally.sample === false ? 0 : tally.withdrawn), 0);
+        const needed = neededRowsOf(seededSummary.seeded.objects);
+        const seededRows = (seededSummary.seeded.inserted ?? 0) + (seededSummary.seeded.updated ?? 0) + (seededSummary.seeded.skipped ?? 0) - keptOut
+            - needed.inserted - needed.updated - needed.skipped;
         if (seededSummary.seeded.mode === 'inline' && seededRows > 0) {
             entry.withSampleData = true;
             entry.sampleDataPurged = false;
@@ -5245,7 +5274,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     return { entry, datasets: [] as PurgeSeedDataset[] };
                 }
             })
-            .filter(({ datasets }) => datasets.length > 0);
+            .filter(({ datasets }) => hasSampleData(datasets));
         for (const { manifestId, why } of unreadBodies) {
             ctx.logger?.warn?.(
                 `[MarketplaceInstallLocal] ${manifestId}: the installed-apps listing could not read this package's `
@@ -6870,8 +6899,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *    those stored bodies ({@link loadUnmanagedCopySeeds}), owned by the
      *    installer; the purge door removes exactly them by the same receipt,
      *    since the reseed / purge doors' install-ledger entry is one this
-     *    install never writes. Not asked, nothing is loaded and the answer
-     *    says so (`seeded.mode: 'skipped'`) when the package declares any;
+     *    install never writes. Not asked, only the datasets that are no sample
+     *    data (`sample: false`, #48059) are written and loaded; without one,
+     *    nothing is, and the answer says so (`seeded.mode: 'skipped'`) when the
+     *    package declares any;
      *  - `installedFrom` — the source package id and version, for information
      *    only (ADR-0131 D6: "provenance recorded for information only") — is
      *    on the answer and on the operator log line, at `info`;
@@ -6918,15 +6949,19 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
 
         const packageBody = flattenPackageBody(manifest);
+        // [#48059] Without the sample data the copy still takes the datasets that
+        // are none: it holds them as `seed` items, and they load below.
+        const neededData = !seedSampleData && Array.isArray(packageBody.data) ? neededSeeds(packageBody.data) : [];
+        const loadsSeeds = seedSampleData || neededData.length > 0;
         this.installProgress.mark(c, 'copy');
         let result: Awaited<ReturnType<NonNullable<UnmanagedImporter['importUnmanagedPackage']>>>;
         try {
             result = await protocol.importUnmanagedPackage({
-                manifest: packageBody,
+                manifest: neededData.length > 0 ? { ...packageBody, data: neededData } : packageBody,
                 ...(targetNamespace !== undefined ? { targetNamespace } : {}),
                 ...(userId ? { actor: userId } : {}),
-                // [#30808] Door-stated, like `actor`: the sample data, as `seed` items.
-                ...(seedSampleData ? { seedData: true } : {}),
+                // [#30808] Door-stated, like `actor`: the seed data, as `seed` items.
+                ...(loadsSeeds ? { seedData: true } : {}),
             } as Parameters<NonNullable<UnmanagedImporter['importUnmanagedPackage']>>[0]);
         } catch (err: any) {
             const resolved = resolveThrownHttpError(err, 500);
@@ -7019,7 +7054,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     baseId: result.targetPackageId,
                     sourcePackageId: result.sourcePackageId,
                     ...(result.sourceVersion !== undefined ? { sourceVersion: result.sourceVersion } : {}),
-                    seeded: seedSampleData,
+                    seeded: loadsSeeds,
                     copiedAt: new Date().toISOString(),
                     ...(userId ? { copiedBy: userId } : {}),
                     ...(tie.instance !== undefined ? { instance: tie.instance } : {}),
@@ -7037,8 +7072,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
         const declaresSeeds = unmanagedInstallValueCarries(packageBody.data);
         // [#30808] Asked for: the rows, from the receipt the verb just wrote.
-        if (seedSampleData) this.installProgress.mark(c, 'seed');
-        const seeded = seedSampleData
+        if (loadsSeeds) this.installProgress.mark(c, 'seed');
+        const seeded = loadsSeeds
             ? await this.loadUnmanagedCopySeeds(c, ctx, {
                 manifest, targetPackageId: result.targetPackageId, copied: result.copied, userId,
             })
@@ -7233,7 +7268,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         try {
             // [#47863] An unmanaged install loads samples only when its request
             // asks for them, so over a purge it is the person loading them again.
-            const again = door === 'reseed' || await this.samplesPurged(ctx, targetPackageId, organizationId);
+            // [#48059] A copy made without them ends no purge.
+            const again = door === 'reseed' || hasSampleData(datasets) && await this.samplesPurged(ctx, targetPackageId, organizationId);
             const s = await this.runInlineSeed(ctx, datasets, again ? 'reseed' : 'honour', organizationId, {
                 ...(userId ? { userId } : {}),
                 app,
@@ -7254,6 +7290,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 skipped: s.skipped,
                 errors: s.errors,
                 ...(s.errorSample !== undefined ? { errorSample: s.errorSample } : {}),
+                // [#48059] Says which of them are no sample rows; absent when all are.
+                ...(s.objects.some((tally) => tally.sample === false) ? { objects: s.objects } : {}),
             };
         } catch (err: any) {
             ctx.logger?.warn?.(`[MarketplaceInstallLocal] seed run failed for the unmanaged copy '${targetPackageId}': ${err?.message ?? err}`);
@@ -8274,7 +8312,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 userId: admission.userId,
                 door: 'reseed',
             });
-            return this.reseedAnswer(c, manifestId, seeded, null);
+            return this.reseedAnswer(c, manifestId, seeded, null, hasSampleData(copy.datasets));
         }
         // #5426 — `has()` above already answered "is it installed", so reaching
         // this with no entry means the file is THERE and unreadable. The reason
@@ -8297,7 +8335,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // with its `manifest` untouched.
         const converted = this.convertPackageBodyForward(ctx, entry.manifest);
         const summary = await this.applySideEffects(ctx, converted, { seedNow: true, c, door: 'reseed', userId: admission.userId });
-        return this.reseedAnswer(c, manifestId, summary.seeded, entry);
+        return this.reseedAnswer(c, manifestId, summary.seeded, entry, hasSampleData(seedDatasetsOf(converted)));
     };
 
     /**
@@ -8308,8 +8346,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     private reseedAnswer = (
         c: any,
         manifestId: string,
-        seeded: { mode: string; inserted?: number; updated?: number; skipped?: number; errors?: number; reason?: string; errorSample?: string },
+        seeded: { mode: string; inserted?: number; updated?: number; skipped?: number; errors?: number; reason?: string; errorSample?: string; objects?: SeedObjectTally[] },
         entry: InstalledEntry | null,
+        withSampleData: boolean,
     ): Response => {
         const summary = { seeded };
         // [ADR-0123 D2 / D4] A walled session with no active organization: the
@@ -8368,22 +8407,24 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // unmanaged copy has no ledger entry to flag.
         if (entry) {
             try {
-                entry.withSampleData = true;
+                entry.withSampleData = withSampleData;
                 entry.sampleDataPurged = false;
                 delete entry.sampleDataNotLoaded; // [#39798] the load it offered has run
                 this.ledger.write(entry);
             } catch { /* non-fatal */ }
         }
 
+        // [#48059] The answer counts sample rows; the run wrote the needed ones too.
+        const needed = neededRowsOf(summary.seeded.objects);
         return c.json({
             success: true,
             data: {
                 manifestId,
-                inserted,
-                updated,
-                skipped,
+                inserted: inserted - needed.inserted,
+                updated: updated - needed.updated,
+                skipped: skipped - needed.skipped,
                 errors,
-                withSampleData: true,
+                withSampleData,
             },
         }, 200);
     };
@@ -8663,6 +8704,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 error: { code: 'NOTHING_TO_PURGE', message: nothingToPurge },
             }, 400);
         }
+        // [#48059] Every dataset declares `sample: false`.
+        if (!hasSampleData(datasets)) {
+            return c.json({
+                success: false,
+                error: { code: 'NOTHING_TO_PURGE', message: 'This package has no sample data: the app needs the records it loads. Nothing was deleted.' },
+            }, 400);
+        }
 
         // The data engine the seed was written through, and the metadata its
         // dependency order is read from — the pair the seed run itself needs.
@@ -8712,13 +8760,24 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 },
             }, 500);
         }
-        const { deleted, skipped, errors, kept } = await purgeSeedRows({
+        const { deleted, skipped, errors, kept, needed = [] } = await purgeSeedRows({
             engine: ql,
             datasets,
             graph,
             organizationId,
             warn: (message) => ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${manifestId}: ${message}`),
         });
+
+        if (purgeRecorded && needed.length > 0) {
+            try {
+                await confirmNeededRows(loader, needed, organizationId);
+            } catch (err: any) {
+                ctx.logger?.warn?.(
+                    `[MarketplaceInstallLocal] ${manifestId}: its sample data was purged, and the seed rows the app needs stayed, but the record `
+                    + `of those could not be updated: one that a person deletes comes back once with the next install. ${err?.message ?? err}`,
+                );
+            }
+        }
 
         // Flip flag so UI reflects the empty baseline, or [#43160] the sample
         // rows that stayed. `sampleDataPurged` additionally tells the
@@ -8900,7 +8959,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             if ('response' in read) return read.response;
             datasets = read.datasets;
         }
-        if (datasets.length === 0) return answer(0, 0);
+        if (!hasSampleData(datasets)) return answer(0, 0);
 
         let ql: IObjectQLEngine | undefined;
         let metadata: IMetadataService | undefined;
@@ -9878,6 +9937,18 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                             + `still here${earlier.locales.length > 0 ? ` (${earlier.locales.join(', ')})` : ''}; this install's `
                             + 'sample data is held for the installer\'s choice',
                         );
+                        // [#48059] The choice is about sample data. What the app needs loads now.
+                        const needed = neededSeeds(datasets);
+                        if (needed.length > 0) {
+                            const s = await this.runInlineSeed(ctx, needed, 'honour', organizationId, { userId: opts.userId, app: manifest }, {
+                                userId: opts.userId ?? null, door: opts.door ?? 'install', none: 'the request names no person',
+                            }, appId);
+                            ctx.logger?.info?.(`[MarketplaceInstallLocal] ${appId}: the seed rows it needs: inserted=${s.inserted} updated=${s.updated} skipped=${s.skipped} errors=${s.errors}`);
+                            seedSummary = {
+                                ...seedSummary,
+                                ...(s.errors > 0 ? { errors: s.errors, errorList: s.errorList, ...(s.errorSample !== undefined ? { errorSample: s.errorSample } : {}) } : {}),
+                            };
+                        }
                     } else if (!multiTenant || organizationId) {
                         // [#30281] The installing (or reseeding) user and this
                         // package's own declared default locale.
@@ -10176,7 +10247,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             errorSample: result.errors[0]?.message,
             // [#39681] The run by object, and why each skipped row was not
             // written. Which objects are the package's is the caller's to say.
-            objects: tallySeedObjects(result?.results),
+            objects: tallySeedObjects(result?.results, undefined,
+                (r) => typeof seedLoader.isNeededResult === 'function' && seedLoader.isNeededResult(r)),
         };
     };
 

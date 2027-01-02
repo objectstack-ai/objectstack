@@ -62,6 +62,11 @@ const SEED_MODE_VALUES = [
   'ignore',    // Create-only (the default): insert missing rows, leave existing rows alone
 ] as const;
 
+/** What an author meant who wrote another word for {@link SeedSchema.shape.sample}. */
+const SEED_SAMPLE_GUIDANCE =
+  'Seed rows are sample data unless the dataset says otherwise. For rows the app needs on every installation, '
+  + 'declare `sample: false`.';
+
 const SEED_MODE_RETIRED = { insert: SEED_MODE_INSERT_RETIRED, replace: SEED_MODE_REPLACE_RETIRED };
 
 /**
@@ -181,6 +186,10 @@ export const SeedSchema = lazySchema(() => strictObject({
     languages: 'locale',
   },
   guidance: {
+    essential: SEED_SAMPLE_GUIDANCE,
+    required: SEED_SAMPLE_GUIDANCE,
+    demo: SEED_SAMPLE_GUIDANCE,
+    isSample: SEED_SAMPLE_GUIDANCE,
     applyOn:
       '`applyOn` is a per-column policy, not a dataset key — declare it under `columns`, keyed by the '
       + "field it governs: `columns: { status: { applyOn: 'create' } }`.",
@@ -422,6 +431,52 @@ export const SeedSchema = lazySchema(() => strictObject({
       'while each still loads for the locales it lists, as an unmarked dataset would (identical copies count once). ' +
       'A load with no locale loads it like every other dataset. Omitted, the dataset loads only for the locales it ' +
       'lists.',
+    ),
+
+  /**
+   * Rows The App Needs
+   *
+   * `sample: false` says that these rows are not sample data: the app needs
+   * them on every installation (#48059). A settings record, or the default
+   * plan a hook reads, is one. Omitted, the dataset is sample data, as every
+   * dataset was before this key existed.
+   *
+   * ```ts
+   * defineSeed(ErpSettings, { sample: false, records: [{ name: 'default', daily_limit: 5 }] }),
+   * ```
+   *
+   * What it changes, for an app installed from the marketplace or with
+   * `os package install`:
+   *
+   * - **Purge sample data** leaves the rows. Their count is no part of the
+   *   sample-data count, and an app with such datasets only has no sample data.
+   * - **An upgrade after a purge** loads them. A row that the purge of an
+   *   earlier version deleted, before the app declared the key, comes back
+   *   with the values of the seed.
+   * - **An install without sample data** (an unmanaged copy that did not ask
+   *   for it, an install that found rows of an earlier one and holds its sample
+   *   data, an app restored into an empty database) loads them.
+   *
+   * Everything else is the dataset's other keys', `env`, `locale` and `mode`
+   * included: a row a person deleted stays deleted on the next load.
+   *
+   * A needed row should not name a row of a sample dataset: after a purge the
+   * load leaves an optional link empty and refuses a row whose link is
+   * required. `os validate` warns about it.
+   *
+   * A server that does not know the key refuses it (this shape is closed): it
+   * installs the package and loads none of its datasets, or does not start on
+   * an artifact that has it. Declare `engines.platform` with the first version
+   * that has the key.
+   *
+   * The one value is `false`.
+   */
+  sample: z.literal(false).optional()
+    .describe(
+      '`sample: false`: these rows are not sample data, the app needs them on every installation. Purging an ' +
+      'installed app\'s sample data leaves them, an upgrade after a purge loads them, and an install without sample ' +
+      'data loads them. Omitted, the dataset is sample data. An earlier server refuses the key, so an app that uses ' +
+      'it declares `engines.platform`.',
     ),
 
   /**

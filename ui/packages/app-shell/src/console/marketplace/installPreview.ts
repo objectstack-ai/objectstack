@@ -30,6 +30,8 @@
  *   install picks the locale (the organization's setting, then the installing
  *   user's language, then the app's default) only when it runs, so then the
  *   count is not known before it (`sampleRecordsByLanguage`).
+ *   A dataset with `sample: false` holds rows the app needs, no sample data
+ *   (objectstack#48059), and is not counted.
  * - Suggested grants: each permission set declaring `isDefault: true`, which
  *   the install turns into a suggestion to grant it to the Everyone position
  *   (ADR-0090 D5). Nothing is granted until an administrator accepts it.
@@ -201,14 +203,14 @@ function localeScoped(dataset: Record<string, any>): boolean {
 }
 
 /**
- * The seed datasets the install loads, by the door's rule: the top level's
+ * The sample datasets the install loads, by the door's rule: the top level's
  * `data` when it carries one, otherwise every package body's, in order.
  */
 function datasetsOf(top: Record<string, any>, bodies: Record<string, any>[]): Record<string, any>[] {
   const all: unknown[] = Array.isArray(top.data)
     ? top.data
     : bodies.slice(1).flatMap((body) => (Array.isArray(body.data) ? body.data : []));
-  return all.filter((d): d is Record<string, any> => isRecord(d) && !!d.object && Array.isArray(d.records));
+  return all.filter((d): d is Record<string, any> => isRecord(d) && !!d.object && Array.isArray(d.records) && d.sample !== false);
 }
 
 /** Every package body the served value carries: the top one first, then each `packages[]` entry's. */

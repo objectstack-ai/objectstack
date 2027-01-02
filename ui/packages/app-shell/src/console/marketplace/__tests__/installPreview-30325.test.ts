@@ -96,6 +96,15 @@ describe('installPreviewOf (objectstack#30325)', () => {
     expect(preview).toMatchObject({ sampleRecords: 2 });
   });
 
+  it('a dataset with `sample: false` is no sample data, and is not counted (objectstack#48059)', () => {
+    const preview = installPreviewOf({
+      id: 'app.acme.erp',
+      data: [{ object: 'erp_setting', sample: false, locale: ['en'], records: [{}, {}] }, { object: 'erp_product', records: [{}] }],
+    });
+    expect(preview).toMatchObject({ sampleRecords: 1, sampleRecordsByLanguage: false });
+    expect(preview!.sampleDatasets.map((d) => d.object)).toEqual(['erp_product']);
+  });
+
   it('skips data entries the seed step skips: no object, or no records list', () => {
     expect(installPreviewOf({ id: 'x', data: [{ records: records(5) }, { object: 'o' }, { object: 'p', records: records(1) }] }))
       .toMatchObject({ sampleRecords: 1 });
