@@ -133,7 +133,7 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.savedMappingPreviewNote': "The preview shows your source columns; on import, mapping “{{name}}” applies rename, transforms and type coercion on the server.",
   'grid.import.documentRowsNote': 'Each row of the file is one line ({{lines}}). The rows that belong to one “{{object}}” are imported together, or not at all.',
   'grid.import.documentReplaceNote': 'If a “{{object}}” in the file is already stored, its lines in the file replace all of its stored lines. One that has no lines in the file keeps its stored lines.',
-  'grid.import.documentOutcome': 'What the import will do:',
+  'grid.import.documentOutcome': 'What to expect from the import:',
   'grid.import.documentsRefused': '{{number}} not imported',
   'grid.import.linesDeleted': '{{number}} deleted',
   'grid.import.documentWithRows': '{{document}} (rows {{from}}–{{to}})',
@@ -219,9 +219,9 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // Server dry-run pre-check (small files, preview step)
   'grid.import.validate': 'Validate data',
   'grid.import.validating': 'Validating…',
-  'grid.import.validateHint': 'Check every row against the server before importing.',
-  'grid.import.validatePassed': 'All {{ok}} rows are valid.',
-  'grid.import.validateFailed': '{{ok}} valid, {{errors}} with errors.',
+  'grid.import.validateHint': "Checks every row against the fields and the validation rules. Your app's other rules can still refuse a row during the import.",
+  'grid.import.validatePassed': 'All {{ok}} rows passed this check.',
+  'grid.import.validateFailed': '{{ok}} passed this check, {{errors}} with errors.',
   'grid.import.validateAppMayFill': 'Your app may fill these blank fields when the rows are saved: {{fields}}. A row where one stays blank is not imported.',
   'grid.import.errorRowPrefix': 'Row {{row}}: ',
   // Friendly, localized renderings of the server's structured import errors —
