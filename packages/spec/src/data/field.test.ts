@@ -857,25 +857,25 @@ describe('FieldSchema', () => {
   });
 
   describe('nullLabel: the word an empty value reads (#45528)', () => {
-    it.each(['number', 'currency', 'percent', 'formula', 'summary'])('is accepted on a `%s` field and kept verbatim', (type) => {
+    it.each(['number', 'currency', 'percent', 'formula', 'summary', 'lookup', 'master_detail', 'user', 'tree'])('is accepted on a `%s` field and kept verbatim', (type) => {
       const extra = type === 'formula'
         ? { expression: 'record.a' }
         : type === 'summary'
           ? { summaryOperations: { object: 'child', function: 'count' } }
-          : {};
+          : ['lookup', 'master_detail', 'tree'].includes(type) ? { reference: 'task' } : {};
       const result = FieldSchema.safeParse({ type, nullLabel: 'Unlimited', ...extra });
       expect(result.success ? [] : result.error.issues).toEqual([]);
       if (result.success) expect(result.data.nullLabel).toBe('Unlimited');
     });
 
     it('is refused on every other type, naming the types that take it', () => {
-      const accepted = new Set(['number', 'currency', 'percent', 'formula', 'summary']);
+      const accepted = new Set(['number', 'currency', 'percent', 'formula', 'summary', 'lookup', 'master_detail', 'user', 'tree']);
       const others = FieldType.options.filter((type) => !accepted.has(type));
       expect(others.length).toBeGreaterThan(20);
       for (const type of others) {
         const result = FieldSchema.safeParse({ type, nullLabel: 'Unlimited' });
         const issue = result.success ? undefined : result.error.issues.find((i) => i.path.join('.') === 'nullLabel');
-        expect(issue?.message, type).toContain("'number', 'currency', 'percent', 'formula', 'summary'");
+        expect(issue?.message, type).toContain("'number', 'currency', 'percent', 'formula', 'summary', 'lookup', 'master_detail', 'user', 'tree'");
       }
     });
 

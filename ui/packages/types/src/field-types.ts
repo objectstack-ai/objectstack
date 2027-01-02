@@ -120,8 +120,8 @@ export interface BaseFieldMetadata {
   /**
    * The word a read-only face shows where the value is `null`, in place of the
    * dash — `@objectstack/spec`'s `FieldSchema.nullLabel`, typed BY REFERENCE.
-   * The spec accepts it on `number`, `currency`, `percent`, `formula` and
-   * `summary` fields only, and the server serves it in the reader's language.
+   * The spec accepts it on `number`, `currency`, `percent`, `formula`,
+   * `summary` and the four reference types only, and the server serves it in the reader's language.
    */
   nullLabel?: SpecField['nullLabel'];
   

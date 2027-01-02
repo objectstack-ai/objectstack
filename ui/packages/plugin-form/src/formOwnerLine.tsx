@@ -36,6 +36,7 @@
  */
 
 import * as React from 'react';
+import { nullLabelOf } from '@object-ui/core';
 import { getLazyFieldWidget } from '@object-ui/fields';
 import { useSafeFieldLabel } from '@object-ui/react';
 import { FormOwnerLineContext } from './formOwnerLineContext';
@@ -75,7 +76,11 @@ export function FormOwnerLine({ mode, objectName, recordId, record, objectSchema
   if (ownerField.hidden === true) return null;
   const declared = typeof ownerField.label === 'string' && ownerField.label ? ownerField.label : 'Owner';
   const label = fieldLabel(objectName, OWNER_FIELD, declared);
-  const field = { name: OWNER_FIELD, type: 'user', label, readonly: true };
+  // The word the object gives an empty owner ("Nobody", objectstack#48380).
+  // Read off the record as served: the widget below is given `null` for an
+  // owner the answer does not carry, and that one is not known to be empty.
+  const nullLabel = nullLabelOf(record[OWNER_FIELD], ownerField);
+  const field = { name: OWNER_FIELD, type: 'user', label, readonly: true, nullLabel };
   return (
     <div className="mb-4 grid gap-1.5" data-testid="form-owner-line">
       <span className="text-sm font-medium" id="form-owner-line-label">{label}</span>

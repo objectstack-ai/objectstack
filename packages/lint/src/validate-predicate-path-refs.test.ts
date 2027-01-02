@@ -767,7 +767,7 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // rows. `data.object` and `data.items` are each shown for the source that
     // reads them, `kanban.summary.field` for the four totals that need a field.
     // It is 126 today, an ADDITION of ONE: #45528 offered the field form's
-    // `nullLabel` row, gated on the five types that take it. It is an in-list,
+    // `nullLabel` row, gated on the types that take it. It is an in-list,
     // so it does not reach the literal-comparison census below.
     // It is 127 today, an ADDITION of ONE: #42877 offered the action form's
     // `params` sub-row `checkAsCaller`, on a param that carries a record id. An

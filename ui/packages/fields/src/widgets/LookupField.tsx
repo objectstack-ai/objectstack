@@ -39,7 +39,7 @@ import { useCandidateOrder } from './useCandidateOrder.js';
 import { objectResolvesSearch } from './searchOffer.js';
 import { deriveFilterColumns, deriveLookupColumns, lookupRowFieldCandidates, pickLookupPreviewFields } from './deriveLookupColumns.js';
 import { readFileValue } from './file-value.js';
-import { buildExpandFields, declaredNameField, getRecordDisplayName, mergeFilterNodes, resolveAffordance, resolveNameField, toPredicateRecord, withoutDeniedFields } from '@object-ui/core';
+import { buildExpandFields, declaredNameField, getRecordDisplayName, mergeFilterNodes, nullLabelOf, resolveAffordance, resolveNameField, toPredicateRecord, withoutDeniedFields } from '@object-ui/core';
 import { getRecentLookupIds, pushRecentLookupId } from './recentLookups.js';
 import { getPersonInitials } from './personDisplay.js';
 import { rememberPickedRecords } from './referenceRecordCache.js';
@@ -2160,7 +2160,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
           </span>
         );
       }
-      return <EmptyValue />;
+      return <EmptyValue nullLabel={nullLabelOf(value, fieldMeta)} />;
     }
 
     if (multiple) {

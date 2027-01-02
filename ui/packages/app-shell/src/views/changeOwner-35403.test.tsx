@@ -44,7 +44,7 @@ vi.mock('@object-ui/fields', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/fields')>();
   const Stub = ({ id, value, onChange, readonly, field }: any) =>
     readonly ? (
-      <span data-testid={`readonly-${field?.name}`}>{String(value ?? '')}</span>
+      <span data-testid={`readonly-${field?.name}`}>{String(value ?? field?.nullLabel ?? '')}</span>
     ) : (
       <input id={id} data-testid={`widget-${id}`} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
     );
@@ -282,6 +282,27 @@ describe('the default edit form shows the owner read-only, with the action besid
   it('a form no host opts in draws no owner line (an embedded form is unchanged)', () => {
     mountForm(freshId(), SCHEMA, false);
     expect(screen.queryByTestId('form-owner-line')).toBeNull();
+  });
+
+  it('hands the widget the word of an empty owner, and none for an owner the record does not carry (objectstack#48380)', async () => {
+    const schema = { name: 'crm_deal', fields: { owner_id: { type: 'lookup', label: 'Account Manager', nullLabel: 'Nobody' } } };
+    const draw = (record: Record<string, unknown>) => (
+      <div data-testid={`word-${String(record.id)}`}>
+        <FormOwnerLine mode="edit" objectName="crm_deal" recordId={String(record.id)} record={record} objectSchema={schema} />
+      </div>
+    );
+    const [empty, absent] = [freshId(), freshId()];
+    for (const id of [empty, absent]) seedRecordVerdict(null, 'crm_deal', id, 'transfer', Promise.resolve(DENY));
+    render(
+      <AdapterCtx.Provider value={noClient()}>
+        <ConsoleFormOwnerLine>
+          {draw({ id: empty, owner_id: null })}
+          {draw({ id: absent })}
+        </ConsoleFormOwnerLine>
+      </AdapterCtx.Provider>,
+    );
+    expect((await within(screen.getByTestId(`word-${empty}`)).findByTestId('readonly-owner_id')).textContent).toBe('Nobody');
+    expect((await within(screen.getByTestId(`word-${absent}`)).findByTestId('readonly-owner_id')).textContent).toBe('');
   });
 
   it('an owner declared hidden draws no owner line; declared and not hidden keeps it (objectstack#48021)', () => {

@@ -200,13 +200,15 @@ const MULTILINE_EDITOR_FIELD_TYPES: ReadonlySet<string> = new Set([
 
 /**
  * Field types whose empty value may carry a word of its own (`nullLabel`): the
- * numeric types and the two computed types that draw through their faces. An
- * empty amount can mean something (no limit, not agreed yet), and these are
- * the faces that read the key. Admitting another type means teaching its
- * read-only faces first.
+ * numeric types, the two computed types that draw through their faces, and the
+ * four reference types, which share one face. An empty amount can mean
+ * something (no limit, not agreed yet), and so can an empty reference (a record
+ * nobody has, a top-level row). These are the faces that read the key.
+ * Admitting another type means teaching its read-only faces first.
  */
 const NULL_LABEL_FIELD_TYPES: ReadonlySet<string> = new Set([
   'number', 'currency', 'percent', 'formula', 'summary',
+  'lookup', 'master_detail', 'user', 'tree',
 ] as const satisfies readonly FieldType[]);
 
 /**
@@ -2369,7 +2371,8 @@ export const FieldSchema = lazySchema(() => {
 
   /**
    * The word shown where this field's value is `null`, in place of the dash: a
-   * credit limit nobody set reads "Unlimited". It follows
+   * credit limit nobody set reads "Unlimited", an owner nobody is reads
+   * "Nobody". It follows
    * `DatasetDimensionSchema.nullLabel` and `GroupingFieldSchema.nullLabel`,
    * the display name of the null bucket, one level down: here it names the
    * null VALUE of a field on one record.
@@ -2381,13 +2384,17 @@ export const FieldSchema = lazySchema(() => {
    * Display only: the value stays `null` in the API, in filters, sorts,
    * reports and exports. Only `null` draws it. A value the answer does not
    * carry at all (a create form, a row read without the column) keeps the
-   * dash, because nobody has said it is empty.
+   * dash, because nobody has said it is empty. On a multi-value reference an
+   * empty list stored before such fields were cleared to `null` reads the word too.
+   *
+   * A reference whose target this reader may not read keeps its id in the
+   * answer, so it is never `null` and never reads the word.
    *
    * A formula that cannot be computed also reads `null` (a fault in the
    * expression, or a related record this reader may not read), and no reader
    * can tell the two apart, so the describe tells the author.
    */
-  nullLabel: z.string().optional().describe('Word shown where the value is `null`, instead of a dash — e.g. `Unlimited` on a limit nobody set. Valid only on `number`, `currency`, `percent`, `formula` and `summary` fields; drawn in list cells, on the record page and in read-only form fields. Translated by the field\'s translation entry (`nullLabel`). Display only: the value stays `null` in the API, filters, sorting, reports and exports. A formula that cannot be computed also reads `null` (a fault in the expression, or a related record the reader may not read) and shows this word too, so declare it on a formula only where `null` means nothing else.'),
+  nullLabel: z.string().optional().describe('Word shown where the value is `null`, instead of a dash — e.g. `Unlimited` on a limit nobody set, `Nobody` on an empty owner (declare `owner_id` on the object to give it one). Valid only on `number`, `currency`, `percent`, `formula`, `summary`, `lookup`, `master_detail`, `user` and `tree` fields; drawn in list cells, on the record page and in read-only form fields. Translated by the field\'s translation entry (`nullLabel`). Display only: the value stays `null` in the API, filters, sorting, reports and exports. A formula that cannot be computed also reads `null` (a fault in the expression, or a related record the reader may not read) and shows this word too, so declare it on a formula only where `null` means nothing else.'),
 
   /**
    * Media Constraints (ADR-0104 D3 wave 2)

@@ -151,3 +151,34 @@ describe('a row that reads a word is not an empty row (objectstack#45528)', () =
     expect(recordFieldValue(RECORD, { name: 'credit_limit', value: 5 })).toBe(5);
   });
 });
+
+describe('an empty owner reads its word on the record page (objectstack#48380)', () => {
+  const fields = {
+    a: { type: 'text', label: 'A' },
+    b: { type: 'text', label: 'B' },
+    c: { type: 'text', label: 'C' },
+    name: { type: 'text', label: 'Name' },
+    owner_id: { type: 'lookup', reference: 'sys_user', label: 'Owner', nullLabel: '无人' },
+  };
+  const section = { title: 'S', fields: Object.keys(fields).map((name) => ({ name })) } as unknown as DetailViewSection;
+  const draw = (owner: Record<string, unknown>, defs: Record<string, unknown> = fields) =>
+    render(<DetailSection section={section} data={{ id: 't1', name: 'Ticket', a: null, b: null, c: null, ...owner }} objectSchema={{ fields: defs }} />).container;
+
+  it('the line stays in view beside the folded empty fields', () => {
+    const container = draw({ owner_id: null });
+    expect(words(container)).toEqual(['无人']);
+    expect(container).toHaveTextContent('Show 3 empty fields');
+  });
+
+  it('without the word the line is folded, as before', () => {
+    const { nullLabel: _word, ...plain } = fields.owner_id;
+    const container = draw({ owner_id: null }, { ...fields, owner_id: plain });
+    expect(words(container)).toEqual([]);
+    expect(container).toHaveTextContent('Show 4 empty fields');
+  });
+
+  it('an owner the reader may not read is never called nobody', () => {
+    expect(draw({ owner_id: 'u_hidden' })).not.toHaveTextContent('无人');
+    expect(draw({})).not.toHaveTextContent('无人');
+  });
+});

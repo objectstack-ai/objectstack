@@ -108,13 +108,15 @@ export function isEmptyValue(value: unknown): boolean {
  * `@objectstack/spec` ("Unlimited" on a credit limit nobody set), served in the
  * reader's language. `undefined` when the surface draws its own placeholder.
  *
- * ⚠️ `null` ONLY, which is narrower than the floor above. An absent value (a
- * create form, a row read without the column) is not known to be empty, and
- * saying "Unlimited" about it would be a claim nobody made. `''` and `[]` are
- * not values the five types that carry the key hold.
+ * ⚠️ A stored emptiness ONLY, which is narrower than the floor above: `null`,
+ * and the `[]` a multi-value reference may still hold from before such a field
+ * was cleared to `null`. An absent value (a create form, a row read without the
+ * column) is not known to be empty, and saying "Unlimited" about it would be a
+ * claim nobody made. `''` is not a value the types that carry the key hold.
  */
 export function nullLabelOf(value: unknown, field: unknown): string | undefined {
-  if (value !== null || field === null || typeof field !== 'object') return undefined;
+  const storedEmpty = value === null || (Array.isArray(value) && value.length === 0);
+  if (!storedEmpty || field === null || typeof field !== 'object') return undefined;
   const label = (field as { nullLabel?: unknown }).nullLabel;
   return typeof label === 'string' && label.trim() !== '' ? label : undefined;
 }

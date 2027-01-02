@@ -11,7 +11,9 @@
  * in the table cell and in the read-only form widget alike.
  *
  * Only `null` draws it. `undefined` (a create form, a row read without the
- * column) keeps the dash, and `0` is a value.
+ * column) keeps the dash, and `0` is a value. A reference (objectstack#48380)
+ * also reads it on a stored empty list, and never on an id: a target the
+ * reader may not read keeps its id, and that record has somebody.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
@@ -24,6 +26,8 @@ import { CurrencyField } from '../widgets/CurrencyField';
 import { PercentField } from '../widgets/PercentField';
 import { FormulaField } from '../widgets/FormulaField';
 import { SummaryField } from '../widgets/SummaryField';
+import { LookupField } from '../widgets/LookupField';
+import { UserField } from '../widgets/UserField';
 
 afterEach(cleanup);
 
@@ -33,6 +37,10 @@ const WIDGETS: Record<string, React.ComponentType<any>> = {
   percent: PercentField,
   formula: FormulaField,
   summary: SummaryField,
+  lookup: LookupField,
+  master_detail: LookupField,
+  tree: LookupField,
+  user: UserField,
 };
 
 const CASES: Array<[string, Record<string, unknown>]> = [
@@ -45,6 +53,14 @@ const CASES: Array<[string, Record<string, unknown>]> = [
   ['summary', {}],
 ];
 
+/** The reference types (objectstack#48380): one cell face and one widget between them. */
+const REFERENCES: Array<[string, Record<string, unknown>]> = [
+  ['lookup', { reference: 'account' }],
+  ['master_detail', { reference: 'account' }],
+  ['tree', { reference: 'account' }],
+  ['user', {}],
+];
+
 function draw(face: 'cell' | 'form', type: string, extra: Record<string, unknown>, value: unknown) {
   const field = { name: 'limit', type, ...extra } as any;
   const Face: React.ComponentType<any> = face === 'cell' ? getCellRenderer(type) : WIDGETS[type];
@@ -53,23 +69,35 @@ function draw(face: 'cell' | 'form', type: string, extra: Record<string, unknown
 }
 
 describe.each(['cell', 'form'] as const)('the %s face of an empty value (objectstack#45528)', (face) => {
-  it.each(CASES)('%s %o: `null` reads the word, as its own accessible name', (type, extra) => {
+  it.each([...CASES, ...REFERENCES])('%s %o: `null` reads the word, as its own accessible name', (type, extra) => {
     const span = draw(face, type, { ...extra, nullLabel: '不限' }, null);
     expect(span).toHaveTextContent(/^不限$/);
     expect(span).not.toHaveAttribute('aria-label');
   });
 
-  it.each(CASES)('%s %o: an absent value keeps the dash', (type, extra) => {
+  it.each([...CASES, ...REFERENCES])('%s %o: an absent value keeps the dash', (type, extra) => {
     const span = draw(face, type, { ...extra, nullLabel: '不限' }, undefined);
     expect(span).toHaveTextContent(/^—$/);
     expect(span).toHaveAttribute('aria-label', 'No value');
   });
 
-  it.each(CASES)('%s %o: with no word declared, `null` keeps the dash', (type, extra) => {
+  it.each([...CASES, ...REFERENCES])('%s %o: with no word declared, `null` keeps the dash', (type, extra) => {
     expect(draw(face, type, extra, null)).toHaveTextContent(/^—$/);
   });
 
   it.each(CASES)('%s %o: zero is a value', (type, extra) => {
     expect(draw(face, type, { ...extra, nullLabel: '不限' }, 0)).toBeNull();
+  });
+
+  it.each(REFERENCES)('%s %o: an empty list of a multi-value field reads the word', (type, extra) => {
+    expect(draw(face, type, { ...extra, multiple: true, nullLabel: '无人' }, [])).toHaveTextContent(/^无人$/);
+  });
+
+  it.each(REFERENCES)('%s %o: an id nobody could resolve is not empty', (type, extra) => {
+    const field = { name: 'owner_id', type, ...extra, nullLabel: '无人' } as any;
+    const Face: React.ComponentType<any> = face === 'cell' ? getCellRenderer(type) : WIDGETS[type];
+    const { container } = render(<Face value="u_hidden" field={field} readonly onChange={() => {}} />);
+    expect(container.textContent).not.toBe('');
+    expect(container).not.toHaveTextContent('无人');
   });
 });

@@ -2633,7 +2633,7 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
   // THE FLOOR by name and nothing more (objectui#8496). Same childless-container
   // defect as `SelectCellRenderer` above: the array branch further down opens a
   // flex-wrap row of chips and maps zero entries into it (objectui#8481).
-  if (isEmptyValue(value)) return <EmptyValue />;
+  if (isEmptyValue(value)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   // A reference can arrive as a JSON-encoded object string — e.g. an
   // unresolved external-id reference '{"externalId":"Website Relaunch"}'.
@@ -3299,7 +3299,7 @@ export function UnresolvedReferenceMark({
  */
 const CELL_AVATAR_CLASS = 'size-6 -my-0.5';
 
-export function UserCellRenderer({ value: stored }: CellRendererProps): React.ReactElement {
+export function UserCellRenderer({ value: stored, field }: CellRendererProps): React.ReactElement {
   // Called before any early return (rules of hooks). A policy that loads or
   // changes re-renders this cell through the context, and the drawing follows.
   const perms = usePermissions();
@@ -3310,7 +3310,7 @@ export function UserCellRenderer({ value: stored }: CellRendererProps): React.Re
   // avatar-stack branch below and rendered an empty stack (objectui#8481) —
   // and the floor alone would let `0` through to `UnresolvedUserReference`,
   // which is not what a user reference of zero is.
-  if (isEmptyValue(stored) || !stored) return <EmptyValue />;
+  if (isEmptyValue(stored) || !stored) return <EmptyValue nullLabel={nullLabelOf(stored, field)} />;
 
   // objectstack#36046 — a stored id this page already holds the person for
   // (a pick in this cell, which stores the id and keeps the record it picked)

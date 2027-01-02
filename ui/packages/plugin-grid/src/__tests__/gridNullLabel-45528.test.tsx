@@ -39,10 +39,12 @@ const FIELDS: Record<string, Record<string, unknown>> = {
   credit_limit: { type: 'currency', label: 'Credit Limit', nullLabel: 'Unlimited' },
   // The control: no word, so the dash stays.
   revenue: { type: 'currency', label: 'Revenue' },
+  // A reference takes the same key (objectstack#48380).
+  owner_id: { type: 'lookup', reference: 'sys_user', label: 'Owner', nullLabel: 'Nobody' },
 };
 
-const ROW = { id: 'a1', name: 'Tower', credit_limit: null, revenue: null };
-const AMOUNT_FIELDS = ['credit_limit', 'revenue'] as const;
+const ROW = { id: 'a1', name: 'Tower', credit_limit: null, revenue: null, owner_id: null };
+const AMOUNT_FIELDS = ['credit_limit', 'revenue', 'owner_id'] as const;
 
 function Providers({ children }: { children: React.ReactNode }) {
   return (
@@ -90,7 +92,7 @@ async function renderGrid(schemaExtra: Record<string, unknown>) {
 
 function expectDeclaredFaces(container: HTMLElement) {
   const texts = Array.from(container.querySelectorAll('tbody td [data-slot="empty-value"]')).map((el) => el.textContent);
-  expect(texts).toEqual(['Unlimited', '—']);
+  expect(texts).toEqual(['Unlimited', '—', 'Nobody']);
 }
 
 /** The three configured-column paths that build a `fieldMeta` bag. */

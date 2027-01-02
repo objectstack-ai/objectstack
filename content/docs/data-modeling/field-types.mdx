@@ -238,23 +238,33 @@ The input is a native number box, so the browser filters what is typed. See
 
 #### A word for an empty value
 
-An empty number is drawn as a dash. Where empty means something, `nullLabel` gives it a word:
+An empty number or reference is drawn as a dash. Where empty means something, `nullLabel` gives it a word:
 
 ```typescript
 { name: 'credit_limit', label: 'Credit Limit', type: 'currency', nullLabel: 'Unlimited' }
 ```
 
-It is accepted on `number`, `currency`, `percent`, `formula` and `summary` fields and refused on
-every other type. List cells, the record page and read-only form fields draw it. A detail section
+It is accepted on `number`, `currency`, `percent`, `formula`, `summary`, `lookup`, `master_detail`,
+`user` and `tree` fields and refused on every other type. List cells, the record page and read-only form fields draw it. A detail section
 keeps such a row in view instead of folding it with the empty ones, and a related list keeps
 the column.
+
+The platform adds `owner_id` to an object itself. To say that nobody has a record, for example while
+it waits in a queue, declare the field on the object and give it the word:
+
+```typescript
+fields: {
+  owner_id: Field.lookup('sys_user', { label: 'Owner', nullLabel: 'Nobody' }),
+}
+```
 
 - **Translation**: the field's translation entry carries the word per language, under the same
   key (`objects.<object>.fields.<field>.nullLabel`). A language with no entry reads the authored word.
 - **Display only**: the value stays `null` in the API, filters, sorting, reports and exports. A
   form that edits the field still shows an empty input; use `placeholder` there.
 - **Only `null` reads it**: a value the answer does not carry, such as a field of a record still
-  being created, keeps the dash.
+  being created, keeps the dash. A related record the reader may not read keeps its id in the answer,
+  so such a field never reads the word.
 - **On a `formula`**, a result that cannot be computed is also `null`: a fault in the expression, or
   a related record the reader may not read. It reads the same word, so declare `nullLabel` on a
   formula only where `null` can mean nothing else.
