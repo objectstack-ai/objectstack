@@ -4,7 +4,7 @@
  * `objectstack.manifest.json` — on-disk descriptor for a template / package
  * source tree. Strict projection of `CreatePackageRequestSchema` (server-
  * managed fields excluded) plus scaffold-time extras (namespace, preview,
- * readmePath), with
+ * readmePath, releaseNotesPath), with
  * `manifestId` locally relaxed to OPTIONAL — this file is a source tree, not
  * a publish request (#7319; the field's own TSDoc carries the measurement).
  *
@@ -186,6 +186,8 @@ export const TemplateManifestSchema = lazySchema(() =>
       isStarter: retiredKey(retiredTemplateManifestKeyGuidance('isStarter')),
       readmePath: z.string().optional()
         .describe('Path (relative to manifest) to long-form README'),
+      releaseNotesPath: z.string().optional()
+        .describe('Path (relative to manifest) to the release notes of this version: one Markdown file, which may hold a part for administrators and a part for developers, each in several languages'),
     })
     .describe('objectstack.manifest.json — template / package source descriptor')
 );

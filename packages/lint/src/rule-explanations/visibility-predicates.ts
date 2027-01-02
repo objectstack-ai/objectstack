@@ -64,6 +64,9 @@ export const VISIBILITY_PREDICATE_SYNTAX_EXPLANATION: RuleExplanation = {
       '`visibility-predicate-has-argument`. A navigation entry binds `current_user`, `user`, ' +
       '`features` and the rest of the shell\'s roots rather than `record`, so the reference checks a page ' +
       'predicate gets do not apply to it.',
+    'The `visibleWhen` of one tab of a `page:tabs` is judged too: the console hides that tab from every viewer. ' +
+      'A tab over the size limit is `page-predicate-over-budget`. The names a tab reads are not judged, because a ' +
+      'tab also reads the record\'s fields without a prefix.',
     'Spellings from other languages do not parse: write `==` (not `===`), `!=` (not `!==` or `<>`), ' +
       '`&&` (not `and`), `||` (not `or`), `!` (not `not`). A predicate that is flawless CEL but too ' +
       'large is `visibility-predicate-over-budget` instead.',
@@ -86,7 +89,7 @@ export const VISIBILITY_PREDICATE_UNKNOWN_FUNCTION_EXPLANATION: RuleExplanation 
       '(`CEL_STDLIB_FUNCTIONS`); pick one of those, or precompute the value into a formula field on the ' +
       'object and test that field.',
     'An app navigation entry\'s `visible` is judged the same way. Its gate falls CLOSED too: the entry is ' +
-      'hidden from every viewer.',
+      'hidden from every viewer. So is one tab of a `page:tabs`.',
   ],
 };
 
@@ -106,7 +109,8 @@ export const VISIBILITY_PREDICATE_HAS_ARGUMENT_EXPLANATION: RuleExplanation = {
       'a list has a first element. `has()` over a selection whose receiver is indexed or called, such as ' +
       '`has(record.items[0].name)`, is accepted.',
     'An app navigation entry\'s `visible` is judged the same way, and there the entry is hidden from every ' +
-      'viewer. It binds no `record`: `has(data.total)` tests a field of what its `dataSource` reads.',
+      'viewer. It binds no `record`: `has(data.total)` tests a field of what its `dataSource` reads. One tab of a ' +
+      '`page:tabs` is judged as the component is, and that tab is hidden from every viewer.',
   ],
 };
 
@@ -120,8 +124,8 @@ export const VISIBILITY_PREDICATE_TYPE_FAULT_EXPLANATION: RuleExplanation = {
       '(`type == \'grid\'`), or an optional read used as a value (`record.?total > 1`). No record and no ' +
       'viewer make it evaluate.',
     'It is judged on a page component\'s, a form section\'s and a form field\'s `visibleWhen` on a form ' +
-      'bound to an object, and on an app navigation entry\'s `visible`. The console hides a page component or a navigation entry whose ' +
-      'condition cannot be evaluated from everyone, and shows a form section or field to everyone.',
+      'bound to an object, on one tab of a `page:tabs`, and on an app navigation entry\'s `visible`. The console hides a page component, ' +
+      'a tab or a navigation entry whose condition cannot be evaluated from everyone, and shows a form section or field to everyone.',
     'The finding quotes the engine\'s own words. Compare values of one type. For a field that may be missing, ' +
       'write a plain read behind a guard: `has(record.total) && record.total != null && record.total > 1` ' +
       '(`data` in place of `record` for what a navigation entry\'s `dataSource` reads).',

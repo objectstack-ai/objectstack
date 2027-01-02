@@ -43,10 +43,12 @@ import { authoredPublished, extractDraftBody, formatMetadataError, readDraftChan
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import {
   draftReceiptVersion,
+  publishedBasis,
   publishedPinOf,
   readDraftForSave,
   useDraftSaveGuard,
   type DraftPin,
+  type PublishedBasis,
   loadDraftPinSchemas,
 } from '../metadata-admin/DraftConflictDialog.js';
 import type { HookTargetScope } from '../metadata-admin/inspectors/HookDefaultInspector.js';
@@ -350,10 +352,11 @@ export function useObjectHooksBuffer({
         // (a server that serves no version, a read that failed) leaves the
         // listed body and an unpinned publish, as before.
         const listedNames = [...byName.keys()];
+        const readLayers = (n: string) => client.layered<Record<string, unknown>>('hook', n, { packageId });
         const layers = await Promise.all(
           listedNames.map((n) =>
             Promise.resolve()
-              .then(() => client.layered<Record<string, unknown>>('hook', n, { packageId }))
+              .then(() => readLayers(n))
               .catch(() => null),
           ),
         );
@@ -361,8 +364,11 @@ export function useObjectHooksBuffer({
         const pinSchemas = await loadDraftPinSchemas();
         if (cancelled) return;
         const publishedPins = new Map<string, DraftPin | null>();
+        // [ADR-0171 D5] …and the document a Save puts what went live since into.
+        const bases = new Map<string, PublishedBasis>();
         listedNames.forEach((n, i) => {
           const pin = publishedPinOf(pinSchemas, layers[i]);
+          if (layers[i]) bases.set(n, publishedBasis(layers[i], (lay) => authoredPublished('hook', lay), () => readLayers(n)));
           publishedPins.set(n, pin);
           if (!pin || pending.has(n) || refused.has(n)) return;
           const body = authoredPublished('hook', layers[i]) as HookItem;
@@ -383,7 +389,7 @@ export function useObjectHooksBuffer({
           if (publishNonceRef.current !== publishAtStart) break;
           if (open.dirty && open.hook === n) continue;
           recordHookRead('hook', n, packageId, pin);
-          recordHookPublished('hook', n, packageId, publishedPins.get(n) ?? null);
+          recordHookPublished('hook', n, packageId, publishedPins.get(n) ?? null, bases.get(n));
         }
       } catch (e) {
         if (!cancelled && !onPulse) setError(formatMetadataError(e));

@@ -248,6 +248,14 @@ export interface InstallPackageDoorMembers {
     admitOrganizationCustomization?: boolean;
 }
 
+/** The engine's `PackageDatasourcePlacement` (`packages/objectql/src/package-datasource-placement.ts`); absent on a host-built engine. */
+function packageDatasourcePlacement(engine: object): {
+    settle(packageId: string): Promise<void>;
+    held(manifest: { id: string; defaultDatasource?: unknown }): Promise<string | undefined>;
+} | undefined {
+    return (engine as Record<symbol, any>)[Symbol.for('objectstack.objectql.packageDatasourcePlacement')];
+}
+
 /** The body of `ObjectStackProtocolImplementation#installPackage`; the method's docblock there is its contract. */
 export async function installPackage(
     this: Pick<PackageInstallHost, 'engine' | 'packageInstallUndo' | 'packagePersistService'>,
@@ -464,6 +472,13 @@ export async function installPackage(
         getInstalled: (id) => this.engine.registry.getPackage?.(id),
     });
 
+    // While records of the package are in the datasource it uses now, it keeps
+    // that one, as it keeps its namespace: the stored key is what tells the
+    // next start where they are. The package's answer says so.
+    const placement = packageDatasourcePlacement(this.engine);
+    const heldDatasource = await placement?.held(manifest);
+    if (heldDatasource !== undefined) manifest.defaultDatasource = heldDatasource;
+
     // [#21243] What the registry holds for this id BEFORE the write, so a
     // failed persist below can put exactly that back. Read here because the
     // install REPLACES the row object (and may register the namespace).
@@ -570,6 +585,9 @@ export async function installPackage(
             `[protocol.installPackage] no 'package' service — '${manifest?.id}' registered in-memory only (will not survive a restart)`,
         );
     }
+
+    // Its objects, if it has any already, go where the manifest just stored says.
+    await placement?.settle(manifest.id);
 
     return { package: pkg as any, message: `Installed package: ${manifest?.id}` };
 }

@@ -34,6 +34,7 @@
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act, cleanup } from '@testing-library/react';
+import { toast } from 'sonner';
 
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), {
@@ -346,44 +347,100 @@ describe('a report opened from a Studio list lands in the mode (objectstack#3937
  * publish is pinned to the published row read when the report was opened for
  * the mode, so another admin's publish since refuses it. Nothing is written
  * over theirs, the draft this save wrote is taken back, and the edit stays
- * staged with the reason in the result list.
+ * staged with the reason in the result list. What they published before the
+ * save is saved with the edit, where both changed something else.
  */
-describe('a report published by someone else since it was opened is refused at Save, and stays staged (objectstack#39372)', () => {
-  it('change the published report after staging, then save: refused, nothing overwritten, the edit still staged', async () => {
+describe('a report published by someone else since it was opened (objectstack#39372)', () => {
+  /** What is live, and the version a publish has to name; `whileSaving` runs once, when the draft has been written. */
+  const live = { body: REVENUE as Record<string, unknown>, version: '', whileSaving: null as (() => void) | null };
+  /** Another admin publishes the report. */
+  const publishTheirs = (change: Record<string, unknown>) => Object.assign(live, { body: { ...REVENUE, ...change }, version: 'live-2' });
+
+  async function stageEdit(): Promise<void> {
+    Object.assign(live, { body: REVENUE, version: 'live-1', whileSaving: null });
+    vi.mocked(toast.info).mockClear();
     mount({ revenue_by_month: REVENUE });
-    let live = 'live-1';
     client.value.layered.mockImplementation(async () => ({
-      code: null, overlay: REVENUE, overlayScope: 'env', effective: REVENUE, draft: null, overlayVersion: live,
+      code: null, overlay: live.body, overlayScope: 'env', effective: live.body, draft: null, overlayVersion: live.version,
     }));
-    client.value.save.mockResolvedValue({ version: 'draft-1' });
+    client.value.save.mockImplementation(async () => {
+      live.whileSaving?.();
+      return { version: 'draft-1' };
+    });
     client.value.publish.mockImplementation(async (_t: string, _n: string, options: { ifMatch?: string }) => {
-      if (options?.ifMatch !== live) {
-        throw Object.assign(new Error('the version token sent is not the current version'), {
-          status: 409,
-          code: 'METADATA_CONFLICT',
-          body: { error: 'conflict', code: 'METADATA_CONFLICT', currentVersion: live },
-        });
-      }
-      return { version: 'live-9' };
+      if (options?.ifMatch === live.version) return { version: 'live-9' };
+      throw Object.assign(new Error('the version token sent is not the current version'), {
+        status: 409,
+        code: 'METADATA_CONFLICT',
+        body: { error: 'conflict', code: 'METADATA_CONFLICT', currentVersion: live.version },
+      });
     });
     fireEvent.click(await screen.findByTestId('report-edit-button'));
     fireEvent.click(await screen.findByTestId('stub-builder-edit'));
-    // Another admin publishes the report after this edit was staged.
-    live = 'live-2';
-    await act(async () => {
+  }
+  const save = () =>
+    act(async () => {
       fireEvent.click(screen.getByTestId('design-mode-save'));
     });
 
+  async function expectRefusedAndStaged(): Promise<void> {
     const line = await screen.findByTestId(`design-mode-result-${reportChangeKey('revenue_by_month')}`);
     expect(line).toHaveAttribute('data-outcome', 'failed');
     expect(line.textContent).toContain('Changed by someone else since you opened it');
+    // Still in the mode, the edit still staged and drawn.
+    expect(screen.getByTestId('design-mode-bar')).toBeTruthy();
+    expect(screen.getByTestId('report-builder')).toHaveAttribute('data-label', 'Revenue by Month EDITED');
+    expect(screen.getByTestId('design-mode-save')).not.toBeDisabled();
+    expect(toast.info).not.toHaveBeenCalled();
+  }
+
+  it('while the save is being written: refused, nothing overwritten, the edit still staged', async () => {
+    await stageEdit();
+    live.whileSaving = () => void publishTheirs({ description: 'By month' });
+    await save();
+
+    await expectRefusedAndStaged();
     // Pinned to the row read at the selection, beside the draft it wrote.
     expect(client.value.publish).toHaveBeenCalledTimes(1);
     expect(client.value.publish).toHaveBeenCalledWith('report', 'revenue_by_month', { ifMatch: 'live-1', draftVersion: 'draft-1' });
     // Nothing went live over theirs; the draft this save wrote is taken back, pinned to itself.
     expect(client.value.reset).toHaveBeenCalledWith('report', 'revenue_by_month', { state: 'draft', ifMatch: 'draft-1' });
-    // Still in the mode, the edit still staged and drawn.
-    expect(screen.getByTestId('design-mode-bar')).toBeTruthy();
+  });
+
+  it('with the same part changed: asked before anything is written. Undecided, the edit stays staged, and "theirs" keeps what they published (ADR-0171 D5)', async () => {
+    await stageEdit();
+    publishTheirs({ label: 'Revenue (theirs)' });
+    await save();
+    await waitFor(() => expect(screen.getByTestId('live-clash-places')).toHaveTextContent('Revenue (theirs)'), { timeout: 8000 });
+    fireEvent.click(screen.getByTestId('live-clash-cancel'));
+    await expectRefusedAndStaged();
+    expect(client.value.save).not.toHaveBeenCalled();
+    expect(client.value.publish).not.toHaveBeenCalled();
+
+    await save();
+    fireEvent.click(await screen.findByTestId('live-clash-theirs', {}, { timeout: 8000 }));
+    await waitFor(() => expect(client.value.publish).toHaveBeenCalledWith('report', 'revenue_by_month', { ifMatch: 'live-2', draftVersion: 'draft-1' }));
+    expect(client.value.save.mock.calls[0][2]).toMatchObject({ label: 'Revenue (theirs)' });
+  });
+
+  it('with another part changed: both go live, and a line says what came in (ADR-0171 D5)', async () => {
+    await stageEdit();
+    publishTheirs({ description: 'By month' });
+    await save();
+
+    await waitFor(() => expect(client.value.publish).toHaveBeenCalledWith('report', 'revenue_by_month', { ifMatch: 'live-2', draftVersion: 'draft-1' }));
+    expect(client.value.save.mock.calls[0][2]).toMatchObject({ label: 'Revenue by Month EDITED', description: 'By month' });
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith('Saved together with changes made elsewhere', { description: 'Description (added)' }));
+    expect(screen.queryByTestId('design-mode-bar')).toBeNull();
+  });
+
+  it('refused over what both put together say: the edit stays staged, and a line says what came in (ADR-0171 D5)', async () => {
+    await stageEdit();
+    publishTheirs({ description: 'By month' });
+    client.value.publish.mockRejectedValueOnce(Object.assign(new Error('values[0]: no such measure'), { status: 422 }));
+    await save();
+
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith('What was refused also held changes made elsewhere', { description: 'Description (added)' }));
     expect(screen.getByTestId('report-builder')).toHaveAttribute('data-label', 'Revenue by Month EDITED');
     expect(screen.getByTestId('design-mode-save')).not.toBeDisabled();
   });

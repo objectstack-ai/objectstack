@@ -236,6 +236,7 @@
     "kernel/InstallPackageResponse:dependencyResolution",
     "kernel/InstallPackageResponse:message",
     "kernel/InstallPackageResponse:package",
+    "kernel/InstalledPackage:defaultDatasourceNotFollowed",
     "kernel/InstalledPackage:enabled",
     "kernel/InstalledPackage:errorMessage",
     "kernel/InstalledPackage:installedAt",

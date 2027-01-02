@@ -11,6 +11,7 @@ import '@objectstack/formula/eval-permissions';
 import '@objectstack/spec/kernel'; // paid here, not inside the first case that reads a package
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '@objectstack/metadata-core';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -37,7 +38,7 @@ vi.mock('../layout/designModeMenuSave', async (importOriginal) => ({
 }));
 vi.mock('../layout/designModeObjectSave', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  readObjectPublishPin: async () => (held.pin === 'failed' ? Promise.reject(new Error('offline')) : held.pin),
+  readObjectPublished: async () => (held.pin === 'failed' ? Promise.reject(new Error('offline')) : held.pin),
 }));
 const client = vi.hoisted(() => ({}));
 vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
@@ -110,17 +111,17 @@ afterEach(cleanup);
 
 describe('objectstack#45521 — 「Done」 stages what changed', () => {
   it('and opened again the form shows it; taken back, nothing is left staged', async () => {
-    held.pin = { ifMatch: 'opened' };
+    held.pin = { pin: { ifMatch: 'opened' } };
     await mount();
-    held.pin = { ifMatch: 'since' };
+    held.pin = { pin: { ifMatch: 'since' } };
     expect(screen.getByTestId('edit-field-name')).toHaveValue('Risk');
     type('edit-field-name', 'Danger');
     type('edit-field-description', 'Weekly');
     fireEvent.click(done());
     expect(close).toHaveBeenCalled();
     expect(edits()).toEqual({ risk: { shown: 'Danger', own: true, label: 'Danger', description: 'Weekly' } });
-    // Published by somebody else while the form was open: the save is refused.
-    expect(await seen.change?.publishedRead).toEqual({ ifMatch: 'opened' });
+    // Published by somebody else while the form was open: the save looks at it, or is refused.
+    expect(await seen.change?.publishedRead).toEqual({ pin: { ifMatch: 'opened' } });
     await reopen();
     expect(screen.getByTestId('edit-field-name')).toHaveValue('Danger');
     type('edit-field-name', 'Risk');

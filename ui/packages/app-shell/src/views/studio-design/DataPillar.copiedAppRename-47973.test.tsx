@@ -57,8 +57,11 @@ const itemOf = (language: Language) => ({
 
 const srv = vi.hoisted(() => ({
   object: {} as Record<string, unknown>,
+  /** The published version of whatever is read. */
+  version: 'v1',
   translations: [] as Array<Record<string, unknown>>,
   refuseObject: false,
+  refuseTranslation: false,
   saves: [] as Array<{ type: string; name: string; body: any; opts: Record<string, unknown> | undefined }>,
 }));
 
@@ -74,10 +77,11 @@ const mockClient = vi.hoisted(() => {
     getDraft: vi.fn(async () => null),
     layered: vi.fn(async (type: string, name: string) => {
       const doc = type === 'object' ? srv.object : type === 'translation' ? srv.translations.find((item) => item.name === name) : undefined;
-      return doc ? { code: null, overlay: copy(doc), effective: copy(doc), overlayVersion: 'v1', editable: true } : { code: null, overlay: null, effective: null };
+      return doc ? { code: null, overlay: copy(doc), effective: copy(doc), overlayVersion: srv.version, editable: true } : { code: null, overlay: null, effective: null };
     }),
     save: vi.fn(async (type: string, name: string, item: unknown, opts?: Record<string, unknown>) => {
       if (type === 'object' && srv.refuseObject) throw Object.assign(new Error('the object was refused'), { status: 422 });
+      if (type === 'translation' && srv.refuseTranslation) throw Object.assign(new Error('the translation was refused'), { status: 422 });
       srv.saves.push({ type, name, body: copy(item), opts });
       return { type, name, version: 'd1', state: 'draft' };
     }),
@@ -128,8 +132,10 @@ await loadStudioCatalogue('zh');
 
 beforeEach(() => {
   srv.object = JSON.parse(JSON.stringify(AUTHORED)) as Record<string, unknown>;
+  srv.version = 'v1';
   srv.translations = [itemOf('en'), itemOf('zh-CN')];
   srv.refuseObject = false;
+  srv.refuseTranslation = false;
   srv.saves.length = 0;
 });
 afterEach(() => {
@@ -254,6 +260,34 @@ describe('a field renamed on an app installed as a copy (objectstack#47973)', ()
     await pressStudioSave();
     await waitFor(() => expect(saved('translation')).toHaveLength(1), { timeout: 8000 });
     expect(srv.saves.map(({ type }) => type)).toEqual(['object', 'translation']);
+  });
+
+  it.each([
+    ['ours', 'Newer', 'Status 2', false],
+    ['theirs', 'Fresh', 'State', false],
+    ['theirs', 'Fresh', 'State', true],
+  ])('renamed by somebody else since it was opened, and the author takes %s: each name and its translation are %s and %s, the translation refused first: %s (ADR-0171 D5)', async (answer, option, label, refused) => {
+    const panel = await openField('stage', 'en');
+    await waitFor(() => expect(mockClient.list).toHaveBeenCalledWith('translation', { packageId: COPY }));
+    const live = JSON.parse(JSON.stringify(AUTHORED)) as typeof AUTHORED;
+    live.fields.stage.label = 'State';
+    live.fields.stage.options[0]!.label = 'Fresh';
+    srv.object = live;
+    srv.version = 'v2';
+    fireEvent.change(panel.getByTestId('field-label-input'), { target: { value: 'Status 2' } });
+    await userEvent.type(panel.getAllByTestId('option-label')[0]!, 'er');
+    srv.refuseTranslation = refused;
+    await pressStudioSave({ settle: false });
+    await userEvent.click(await screen.findByTestId(`live-clash-${answer}`, undefined, { timeout: 8000 }));
+    if (refused) {
+      await waitFor(() => expect(mockClient.save).toHaveBeenCalledWith('translation', 'tiny_en', expect.anything(), expect.anything()), { timeout: 8000 });
+      srv.refuseTranslation = false;
+      await waitFor(() => expect(screen.getByTestId('studio-save')).toBeEnabled(), { timeout: 8000 });
+      await pressStudioSave();
+    }
+    await waitFor(() => expect(saved('translation')).toHaveLength(1), { timeout: 8000 });
+    expect(saved('object').at(-1)!.body.fields.stage).toMatchObject({ label, options: [{ value: 'new', label: option }, { value: 'done', label: 'Done' }] });
+    expect(saved('translation')[0]!.body.objects[OBJECT].fields.stage).toEqual({ label, options: { new: option, done: 'Done' } });
   });
 
   it.each(['en', 'zh-CN'] as const)('CONTROL: an app with no stored translation is saved as before (%s)', async (language) => {

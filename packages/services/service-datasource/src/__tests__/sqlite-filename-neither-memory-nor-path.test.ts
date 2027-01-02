@@ -15,6 +15,7 @@ import { ENTITLED_CREDENTIAL, createSessionAuthService, createGrantsEngine } fro
 // load, not inside a clocked `it()` (see `scripts/check-test-source-alias.mjs`).
 import '@objectstack/spec/kernel';
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
 
 /**
@@ -34,6 +35,9 @@ import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
  * routes, the real plugin (its probe and its service) and the default driver
  * factory. The metadata service is a map, so a Save is observable.
  */
+
+/** The one sentence for every path the disk refuses. */
+const UNUSABLE = 'the server cannot open or create the file this setting names';
 
 const authService = createSessionAuthService();
 const grantsEngine = createGrantsEngine();
@@ -166,10 +170,10 @@ describe('#30331 — a filename that is neither `:memory:` nor a usable path is 
 
         const result = await door.test({ driver, config: { filename: value } });
         expect(result.ok).toBe(false);
-        expect(result.error).toContain(value);
-        expect(result.error).toMatch(/cannot be/);
+        expect(result.error).toContain(UNUSABLE);
+        expect(result.error).not.toContain(value);
 
-        expectRefusal(await door.create({ name: 'parts', driver, config: { filename: value } }), value, /cannot be/);
+        expectRefusal(await door.create({ name: 'parts', driver, config: { filename: value } }), 'config.filename', new RegExp(UNUSABLE));
         expect(door.rows.has('parts')).toBe(false);
         expect(readdirSync(root)).toEqual(['blocker']);
       });

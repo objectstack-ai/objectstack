@@ -118,3 +118,23 @@ export function reassignUserExcludedUserMessage(
       : ['approvalReassignRefusedUserExcludedUnnamed', {}];
   return (render ? render(approvalMessageKey(id), params) : undefined) ?? interpolate(enMessages[id], params);
 }
+
+/**
+ * [#48053] The refusal of a reassign that names, as `from`, somebody who is
+ * not waiting on the request: the list changed after the caller read it. Its
+ * English `message` keeps the address, for the developer and the log; its
+ * `userMessage` names no one, in the shape of
+ * {@link reassignAlreadyPendingUserMessage}.
+ */
+export function reassignFromNotPendingRefusal(
+  from: string, render?: ApprovalSentenceRender,
+): Error & { userMessage: string } {
+  const id: ApprovalMessageId = 'approvalReassignRefusedFromNotPending';
+  return Object.assign(
+    new Error(
+      `INVALID_STATE: '${from}' is not waiting on this request, and nothing was changed: its approvers may have changed. `
+      + 'Reload it and name one who is waiting, or leave `from` out to hand over the whole request',
+    ),
+    { userMessage: (render ? render(approvalMessageKey(id), {}) : undefined) ?? interpolate(enMessages[id], {}) },
+  );
+}

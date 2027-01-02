@@ -17,7 +17,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { installDefaultOrganization } from './default-organization.testkit.js';
@@ -226,6 +226,105 @@ for (const cell of CELLS) {
       });
     },
   );
+}
+
+/**
+ * [#47876] `afterUpdate` is handed the row its statement replaced, by a condition
+ * too (ADR-0058 Amendment II.6). That the flow then starts once is in
+ * trigger-record-change (`concurrent-predicate-write.test.ts`); here is what it costs.
+ */
+const PLAIN = 'fresh_plain_47876';
+/** Refers to itself, so `updateEach` runs its entries one by one. */
+const TREE = 'fresh_tree_47876';
+for (const cell of CELLS) {
+  const config = cell.config();
+  describe.skipIf(!config)(`[#47876] what \`previous\` costs an update by condition — ${cell.label}${config ? '' : ` (skipped: set ${cell.env} to run this cell)`}`, () => {
+    let engine: ObjectQL;
+    let driver: SqlDriver;
+    const statements: string[] = [];
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `r${i}`);
+    const dropTables = async () => { if (cell.server) for (const name of [PLAIN, TREE]) await driver.execute(`drop table if exists ${name}`).catch(() => {}); };
+    /** The statements of `work`, the ones that open and close its transaction among them, but for MySQL's isolation level. */
+    const count = async (work: () => Promise<unknown>) => {
+      statements.length = 0;
+      await work();
+      return statements.filter((sql) => !/^set transaction/i.test(sql)).length;
+    };
+    const byCondition = (n: number, context: object = SYS.context) => engine.update(PLAIN, { title: 'b' }, { where: { id: { $in: ids(n) } }, multi: true, context } as never);
+    const each = (object: string, n: number) => engine.updateEach(object, ids(n).map((id, i) => ({ where: { id }, data: { title: `c${i}` } })), SYS as never);
+    const inTransaction = async (n: number) => {
+      let cost = 0;
+      await engine.transaction(async (context: any) => { cost = await count(() => byCondition(n, context)); }, SYS.context as never);
+      return cost;
+    };
+
+    beforeAll(async () => {
+      driver = new SqlDriver(config as any);
+      await dropTables();
+      engine = new ObjectQL();
+      engine.registerDriver(driver as never, true);
+      await engine.init();
+      const fields = { title: { type: 'text', label: 'Title' } };
+      engine.registry.registerObject({ name: PLAIN, label: 'Plain', tenancy: { enabled: false }, fields } as any);
+      engine.registry.registerObject({ name: TREE, label: 'Tree', tenancy: { enabled: false }, fields: { ...fields, up: { type: 'lookup', label: 'Up', reference: TREE } } } as any);
+      await engine.syncSchemas();
+      (driver as any).knex.on('query', (q: { sql: string }) => { statements.push(q.sql); });
+      for (const object of [PLAIN, TREE]) await engine.insert(object, ids(20).map((id) => ({ id, title: id })) as never, SYS as never);
+    });
+    afterEach(() => { engine.unregisterHooksByPackage(PACKAGE); });
+    afterAll(async () => {
+      await dropTables();
+      try { await engine?.destroy(); } catch { /* noop */ }
+    });
+    const listen = (handler: (ctx: any) => unknown = () => {}) => { for (const object of [PLAIN, TREE]) engine.registerHook('afterUpdate', async (ctx: any) => { await handler(ctx); }, { object, packageId: PACKAGE }); };
+
+    it('nothing listens: one statement, and a transaction around the entries of `updateEach`', async () => {
+      expect([await count(() => byCondition(1)), await count(() => byCondition(20)), await inTransaction(1)]).toEqual([1, 1, 1]);
+      expect([await count(() => each(TREE, 1)), await count(() => each(TREE, 20))]).toEqual([3, 22]);
+    });
+
+    it('a listener, several rows: what #44389 sends already, however many they are', async () => {
+      listen();
+      expect([await count(() => byCondition(2)), await count(() => byCondition(20))]).toEqual([5, 5]);
+      expect([await inTransaction(2), await inTransaction(20)]).toEqual([3, 3]);
+    });
+
+    it('a listener, one row: one read more, and a transaction where none is open', async () => {
+      listen();
+      expect([await count(() => byCondition(1)), await inTransaction(1)]).toEqual([5, 3]);
+    });
+
+    it('a listener, `updateEach`: one read more for an entry that runs alone, none for entries that run together', async () => {
+      const together = await count(() => each(PLAIN, 20));
+      listen();
+      expect([await count(() => each(TREE, 1)), await count(() => each(TREE, 20))]).toEqual([5, 62]);
+      expect(await count(() => each(PLAIN, 20))).toBe(together);
+    });
+
+    // The transaction opened for one write asks for no isolation level, and at MySQL's own a read
+    // by a condition without an index locks every row it looks at.
+    it.runIf(cell.server)('one row found by a column without an index: no other row is locked between the read and the statement', async () => {
+      listen();
+      await engine.update(PLAIN, { id: 'r0', title: 'the one' }, SYS as never);
+      const other = new SqlDriver(config as any);
+      const updateMany = driver.updateMany.bind(driver);
+      let beside: Promise<unknown> = Promise.resolve();
+      let first: unknown;
+      (driver as any).updateMany = async (...args: Parameters<typeof updateMany>) => {
+        beside = other.update(PLAIN, 'r1', { title: 'free' }, {} as never).then(() => 'stored');
+        first = await Promise.race([beside, new Promise((resolve) => { setTimeout(() => resolve('waits'), 2_000); })]);
+        return updateMany(...args);
+      };
+      try {
+        expect(await engine.update(PLAIN, { title: 'taken' }, { where: { title: 'the one' }, multi: true, ...SYS } as never)).toBe(1);
+        expect(first).toBe('stored');
+      } finally {
+        (driver as any).updateMany = updateMany;
+        await beside;
+        await other.disconnect();
+      }
+    });
+  });
 }
 
 describe('[#44793] a driver that holds no row', () => {

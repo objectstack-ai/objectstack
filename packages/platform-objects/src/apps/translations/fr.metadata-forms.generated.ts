@@ -176,6 +176,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Champ de montant",
         helpText: "Le champ de l'enfant (numérique ou devise) que le tableau totalise sous ses lignes, dans les formulaires du parent et l'état de modification de la page d'enregistrement. Non défini : aucun total. Autorisé uniquement avec Liste associée."
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "Motif de modification pendant l'approbation",
+        helpText: "Une approbation verrouille l'enregistrement et ses lignes maître-détail, mais pas les lignes d'un tableau lié par un champ de recherche. Si c'est voulu ici, indiquez pourquoi : la vérification affiche alors votre motif sous forme de note au lieu d'un avertissement. Ce champ ne verrouille rien. Toute personne pouvant lire la définition de l'objet peut lire ce texte. Autorisé uniquement avec Liste associée."
+      },
       "fieldGroups.collapse": {
         label: "Réduire",
         helpText: "Indique si la section peut être réduite. Le formulaire de saisie applique le réglage tel quel. Sur la page d’enregistrement par défaut, le lecteur peut réduire chaque groupe titré ; le réglage n’y fixe que l’état initial : Collapsed commence réduit, les autres ouverts. Non défini : non.",

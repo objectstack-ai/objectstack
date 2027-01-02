@@ -16,9 +16,11 @@
  * ⛔ A stroke is held WHOLE: a landing's comment, its `automerge_enable` and everything else in it wait with the
  * `pr_ready`, and nothing of it is written. The seat keeps the stroke and sends the same command again.
  *
- * Exempt: a pull that delivers a `priority:p0` or `priority:p1` card, or carries such a label itself; one that changes a
- * file under `CI_PATHS` (a repair of CI); the Version Packages pull; one that carries `GO_FIRST_LABEL`, which a seat adds
- * on the maintainer's word and the maintainer can add by hand.
+ * Exempt: a pull that delivers a `priority:p0` or `priority:p1` card, or carries such a label itself; one that names such
+ * a card on a line of its own, `Refs #N` or `Part of #N`, while the card is open and `pm:dispatched` (one pull of several
+ * on a card delivers nothing by its words, and is just as urgent); one that changes a file under `CI_PATHS` (a repair of
+ * CI); the Version Packages pull; one that carries `GO_FIRST_LABEL`, which a seat adds on the maintainer's word and the
+ * maintainer can add by hand.
  *
  * ## The reading: GitHub's own history, so nothing has to publish or remember it
  *
@@ -81,6 +83,9 @@ export const HELD_OPS = Object.freeze(['pr_ready', 'pr_update_branch']);
 export const HELD_LABEL = 'ci:held';
 export const GO_FIRST_LABEL = 'ci:go-first';
 export const FIRST_LABELS = Object.freeze(['priority:p0', 'priority:p1']);
+const IN_WORK_LABEL = 'pm:dispatched';
+/** A line that is a relation and nothing else, a note in brackets after it allowed: `Part of #7 (run 3, the card stays open)`. */
+const RELATION_LINE = /^[ \t]*(?:Refs|Part[ -]of)[ \t]*:?[ \t]*#(\d+)[ \t]*(?:\([^()]*\))?[ \t]*\.?[ \t]*\r?$/gim;
 /** GitHub's answers for a card number that was never given out, and for a card that was deleted. */
 const NO_SUCH_CARD = Object.freeze([404, 410]);
 export const CI_PATHS = Object.freeze(['.github/workflows/', '.github/actions/', 'scripts/ci/']);
@@ -186,13 +191,15 @@ async function exemption(pull, get) {
   if (pull.head?.ref === VERSION_PR_HEAD_REF && pull.head?.repo?.full_name === RELAY_REPO) return 'it is the Version Packages pull';
   if (firstLabel(pull)) return `it carries \`${firstLabel(pull)}\``;
   // Loaded here: that module's imports lead back to `dispatch.mjs`, and the service's bundle has no use for it.
-  const { deliveredCardsAtStrongest } = await import('../record-recognisers.mjs');
-  for (const card of deliveredCardsAtStrongest(pull).cards) {
+  const [{ deliveredCardsAtStrongest }, { stripMarkdownCode }] = await Promise.all([import('../record-recognisers.mjs'), import('../check-half-states.mjs')]);
+  const delivered = deliveredCardsAtStrongest(pull).cards;
+  const named = [...stripMarkdownCode(pull.body).matchAll(RELATION_LINE)].map(([, card]) => Number(card));
+  for (const card of new Set([...delivered, ...named])) {
     const { status, json } = await get(`/repos/${RELAY_REPO}/issues/${card}`);
     if (NO_SUCH_CARD.includes(status)) continue;
     if (!Array.isArray(json?.labels)) return `its card #${card} could not be read`;
     const label = firstLabel(json);
-    if (label) return `its card #${card} is \`${label}\``;
+    if (label && (delivered.includes(card) || (json.state === 'open' && labelsOf(json).includes(IN_WORK_LABEL)))) return `its card #${card} is \`${label}\``;
   }
   for (let page = 1; page <= FILE_PAGES; page++) {
     const { json: files } = await get(`/repos/${RELAY_REPO}/pulls/${pull.number}/files?per_page=${FILE_PAGE}&page=${page}`);
@@ -243,7 +250,7 @@ export function heldText({ held, why }, tool, exit) {
     `${tool}: HELD BACK — ${held.map(({ op, pull }) => `\`${op}\` #${pull}`).join(', ')} would start a full test run, and CI is busy: ${why}.\n` +
     `  Nothing of this stroke was written. Keep it, and send the SAME command again at ${clock(Math.max(...held.map(({ until }) => until)))} or later; it says so again if CI is still busy.\n` +
     `  The stroke waits whole: a pull in it that is never held can go now, in a stroke of its own.\n` +
-    `  Never held: a pull of a p0 or p1 card, a change to CI, the Version Packages pull, and one with the label \`${GO_FIRST_LABEL}\` (add it on the maintainer's word alone). Exit ${exit}.`
+    `  Never held: a pull of a p0 or p1 card (\`Fixes\`, or \`Refs\` or \`Part of\` on a line of its own while the card is open and \`pm:dispatched\`), a change to CI, the Version Packages pull, and one with the label \`${GO_FIRST_LABEL}\` (add it on the maintainer's word alone). Exit ${exit}.`
   );
 }
 

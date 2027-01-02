@@ -1363,7 +1363,8 @@ sync ships with the platform. What an administrator sees of it:
   or a deletion, the sync creates nobody for that directory id until a platform administrator allows
   it. The record holds no id, only a digest made with the crypto provider of the data engine, which
   `os serve` supplies; a host that composes the kernel in code calls
-  `engine.setCryptoProvider(provider)`. A link is removed without a key too. The sync then creates
+  `engine.setCryptoProvider(provider)`. A link is removed without a key too, and
+  a provider that takes longer than ten seconds for a digest counts as having none. The sync then creates
   nobody for that provider, and so it does after the key was replaced, and after
   `os user set-password` ran where it did not find the server's key. To go on, a platform
   administrator drops the records the server cannot read, in the package that carries the sync; the

@@ -282,9 +282,9 @@ function aggregateToMetricType(m: DatasetMeasure): Metric['type'] {
  *   reaches this sentence only over a JSON-stored field (the table's
  *   `count_distinct` row refuses the structured-JSON and multi-option types;
  *   [#20912] `isMultiValueField` refuses a multi-capable type declared
- *   `multiple: true`, and `column` then names the flag): the in-memory driver
- *   counted equal documents apart, SQLite compared the serialized text, and
- *   PostgreSQL has no equality operator for `json`.
+ *   `multiple: true`, and `column` then names the flag): SQLite
+ *   compares the serialized text, and PostgreSQL has no equality operator for
+ *   `json`.
  *
  * `count` accepts every type and never reaches this sentence.
  */

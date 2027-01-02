@@ -10,6 +10,7 @@ import type { ActionDef, ActionResult } from '@object-ui/core';
 import { captureUpdateUndoData, captureUpdateUndoVersions, columnIdentity, toPredicateRecord } from '@object-ui/core';
 import { fileIdOf } from '@object-ui/fields';
 import { changedFields } from '@object-ui/plugin-form/core';
+import { FILE_REFERENCE_TYPES, normalizeUrlFieldValue } from '@objectstack/spec/browser-safe';
 import { preloadDetailEntry } from '../views/lazyDetailSurfaces.js';
 
 type RecordValues = Record<string, unknown>;
@@ -41,30 +42,48 @@ export interface ActionFieldsWrite {
   undoMissing?: string[];
 }
 
+const isSame = (a: unknown, b: unknown) => Object.keys(changedFields({ value: a }, { value: b })).length === 0;
+
+interface UntouchedParam {
+  name: string;
+  /** The field the dialog filled it from, and what that field held then. */
+  field: string;
+  held: unknown;
+  carryOver?: boolean;
+  /** A stored value as the dialog hands it over: a file as its id, a url with its scheme. */
+  handedOver: (stored: unknown) => unknown;
+}
+
 /**
  * The params the dialog filled from the row that still hold that row's value:
- * nobody entered them. A param that copies another field (`name` beside a
- * different `field`) is a new value for the field it writes, and a value the
- * action itself fixes in `bodyExtra` is meant, so neither counts.
+ * nobody entered them. A value the action itself fixes in `bodyExtra` is meant,
+ * so it does not count.
  */
-function untouchedParams({ action, values, row, objectFields }: ActionFieldsWriteArgs): Set<string> {
-  const untouched = new Set<string>();
-  const params = action.actionParams as Array<{ name?: string; field?: string; type?: string; defaultFromRow?: boolean }> | undefined;
-  if (!row || !Array.isArray(params)) return untouched;
+function untouchedParams(
+  { action, values, row, objectFields }: Pick<ActionFieldsWriteArgs, 'action' | 'values' | 'row' | 'objectFields'>,
+): UntouchedParam[] {
+  const params = action.actionParams as Array<{ name?: string; type?: string; defaultFromRow?: boolean; carryOver?: boolean }> | undefined;
+  if (!row || !Array.isArray(params)) return [];
   const stored = toPredicateRecord(row, objectFields);
-  for (const param of params) {
-    // The field the param was filled from, and the one it writes if it has no
-    // other name of its own.
-    const name = columnIdentity(param);
-    if (!param.defaultFromRow || !name || (param.name && param.name !== name)) continue;
-    if (!(name in values) || !(name in row) || name in (action.bodyExtra ?? {})) continue;
-    const held = stored[name];
-    // The dialog hands a file over as its id.
-    const filled = Array.isArray(held) ? held.map((item) => fileIdOf(item) ?? item) : fileIdOf(held) ?? held;
-    const now = { [name]: values[name] };
-    if ([held, filled].some((value) => !(name in changedFields(now, { [name]: value })))) untouched.add(name);
-  }
-  return untouched;
+  return params.flatMap((param) => {
+    const field = columnIdentity(param);
+    const name = param.name || field;
+    if (!param.defaultFromRow || !name || !field) return [];
+    if (!(name in values) || !(field in row) || name in (action.bodyExtra ?? {})) return [];
+    const definition = (Array.isArray(objectFields)
+      ? objectFields.find((each) => each?.name === field)
+      : (objectFields as Record<string, unknown> | null | undefined)?.[field]) as { type?: string } | undefined;
+    const type = param.type ?? definition?.type;
+    const idOf = (value: unknown) => fileIdOf(value) ?? value;
+    const handedOver = (value: unknown) => {
+      if (type === 'url') return typeof value === 'string' ? normalizeUrlFieldValue(value) : value;
+      if (type && !FILE_REFERENCE_TYPES.has(type)) return value;
+      return Array.isArray(value) ? value.map(idOf) : idOf(value);
+    };
+    const held = stored[field];
+    if (!isSame(values[name], held) && !isSame(values[name], handedOver(held))) return [];
+    return [{ name, field, held, carryOver: param.carryOver, handedOver }];
+  });
 }
 
 /**
@@ -135,7 +154,8 @@ const knownNow = new WeakMap<object, RecordValues>();
  */
 export async function writeActionFields(args: ActionFieldsWriteArgs): Promise<ActionFieldsWrite> {
   const { dataSource, objectName, recordId, values, action, seen } = args;
-  const untouched = untouchedParams(args);
+  // A param that copies another field is a new value for the field it writes.
+  const untouched = new Set(untouchedParams(args).filter(({ name, field }) => name === field).map(({ name }) => name));
   const sent = Object.fromEntries(Object.entries(values).filter(([name]) => !untouched.has(name)));
   const before = seen ? knownNow.get(seen) ?? seen : undefined;
   if (Object.keys(sent).length === 0) return {};
@@ -167,4 +187,31 @@ export async function writeActionFields(args: ActionFieldsWriteArgs): Promise<Ac
   if (!answer) return {};
   knownNow.set(seen, { ...before, ...sent, ...(answer.updated as RecordValues | null | undefined) });
   return undoOf(args, sent, before, answer.updated);
+}
+
+export interface CurrentActionValuesArgs extends Pick<ActionFieldsWriteArgs, 'objectName' | 'values' | 'action' | 'row' | 'objectFields'> {
+  dataSource: { findOne: (objectName: string, recordId: string) => Promise<unknown> };
+  recordId: unknown;
+}
+
+/**
+ * For an action that calls an endpoint of its own: the values to send in place
+ * of those the dialog was filled with and nobody entered (objectstack#46838,
+ * ruling 8296524382). The endpoint takes every param and no version, so the
+ * record is read once more when the person confirms, and a field somebody else
+ * changed since the page was read keeps their value. What was entered is sent as
+ * it was entered.
+ *
+ * Only a param that changed is answered, so the request is otherwise the one it
+ * was. A `carryOver` param is sent as the dialog showed it: that is its contract.
+ * Nothing is read where there is nothing to replace.
+ */
+export async function currentActionValues(args: CurrentActionValuesArgs): Promise<RecordValues> {
+  const untouched = untouchedParams(args).filter((param) => !param.carryOver);
+  if (untouched.length === 0 || args.recordId == null) return {};
+  const record = await args.dataSource.findOne(args.objectName, String(args.recordId)) as RecordValues | null;
+  const now = toPredicateRecord(record ?? {}, args.objectFields);
+  return Object.fromEntries(untouched
+    .filter(({ field, held }) => field in now && !isSame(now[field], held))
+    .map(({ name, field, handedOver }) => [name, handedOver(now[field])]));
 }
