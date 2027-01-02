@@ -1,6 +1,6 @@
 ---
-'@objectstack/runtime': minor
-'@objectstack/cli': minor
+'@objectstack/runtime': patch
+'@objectstack/cli': patch
 ---
 
 A server can start its apps without their seed data: set `OS_SKIP_SEED_DATA=1`.
