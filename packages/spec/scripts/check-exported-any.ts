@@ -411,12 +411,12 @@ function selfTest(): void {
   selfTestReachedVerdict = true;
 }
 
+// No `process.exit(0)` on the green path: in Node 24 it can wait for ever (nodejs/node#64274).
 if (SELF_TEST) {
   selfTest();
   // The handshake. Without it a `return` above the verdict prints nothing and
-  // does not even stop: control reaches the audit below, which on a fresh dist
-  // prints its own green line and exits 0 — a self-test that never finished,
-  // reported as one that passed. `fail()`'s own exit code stays load-bearing;
+  // the process still ends with 0 — a self-test that never finished, reported
+  // as one that passed. `fail()`'s own exit code stays load-bearing;
   // this refuses to believe a SILENT success.
   if (!selfTestReachedVerdict) {
     console.error(
@@ -426,78 +426,81 @@ if (SELF_TEST) {
     );
     process.exit(1);
   }
-  process.exit(0);
+} else {
+  main();
 }
 
 // ── Audit ────────────────────────────────────────────────────────────────────
 
-// BEFORE a single `.d.ts` is read (#7181, adopting #7122's primitive). The
-// existing floors — the self-test's count assertions, and the "Could not resolve
-// module symbol … Is the package built?" throw in `scan` — cover a MISSING dist
-// and a broken detector. Neither can see the case this refuses: a dist that is
-// present and resolves fine but predates the edit under test. There the audit
-// runs to completion and prints `✅ no exported type resolves to \`any\`` about a
-// build nobody made, which is a false green on exactly the export the developer
-// just wrote. It sits after `--self-test` deliberately: that path compiles a temp
-// fixture against the real zod and never touches `dist/`, so refusing it on a
-// stale dist would be over-reach.
-const freshness = inspectDistFreshness(
-  PKG_DIR,
-  'check',
-  'pnpm --filter @objectstack/spec check:exported-any',
-);
-if (!freshness.fresh) {
-  // PREREQUISITE NOT MET, not a finding (#19227). The `process.exit(1)` above —
-  // the self-test's — stays exactly what it was: that one IS a finding about
-  // the detector. This path measured nothing at all.
-  console.error(prerequisiteNotMetText('check:exported-any', freshness));
-  process.exit(EXIT_PREREQUISITE_NOT_MET);
-}
-
-const entries = collectEntries();
-const { violations, declared, types, schemas } = scan(makeProgram(Object.values(entries)), entries, KNOWN_ANY);
-
-// Ratchet: an exemption that no longer applies must be deleted, or it stays
-// available to cover the next regression under the last one's reason.
-const stale = Object.keys(KNOWN_ANY).filter((key) => !declared.has(key));
-
-if (violations.length === 0 && stale.length === 0) {
-  const exemptions = Object.keys(KNOWN_ANY).length;
-  console.log(
-    `✅  no exported type resolves to \`any\`: ${types} types + ${schemas} schemas across ` +
-      `${Object.keys(entries).length} entry points` +
-      `${exemptions > 0 ? `, ${exemptions} declared exemption(s)` : ''}.`,
+function main(): void {
+  // BEFORE a single `.d.ts` is read (#7181, adopting #7122's primitive). The
+  // existing floors — the self-test's count assertions, and the "Could not resolve
+  // module symbol … Is the package built?" throw in `scan` — cover a MISSING dist
+  // and a broken detector. Neither can see the case this refuses: a dist that is
+  // present and resolves fine but predates the edit under test. There the audit
+  // runs to completion and prints `✅ no exported type resolves to \`any\`` about a
+  // build nobody made, which is a false green on exactly the export the developer
+  // just wrote. It sits after `--self-test` deliberately: that path compiles a temp
+  // fixture against the real zod and never touches `dist/`, so refusing it on a
+  // stale dist would be over-reach.
+  const freshness = inspectDistFreshness(
+    PKG_DIR,
+    'check',
+    'pnpm --filter @objectstack/spec check:exported-any',
   );
-  process.exit(0);
-}
+  if (!freshness.fresh) {
+    // PREREQUISITE NOT MET, not a finding (#19227). The `process.exit(1)` above —
+    // the self-test's — stays exactly what it was: that one IS a finding about
+    // the detector. This path measured nothing at all.
+    console.error(prerequisiteNotMetText('check:exported-any', freshness));
+    process.exit(EXIT_PREREQUISITE_NOT_MET);
+  }
 
-if (violations.length > 0) {
-  console.error(`❌  ${violations.length} exported symbol(s) of @objectstack/spec resolve to \`any\`:\n`);
-  for (const v of violations) console.error(`    • ${v.key} — ${v.detail}`);
-  console.error(
-    '\nAn exported `any` is worse than a missing export: #4115 tells every consumer to replace its own\n' +
-      'declaration with the spec import, and `any` is mutually assignable with everything, so the check\n' +
-      'that would catch the swap reports "identical, safe to re-export" (#4171). The damage is silent —\n' +
-      'no compile error, just a type that stopped constraining anything.\n\n' +
-      'Almost always a recursive schema annotated `z.ZodType<any>` to break the circular inference.\n' +
-      'Annotate it with the type instead — infer the non-recursive part, tie the knot in the type:\n\n' +
-      '    const BaseXSchema = z.object({ ...every non-recursive key });\n' +
-      '    export type X = z.infer<typeof BaseXSchema> & { children?: X[] };\n' +
-      '    export const XSchema: z.ZodType<X> = z.lazy(() => BaseXSchema.extend({\n' +
-      '      children: z.array(XSchema).optional(),\n' +
-      '    }));\n\n' +
-      '(`QueryAST` in src/data/query.zod.ts is the in-repo precedent.) If a case genuinely cannot be\n' +
-      'typed, add it to KNOWN_ANY in scripts/check-exported-any.ts with a reason — it is shrink-only.',
-  );
-}
+  const entries = collectEntries();
+  const { violations, declared, types, schemas } = scan(makeProgram(Object.values(entries)), entries, KNOWN_ANY);
 
-if (stale.length > 0) {
-  console.error(`\n❌  ${stale.length} stale KNOWN_ANY exemption(s) — the gap is closed, delete the entry:\n`);
-  for (const key of stale) console.error(`    • ${key} — no longer \`any\` (reason on file: ${KNOWN_ANY[key]})`);
-  console.error(
-    '\nThe ledger is shrink-only. A stale entry stays available to cover the NEXT regression under the\n' +
-      "last one's reason, which is how a ratchet quietly stops ratcheting.",
-  );
-}
+  // Ratchet: an exemption that no longer applies must be deleted, or it stays
+  // available to cover the next regression under the last one's reason.
+  const stale = Object.keys(KNOWN_ANY).filter((key) => !declared.has(key));
 
-process.exit(1);
+  if (violations.length === 0 && stale.length === 0) {
+    const exemptions = Object.keys(KNOWN_ANY).length;
+    console.log(
+      `✅  no exported type resolves to \`any\`: ${types} types + ${schemas} schemas across ` +
+        `${Object.keys(entries).length} entry points` +
+        `${exemptions > 0 ? `, ${exemptions} declared exemption(s)` : ''}.`,
+    );
+    return;
+  }
+
+  if (violations.length > 0) {
+    console.error(`❌  ${violations.length} exported symbol(s) of @objectstack/spec resolve to \`any\`:\n`);
+    for (const v of violations) console.error(`    • ${v.key} — ${v.detail}`);
+    console.error(
+      '\nAn exported `any` is worse than a missing export: #4115 tells every consumer to replace its own\n' +
+        'declaration with the spec import, and `any` is mutually assignable with everything, so the check\n' +
+        'that would catch the swap reports "identical, safe to re-export" (#4171). The damage is silent —\n' +
+        'no compile error, just a type that stopped constraining anything.\n\n' +
+        'Almost always a recursive schema annotated `z.ZodType<any>` to break the circular inference.\n' +
+        'Annotate it with the type instead — infer the non-recursive part, tie the knot in the type:\n\n' +
+        '    const BaseXSchema = z.object({ ...every non-recursive key });\n' +
+        '    export type X = z.infer<typeof BaseXSchema> & { children?: X[] };\n' +
+        '    export const XSchema: z.ZodType<X> = z.lazy(() => BaseXSchema.extend({\n' +
+        '      children: z.array(XSchema).optional(),\n' +
+        '    }));\n\n' +
+        '(`QueryAST` in src/data/query.zod.ts is the in-repo precedent.) If a case genuinely cannot be\n' +
+        'typed, add it to KNOWN_ANY in scripts/check-exported-any.ts with a reason — it is shrink-only.',
+    );
+  }
+
+  if (stale.length > 0) {
+    console.error(`\n❌  ${stale.length} stale KNOWN_ANY exemption(s) — the gap is closed, delete the entry:\n`);
+    for (const key of stale) console.error(`    • ${key} — no longer \`any\` (reason on file: ${KNOWN_ANY[key]})`);
+    console.error(
+      '\nThe ledger is shrink-only. A stale entry stays available to cover the NEXT regression under the\n' +
+        "last one's reason, which is how a ratchet quietly stops ratcheting.",
+    );
+  }
+
+  process.exitCode = 1;
+}

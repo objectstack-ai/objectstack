@@ -411,7 +411,7 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
   // the effect below while the form is pristine, and is held while it is dirty.
   // Dirtiness is the form renderer's `onDirtyChange`, wired below.
   const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved, reload: loadStoredRecord } =
-    useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create');
+    useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create', { dataSource, setObjectSchema });
   // Also reported to a hosting master-detail form (`formDirtyReport.ts`).
   const reportDirtyChange = useReportedDirtyChange(onBusDirtyChange);
   // objectstack#43891 — a create form that sits in a page is empty again after
