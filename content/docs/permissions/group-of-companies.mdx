@@ -66,8 +66,9 @@ the order matters.
 
 The platform marks each new record that has an owner with the company it belongs to:
 the company of the record it is made from or stands under, else that of its owner's
-primary unit. From the second company on you see it on the record as
-**Owning Company**
+primary unit. A web lead that waits in a queue has neither, so it gets its company from
+the first person who takes it or is given it. From the second company on you see it on
+the record as **Owning Company**
 ([all the rules](/docs/data-modeling/objects#the-company-a-record-belongs-to)).
 
 ## 2. Say who sees what: "Own company"
@@ -294,7 +295,13 @@ All of this follows from the rules above, and people will still ask:
   one of its documents.
 - **A record handed to somebody in another company stays with the first company.** The new
   owner has it, and the new owner's own manager does not see it.
-- **A lead that nobody has taken from a queue** is read but not changed by the company's
+- **A lead belongs to the company of who takes it first.** Until then it has no company:
+  the members of the queue see it, and so do managers at the top of a group. Once Ann has
+  taken it, East's manager sees it and the top of another group no longer does. If she
+  puts it back and Sam takes it, it stays with East. Use **Move to Another Company** to
+  change that. A lead whose number East already uses, where numbers are unique in a
+  company, cannot be taken by Ann.
+- **A lead of a company that waits in a queue** is read but not changed by the company's
   manager and by a manager at the top of the group: a record scope changes only records
   that have an owner. Where the object says **Own company** may edit, colleagues change
   such a record too.
@@ -408,7 +415,7 @@ A quote is read when its customer is read **and** one of these holds:
 |:--|:--|
 | Fewer than two companies | Nothing changes: whoever reads the customer reads its quotes |
 | A quote marked with a group | Every company of that group reads it |
-| A quote that names no company | Its owner reads it, and people whose post is at the top of the group |
+| A quote that names no company | Its owner reads it, and people whose post is at the top of a group. When it gets its first owner it gets its company, and whoever that company's posts let read quotes reads it from then on |
 | A person in no company, such as a portal customer or a partner | Reads only the quotes they own, from the second company on |
 | **View all** or the record scope **Whole organization** on quotes | Reads the quotes of every company, under the customers the person reads. Any other scope on quotes decides nothing, as before |
 | A pending approver | Reads the quote they decide on, as before |
@@ -444,7 +451,12 @@ Before you declare it:
 - **The records need a company.** `os validate` refuses the key on an object whose records name
   none (`ownership: 'none'` or `'org'`), and on one that is not `controlled_by_parent`.
   Quotes written before they named a company are read by their owner and at the top of the
-  group only, so fill in their company first.
+  group only, until they get another owner, so fill in their company first.
+- **A detail does not get its company from a master that gets one later.** When a lead without a
+  company gets its first owner, the details it has by then and that name no company stay so. One
+  kept to its own company is then read by its owner and at the top of the group, and not by the
+  company that reads the lead. `os migrate owning-companies --apply` gives such details the
+  company of their master, or of the document they name in `inheritFrom`, else of their owner.
 
 Some places do not ask who reads the quote, and so do not ask its company either: the audit
 log, the right to act for an approver, the administration of sharing rules, flows that run as

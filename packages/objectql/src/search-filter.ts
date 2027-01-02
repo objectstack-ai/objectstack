@@ -30,9 +30,7 @@
  * `$icontains` (#6520 / #6682): both `driver-sql` compilers (and
  * `driver-sqlite-wasm` / turso-local by inheritance), turso's independent
  * `RemoteTransport`, service-analytics' read-scope and cube lowerings,
- * `formula`'s RLS matcher, objectql's own HAVING evaluator, and
- * `driver-memory` / `driver-mongodb` — which got it as a sanctioned one-off
- * while they were under the #5499 investment freeze, lifted 2026-08-11.
+ * `formula`'s RLS matcher, and objectql's own HAVING evaluator.
  *
  * Pinyin recall (#2486): when the object carries the hidden `__search`
  * companion column (provisioned by the SchemaRegistry when
@@ -73,11 +71,11 @@
  * types, plus a `formula` whose readable `returnType` names one) — contributes
  * NO clause. That door judges only the caller's own `where`, before this
  * expansion runs, so the `$icontains` emitted here used to reach the driver
- * unjudged and answer per backend: every SQL face and `driver-memory` refuse a
+ * unjudged and answer per backend: every SQL face refuses a
  * text operator on a JSON column, so one `json` field in a declared
  * `searchableFields` failed EVERY search on the object with `INVALID_FILTER`;
  * the SQL faces type-gate a numeric / boolean / temporal column to no-match,
- * while `driver-memory` matched a date stored as text by ISO substring. A
+ * while a driver that stores a date as text matched it by ISO substring. A
  * search term is text, and such a column has no text for it to match, so the
  * answer is the declared no-match on every backend — reached here, by skipping,
  * rather than by a cast whose rendering differs per dialect. The resolved set

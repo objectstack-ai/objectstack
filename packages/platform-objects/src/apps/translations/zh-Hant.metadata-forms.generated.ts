@@ -564,11 +564,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       owningCompany: {
         label: "歸屬公司來源",
-        helpText: "新記錄的公司取自哪些相關記錄，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：依序查看本物件的這些查找欄位，取第一個已填寫且其記錄有公司的；都沒有時取負責人的公司。不設定時，明細取主記錄的公司，其他記錄取負責人的公司。由流程或鉤子以系統身分建立的記錄，先取觸發它的那筆記錄的公司，再取負責人的公司。只在建立記錄時讀取一次。"
+        helpText: "記錄的公司取自哪些相關記錄，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：依序查看本物件的這些查找欄位，取第一個已填寫且其記錄有公司的；都沒有時取負責人的公司。不設定時，明細取主記錄的公司，其他記錄取負責人的公司。由流程或鉤子以系統身分建立的記錄，先取觸發它的那筆記錄的公司，再取負責人的公司。建立記錄時讀取；沒有公司的記錄在更新時得到負責人，會再讀取一次。"
       },
       "owningCompany.inheritFrom": {
         label: "查找欄位",
-        helpText: "本物件的查找欄位名，依查看的先後順序排列。第一個已填寫且其記錄有公司的，就作為新記錄的公司來源。"
+        helpText: "本物件的查找欄位名，依查看的先後順序排列。第一個已填寫且其記錄有公司的，就作為記錄的公司來源。"
       },
       sharingModel: {
         label: "共用模型",

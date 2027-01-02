@@ -113,12 +113,15 @@ type SaveMetaItemRequest = {
      */
     plannedObjectNames?: readonly string[],
     /**
-     * [#48246] Every dataset the same install writes into the package, one item
-     * at a time: a chart that binds one resolves it as it will once the install
-     * ends. Read by the publish gate on a `dashboard`, `report`, `view` and
-     * `object` write only. Set by server code only; no HTTP door forwards it.
+     * [#48282] The datasets the same step writes, whole and under the names it
+     * writes them as, stated by a door that writes several items one at a time:
+     * an item written before them may chart one. Read by the publish gate on
+     * `object` and `view` writes (`planned-datasets.ts`, `pending.datasets`). One of a stored dataset's name stands in its place,
+     * as it will once the step ends. [#48246] Their names are read on every
+     * write that binds a dataset: one of them resolves as it will once the step
+     * ends. Set by server code only; no HTTP door forwards it.
      */
-    plannedDatasetNames?: readonly string[],
+    plannedDatasets?: readonly unknown[],
     /**
      * [#48246] The datasets a stored body already binds (`boundDatasetNames`),
      * stated by the doors that carry it to another address, the package copy

@@ -900,12 +900,11 @@ describe('mongo options passthrough — nested credential-SPELLED keys refused a
 /**
  * The contradictory pair "`external.credentialsRef` bound + a mongo
  * `config.url` naming no user" is refused at the datasource level (commit d491625c1) —
- * the "absence must be loud" half of commit 90a12fb18's injection. The binding is a silent
- * no-op at connect (`buildMongoAuth` injects only when the URL's userinfo
- * names a user, because `MongoClient` credentials need a username the URL must
- * supply and fabricating an empty one is a measured handshake failure), so the
- * config cannot work as written and the authoring door — the one place both
- * halves are visible at once — says so.
+ * the "absence must be loud" half of commit 90a12fb18's injection. The bound secret
+ * has no username to go with, so the config cannot work as written and the
+ * authoring door — the one place both halves are visible at once — says so.
+ * MongoDB is not opened since 19.2, so the refusal names the move, never a
+ * username to add.
  *
  * Envelope note (same as the #8082 / commit 24206416a pins above): the zod issue's `code`
  * and its pathed location are the whole envelope at this layer — every schema
@@ -923,7 +922,7 @@ describe('datasource — bound credentialsRef + user-less mongo url refused', ()
     );
   };
 
-  it('refuses the pair, pathed at `config.url`, naming BOTH fixes and prescribing neither', () => {
+  it('refuses the pair, pathed at `config.url`, naming the move and the binding to drop', () => {
     const issue = refusalOf({
       name: 'events',
       driver: 'mongodb',
@@ -932,13 +931,14 @@ describe('datasource — bound credentialsRef + user-less mongo url refused', ()
     });
     expect(issue, 'refusal must be pathed at `config.url`').toBeDefined();
     expect(issue!.code).toBe('custom');
-    // Fence ③ — both valid authoring fixes are named, neither prescribed:
-    // add the username to the URL, or drop the binding.
-    expect(issue!.message).toContain('add the username');
-    expect(issue!.message).toContain('mongodb://user@host/db');
+    // Nothing connects to MongoDB, so no username is a fix: the sentence names
+    // the move off it, or dropping the binding from a row that is only kept.
+    expect(issue!.message).toContain('not supported since 19.2');
+    expect(issue!.message).toContain('/docs/deployment/move-from-mongodb');
     expect(issue!.message).toContain('remove the `external.credentialsRef` binding');
+    expect(issue!.message).not.toContain('mongodb://user@host/db');
     // And the mechanism, so the author is told WHY the pair cannot work.
-    expect(issue!.message).toContain('silent no-op');
+    expect(issue!.message).toContain('the bound secret is never used');
   });
 
   it('judges a legacy `driver: mongo` row identically (alias-resolved, like the passthrough read-path redaction)', () => {
@@ -1127,16 +1127,9 @@ describe('datasource — bound credentialsRef + user-less mongo url refused', ()
  *
  * Same silent discard, one branch over, and the branches were measured to agree
  * on this input before either was refused — so this inherits commit d491625c1's ruling
- * rather than re-opening it. What does NOT carry over is the remedy: with no
- * `url` the discrete `config.username` is the live field, so the fix is
- * `config.username`, and commit d491625c1's "add the username to the URL's userinfo" would
- * name a fix this branch cannot take.
- *
- * The mechanism, measured against `default-datasource-driver-factory.ts`: with
- * no `url`, `buildMongoUrl` composes the URI and the bound secret's only route
- * into it is the userinfo written beside a username (`const auth = user ? … :
- * ''`); `buildMongoAuth`, the DSN branch's route, returns early on `!url`. So a
- * falsy `username` leaves the secret with nowhere to go.
+ * rather than re-opening it. What differs is the key the finding sits on: with
+ * no `url` it is the discrete `config.username` that is missing, and a falsy
+ * one leaves the secret unused.
  *
  * Envelope note (same as the #8082 / commit 24206416a / commit d491625c1 pins above): the zod issue's
  * `code` and its pathed location are the whole envelope at this layer — every
@@ -1152,13 +1145,13 @@ describe('datasource — bound credentialsRef + composed mongo config naming no 
     const result = parse(ds);
     if (result.success) return undefined;
     return result.error.issues.find(
-      (i) => i.path.join('.') === 'config.username' && i.message.includes("add `username` to `config`"),
+      (i) => i.path.join('.') === 'config.username' && i.message.includes('names no `username`'),
     );
   };
 
   // ── the newly-refused conjunction ─────────────────────────────────────────
 
-  it('refuses the pair, pathed at `config.username`, naming BOTH fixes and prescribing neither', () => {
+  it('refuses the pair, pathed at `config.username`, naming the move and the binding to drop', () => {
     const issue = refusalOf({
       name: 'events',
       driver: 'mongodb',
@@ -1167,17 +1160,14 @@ describe('datasource — bound credentialsRef + composed mongo config naming no 
     });
     expect(issue, 'refusal must be pathed at `config.username`').toBeDefined();
     expect(issue!.code).toBe('custom');
-    // Both valid authoring fixes named, neither prescribed.
-    expect(issue!.message).toContain('add `username` to `config`');
+    // Nothing connects to MongoDB, so a username is not a fix here either.
+    expect(issue!.message).toContain('not supported since 19.2');
+    expect(issue!.message).toContain('/docs/deployment/move-from-mongodb');
     expect(issue!.message).toContain('remove the `external.credentialsRef` binding');
     // And the mechanism, so the author is told WHY the pair cannot work.
-    expect(issue!.message).toContain('silent no-op');
-    // The remedy that does NOT apply here must not be copied in: on this branch
-    // there is no URL to put a userinfo in, and a refusal naming an
-    // inapplicable fix is worse than no refusal (the pre-#4410
-    // `belongsInConfig` defect, documented in datasource.zod.ts).
-    expect(issue!.message).not.toContain('mongodb://user@host/db');
-    expect(issue!.message).not.toContain('add the username to the URL');
+    expect(issue!.message).toContain('the bound secret is never used');
+    // The URL arm's finding must not be copied in: there is no URL here.
+    expect(issue!.message).not.toContain('userinfo');
   });
 
   it('judges a legacy `driver: mongo` row identically (alias-resolved, like the user-less URL arm and the passthrough read path)', () => {
@@ -1213,7 +1203,7 @@ describe('datasource — bound credentialsRef + composed mongo config naming no 
       external: { ...BOUND },
     });
     expect(result.success).toBe(false);
-    expect(result.error!.issues.some((i) => i.message.includes("add `username` to `config`"))).toBe(true);
+    expect(result.error!.issues.some((i) => i.message.includes('names no `username`'))).toBe(true);
     expect(result.error!.issues.some((i) => i.message.includes("the URL's own userinfo"))).toBe(false);
   });
 
@@ -1243,7 +1233,7 @@ describe('datasource — bound credentialsRef + composed mongo config naming no 
     });
     expect(result.success).toBe(false);
     expect(result.error!.issues.some((i) => i.message.includes("the URL's own userinfo"))).toBe(true);
-    expect(result.error!.issues.some((i) => i.message.includes("add `username` to `config`"))).toBe(false);
+    expect(result.error!.issues.some((i) => i.message.includes('names no `username`'))).toBe(false);
   });
 
   it('near-miss ② a discrete `username` present — the branch where the bound secret is LIVE', () => {
@@ -1302,7 +1292,7 @@ describe('datasource — bound credentialsRef + composed mongo config naming no 
     // The driver-config parse reports the type error at the same path; this
     // refusal stays silent rather than judging a value with no branch to predict.
     expect(result.error!.issues.some((i) => i.path.join('.') === 'config.username')).toBe(true);
-    expect(result.error!.issues.some((i) => i.message.includes("add `username` to `config`"))).toBe(false);
+    expect(result.error!.issues.some((i) => i.message.includes('names no `username`'))).toBe(false);
   });
 
   it('composes with the options-passthrough credential refusal — one artefact, both findings, own paths', () => {
@@ -1316,7 +1306,7 @@ describe('datasource — bound credentialsRef + composed mongo config naming no 
     const paths = result.error!.issues.map((i) => i.path.join('.'));
     expect(paths).toContain('config.username');
     expect(paths).toContain('config.options.auth.password');
-    expect(result.error!.issues.some((i) => i.message.includes("add `username` to `config`"))).toBe(true);
+    expect(result.error!.issues.some((i) => i.message.includes('names no `username`'))).toBe(true);
     expect(result.error!.issues.some((i) => i.message.includes('not accepted in the driver-options passthrough'))).toBe(true);
   });
 });

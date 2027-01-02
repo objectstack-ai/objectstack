@@ -2587,8 +2587,7 @@ A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values)
 A number or a boolean written to a `select`, `radio`, `multiselect`,
 `checkboxes` or `tags` field is stored as the option code string it was judged
 by: `3` as `"3"`, `true` as `"true"`. Rows written before that rule keep the
-form the database stored: the raw number or boolean on driver-memory with
-persistence, the text `"3.0"`, `"1.0"` or `"0.0"` on SQLite, and raw elements
+form the database stored: the text `"3.0"`, `"1.0"` or `"0.0"` on SQLite, and raw elements
 inside a multi-value array on every driver. A filter on `"3"` does not find
 those rows, nor does a filter on `3`, which a filter reads as `"3"` (a number or
 boolean compared with an option field compares as its string); a read hands
@@ -2617,8 +2616,7 @@ A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values)
 A number or a boolean written to a text field (`text`, `textarea`, `email`,
 `url`, `phone`, `password`, `markdown`, `html`, `richtext`, `code`,
 `signature`, `qrcode`) is stored as its string: `42` as `"42"`, `true` as
-`"true"`. Rows written before that rule keep the form the database stored: the
-raw number or boolean on driver-memory with persistence, the text `"42.0"`,
+`"true"`. Rows written before that rule keep the form the database stored: the text `"42.0"`,
 `"1.0"` or `"0.0"` on SQLite. A filter on `"42"` does not find those rows, nor
 does a filter on `42`, which a filter reads as `"42"` (a number or boolean
 compared with a text field compares as its string); a read hands back the old
@@ -3751,7 +3749,7 @@ Platform objects are **not** filtered out — that filter is right for a repair
 and wrong for a report, which must not silently omit a real duplicate. Anything
 that could not be probed is listed under `skipped` with its reason, because
 "found nothing" and "never looked" must not read the same. For the same reason
-a driver with no raw SQL seam (memory, MongoDB) fails the whole run with
+a driver with no raw SQL seam (OData) fails the whole run with
 `error: "no_sql_seam"` rather than returning an empty inventory.
 
 ##### The runtime index pre-flight
@@ -4337,8 +4335,7 @@ os verify --flow notify_on_new_case --flow-record '{"subject":"Printer jam"}'   
    on purpose. A write the app itself makes there, its seed or a hook or flow
    that a stage's write fires, goes where the app sends it, as under `os dev`.
    A declared managed datasource (`schemaMode: 'managed'`, or none declared) is
-   not connected to the database it names, on any engine the platform ships
-   (`mongodb` included): verify runs it on a fresh in-memory store, as it runs
+   not connected to the database it names, on any engine the platform ships: verify runs it on a fresh in-memory store, as it runs
    its own default one, so every write to its objects, the app's seed, hooks
    and flows included, stays in memory and they are exercised by every stage.
    A managed datasource on a driver id the platform does not ship (a
@@ -5412,6 +5409,7 @@ os package publish --env env_abc123 --install             # publish, then instal
 os package publish --install                              # into the active environment (os environments switch)
 os package publish --install --confirm-upgrade <finding-set>   # confirm the schema findings the refusal printed
 os package publish --install --confirm-access-upgrade <finding-set>   # confirm the access findings the refusal printed
+os package publish --visibility marketplace --submit --dry-run   # print what would be sent; publish nothing
 os package publish --install --dry-run   # print the upgrade plan for the environment; publish nothing
 OS_CLOUD_URL=http://localhost:4000 os package publish     # against a local control plane
 ```
@@ -5474,6 +5472,24 @@ plan and stops, registering, publishing and installing nothing; when the version
 asks for permissions beyond the installation's grant it says the install would
 be refused until that widening is accepted, instead of saying it would apply.
 
+**`--dry-run` without `--install` prints what the publish would send.** Each
+request in order with its JSON body (the listing in every language, the
+visibility, the owner, the release notes, the review or approval asked for), and
+the SHA-256 of the artifact file in place of its contents. It needs no key and
+sends nothing, so it cannot say whether your key may publish, whether the
+listing is complete or whether the version number is free: the control plane
+checks those when you publish. The checksum is the file's own
+(`sha256sum dist/objectstack.json`); the `Checksum` a publish prints is the
+control plane's, over what it stored, and differs.
+
+**A review or approval that did not happen is an error.** With `--submit` or
+`--auto-approve`, the command compares the listing status the control plane
+reports with what was asked for. When the version is stored but was not
+submitted or not approved, for example because the package's visibility is not
+`marketplace`, or because an approval was turned into a review, it prints the
+summary, says so and exits `1`. The version stays stored, so do not publish the
+same number again. A publish with neither flag ends well as a draft.
+
 **Options:**
 
 | Flag | Env equivalent | Purpose |
@@ -5491,11 +5507,11 @@ be refused until that widening is accepted, instead of saying it would apply.
 | `--install` | — | Install the new version after publishing, into `--env` or the environment it defaults to. With no environment to name — none, several, or a list the control plane would not give — it exits `1` **before publishing anything**, naming how to pass one |
 | `--confirm-upgrade <token>` | — | With `--install`: confirm the upgrade's schema findings (a suspected rename, a type change that is not safe) with the finding-set token the control plane's refusal printed. Without `--install` it is refused before anything is sent |
 | `--confirm-access-upgrade <token>` | — | With `--install`: confirm the upgrade's access findings (an access choice made in the environment that the new version would change) with the finding-set token the control plane's refusal printed. Without `--install` it is refused before anything is sent |
-| `--dry-run` | — | With `--install`: print the upgrade plan the install would apply to the environment, and stop. Nothing is registered, published or installed. Needs a control plane that offers a dry run and already knows the package (not a first publish); without either it exits `1`, having sent only the capability check. Without `--install` it is refused before anything is sent |
+| `--dry-run` | — | Without `--install`: print what this publish would send and the artifact's SHA-256, and stop; needs no key, sends nothing. With `--install`: print the upgrade plan the install would apply to the environment, and stop. Nothing is registered, published or installed. Needs a control plane that offers a dry run and already knows the package (not a first publish); without either it exits `1`, having sent only the capability check |
 | `--seed-sample-data` | — | Include sample data in that auto-install |
 | `--pre-release` | — | Mark the version as a pre-release (also inferred — see below) |
-| `--submit` | — | Submit the new version for marketplace review. Needs the package's visibility to be `marketplace` (already stored, or set with `--visibility marketplace`) and a complete listing |
-| `--auto-approve` | — | Platform admin only: skip the review queue and publish straight to the public catalog |
+| `--submit` | — | Submit the new version for marketplace review. Needs the package's visibility to be `marketplace` (already stored, or set with `--visibility marketplace`) and a complete listing. Exits `1` when the version is stored without being submitted |
+| `--auto-approve` | — | Platform admin only: skip the review queue and publish straight to the public catalog. Exits `1` when the version is stored without being approved |
 | `--readme <markdown>` | — | Inline marketplace README. Mutually exclusive with `--readme-file` |
 | `--readme-file <path>` | — | README file, read at publish time. Mutually exclusive with `--readme` |
 | `--icon-url <url>` | — | Public `http(s)` icon URL. Mutually exclusive with `--icon-file` |
