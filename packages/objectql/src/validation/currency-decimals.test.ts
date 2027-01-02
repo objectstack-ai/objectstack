@@ -179,7 +179,7 @@ describe('an amount with more decimals than its currency has (#48129)', () => {
   });
 
   it('the preview answers as the write does', async () => {
-    const preview = async (data: object, mode: 'insert' | 'update') => ((await t.engine.validate('cd_doc', data, { mode, ...SYSTEM } as any)) as any).results[0]
+    const preview = async (data: Record<string, unknown>, mode: 'insert' | 'update') => ((await t.engine.validate('cd_doc', data, { mode, ...SYSTEM } as any)) as any).results[0]
       .errors.map((e: any) => `${e.field}:${e.code}`);
     put({ id: 'd', code: 'KWD', own: 10.125, usd: 1.2345 });
     expect([await preview({ usd: 1.005 }, 'insert'), await preview({ usd: 1.05 }, 'insert')]).toEqual([['usd:max_scale'], []]);
