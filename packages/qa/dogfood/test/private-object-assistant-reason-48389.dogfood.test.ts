@@ -240,10 +240,10 @@ describe('an assistant signed in through the browser, and an object marked priva
     it.each(['holder', 'admin', 'reader'])('%s: a create or an update that names a private record, whatever id it names', async (who) => {
       for (const leave of ['apr_leave_1', 'apr_leave_nope']) {
         for (const call of namingLeave(leave)) {
-          expect(await callTool(asAssistant(who), call, ROOM), `${call[0]} ${leave}`).toEqual(invalid(`Leave: ${say('agent_private_object')}`));
+          expect(await callTool(asAssistant(who), call, ROOM), `${call[0]} ${leave}`).toEqual(invalid(`Leave: this value cannot be set. ${say('agent_private_object')}`));
         }
       }
-      expect(await callTool({ ...asAssistant(who), 'Accept-Language': 'zh-CN' }, namingLeave('apr_leave_1')[0]!, ROOM)).toEqual(invalid(`Leave:${say('agent_private_object', 'zh-CN')}`));
+      expect(await callTool({ ...asAssistant(who), 'Accept-Language': 'zh-CN' }, namingLeave('apr_leave_1')[0]!, ROOM)).toEqual(invalid(`Leave:无法设置此值。${say('agent_private_object', 'zh-CN')}`));
     });
 
     it('in the language of the request, and validate_expression too', async () => {

@@ -476,11 +476,11 @@ describe('reference_not_found — true of a missing record and of one the caller
 });
 
 /** `reference_closed_to_assistant`: the field, and the reason the refused read gave, in every language. */
-describe('reference_closed_to_assistant — the field and the reason, and no record', () => {
+describe('reference_closed_to_assistant — the field and the reason, and no record id', () => {
   it.each(Object.keys(BUILTIN_VALIDATION_MESSAGES))('%s', (locale) => {
     const params = { target: 'leave', value: 'l1', reason: 'The app says why.' };
     expect(renderValidationMessage({ messageKey: 'reference_closed_to_assistant', label: 'Leave', params }, { locale }))
-      .toMatch(/^Leave ?[:：] ?The app says why\.$/);
+      .toMatch(/^Leave ?[:：] ?[^{}]+[.。] ?The app says why\.$/);
   });
 });
 

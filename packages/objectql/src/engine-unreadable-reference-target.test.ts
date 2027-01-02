@@ -334,7 +334,7 @@ describe('[#29029] a non-system lookup or user write may name only a record the 
     for (const id of ['t_mine', UNREADABLE, NOWHERE]) {
       const err = await refusalOf(() => write(door, { [field]: id }, { ...ALICE, assistant: 'agent_private_object' }));
       expect(envelopeOf(err), id).toEqual(notFound(field));
-      expect(String((err as Error).message), id).toContain(`${label}: ${CLOSED}`);
+      expect(String((err as Error).message), id).toContain(`${label}: this value cannot be set. ${CLOSED}`);
       expect(String((err as Error).message), id).not.toContain(id);
       const unmarked = await refusalOf(() => write(door, { [field]: id }, { ...ALICE, assistant: 'another_reason' }));
       expect(unmarked, id).toMatchObject({ message: (await refusalOf(() => write(door, { [field]: id }, CAROL)) as Error).message });
@@ -345,7 +345,7 @@ describe('[#29029] a non-system lookup or user write may name only a record the 
   it('several references refused at once: each says what it would say alone, and a stored value carried back is not refused', async () => {
     const assistant = { ...ALICE, assistant: 'agent_private_object' };
     const err = await refusalOf(() => write('insert', { duties: ['t_mine', NOWHERE], assignee: 't_mine' }, assistant));
-    expect((err as any).fields.map((f: any) => f.message)).toEqual([`Duties: ${CLOSED}`, `Duties: ${CLOSED}`, `Assignee: ${CLOSED}`]);
+    expect((err as any).fields.map((f: any) => f.message)).toEqual([`Duties: this value cannot be set. ${CLOSED}`, `Duties: this value cannot be set. ${CLOSED}`, `Assignee: this value cannot be set. ${CLOSED}`]);
     storeFor(ITEM).set('k1', { id: 'k1', title: 'stored', duty: UNREADABLE });
     await write('update by id', { title: 'renamed', duty: UNREADABLE }, assistant);
     expect(storedItems()).toEqual([{ id: 'k1', title: 'renamed', duty: UNREADABLE }]);
