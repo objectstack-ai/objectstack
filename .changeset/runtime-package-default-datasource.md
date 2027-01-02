@@ -3,13 +3,13 @@
 '@objectstack/metadata-protocol': patch
 '@objectstack/service-datasource': patch
 '@objectstack/runtime': patch
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 ---
 
 fix(objectql): a package created in Studio or through `POST /packages` uses the `defaultDatasource` it names
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 Its objects were served by the main database whatever the key said, also after a restart. They are now in the named datasource, at once and after a restart, and the delete guard of that datasource counts them.
 
