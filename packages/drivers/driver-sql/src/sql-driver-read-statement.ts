@@ -24,10 +24,12 @@ import { forRecords } from './fixed-read-leaf-compile.js';
 import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 import type { SqlDriver } from './sql-driver.js';
+import type { ClassHeadHost } from './sql-driver-class-head.js';
 import type { CrudHost } from './sql-driver-crud.js';
 import { orderAtPresentedInstant, presentedInstantColumns, type InstantOrderKey } from './sql-driver-instant-order.js';
 import { latestPerDirectiveOf, latestPerIdSubquery } from './sql-driver-latest-per.js';
 import { optionOrderDirectiveOf, orderByKey } from './sql-driver-option-order.js';
+import { mysqlRowHoldFor } from './sql-driver-row-hold-mysql.js';
 import type { SequenceSemanticsHost } from './sql-driver-sequence-semantics.js';
 import { lockOutsideTransactionRefusal } from './sql-driver-skip-locked.js';
 
@@ -68,8 +70,9 @@ function lockRowsIfAsked(builder: Knex.QueryBuilder, object: string, options?: D
   if (options?.lockRows !== true || forPlan) return builder;
   if (!options.transaction) throw lockOutsideTransactionRefusal(object);
   const dialect = (builder as { client?: { dialect?: string } }).client?.dialect;
-  const hold = dialect === 'postgresql' ? (options as { [ROW_HOLD]?: DriverRowHold })[ROW_HOLD] ?? 'change' : 'remove';
-  const locked = hold === 'keep' ? builder.forKeyShare() : hold === 'change' ? builder.forNoKeyUpdate() : builder.forUpdate();
+  const asked = (options as { [ROW_HOLD]?: DriverRowHold })[ROW_HOLD];
+  const hold = dialect === 'postgresql' ? asked ?? 'change' : 'remove';
+  const locked = dialect === 'mysql' && asked === 'keep' ? builder.forShare() : hold === 'keep' ? builder.forKeyShare() : hold === 'change' ? builder.forNoKeyUpdate() : builder.forUpdate();
   return options.skipLockedRows === true && (dialect === 'postgresql' || dialect === 'mysql') ? locked.skipLocked() : locked;
 }
 
@@ -80,6 +83,10 @@ function lockRowsIfAsked(builder: Knex.QueryBuilder, object: string, options?: D
  * On PostgreSQL `keep` is `FOR KEY SHARE`, the lock a foreign key check takes,
  * and `remove` is `FOR UPDATE`, the one lock that waits for its holders and
  * keeps new ones out. `change` is the lock of `lockRows`, which lets them in.
+ *
+ * On MySQL the hold is another row (`sql-driver-row-hold-mysql.ts`), and this is
+ * the lock on the record itself: `FOR UPDATE`, and a shared one for a `keep`
+ * above read committed.
  */
 const ROW_HOLD = Symbol('objectstack.rowHold');
 
@@ -90,19 +97,28 @@ type RowHoldHost = Pick<SequenceSemanticsHost, 'isPostgres' | 'isSqlite' | 'rota
  * [#44795] The held read of `object`, or `undefined` where this driver does not
  * promise one and the caller goes on as if the member did not exist:
  *
- * - MySQL, SQL Server and Oracle. They have no lock like `FOR KEY SHARE`. The
- *   shared lock that MySQL has stops the update of the row, and two saves under
- *   one record that then both update it deadlock every time (measured on the
- *   card). SQL Server and Oracle are not measured at all.
+ * - SQL Server and Oracle. They have no lock like `FOR KEY SHARE`, and they are
+ *   not measured.
+ * - A MySQL server that `sql-driver-row-hold-mysql.ts` does not serve. MySQL has
+ *   no such lock either, so the hold there is a row of the driver's own table.
  * - A transport without row locks (`supports.lockRows` off).
  * - A rotated object, whose base name is a view over its shards.
  *
  * On SQLite the read takes no lock and needs none: the pool has one
  * connection, and the open transaction has it.
  */
-export function rowHoldFor(this: RowHoldHost, driver: Pick<SqlDriver, 'find' | 'supports'>, object: string, hold: DriverRowHold): ReturnType<SqlDriver['rowHoldFor']> {
-  if (!(this.isPostgres || this.isSqlite) || driver.supports.lockRows !== true || this.rotationWriteTarget(object) !== undefined) return undefined;
-  return (query, options) => driver.find(object, query, { ...options, lockRows: true, [ROW_HOLD]: hold } as DriverOptions);
+export function rowHoldFor(
+  this: RowHoldHost,
+  crud: Pick<CrudHost, 'backendStatementFault'>,
+  head: Pick<ClassHeadHost, 'isMysql' | 'knex' | 'schemaMode' | 'logger'>,
+  driver: Pick<SqlDriver, 'find' | 'supports'>,
+  object: string,
+  hold: DriverRowHold,
+): ReturnType<SqlDriver['rowHoldFor']> {
+  if (driver.supports.lockRows !== true || this.rotationWriteTarget(object) !== undefined) return undefined;
+  const locked = (query: DriverQuery, options: DriverOptions, how = hold) => driver.find(object, query, { ...options, lockRows: true, [ROW_HOLD]: how } as DriverOptions);
+  if (head.isMysql) return mysqlRowHoldFor(crud, head, driver, object, hold, locked);
+  return this.isPostgres || this.isSqlite ? (query, options) => locked(query, options) : undefined;
 }
 
 /** What {@link readStatement} reads of the driver. */

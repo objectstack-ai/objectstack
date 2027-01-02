@@ -362,7 +362,7 @@ here in the first place. They are two halves of the same relationship contract.
 
 #### A delete and a save at the same moment
 
-On PostgreSQL and SQLite the two halves hold together: a delete and a save that
+On PostgreSQL, SQLite and MySQL 8.0.1 or later the two halves hold together: a delete and a save that
 names the deleted record end as if one had come after the other. When the save is
 first, the delete finds the new record and `restrict`, `cascade` or `set_null`
 applies to it. When the delete is first, the save is refused with
@@ -373,20 +373,28 @@ refused with `LOCK_CONFLICT` (409) and can be sent again.
 This can happen when a record is deleted while a save in a transaction changes a
 record under it that holds roll-up totals itself: a region is deleted while one
 of its orders gets a new total. The save locks the order and then the region, and
-the delete goes from the region down to its orders.
+the delete goes from the region down to its orders. On MySQL it can also happen
+when one transaction updates a record and then saves another that links to it,
+while somebody deletes that record. And on MySQL it can, rarely, happen to two
+large operations that have [no record in common](/docs/data-modeling/drivers#a-lock-named-by-an-object).
 
 When two records that one multi-value link names are deleted at the same moment,
-PostgreSQL can refuse one of the two deletes with `LOCK_CONFLICT` (409). Nothing of
+PostgreSQL or MySQL can refuse one of the two deletes with `LOCK_CONFLICT` (409). Nothing of
 that delete is stored; send it again.
 
 A link to a deleted record can still be stored in these cases:
 
-- The data is on MySQL, SQL Server, Oracle, or on a remote
+- The data is on SQL Server, Oracle, or on a remote
   libSQL server.
+- The data is on MariaDB, TiDB or MySQL before 8.0.1, or on a MySQL server where
+  [the driver's lock table](/docs/data-modeling/drivers#a-lock-named-by-an-object) could not be made.
 - One of the two objects is not on the default datasource or is an external object,
   or the delete cascades into an object that is not on the default datasource.
 - The PostgreSQL server runs its transactions at another level than its default,
-  `READ COMMITTED`.
+  `READ COMMITTED`, or a transaction on MySQL was opened at a stricter level.
+- On MySQL the transaction of the delete, or of the save, has already locked the
+  [4,096 lock rows](/docs/data-modeling/drivers#a-lock-named-by-an-object) it may take. So a
+  very large delete or import is protected for its first records only.
 - One of the two objects is stored in [rotated tables](/docs/data-modeling/objects#data-lifecycle-retention--rotation).
 - The record with the link is restored from the recycle bin at the moment the record
   it names is deleted. When that record was already gone, an

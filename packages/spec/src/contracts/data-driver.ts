@@ -102,10 +102,15 @@ export interface DriverIncrement {
  * - `keep`: the row stays. Any number of transactions hold it so at the same
  *   time, and an update of the row goes on beside them; a delete of it waits.
  *   An update that changes a value under a unique index may wait like a delete.
+ *   On MySQL only a delete that took `remove` first waits, not one sent alone.
  * - `change`: this transaction updates the row later. Another update, `change`
  *   and `remove` wait; `keep` does not.
  * - `remove`: this transaction is about to delete the row. Everything waits,
  *   `keep` too.
+ *
+ * A driver may bound how many locks one transaction takes for this, and past the
+ * bound a `keep` and a `remove` do not wait for each other. On MySQL it is 4,096
+ * lock rows for `remove`, and as many for `keep` and `change` together.
  */
 export type DriverRowHold = 'keep' | 'change' | 'remove';
 
@@ -466,7 +471,8 @@ export interface IDataDriver {
    *   the same, but the look reads the older state and can miss the record that
    *   a save has just committed.
    * - **Answers `undefined`** when it cannot promise the hold for this object:
-   *   a database without such a lock, a table that is a view over parts. The
+   *   a database without such a lock, a table that is a view over parts, a MySQL
+   *   server whose lock table is not ready. Ask again for each operation. The
    *   member itself is optional for the same reason. The engine then goes on
    *   with the statements it would send without it, and the two can pass each
    *   other as described above.

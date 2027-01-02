@@ -47,10 +47,15 @@
  * again. No link to a missing record is stored: that rests on the two holds
  * above, not on their order.
  *
+ * On MySQL a transaction that updates a record and then saves another one that
+ * names it holds the two in the opposite order of a delete of that record
+ * (`sql-driver-row-hold-mysql.ts` in the SQL driver), with the same answer.
+ *
  * ## Where it holds nothing, and everything stays as it was
  *
- * - A driver that does not promise the hold (`IDataDriver.rowHoldFor`): MySQL,
- *   SQL Server, Oracle, remote libSQL.
+ * - A driver that does not promise the hold (`IDataDriver.rowHoldFor`):
+ *   SQL Server, Oracle, remote libSQL, MariaDB, TiDB, MySQL before 8.0.1, and
+ *   a MySQL driver whose lock table is not ready.
  * - A rotated object, whose name is a view over its parts.
  * - A link to an object on another datasource, and a federated object: its
  *   remote role may hold no privilege to lock.

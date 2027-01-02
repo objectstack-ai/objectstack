@@ -295,6 +295,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-sql/src/sql-driver-raw-execution.ts',
   'packages/drivers/driver-sql/src/sql-driver-read-exit-fault.ts',
   'packages/drivers/driver-sql/src/sql-driver-rotation.ts',
+  'packages/drivers/driver-sql/src/sql-driver-row-hold-mysql.ts',
   'packages/drivers/driver-sql/src/sql-driver-rotation-adopt.ts',
   'packages/drivers/driver-sql/src/sql-driver-savepoint-turns.ts',
   'packages/drivers/driver-sql/src/sql-driver-schema-introspection.ts',
