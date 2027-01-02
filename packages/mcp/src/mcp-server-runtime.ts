@@ -1993,7 +1993,7 @@ const DATASET_SELECTION_RULE =
   + 'such words: compute both. '
   + OWN_RECORDS_SENTENCE + ' One word matching several measures: ask the user which one; '
   + 'do not pick. A word with no match and a measure among its candidates in the answer: ask the same '
-  + 'way, listing each one\'s label, dataset label and description; it is no match. '
+  + 'way, listing each one\'s label, dataset label and description; do not pick one, it is no match. '
   + 'Only the user\'s own word is asked about: one you cut out of a longer phrase of the question, or reworded, '
   + 'is sent to list_datasets once more as the user wrote it instead, never the whole question. '
   + 'A word with a measure among its candidates is not asked about when the question breaks the number down or '
@@ -2005,7 +2005,7 @@ const DATASET_SELECTION_RULE =
   + 'A word that names the field a filtered candidate measure aggregates (it equals or is inside that field\'s '
   + 'label or name) is not asked about for that measure: the field answers it through the object query tools, '
   + 'labelled as not from a governed metric, and the measure is mentioned as a narrower declared metric. No match '
-  + 'and no candidates: use query_records / aggregate_records and say no governed metric was used. The answer\'s nextStep states your words\' case: follow its note '
+  + 'and no candidates: use query_records / aggregate_records and say no governed metric was used. Follow the answer\'s nextStep note on your words\' case '
   + '(the first of several_measures, one_measure, candidates_only, no_measure when words differ). Cite '
   + 'query_dataset\'s sourceLine as the source.';
 

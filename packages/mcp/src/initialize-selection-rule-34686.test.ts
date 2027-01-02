@@ -286,6 +286,9 @@ describe('[#35005] initialize instructions — the ask-back is scoped in the sam
     expect(text).toContain(SCOPED);
     expect(list.description).toContain(SCOPED);
     expect(text).toContain('A word with no match and a measure among its candidates in the answer: ask the same way');
+    // Each door says at that very question that a candidate is never picked (ADR-0149 D3).
+    expect(text).toContain('listing each one\'s label, dataset label and description; do not pick one, it is no match.');
+    expect(list.description).toContain('ask the same way, never pick one, and never treat a candidate as a match.');
     // The unscoped form is gone from both doors.
     expect(text).not.toContain('A word with no match but with candidates in the answer');
     expect(list.description).not.toContain('possible readings: ask the same way');
