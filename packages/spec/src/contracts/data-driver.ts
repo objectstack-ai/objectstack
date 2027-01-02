@@ -106,8 +106,11 @@ export interface DriverIncrement {
  * - `change`: this transaction updates the row later. Another update, `change`
  *   and `remove` wait; `keep` does not.
  * - `remove`: this transaction is about to delete the row. Everything waits,
- *   `keep` too. On MySQL one transaction holds at most 4,096 rows this firmly;
- *   the rest it holds as `change` does, and a `keep` does not wait for them.
+ *   `keep` too.
+ *
+ * A driver may bound how many locks one transaction takes for this, and past the
+ * bound a `keep` and a `remove` do not wait for each other. On MySQL it is 4,096
+ * lock rows for `remove`, and as many for `keep` and `change` together.
  */
 export type DriverRowHold = 'keep' | 'change' | 'remove';
 

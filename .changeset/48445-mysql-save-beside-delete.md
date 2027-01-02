@@ -14,7 +14,7 @@ On MySQL a delete and a save that names the deleted record could pass each other
 - The save does not lock the record it names, so an update of that record does not wait for it, and saves under one record do not refuse each other. The driver locks a row of its own table `_objectstack_object_lock` instead. The next start adds 262,144 rows to that table, which takes about a second, once, and 14 MB on disk. There is nothing to do. Where several servers share the database, the repair holds once all of them run this release.
 - A save with a link takes two short statements more, and a transaction where none is open. A server with `binlog_format=STATEMENT` refuses that transaction with `NOT_IMPLEMENTED` (501); set it to `ROW` or `MIXED`.
 - A save and a delete of the same record wait for each other up to five seconds. Then one answers `LOCK_CONFLICT` (409).
-- One transaction holds about the first 4,096 records it deletes. A save that names a later one does not wait and can keep a link to nothing, as before.
+- One transaction locks at most 4,096 of these rows for what it deletes, and as many for what its saves link to. Past that a very large delete or import goes on as before, and a link to a deleted record can still be stored.
 - Where the table cannot be made, saves go on as before and the log has one warning that names the table.
 
 What can now be refused, and was stored before. One of the two then answers `LOCK_CONFLICT` (409), nothing of it is stored, and it can be sent again.

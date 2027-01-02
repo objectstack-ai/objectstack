@@ -41,9 +41,10 @@
  *   takes the record first and the lock row after it. Beside a delete of that
  *   record, one of the two is refused with `LOCK_CONFLICT` and can be sent again.
  *
- * - One transaction takes at most {@link REMOVED_AT_ONCE} lock rows alone. A
- *   delete of more records locks the rest as it did before there were holds: the
- *   records themselves, and a save that names one of those does not wait.
+ * - One transaction takes at most {@link LOCK_ROWS_AT_ONCE} lock rows alone, and as
+ *   many shared. Past that it goes on as it did before there were holds: a delete
+ *   locks the records themselves, a save locks nothing, and the two do not wait
+ *   for each other.
  * - A lock row that is not free is waited for a few seconds ({@link WAIT_MS})
  *   and not as long as the server allows. The request then ends in `LOCK_CONFLICT`.
  *
@@ -85,10 +86,11 @@ export function recordLockRow(object: string, id: unknown): number {
   return OBJECT_LOCK_ROWS + (createHash('sha256').update(`${object}\0${String(id)}`, 'utf8').digest().readUInt32BE(0) & (RECORD_LOCK_ROWS - 1));
 }
 
-/** The lock rows one transaction takes alone, at most. */
-export const REMOVED_AT_ONCE = 4096;
-/** The ones each open transaction took alone, or asked for: a lock outlives the statement that failed after it. */
+/** The lock rows one transaction takes alone, at most, and the ones it takes shared. */
+export const LOCK_ROWS_AT_ONCE = 4096;
+/** The ones each open transaction took, or asked for: a lock outlives the statement that failed after it. */
 const takenAlone = new WeakMap<object, Set<number>>();
+const takenShared = new WeakMap<object, Set<number>>();
 /** How long one lock row is waited for. The driver rounds it down to whole seconds. */
 const WAIT_MS = 5_000;
 
@@ -151,13 +153,13 @@ export function mysqlRowHoldFor(
     /** The lock rows asked for, and those of them this transaction has, or goes on without. */
     const asked = new Set<number>();
     const had = new Set<number>();
-    /** Those of `numbers` a `remove` may still take. It goes on without the others. */
+    /** Those of `numbers` this transaction may still take. It goes on without the others. */
     const withinLimit = (numbers: number[]): number[] => {
-      if (hold !== 'remove') return numbers;
-      const taken = takenAlone.get(opened ?? trx) ?? new Set<number>();
-      takenAlone.set(opened ?? trx, taken);
+      const byTransaction = hold === 'remove' ? takenAlone : takenShared;
+      const taken = byTransaction.get(opened ?? trx) ?? new Set<number>();
+      byTransaction.set(opened ?? trx, taken);
       return numbers.filter((number) => {
-        if (taken.has(number) || taken.size < REMOVED_AT_ONCE) return taken.add(number);
+        if (taken.has(number) || taken.size < LOCK_ROWS_AT_ONCE) return taken.add(number);
         asked.add(number);
         had.add(number);
         return false;

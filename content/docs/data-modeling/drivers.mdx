@@ -939,8 +939,10 @@ On MySQL:
   records to keep this rare, and the chance grows with the size of both. Of 80 deletes
   that each took 200 records with them, beside a transaction of 200 saves, none was
   refused. When two deletes each took 1,600 records with them, about one in ten was.
-- A very large delete takes no extra hold: one transaction locks the rows of about the
-  first 4,096 records it deletes, and a save that links to a later one does not wait for it.
+- One transaction locks at most 4,096 of these rows for the records it deletes, and as
+  many for the records its saves link to. Past that a very large delete or import takes no
+  extra hold: the delete and a save that links to one of the later records do not wait for
+  each other.
 - A save or a delete waits up to five seconds for the row of a record, and is then refused
   with `LOCK_CONFLICT` (409).
 - The transaction must be one that `driver.beginTransaction()` opened, because the

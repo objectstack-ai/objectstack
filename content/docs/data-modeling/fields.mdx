@@ -392,8 +392,9 @@ A link to a deleted record can still be stored in these cases:
   or the delete cascades into an object that is not on the default datasource.
 - The PostgreSQL server runs its transactions at another level than its default,
   `READ COMMITTED`, or a transaction on MySQL was opened at a stricter level.
-- On MySQL one transaction deletes more than about 4,096 records, and the link names one
-  of the [later ones](/docs/data-modeling/drivers#a-lock-named-by-an-object).
+- On MySQL the transaction of the delete, or of the save, has already locked the
+  [4,096 lock rows](/docs/data-modeling/drivers#a-lock-named-by-an-object) it may take. So a
+  very large delete or import is protected for its first records only.
 - One of the two objects is stored in [rotated tables](/docs/data-modeling/objects#data-lifecycle-retention--rotation).
 - The record with the link is restored from the recycle bin at the moment the record
   it names is deleted. When that record was already gone, an

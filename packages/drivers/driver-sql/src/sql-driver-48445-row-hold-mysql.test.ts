@@ -14,7 +14,7 @@ import type { DriverOptions } from '@objectstack/spec/data';
 import type { Knex } from 'knex';
 import { SqlDriver } from './sql-driver.js';
 import { LOCK_TABLE_ROWS, OBJECT_LOCK_ROWS, OBJECT_LOCK_TABLE } from './sql-driver-object-lock-mysql.js';
-import { REMOVED_AT_ONCE, recordLockRow } from './sql-driver-row-hold-mysql.js';
+import { LOCK_ROWS_AT_ONCE, recordLockRow } from './sql-driver-row-hold-mysql.js';
 import { MYSQL_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os48445_hold';
@@ -170,7 +170,7 @@ declareDialectCell(MYSQL_CELL, 'the hold on a record on MySQL (#48445)', (cell) 
   }, 20_000);
 
   it('a delete of very many records holds the first ones, locks all of them, and keeps the other lock rows free', async () => {
-    const many = Array.from({ length: REMOVED_AT_ONCE + 1500 }, (_, i) => ({ id: `m${i}`, status: 'many' }));
+    const many = Array.from({ length: LOCK_ROWS_AT_ONCE + 1500 }, (_, i) => ({ id: `m${i}`, status: 'many' }));
     for (let i = 0; i < many.length; i += 500) await one.bulkCreate(T, many.slice(i, i + 500));
     const removal = await begin(one);
     const answered: unknown[] = [];
@@ -182,7 +182,7 @@ declareDialectCell(MYSQL_CELL, 'the hold on a record on MySQL (#48445)', (cell) 
     expect(answered).toHaveLength(many.length);
     const free = await begin(other);
     const [rows] = await free.raw(`select number from ${OBJECT_LOCK_TABLE} where number >= ${OBJECT_LOCK_ROWS} for share skip locked`);
-    expect(LOCK_TABLE_ROWS - OBJECT_LOCK_ROWS - rows.length).toBe(REMOVED_AT_ONCE);
+    expect(LOCK_TABLE_ROWS - OBJECT_LOCK_ROWS - rows.length).toBe(LOCK_ROWS_AT_ONCE);
     // A save that names one of the last does not wait. The record itself is locked.
     const last = [...many].reverse().find(({ id }) => rows.some(({ number }: { number: number }) => number === recordLockRow(T, id)))!.id;
     expect(await take(other, 'keep', byId(last), free)).toEqual([{ id: last }]);
@@ -193,6 +193,29 @@ declareDialectCell(MYSQL_CELL, 'the hold on a record on MySQL (#48445)', (cell) 
     await pause(SETTLE_MS);
     expect(waits.ended).toBe(false);
     await one.rollback(removal);
+    expect(await waits.asked).toEqual([{ id: 'm0' }]);
+  }, 60_000);
+
+  it('saves that name very many records hold the first ones, find all of them, and keep the other lock rows free', async () => {
+    const many = Array.from({ length: LOCK_ROWS_AT_ONCE + 1500 }, (_, i) => ({ id: `m${i}`, status: 'many' }));
+    for (let i = 0; i < many.length; i += 500) await one.bulkCreate(T, many.slice(i, i + 500));
+    const save = await begin(one);
+    const answered: unknown[] = [];
+    for (let i = 0; i < many.length; i += 500) {
+      answered.push(...await take(one, i === 500 ? 'change' : 'keep', byId({ $in: many.slice(i, i + 500).map(({ id }) => id) }), save));
+    }
+    expect(answered).toHaveLength(many.length);
+    const free = await begin(other);
+    const [rows] = await free.raw(`select number from ${OBJECT_LOCK_TABLE} where number >= ${OBJECT_LOCK_ROWS} for update skip locked`);
+    expect(LOCK_TABLE_ROWS - OBJECT_LOCK_ROWS - rows.length).toBe(LOCK_ROWS_AT_ONCE);
+    await other.rollback(free);
+    const removal = await begin(other);
+    const last = [...many].reverse().find(({ id }) => rows.some(({ number }: { number: number }) => number === recordLockRow(T, id)))!.id;
+    expect(await take(other, 'remove', byId(last), removal), 'a later one is not held').toEqual([{ id: last }]);
+    const waits = watch(take(other, 'remove', byId('m0'), removal));
+    await pause(SETTLE_MS);
+    expect(waits.ended, 'the first ones are').toBe(false);
+    await one.rollback(save);
     expect(await waits.asked).toEqual([{ id: 'm0' }]);
   }, 60_000);
 
