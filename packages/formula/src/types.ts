@@ -287,6 +287,13 @@ export interface EvalError {
    * a non-CEL throw, or a source the engine rewrote before reading it.
    */
   pos?: { start: number; end: number };
+  /**
+   * The working calendar's code, when a working-day function was handed one that
+   * no calendar of the organization has (ADR-0157 D2). The code may be read from
+   * the record, so a caller that reports a fault once per field reports it once
+   * per code too.
+   */
+  unknownCalendar?: string;
 }
 
 /** Contract every dialect engine implements. */

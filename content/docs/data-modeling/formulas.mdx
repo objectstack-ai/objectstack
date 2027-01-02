@@ -670,9 +670,9 @@ Field.datetime({
   organization, a code no calendar has, or a count that reaches past the span the
   calendar is maintained for, the formula reads `null` (a stored field stores
   blank and the write goes through), and the server logs one line naming the
-  object, the field and the reason, an unknown code included. It logs the first
-  refusal of a field, not one per record. It never falls back to another
-  calendar, the weekly pattern or the wall clock.
+  object, the field and the reason. It logs the first refusal of a field, not one
+  per record, and each unknown code once. It never falls back to another calendar,
+  the weekly pattern or the wall clock.
 - **After an edit.** A change of the record's code field counts again, stored
   fields included. After a change of the calendar itself, a formula field counts
   again on its next read; a stored due time keeps the value computed on its last

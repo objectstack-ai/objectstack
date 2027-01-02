@@ -28,6 +28,7 @@ import type { DateTextReading } from './date-text-equality';
 import { buildScope, registerBoundStdLib, registerNumericCoercions, registerStdLib } from './stdlib';
 import type { MixedNumberReading, PermissionBinding, StdLibBinding } from './stdlib';
 import type { DialectEngine, EvalContext, EvalResult } from './types';
+import { WorkCalendarUnresolvedError } from './work-calendar';
 import type { CelRootsRefusalCode, ExpressionRefusal } from './expression-refusal';
 
 /**
@@ -3484,7 +3485,9 @@ function classifyError(err: unknown, located = false): EvalResult<never> {
   const message = err instanceof Error ? err.message : String(err);
   const kind = classifyCelFault(err) ?? 'runtime';
   const pos = located ? celFaultRange(err) : undefined;
-  return { ok: false, error: pos ? { kind, message, pos } : { kind, message } };
+  // ADR-0157 D2: the code is data of one record, so a reporter tells two of them apart.
+  const unknownCalendar = err instanceof WorkCalendarUnresolvedError && err.reason === 'not_found' ? err.calendar : undefined;
+  return { ok: false, error: { kind, message, ...(pos ? { pos } : {}), ...(unknownCalendar !== undefined ? { unknownCalendar } : {}) } };
 }
 
 /** A cel-js error object — the three classes that carry a structured `code` and `range`. */

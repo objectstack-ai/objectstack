@@ -188,6 +188,16 @@ describe('the calendar a call counts with (ADR-0157 D2, D8)', () => {
     expect(run(source, { record: { code: 7 }, workCalendars }).ok).toBe(false);
   });
 
+  it('the error names the code no calendar has, and only then', () => {
+    const faultOf = (calendar: unknown) => {
+      const r = run("addWorkingDays('2026-12-30', 5, record.code)", { record: { code: 'mars' }, workCalendars: { byCode: { mars: calendar } } as never });
+      return r.ok ? undefined : r.error;
+    };
+    expect(faultOf(new WorkCalendarUnresolvedError('not_found', 'mars'))).toMatchObject({ kind: 'runtime', unknownCalendar: 'mars' });
+    expect(faultOf(new WorkCalendarUnresolvedError('ambiguous', 'mars'))).not.toHaveProperty('unknownCalendar');
+    expect(faultOf(cn)).not.toHaveProperty('unknownCalendar');
+  });
+
   it('a code the evaluation was not given throws, naming the literal rule', () => {
     const r = run("addWorkingDays('2026-09-30', 1, 'us_east')");
     expect(r.ok).toBe(false);

@@ -370,6 +370,21 @@ describe('ADR-0157 D2 — the calendar code read from a text field of the record
     expect(String(lines[0]!.meta?.error)).toContain(`'${code}'`);
   });
 
+  it('each unknown code is named once, also after the field met another refusal; fifty at most', async () => {
+    const rig = await makeRig();
+    rig.storeFor('wd_leave').set('late', { id: 'late', organization_id: 'org_a', from: '2026-12-30', until: '2027-01-05', calendar_code: 'part_time' });
+    put(rig, 'm1', 'mars');
+    put(rig, 'm2', 'mars');
+    put(rig, 'v', 'venus');
+    await daysById(rig);
+    await daysById(rig);
+    const named = () => rig.faultLines('days', 'wd_leave').map((line) => String(line.meta?.error).split("'")[1]);
+    expect(named().sort()).toEqual(['mars', 'part_time', 'venus']);
+    for (let i = 0; i < 60; i += 1) put(rig, `x${i}`, `code_${i}`);
+    await daysById(rig);
+    expect(named()).toHaveLength(51);
+  });
+
   it('a date past the maintained span of the named calendar is blank (D8)', async () => {
     const rig = await makeRig();
     rig.storeFor('wd_leave').set('late', { id: 'late', organization_id: 'org_a', from: '2026-12-30', until: '2027-01-05', calendar_code: 'part_time' });
