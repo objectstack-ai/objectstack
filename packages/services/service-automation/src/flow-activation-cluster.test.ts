@@ -72,7 +72,7 @@ function replica(store: InMemoryFlowActivationStore, flows: Array<ReturnType<typ
 
 describe('a packaged flow switched on one of three replicas', () => {
     it('⭐ stops, then runs again, on all three; a replica that is not attached keeps its old state', async () => {
-        const store = new InMemoryFlowActivationStore({ addressing: 'package-and-name' });
+        const store = new InMemoryFlowActivationStore();
         const bus = sharedBus();
         const [a, b, c, control] = [1, 2, 3, 4].map(() => replica(store, [flow('welcome'), flow('other')]));
         a!.attach(bus, 'a');
@@ -100,7 +100,7 @@ describe('a packaged flow switched on one of three replicas', () => {
     });
 
     it('a switch thrown between the boot read and the attach is read on attach', async () => {
-        const store = new InMemoryFlowActivationStore({ addressing: 'package-and-name' });
+        const store = new InMemoryFlowActivationStore();
         const bus = sharedBus();
         const late = replica(store, [flow('welcome')]);
         await late.engine.hydrateFlowActivations();
@@ -111,7 +111,7 @@ describe('a packaged flow switched on one of three replicas', () => {
     });
 
     it('a flow its package ships off, switched on elsewhere, is armed here; a deleted row restores the default', async () => {
-        const store = new InMemoryFlowActivationStore({ addressing: 'package-and-name' });
+        const store = new InMemoryFlowActivationStore();
         const bus = sharedBus();
         const a = replica(store, [flow('beta', undefined, { defaultActive: false })]);
         const b = replica(store, [flow('beta', undefined, { defaultActive: false })]);
@@ -130,7 +130,7 @@ describe('a packaged flow switched on one of three replicas', () => {
     });
 
     it('a caller held back by a switched-off subflow is armed here once the subflow is switched on elsewhere', async () => {
-        const store = new InMemoryFlowActivationStore({ addressing: 'package-and-name' });
+        const store = new InMemoryFlowActivationStore();
         await store.setActive({ name: 'child', packageId: 'crm', active: false });
         const bus = sharedBus();
         const flows = () => [flow('child'), flow('parent', 'child')];
@@ -148,7 +148,7 @@ describe('a packaged flow switched on one of three replicas', () => {
     });
 
     it('a read under way when the replica shuts down starts and stops nothing', async () => {
-        const store = new InMemoryFlowActivationStore({ addressing: 'package-and-name' });
+        const store = new InMemoryFlowActivationStore();
         const bus = sharedBus();
         const r = replica(store, [flow('welcome')]);
         await store.setActive({ name: 'welcome', packageId: 'crm', active: false });
