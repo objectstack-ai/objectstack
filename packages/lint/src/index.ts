@@ -366,7 +366,7 @@ export {
 export type { FormItemFinding, FormObjectBindingOptions, StackForm } from './validate-form-items.js';
 
 // A form open to anonymous intake that declares a file field (ruling C on #25572).
-export { validatePublicFormFileFields, PUBLIC_FORM_FILE_FIELD } from './validate-public-form-file-fields.js';
+export { validatePublicFormFileFields, PUBLIC_FORM_FILE_FIELD, PUBLIC_FORM_SECTION_GROUP } from './validate-public-form-file-fields.js';
 export type { PublicFormFileFieldFinding } from './validate-public-form-file-fields.js';
 export {
   validateRequiredInGatedSections,

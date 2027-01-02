@@ -1,13 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 // Which of the people a slate names are current members of the organization it
-// is built in. One directory read per batch of people, asked by every expansion
+// is built in, and which of them are banned. One directory read per batch of
+// people for each question, asked by every expansion
 // in `ApproverHolders` and, for the people an approver names one by one, by
 // `ApproverResolver`. A module of the service: it imports nothing from
 // `../approval-service.ts` and declares no execution context of its own; its
 // reads are the system's, made with the one system context the host hands it.
 
-import { hasPlatformAdminStanding, isGrantActive } from '@objectstack/core';
+import { hasPlatformAdminStanding, isGrantActive, isUserBanInForce, USER_BAN_FIELDS } from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isObjectAbsentError } from '@objectstack/types';
@@ -37,6 +38,12 @@ function currentOrganizationOf(row: Record<string, unknown>, nowMs: number): str
 
 /** How many platform-standing resolutions run at a time. */
 const STANDING_BATCH = 8;
+
+/** What a failed membership read answers: nobody is reported, and nobody was judged. */
+const JUDGED_NOBODY: ReadonlyMap<string, readonly string[]> = new Map();
+
+/** Was this the answer of {@link peopleOutsideOrganization} to a read that failed, so nobody was judged? */
+export const membershipsUnread = (outside: ReadonlyMap<string, readonly string[]>): boolean => outside === JUDGED_NOBODY;
 
 /**
  * [ADR-0093 D8.1, as amended] The people of `userIds` who are NOT current
@@ -98,7 +105,7 @@ export async function peopleOutsideOrganization(
         + `resolved rather than risk dropping a person whose membership fell outside the read.`,
         { requestOrganizationId: org, rowsRead: list.length },
       );
-      return nobody;
+      return JUDGED_NOBODY;
     }
     if (!list.length && !await deploymentKeepsMemberships(deps)) return nobody;
     const nowMs = Date.now();
@@ -122,6 +129,7 @@ export async function peopleOutsideOrganization(
         + 'as it was resolved; each approver\'s membership is judged again when they act. Fix the read (see error).',
         { requestOrganizationId: org, error: err instanceof Error ? err.message : String(err) },
       );
+      return JUDGED_NOBODY;
     }
     return nobody;
   }
@@ -133,6 +141,36 @@ export async function peopleOutsideOrganization(
     batch.forEach((person, i) => { if (standings[i]) outside.delete(person); });
   }
   return outside;
+}
+
+/**
+ * [#47939] The people of `userIds` whose ban is in force
+ * (`isUserBanInForce`, the one predicate every door asks): they cannot sign
+ * in, so a slot of theirs would wait for good. One read for the whole batch.
+ *
+ * Nobody is reported where the read failed or there is no `sys_user`: a live
+ * slate is never emptied on evidence nobody could read.
+ */
+export async function bannedAmong(deps: CurrentMembersDeps, userIds: Iterable<string>): Promise<ReadonlySet<string>> {
+  const people = [...new Set([...userIds].map(String).filter((id) => id && !id.includes(':')))];
+  if (!people.length) return new Set();
+  try {
+    const rows = await deps.engine.find('sys_user', {
+      where: { id: people.length === 1 ? people[0] : { $in: people } },
+      fields: [...USER_BAN_FIELDS], limit: people.length, context: deps.systemContext,
+    } satisfies EngineQueryOptions);
+    const nowMs = Date.now();
+    return new Set((Array.isArray(rows) ? rows : []).filter((row) => isUserBanInForce(row, nowMs)).map((row) => String(row.id)));
+  } catch (err) {
+    if (!isObjectAbsentError(err, 'sys_user')) {
+      deps.logger?.warn?.(
+        '[approvals] who of an approver slate is banned could not be read, so the slate is left as it was resolved. '
+        + 'Fix the read (see error).',
+        { error: err instanceof Error ? err.message : String(err) },
+      );
+    }
+    return new Set();
+  }
 }
 
 /**
@@ -181,6 +219,7 @@ export async function holdsNoMembership(deps: CurrentMembersDeps, userId: string
  */
 export class SlateMembership {
   private readonly verdicts = new Map<string, boolean>();
+  private readonly unjudged = new Set<string>();
 
   constructor(
     private readonly deps: CurrentMembersDeps,
@@ -192,7 +231,16 @@ export class SlateMembership {
     const unread = [...new Set(userIds)].filter((id) => id && !this.verdicts.has(id));
     if (!unread.length) return;
     const outside = await peopleOutsideOrganization(this.deps, unread, this.organizationId);
-    for (const id of unread) this.verdicts.set(id, outside.has(id));
+    for (const id of unread) {
+      this.verdicts.set(id, outside.has(id));
+      if (membershipsUnread(outside)) this.unjudged.add(id);
+    }
+  }
+
+  /** Could the membership of `userId` be read? Where it could not, no ban of theirs is judged either. */
+  async isJudged(userId: string): Promise<boolean> {
+    await this.prime([userId]);
+    return !this.unjudged.has(userId);
   }
 
   /** Is `userId` outside the slate's organization, so no slot opens for them? */

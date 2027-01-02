@@ -1120,8 +1120,10 @@ describe('ObjectQLPlugin - Metadata Service Integration', () => {
       // knowledge sources no knowledge service loads (#37304,
       // type='knowledge_source'). [#46671] And the one read that answers the
       // type lists of a boot (`activeRowsOfBoot`), whose rows go only to a
-      // list that asks. None registers objects — the registry assertion below
-      // pins that.
+      // list that asks. [#47834] And the one that lists the saved objects and
+      // object extensions this kernel leaves unread, by address only, so no log
+      // or command calls their columns undeclared (`savedRowsNotRead`). None
+      // registers objects — the registry assertion below pins that.
       const findCalls: Array<{ object: string; query?: any }> = [];
       await kernel.use({
         name: 'mock-noopt-driver',
@@ -1137,7 +1139,9 @@ describe('ObjectQLPlugin - Metadata Service Integration', () => {
 
       const metaReads = findCalls.filter((c) => c.object === 'sys_metadata');
       const ofEveryType = (where: unknown) => JSON.stringify(where) === JSON.stringify({ state: 'active' });
-      for (const read of metaReads.filter((r) => !ofEveryType(r.query?.where))) {
+      const leftUnread = (where: any) => JSON.stringify(where?.type?.$in) === JSON.stringify(['object', 'objects', 'object_extension', 'object_extensions']);
+      expect(metaReads.filter((r) => leftUnread(r.query?.where))).toHaveLength(1);
+      for (const read of metaReads.filter((r) => !ofEveryType(r.query?.where) && !leftUnread(r.query?.where))) {
         expect(read.query?.where?.type).toMatch(/^(hooks?|actions?|object|knowledge_sources?|knowledgeSources)$/);
       }
       const registry = (kernel.getService('objectql') as any).registry;

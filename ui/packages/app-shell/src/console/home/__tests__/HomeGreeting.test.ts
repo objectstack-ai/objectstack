@@ -55,4 +55,11 @@ describe('homeWorkSummary: the open tasks join the summary (objectstack#39873)',
     expect(homeWorkSummary(t, 'ready', 2)).toBe('home.summary.approvals(count=2)');
     expect(homeWorkSummary(t, 'loading', 2)).toBeUndefined();
   });
+
+  it('says an approver waits for an answer instead of "nothing" (objectstack#47919)', () => {
+    expect(homeWorkSummary(t, 'ready', 0, undefined, true)).toBe('home.summary.answerAwaited()');
+    // Not read yet: no claim that nothing waits.
+    expect(homeWorkSummary(t, 'ready', 0, undefined, null)).toBeUndefined();
+    expect(homeWorkSummary(t, 'ready', 2, undefined, true)).toBe('home.summary.approvals(count=2)');
+  });
 });
