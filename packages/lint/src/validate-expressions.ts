@@ -1396,6 +1396,17 @@ function rulePredicates(
  */
 export const FIELD_RULE_BOUND_ROOTS = ['record', 'previous', 'parent'] as const;
 /**
+ * [#41514] The one root a deadline's `settledWhen` binds of the three above.
+ * The console evaluates it for a row on screen (`isDeadlineSettled` →
+ * `evalRowPredicate`, `@object-ui/core`) with that row as `record` and the
+ * host scope beside it: no write is in flight, so there is no `previous`, and
+ * no line grid's header, so there is no `parent`. Measured with that function
+ * over an empty row, a stored one and one with its header expanded: each of
+ * `parent.F`, `previous.F`, `previous == null` and `has(parent.F)` faults
+ * (`Unknown variable`) on every one, and a fault reads as "not settled".
+ */
+const SETTLED_WHEN_BOUND_ROOTS: readonly string[] = ['record'];
+/**
  * Author-reachable roots that bind at NO evaluation site and that `SCOPE_ROOTS`
  * does not declare either — judged HERE so this rule owns their verdict instead
  * of dropping them through to the bare-reference check.
@@ -1539,11 +1550,10 @@ const FIELD_RULE_SLOT_CONSEQUENCE: Record<string, string> = {
     'save failed',
   // [#22227] The deadline's settle predicate (objectui#11815 ruling D) joins
   // the family on the `visibleWhen` side: display only, nothing on the write
-  // path reads it. Its one consumer — objectui's date cells, the host
-  // evaluating it per row — lands after the spec publishes, so there is no
-  // runtime here to measure a fault direction against. The generic clause is
-  // the honest cell until it does; re-measure and write the slot's own cell
-  // then, as #6716 did for the other three.
+  // path reads it. The generic clause, because the roots that reach this cell
+  // differ: a host scope may bind a user root there, while `previous` and
+  // `parent`, which no host binds, have a message of their own ([#41514],
+  // in {@link fieldRuleRootIssue}).
   settledWhen: FIELD_RULE_SLOT_CONSEQUENCE_GENERIC,
   // [#36806] The console hand lock: no server reads it, and the console's one
   // verdict (`fieldReadOnlyByHand`, `@object-ui/core`) resolves a fault to
@@ -1589,8 +1599,9 @@ export function fieldRuleRootIssue(
   // Filtered through the judged vocabulary, in its order — so a bare field
   // reference (owned by the bare-reference check one line up) and a CEL type
   // name (`type(record.x) == string`) can never land here.
+  const settles = slot === 'settledWhen';
   const kept = FIELD_RULE_JUDGED_ROOTS.filter(
-    (r) => !(FIELD_RULE_BOUND_ROOTS as readonly string[]).includes(r) && roots.roots.includes(r),
+    (r) => !(settles ? SETTLED_WHEN_BOUND_ROOTS : (FIELD_RULE_BOUND_ROOTS as readonly string[])).includes(r) && roots.roots.includes(r),
   );
   if (kept.length === 0) return null;
   // One issue per slot even when a predicate reaches for two rejected roots.
@@ -1598,6 +1609,22 @@ export function fieldRuleRootIssue(
   // message stays stable; anything else falls back to SCOPE_ROOTS order,
   // which is stable too — never AST walk order.
   const root = FIELD_RULE_USER_ROOTS.find((r) => kept.includes(r)) ?? kept[0]!;
+  // [#41514] A root the other field rules bind and a deadline's does not.
+  if (settles && (FIELD_RULE_BOUND_ROOTS as readonly string[]).includes(root)) {
+    return {
+      root,
+      message:
+        `\`settledWhen\` reads \`${root}\`, but a deadline's settle condition binds only \`record\`, the row that ` +
+        `holds the date — \`${root}\` is unbound on every screen that shows it, so the condition faults where it ` +
+        `reads it and the deadline is never settled by it: a finished record still shows as overdue. ` +
+        (root === 'parent'
+          ? `Read a field of this object, as \`record.<field>\`; for a value that lives on the header, keep a copy of it ` +
+            `in a field of this object.`
+          : `The row on screen is the saved one, so read it as \`record.<field>\`.`),
+    };
+  }
+  // The roots this slot binds, as the message and its prescriptions name them.
+  const boundText = settles ? '`record`' : '`record` (plus `previous`, and `parent` on a master-detail line item)';
   // [#26646] A field group has no options and is not a field: its user-root
   // prescription keeps only the two answers that apply to it.
   const userRoot = (FIELD_RULE_USER_ROOTS as readonly string[]).includes(root);
@@ -1672,19 +1699,17 @@ export function fieldRuleRootIssue(
           `⛔ Do NOT write \`` + 'record.' + `${root}\`: \`${root}\` is not a field on this ` +
           `object, so that spelling only trades this diagnostic for an \`unknown field\` error ` +
           `on \`${root}\`. Rewrite the ` +
-          `predicate against \`record\` (plus \`previous\`, and \`parent\` on a master-detail line ` +
-          `item) — gate on record state, not on this root.`
+          `predicate against ${boundText} — gate on record state, not on this root.`
         : `\`${root}\` is declared platform-wide and bound at OTHER evaluation sites (flow, ` +
         `automation, screen and action predicates), never at the field level. Rewrite the ` +
-        `predicate against \`record\` (plus \`previous\`, and \`parent\` on a master-detail line ` +
-        `item), or move the decision to a surface that binds \`${root}\`.`;
+        `predicate against ${boundText}, or move the decision to a surface that binds \`${root}\`.`;
   return {
     root,
     message:
       (slot === FIELD_GROUP_VISIBLE_WHEN_SLOT
         ? `\`visibleWhen\` reads \`${root}\`, but a field group's section predicate binds only `
         : `\`${slot}\` reads \`${root}\`, but a field-level conditional rule binds only `) +
-      `\`record\` (plus \`previous\`, and \`parent\` on a master-detail line item) — ` +
+      `${boundText} — ` +
       `\`${root}\` is unbound here, so ` +
       `${FIELD_RULE_SLOT_CONSEQUENCE[slot] ?? FIELD_RULE_SLOT_CONSEQUENCE_GENERIC}. ` +
       prescription,
@@ -4628,7 +4653,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // predicate (objectui#11815 ruling D) — is the fifth slot, judged exactly
     // as `visibleWhen` is: the `record`-scoped `check` (it parses, it reads
     // `record.<field>` and never a bare field, the field exists) and the
-    // root verdict over FIELD_RULE_BOUND_ROOTS. Like `visibleWhen` it is
+    // root verdict, over `record` alone ([#41514]: no screen binds `previous`
+    // or `parent` for it, SETTLED_WHEN_BOUND_ROOTS). Like `visibleWhen` it is
     // display only, so the server-side gates further down (the `parent`
     // gate, the null guard, the traversal refusal) do not apply to it.
     //

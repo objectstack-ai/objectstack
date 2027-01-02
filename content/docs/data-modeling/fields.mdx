@@ -141,9 +141,9 @@ Both keys are judged when the metadata is authored, not when a view renders it:
 - Either key on any other field type is refused, and so is `settledWhen`
   without `dueLike: true` — a settle condition on a date that is no deadline
   would change nothing.
-- `settledWhen` is checked exactly like `visibleWhen`: it must parse, read
-  fields as `record.<field>`, name fields the object declares, and read no root
-  but `record` (plus `previous`, and `parent` on a master-detail line item).
+- `settledWhen` is checked as `visibleWhen` is, over the row alone: it must
+  parse, read fields as `record.<field>`, name fields the object declares, and
+  read no root but `record`. No screen binds `previous` or `parent` for it.
   `objectstack validate`, `objectstack build` and saving the object all refuse
   anything else, naming the field.
 

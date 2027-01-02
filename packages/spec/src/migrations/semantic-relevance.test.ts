@@ -249,6 +249,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:object-extension-rule-stops-sign-up-refused': ['objectExtensions'],
   '19:object-extension-stops-sign-up-refused': ['objectExtensions'],
   '19:option-label-four-more-positions-refused': ['objects', 'pages'],
+  '19:settled-when-unbound-root-and-parent-form-label-refused': ['objects', 'objectExtensions', 'pages'],
   '19:page-block-sort-judged-by-data-object': ['pages'],
   '19:page-tree-tab-and-edit-form-link-unknown-refused': ['pages'],
   '19:react-chart-dataset-binding-unknown-refused': ['pages'],

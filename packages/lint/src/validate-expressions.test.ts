@@ -27,6 +27,7 @@ import {
 import {
   validateStackExpressions,
   runStackExpressionPasses,
+  fieldRuleRootIssue,
   FIELD_RULE_BOUND_ROOTS,
   FIELD_RULE_NOWHERE_BOUND_ROOTS,
   FIELD_RULE_JUDGED_ROOTS,
@@ -6697,13 +6698,13 @@ describe('field-level predicates refuse a read THROUGH a reference (#20078)', ()
  * (objectui#11815 ruling D) — joins the field-rule family on the `visibleWhen`
  * side, and this authoring gate judges it exactly as it judges `visibleWhen`:
  * the `record`-scoped check (it parses, it reads `record.<field>`, the field
- * exists) plus the root verdict over FIELD_RULE_BOUND_ROOTS. The spec half —
+ * exists) plus the root verdict, over `record` alone (#41514). The spec half —
  * the type set, and `settledWhen` without `dueLike: true` — is pinned in the
  * spec's `field-due-like.test.ts`.
  *
- * The SCOPE NAMES are pinned as measured, not invented: the family binds
- * `record` (plus `previous`, and `parent` on a master-detail line item) and no
- * other root; `today()` is a stdlib FUNCTION available in every CEL env, not a
+ * The SCOPE NAMES are pinned as measured, not invented: the console binds the
+ * row on screen as `record`, and neither `previous` nor `parent`, which the
+ * family's other slots bind (#41514); `today()` is a stdlib FUNCTION available in every CEL env, not a
  * scope name; and `value` is no root at all at this surface, so it reads as a
  * bare field reference.
  */
@@ -6746,14 +6747,42 @@ describe('[#22227] settledWhen — the deadline settle predicate in the field-ru
   });
 
   describe('the scope names the gate gives the family — pinned as measured', () => {
-    it('binds exactly FIELD_RULE_BOUND_ROOTS, the family\'s own set', () => {
-      expect([...FIELD_RULE_BOUND_ROOTS]).toEqual(['record', 'previous', 'parent']);
+    it.each([
+      ['parent', "parent.status == 'done'", /keep a copy of it in a field of this object/],
+      ['parent', 'has(parent.status)', /keep a copy of it in a field of this object/],
+      ['parent', "record.status == 'done' || parent.status == 'done'", /keep a copy of it in a field of this object/],
+      ['previous', "previous.status == 'done'", /so read it as `record\.<field>`/],
+      ['previous', 'previous == null', /so read it as `record\.<field>`/],
+    ])('[#41514] refuses `%s`, which no screen binds here: %s', (root, source, fix) => {
+      const errors = errorsAt(validateStackExpressions(stackWith(source)));
+      expect(errors).toHaveLength(1);
+      expect(errors[0]!.source).toBe(source);
+      expect(errors[0]!.message.startsWith(`\`settledWhen\` reads \`${root}\`, but a deadline's settle condition binds only \`record\``)).toBe(true);
+      expect(errors[0]!.message).toMatch(fix);
     });
 
-    it.each([...FIELD_RULE_BOUND_ROOTS])('admits `%s` — no root verdict on a bound root', (root) => {
-      const source = root === 'record' ? "record.status == 'done'" : `${root}.status == 'done'`;
-      const issues = at(validateStackExpressions(stackWith(source)));
-      expect(issues.filter((i) => /a field-level conditional rule binds only/.test(i.message))).toEqual([]);
+    it('[#41514] the family\'s other slots keep both roots, on the same field', () => {
+      expect([...FIELD_RULE_BOUND_ROOTS]).toEqual(['record', 'previous', 'parent']);
+      for (const slot of ['visibleWhen', 'readonlyWhen', 'requiredWhen', 'uiReadonlyWhen']) {
+        for (const root of ['parent', 'previous']) {
+          expect(fieldRuleRootIssue(slot, `${root}.status == 'done'`), `${slot} ${root}`).toBeNull();
+        }
+      }
+    });
+
+    it('[#41514] no message for this slot offers `previous` or `parent`', () => {
+      for (const root of ['current_user', 'input', 'app']) {
+        expect(fieldRuleRootIssue('settledWhen', `${root}.x == 'done'`)!.message, root).not.toMatch(/`previous`|`parent`/);
+        expect(fieldRuleRootIssue('visibleWhen', `${root}.x == 'done'`)!.message, root).toMatch(/plus `previous`, and `parent`/);
+      }
+    });
+
+    it('[#41514] refuses it on a field an object extension adds', () => {
+      const issues = validateStackExpressions({
+        ...stackWith("record.status == 'done'"),
+        objectExtensions: [{ extend: 'showcase_task', fields: { remind: { type: 'date', dueLike: true, settledWhen: "parent.status == 'done'" } } }],
+      });
+      expect(issues.map((i) => i.message.slice(0, 29))).toEqual(['`settledWhen` reads `parent`,']);
     });
 
     it('refuses `current_user` with the family\'s root verdict, naming this slot', () => {
@@ -6780,7 +6809,7 @@ describe('[#22227] settledWhen — the deadline settle predicate in the field-ru
   });
 
   it('the server-side gates stay off it, as for `visibleWhen`: no `parent` gate on an object with no master', () => {
-    // `parent` is bound by the family's root verdict; the `parent` GATE (an
+    // The root verdict refuses `parent` itself; the `parent` GATE (an
     // object without exactly one master_detail) belongs to the two write-path
     // slots only, and this slot has no write path.
     const issues = at(validateStackExpressions(stackWith("parent.status == 'paid'")));
