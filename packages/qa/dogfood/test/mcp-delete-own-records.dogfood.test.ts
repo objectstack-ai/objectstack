@@ -26,7 +26,7 @@ import { bootStack, type VerifyStack } from '@objectstack/verify';
 const OPEN = 'dor_note';
 /** A member reads and deletes their own alone. */
 const PRIVATE = 'dor_private_note';
-/** A member reads it, and deletes none of it. */
+/** A member reads their own alone, and deletes none. */
 const KEPT = 'dor_kept_note';
 const SYS = { context: { isSystem: true } };
 const note = (name: string, sharingModel: 'public_read_write' | 'private') =>
@@ -87,7 +87,7 @@ describe.each(['http', 'stdio'] as const)('a member who may delete only their ow
   beforeAll(async () => {
     stack = await bootStack(defineStack({
       manifest: { id: 'com.dogfood.mcp-delete-own', namespace: 'dor', version: '0.0.0', type: 'app', name: 'MCP delete own' },
-      objects: [note(OPEN, 'public_read_write'), note(PRIVATE, 'private'), note(KEPT, 'public_read_write')],
+      objects: [note(OPEN, 'public_read_write'), note(PRIVATE, 'private'), note(KEPT, 'private')],
     }), {
       security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, MEMBER], fallbackPermissionSet: MEMBER.name }),
       extraPlugins: [service as never, new MCPServerPlugin()],
@@ -176,6 +176,27 @@ describe.each(['http', 'stdio'] as const)('a member who may delete only their ow
       expect(await exists(objectName, id)).toBe(true);
     }
     expect(handed).toHaveLength(before);
+  }, 60_000);
+
+  it('no record to delete: the empty outcome, also for who may delete none, and a hidden id answers as a made-up one', async () => {
+    const gone = await create(member, OPEN, 'gone');
+    await ql.delete(OPEN, { where: { id: gone }, ...SYS });
+    const hidden = await create(colleague, KEPT, 'hidden kept');
+    const before = handed.length;
+    const selections = [[OPEN, { where: { name: 'no such name' } }], [OPEN, { recordIds: [gone] }], [KEPT, { where: { name: 'hidden kept' } }], [KEPT, { recordIds: [hidden] }], [KEPT, { recordIds: ['made_up'] }]] as const;
+    for (const [objectName, selection] of selections) {
+      const answer = await call('delete_records', { objectName, ...selection, confirm: true });
+      expect(answer.isError, answer.text).toBe(false);
+      expect(answer.json).toMatchObject({ matched: 0, ...('recordIds' in selection ? { notFound: selection.recordIds } : {}) });
+    }
+    const told = async (recordId: string) => {
+      const one = await call('delete_record', { objectName: KEPT, recordId, confirm: true });
+      const many = await call('delete_records', { objectName: KEPT, recordIds: [recordId], confirm: true });
+      return [one, many].map((a) => [a.isError, a.text.replaceAll(recordId, 'ID')]);
+    };
+    expect(await told(hidden)).toEqual(await told('made_up'));
+    expect(handed).toHaveLength(before);
+    expect(await exists(KEPT, hidden)).toBe(true);
   }, 60_000);
 
   it('the single delete past the allowance asks; a hidden record answers as a missing one', async () => {

@@ -909,10 +909,11 @@ drive this MCP server. Same word, different layer.
   `ACTION_CONFIRMATION_REQUIRED`, `details.reason: "no_confirmation_service"`)
   and deletes nothing: a person deletes the records in the app. A record
   changed since the person was asked is not deleted, and the answer lists it in
-  `changed`. A record the person may not delete themselves is left out of the
-  question, and when none is left the call is refused `403` and nobody is asked. Deletes an agent makes for a person count as that
-  person's. No setting turns this off. REST `DELETE`, `deleteMany` and the
-  console ask nobody.
+  `changed`. A record the person may not delete themselves, where the door can
+  tell beforehand, is left out of the question, and when none of the records
+  found is left the call is refused `403` and nobody is asked. Deletes an agent
+  makes for a person count as that person's. No setting turns this off. REST
+  `DELETE`, `deleteMany` and the console ask nobody.
 - **`delete_records` without `confirm: true` answers a preview.** A
   call without `confirm: true` reads the selection as the caller and deletes
   nothing: the same `428` refusal (`details.actionName` naming

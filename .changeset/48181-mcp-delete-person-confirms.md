@@ -26,7 +26,7 @@ TO: the person is asked first, and exactly the records they were asked about are
 - Otherwise the call answers `status: "pending_confirmation"` with a `pendingId`, and the person decides in the app. Relay the message and do not send the delete again.
 - A server with no pending-confirmation service, which the open edition is, or one whose service does not take deletes yet, refuses with `428 ACTION_CONFIRMATION_REQUIRED`, `details.reason: "no_confirmation_service"`, and deletes nothing. A person deletes the records in the app, or a program deletes them over REST.
 
-A record changed since the person was asked stays, and the answer lists it in `changed`. A record the person may not delete themselves is left out of the question, and the answer says so. If the recycle bin would have kept the records when the person was asked and no longer does, nothing is deleted.
+A record changed since the person was asked stays, and the answer lists it in `changed`. A record the person may not delete themselves, where the door can tell beforehand, is left out of the question, and the answer says so. If the recycle bin would have kept the records when the person was asked and no longer does, nothing is deleted.
 
 The agent skill a person downloads from the Console's Connect page says the same.
 

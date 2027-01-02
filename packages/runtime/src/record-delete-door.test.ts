@@ -132,7 +132,8 @@ describe('[#48181] the HTTP bridge\'s delete door', () => {
     await expect(admit(async () => ({ allowed: true }))).resolves.toEqual({ recordIds: ['a', 'b'] });
     await expect(admit(async () => ({ allowed: false }))).rejects.toMatchObject(denied);
     await expect(admit(async () => { throw new Error('down'); })).rejects.toMatchObject(denied);
-    await expect(admit(async () => ({ allowed: false }), [])).rejects.toMatchObject(denied);
+    // No record to ask about is no refusal, whatever the caller may delete.
+    await expect(admit(async () => ({ allowed: false }), [])).resolves.toEqual({ recordIds: [] });
 
     // `allowDeleteOwn`: the object says no, and a record may say yes. One question for the set.
     const set = vi.fn(async (q: any) => ({ allowed: false, records: q.recordIds?.map((recordId: string) => ({ recordId, visible: recordId === 'b' })) }));

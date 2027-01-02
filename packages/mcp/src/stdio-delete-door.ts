@@ -68,6 +68,7 @@ export function stdioDeleteDoor(deps: StdioDeleteDoorDeps): McpDeleteDoor {
     admit: async (object, recordIds) => {
       const context = await deps.resolvePrincipal();
       await deps.admitExposure(object, context);
+      if (recordIds.length === 0) return { recordIds }; // Nothing to refuse.
       const security = deps.security?.();
       if (typeof security?.explain !== 'function') return { recordIds };
       const explain = security.explain.bind(security);
@@ -77,7 +78,7 @@ export function stdioDeleteDoor(deps: StdioDeleteDoorDeps): McpDeleteDoor {
       if ((await asked({}))?.allowed === true) return { recordIds };
       // The object's answer does not count `allowDeleteOwn`: the records' does.
       // One question for the set; a service that answers no set is asked per record.
-      const set = recordIds.length > 0 ? await asked({ recordIds: [...recordIds] }) : undefined;
+      const set = await asked({ recordIds: [...recordIds] });
       const admitted: string[] = [];
       for (const [i, id] of recordIds.entries()) {
         const verdict = set && (set.records ? set.records[i] : (await asked({ recordId: id }))?.record);

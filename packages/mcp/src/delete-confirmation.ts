@@ -52,7 +52,7 @@ export interface McpDeleteDoor {
    * about. Every one when the caller may delete records of `object`; else, one
    * by one, those they may delete themselves (`allowDeleteOwn`). Throws what the
    * delete itself would be refused with when the object exposes no delete or
-   * none of the records is left. `refusal` is why the others are left out.
+   * none of them is left; an empty list is admitted empty. `refusal` is why the others are left out.
    */
   admit(object: string, recordIds: readonly string[]): Promise<{ recordIds: readonly string[]; refusal?: unknown }>;
   /**
