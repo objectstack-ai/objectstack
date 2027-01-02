@@ -1216,7 +1216,10 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       if (brokenRule) newErrors[param.name] = brokenRule;
     }
     // Positions are held in a unit; a unit alone is fine (`actionParamPlacement.ts`).
-    const missingUnit = missingPlacementUnitParam(dialogParams, askedValues);
+    // The pair is found by its widget hints, which `dialogParams` no longer
+    // carries: read the declared params, of those asked for now.
+    const asked = new Set(dialogParams.map((p) => p.name));
+    const missingUnit = missingPlacementUnitParam(visibleParams.filter((p) => asked.has(p.name)), askedValues);
     if (missingUnit && !newErrors[missingUnit]) newErrors[missingUnit] = 'actionDialog.placementIncomplete';
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
