@@ -1,5 +1,48 @@
 # @object-ui/plugin-markdown
 
+## 19.2.0
+
+### Patch Changes
+
+- Updated dependencies [fd5087b]
+- Updated dependencies [7e7c522]
+- Updated dependencies [75e7010]
+- Updated dependencies [19b3a05]
+- Updated dependencies [4955acc]
+- Updated dependencies [eb32ecb]
+- Updated dependencies [556bb39]
+- Updated dependencies [aa7ddab]
+- Updated dependencies [9c6edae]
+- Updated dependencies [6df145f]
+- Updated dependencies [276c32d]
+- Updated dependencies [9dfba4d]
+- Updated dependencies [75a9c93]
+- Updated dependencies [4193be5]
+- Updated dependencies [27aab87]
+- Updated dependencies [39a473a]
+- Updated dependencies [d531fa0]
+- Updated dependencies [6ce4b47]
+- Updated dependencies [306d68e]
+- Updated dependencies [9e695fb]
+- Updated dependencies [ae00e2e]
+- Updated dependencies [6403dff]
+- Updated dependencies [9f11e99]
+- Updated dependencies [665a296]
+- Updated dependencies [33b2c23]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [0ba0e49]
+- Updated dependencies [b105abe]
+- Updated dependencies [08e5053]
+- Updated dependencies [540ddcb]
+- Updated dependencies [3808ddb]
+- Updated dependencies [c446666]
+- Updated dependencies [750145f]
+- Updated dependencies [a6d7a1c]
+- Updated dependencies [78ab109]
+  - @object-ui/types@19.2.0
+  - @object-ui/components@19.2.0
+  - @object-ui/core@19.2.0
+
 ## 19.1.0
 
 ### Patch Changes

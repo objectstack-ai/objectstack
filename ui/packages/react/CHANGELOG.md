@@ -1,5 +1,255 @@
 # @object-ui/react
 
+## 19.2.0
+
+### Patch Changes
+
+- 7e7c522: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A chart on a page loads when two installed packages each have a dataset of the same name.
+  
+  The server needs to know which package is asking before it can choose between the two datasets. A dashboard said so and a page did not, so a dataset chart on a page, ordinary or `kind: 'react'`, was answered `409` and showed "Couldn't load chart data". The page now names the package it belongs to, and its charts draw that package's dataset. A page made in the environment belongs to no package and asks as before.
+  
+  **Check after the upgrade: a chart that drew before can be refused now.** A page that named no package was served a dataset name with one holder, whoever held it. A page that a package ships now gets what that package may read, as its dashboards already do (ADR-0150 D3). Its chart is answered `409` and shows "Couldn't load chart data" when the dataset is held only:
+  
+  - by a package that the page's package does not declare in its `dependencies`, directly or through another. A dataset made in Studio is in such a package unless the page's package declares it;
+  - by the environment itself, bound to no package.
+  
+  The fix: ship the dataset in the page's package, or add the package that holds it to the `dependencies` of the page's package. When that package already depends on the page's package, the dependency would be a cycle: move the page into that package, or the dataset into the page's. For a dataset bound to no package there is nothing to depend on, so ship it in the page's package.
+  
+  For React code: `SchemaRendererProvider` takes an optional `packageId`, and the context carries it. A nested provider that leaves it out inherits it, and `null` says "no package". `ObjectChart` uses it when it is given no `packageId` of its own.
+- 6faed66: fix(record page): a child list offers only what the reader may do, and keeps its authored columns
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - On a record the user may read and not edit, a master-detail list whose rows are written by the right to the record (`sharingModel: 'controlled_by_parent'`) no longer offers New, Import, Add, Edit or Delete. The server refused each of them. A list whose rows have rights of their own is unchanged, and so are the object's `writeRequiresMasterRead` and `ownerMayEdit` settings.
+  - A column named in `tableColumns`, a related list's `columns` or a named view is now always shown. It used to disappear, header included, while no row had a value in it. Columns the platform chooses itself are still left out when empty.
+  - `RelatedRecordHandlers` gains the optional `addWithheld` and `rowEditWithheld`, with which a host tells a list to draw no picker and no in-place cell edit.
+- 5441211: fix(console): five small faults of Setup addresses, the workbench home, Recent, the language switch and the error screen
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A person the Setup app refuses now gets "You don't have access to this app" on Setup's dashboards, pages, reports and component pages opened by address. They used to get the page in another app's frame. Record addresses under Setup are unchanged.
+  - With the sidebar collapsed, the workbench home draws the "Expand sidebar" button at the start of the greeting's line. It used to lie over the greeting.
+  - A page, dashboard or report address that does not exist no longer stays in Recent.
+  - After a language switch, the approvals, notifications and activity on the workbench home are read again in the new language, and dates follow it. Both used to stay in the old language until a reload. The console now announces record writes (`useMutationInvalidationBridge`) from its shell, `ConnectedShell`, instead of from `AppContent`, so pages outside an app hear them too.
+  - When a part of a page fails to load, the error screen says so in a sentence, under the new key `errors.partNotLoaded` in all 11 language packs. It used to show the script's address.
+- d531fa0: fix(console): the Undo of an action's toast undoes that action's change, and a refused undo says why
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - The Undo button of an action's toast undoes the change that toast is about. It used to undo the newest undoable change, which could be on another record. When the change is already undone, the toast closes. When a newer change of the same record is not undone, nothing is written and the existing "changed after that action" message is shown. Ctrl+Z picks the same change as before.
+  - An undo or redo that fails for another reason than a conflict, such as a missing permission, now shows "Action failed" with the server's reason. It used to show nothing.
+  - New optional members, for hosts that raise their own toasts: `undo.operation` in the options a `ToastHandler` is given; `undoOperation` in what `useGlobalUndo` returns, and its option `onError`; `findUndo`, `hasNewerUndo` and `takeUndo` on `UndoManager`. A host that uses none of them behaves as before.
+  - The example of a Format rule in Studio is `^[A-Z]{2}\d{4}$`. It had a doubled backslash, and a rule typed as shown refused every valid code.
+  - The view name above a list is no longer cut at the bottom in fonts with longer tails, such as Arial.
+- 3d54f13: feat(console): on a development server, an open page shows what `os sync` or `os push` published, without a reload
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **On a server in development** (`os dev`), a page that is open in a browser takes up what was published, by `os sync`, `os push`, Studio in another tab or an API call, and what `os dev` rebuilt from the source files: the menu, lists, records, forms, pages, dashboards and reports of the app, and the editors of Studio. It reads again in place, in about half a second. Input that is not saved stays, and a form or an editor that holds some takes the change up once it is saved or taken back.
+  - **On every server**, an open list shows a new column and an empty form a new field as soon as they are published in the same tab, by the assistant beside the page for example. They used to wait until the page was opened again.
+  - The Console that `os dev` serves listens to the server's stream, `/api/v1/dev/metadata-events`. Before, only a Console under Vite did, and it reloaded the whole page. A hidden tab closes its stream and reads what it missed when it is shown, and so does a tab whose server restarted. In production there is no stream, and nothing is sent or listened to.
+  - The stream announces published items with a `reload` event whose `reason` is `published`, and each of its events carries a `revision` that moves with every announcement.
+  - New exports: `notifyDefinitionsChanged`, `useDefinitionsRevision` and `keepSameDefinition` from `@object-ui/react`, and `emitMetadataRefresh` from `@object-ui/app-shell`. `useSettledSchema` reads its definition again when definitions changed.
+- Updated dependencies [e1d36f7]
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [fdda891]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [27b8969]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [75e7010]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [bc9425a]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [eb32ecb]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [aa7ddab]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [68c857a]
+- Updated dependencies [ef38c19]
+- Updated dependencies [5276acf]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [b0c4ac0]
+- Updated dependencies [6df145f]
+- Updated dependencies [276c32d]
+- Updated dependencies [9dfba4d]
+- Updated dependencies [479b934]
+- Updated dependencies [6f306be]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [15b9c8e]
+- Updated dependencies [cdb2e64]
+- Updated dependencies [9d3e216]
+- Updated dependencies [01c9835]
+- Updated dependencies [6c12b7e]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [3ae5b75]
+- Updated dependencies [99aab2b]
+- Updated dependencies [43c1aae]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5441211]
+- Updated dependencies [267772c]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [4193be5]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b124dce]
+- Updated dependencies [4e954e0]
+- Updated dependencies [b81fad2]
+- Updated dependencies [5fe871a]
+- Updated dependencies [d531fa0]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [e6fa97d]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [79d54d5]
+- Updated dependencies [e695ce2]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [2f5ccda]
+- Updated dependencies [6403dff]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [2b2fdbd]
+- Updated dependencies [0790d3a]
+- Updated dependencies [723acd5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [6297f4d]
+- Updated dependencies [fd8c895]
+- Updated dependencies [68ee6e5]
+- Updated dependencies [6e2a33c]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [8890a8a]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [6630475]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [0ba0e49]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [08e5053]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [3fdfe7b]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [9b5c434]
+- Updated dependencies [5121f62]
+- Updated dependencies [540ddcb]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [64a5643]
+- Updated dependencies [3808ddb]
+- Updated dependencies [9aff31d]
+- Updated dependencies [f953682]
+- Updated dependencies [524c8da]
+- Updated dependencies [c446666]
+- Updated dependencies [81a66a5]
+- Updated dependencies [8c2c781]
+- Updated dependencies [dd23f16]
+- Updated dependencies [8fd0f42]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [78ab109]
+- Updated dependencies [3b1dfa9]
+  - @object-ui/i18n@19.2.0
+  - @objectstack/spec@19.2.0
+  - @objectstack/types@19.2.0
+  - @object-ui/types@19.2.0
+  - @object-ui/core@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

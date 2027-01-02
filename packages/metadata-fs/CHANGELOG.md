@@ -1,5 +1,20 @@
 # @objectstack/metadata-fs
 
+## 19.2.0
+
+### Patch Changes
+
+- Updated dependencies [0c0078b]
+- Updated dependencies [4955acc]
+- Updated dependencies [ff843bd]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [b81fad2]
+- Updated dependencies [69e679e]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [60458d9]
+- Updated dependencies [76050a4]
+  - @objectstack/metadata-core@19.2.0
+
 ## 19.1.0
 
 ### Patch Changes

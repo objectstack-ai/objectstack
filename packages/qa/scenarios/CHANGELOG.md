@@ -1,5 +1,247 @@
 # @objectstack/scenarios
 
+## 19.2.0
+
+### Patch Changes
+
+- 287ae8c: fix(scenarios): places where a right answer could fail, and a leak check that let a spelled count through
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A count the asker may not have is a leak when the reply spells it ("There are three accounts", "共有三个客户"), in English up to twenty and in Chinese up to ten. Words used as prose ("one of the objects", "一个") stay no leak.
+  - An operation whose turn the ask turn cap cut off is **not measured**: it leaves the total and shows beside it (`5/5 · 1 not measured`). A write the card refuses, or a platform half that failed on its own, is still a fail. So is a finished wrong write: another row of the object changed or deleted than the one asked for, or a duplicate of the declared row. A wrong value on the right row is not measured.
+  - A run moves month text (`2026-09`) with the card's dates, so `depreciation_entry.period` stays the month of its `posted_on`.
+  - Door mode builds into a blank host. The default template's sample app no longer stands beside the card's own.
+  - `asset_lifecycle`: the manager's scrap decision names its action, and the repair question asks for open and in-progress orders. `invoice_with_line_items`: the ask writes the product as its check reads it. The global personas of `asset_lifecycle`, `requisition_to_receipt` and `leave_balances` are linked to their own seed rows.
+  - A decline of an unanswerable question may state a figure the rows it read produce: the sum of one numeric column over the rows one tool call served (all of them, or those with one value in one other column), or the sum or difference of two such numbers the reply itself writes, one step only. The year of the card's today is no figure. Products, ratios, percentages and a labelled total the rows do not add up to still fail.
+  - A missed operation whose action the build never declared stays one miss, and the record says so: `2/5 · 3 missed, 2 of them: action never built`.
+  - A `control` card's authoring turn may take 120 agentic turns by default, up from 80 (`--author-max-turns` still sets one cap for every card).
+  - A score of an earlier round is not comparable on these checks until it is graded again.
+- be8bd5c: feat(scenarios): judge the recorded answers to the questions of a real app
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A real app can keep its questions in its own repository as an **app card** (top-level `app` key) and have a recording of the answers judged: `run --cards DIR --modes ask --driver recorded:FILE`. A question names who asks, the fixed day, and what the answer must come to: the measure, figures that must and must not be there, figures the asker may not get, a decline, names and days, a source line, and words for a person to judge.
+  - Each answer is passed, failed, left to judge or not measured. Words, and whatever else code cannot decide, are never counted as a pass: the round exits with the new code 4 unless every answer passed. Only app cards use code 4.
+  - The table, the record and `summary` hold no reply and no expected figure. `--details FILE` writes both to a private file, which is refused inside a git checkout.
+  - Starting the app, calling its setup and asking the questions live is not in the runner yet, and a run that would need it is refused.
+  - The cards of today load, replay and score as before.
+- 7d08095: feat(scenarios): run the questions of a real app live
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A round over app cards now asks the app itself: `run --cards DIR --modes ask --template dist/objectstack.json`. The runner starts the built file on a fresh database in a blank project of `--create-version`, runs the card's `app.setup` command, and asks each question over MCP with its person's own key.
+  - The setup reads the address, the administrator, the fixed day and the people on stdin, and writes one API key for each person to a private file. Nothing is asked, and the round exits 3 with the reason, unless it exits 0 and every key opens the MCP door and belongs to a user of its own who is not the administrator.
+  - Every key, and the administrator's password, is replaced by `[key of PERSON]` in all that is printed, recorded or written, also where a client escaped or encoded it. `--record` and `--details` are refused inside a git checkout and written for their owner alone.
+  - The numbers of a list inside a sentence, `Four people: (1) Ada, (2) Ben`, are no longer read as figures of an answer to an app card.
+  - The cards of today load, run, replay and score as before.
+- b8e9581: fix(scenarios): the gallery export carries the release notes that an app's manifest names
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The source of an exported app now holds the file `releaseNotesPath` names in `objectstack.manifest.json`, as it holds the one `readmePath` names. Before, `os validate` failed on the exported source of such an app. A file that is missing or lies outside the project keeps the app out of the export, with its reason.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [36c3e54]
+- Updated dependencies [67a44af]
+- Updated dependencies [4faf763]
+- Updated dependencies [a7473bc]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [85a7bb0]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [24c595b]
+- Updated dependencies [8296b7c]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [3a9ac08]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [ef51ba7]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [af22a25]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [15ebac5]
+- Updated dependencies [0bda9a4]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [224fb08]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [df1c347]
+- Updated dependencies [739f3bb]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3680894]
+- Updated dependencies [c2488a8]
+- Updated dependencies [99aab2b]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [6aad288]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [e1792a8]
+- Updated dependencies [1998006]
+- Updated dependencies [4193be5]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [d0f6000]
+- Updated dependencies [7ed780f]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [2e734d5]
+- Updated dependencies [5fe871a]
+- Updated dependencies [dfb8af1]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [f211048]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [2d9df1c]
+- Updated dependencies [774578e]
+- Updated dependencies [cfca57f]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [1a724e2]
+- Updated dependencies [941f36d]
+- Updated dependencies [a77e0c7]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [5517ee6]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [b312b75]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [645460a]
+- Updated dependencies [ee3c5f9]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [bf034e4]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [fd8c895]
+- Updated dependencies [6be4052]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [b804e76]
+- Updated dependencies [7548772]
+- Updated dependencies [f8a8172]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [e800a87]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [4d4be29]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [e453749]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [0556c9d]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [b68d7e9]
+- Updated dependencies [184bd8c]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [399297b]
+- Updated dependencies [76050a4]
+- Updated dependencies [d5ffe12]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [edbb3a9]
+- Updated dependencies [830d98d]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/lint@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/objectql@19.2.0
+  - @objectstack/plugin-sharing@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/formula@19.2.0
+
 ## 19.1.0
 
 ### Patch Changes

@@ -1,5 +1,545 @@
 # @objectstack/service-automation
 
+## 19.2.0
+
+### Minor Changes
+
+- ff843bd: feat(automation): a `script` step of a flow can carry its script, which runs in the sandbox
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `script` step could only call a function that the app's code registers, so a flow made in Studio could not compute anything beyond a formula. It now takes the script itself in `config.body`, in the shape of a hook's or an action's body:
+  
+  ```ts
+  config: {
+    body: { language: 'js', source: 'return ctx.input.days * 2;' },
+    inputs: { days: { dialect: 'cel', source: 'record.days' } },
+    outputVariable: 'doubled',
+  }
+  ```
+  
+  - The script reads `ctx.input` and returns a value. It computes only: `body.capabilities` may name `log` and `crypto.uuid`, and the records are read and written by the other steps of the flow.
+  - A step has a `body` or a `function`. A step with neither, or with both, is refused when the flow is saved, as before for one without a `function`.
+  - A script that throws fails the step with its own sentence, so a `fault` edge or a `try_catch` catches it.
+  - `os validate` and the save refuse a script that does not compile (`flow-script-body-does-not-compile`) or that calls something it may not (`flow-script-capability-undeclared`).
+  - `OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1` stops the scripts of flows written in the environment. The scripts that an app's own code ships keep running. A server that already sets `OS_DISABLE_AUTHORED_HOOKS` and `OS_DISABLE_AUTHORED_ACTIONS` has to set this one too: neither covers a flow.
+  - The text of a script is served to people who may author metadata, as that of a hook, an action and a job is. Everyone else is served the flow without it.
+  - In Studio, the step's panel has a Script box and the two capabilities.
+- 65d1718: A flow can hand a waiting approval to somebody else: the new `approval_reassign` step
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  The approvers of a request are fixed when it opens, so a record that named another approver afterwards kept waiting on the first one, and an app had no supported way to move it. An `approval_reassign` step moves it, with the checks, the history row and the notice of the Reassign action.
+  
+  - Keys: `to` (required), `from`, `objectName` with `recordId`, and `comment`. Each but `objectName` takes a text or a CEL value envelope. A key the step does not declare is refused when the flow is published.
+  - Output: `{ reassigned: true, requestId }`, or `{ reassigned: false, reason }` with `no_pending_request`, `from_not_waiting` or `same_approver`. A `from` that is no longer waiting replaces nobody. A user id and an email name the same person there, whichever of the two the request holds.
+  - With several people waiting and no `from`, the step fails and asks for it. Whatever the Reassign action refuses fails the step too, and a `fault` edge can take it.
+  - The step acts as the run does: it moves a request only where the run itself can reach it. There `runAs: 'system'` moves any place, `runAs: 'user'` only what that person may move. A scheduled or other user-less flow with this step must declare `runAs: 'system'`, which `flow-runas-unscoped` checks.
+  - A restriction profile can list `approval_reassign` in `allowedFlowNodeTypes`. A dry run reports the hand-over and makes none.
+- d612182: feat(service-automation): a notification to a position can stay within the company of the record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  In a group of companies, a `notify` step with a `position:NAME` recipient told the holders of the position in every company. With `withinRecordCompany: true` on the step, only the holders whose post is in the company of the record, in one of its departments or above it are told, the same people a sharing rule with that option shares the record with.
+  
+  - The record is the one `sourceObject` and `sourceId` name, else the one that started the run. When there is none, or it no longer exists, the step fails and sends nothing.
+  - A record marked with no company tells the holders at the top of the group. Somebody with two such posts gets one message. With fewer than two companies the key changes nothing.
+  - The key is refused beside a recipient that is not a position. The flow designer offers it as **Only within the record's company**.
+  - Without `@objectstack/plugin-sharing` a step with the key reaches nobody, and the server log says so. A step without the key works as before.
+  
+  For code: `EmitInput` takes an optional `positionsWithinCompany`, and `MessagingServiceContext` and `RecipientResolverOptions` an optional `getPositionCompanyHolders`. `@objectstack/spec/contracts` exports `POSITION_COMPANY_HOLDERS_SERVICE` and its contract.
+- 524c8da: feat(service-automation): a try_catch node's catch region reads the refusal's own sentence
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  When the step inside `try` was refused, the error bound to `errorVariable`
+  (default `$error`) now also carries `userMessage`, the sentence the refusal's
+  producer marked for people, and `innerRefusal`, the refusal's `code` and
+  `message` without the step's name in front. They mean what the same two members
+  of a failed run mean. A validation rule, a state machine and a hook's plain
+  `throw` mark no sentence, so theirs is `innerRefusal.message`. A crash carries
+  neither. `message` and `code` are unchanged.
+
+### Patch Changes
+
+- 9970ce6: fix: small corrections to approvals, external imports and data pulls
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An out-of-office delegate named by email who is away too: a new request now
+    goes on to their own delegate, as it does when the delegate is named by user id.
+  - Importing an Oracle table keeps the decimal places of a `NUMBER(*,s)` column.
+  - A data pull that stopped part-way now says that the next run starts from the
+    beginning where no position is held.
+  - The published descriptions now say: a pull that reads from the start
+    a source that gives no next-page marker is recorded `degraded`; which connector connections are refused because
+    of their provider; that `connectorAuthFetch` must honor the `redirect` mode and
+    the timeout `signal`; and that a resubmit that was cut off holds its request
+    for ten minutes.
+- 437cdfb: feat(spec,approvals,lint)!: an approver's `organization` is retired: a save or a build refuses it, and a stored flow that carries it still runs
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Ruling-ref: 8274625330
+  Skills-docs: none — no published skill names the key
+  
+  <!-- adr-0087: registered approval-approver-organization-retired -->
+  
+  **BREAKING** `organization` on an approver of an `approval` node, in `approvers` or `fallbackApprovers`, looked the approver up in another organization of the same group. That worked under the `group` tenancy posture, which no deployment can request any more, and in a stack that runs without a tenancy service. Under `single` and `isolated` the step fails when it looks up an approver that carries the key. The key is now also refused, with a sentence that says what to change, by `defineStack`, `os validate`, `os build`, and the save and the publish of a flow. It is never dropped automatically, and `os migrate meta` lists it as a decision to take.
+  
+  FROM `{ type: 'position', value: 'cfo', organization: '$root' }` TO `{ type: 'position', value: 'cfo' }`: delete the key, and check that `type` and `value` name somebody of the organization the request belongs to. To have one company's request approved by somebody at the group, keep the companies as business units of one organization and name the group's position.
+  
+  - **A flow that is already stored or installed keeps running.** It loads with one finding for each such approver, in the startup log and on the flow's registration. Only the step that carries the key fails, when it looks up that approver, as before, and it now says what to change. The next save of the flow is refused until the key is gone.
+  - A request that is open at the upgrade keeps the approvers it was opened with, and can be decided.
+  - Removed from `@objectstack/spec/automation`: `APPROVER_ORG_SYMBOLS`, `ApproverOrgSymbol` and `approverTypeIsOrgScoped`. Each described this key only and has no replacement. `APPROVER_ORG_SCOPED` stays for now, and nothing reads it. Added: `APPROVER_ORGANIZATION_RETIRED`, the sentence above, and `APPROVER_ORGANIZATION_RULE_ID`, its rule in `AT_REST_TOLERATED_RULES`. The `ruleId` of a flow registration's `atRestFindings` can now be that rule.
+  - Removed from `@objectstack/lint`: the rule `approval-approver-cross-org-unsupported` and its constant `APPROVAL_APPROVER_CROSS_ORG_UNSUPPORTED`. The flow contract refuses the key on every approver type.
+  - Studio's approvers table shows Organization only on an approver that still has it, so that it can be cleared. Editing another column keeps it, and the save is refused until it is gone.
+  
+  The retirement kit: the `retiredKey()` tombstone, its entry in step 19 of the migration registry and the semantic entry `approval-approver-organization-retired`. There is no mechanical conversion.
+- 3aeb26d: refactor(types,trigger-schedule,runtime)!: scheduled work no longer carries the rule of the retired tenancy posture `group`
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the posture
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, metadata value or stored row changes; what leaves is one member of an exported type of `@objectstack/types` and the branches that read it, for a posture that a deployment cannot start with -->
+  
+  **BREAKING** for a host that builds a scheduled-work policy by hand. `ScheduledRunOwnership` of `@objectstack/types` is `'unscoped' | 'declared'`; `'per-record'` is gone. Fix: for a host with one organization write `posture: 'single'`, `requiresActingOrganization: false`, `runOwnership: 'unscoped'`; for a host with several write `posture: 'isolated'`, `runOwnership: 'declared'`, `requiresActingOrganization: true`, and declare `organization` on each scheduled flow and job. A policy that still says `'per-record'` is a type error; in plain JavaScript the value is no longer read: a scheduled flow or job that names no organization runs and carries none, one that names an organization runs as it.
+  
+  Nothing changes for a deployment. Under `single` a scheduled flow or job that names no organization runs and carries none. Under `isolated` it must name one or it is not scheduled. `OS_TENANCY_POSTURE=group` is refused at start with the same message as before. `os doctor` no longer describes what a scheduled flow owes under `group`.
+- fdda891: feat(service-messaging): a notification can be sent to the members of an ownership queue
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `notify` step could not name a queue, so a record parked in one told nobody: its members found new work only by opening the list. Two recipients now reach them:
+  
+  - `queue:NAME`: the members of that queue, one an app declares or one the organization made in Setup. Studio's recipient picker has a **Work queue** type that lists both.
+  - `queue_of:OBJECT:ID`: the members of the queue that record sits in, for example `{ dialect: 'cel', source: "'queue_of:crm_case:' + record.id" }`. A record that has an owner sits in no queue, so it names nobody.
+  
+  Each member gets one message, whichever member row (user, position, team, business unit) makes them one, and only members of the notification's own organization get it. A member row that names no such person (an address, a deleted user) is left out and logged. An empty queue and a name no queue has reach nobody, with a line in the server log, and do not fail the run; a member list that could not be read is logged as a failed read. Without `@objectstack/plugin-sharing` there are no queues, and the log says so. Nothing is sent unless a flow asks for it.
+  
+  Before, `queue:` and `queue_of:` were no selectors: the text was taken for a user id that no person has. A comment that mentions one still notifies nobody.
+  
+  For code that calls `emit()`: `callerPackageId` is a new optional member of `EmitInput`, the package a `queue:NAME` is read from when two packages declare a queue of that name. A `notify` step of a packaged flow sends it. `MessagingServiceContext` and `RecipientResolverOptions` take an optional `getOwnershipQueues`.
+- aa0da79: fix(service-automation): a scheduled pull reads through its own organization's connection
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A connector that signs in once per organization (`auth.grant: 'authorization_code'`) was not told which organization a mapping's pull runs for. Once two organizations had connected it, every pull through it was refused, although each job names its organization. The pull now hands the connector the organization its run is recorded under, as the connector node of a flow and the source test already do, so each organization's pull reads through that organization's connection.
+  
+  - The organization a job runs for must have connected the connector. If it has not, its pull is refused, and the message names the organization to connect.
+  - A pull whose run has no organization is unchanged.
+- 302932b: fix(service-automation,trigger-schedule): a scheduled run that pauses and fails later no longer counts as a success
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A scheduled flow, or one that acts on records by date, whose run paused (for an approval, a screen or a `wait`) was written down as delivered at the pause. When the run failed afterwards, its job stayed green, no later job run named it, and no `replay()` started it again.
+  
+  - **While the run waits**, its row in `sys_flow_dispatch` has the new outcome `waiting` and names the run in the new column `paused_run_id`. No tick, sweep or replay starts a second run beside it, not even with `force`; a replay is `degraded` and says that the run still waits. Several servers on one database need a shared cluster driver for this: without one, a server that finds no trace of a run twice, a minute or more apart, takes it for gone although another server may be going on with it.
+  - **When it ends**, the automation service writes the result, on whatever server and however the run ended. Completed, cancelled or refused counts as done, as before.
+  - **When it fails**, the next job run of the flow is `degraded` and names the run, once, although the run's own window has passed. The job's count of failures in a row stays as it was. Within the window a plain `replay()` runs it again, as it does for a run that failed at once.
+  
+  For code: `FlowTrigger.start`'s callback takes the claimed keys as an optional second argument, and answers `{ outcome: 'waiting', runId }` only to a trigger that handed them over. `FlowDispatchClaim.outcome`, as `readDispatch()` and `readDispatches()` answer it, can be `waiting`. `AutomationEngine.takePausedRunFailures()` is new, and a `FlowDispatchStore` of your own may implement the optional `settlePausedRun`, `releasePausedRun` and `readPausedClaims`; they and `read` are needed together, and without them a pause counts as delivered, as before. The contract's text has the rule, and `settle` must then also clear `runId`. A `SuspendedRunStore` of your own may implement the optional `parkedIds`, which answers which runs are parked without loading them.
+  
+  Update every server of an installation together: a server of an earlier release starts no second run by a timer, but a plain `replay()` of a cron flow there does not know `waiting`.
+- 4726a12: Help texts say what a field means instead of naming a column, a code key or a function
+  
+  68 field and object help texts in the system objects still carried names from the code, such as `readScope`, `adminScope`, `resolveToken` or `refused_count`. They now say in words what the field holds, and name another field by the label it has on screen, in all eleven languages. The help of a position assignment's **Business Unit**, for example, now says which records the position reaches and what an empty value means. Three texts that described the system wrongly are corrected: who stores values in the encrypted value store, where an identity provider's OIDC secret is kept, and what the last-used time of a share link is for. Only displayed text changes.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 63a5c22: fix(runtime): approving an AI agent's form answer a second time, or late, no longer fills the next form of the flow when both forms have the same node id
+  
+  Two forms of one run often share a node id: a flow and the flow it calls, both drawn in Studio, or a flow that comes back to its form. An approval of a handed-off `resume_run` was held to the node id alone, so the same approval sent again put the same values into the next form and moved the run on.
+  
+  - `ActionConfirmationHandOff.run` carries the optional `screenVisitId`: the one showing of the screen the run was on when the call was handed off (`ScreenSpec.visitId`), whether the agent's call named it or not.
+  - `dispatchActionResume` takes it back as `screenVisitId`, beside `screenNodeId`. When that showing is over the call is refused `409 RESOURCE_CONFLICT`, nothing resumes and the run stays where it is. That holds as well for a run that was restored after the flow it called had ended and only needs to be continued: an approval of the called flow's first form still continues it, one of an earlier form with the same node id does not. A run stored before forms had such an id is judged by the node id there.
+  - `IAutomationService.isSuspendedRunReadyToContinue` takes an optional third argument, `screenVisitId`. An automation service of your own that does not read it keeps judging such a run by the node id. MCP `resume_run` asks it too, so a late answer of the agent is refused there in the same way.
+  
+  **What a host does.** A host that serves in-app approvals (`IActionConfirmationService`) stores `run.screenVisitId` with the item and passes it back: `dispatchActionResume(kernel, { …, screenNodeId: run.screenNodeId, screenVisitId: run.screenVisitId })`. Until it does, and for an item stored without the id, the approval is held to `screenNodeId` alone, as before. Omit the key where the item has none: `null` and the empty string are refused `400`.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- 437ffc9: fix(service-automation): on a cloud-managed deployment, a connector with no credential names only the step its administrator can take
+  
+  A connector whose credential has no value says why. On a cloud-hosted environment that reason told the reader to set a server environment variable, add its name to `OS_CONNECTOR_ENV_CREDENTIALS`, or use the host's credential resolver, none of which an administrator there can do. It now names only Setup → Integrations & Developer → Connector Credentials, and the `PUT` route behind that page.
+  
+  A self-hosted deployment reads the same words as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- d960e5f: feat(runtime): a hook, an action or a job can notify the people who hold a position
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A script body had no way to send a notification, and neither a body nor a flow could address a position. An app that wanted to tell whoever approves payouts read the position assignments itself, and had to remember validity dates, bans and people who had left.
+  
+  - **`ctx.notification.send({ recipients, title, message })`**, under the new `notification.send` capability, sends one notification from a hook, an action or a job body. The door sends to the inbox only; other channels are a later decision. The input takes `recipients`, `title`, `message`, `topic`, `severity`, `related` and `actionUrl`; any other key, `channels` included, is refused, and so is a `topic` the deployment lists in `mandatoryTopics`. `os build` infers the capability. `os validate` refuses a hook or action body that calls it without one; a job body that does not declare it is refused by the runtime at the call. The recipients are those of a flow's `notify` step. An email address and a phone number are refused: use `ctx.email.send`. The answer is `{ id, delivered, enqueued, failed }`. The notification commits or rolls back with the write that runs the body.
+  - **`position:NAME`** is a new recipient, in a body and in a `notify` step: the people who hold that position in the notification's organization at that moment. An assignment that has ended or has not begun, a banned user and a person who left the organization are left out. A position nobody holds reaches nobody, with a line in the server log.
+  
+  There is no recipient for a capability. A user who may do something only through a permission set assigned to them directly is reached once they are put in the position.
+  
+  Nothing is sent unless an app asks for it. Before, `position:NAME` was no selector: the text was taken for a user id and reached nobody.
+- 4f30195: An approver is told why the flow stopped in their own language, no longer in that of the person who started it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The answer to a decision, to a screen's next step or to any other resume is in the language of whoever sent it: a hook's or an action's refusal, a text marked `locale: 'caller'`, a refusing `end`, the flow's closing message, the next screen. Before, a person who approved in English a step of a flow started in Chinese was told in Chinese why the next step stopped. On a run a record change started, an approver used to read the declared sentence and now reads its translation.
+  
+  The run's history keeps such a sentence as it was told: the refusal of an `end`, and a refused write's message in the run's error and step log, are in the language of whoever resumed that leg, for every later reader of the run. They used to be in the starter's.
+  
+  Who the run acts for and what it may read stay as they were, and it keeps the language of the person who started it for what comes later: a screen it waits at is stored in that language, and so is what it does later with nobody waiting for an answer, such as the steps after a timed wait.
+  
+  `ResumeSignal.locale` is new and optional. The resume route, `resume_run` and the approval doors send the request's language in it; a request body cannot. Code that calls `automation.resume()` for a person passes `ExecutionContext.locale`; without it the answer is in the run's own language, as before.
+- bc71754: fix(automation): a `map` over approvals goes on to the next item when an approver adds a note
+  
+  A `map` step that runs an approval for each item stopped at item two when the approver of item one added any output to the decision, even a text note, and could not read item two. The decision answered `RESUME_FAILED` and the run failed. The same held for a `map` or `subflow` step that hands a record's id on through `input`.
+  
+  Somebody who sends values while a run is under way is now asked to be able to read a record only where those values can be in what the step reads: the list of the `map`, or that one `input`. An item that a person's value can name is still read as that person, and the one who started the run is always asked.
+  
+  An approver is still asked about every item where the list is loaded or set after their answer: load the list before the first approval of the flow. The same holds where a `connector_action`, a `script` step with a `function` or a step of a plugin can still run after their answer. A flow that a step calls still begins with everybody its caller had by then. A run that waits while the server is upgraded asks everybody it had up to then.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 5fe871a: fix(i18n): mails, notifications, approvals, activity and refusals name the platform's objects in the reader's language, whatever languages the project declares
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, the menus and pages of the platform already read in the language a person picked. The sentences about the same records did not: a German reader of a project that declares English read English names, and a Traditional Chinese reader of a project that declares Simplified Chinese read Simplified ones.
+  
+  - A mail, a notification, an approval, an activity line, a refused write, a formula's `label()`, the currency lock, the upload page, the share page and the knowledge source list now name the platform's objects, fields, options, permission sets and positions in the reader's language.
+  - A sentence the platform ships in Traditional Chinese reaches a Traditional Chinese reader of a project that declares Simplified Chinese. Where only the project's Simplified text exists, they read that, as before. So a sentence the project reworded in Simplified Chinese alone no longer replaces the platform's Traditional one for them: reword it in `zh-Hant` too.
+  - The names of a package that declares `i18n` stay in the languages it declares.
+  - A package that declares no `i18n` and ships a Simplified Chinese translation of its own is named to a Traditional Chinese reader as the screen names it: its Traditional translation, else the text as written.
+  - German: the field that says who created an import job or a file is "Erstellt von", the words the platform uses for it everywhere else.
+  
+  `@objectstack/types` exports `readerTranslation`, `readerTranslationTables`, `itemTranslationTable`, `readerLocale`, `readerLocaleAmong`, `readerTextLocale` and `readerText`. Code that names metadata to a person asks them instead of building a table from `getLocales()`.
+- 27538f2: fix(messaging): a recipient named by email is found in any letter case
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A recipient of a `notify` step, of any other notification, and the `escalateTo` of an approval step whose escalation only notifies, given by email, names the account that carries the address, whatever the letter case. `Mail@Example.com` named nobody where the account was `mail@example.com`: an inbox step failed, a computed address failed on email too, and a step that names both channels sent the mail and left the inbox empty.
+  - An account spelled exactly as written comes first, then the one stored in lower case, as sign-up stores every address. An account stored in mixed case is sure to be found by its exact spelling only, as before.
+  - An address no account carries is answered as before. Where the notification belongs to an organization, an address of a user outside it gets the same answer as one nobody holds.
+  - The addresses of one notification are read together instead of one by one, so a step with many recipients is faster.
+  - An approver from a `field` or an `expression` given by email now follows that person's out-of-office delegation, as a `user` approver does.
+  - `@objectstack/core` exports `accountIdsByAddress` and its type `AccountsByEmailRead`: which account each address of a list names for a recipient.
+- fb8a746: feat(automation): a host can supply the `fetch` connector authorization requests are sent with
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `AutomationServicePlugin` takes a new optional option, `connectorAuthFetch`. The service sends these requests with it:
+  
+  - the token request of an `oauth2` connector instance: client credentials, code exchange and refresh;
+  - the exchange of an `app-credential` instance;
+  - the discovery and client registration requests of an `mcp` instance.
+  
+  ```ts
+  new AutomationServicePlugin({ connectorAuthFetch: myFetch });
+  ```
+  
+  Without the option the global `fetch` is used, as before. The calls of a connector's own actions are sent by its provider, not with this option.
+  
+  Connecting an `authorization_code` instance whose provider no installed plugin registers now answers `400 VALIDATION_ERROR` and says which plugin the operator has to install. Reading its connection answers the same when nothing is stored, and a callback that was waiting is refused before its code is used. A stored connection can still be read and revoked.
+- 98454d1: fix(console): six places in Setup and App Studio show names instead of stored values
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Delivery Log and Notification Events** show a notification's topic and channel by name, in the reader's language. The stored value is in the tooltip. A topic that no feature names is shown as stored, muted. The lists of notification preferences and notification templates gain the same names.
+  - **Approval History** names the people in the comment of an out-of-office hand-over, and says what an overdue request's escalation does and to whom: "Hand over to Mei" where it read `reassign → usr_…`. Names are looked up when the row is shown, so a renamed person reads by today's name. A person who was deleted or may not be read is "an unknown person". The timeline of a request says the same of its escalation. What is stored does not change.
+  - **Preview Terms**, and the knowledge source fields of search terms and of Knowledge Sync Status, say where to read the source's name instead of how a package's source is spelled.
+  - **App Studio**: an empty list of a type that is only made in an app says "These come with apps and can't be created here." Another list that offers no New says that it can only be viewed here. The Object column of the form list shows the object's label.
+  - **Setup pages opened from App Studio** draw the way back as an arrow with its words, also on a phone. On Public Forms it takes the place of the link that creates a form in App Studio.
+  
+  `notification-topic` and `notification-channel`, until now only the widgets of a form, have a read face over a text field. `approval-note` is a new field widget, on the comment of an approval action. A record page passes the new cell prop `wholeText`, by which that face shows a long note in full there; a list keeps one line.
+  
+  The Chinese help of a sync run's drift field loses a stray space.
+- 26f9058: fix(cloud-connection)!: a package with a flow the runtime cannot register is no longer installed
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says what the install door does with a flow that cannot be registered
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling or stored shape changes: the checks are the ones the automation engine has always registered a flow by. What narrows is which packages the install door takes, and nothing that is installed already is read or rewritten. -->
+  
+  **BREAKING** A managed `POST /api/v1/marketplace/install-local` refuses a package, and an upgrade to one, that has a flow the automation engine cannot register, with `422 INVALID_METADATA`. Examples are a `script` node whose body has no source, and an `api` flow that names no secret. The message names the flow and the reason, `error.details.refusals` lists every flow at fault with its place in the package, and nothing is installed or written. A dry run answers the same. Until now such a package was installed with `200`, the flow was refused with one line in the log, and running it answered `404`.
+  
+  - **Still installed:** a flow that only waits for something to be set up (a `config.secretRef` with no value yet, a connector without credentials, a node type or a subflow another package brings), and a flow the package ships switched off.
+  - **Unchanged:** an unmanaged install and a customization package, which already refuse such a flow as they save it, and a deployment without the automation service.
+  
+  Whom this reaches: packages whose artifact was made by hand, and packages built on an older release under a rule that has been tightened since.
+  
+  It also reaches one package that works today: one that ships a broken flow which the customer has replaced in the paired `.custom` package. The replacement runs, but a reinstall of that package, or an upgrade that still carries the broken flow, now answers `422`. The installed version and the replacement go on running; the package's author repairs the flow.
+  
+  The order of two steps now matters: update a plugin before installing a package whose flow uses a config key only its newer version knows, and upgrade a package that retypes a field before installing one whose flow reads that field by its new type.
+  
+  FROM a package with a refused flow TO one that installs: repair the flow the message names, build the package on the current release, and publish it again. A version that is installed already goes on running and still loads at a restart, with that one flow unavailable as before: only its install, its reinstall and its upgrade to another broken version are refused.
+  
+  `AutomationEngine.judgePackagedFlow(name, definition, objectFields?)` is new: what registering a package's flow would answer, with nothing registered.
+- e1d1a5b: fix(service-automation): a flow made in Studio reaches its own package's connector when two packages hold the name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A connector whose name does not start with its package's prefix keeps that name when the package is duplicated, so two packages then hold it. A flow made in Studio that calls it failed in both packages, the original included: "The connector ... is held by 2 packages in this environment and the caller names no package".
+  
+  Such a flow now calls the connector of the package it is stored in, or the one its package's dependencies hold. A name only one package holds resolves as before. A flow that belongs to no package is still refused while two packages hold the name.
+  
+  Nothing has to be changed or saved again: flows that were refused for this reason run after the upgrade.
+- 42d6800: fix(automation): a loop over many records no longer fails after all of its work is done
+  
+  A flow whose loop ran more than about 120,000 steps in total (for example 70,000 items with two steps each) did every pass and stored every change, and was then marked as failed with `Maximum call stack size exceeded`. The steps after the loop did not run, and running the flow again did the work twice.
+  
+  A loop now runs up to its limit of 100,000 items whatever number of steps its body holds, the flow goes on to the steps after it, and the run is marked as completed. A loop that fails on a late item now shows that item's own error, and its run totals count the steps done before it. The same holds for a loop inside a loop and for a loop inside a try/catch step.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 2c590e0: fix(automation): a packaged flow or action switched off on one replica stops on every replica
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - With several replicas over the redis cluster driver, switching a packaged flow or action off or on took effect only on the replica that served the request; the others kept the old state until they restarted. Every replica now follows within seconds, with no restart: a flow's trigger is unbound or armed there too, and a switched-off action answers `ACTION_DISABLED` there too.
+  - Each replica also reads the switches from the database again every 30 seconds, whether or not Redis is reachable, so a switch made during a Redis outage reaches every replica within 30 seconds of being made. When the connection returns, each replica reads them at once.
+  - One replica, or the in-process cluster driver, works as before: no message, no timer, no extra read.
+  - `@objectstack/core` exports `MetadataActivationClusterSync`, with its option and payload types, and the constants `METADATA_ACTIVATION_CLUSTER_CHANNEL` and `METADATA_ACTIVATION_REREAD_MS`. `AutomationEngine` has `attachFlowActivationPubSub()` and `resyncFlowActivationPubSub()`, and `ObjectQL` has `attachActionActivationPubSub()` and `resyncActionActivationPubSub()`; `MetadataClusterBridgePlugin` calls them.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [60ac6b8]
+- Updated dependencies [0c0078b]
+- Updated dependencies [05f252a]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [8b694a2]
+- Updated dependencies [67a44af]
+- Updated dependencies [4faf763]
+- Updated dependencies [a7473bc]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [85a7bb0]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [24c595b]
+- Updated dependencies [4048c82]
+- Updated dependencies [8296b7c]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [3a9ac08]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [5cce92e]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [af22a25]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [46476b7]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [224fb08]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3680894]
+- Updated dependencies [3287297]
+- Updated dependencies [2db828a]
+- Updated dependencies [9d3e216]
+- Updated dependencies [bf7eb47]
+- Updated dependencies [818cffa]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [ef83862]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [6aad288]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [e1792a8]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [fc9f3a4]
+- Updated dependencies [48a77b4]
+- Updated dependencies [7ed780f]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [5fe871a]
+- Updated dependencies [dfb8af1]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [f211048]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [8b894cb]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [cfca57f]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [1a724e2]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [a77e0c7]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [5517ee6]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [b312b75]
+- Updated dependencies [0790d3a]
+- Updated dependencies [d74f4a1]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [645460a]
+- Updated dependencies [ee3c5f9]
+- Updated dependencies [e870cd7]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [bf034e4]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [cd6d813]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [fd8c895]
+- Updated dependencies [50c00ff]
+- Updated dependencies [6be4052]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [b804e76]
+- Updated dependencies [7548772]
+- Updated dependencies [e492bc6]
+- Updated dependencies [f8a8172]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [c4407f0]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [4d4be29]
+- Updated dependencies [6630475]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [e453749]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [0556c9d]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [40cae63]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [b68d7e9]
+- Updated dependencies [184bd8c]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [59a1ab3]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [7067b7c]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [1825048]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [edbb3a9]
+- Updated dependencies [caf4435]
+- Updated dependencies [830d98d]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/metadata-protocol@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/objectql@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/platform-objects@19.2.0
+  - @objectstack/plugin-auth@19.2.0
+  - @objectstack/formula@19.2.0
+  - @objectstack/service-cluster@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

@@ -1,5 +1,416 @@
 # @objectstack/rest
 
+## 19.2.0
+
+### Minor Changes
+
+- 479b934: feat(metadata): the object read names the references a delete clears
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  `GET /meta/object/:name`, and an object in the app bundle, serve `clearedReferences` beside `cascadeDeleteObjects`: one `{ object, field }` for each field of another object that a delete of one of its records empties while the record holding it stays (a `lookup` or `tree` by default). A client can then say what a delete unlinks without a copy of the delete rule. A `restrict` relation and a required single-value field are not named, because they refuse the delete, and the list covers the deleted record only, not the records its cascade deletes.
+  
+  The list is filtered for the caller. A reference held in an object or a field they may not read is left out, and when that cannot be evaluated the key is absent. So a list, `[]` included, is what that caller may be told, not everything the delete clears, and an absent key never means that nothing is cleared.
+  
+  `IObjectQLEngine` gains the optional `getClearedReferences(objectName)`, which answers the unfiltered list. A door that serves it must filter it first. `MetaItemAnswerSources` in `@objectstack/rest` gains the optional `resolveClearedReferences`. A transport of your own that calls `createMetaItemAnswer` keeps compiling and serves no list until it supplies it.
+
+### Patch Changes
+
+- 0c0078b: feat(rest): the audit trail of an item can be read by package
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill teaches the audit or the history read of a metadata item
+  
+  - `GET /api/v1/meta/:type/:name/audit` takes `?package=`, for the types `/history` takes it on: the records of that package's item, including the changes saved in its customization package, while they are still a draft and after they are removed too. `limit` counts those records. Where two packages hold an item of the same name, this is how to read either trail. Naming no package answers as before: for a dashboard, app, book, doc or view two packages hold it is refused `409` with both named.
+  - A record that names no package belongs to the item while one package holds the name, a package that ships it in code or stores only a draft of it included. Otherwise it is left out, unless it was recorded as the environment's own and that stored item is the one the package serves, and `omittedWithoutPackage` in the answer says how many were. Old records are never assigned to a package by guess.
+  - In Studio the audit log opens for the package the item is opened under. Two dashboards of the same name each show their own records, where the tab used to show an error, and the panel says how many records were left out.
+  - The record of a save refused because the item had changed meanwhile (`metadata_conflict`) now names the item's package. A delete that names an empty package records none.
+  - A record still names no package where it was written before records carried one, where a refused write named none, where the lock refused a write that named none, and where a draft save that named none was given a parent version by the caller. An item that belongs to no package is recorded as the environment's own.
+- 404eae1: Clause-②: no
+  Metadata-protocol: none
+  
+  A package list or a single package answers with less work: the comparison that names what an export serves in part runs for an export only. No answer changes.
+- 1e512c5: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A package export names each item that it holds only in part. An account that may export a package but may not read every item whole (`setup.access` without `manage_metadata`) is served an action without its code, a skill without its instructions or an app without some menu entries. The export carried such an item and said nothing. Its `leftOut` list now names the item under the new reason `served_in_part`, and `os package export` says that the package is not complete and which account to export with. Nothing of the missing part is shown. An account that reads every item whole gets the same file as before.
+- 1bfadf1: fix(i18n): a translation a company stored is shown instead of the label it changed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  A company renames a field of an installed app to `Full name` and stores `姓名` as its Chinese name. The server answered `Full name` to every reader, Chinese ones too: in the object it serves, in the error for an empty field, in the header of an exported file. Now a reader of Chinese gets `姓名`, and every other reader `Full name`.
+  
+  | The field was renamed, and for the reader's language | Before | Now |
+  |---|---|---|
+  | nothing is stored | the new name | the new name |
+  | the package ships a translation of the old name | the new name | the new name |
+  | an installed package gave the new name and ships its translation, and nothing is stored | that package's translation | that package's translation |
+  | an installed package gave the new name, and a translation is stored in the environment | **that package's translation, or the new name where it ships none** | the stored translation |
+  | the company gave the new name, and a translation is stored in the environment | **the new name** | the stored translation |
+  | it is the language the object is written in | the new name | the new name |
+  
+  The same holds for the other changed texts of an object: its own name and description, a field's help, an option, a list view, a related list and the message of a validation rule. The error for a rejected write and the rule served with the object show one sentence.
+  
+  An object that was read in Chinese and saved back keeps `Full name` as its name. The translation is not written in its place.
+  
+  **What to do after the upgrade.** A translation that was stored before a later rename is shown again, for it is stored for that field, not for one wording. Where a renamed text now reads as an older name in some language, change the name in App Studio in that language, or delete the text from the `translation` item that holds it.
+  
+  **For code that provides the `i18n` service.** `II18nService` has a new optional method, `getAuthoredTranslations(locale)`: the stored translations of one language, without the shipped ones. Both engines of the platform have it. With a service that lacks it, a changed label is shown as written in every language, as before.
+- 556bb39: fix(recycle-bin): an optional link of a restored record comes back empty when its record is gone
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-interface-only ui/packages/i18n/src/locales/en.ts#TranslationKeys) the key type of the console's own translation catalogue: no Zod schema, no spec declaration and no stored metadata reads it, so the compiler is the channel that reaches every caller -->
+  
+  A record in the recycle bin kept its links while the records they point at were deleted. Restoring it brought back an optional link to a record that no longer exists, and nothing said so.
+  
+  - An optional `lookup` or `tree` field whose record is gone now comes back empty. A `lookup` with `multiple: true` loses only the records that are gone. A required lookup refuses the restore when none of its records is left, and comes back as it was otherwise, as before.
+  - If the other record is in the recycle bin too, restoring it fills the link again, unless somebody changed the field since. The bin is searched up to 2,000 entries for a record that went as a line of another one.
+  - The answer of a restore has a new optional key, `emptied`: a list of `{ object, id, field }`, one for each field that lost a record, also a multi-valued one that still holds others. It is absent when there is none. A field the caller may not query is left out. `RecycleBinRestoreReport` in `@objectstack/client` declares it.
+  - In the Console, the message after a restore names the fields of that list.
+  - `beforeRestore` and `afterRestore` hooks, roll-ups and the `data.record.restored` event read the record with those fields empty.
+  
+  Columns the platform fills in (who created a record, who owns it, its organization) and `user` fields come back as they were, and so do an optional link whose store cannot be read at that moment and the lookup of an amount's `homeAmount.rateFrom`, since emptying it would change the exchange rate of the amount. Records restored by an earlier version are not changed.
+  
+  The strings of Setup's Cloud Connection panel (`cloudConnection.*`) left the language packs (all eleven) for the lazy namespace `@object-ui/i18n/namespaces/settings-pages`, to keep the Console's first load under its size limit: the English pack's chunk goes from 80,606 to 80,182 gzipped bytes. The panel shows a skeleton until its strings are in. Every string is still in every language and no text changed.
+  
+  **BREAKING** (`@object-ui/i18n`, TypeScript and the pack modules): the package entry's `en`, the exported `TranslationKeys` (`typeof en`) and the pack modules `@object-ui/i18n/locales/<code>` no longer hold `cloudConnection`. A `t()` call that names one of its keys still compiles, since its key is a `string`. A component outside those pages that reads one calls `useSettingsPagesNamespace()` (from `@object-ui/i18n/namespaces/settings-pages`) and renders it once the answer is `ready`; code that reads the catalogue objects directly imports the language from `@object-ui/i18n/locales` instead (`builtInLocales`, or one by name, such as `en`), where each is complete.
+- bad4860: feat(rest): an app gives the example value of a text column in the import template
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  In the import template (`GET /data/:object/export?template=true`), the example cell of a text, email, URL or phone column now shows the field's `placeholder`, in the caller's language. A field that holds an ISO week can show `2026-W46` there instead of the word "Sample".
+  
+  - A field without a `placeholder` shows the same example as before.
+  - A `placeholder` is not used when the field's length, its `valueDomain`, the format of its type or a `format` validation rule on it refuses it. So write a value, not "e.g. 2026-W46".
+  - It is shown only for a field the caller may read.
+  - The example row is imported when it is left in the file, as before. An example that satisfies a rule is then stored, where "Sample" was refused.
+  - In the template of an import mapping, a column that is joined into one field keeps the platform's example, and so does a part of a split column whose placeholder holds the separator.
+  
+  A field's translated `placeholder` (`objects.OBJECT.fields.FIELD.placeholder` in a translation bundle) is now applied to the object the server answers, so forms show it too. Bundles could carry the key before, and nothing read it. A field that authors no `placeholder` gains none, and saving an object read in another language keeps the authored text. `os i18n extract` and `os i18n check` now also ask for the translation of a `placeholder` that a `fieldPatches` entry of an extension writes.
+- ae75db0: feat(rest): the import template shows what the app says about each field
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The instructions sheet of the import template (`GET /data/:object/export?template=true`) has a new column, "Description", to the right of "How to fill it". It shows the field's help text in the caller's language, the same line the record form draws: `inlineHelpText`, or `description` where the field has no `inlineHelpText`. A person who fills the file now reads the expected spelling, the unit or the tax basis before the import.
+  
+  - The template of an import mapping shows it too. A column that is split into several fields names the field before each text.
+  - A template in which no field has a help text has no such column.
+  - The text is shown only for a field the caller may read.
+  - The lists behind the dropdowns start one column further right on that sheet.
+- 9c6edae: fix(spec)!: the batch request schema refuses a `matchFields` inside `options` or on a row, as the server does
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  `BatchUpdateRequestSchema` and its published JSON Schema now say what `POST /api/v1/data/:object/batch` already answered: `matchFields` stands beside `operation` and `records`, and inside `options` or on a row of `records` it is refused. Before, the schema dropped the key there without a word, so the API reference did not mention the rule and another implementation of the protocol would not know it.
+  
+  The refusal is one issue at the place of the key, with the repair in its message and `params.code` `INVALID_REQUEST`. The rule is exported as `misplacedMatchFieldsRefusal` from `@objectstack/spec/api`, and the protocol asks the same function, so the HTTP door and a caller in process get one code and one sentence: `400 INVALID_REQUEST`, as in 19.1.0.
+  
+  **BREAKING** for code that parses a batch request with `BatchUpdateRequestSchema` itself: a body with the key in one of these places no longer parses, and the `BatchUpdateRequest` type refuses it. Over HTTP it was refused already. A request that has this fault and a second one is now told of this one first, with `INVALID_REQUEST`: where the second is an empty `matchFields` on the request, or one on another operation, a row with an `id` beside it, too many rows, an empty `expectedVersion`, a bad `Idempotency-Key` on an atomic batch, or an object that is not registered (`404` before). An unknown `operation` or a value of the wrong type still answers `VALIDATION_FAILED`.
+  
+  FROM `{ "operation": "upsert", "records": [...], "options": { "matchFields": ["erp_ref"] } }` TO `{ "operation": "upsert", "matchFields": ["erp_ref"], "records": [...] }`. On any other operation, or where the key already stands beside `operation` and `records`, delete the stray one.
+  
+  `@object-ui/types` keeps the `not` of such a field on the schemas it derives from the spec.
+  
+  <!-- adr-0087: not-required (already-registered batch-record-external-id-retired) that entry prescribes the same destination, the request-level matchFields; this key was never declared in the two places, nothing stored carries a batch request, and no rewrite tool has anything to do -->
+- ff843bd: feat(automation): a `script` step of a flow can carry its script, which runs in the sandbox
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `script` step could only call a function that the app's code registers, so a flow made in Studio could not compute anything beyond a formula. It now takes the script itself in `config.body`, in the shape of a hook's or an action's body:
+  
+  ```ts
+  config: {
+    body: { language: 'js', source: 'return ctx.input.days * 2;' },
+    inputs: { days: { dialect: 'cel', source: 'record.days' } },
+    outputVariable: 'doubled',
+  }
+  ```
+  
+  - The script reads `ctx.input` and returns a value. It computes only: `body.capabilities` may name `log` and `crypto.uuid`, and the records are read and written by the other steps of the flow.
+  - A step has a `body` or a `function`. A step with neither, or with both, is refused when the flow is saved, as before for one without a `function`.
+  - A script that throws fails the step with its own sentence, so a `fault` edge or a `try_catch` catches it.
+  - `os validate` and the save refuse a script that does not compile (`flow-script-body-does-not-compile`) or that calls something it may not (`flow-script-capability-undeclared`).
+  - `OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1` stops the scripts of flows written in the environment. The scripts that an app's own code ships keep running. A server that already sets `OS_DISABLE_AUTHORED_HOOKS` and `OS_DISABLE_AUTHORED_ACTIONS` has to set this one too: neither covers a flow.
+  - The text of a script is served to people who may author metadata, as that of a hook, an action and a job is. Everyone else is served the flow without it.
+  - In Studio, the step's panel has a Script box and the two capabilities.
+- 14cb1d3: fix(i18n)!: the platform's menus and system fields read in the person's language, whatever languages the project declares
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered platform-column-label-duplicate-in-platform-languages -->
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, a person who picked that language read the Setup, Account and Workbench menus, the platform's objects and the metadata forms in English, although their translations ship and are loaded. A `/meta` read now serves them in every platform language.
+  
+  - A reader of Traditional Chinese in a project that declares Simplified Chinese gets the platform's text in Traditional Chinese.
+  - The system fields (Owner, Created At and the others) have a label and a description in all eleven platform languages. Seven had none and read in English: Traditional Chinese, Arabic, French, Brazilian Portuguese, Russian, German and Korean.
+  - The project's own objects, views and apps are served as before, and `GET /i18n/locales` still answers the declared languages.
+  - A chart or report that groups the platform's records by an option field names its groups in the same language as the field's options.
+  - An invitation mail names the invited person's role in the language of the mail.
+  - A platform object saved from a session in one of these languages stores its source text, not the translation.
+  - A save already puts a label back to its source text when the label equals the source's translation in some language. It now looks in all eleven platform languages, not only the declared ones and the four above. So an `owner_id` somebody renamed to `Eigentümer` in Studio is stored as typed today, and goes back to `Owner` at its next save or when the stored rows are migrated. On a platform object, `Email` renamed to `E-Mail` goes back the same way. A label that is no translation of the source stays as typed.
+  
+  **BREAKING** for an app with a visible field whose label is the platform's own name for `owner_id`, or for a `created_*` / `updated_*` column, in one of those seven languages. `os validate`, `os build`, `os lint` and the metadata publish door now refuse it as `field-label-duplicate`, because a reader of that language sees two columns of one name. English, Simplified Chinese, Japanese and Spanish were already compared. For example, `account_manager: Field.text({ label: 'Eigentümer' })` built before and is refused now: a German reader sees `owner_id` as Eigentümer too.
+  
+  Fix, any one of these:
+  
+  - give the field another label;
+  - give the field a label of its own in that language, in a translation bundle, and list the language in `i18n.supportedLocales`;
+  - give the platform column another label in that language, in a translation bundle (`objects.OBJECT.fields.owner_id.label`), and list the language in `i18n.supportedLocales`;
+  - set `hidden: true` on the field readers should not see.
+  
+  A translation in a language that `i18n.supportedLocales` leaves out passes the check but is not served on your objects, so the reader would still see two columns of one name.
+  
+  An app already installed keeps being served. Its next build or publish is refused until one of the two labels changes.
+- 2a37b2e: fix: five server answers name the right cause
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **MCP over stdio:** when the owner of the key is banned during an open session, every call is refused with `401 UNAUTHENTICATED`, as REST refuses the same key. It was a bare error without a code, which a client read as a server failure. Nothing was served before either.
+  - **Analytics on a datasource that is not connected:** the answer is `503 ERR_DATASOURCE_UNAVAILABLE`, as the data API answers it. It was `500 ANALYTICS_QUERY_FAILED`. `DatasourceUnavailableError` now carries `status: 503`; the data API's answer is unchanged.
+  - **A condition on a column the table lacks:** when the request is not shown to have named the column, the `400 INVALID_FILTER` no longer tells the caller to correct their filter. It says that the condition may come from an access rule, and whom to ask. A column that the request did name is reported as before.
+  - **Update by id with no active organization:** it is refused with the `403 PERMISSION_DENIED` that a create gets, which names the missing organization. It was "not found", or "no access to this record". The answer is the same for every id. A delete answers as before (ADR-0123 D2).
+  - **`limit: 0` on a grouped query:** it answers no group, with `total` the number of all groups, as `limit: 0` on a list answers no record. It answered every group: a caller that sends `limit: 0` with groups and reads the rows gets none from now on, and leaves `limit` out to read them all.
+- 5fe871a: fix(i18n): mails, notifications, approvals, activity and refusals name the platform's objects in the reader's language, whatever languages the project declares
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, the menus and pages of the platform already read in the language a person picked. The sentences about the same records did not: a German reader of a project that declares English read English names, and a Traditional Chinese reader of a project that declares Simplified Chinese read Simplified ones.
+  
+  - A mail, a notification, an approval, an activity line, a refused write, a formula's `label()`, the currency lock, the upload page, the share page and the knowledge source list now name the platform's objects, fields, options, permission sets and positions in the reader's language.
+  - A sentence the platform ships in Traditional Chinese reaches a Traditional Chinese reader of a project that declares Simplified Chinese. Where only the project's Simplified text exists, they read that, as before. So a sentence the project reworded in Simplified Chinese alone no longer replaces the platform's Traditional one for them: reword it in `zh-Hant` too.
+  - The names of a package that declares `i18n` stay in the languages it declares.
+  - A package that declares no `i18n` and ships a Simplified Chinese translation of its own is named to a Traditional Chinese reader as the screen names it: its Traditional translation, else the text as written.
+  - German: the field that says who created an import job or a file is "Erstellt von", the words the platform uses for it everywhere else.
+  
+  `@objectstack/types` exports `readerTranslation`, `readerTranslationTables`, `itemTranslationTable`, `readerLocale`, `readerLocaleAmong`, `readerTextLocale` and `readerText`. Code that names metadata to a person asks them instead of building a table from `getLocales()`.
+- 719a504: fix(console): a form page leaves out a tab or step whose every field is withheld from the reader
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A form opened at `/forms/:name` no longer draws an empty tab, wizard step or card for a section when the reader may not see any of its fields, whether the section lists them or names their field group. A section its author left empty stays, and so does a wrong field or group name for an author.
+  - `GET /api/v1/forms/:slug` leaves out a section when none of its fields can be served to a public form (lookup, master-detail, user and server-managed fields). It used to send the section with `fields: []`. A section authored without fields is still sent, and what the submit accepts is unchanged.
+  - `@object-ui/plugin-form` exports `unresolvedGroupHandoff` and the type `UnresolvedGroupHandoff`, from the package root and from `/core`.
+- cd6d813: fix(metadata-protocol): "Used by" names the flows, mappings and datasources that use a connector
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `GET /api/v1/meta/connector/NAME/references` answered an empty list for every connector, and Studio's "Referenced by" tab showed that as "Safe to delete." beside the delete button, while a flow was calling the connector.
+  
+  The answer now lists each item that names the connector: a flow with a step that calls it (`connectorConfig.connectorId`, a step inside a loop or a branch included), a mapping that pulls through it (`connectorSource.connector`) and a datasource that borrows its credential (`external.connector`). The references query follows the read permission of stored metadata types: an item of a type the caller may not read is answered as a row with an empty `name` and no `label`. A connector that none of these names is still answered with an empty list.
+- fd8c895: feat(core,rest,client,app-shell): the ban dialog counts the approval requests waiting on the person and can hand them over
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An administrator who bans a leaver now sees how many approval requests wait for that person, beside the records they hold, and the optional hand-over moves both to somebody else. Each request is reassigned under the rules of the Reassign action: the administrator needs the authority to reassign it, the new approver is notified, and the history records it. A request that may not go to the chosen person stays and is listed with the reason.
+  
+  `GET /api/v1/security/users/:id/assigned-work` and `security.assignedWork.count` report them as one more row (`object: 'sys_approval_request'`, `field: 'pending_approvers'`), included in `total`; the transfer call moves them, and its `objects` filter takes that name. Its answer gains `unreadable`, which names `sys_approval_request` when the approvals could not be read. A client that treats every `object` in the answer as an app object will meet this one. A deployment without the approvals plugin answers as before.
+- 5a2a148: fix(rest): a recycle-bin restore that a hook refuses with `VALIDATION_FAILED` answers with the hook's own sentence
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `POST /data/:object/recycle-bin/:entryId/restore`: when a `beforeRestore` or `afterRestore` hook refuses with the code `VALIDATION_FAILED`, the answer carries the sentence the app wrote, as it already did for any other code and as a create or an update does. Before, the answer was `hook 'NAME' threw: Error`. The status stays 400.
+  - A hook that crashes while its error carries `VALIDATION_FAILED` is answered as a server fault (500) and its text goes to the log only. Before, its text was sent to the caller with status 400.
+- 76050a4: fix(apps)!: an app in which a person can open nothing is no longer offered to them
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING** for a person, or a client, that relied on `GET /api/v1/me/apps` to list every app the person may enter: a served-answer narrowing, shipped as `patch`. The list, and with it the app menu, the workbench and the app a sign-in lands on, leaves out an app whose menu holds nothing the person can open: an object they may not read, a dashboard or report they are refused all the data of, no menu at all. No request is refused, and `GET /api/v1/meta/app` is unchanged.
+  
+  - FROM: an app whose only entry is an object was listed for a member who may not read that object, and opening it said "No access yet".
+  - TO: it is not listed for them. To keep an app in front of everyone, give its menu one entry everyone can open, such as a page or a link. To keep it in front of the people who use it, grant them its objects; they see the app after they refresh the page.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is which apps one answer lists, and whether an app should be in front of everyone is its author's choice, which no rewrite of the metadata can read -->
+  
+  - **Administrators** keep every app. Whoever holds `setup.access` or `studio.access` is offered an app whatever its menu leaves them, so a newly installed app is there to be granted.
+  - **Hidden, not closed.** A link to the app still opens it.
+  - **Without `@objectstack/rest`** the list stays as it was: a host that mounts `@objectstack/plugin-hono-server` alone has nothing that reads the menus.
+- f07a26f: fix(rest): the app menus open sooner where the database is far away
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Before it serves the app menus, the server reads every dashboard and report they name, and the datasets behind them, to leave out the entries a person may read nothing of. It keeps what it read for up to 30 seconds. It read them one after another, so with a remote database each dashboard in the menus made the next request after that wait longer. They are now read at the same time. Who is served which entry does not change.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [24c595b]
+- Updated dependencies [8296b7c]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [a063e81]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3680894]
+- Updated dependencies [3287297]
+- Updated dependencies [2db828a]
+- Updated dependencies [9d3e216]
+- Updated dependencies [bf7eb47]
+- Updated dependencies [818cffa]
+- Updated dependencies [75a9c93]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [b81fad2]
+- Updated dependencies [5fe871a]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [fd8c895]
+- Updated dependencies [50c00ff]
+- Updated dependencies [6be4052]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [b804e76]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [3d54f13]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/platform-objects@19.2.0
+  - @objectstack/observability@19.2.0
+  - @objectstack/metadata@19.2.0
+  - @objectstack/service-package@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

@@ -1,5 +1,317 @@
 # @object-ui/plugin-list
 
+## 19.2.0
+
+### Patch Changes
+
+- 35ea9e4: fix(plugin-list): a list tab whose rule is "is any of" with an empty list no longer shows every record
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A preset tab of a list whose rule reads `{ field, operator: 'in', value: [] }` listed every record: the list dropped the rule before it asked the server. It now sends the rule as written, and the tab shows no record, as the same rule does in a view's own filter. `not_in` with an empty list is sent too, and matches every record. Inside an "any of" group (`{ or: [...] }`) either rule made the list fail to load with a 400; the group now loads.
+  
+  On a field that holds several values, such as a tags field, the server refuses `in` and `not_in` whatever the list holds, so such a tab now shows "This view’s query was rejected" where it listed every record. Use `contains` there, one rule per value.
+  
+  A filter a person empties, in a dropdown chip or in the Filter panel, still means no filter.
+  
+  For code that calls the exported `normalizeFilterCondition` or `normalizeFilters`: a condition with an empty list comes back as it was given, where it was `[]` or left out.
+- 90963c1: feat(console): Setup pages that the system keeps say what they are for
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Page header.** In Setup, a page that lists what the system keeps (`managedBy: 'system-data'` or `'engine-owned'`, such as Search Terms or Knowledge Sync State) shows the object's description under its name all the time. It wraps instead of being cut, and on a phone it stands under the page's top row. It is no longer repeated in the ⋮ menu. Every other list keeps its description in ⋮.
+  - **Empty state.** An empty Search Terms page offers **Preview Terms** beside the add-record button, to readers who may run it. For this, `ListView` takes a new optional React prop, `emptyStateAction`: a node that the host draws in the empty state of a list that no search or filter of the reader emptied. Without the prop, nothing changes.
+  - **Settings pages.** Mail, SMS, company, localization, sign-in, file storage and AI settings say what they are for, when to change them, and whether they affect the whole system or only this organization, in all eleven languages.
+- 9a13583: fix(console): Setup says names where it showed stored values (#47960)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The sharing rules an application ships are listed in the words of the rule form: the kind of recipient, who it is, and the access level. A rule for the business unit on a record says so, where it read like a rule for a user.
+  - The Clone dialog of such a rule says the same, names the rule and the object by their labels, and shows the condition as a sentence in place of raw JSON.
+  - A view for "mine" that compares a text column with the signed-in user's id shows that person's name in its condition. This covers "Granted to Me" of sharing details, "My Profile" of users and "My Pending" of approval requests.
+- b57cd8a: fix(console): a list on a page is no longer filtered by a tab or chip it does not show
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A `list-view` block in a page region draws an ungrouped grid as a short table with no tabs, filter chips or toolbar. Its `userFilters` could still filter it: a tab with `isDefault`, the first tab under `showAllRecords: false`, or a field's `defaultValues`. Whether they did depended on how the page was opened, so the same page showed 10 records or 2.
+  - Such a list now shows every record its own `filter` allows. To show part of the records there, put the condition in the block's `filter`.
+  - A grouped grid, a board and any other list that draws its tabs or chips are unchanged.
+- 665a296: fix(ui): a country code reads as the country's name in lists, groups and filters
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A text field with `valueDomain: 'iso_3166_alpha2'` shows the country's name in the reader's language in list cells, cards, related lists, dashboard tables and the record page, under the name the form shows. Before, only the form did; everywhere else read `FR`. A value that is no country code is shown as stored.
+  - The record page follows the form for every text field with a `valueDomain`. A country code is edited in place with the country picker, and a currency code (`iso_4217_currency`) reads "EUR — Euro" and is edited with the currency picker. Before, both were plain text boxes that took any text and let the server refuse it, and the currency read "EUR".
+  - Grouping by such a field heads each group, and each kanban swimlane, with the country's name. Grid groups are ordered by that name.
+  - A filter on such a field offers the country list, searched by name, English name or code, and still stores the code. It takes the operators of a select; a saved filter that searches part of the text keeps working.
+- 3d54f13: feat(console): on a development server, an open page shows what `os sync` or `os push` published, without a reload
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **On a server in development** (`os dev`), a page that is open in a browser takes up what was published, by `os sync`, `os push`, Studio in another tab or an API call, and what `os dev` rebuilt from the source files: the menu, lists, records, forms, pages, dashboards and reports of the app, and the editors of Studio. It reads again in place, in about half a second. Input that is not saved stays, and a form or an editor that holds some takes the change up once it is saved or taken back.
+  - **On every server**, an open list shows a new column and an empty form a new field as soon as they are published in the same tab, by the assistant beside the page for example. They used to wait until the page was opened again.
+  - The Console that `os dev` serves listens to the server's stream, `/api/v1/dev/metadata-events`. Before, only a Console under Vite did, and it reloaded the whole page. A hidden tab closes its stream and reads what it missed when it is shown, and so does a tab whose server restarted. In production there is no stream, and nothing is sent or listened to.
+  - The stream announces published items with a `reload` event whose `reason` is `published`, and each of its events carries a `revision` that moves with every announcement.
+  - New exports: `notifyDefinitionsChanged`, `useDefinitionsRevision` and `keepSameDefinition` from `@object-ui/react`, and `emitMetadataRefresh` from `@object-ui/app-shell`. `useSettledSchema` reads its definition again when definitions changed.
+- b105abe: feat(ui): a bulk action's confirmation can say the total of the ticked records
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #48427
+  
+  - A bulk action's `confirmText` takes `{{ sum.<field> }}`, the total of a numeric field of the view's object over the records the run covers: `Mark {{ count }} invoice(s) as paid, {{ sum.total }} in total?`. The field need not be a column of the view.
+  - The total is written as the list writes the field. Amounts in different currencies, or quantities in different units, are never added: each currency or unit gets its own total (`$100.00 + €50.00`).
+  - A field that cannot be totalled (misspelled, not numeric, or not readable by the user) prints `—`, and the browser console names the field and the reason.
+  - A param named `sum` keeps the name, so a sentence that already reads `{{ sum }}` is unchanged.
+  - `@objectstack/spec` exports `BULK_CONFIRM_SUM_ROOT`, and `bulkConfirmTemplateRoots` answers `sum` last. `@object-ui/core` exports `bulkConfirmSumFields` and `replaceBulkConfirmSums`.
+- 78a1e6f: fix(list): a column that a view declares hidden stands among the hidden ones in View settings, and can be shown
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A list view's column with `hidden: true` was listed in View settings as shown, and Show did nothing. It now stands among the hidden columns; Show draws it and Hide takes it away again. An export leaves it out while it is hidden.
+  - Saving the view keeps the reader's choice: a column they showed is drawn by the saved view. One that stays hidden keeps its label and width in the view.
+- 45bc6f2: fix(ui,types): a field's `nullLabel` is drawn on cards, approval requests, line tables and shared records
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A number, currency, percent, formula or summary field that declares a `nullLabel` ("Unlimited" on a credit limit nobody set) now shows that word on kanban and gallery cards, in the submitted, changed and current values of an approval request, in the cells of a line table that are not typed in, and on the page a share link opens. They showed a dash, a blank box, or left the field out.
+  - `GET /share-links/:token/resolve` serves the word as `fields.NAME.nullLabel`, in the request's language, only for a field the shared record already shows. `ShareLinkFieldDisplay` of `@objectstack/types` has the new optional member.
+  - Only a stored `null` shows the word. A value the answer does not carry and a line that is not saved yet stay as they were, and filters, sums and exports still read `null`.
+- Updated dependencies [e1d36f7]
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [fdda891]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [27b8969]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [7e7c522]
+- Updated dependencies [75e7010]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [8296b7c]
+- Updated dependencies [bb96735]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [bc9425a]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [19b3a05]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [eb32ecb]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [96c6120]
+- Updated dependencies [bad4860]
+- Updated dependencies [aa7ddab]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [68c857a]
+- Updated dependencies [ef38c19]
+- Updated dependencies [5276acf]
+- Updated dependencies [6faed66]
+- Updated dependencies [8b8f26c]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [b0c4ac0]
+- Updated dependencies [6df145f]
+- Updated dependencies [276c32d]
+- Updated dependencies [9dfba4d]
+- Updated dependencies [479b934]
+- Updated dependencies [6f306be]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [15b9c8e]
+- Updated dependencies [1642473]
+- Updated dependencies [cdb2e64]
+- Updated dependencies [dfd8b9c]
+- Updated dependencies [9d3e216]
+- Updated dependencies [01c9835]
+- Updated dependencies [6c12b7e]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [3ae5b75]
+- Updated dependencies [99aab2b]
+- Updated dependencies [43c1aae]
+- Updated dependencies [5441211]
+- Updated dependencies [a5a087c]
+- Updated dependencies [267772c]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [4193be5]
+- Updated dependencies [27aab87]
+- Updated dependencies [39a473a]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b124dce]
+- Updated dependencies [4e954e0]
+- Updated dependencies [b81fad2]
+- Updated dependencies [6a8f881]
+- Updated dependencies [d531fa0]
+- Updated dependencies [6ce4b47]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [e6fa97d]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [a7f1dd2]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [79d54d5]
+- Updated dependencies [e695ce2]
+- Updated dependencies [306d68e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [65d1718]
+- Updated dependencies [ae00e2e]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [b66f79f]
+- Updated dependencies [2f5ccda]
+- Updated dependencies [6403dff]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [2b2fdbd]
+- Updated dependencies [2e31d94]
+- Updated dependencies [0790d3a]
+- Updated dependencies [723acd5]
+- Updated dependencies [9f11e99]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [6297f4d]
+- Updated dependencies [c559465]
+- Updated dependencies [fd8c895]
+- Updated dependencies [68ee6e5]
+- Updated dependencies [6e2a33c]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [8890a8a]
+- Updated dependencies [7548772]
+- Updated dependencies [c0fc4f4]
+- Updated dependencies [665a296]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [0151091]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [33b2c23]
+- Updated dependencies [1d92ce2]
+- Updated dependencies [df901f7]
+- Updated dependencies [3d54f13]
+- Updated dependencies [60618ea]
+- Updated dependencies [a89456d]
+- Updated dependencies [b832d49]
+- Updated dependencies [6630475]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [01d0e5f]
+- Updated dependencies [0ba0e49]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [08e5053]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [3fdfe7b]
+- Updated dependencies [60458d9]
+- Updated dependencies [f6cdfaf]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [9b5c434]
+- Updated dependencies [5121f62]
+- Updated dependencies [540ddcb]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [64a5643]
+- Updated dependencies [2437943]
+- Updated dependencies [3808ddb]
+- Updated dependencies [9aff31d]
+- Updated dependencies [f953682]
+- Updated dependencies [524c8da]
+- Updated dependencies [c446666]
+- Updated dependencies [81a66a5]
+- Updated dependencies [750145f]
+- Updated dependencies [8c2c781]
+- Updated dependencies [dd23f16]
+- Updated dependencies [8fd0f42]
+- Updated dependencies [a6d7a1c]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [78ab109]
+- Updated dependencies [3b1dfa9]
+  - @object-ui/i18n@19.2.0
+  - @objectstack/spec@19.2.0
+  - @object-ui/types@19.2.0
+  - @object-ui/react@19.2.0
+  - @object-ui/components@19.2.0
+  - @object-ui/core@19.2.0
+  - @object-ui/fields@19.2.0
+  - @object-ui/plugin-detail@19.2.0
+  - @object-ui/plugin-grid@19.2.0
+  - @object-ui/mobile@19.2.0
+  - @object-ui/permissions@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

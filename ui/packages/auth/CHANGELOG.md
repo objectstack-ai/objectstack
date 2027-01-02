@@ -1,5 +1,156 @@
 # @object-ui/auth
 
+## 19.2.0
+
+### Patch Changes
+
+- 3386793: refactor(console): the record form, the object data page and the position delete no longer read the retired tenancy posture `group`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A server refuses to start with the posture, so no page showed these any more: the "Creates in …" badge on a new record, the organization column on an object's data page, and the reading of several organizations when a position is deleted. Under `single` and `isolated` every page is as before.
+- 43c1aae: fix(console): a refused phone sign-in reads in the user's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Signing in with a phone number and a wrong password showed "Invalid phone number or password" in English in every language. It now shows a translated sentence, with the same advice on the pause and on resetting the password as an email sign-in.
+  - A verification code entered for a number no account holds also reads in the user's language.
+  - `createAuthClient` gives these two errors a `code`: `INVALID_PHONE_NUMBER_OR_PASSWORD` and `PHONE_NUMBER_NOT_EXIST`.
+- 81a66a5: feat(auth): the register page can show the application a visitor came to get
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - `features.signUpOffer` on `GET /api/v1/auth/config`, and the host option `AuthManagerOptions.signUpOffer` behind it, take an optional `application`: a `heading` (at most 80 characters), and optionally a `tagline` (at most 160) and an https `iconUrl`. The host resolves the words in the request language.
+  - With an `application`, the Console's register page is a two-column card on a wide screen: the icon, heading, tagline and the offer's lines on the left, the form on the right. On a phone it is one centred column. The brand row above the card goes, and the footer says "Powered by" and the product name. An icon that does not load is left out.
+  - Without an `application`, and for an invitation sign-up or a deployment's first owner, the page keeps its layout.
+  - `RegisterForm` takes `hideHeader`, for a page that draws its own heading.
+  - The password placeholders on the register form are shorter in every language, so a phone no longer cuts them off.
+- 3b1dfa9: Signed in and offline, a reload says "No network connection" with Retry, and the page opens by itself when the network is back. Before, it waited about a minute and then went to a sign-in page that could not load. A server that does not answer for a minute is named in place too. A refused session still goes to the sign-in page. `useAuth()` has two new members, `sessionReadFailure` and `retrySessionRead`; an `AuthGuard` with a `loadingFallback` keeps showing it while `sessionReadFailure` is set. The `AuthState` that `onAuthStateChange` receives carries `sessionReadFailure` too: with it set, `isAuthenticated: false` is not a sign-out.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [6df145f]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [75a9c93]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b81fad2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [c446666]
+- Updated dependencies [81a66a5]
+- Updated dependencies [dd23f16]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+  - @objectstack/spec@19.2.0
+  - @object-ui/types@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

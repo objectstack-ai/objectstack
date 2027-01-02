@@ -1,5 +1,396 @@
 # @objectstack/formula
 
+## 19.2.0
+
+### Minor Changes
+
+- b860a6a: fix(formula)!: a whole number times a decimal, joined to a text, is refused at the save again
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered cel-decimal-beside-text-refused -->
+  
+  `'N-' + 3 * 1.5` fails on every record: a text and a number do not join. 19.0 refused it at the save. 19.1.0 began to read the result of a whole number written first with a decimal by its value, so that `(1 + 1.5) * 2 == 5` answers, and accepted this one with it.
+  
+  | Expression | 19.0 | 19.1.0 | Now |
+  |---|---|---|---|
+  | `'N-' + 1.5 * 3` | refused | refused | refused |
+  | `'N-' + 3 * 1.5` | refused | **accepted, always fails** | refused |
+  | `1 + 2.5 ? 2 : 1` | refused | **accepted, always fails** | refused |
+  | `(1 + 1.5) * 2 == 5` | refused | true | true |
+  
+  **BREAKING** for an expression that computes a whole number first with a decimal and uses the result where no number fits: joined to a text, in arithmetic with or compared by order with a text, a yes/no, a date, a length of time or a list, as the condition of `? :`, or under `!`. `os validate`, `os build` and the metadata publish door refuse it, as 19.0 did. Every refused expression failed on every record. A formula field read empty, a validation rule refused every save, and a flow condition stopped the run.
+  
+  The fix: write the number as text, or compare it.
+  
+  - FROM `'N-' + 3 * 1.5` TO `'N-' + string(3 * 1.5)`
+  - FROM `1 + 2.5 ? 2 : 1` TO `1 + 2.5 > 0 ? 2 : 1`
+  
+  An expression with no whole number first with a decimal, `'N-' + record.n * 1.5`, is judged as before. A list of such numbers joined to another list, `[3 * 1.5] + [2]`, answers and is accepted. So is the same shape in a branch of `? :`, in a side of `&&` or `||`, or in a macro: some record may not read it there. Nor is such a number looked up in a list, `(2 * 0.5) in [abs(6), 0.5 * record.n]`, refused by this change.
+  
+  **A stored flow with such an expression stops running.** At the next start the flow is not registered, where the expression is a condition or a value that a step sets. Until now only a run that reached that step failed. A run that took another way ended well, and now it does not start either. Before the upgrade, or right after it, run `os migrate meta --stored`: it names each such flow and the place in it, as a `registerFlow` TODO. It exits 0 also when it lists one, so read the list. The server log of the start names the flow too: `[Automation] failed to register flow`.
+  
+  Other stored metadata:
+  
+  - A hook whose `condition` is such an expression refused every operation it guards, and still does. The answer is now a 500 in place of a 400, and the start logs the hook by name: `condition formula failed to compile`.
+  - A formula field, a stored computed field, a default value, a validation rule, a `requiredWhen` and an action load and answer as before.
+  - A sharing rule and a row rule could not hold such an expression: a query filter has no arithmetic.
+  
+  The next save of any of these is refused until the expression changes.
+- 6aad288: fix(formula): a date the formula computes, and a date of a list row, is ordered beside a date
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  A record holds a date as text. `<`, `<=`, `>` and `>=` between such a text and a date read it as a date only where it was a field read by its name. A date that is known only while the formula runs made the formula fail, though the save had accepted it. `==` read it already. All of these now read it the same way.
+  
+  Today is 2026-06-20 and `record.start` is `2026-06-19`, `record.due` is empty:
+  
+  | Formula | Before | Now |
+  |---|---|---|
+  | `record.start < today()` | true | true |
+  | `coalesce(record.due, record.start) < today()` | **fails** | true |
+  | `(record.open ? record.start : record.due) < today()`, `open` true | **fails** | true |
+  | `record.visits.exists(v, v.on < today())`, a visit on the day before | **fails** | true |
+  | `record.visits[record.n].on >= today()`, that visit | **fails** | false |
+  | `record.stamp < "2026-06-20"`, `stamp` handed to the formula as a `Date` of the day before | **fails** | true |
+  
+  A formula that fails reads null in a formula field, refuses the save in a validation rule, and stops the run in a flow condition.
+  
+  No formula is refused that was accepted, or the other way round. Text beside text is still ordered as text, and a number beside a number as a number. `null`, blank text, text that is no date and a number beside a date still fail, so write the guard as before: `record.due != null && record.due < today()`. A date-time is compared by its time: 08:00 of today is later than `today()`.
+  
+  **A condition that failed can decide now, in either direction.** Read each condition that orders a computed date or a date of a list row. A validation rule that refused every save refuses only what it describes. A flow may run, a hook with a `condition` may run, an assignment rule may match by its `criteria`, a field may be shown, hidden, required (`requiredWhen`) or left open (`readonlyWhen`), and an option may appear (`visibleWhen`). `publicSharing.eligibility` says which records may be shared by a public link. A condition that failed there let no record be shared, and now it lets the records be shared that it describes: read that one first. Sharing rules and row rules do not change, for they run as database filters: these shapes are not accepted there, and `record.stamp < "2026-06-20"` is, with the answer it always had as a filter.
+  
+  **No answer is lost.** Where a formula fails behind an ordering that is right, the message now names the part that fails, and no longer the ordering before it.
+  
+  An ordering of a date field beside `today()` takes a tenth of the time it took. A formula that fails on a record behind such a comparison takes about half as long again.
+  
+  **What to do after the upgrade**
+  
+  - A `formula` field is computed on each read: it is right at once.
+  - A stored computed field (a field of another type with an `expression`) keeps its empty value until its record is saved. Run `os migrate stored-expressions --changed` to list the values that differ; it writes nothing. Add `--apply` to correct them.
+- 7ed780f: fix(formula): a date the formula computes, and a date of a list row, is subtracted from a date
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  A record holds a date as text. `-` between such a text and a date read it as a date only where it was a field read by its name. With a date that is known only while the formula runs the formula failed, though the save had accepted it in a condition. `==` and the orderings read it already. Now `-` reads it the same way, in either order, and gives what the field itself gives: a duration.
+  
+  Today is 2026-06-20 and `record.start` is `2026-06-10`, `record.due` is empty:
+  
+  | Formula | Before | Now |
+  |---|---|---|
+  | `today() - record.start > duration("72h")` | true | true |
+  | `today() - coalesce(record.due, record.start) > duration("72h")` | **fails** | true |
+  | `(coalesce(record.due, record.start) - today()).getHours()` | **fails** | -240 |
+  | `record.visits.exists(v, today() - v.on > duration("72h"))`, a visit on that day | **fails** | true |
+  
+  A formula that fails reads null in a formula field, refuses the save in a validation rule, and stops the run in a flow condition.
+  
+  No formula is refused that was accepted, or the other way round. `null`, blank text, text that is no date and a number beside a date still fail, so ask first: `record.due != null && today() - record.due > duration("72h")`. A computed date minus another one fails where both are text, as two fields do: use `daysBetween(a, b)`. So does a computed date with `+` or `-` and a duration: use `addDays(d, n)`. Text plus text is still joined.
+  
+  **A condition that failed can decide now, in either direction.** Read each condition that subtracts a computed date or a date of a list row. A validation rule that refused every save refuses only what it describes. A flow may run, a hook with a `condition` may run, an assignment rule may match by its `criteria`, a field may be shown, hidden, required (`requiredWhen`) or left open (`readonlyWhen`), and an option may appear (`visibleWhen`). `publicSharing.eligibility` says which records may be shared by a public link. A condition that failed there let no record be shared, and now it lets the records be shared that it describes: read that one first. Sharing rules and row rules do not change, for they run as database filters, and these shapes are not accepted there.
+  
+  **No answer is lost.** Where a formula fails behind a subtraction that is right, the message now names the part that fails, and no longer the subtraction before it. Where a row fell back to an older, wrong `==` after such a failure, its answer changes to the right one.
+  
+  **What to do after the upgrade**
+  
+  - No field holds a duration. The save refuses `coalesce(record.due, record.start) - today()` as the whole formula of a field, but it does not see the other order, `today() - coalesce(record.due, record.start)`. Such a field stays empty, as before, and so does one that lists such durations; the line in the server log now says why. Write `daysBetween(coalesce(record.due, record.start), today())`.
+  - A `formula` field is computed on each read: it is right at once.
+  - A stored computed field (a field of another type with an `expression`) keeps its empty value until its record is saved. Run `os migrate stored-expressions --changed` to list the values that differ; it writes nothing. Add `--apply` to correct them.
+- 567fdbb: Clause-②: yes
+  Metadata-protocol: added
+  
+  The open work of an assignment rule may be a yes/no field alone, and a condition that cannot become a query filter now says what to write.
+  
+  An assignment rule that picks the least loaded member counts each member's open records by an expression. `!record.is_converted` was refused when the rule was saved, with `unsupported operator "."`, although the form writes it. It is now accepted, and so is `record.is_converted`. `!record.is_converted` counts the records answered "no"; a record nobody has answered yet is not counted. To count that one too, write `record.is_converted != true`. A field that is not a yes/no field still needs a comparison, and the refusal says which.
+  
+  Sharing rules and row-level rules still refuse a field that stands alone. Their refusal now names the part in the author's own words and gives the comparisons: `record.is_converted != true` ("not yes, or not answered") or `record.is_converted == false` ("answered no"). The other rows the condition builder writes are refused the same way: `size(record.tags) == 0` (write `record.tags == null`), `'a' in record.tags` (write `record.tags != null && record.tags.contains('a')`) and `date('2026-01-01')` (write `'2026-01-01'`).
+  
+  For code that calls the compiler: `compileCelToFilter`, `isPushdownableCel` and `lowerCelAst` accept a new option, `fields`, the declared columns of the object, as a record or a map of `{ type }` by field name (exported type `CelFilterFieldTypes`). With it, a field declared `boolean` or `toggle` may stand alone: `record.f` becomes `{ f: true }` and `!record.f` becomes `{ f: false }`, also under `&&`, `||` and `!( … )`. Without it a bare field is refused as before. `assignmentExpressionRefusals` takes the rule's object as an optional second argument, for the same purpose.
+- b860a6a: fix(formula)!: a formula field that subtracts a date the formula computes is refused at the save
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered formula-computed-date-subtraction-refused -->
+  
+  One date minus another gives a length of time, and no field holds one. The save refuses `today() - record.start` as a formula for that reason. Where the formula computes one of the dates it accepted the same subtraction, and the field had no value on any record.
+  
+  | Formula of a field | Before | Now |
+  |---|---|---|
+  | `today() - record.start` | refused | refused |
+  | `today() - coalesce(record.due, record.start)` | **accepted, never a value** | refused, `date-duration-value` |
+  | `coalesce(record.due, record.start) - coalesce(record.end, record.start)` | **accepted, never a value** | refused, `date-text-arithmetic` |
+  
+  **BREAKING** for a formula field, or a stored computed field, whose whole value is such a subtraction. `os validate`, `os build` and the metadata publish door now refuse it. No refused formula had a value on any record: it read `null` or `{}`.
+  
+  - The date can be computed by `coalesce`, by a `? :` with a `null` in it, by a list and an index, or by `map`, `filter` and `cel.bind`.
+  - A `? :` is refused too where each branch is such a subtraction or `null`, also with a plain field: `record.due == null ? null : today() - record.due`. With a branch that has a value, a number or a text, it is accepted as before.
+  
+  The fix: count the days.
+  
+  - FROM `today() - coalesce(record.due, record.start)` TO `daysBetween(coalesce(record.due, record.start), today())`
+  - FROM `record.due == null ? null : today() - record.due` TO `record.due == null ? null : daysBetween(record.due, today())`
+  - For hours: `(now() - datetime(coalesce(record.due, record.start))).getHours()`
+  
+  A condition that compares the difference, `today() - coalesce(record.due, record.start) > duration("72h")`, is accepted as before.
+  
+  An object already stored with such a formula still loads, and its next save is refused until the formula changes. To find these formulas, read the records:
+  
+  - A formula field that reads `null` has a line in the server log, `formula field '…' on '…' could not be evaluated`, which names the subtraction.
+  - A formula field that reads `{}` has no line in the log. `record.due == null ? null : today() - record.due` is one: look for the `{}`.
+  - A stored computed field (a field of another type with an `expression`) that makes a length of time refuses the save of the record, as before: `expected a string, received an object`.
+  
+  The note on computed dates in this release says that the save does not see `today() - coalesce(record.due, record.start)`. This change replaces that sentence: the save sees it in both orders.
+- a78107c: Clause-②: yes
+  Metadata-protocol: added
+  
+  The condition of a sharing rule and of a row-level rule may be a yes/no field alone.
+  
+  `record.active` and `!record.active` were refused by `os validate` and enforced nothing at run time, although the same condition works in a validation rule and in an assignment rule. They are now accepted in a declared sharing rule's `condition`, in `using` and `check` of a row-level rule, in an object's `defaultRowScope`, in the `when` of a field permission and in the `filter` of a membership key, also under `&&`, `||` and `!( … )`. This replaces the sentence "Sharing rules and row-level rules still refuse a field that stands alone" in this release's entry on the open work of an assignment rule.
+  
+  | Condition | Means | A record with no answer |
+  |---|---|---|
+  | `record.active` | `record.active == true` | does not match |
+  | `!record.active` | `record.active == false` | does not match |
+  | `record.active != true` | as before | matches |
+  
+  Inside a negated group the field keeps that meaning: `!(record.active || record.score > 1)` never matches a record where either one is empty, while `!(record.active == true || record.score > 1)` can, as before.
+  
+  A rule that is already written with a comparison answers as before.
+  
+  Only a field declared `boolean` or `toggle` may stand alone. A text, number or lookup field, a field the object does not declare and a path through a lookup (`record.account.active`) are refused as before. The type is read from the object as the server serves it now. When the field is removed or changed to another type, the rule gives no access: a sharing rule is skipped and logged, and the access it gave is withdrawn soon after the change, without a restart; a row-level rule matches no row and admits no write.
+  
+  `os validate` refuses a field alone where it cannot see the type: on an object that is not in the project, and in a policy on `object: '*'`. Compare the field with `true` or `false` there.
+  
+  For code that calls these functions: `isSupportedRlsExpression` takes `{ fields }` as an optional second argument, and `translateDeclaredSharingRule` takes the object's declared columns as one. Without them a field alone is refused as before.
+- 9e695fb: feat(actions): an action's dialog asks for a param, and requires it, by what is entered in another
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - An action param takes `visibleWhen` and `requiredWhen`, the keys a form field has. `record` is what is entered in the dialog, by param name, and `current_user` is the person running the action: `visibleWhen: "record.reason == 'duplicate'"` with `required: true` asks for the other ticket only when a ticket is closed as a duplicate, and then requires it.
+  - The dialog of one record, the dialog of several selected records and the server judge the two alike. While a param is not asked for, it is not required and its value is not sent; choosing back shows what was typed. A call that sends a value for such a param is refused with `400 VALIDATION_ERROR`, and the message names the condition.
+  - `visible` still says who is offered a param, and reads the page, not the dialog. A `visible` that reads `record` keeps its param always shown, as before, and the metadata check now warns about it and names `visibleWhen`.
+  - The metadata check refuses a condition that reads anything but the action's own params and the person, that fails while a param is empty, or that reads another in a circle.
+  
+  An action that uses neither key behaves as before. Nothing to do.
+- 0fb167f: fix(formula)!: a formula function called on an optional read is refused, in place of storing `[OBJECT OPTIONAL]`
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered optional-value-as-function-argument-refused -->
+  
+  `record.?city` gives the city or nothing, in a box. `upper(record.?city)` read the box and not the city, and stored the text `[OBJECT OPTIONAL]` in every record. Nothing said so. Operators and some functions (`string`, `size`, `isoDate`) refused an optional read already. Now every function does.
+  
+  | Expression, `a` filled | Before | Now |
+  |---|---|---|
+  | `upper(record.?a)`, `lower`, `trim`, `joinNonEmpty([record.?a], ' ')` | **the text `[object optional]`** | refused |
+  | `isBlank(record.?a)` | **always false** | refused |
+  | `isEmpty(record.?a)` | **always true** | refused |
+  | `len(record.?a)`, `contains`, `startsWith`, `endsWith`, `matches`, `min`, `max`, `coalesce` | **a wrong answer** | refused |
+  | `round(record.?a)`, `floor`, `ceil`, `abs`, `daysBetween`, `addDays`, `addMonths`, `date`, `datetime`, `rmbUpper`, `addWorkingDays`, `addWorkingHours`, `workingDaysBetween` | no value, or a failure | refused |
+  | `upper(record.?a.orValue(''))` | the value | the value |
+  
+  **BREAKING** for an expression that hands an optional read to a function with no default. `os validate`, `os build` and the metadata publish door refuse it, in the places that they judge (see below). Most refusals are `cel-optional-read` and name the read and a spelling that works. A call that gets the optional another way (`optional.of(x)`, a name bound by `cel.bind`), or that stands in a `? :` with a `null` branch, is `invalid-cel` with the words "an optional value needs a default".
+  
+  The fix: give the read a default, or write the plain read.
+  
+  - FROM `upper(record.addr.?city)` TO `upper(record.?addr.?city.orValue(''))`
+  - FROM `isBlank(record.?a)` TO `isBlank(record.?a.orValue(null))`, or `isBlank(record.a)` where the record always carries the key
+  - FROM `coalesce(record.?a, 0)` TO `coalesce(record.?a.orValue(null), 0)`
+  
+  **Stored metadata with such a call changes what it does, until you rewrite it.** After the upgrade:
+  
+  | Where the call stands | What happens |
+  |---|---|
+  | A validation rule of severity `error`, `requiredWhen` | each save that evaluates it is refused, also of a record with the field filled |
+  | `readonlyWhen`, the `visibleWhen` of an option | the write that it judges is refused |
+  | The `condition` of a hook | every operation it guards is refused |
+  | A condition of a flow, or a value a step sets | the flow is not registered at the next start, and none of its runs start |
+  | An approver expression | the step fails |
+  | `publicSharing.eligibility` | no link is issued, and a link issued before does not open |
+  | A seed value | the seed is refused |
+  | An advisory validation rule | it is not applied, and the save goes on |
+  | An entry of an assignment rule | it does not match, with one warning in the server log; the record goes to a later entry or has no owner |
+  | The `visibleWhen` of a field or a section in a form | it is shown; a field that is also `required` must be filled, and the server refuses a create that leaves it empty and an update that clears it |
+  | The `visibleWhen` of a field group, a page block or a tab, the `visible` of a navigation entry | it is hidden for everybody |
+  | The `trigger.condition` of an agent | the agent does not run, with an error in the server log |
+  | The `visible` of a button | the button is hidden for everybody |
+  | The `disabled` of a button | the button is disabled for everybody |
+  | A formula field, a stored computed field, a default value | it is empty, with a warning in the server log |
+  
+  Apart from that `required` field, the last eight give no refusal, so look for them. Other display conditions fail as their key fails on any fault.
+  
+  **How to find them.** An older `os validate` does not see them.
+  
+  - In a project: take this release's packages, and run `os validate` before you deploy.
+  - A clean `os validate` is not the whole answer: it does not judge this everywhere. Search the whole project too, for each of `.?`, `[?` and `optional.` as plain text (`grep -rnF -e '.?' -e '[?' -e 'optional.'`), and give each read that goes to a function its default. Not judged, among others: the criteria of an assignment rule, an expression as a default value or a seed value, `publicSharing.eligibility`, the conditions of the built-in Edit and Delete and of a bulk action of a view.
+  - Flows saved in the interface: `os migrate meta --stored` of this release names each one as a `registerFlow` TODO. It exits 0 also when it lists one, so read the list.
+  - Objects, rules, hooks, buttons, assignment rules, pages, navigation, views and agents saved in the interface: no command names them. For a syncable package, `os pull` brings what it carries into files, and you check those as in a project. Look through the others for the same three texts before the upgrade.
+  - After the upgrade, the server log of an expression that the server evaluates says `an optional value needs a default`. What only the browser evaluates is not in that log: among others page blocks, tabs, navigation, buttons, form sections, field groups, and the `visibleWhen` of a field that is not `required`.
+  
+  Records that already hold `[OBJECT OPTIONAL]` keep it until they are computed again: after the rewrite, run `os migrate stored-expressions --changed --apply`.
+  
+  A refusal of a function that refused an optional read before (`size(record.?a)`) names the same spellings now, under `cel-optional-read` in place of `invalid-cel`.
+- 73af3e4: feat(formula): the working-day functions take the calendar from a text field of the record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - `addWorkingDays()`, `workingDaysBetween()` and `addWorkingHours()` took the code of a working calendar as a quoted literal only. They now also take it from a text field stored on the same record: `workingDaysBetween(record.from, record.until, record.calendar_code)`. Two records with the same dates and different calendars count differently, so an app that does not know the calendar codes of its customers can count by country, by site or for a part-time week.
+  - A record whose field is empty counts with the default calendar of its organization, and so does a call with the empty literal `''`, which was an error until now. A code no calendar of that organization has reads blank, and the server log names each such code once per field, up to 50. It never counts with the default instead.
+  - A stored field counts again when only the code changes. A list loads each distinct calendar once, one call looks up all its codes with one query, and a record counts with the calendars of its own organization only.
+  - `os validate`, `os build` and a save still refuse a code that is computed in the call or read from a related record. They also refuse a code field that is not plain text, or is itself a formula or computed field.
+  - `@objectstack/formula`: `workingDayCalendarNeeds()` also answers `codeFields`, and `computedCalendarCodeMessage()` takes an optional second argument that resolves a field's declaration. An evaluation error carries `unknownCalendar` when no calendar has the code.
+
+### Patch Changes
+
+- e17e924: fix(studio): a condition on an optional read says how to repair it, in the author's language
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - In Studio, a condition such as `record.?a > 1` was refused with the engine's own fault, and the two spellings that work were left out. The condition field and the flow panels now name them, in English and in Chinese. Every other engine fault keeps its plain sentence. Where the engine prints the line with a `^` under the fault, the field now sets it in a fixed-width font, so the mark stands under its spot.
+  - The condition field of the Setup assignment-rule form gives the same advice, in each of its eleven languages.
+  - `validateExpression` reports this refusal under a code of its own, `cel-optional-read`, with the operator and, for each optional read, its spellings as `params`. It was `invalid-cel` before. The sentence, what is refused and the `role`, `detail`, `celCode` and `pos` params are unchanged. A consumer that keys on `invalid-cel` and means this fault too adds the new code.
+- d55cdd7: fix(lint)!: a condition that compares or calculates with a field read in brackets, `record['amount'] > 1`, is refused where the field can be empty, and the advice for an optional read names a default that also covers null
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none
+  
+  <!-- adr-0087: registered bracket-read-of-a-nullable-field-operand-refused -->
+  
+  **BREAKING** accept-set narrowing in `os validate` / `os build` / `os lint`, at the publish of an object, a hook or a flow, and in the MCP `validate_expression` tool.
+  
+  - **Before.** `record.amount > 1` was refused where `amount` can be empty and nothing tests it. `record['amount'] > 1` is the same read and passed. Then a save of a record with `amount` empty was refused as one the rule could not judge (an advisory rule was skipped, a flow run failed).
+  - **Refused now**, as the dot spelling is: `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%` and a unary minus on `record['amount']`, `previous['amount']` and `record[?'amount'].orValue(0)`. The sites are a validation rule's `condition` and `when`, a field's `requiredWhen`, a hook's `condition`, and the start, edge and decision conditions of a record-triggered flow.
+  - **Accepted now.** A null test in brackets counts for the dot read: `record['amount'] != null && record.amount > 1` was refused by mistake.
+  - **Not judged.** A computed name (`record[vars.field]`), `==`, `!=` and `in`, a field that can never be empty, and formula fields.
+  - **Not changed.** Stored metadata keeps loading; only its next save or publish is judged.
+  
+  **What an author does.** FROM `record['amount'] > 1` TO `has(record.amount) && record.amount != null && record.amount > 1`, which is false while the field is empty. Or TO `coalesce(record.amount, 0) > 1`, which judges an empty field as 0.
+  
+  **The advice.** For `record.?amount > 1`, and for a read of `previous` on an insert, the message offered `record.?amount.orValue(<default>)`. That default does not cover a stored null, so the next check refused it. The message now offers `coalesce(record.?amount.orValue(null), <default>)`, which covers a missing value and a null. The advice in Studio (English and Chinese) and in the assignment-rule form of Setup (eleven languages) says the same. In the params of the `cel-optional-read` refusal, `defaulted` carries the new spelling.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b81fad2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [dd23f16]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+  - @objectstack/spec@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

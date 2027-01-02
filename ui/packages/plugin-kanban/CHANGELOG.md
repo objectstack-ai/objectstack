@@ -1,5 +1,176 @@
 # @object-ui/plugin-kanban
 
+## 19.2.0
+
+### Patch Changes
+
+- 665a296: fix(ui): a country code reads as the country's name in lists, groups and filters
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A text field with `valueDomain: 'iso_3166_alpha2'` shows the country's name in the reader's language in list cells, cards, related lists, dashboard tables and the record page, under the name the form shows. Before, only the form did; everywhere else read `FR`. A value that is no country code is shown as stored.
+  - The record page follows the form for every text field with a `valueDomain`. A country code is edited in place with the country picker, and a currency code (`iso_4217_currency`) reads "EUR — Euro" and is edited with the currency picker. Before, both were plain text boxes that took any text and let the server refuse it, and the currency read "EUR".
+  - Grouping by such a field heads each group, and each kanban swimlane, with the country's name. Grid groups are ordered by that name.
+  - A filter on such a field offers the country list, searched by name, English name or code, and still stores the code. It takes the operators of a select; a saved filter that searches part of the text keeps working.
+- 0ba0e49: fix(ui): kanban, gantt, timeline and map views whose title field points at another record name their items by that record
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A kanban board whose `cardTitle` or `titleField` is a lookup or a person field opens. Before, the whole board was an error ("Objects are not valid as a React child") for everybody who may read the related record.
+  - Cards, gantt bars, timeline entries and map markers are named by the related record's own name field. Before, a gantt bar read `[object Object]`, a timeline entry had no title, and a map marker had its own record's name.
+  - Where the reader may not read the related record, or it is deleted, the item has its own record's name. Before, it showed the stored id. The heading of a card or bar opened in a side panel follows the same rule.
+  - A card title field that holds a list, such as a multi-select, leaves the card its own record's name. Before, the values were drawn run together.
+  - A text typed over such a title in the gantt's row editor is refused with the read-only message: it is no value for the reference that is stored.
+  - `@object-ui/core` exports `recordTitleResolver` and `titleReferenceObject` (and the type `RecordTitleResolverOptions`): the naming rule the calendar follows, now one helper for all five views. The calendar names its events as before.
+- 3808ddb: fix(ui): kanban, gantt, timeline, map and calendar views titled by a select show the option's label
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A card, bar, entry, marker or event whose title field is a select or a radio field shows the option's label, in the reader's language. Before, it showed the stored value, such as `in_progress`. The heading of a record opened from one in a side panel follows the same rule, and so does an object whose name field is a select.
+  - A stored value that is none of the field's options is shown as it is stored.
+  - A timeline entry whose select is empty has its own record's name, as in the other views. Before, it had no title.
+  - A text typed over such a title in the gantt's row editor is refused with the read-only message: it is no value for the field.
+  - `recordTitleResolver` in `@object-ui/core` takes an optional `fieldOptionLabel`, which translates an option's label. Without it the declared label is used.
+- 45bc6f2: fix(ui,types): a field's `nullLabel` is drawn on cards, approval requests, line tables and shared records
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A number, currency, percent, formula or summary field that declares a `nullLabel` ("Unlimited" on a credit limit nobody set) now shows that word on kanban and gallery cards, in the submitted, changed and current values of an approval request, in the cells of a line table that are not typed in, and on the page a share link opens. They showed a dash, a blank box, or left the field out.
+  - `GET /share-links/:token/resolve` serves the word as `fields.NAME.nullLabel`, in the request's language, only for a field the shared record already shows. `ShareLinkFieldDisplay` of `@objectstack/types` has the new optional member.
+  - Only a stored `null` shows the word. A value the answer does not carry and a line that is not saved yet stay as they were, and filters, sums and exports still read `null`.
+- Updated dependencies [e1d36f7]
+- Updated dependencies [0c0078b]
+- Updated dependencies [fdda891]
+- Updated dependencies [27b8969]
+- Updated dependencies [fd5087b]
+- Updated dependencies [7e7c522]
+- Updated dependencies [75e7010]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [8296b7c]
+- Updated dependencies [bb96735]
+- Updated dependencies [bc9425a]
+- Updated dependencies [e17e924]
+- Updated dependencies [19b3a05]
+- Updated dependencies [4955acc]
+- Updated dependencies [eb32ecb]
+- Updated dependencies [556bb39]
+- Updated dependencies [96c6120]
+- Updated dependencies [aa7ddab]
+- Updated dependencies [9c6edae]
+- Updated dependencies [ff843bd]
+- Updated dependencies [68c857a]
+- Updated dependencies [ef38c19]
+- Updated dependencies [5276acf]
+- Updated dependencies [6faed66]
+- Updated dependencies [8b8f26c]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [b0c4ac0]
+- Updated dependencies [6df145f]
+- Updated dependencies [276c32d]
+- Updated dependencies [9dfba4d]
+- Updated dependencies [6f306be]
+- Updated dependencies [15b9c8e]
+- Updated dependencies [cdb2e64]
+- Updated dependencies [dfd8b9c]
+- Updated dependencies [9d3e216]
+- Updated dependencies [01c9835]
+- Updated dependencies [6c12b7e]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [3ae5b75]
+- Updated dependencies [99aab2b]
+- Updated dependencies [43c1aae]
+- Updated dependencies [5441211]
+- Updated dependencies [267772c]
+- Updated dependencies [1998006]
+- Updated dependencies [4193be5]
+- Updated dependencies [27aab87]
+- Updated dependencies [39a473a]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b124dce]
+- Updated dependencies [4e954e0]
+- Updated dependencies [6a8f881]
+- Updated dependencies [d531fa0]
+- Updated dependencies [6ce4b47]
+- Updated dependencies [e6fa97d]
+- Updated dependencies [a7f1dd2]
+- Updated dependencies [79d54d5]
+- Updated dependencies [e695ce2]
+- Updated dependencies [306d68e]
+- Updated dependencies [8033542]
+- Updated dependencies [9e695fb]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [ae00e2e]
+- Updated dependencies [b66f79f]
+- Updated dependencies [2f5ccda]
+- Updated dependencies [6403dff]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [2b2fdbd]
+- Updated dependencies [2e31d94]
+- Updated dependencies [0790d3a]
+- Updated dependencies [723acd5]
+- Updated dependencies [9f11e99]
+- Updated dependencies [0fca788]
+- Updated dependencies [4186391]
+- Updated dependencies [6297f4d]
+- Updated dependencies [c559465]
+- Updated dependencies [fd8c895]
+- Updated dependencies [68ee6e5]
+- Updated dependencies [6e2a33c]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [8890a8a]
+- Updated dependencies [665a296]
+- Updated dependencies [0151091]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [33b2c23]
+- Updated dependencies [1d92ce2]
+- Updated dependencies [3d54f13]
+- Updated dependencies [a89456d]
+- Updated dependencies [6630475]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [01d0e5f]
+- Updated dependencies [0ba0e49]
+- Updated dependencies [b105abe]
+- Updated dependencies [08e5053]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [3fdfe7b]
+- Updated dependencies [60458d9]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [9b5c434]
+- Updated dependencies [5121f62]
+- Updated dependencies [540ddcb]
+- Updated dependencies [64a5643]
+- Updated dependencies [3808ddb]
+- Updated dependencies [f953682]
+- Updated dependencies [c446666]
+- Updated dependencies [81a66a5]
+- Updated dependencies [750145f]
+- Updated dependencies [8c2c781]
+- Updated dependencies [dd23f16]
+- Updated dependencies [8fd0f42]
+- Updated dependencies [a6d7a1c]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [78ab109]
+- Updated dependencies [3b1dfa9]
+  - @object-ui/i18n@19.2.0
+  - @object-ui/types@19.2.0
+  - @object-ui/react@19.2.0
+  - @object-ui/components@19.2.0
+  - @object-ui/core@19.2.0
+  - @object-ui/fields@19.2.0
+  - @object-ui/plugin-detail@19.2.0
+  - @object-ui/permissions@19.2.0
+
 ## 19.1.0
 
 ### Patch Changes

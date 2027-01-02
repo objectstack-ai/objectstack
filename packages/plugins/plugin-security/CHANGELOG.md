@@ -1,5 +1,419 @@
 # @objectstack/plugin-security
 
+## 19.2.0
+
+### Minor Changes
+
+- c3d6cf3: feat(plugin-security)!: an app's automation adds rows only to an append-only object its own app owns
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: follow-up #47653
+  
+  <!-- adr-0087: registered app-automation-append-only-insert-refused -->
+  
+  **BREAKING.** A flow with `runAs: 'system'`, a hook that runs as system, an action body or handler, or a job that inserts into an object declared `managedBy: 'append-only'` which its app does not own is refused.
+  
+  - FROM: the row was stored, and the server logged `[Security] Deprecated: inserting into …` once per kind and object.
+  - TO: `403 PERMISSION_DENIED`, as for a change or a delete of such a row. The refusal says what the automation may not do and what to do instead, with one `details.reason`, `not_own_ledger`. The server log names the owner.
+  
+  It covers the platform's ledgers (`sys_audit_log`, `sys_activity`, `sys_email` and their siblings), another package's ledger, and code the platform cannot attribute to an app: an action handler or a hook that host code registers, a flow registered from code with no source, and a run that waited and goes on, after a restart, with an older version of its flow.
+  
+  Not changed: an app's inserts into its own ledger, a write by a person, reads, and the rows the platform itself writes, the audit row of the automation's writes included.
+  
+  A refused insert ends the body like any other refused write. An action answers 403, a job run is recorded `failed`, a flow run fails at that node, and a hook rolls back the write that fired it.
+  
+  Before you upgrade, search the log of a 19.1 server for `[Security] Deprecated: inserting into`. Fix for each line:
+  
+  - mail: `ctx.email.send` instead of a row in `sys_email`;
+  - a timeline entry: `ctx.activity.append` instead of a row in `sys_activity`;
+  - a record of your own: declare an append-only object in your package and insert into that;
+  - another app's ledger: call an action or a flow of that app;
+  - an action, a hook, a job or a flow stored in the environment that writes to a ledger a package ships: call an action or a flow of that package, or declare a ledger for the rows in the same package of the environment as the body;
+  - a handler or hook registered from code: declare it, with its `body`, in the package that owns the object.
+- a78107c: Clause-②: yes
+  Metadata-protocol: added
+  
+  The condition of a sharing rule and of a row-level rule may be a yes/no field alone.
+  
+  `record.active` and `!record.active` were refused by `os validate` and enforced nothing at run time, although the same condition works in a validation rule and in an assignment rule. They are now accepted in a declared sharing rule's `condition`, in `using` and `check` of a row-level rule, in an object's `defaultRowScope`, in the `when` of a field permission and in the `filter` of a membership key, also under `&&`, `||` and `!( … )`. This replaces the sentence "Sharing rules and row-level rules still refuse a field that stands alone" in this release's entry on the open work of an assignment rule.
+  
+  | Condition | Means | A record with no answer |
+  |---|---|---|
+  | `record.active` | `record.active == true` | does not match |
+  | `!record.active` | `record.active == false` | does not match |
+  | `record.active != true` | as before | matches |
+  
+  Inside a negated group the field keeps that meaning: `!(record.active || record.score > 1)` never matches a record where either one is empty, while `!(record.active == true || record.score > 1)` can, as before.
+  
+  A rule that is already written with a comparison answers as before.
+  
+  Only a field declared `boolean` or `toggle` may stand alone. A text, number or lookup field, a field the object does not declare and a path through a lookup (`record.account.active`) are refused as before. The type is read from the object as the server serves it now. When the field is removed or changed to another type, the rule gives no access: a sharing rule is skipped and logged, and the access it gave is withdrawn soon after the change, without a restart; a row-level rule matches no row and admits no write.
+  
+  `os validate` refuses a field alone where it cannot see the type: on an object that is not in the project, and in a policy on `object: '*'`. Compare the field with `true` or `false` there.
+  
+  For code that calls these functions: `isSupportedRlsExpression` takes `{ fields }` as an optional second argument, and `translateDeclaredSharingRule` takes the object's declared columns as one. Without them a field alone is refused as before.
+- 4c276df: feat(security): a detail that follows a shared record can be kept to its own company
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  In a group, East and South share the customer Acme. A quote that follows the customer (`sharingModel: 'controlled_by_parent'`) was read by everybody who reads Acme, so Sam of South read the 900,000 that Ann of East had offered. The object can now say that its records stay within their own company:
+  
+  ```ts
+  sharingModel: 'controlled_by_parent',
+  sharing: { controlledByParent: { withinRecordCompany: true } },
+  ```
+  
+  A quote is then read when its customer is read **and** its company is one covered by the posts that give the person the read of quotes, or the person owns it. This holds at every door: lists, related lists, search, reports and totals, exports, imports, attachments, flows that run as the person, and assistants. What a person cannot read they cannot edit or delete, and they cannot add a line under it: the answer is that of a record that does not exist.
+  
+  **Nothing changes until an app declares the key**, and with the key nothing changes while the organization has fewer than two companies.
+  
+  | | Reads |
+  |---|---|
+  | Sam, a post in South | South's quotes and those marked with their group |
+  | A quote's owner, in any company | that quote, where they read the customer |
+  | View All, or `readScope: 'org'`, on the quote | every company's |
+  | A pending approver | the quote they decide on |
+  | Somebody in no company, such as a portal customer | only the quotes they own |
+  
+  **Deleting the customer.** A person with `allowDelete` on customers deletes it with the quotes of every company, as before. A person with `allowDeleteOwn` alone is now refused where a record kept to its company hangs under the customer and they do not read it, unless they hold `allowDelete` on that object.
+  
+  **Before you declare it**
+  
+  - Look for permission sets that say `readScope: 'org'` on the detail. It decided nothing there, and with the key it opens every company's records.
+  - Declare `owningCompany.inheritFrom` on the detail. Without it a quote takes the company of its customer.
+  - An app that uses the key needs this version: an older one refuses the app and names the key as unknown.
+  
+  `os validate` refuses the key on an object that is not `controlled_by_parent`, and on one whose records name no company.
+  
+  **Explain** has one new answer: `reason.kind` can be `other_company`, when the person reads the record it follows and its company alone keeps it back. Code that lists every kind needs the new one. "Check if someone can access" says it in words, in every language.
+  
+  The guide "A group of companies" has a section on it: "A detail kept to its own company".
+
+### Patch Changes
+
+- 41da329: refactor(core,objectql,plugin-security,plugin-sharing,service-knowledge,service-storage)!: the branches of the retired tenancy posture `group` are gone
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the posture
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, metadata value or stored row changes; what leaves is one optional input of an exported function of `@objectstack/core` and the branch that read it, for a posture that a deployment cannot start with -->
+  
+  **BREAKING** for a host that calls the code itself. `TenantLayer0Input` of `@objectstack/core` has no `accessibleOrgIds` any more, and `computeTenantLayer0Verdict` no longer answers `organizations`. Fix: delete `accessibleOrgIds` from the call. Under `single` and `isolated` it was never read, so the answer stays the same.
+  
+  Nothing changes for a deployment. `OS_TENANCY_POSTURE=group` is refused at start with the same message as before, and `single` and `isolated` answer as before. A host that registers a `tenancy` service of its own and lets it answer `group` now gets the rule of `isolated`: the active organization. On such a host an API key that names no organization is refused with `organization_required`, and `servedOrganizations` answers the active organization alone. Fix: answer `isolated`; "Moving a `group` deployment" in the tenancy modes page says what to do with the organizations.
+  
+  The adapter contract of `@objectstack/service-knowledge/testing` runs its organization case under `isolated`, no longer under `group`. An adapter that passed before still passes.
+- 67a44af: fix(metadata-protocol): a restart no longer asks to delete an app's own item that shares its name with another package's item
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An app made in Studio can hold a flow, page, action or hook under a name that another installed package ships. Both are served and both run. At every restart, two log lines said otherwise about the app's own item, and both were wrong:
+  
+  - `[metadata_sealed_overlay_unserved]` said that no read serves the stored row, and how to delete it.
+  - The upgrade report counted such a flow among the stored flows that never run, and did the same for a flow customized in the package's own `<X>.custom` package.
+  
+  Neither names these items now. Nothing was deleted or switched off by either line, and no stored row changes. A row that really is not served is still named, with the same words. That line now comes at the end of the start, once every installed package is back.
+  
+  `@objectstack/plugin-security` now depends on `@objectstack/metadata-protocol`, which `@objectstack/objectql` already brings.
+  
+  `loadMetaFromDb` of `@objectstack/metadata-protocol` takes `{ holdSealedOverlayReport: true }`, for a host that registers packages after the load: the line is then not written by the load, and is returned as `sealedOverlayReport` for the host to call. Without the option nothing changes.
+- 4726a12: Help texts say what a field means instead of naming a column, a code key or a function
+  
+  68 field and object help texts in the system objects still carried names from the code, such as `readScope`, `adminScope`, `resolveToken` or `refused_count`. They now say in words what the field holds, and name another field by the label it has on screen, in all eleven languages. The help of a position assignment's **Business Unit**, for example, now says which records the position reaches and what an empty value means. Three texts that described the system wrongly are corrected: who stores values in the encrypted value store, where an identity provider's OIDC secret is kept, and what the last-used time of a share link is for. Only displayed text changes.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 6928055: fix(plugin-security): an edit or a delete by an id that no record can have answers the 400 a read answers, not "no access"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On an external table with a uuid key, `PATCH` and `DELETE /api/v1/data/OBJECT/abc` answered 403, "You do not have access to this record", to an administrator too. They now answer the `INVALID_FILTER` / 400 that `GET` answers, which says what is wrong with the id. The same holds for a number key and an id with a fraction, and for one with letters except on SQLite, where such an id names no record and is answered 404.
+  
+  Nobody can write more than before. A person without the permission, a record a row rule keeps from them, and a row rule that does not compile still answer 403. A database that fails during the check still refuses the write. Inside an open transaction on PostgreSQL, a malformed uuid may be answered 500 instead of the 400; nothing is written then either.
+- 46476b7: fix(plugin-security,plugin-auth)!: an invitation that names a position that does not exist is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the positions of an invitation
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, metadata value or stored row changes; what narrows is the answer to an invite request that names a position nobody declared -->
+  
+  **BREAKING** `POST /api/v1/auth/organization/invite-member` answers `400 VALIDATION_FAILED` when `positions` holds a name that no position carries. `fields` has one entry for each such name, with `field: 'positions'` and `code: 'reference_not_found'`. The direct assignment in `sys_user_position` already answered so. No invitation is stored and no mail is sent. Before, the request answered 200, and the person joined with an assignment that granted nothing.
+  
+  Send the machine name of an existing position, not its record id, or declare the position first. The issuer's authority is checked first, as before: a caller who may not place people, and an organization administrator or a delegated admin who names an unknown position, are still refused with `403 INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE`. Invitations that are already stored can be sent again and accepted as before.
+- 9d3e216: fix(setup): a Setup page is titled as its menu entry, and a session's revoke reason reads in words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The pages behind Standard Unit Decimals, Delivery Log, Notification Events and Webhooks carry the menu entry's name in all 11 languages. In English the plural labels change: `sys_standard_unit_setting` is "Standard Unit Decimals" (was "Standard Unit Settings") and `sys_notification_delivery` is "Delivery Log" (was "Notification Deliveries"). Six Spanish menu entries and the Japanese Search Terms entry take their page's spelling.
+  - `sys_session.revoke_reason` is a read-only select with the 12 values the server writes, so the list and the record show "Ended by the user" instead of `user_revoked`. Stored values do not change, and the schema comparison reports no difference for a column an earlier version created. A new filter on this field offers "in" and "not in" instead of the five text matches (contains, contains ignoring case, does not contain, starts with, ends with). A filter saved with one of those keeps it and returns the same records.
+  - Chinese help on the platform's objects and forms, and the notes that say why the default currency is locked or not set, call it 默认货币 (預設貨幣), as the setting does. One validation message about money values still says 默认币种.
+  - Help texts on the platform's objects and forms and in the console name Setup, and in Chinese App Studio, by the name the menu shows in that language. The Chinese description of the full access administrator permission set does so too.
+  - The recycle bin shows its records as cards where the table does not fit, such as on a phone, so Restore is on the screen.
+- 2a37b2e: fix: five server answers name the right cause
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **MCP over stdio:** when the owner of the key is banned during an open session, every call is refused with `401 UNAUTHENTICATED`, as REST refuses the same key. It was a bare error without a code, which a client read as a server failure. Nothing was served before either.
+  - **Analytics on a datasource that is not connected:** the answer is `503 ERR_DATASOURCE_UNAVAILABLE`, as the data API answers it. It was `500 ANALYTICS_QUERY_FAILED`. `DatasourceUnavailableError` now carries `status: 503`; the data API's answer is unchanged.
+  - **A condition on a column the table lacks:** when the request is not shown to have named the column, the `400 INVALID_FILTER` no longer tells the caller to correct their filter. It says that the condition may come from an access rule, and whom to ask. A column that the request did name is reported as before.
+  - **Update by id with no active organization:** it is refused with the `403 PERMISSION_DENIED` that a create gets, which names the missing organization. It was "not found", or "no access to this record". The answer is the same for every id. A delete answers as before (ADR-0123 D2).
+  - **`limit: 0` on a grouped query:** it answers no group, with `total` the number of all groups, as `limit: 0` on a list answers no record. It answered every group: a caller that sends `limit: 0` with groups and reads the rows gets none from now on, and leaves `limit` out to read them all.
+- 5fe871a: fix(i18n): mails, notifications, approvals, activity and refusals name the platform's objects in the reader's language, whatever languages the project declares
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, the menus and pages of the platform already read in the language a person picked. The sentences about the same records did not: a German reader of a project that declares English read English names, and a Traditional Chinese reader of a project that declares Simplified Chinese read Simplified ones.
+  
+  - A mail, a notification, an approval, an activity line, a refused write, a formula's `label()`, the currency lock, the upload page, the share page and the knowledge source list now name the platform's objects, fields, options, permission sets and positions in the reader's language.
+  - A sentence the platform ships in Traditional Chinese reaches a Traditional Chinese reader of a project that declares Simplified Chinese. Where only the project's Simplified text exists, they read that, as before. So a sentence the project reworded in Simplified Chinese alone no longer replaces the platform's Traditional one for them: reword it in `zh-Hant` too.
+  - The names of a package that declares `i18n` stay in the languages it declares.
+  - A package that declares no `i18n` and ships a Simplified Chinese translation of its own is named to a Traditional Chinese reader as the screen names it: its Traditional translation, else the text as written.
+  - German: the field that says who created an import job or a file is "Erstellt von", the words the platform uses for it everywhere else.
+  
+  `@objectstack/types` exports `readerTranslation`, `readerTranslationTables`, `itemTranslationTable`, `readerLocale`, `readerLocaleAmong`, `readerTextLocale` and `readerText`. Code that names metadata to a person asks them instead of building a table from `getLocales()`.
+- 05736ae: fix(plugin-security): a seeded record that waits in a queue is no longer given to the administrator
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An app's seeded record that an assignment rule puts in a queue now stays there, without an owner, until somebody claims it. It used to go to the first platform administrator. After a person put it back in its queue, the next server start gave it to the administrator again. This happened on production servers as well as under `os dev`.
+  - Seeded records that are in no queue still go to the administrator, as before.
+  - A record that an earlier start already gave to the administrator stays with them, because nothing stored tells it from a record they claimed. Release it to its queue, and it stays there.
+  - With separate organizations, the hand-over to a new organization's owner follows the same rule.
+- 30a1b49: fix(security): permissions on an object the customization package created are not listed as changes to the app
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - An app's `.custom` package can hold an object of its own, and permissions on it. `GET /api/v1/security/access-adjustment-findings`, the `accessAdjustments` of an upgrade and its dry run, and the report at a start listed those permissions as changes to the app, some with `requiresAcknowledgement: true`. They no longer do. Permissions on an object of the app, or of another package, are listed as before, also where the `.custom` package adds fields to that object.
+  - An adjustment of a permission set the new version no longer ships is judged as before: when it withholds access, on whatever object, the upgrade asks for a confirmation.
+  - `@objectstack/core` exports `objectsOwnedByPair(registry)`, the one reading of "an object the `.custom` package itself created", and its type `ObjectOwnedByPair`. `classifyAccessAdjustments` and `classifyAccessUpgradeAdjustments` take it as an optional `ownedByPair`; without it they judge every cell as before.
+- f595b5b: feat(setup): Setup's menu puts a company's first-day settings in one group, and logs with logs
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup has nine groups instead of ten. Company Settings is second and holds what a company sets once on its first day: Company Information, Branding, Language & Region, the calendars, and the three entries of the former Currency & Units group. Sharing Details, Delivery Log and Notification Events moved to Audit & Data. Calendar subscriptions moved to Integrations & Developer. No page, address or entry name changed, and searching for "Currency & Units", in each language, finds Company Settings.
+  - The Integrations & Developer group no longer asks for `manage_platform_settings` itself; its entries do. OAuth Applications, Webhooks and HTTP Deliveries had relied on the group and now ask for it on the entry, so the same people see them.
+  - **Organization administrators see more entries.** Connector Connections, and Slack where the Slack connector is installed, were hidden from them by the group although their own permission allows both. They now appear. Only the menu changes: what a page serves is decided by the server as before.
+  - **If your package adds an entry to this group**, give the entry its own `requiredPermissions`. Without one, it is now shown to everyone who can open Setup. This also holds for a contribution that still names `group_integrations` or `group_advanced`, which land in this group. To keep the audience you had, add `requiredPermissions: ['manage_platform_settings']` to the item.
+  - A contribution that names `group_currency_units` lands in Company Settings, with the usual notice to name `group_company`.
+- 9e0e9a0: feat(plugin-security): the access explanation of one record says why in every organization
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - `POST` and `GET /api/v1/security/explain` with a `recordId` answer an optional, read-only `reason`: the one way the record opens to the person (they own it, the default visibility, a record scope, View All, a share, a sharing rule, a queue, an approval, or the record it follows), or that nothing opens it. It has the shape of `companies.reason`, which only an organization with two or more companies gets, and only about another person. `reason` is there with one company or none, and for a person who asks about themselves.
+  - It is absent for a batch (`recordIds`), for a record the asker cannot read, and where another layer decided. A default visibility that a row-level security rule narrows counts as that.
+  - Every verdict is unchanged. `companies` is unchanged too, except under the retired `group` tenancy mode, where its `reason` now follows the companies the record check counted.
+  - `ExplainEngineDeps`, for code that builds the explain engine's dependencies itself, gains the optional `explainStory`, which answers `reason` and `companies` together. `explainCompanies` is still accepted: a caller that gives it alone gets the companies as before, and no top-level `reason`.
+- 83fbcb3: fix(plugin-security): the access explanation names a sharing rule that an app ships
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Where a sharing rule that an installed app ships opens a record, `POST` and `GET /api/v1/security/explain` with a `recordId` now carry the rule's label in `reason.rule.label` (and `companies.reason.rule.label`), and `withinRecordCompany` where the rule stays within the record's company. Before, only a rule an organization made itself had them, and an administrator was told "a sharing rule" without which one.
+  - The label is given to a person who may see the rule in the list of sharing rules, in their language where the app translates it. Anybody else gets the rule's machine name alone, as before.
+  - Every verdict is unchanged.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [60ac6b8]
+- Updated dependencies [0c0078b]
+- Updated dependencies [05f252a]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [8b694a2]
+- Updated dependencies [67a44af]
+- Updated dependencies [4faf763]
+- Updated dependencies [a7473bc]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [24c595b]
+- Updated dependencies [4048c82]
+- Updated dependencies [8296b7c]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [5cce92e]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3287297]
+- Updated dependencies [2db828a]
+- Updated dependencies [9d3e216]
+- Updated dependencies [bf7eb47]
+- Updated dependencies [818cffa]
+- Updated dependencies [75a9c93]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [6aad288]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [fc9f3a4]
+- Updated dependencies [48a77b4]
+- Updated dependencies [7ed780f]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [5fe871a]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [0790d3a]
+- Updated dependencies [d74f4a1]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [645460a]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [cd6d813]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [fd8c895]
+- Updated dependencies [50c00ff]
+- Updated dependencies [6be4052]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [f8a8172]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [c4407f0]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [6630475]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [0556c9d]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [40cae63]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [b68d7e9]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [59a1ab3]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [7067b7c]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [caf4435]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/metadata-protocol@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/platform-objects@19.2.0
+  - @objectstack/observability@19.2.0
+  - @objectstack/formula@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

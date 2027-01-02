@@ -1,5 +1,919 @@
 # @objectstack/lint
 
+## 19.2.0
+
+### Minor Changes
+
+- 91be287: fix(lint)!: an option's label compared in an object's own list formatting, a line's hand lock, a page grid bound by `data.object` or an `object-form` section is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: #41514 (the list of refused and accepted positions in `objectstack-data` `rules/validation.md`, in its own pull request)
+  
+  <!-- adr-0087: registered option-label-four-more-positions-refused -->
+  
+  **BREAKING** accept-set narrowing at the object and page save (Studio, REST `PUT /api/v1/meta/TYPE/NAME`, MCP) and in `os validate` / `os build` / `os lint`.
+  
+  A choice field stores the option's value, so a condition that compares it with the option's label never matches. Most conditions already refused the label; these accepted it in silence.
+  
+  - **Refused now as `conditional-formatting-option-label`:** `conditionalFormatting[].condition` of a list view in an object's own `listViews`, and of an `object-grid` page block that names its object in `data.object`.
+  - **Refused now as `display-rule-option-label`:** an object's own `uiReadonlyWhen` read as `parent.FIELD`, where a parent's field group places its lines; and in an `object-form` page block's `sections`, a section's `visibleWhen`, a `{ field }` entry's `visibleWhen`, and an inline field's `visibleWhen`, `readonlyWhen` and `requiredWhen`.
+  - **No longer refused:** an `object-grid` with a `data.object` and a different `objectName` (or `dataSource.object`) was checked against the other object's options. It is now checked against `data.object`, the object it lists.
+  - **Not changed:** a stored object or page keeps loading and working as before. Its next publish is refused, an unrelated edit included, until the condition is fixed. A draft still saves.
+  
+  **What an author does.** FROM `record.status == 'Confirmed'` TO `record.status == 'confirmed'`: write the option's value, which the message names, or drop the condition.
+- c72659f: fix(lint)!: a deadline's `settledWhen` that reads `parent` or `previous`, and an option's label in an `object-master-detail-form` section, are refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #47966
+  
+  <!-- adr-0087: registered settled-when-unbound-root-and-parent-form-label-refused -->
+  
+  **BREAKING** accept-set narrowing at the object, object extension and page save (Studio, REST `PUT /api/v1/meta/TYPE/NAME`, MCP) and in `os validate` / `os build` / `os lint`.
+  
+  - **Before.** Both saved with no finding. The console evaluates `settledWhen` with the row as `record` and nothing else of the record, so a read of `parent` or `previous` faulted and never settled the deadline; where nothing else did, a finished record kept showing as overdue. An option's label in a condition of the block's `sections` never matches, because the record holds the option's value.
+  - **Refused now as `expression-invalid`:** the `settledWhen` of a `date` or `datetime` field that reads `parent` or `previous` in any spelling. That includes a condition that worked through its `record` part alone, such as `record.status == 'done' || parent.status == 'done'` in either order.
+  - **Refused now as `display-rule-option-label`:** in an `object-master-detail-form` page block's `sections`, a section's `visibleWhen`, a `{ field }` entry's `visibleWhen`, and an inline field's `visibleWhen`, `readonlyWhen` and `requiredWhen`. An `object-form` block's were refused already.
+  - **Not changed:** the other field rules still read `previous`, and `parent` on a master-detail line. Stored metadata keeps loading and working as before. Its next publish is refused, an unrelated edit included, until the condition is fixed. A draft still saves.
+  
+  **What an author does.** FROM `record.status == 'done' || parent.status == 'done'` TO `record.status == 'done'`: drop only the part that reads `parent` or `previous`, and the result stays what it was. FROM `previous.status == 'done'` TO `record.status == 'done'`. FROM `parent.status == 'done'` TO a field of this object that holds a copy of the header's value, read as `record.FIELD`. FROM `record.status == 'Confirmed'` TO `record.status == 'confirmed'`.
+- 437cdfb: feat(spec,approvals,lint)!: an approver's `organization` is retired: a save or a build refuses it, and a stored flow that carries it still runs
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Ruling-ref: 8274625330
+  Skills-docs: none — no published skill names the key
+  
+  <!-- adr-0087: registered approval-approver-organization-retired -->
+  
+  **BREAKING** `organization` on an approver of an `approval` node, in `approvers` or `fallbackApprovers`, looked the approver up in another organization of the same group. That worked under the `group` tenancy posture, which no deployment can request any more, and in a stack that runs without a tenancy service. Under `single` and `isolated` the step fails when it looks up an approver that carries the key. The key is now also refused, with a sentence that says what to change, by `defineStack`, `os validate`, `os build`, and the save and the publish of a flow. It is never dropped automatically, and `os migrate meta` lists it as a decision to take.
+  
+  FROM `{ type: 'position', value: 'cfo', organization: '$root' }` TO `{ type: 'position', value: 'cfo' }`: delete the key, and check that `type` and `value` name somebody of the organization the request belongs to. To have one company's request approved by somebody at the group, keep the companies as business units of one organization and name the group's position.
+  
+  - **A flow that is already stored or installed keeps running.** It loads with one finding for each such approver, in the startup log and on the flow's registration. Only the step that carries the key fails, when it looks up that approver, as before, and it now says what to change. The next save of the flow is refused until the key is gone.
+  - A request that is open at the upgrade keeps the approvers it was opened with, and can be decided.
+  - Removed from `@objectstack/spec/automation`: `APPROVER_ORG_SYMBOLS`, `ApproverOrgSymbol` and `approverTypeIsOrgScoped`. Each described this key only and has no replacement. `APPROVER_ORG_SCOPED` stays for now, and nothing reads it. Added: `APPROVER_ORGANIZATION_RETIRED`, the sentence above, and `APPROVER_ORGANIZATION_RULE_ID`, its rule in `AT_REST_TOLERATED_RULES`. The `ruleId` of a flow registration's `atRestFindings` can now be that rule.
+  - Removed from `@objectstack/lint`: the rule `approval-approver-cross-org-unsupported` and its constant `APPROVAL_APPROVER_CROSS_ORG_UNSUPPORTED`. The flow contract refuses the key on every approver type.
+  - Studio's approvers table shows Organization only on an approver that still has it, so that it can be cleared. Editing another column keeps it, and the save is refused until it is gone.
+  
+  The retirement kit: the `retiredKey()` tombstone, its entry in step 19 of the migration registry and the semantic entry `approval-approver-organization-retired`. There is no mechanical conversion.
+- 36c3e54: feat(lint): a calendar view may be filtered by a field of a related record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #48242
+  
+  `list-view-field-dotted` refused a condition such as `account.industry` in the `filter` of a `calendar` view, because the view's subscription link sent the condition in a form the server refuses. Since 19.1.0 the link serves it, so the refusal had no reason left.
+  
+  - **Accepted now.** A calendar view's `filter` may name one field of a related record wherever a list view's may: in an app package (`os validate`, `os build`) and when a shared view is saved on a running platform.
+  - **Still refused, as in any list view.** A formula field of the related object, a related object the data API does not list, a view of the audit log, `userFilters`, and a view that a page names in a block other than `list-view`.
+  - **Platform version.** Require 19.1.0 or later in the package's `engines`, as for a column of a related record.
+- 4faf763: feat(lint)!: a chart on a react page is refused when it adds amounts in different currencies or quantities in different units
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered react-chart-record-mode-total-ungrouped-refused -->
+  
+  **BREAKING** for a page of `kind: 'react'` whose `<ObjectChart objectName aggregate={{…}}>` takes the `sum`, `avg`, `min` or `max` of an amount in each record's own currency (`currencyMode: 'record'`), or of a quantity in each record's own unit (`unitMode: 'record'`), without grouping by the field that holds the code. `os validate`, `os lint` and `os build` now report `measure-record-mode-ungrouped-refused` on it, as they already did on a dataset measure. Before, the page passed every check and the chart failed when someone opened it, because the server refuses that query.
+  
+  - An amount whose currency follows its parent is refused whatever the chart groups by, as on the server.
+  - A `count` is not judged, and neither is an amount in one fixed currency.
+  - Not judged: an aggregate the page computes when it runs, a chart with a `{...spread}`, a chart given `data` or a `dataset`, and an object another package defines.
+  - A page saved or published on a server is not judged for this, as for the other props of a react page's blocks.
+  
+  Fix: group by the code field for one bar per currency (`aggregate={{ field: 'total', function: 'sum', groupBy: 'currency_code' }}`), or aggregate the amount's home-currency field to keep another category (`aggregate={{ field: 'total_home', function: 'sum', groupBy: 'status' }}`).
+- 3e1cec3: feat(lint)!: a chart on a react page is refused when it names a dataset, dimension or value that does not exist
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered react-chart-dataset-binding-unknown-refused -->
+  
+  **BREAKING** for a page of `kind: 'react'` whose `<ObjectChart>` binds a `dataset`. `os validate`, `os lint` and `os build` now report three errors on it that a dashboard widget and a page's chart component already had equivalents of: `chart-dataset-unknown`, `chart-dimension-unknown` and `chart-measure-unknown`. Before, the page passed every check and the chart failed when someone opened it.
+  
+  - `dimensions` and `values` take the names the dataset declares, not the fields behind them.
+  - A `series[].name` or `yAxis[].field` that names no selected measure is a warning, as on a page's chart component: the chart is still drawn.
+  - A dataset that may come from a package the command does not load (a dependency the manifest declares, a plugin, or the platform, such as `sys_user_metrics`) is a warning that says it was not judged.
+  - Not judged: a value the page computes when it runs, a chart with a `{...spread}`, and a chart given `data`.
+  - A page saved or published on a server is not judged for this, as for the other props of a react page's blocks.
+  
+  Fix: correct the name to one the message suggests, or declare the dataset, dimension or measure. `<ObjectChart dataset="sales" dimensions={['stage']} values={['amount']} />` becomes `values={['sum_amount']}` when `sum_amount` is the measure over `amount`.
+- 05f40d8: feat(lint)!: a condition of a line grid column that the grid cannot evaluate is refused, in a page too
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #47873
+  
+  <!-- adr-0087: registered grid-column-condition-root-refused -->
+  
+  **BREAKING** `os validate`, `os build`, `os lint` and the save or publish of a page or an object refuse a condition of a line grid column that reads what the grid does not bind. Until now the grid fell back in silence when it could not evaluate one: the column showed, or the cell was not locked or marked as required.
+  
+  - **In a page** (new rule `page-grid-column-condition-invalid`): `visibleWhen`, `readonlyWhen` and `requiredWhen` of a column in a `record:line_items` block or in a `details[]` entry of an `object-master-detail-form`. The sentences are those the same column gets on an object.
+  - **On an object** (`expression-invalid`): `readonlyWhen` and `requiredWhen` of a `fieldGroups[].formColumns[]` entry. `visibleWhen` was judged there already.
+  
+  FROM `visibleWhen: "record.item != null"` TO `visibleWhen: "parent.has_items == true"`: the question is asked once for the whole grid and reads only the header, as `parent`. A rule about one line belongs in `readonlyWhen` or `requiredWhen`.
+  
+  FROM `readonlyWhen: "data.status == 'paid'"` TO `readonlyWhen: "parent.status == 'paid'"` (a header field) or `"record.status == 'paid'"` (a field of the line). No other name is bound in a cell. A name the condition binds itself, such as the element of an `exists`, is fine; this also ends a wrong refusal of such a `visibleWhen` on an object.
+  
+  A condition that joins such a read, by `||` or `&&`, to one the grid binds did answer wherever the bound part decided (`record.locked == true || current_user.id == 'u1'` locked the locked lines). Rewrite it, do not remove it.
+  
+  Stored pages and objects keep loading and draw as before. Not judged: the columns of a `grid` field in an `object-form`, and those of an `<ObjectForm subforms>` entry in a page source.
+  
+  New exports of `@objectstack/lint`: `validatePageGridColumnConditions`, `PAGE_GRID_COLUMN_CONDITION_INVALID` and the type `PageGridColumnConditionFinding`.
+- 3422820: fix(lint)!: a condition that gives an empty field a default with `.orValue()` and then compares or calculates with it is refused (`expression-invalid`)
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #47966
+  
+  <!-- adr-0087: registered defaulted-read-of-a-nullable-field-operand-refused -->
+  
+  **BREAKING** accept-set narrowing in `os validate` / `os build` / `os lint`, at the publish of an object, a hook or a flow, and in the MCP `validate_expression` tool.
+  
+  - **Before.** `record.?amount.orValue(0) > 1` passed every check. The default of `orValue` stands in only where the key is missing, and a record carries every field its object declares. So a record with `amount` empty still gave the operator a null, and the save was refused as one the rule could not judge (an advisory rule was skipped, a flow run failed).
+  - **Refused now**, where a plain `record.amount` already was: `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%` and a unary minus on such a read of a field with no `required: true` and no default, with no null test of it before. The sites are a validation rule's `condition` and `when`, a field's `requiredWhen`, a hook's `condition`, and the start, edge and decision conditions of a record-triggered flow. In a validation rule it also covers a field of a related record, `record.account.?credit.orValue(0) > 1`.
+  - **Not refused.** `==`, `!=` and `in` on such a read, a field that can never be empty, a read that a null test guards, and formula fields.
+  - **The message for `record.?amount > 1`** no longer offers `.orValue(<default>)` as a way out. It names the two repairs below.
+  - **Not changed.** Stored metadata keeps loading; only its next save or publish is judged.
+  
+  **What an author does.** FROM `record.?amount.orValue(0) > 1` TO `coalesce(record.amount, 0) > 1`, which judges an empty field as 0. Or TO `has(record.amount) && record.amount != null && record.amount > 1`, which is false while the field is empty. On `previous`, which is null on an insert, FROM `previous.?amount.orValue(0) > 1` TO `(has(previous.amount) ? coalesce(previous.amount, 0) : 0) > 1`.
+- 5c636b4: fix(lint)!: a page, form or app is refused when a display condition in it can never be evaluated (`visibility-predicate-type-fault`)
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none (no published skill says such a condition is accepted)
+  
+  <!-- adr-0087: registered display-condition-never-evaluates-refused -->
+  
+  **BREAKING** accept-set narrowing at the page, form and app save (Studio, REST `PUT /api/v1/meta/TYPE/NAME`, MCP) and in `os validate` / `os build` / `os lint`.
+  
+  - **Before.** The item saved with no finding. The console then hid the page component or the navigation entry from every viewer, or showed the form section or field to everyone, because the condition could not be evaluated.
+  - **Refused now** (error; the save answers `422 INVALID_METADATA`):
+    - on a page component's, a form section's and a form field's `visibleWhen` (on a form bound to an object), and on a navigation entry's `visible` (`navigation[]`, `areas[].navigation[]` and every `children`): value types that never fit together, such as `1 + "x" > 2`, `type == 'grid'` or `record.?total > 1`, under the new rule `visibility-predicate-type-fault`;
+    - on a navigation entry also, as pages and forms already were: a function the engine does not register (`visibility-predicate-unknown-function`), and `has()` over anything but a field selection (`visibility-predicate-has-argument`).
+  - **Not changed.** A condition that fails only for some viewers or some data is accepted, and so is one the engine still answers. Stored metadata keeps loading; only its next save is judged.
+  
+  **What an author does.** FROM `record.?total > 1` TO `has(record.total) && record.total != null && record.total > 1` (`data` in place of `record` for a navigation entry's `dataSource`); FROM `type == 'grid'` TO `record.type == 'grid'`; FROM a comparison of a number with a text TO a comparison of values of one type. `@objectstack/lint` also exports the rule id as `VISIBILITY_PREDICATE_TYPE_FAULT`.
+  
+  The other findings about a page component's condition now say what the console does: it hides the component from every viewer. They said the element always renders, which is true of a form section and field only.
+- 749572f: fix(lint)!: a page is refused when a grouped grid list's tab filter or search field names a field the object lacks (`page-field-unknown`)
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none (no published skill states the grade of these two settings)
+  
+  <!-- adr-0087: registered page-grid-tab-and-search-field-unknown-refused -->
+  
+  **BREAKING** accept-set narrowing at the page save (Studio, REST `PUT /api/v1/meta/page/NAME`, MCP) and in `os validate` / `os build` / `os lint`. It concerns a `list-view` page block drawn as a grid (`type` is `grid` or left out) with a `grouping`.
+  
+  - **Before.** These settings gave a warning, the page saved, and the people who used it met an error.
+  - **Refused now** (`page-field-unknown`, error; the save answers `422 INVALID_METADATA`), because the server refuses the list's read: the filter of any `userFilters.tabs[]` with `userFilters.element: 'tabs'`, and `searchableFields`. The list shows an error in place of its records when the tab is opened, or at the first search.
+  - **Still a warning**: both settings in a grid without a `grouping`, which draws no tabs and no search box; `searchableFields` with `userActions.search: false`; the tabs of a grid whose `element` is `dropdown`, `toggle` or left out.
+  - **Not changed.** Every other layout. A stored page keeps loading; only its next save is judged. A field the object has is accepted everywhere.
+  
+  **What an author does.** FROM `searchableFields: ['titel']` TO `searchableFields: ['title']`, and FROM `filter: [{ field: 'statsu', … }]` TO `filter: [{ field: 'status', … }]`: name a field the object declares (the message names the nearest one), or add the field to the object.
+- 0bda9a4: fix(lint): a list page with a leftover tab filter can be saved when the page draws no tabs
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A list page (`interfaceConfig`) draws `userFilters.tabs` only when `userFilters.element` is `tabs`. When it is `dropdown`, `toggle` or left out, a field the object does not have in a tab's `filter` was still the error `page-field-unknown`, so the page could not be saved although it works. It is now a warning: the page saves, and the finding comes back under `advisories`. `os validate`, `os lint` and `os build` give the same grade. With `element: 'tabs'` it stays an error.
+- 4955acc: feat(spec): an action can record that its handler was checked for a hidden field
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #47662
+  
+  A handler runs as the system, so `os build` warns where a handler names a field that a permission set hides (`security-action-handler-reads-hidden-field`). An author who had read the handler and found its answer clean had no way to say so, and the warning came back on every build. The action now takes the field and the reason:
+  
+  ```ts
+  handlerReads: {
+    last_stocktake: 'Only checks that a count exists. The answer never carries the date.',
+  },
+  ```
+  
+  - An entry settles that warning for this action and this field, whichever permission set hides the field. A blank reason is refused.
+  - An entry that settles no warning is reported by a new warning, `security-action-handler-reads-unmatched`, so a mark goes when its reason goes.
+  - It changes nothing at run time: not who is offered the action, not who can read the field. It names a hidden field, so it is served with the handler's source, only to people who may author metadata.
+  - It is the author's word for the whole handler, shared code included. A later change of the handler is not checked again.
+  - A server or CLI older than this release does not know the key and refuses an app that carries it.
+  - `os explain security-action-handler-reads-hidden-field` names it as the third way to settle the warning, after taking the name out of the handler and `requiredPermissions`.
+- df1c347: fix(lint): a chart's `drillDown.filter` may use the clicked value, `${event.category}`, as the docs teach
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  `filter-token-unknown` refused `${event.category}` in the `drillDown.filter` of an `object-chart` on a page, so `os validate`, `os build` and `os lint` stopped an author who followed the documentation. A click on the chart fills that value before the query is sent.
+  
+  - **Accepted now.** In that one filter, a whole-string `${event.category}`, `${event.categoryLabel}`, `${event.series}`, `${event.seriesLabel}` or `${event.value}`.
+  - **Still refused.** `{event.category}` without the `$`, a pivot's `${event.rowKey}` and `${event.colKey}`, and all of them in every other filter, the chart's own `filter` included. In the drill filter the fix line now lists the five spellings.
+  - **Good to know.** Not every chart carries every name: a funnel click names no series. `os explain filter-token-unknown` says so.
+- ff843bd: feat(automation): a `script` step of a flow can carry its script, which runs in the sandbox
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `script` step could only call a function that the app's code registers, so a flow made in Studio could not compute anything beyond a formula. It now takes the script itself in `config.body`, in the shape of a hook's or an action's body:
+  
+  ```ts
+  config: {
+    body: { language: 'js', source: 'return ctx.input.days * 2;' },
+    inputs: { days: { dialect: 'cel', source: 'record.days' } },
+    outputVariable: 'doubled',
+  }
+  ```
+  
+  - The script reads `ctx.input` and returns a value. It computes only: `body.capabilities` may name `log` and `crypto.uuid`, and the records are read and written by the other steps of the flow.
+  - A step has a `body` or a `function`. A step with neither, or with both, is refused when the flow is saved, as before for one without a `function`.
+  - A script that throws fails the step with its own sentence, so a `fault` edge or a `try_catch` catches it.
+  - `os validate` and the save refuse a script that does not compile (`flow-script-body-does-not-compile`) or that calls something it may not (`flow-script-capability-undeclared`).
+  - `OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1` stops the scripts of flows written in the environment. The scripts that an app's own code ships keep running. A server that already sets `OS_DISABLE_AUTHORED_HOOKS` and `OS_DISABLE_AUTHORED_ACTIONS` has to set this one too: neither covers a flow.
+  - The text of a script is served to people who may author metadata, as that of a hook, an action and a job is. Everyone else is served the flow without it.
+  - In Studio, the step's panel has a Script box and the two capabilities.
+- 1998006: feat(spec): a knowledge source's name and description can be translated
+  
+  A translation bundle takes `knowledgeSources.<name>.label` and `.description`, beside `queues`. The served knowledge source, and its name in Setup's Knowledge Sync Status list, read in the language of the person who opens them; before, the author's text was shown in every language. `os i18n extract` writes the entries, `os i18n check` reports the missing ones, and a key that names no declared source is refused like any other.
+  
+  An app that ships a knowledge source and checks its translations strictly has new entries to fill in. Nothing else to do.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+- a78107c: Clause-②: yes
+  Metadata-protocol: added
+  
+  The condition of a sharing rule and of a row-level rule may be a yes/no field alone.
+  
+  `record.active` and `!record.active` were refused by `os validate` and enforced nothing at run time, although the same condition works in a validation rule and in an assignment rule. They are now accepted in a declared sharing rule's `condition`, in `using` and `check` of a row-level rule, in an object's `defaultRowScope`, in the `when` of a field permission and in the `filter` of a membership key, also under `&&`, `||` and `!( … )`. This replaces the sentence "Sharing rules and row-level rules still refuse a field that stands alone" in this release's entry on the open work of an assignment rule.
+  
+  | Condition | Means | A record with no answer |
+  |---|---|---|
+  | `record.active` | `record.active == true` | does not match |
+  | `!record.active` | `record.active == false` | does not match |
+  | `record.active != true` | as before | matches |
+  
+  Inside a negated group the field keeps that meaning: `!(record.active || record.score > 1)` never matches a record where either one is empty, while `!(record.active == true || record.score > 1)` can, as before.
+  
+  A rule that is already written with a comparison answers as before.
+  
+  Only a field declared `boolean` or `toggle` may stand alone. A text, number or lookup field, a field the object does not declare and a path through a lookup (`record.account.active`) are refused as before. The type is read from the object as the server serves it now. When the field is removed or changed to another type, the rule gives no access: a sharing rule is skipped and logged, and the access it gave is withdrawn soon after the change, without a restart; a row-level rule matches no row and admits no write.
+  
+  `os validate` refuses a field alone where it cannot see the type: on an object that is not in the project, and in a policy on `object: '*'`. Compare the field with `true` or `false` there.
+  
+  For code that calls these functions: `isSupportedRlsExpression` takes `{ fields }` as an optional second argument, and `translateDeclaredSharingRule` takes the object's declared columns as one. Without them a field alone is refused as before.
+- 8033542: feat(spec): the name and description of a capability an app declares can be translated
+  
+  A translation bundle takes `capabilities.<name>.label` and `.description`, beside `permissions`. The permission-set and position pages in Setup, the same pages in App Studio and the capability pickers show them in the language of the person who opens them; before, the author's text was shown in every language. `os i18n extract` writes the entries, `os i18n check` reports the missing ones, and a key that names no capability the stack declares is refused like any other. The platform's own capabilities were already translated and stay as they are.
+  
+  An app that declares capabilities and checks its translations strictly has new entries to fill in. Nothing else to do.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+- 9e695fb: feat(actions): an action's dialog asks for a param, and requires it, by what is entered in another
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - An action param takes `visibleWhen` and `requiredWhen`, the keys a form field has. `record` is what is entered in the dialog, by param name, and `current_user` is the person running the action: `visibleWhen: "record.reason == 'duplicate'"` with `required: true` asks for the other ticket only when a ticket is closed as a duplicate, and then requires it.
+  - The dialog of one record, the dialog of several selected records and the server judge the two alike. While a param is not asked for, it is not required and its value is not sent; choosing back shows what was typed. A call that sends a value for such a param is refused with `400 VALIDATION_ERROR`, and the message names the condition.
+  - `visible` still says who is offered a param, and reads the page, not the dialog. A `visible` that reads `record` keeps its param always shown, as before, and the metadata check now warns about it and names `visibleWhen`.
+  - The metadata check refuses a condition that reads anything but the action's own params and the person, that fails while a param is empty, or that reads another in a circle.
+  
+  An action that uses neither key behaves as before. Nothing to do.
+- 65d1718: A flow can hand a waiting approval to somebody else: the new `approval_reassign` step
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  The approvers of a request are fixed when it opens, so a record that named another approver afterwards kept waiting on the first one, and an app had no supported way to move it. An `approval_reassign` step moves it, with the checks, the history row and the notice of the Reassign action.
+  
+  - Keys: `to` (required), `from`, `objectName` with `recordId`, and `comment`. Each but `objectName` takes a text or a CEL value envelope. A key the step does not declare is refused when the flow is published.
+  - Output: `{ reassigned: true, requestId }`, or `{ reassigned: false, reason }` with `no_pending_request`, `from_not_waiting` or `same_approver`. A `from` that is no longer waiting replaces nobody. A user id and an email name the same person there, whichever of the two the request holds.
+  - With several people waiting and no `from`, the step fails and asks for it. Whatever the Reassign action refuses fails the step too, and a `fault` edge can take it.
+  - The step acts as the run does: it moves a request only where the run itself can reach it. There `runAs: 'system'` moves any place, `runAs: 'user'` only what that person may move. A scheduled or other user-less flow with this step must declare `runAs: 'system'`, which `flow-runas-unscoped` checks.
+  - A restriction profile can list `approval_reassign` in `allowedFlowNodeTypes`. A dry run reports the hand-over and makes none.
+- 4d92e6c: feat(lint)!: an expression that misreads a part of an address is refused when it is saved
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #48024
+  
+  <!-- adr-0087: registered address-part-read-refused -->
+  
+  **BREAKING** `os validate`, `os build`, `os lint` and the save or publish of the item refuse two reads of an `address` field (`expression-invalid`).
+  
+  - **A part an address does not have.** FROM `record.billing_address.zip` TO `record.billing_address.postalCode`; FROM `country_code` TO `countryCode`. The parts are `street`, `city`, `state`, `postalCode`, `country`, `countryCode` and `formatted`. Judged in:
+    - a field's `expression`, `visibleWhen`, `readonlyWhen`, `requiredWhen`, `settledWhen`, `uiReadonlyWhen` and `conditionalFormatting` conditions, and a select option's `visibleWhen`;
+    - an object's `uiReadonlyWhen`, a field group's `visibleWhen` and a validation rule;
+    - an action, a sharing rule, a hook condition and a flow condition.
+  
+    On a record without that part, a computed field was empty and a rule that reads it directly refused the save.
+  - **A field whose value is an optional read nothing closes.** FROM `expression: "record.billing_address.?city"` TO `expression: "record.billing_address.?city.orValue(null)"`. A stored field refused every save in which that read was the value, also with the city filled in; a `formula` field read `{}`.
+  
+  **A stored address can hold another part, and then such an expression did answer.** A record write that carries an undeclared part is refused only on a deployment that has attested `os migrate value-shapes`, or set `OS_DATA_VALUE_SHAPE_STRICT_ENABLED=1`. Everywhere else it is saved with a warning in the log, also today. The expression is refused on both. `os migrate value-shapes` counts the records that hold such a part, field by field, with sample ids. Move the value before you change the expression: `zip` or `zipCode` to `postalCode`; a part with no declared counterpart (`district`) to a declared part or to a field of its own, and read that field.
+  
+  The MCP tool `validate_expression` reports both for a formula field, a validation rule and a flow condition, as the save does.
+  
+  Stored metadata keeps loading; its next save is judged. Not judged: an address on a linked record (`record.account.billing_address.zip`), a `defaultValue`, and a page's own conditions.
+- c221ed3: A skill can mark a bound tool as one it can do without, so an MCP connection that lacks it is still offered the skill.
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A skill's prompt is withheld from an MCP connection that does not serve every tool the skill binds. That also withheld a skill that only prefers a tool: one that binds `search_knowledge`, which MCP lists only where an embedder is configured, was offered by no connection of a default installation.
+  
+  `optionalTools` on a skill names the entries of its `tools` the skill can do without:
+  
+  ```ts
+  defineSkill({
+    name: 'handbook_qa',
+    label: 'Handbook',
+    instructions:
+      'To find an article: if search_knowledge is in your tool list, search with it. '
+      + 'Otherwise call query_records on help_article with words from the question.',
+    tools: ['query_records', 'search_knowledge'],
+    optionalTools: ['search_knowledge'],
+  });
+  ```
+  
+  - **The offer.** `prompts/list` and `prompts/get` offer the skill where only marked tools are missing. A missing tool that is not marked still withholds it, and the withheld message names only such tools.
+  - **`tools` is unchanged.** It stays the whole binding. An entry of `optionalTools` that is not in `tools` is refused, and so is `get_record_context` on a skill that sets `context`, whose prompt tells the model to call it.
+  - **`os validate`.** `ai-skill-tool-unresolved` no longer warns that no MCP connection serves a marked tool. A name that resolves nowhere is still reported.
+  - **Studio.** The skill form has an Optional Tools row.
+  
+  A skill without the key is offered exactly as before. `optionalSkillTools` (`@objectstack/spec/ai`) reads the marks off a skill.
+- 5c4bd90: fix(lint)!: a page is refused when the condition of one tab, or another condition inside a component, can never be evaluated (`page-predicate-never-evaluates`)
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none (no published skill says such a condition is accepted)
+  
+  <!-- adr-0087: registered page-tab-condition-never-evaluates-refused -->
+  
+  **BREAKING** accept-set narrowing at the page save (Studio, REST `PUT /api/v1/meta/page/NAME`, MCP) and in `os validate` / `os build` / `os lint`.
+  
+  - **Before.** The page saved with no finding. The console then hid the tab from every viewer; the other conditions fell back to a fixed answer, whatever the record held.
+  - **Refused now** (error; the save answers `422 INVALID_METADATA`): a condition that is not valid CEL (`record.a >`), calls a function the engine does not register (`nope(1) > 2`), gives `has()` something other than a field selection, or mixes value types that never fit together (`1 + "x" > 2`, `record.?a > 1`), written
+    - on one tab of a `page:tabs` (`properties.items[].visibleWhen`), under the four `visibility-predicate-*` rules a component's own `visibleWhen` already has;
+    - on the other conditions inside a component's `properties`, under the new rule `page-predicate-never-evaluates`:
+      - `visible` of a `record:alert`;
+      - `visible` and `disabled` of an `action:*` block and its members;
+      - `visible` of a parameter of an `element:button`'s `action`, and `visibleWhen` of that parameter's options;
+      - `conditionalFormatting[].condition` of an `object-grid`, `list-view` or `object-kanban`;
+      - `bulkActionDefs[].visible` of an `object-grid` or `list-view`;
+      - `visibleWhen` / `readonlyWhen` / `requiredWhen` of the sections, inline fields, inline options and inline grid columns of an `object-form` or an `object-master-detail-form`.
+  - **Not changed.** A condition that fails only for some viewers or some data is accepted. A name is not judged here: a tab reads the record's fields without a prefix. A text that holds `${` is not judged. The line columns of a `record:line_items` and of an `object-master-detail-form`'s `details` keep `page-grid-column-condition-invalid`. Stored pages keep loading; only the next save is judged.
+  
+  **What an author does.** FROM `record.a === 1` TO `record.a == 1`; FROM `record.?total > 1` TO `has(record.total) && record.total != null && record.total > 1`; FROM a comparison of a number with a text TO a comparison of values of one type. `@objectstack/lint` also exports the rule id as `PAGE_PREDICATE_NEVER_EVALUATES`.
+- 290a8ea: feat(lint)!: a misspelt field in the `readonlyWhen` or `requiredWhen` of a line grid column is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #47873
+  
+  <!-- adr-0087: registered grid-column-cell-rule-unknown-field-refused -->
+  
+  **BREAKING** `os validate`, `os build`, `os lint` and the save or publish of a page or an object refuse a `readonlyWhen` or `requiredWhen` of a line grid column that reads a field its record does not have. Until now the grid could not evaluate such a rule and fell back in silence: the cell was not locked, or not marked as required. `visibleWhen` of the same column was judged for this already.
+  
+  - **On an object** (`expression-invalid`): a `fieldGroups[].formColumns[]` entry. The line is the child object the group's `relatedList` names.
+  - **In a page** (`page-grid-column-condition-invalid`): a column of a `record:line_items` block or of a `details[]` entry of an `object-master-detail-form`. The line is the `childObject`.
+  
+  FROM `readonlyWhen: "record.shelff == 'A'"` TO `readonlyWhen: "record.shelf == 'A'"`: the message names the nearest field. A field of the header is `parent.FIELD`, a field of the line `record.FIELD`.
+  
+  Two names a line can hold without a field:
+  
+  - A computed column of the grid that is no field of the line is refused in `readonlyWhen`. That rule is asked of saved lines, and a saved line holds the value only once someone edits it, so the cell was not locked until then. Read the fields its `expr` reads, or make it a field. `requiredWhen` may read such a column when it has an `expr`; on a saved line it answers from the first edit on.
+  - A block the server adds on read (`attachedOnRead`) is refused in both. A rule that read one worked on saved lines and now has to read a field.
+  
+  A rule that joins such a read, by `||` or `&&`, to one the grid can evaluate did answer wherever that part decided. Rewrite it, do not remove it.
+  
+  Stored pages and objects keep loading and draw as before. Not judged: a record whose object the checked stack does not declare.
+- d55cdd7: fix(lint)!: a condition that compares or calculates with a field read in brackets, `record['amount'] > 1`, is refused where the field can be empty, and the advice for an optional read names a default that also covers null
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none
+  
+  <!-- adr-0087: registered bracket-read-of-a-nullable-field-operand-refused -->
+  
+  **BREAKING** accept-set narrowing in `os validate` / `os build` / `os lint`, at the publish of an object, a hook or a flow, and in the MCP `validate_expression` tool.
+  
+  - **Before.** `record.amount > 1` was refused where `amount` can be empty and nothing tests it. `record['amount'] > 1` is the same read and passed. Then a save of a record with `amount` empty was refused as one the rule could not judge (an advisory rule was skipped, a flow run failed).
+  - **Refused now**, as the dot spelling is: `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%` and a unary minus on `record['amount']`, `previous['amount']` and `record[?'amount'].orValue(0)`. The sites are a validation rule's `condition` and `when`, a field's `requiredWhen`, a hook's `condition`, and the start, edge and decision conditions of a record-triggered flow.
+  - **Accepted now.** A null test in brackets counts for the dot read: `record['amount'] != null && record.amount > 1` was refused by mistake.
+  - **Not judged.** A computed name (`record[vars.field]`), `==`, `!=` and `in`, a field that can never be empty, and formula fields.
+  - **Not changed.** Stored metadata keeps loading; only its next save or publish is judged.
+  
+  **What an author does.** FROM `record['amount'] > 1` TO `has(record.amount) && record.amount != null && record.amount > 1`, which is false while the field is empty. Or TO `coalesce(record.amount, 0) > 1`, which judges an empty field as 0.
+  
+  **The advice.** For `record.?amount > 1`, and for a read of `previous` on an insert, the message offered `record.?amount.orValue(<default>)`. That default does not cover a stored null, so the next check refused it. The message now offers `coalesce(record.?amount.orValue(null), <default>)`, which covers a missing value and a null. The advice in Studio (English and Chinese) and in the assignment-rule form of Setup (eleven languages) says the same. In the params of the `cel-optional-read` refusal, `defaulted` carries the new spelling.
+- 62958b6: feat(spec): the name and description of a sharing rule an app declares can be translated
+  
+  A translation bundle takes `sharingRules.<name>.label` and `.description`, beside `permissions`. Setup's list of the rules apps ship, its Clone dialog and the source of a record share show them in the language of the person who reads them; before, the author's text was shown in every language. The platform's own rule, `sys_task_assignee`, is translated into every language the platform ships. A rule an administrator creates in Setup keeps the name they typed.
+  
+  `os i18n extract` writes the entries and `os i18n check` reports the missing ones. A key that names no sharing rule the stack declares is an error, also when another package or the platform declares that rule.
+  
+  An app that declares sharing rules and checks its translations strictly has new missing entries. To fill them in, run `os i18n extract`, or add `sharingRules.<name>.label` and `.description` for each declared rule to every translated language. Nothing else to do.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+- 43bc4f3: feat(packages): an app can say which of its seed rows are no sample data
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - New optional key `sample: false` on a seed dataset: the app needs these rows on every installation, such as a settings record. A dataset without the key is sample data, as before.
+  - A package marks as needed only data of its own objects. `os validate`, `os build` and `os lint` refuse the key on a dataset of any other object (`seed-needed-object-not-own`), and the install answers `422 VALIDATION_ERROR`. Leave the key away there.
+  - The marketplace's install preview names what comes without asking: how many records the app needs, and for which objects, also when the sample data is left out. The dialog for a cloud environment does so for an unmanaged copy only.
+  - "Purge sample data" leaves the rows of such a dataset, and the sample-data counts leave them out. An upgrade after a purge loads the missing ones, and an install without sample data loads them too: an unmanaged copy, an install that holds its samples because an earlier one left some, and an app restored into an empty database.
+  - An organization that purged before its app declared the key gets the rows back with the next version, with the values of the seed. A row a person had deleted before that purge comes back once as well.
+  - A server started with `OS_SKIP_SEED_DATA=1` loads these rows, and leaves out every other dataset. The banner then says `sample data not loaded`.
+  - `os validate`, `os build` and `os lint` warn when such a row links to a sample row (`seed-needed-row-names-sample`). After a purge, and on a load without the sample data, an optional link stays empty and is no error.
+  - An earlier server refuses the key: it installs the package and loads none of its seed data, or does not start on the app's artifact. Set `engines.platform` to the first version that has the key. Servers enforce that range from 19.2.0 on, so name the needed release in your release notes for an older one.
+  - In the install answer, `seeded.objects` marks these rows with `sample: false`, and an unmanaged copy's answer carries `objects` when it has any.
+- df901f7: feat(lint)!: a public form whose section names a field group is refused, and the error lists the fields to write
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #48110
+  
+  <!-- adr-0087: registered public-form-section-group-refused -->
+  
+  **BREAKING** `os validate`, `os lint`, `os build` and the publish of a form refuse a form that anonymous visitors can open when one of its sections names a field group (`group`) in place of its fields. The rule is `public-form-section-group`, and the publish answers `422 INVALID_METADATA`. Until now such a form passed every check, its section was served empty, and with a required field in the group nobody could submit it.
+  
+  FROM `{ group: 'request' }` TO `{ label: 'Request', fields: ['company', 'message'] }`: list the fields in the section. The error names the form, the section and the group, and lists the group's fields that a visitor can fill in, ready to copy. Leave out those a stranger should not write.
+  
+  - Only a form whose `sharing` has `enabled: true`, `allowAnonymous: true` and a `publicLink` is judged. A form that only signed-in people open may still name a group.
+  - A draft can still be saved. A form that is live stays as it is until its next publish.
+  - `@objectstack/lint` exports the rule id as `PUBLIC_FORM_SECTION_GROUP`.
+  - `@objectstack/spec`: the description of `group` on a form section says so, and the upgrade guide has the entry `public-form-section-group-refused`.
+- b3a08cb: feat(runtime): a script body reads the working days of a span
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #48193
+  
+  A hook, action or job body can now ask for the working days of a span, on the organization's working calendar:
+  
+  ```js
+  const { days } = await ctx.workCalendar.workingDays({ from: '2027-01-01', through: '2027-12-31' });
+  ```
+  
+  It needs the new capability `calendar.read`. The answer is `{ code, maintained_from, maintained_through, days }`: holidays are out, and a Saturday worked in exchange for one is in. `calendar` names a calendar by its code; left out, it is the organization's default. Until now only a formula and the approval clock could count with the calendar, so a script that planned many dates, such as a material requirement run, had to skip weekends by itself and knew no holiday.
+  
+  - **Whose calendar.** The platform decides: the caller's organization in an action, the job's declared one, the record's own in a hook. The user who starts the script needs no right to read the calendar's records.
+  - **Refusals.** The calendar service's own codes. A span past the one the calendar is maintained for is refused with `ERR_WORK_CALENDAR_NOT_MAINTAINED`, and the error carries `maintained_from` and `maintained_through`, so the script can ask again for that part.
+  - **Limits.** One call covers at most 1,827 days (five years). It answers days, not hours. Inside `ctx.api.transaction` it is refused: read the days before it.
+  - **A flow's `script` step** still takes only `log` and `crypto.uuid`, and its refusal of `calendar.read` says what to use instead.
+  
+  `os build` infers the capability from the call, `os validate` and the publish check name it when it is missing, and the Console offers it in the list of a script's capabilities.
+- 79bb73a: fix(lint)!: a page, form or app is refused when a display condition in it hands a function an optional read with no default
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none (no published skill says such a condition is accepted)
+  
+  <!-- adr-0087: not-required (already-registered optional-value-as-function-argument-refused) that entry covers the same call at every site that takes CEL, with the same rewrite; this change makes the check name it at more sites -->
+  
+  **BREAKING** accept-set narrowing when a page, form or app is saved or published, and in `os validate` / `os build` / `os lint`.
+  
+  - **Before.** The engine refuses `isBlank(record.?a)`: an optional read is a box, and a function takes the value in it. `os validate` said so for a button or a field rule, and said nothing in the places below. The console then hid the page component, the tab or the navigation entry, showed the form section or field, or fell back to a fixed answer.
+  - **Refused now**, as `visibility-predicate-type-fault` (the save answers `422 INVALID_METADATA`): `isBlank(record.?a)`, `upper(record.?a) == "X"`, `isBlank(optional.of(1))` and every other function call like them, in
+    - the `visibleWhen` of a page component,
+    - the `visibleWhen` of a form section and of a form field, on a form bound to an object,
+    - the `visible` of an app navigation entry,
+    - the `visibleWhen` of one tab of a `page:tabs`.
+  - **Refused now, as `page-predicate-never-evaluates`:** the same calls in the other conditions inside a page component's `properties`, such as the `visible` of a `record:alert` or of an `action:*` block.
+  - **Refused too, although it answers for some records:** `has(record.a) || isBlank(record.?a)`. The call fails on each record without `a`. The finding does not say that such a condition never evaluates.
+  - **Not changed.** A condition that fails only for some data (`record.a > 1` on a null) is accepted. Stored metadata keeps loading; only its next save is judged.
+  
+  **What an author does.** Give the read a default, or write the plain read:
+  
+  - FROM `isBlank(record.?a)` TO `isBlank(record.?a.orValue(null))`, or `isBlank(record.a)` where the record always carries the key
+  - FROM `upper(record.?a) == "X"` TO `upper(coalesce(record.?a.orValue(null), '')) == "X"`
+  
+  The upgrade notes of `optional-value-as-function-argument-refused` no longer list these places among those that `os validate` does not judge.
+- a4a7071: feat(lint)!: a translated dataset member text is refused where the dataset itself would refuse it
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: updated here
+  
+  <!-- adr-0087: registered dataset-translation-description-length-judged, dataset-translation-label-synonym-judged -->
+  
+  **BREAKING** `os validate`, `os lint`, `os build` and the publish of a translation refuse a translated `description` of a dataset's dimension or measure over 500 characters, the limit the description itself already has. The rule is `dataset-translation-description-too-long`, and the publish answers `422 INVALID_METADATA`. Until now such a translation passed every check, and the dataset was then missing in that language.
+  
+  FROM a translated description of more than 500 characters TO one or two sentences within the limit: shorten the text at `datasets.DATASET.dimensions.MEMBER.description` or `datasets.DATASET.measures.MEMBER.description`. The error names the language, the dataset and the member. What the dataset as a whole covers belongs in `datasets.DATASET.description`, which has no such limit.
+  
+  **BREAKING** The same checks refuse a translated `label` of a dimension or measure that is another member's synonym in that dataset (`dataset-translation-label-is-synonym`). The dataset schema already refuses this for the label as written; in a translation it passed, and the whole dataset was then missing in that language.
+  
+  FROM a translated label that is another member's synonym TO another word for the label, or the dataset without that synonym. The error names the language and both members.
+  
+  At run time such a label is left out now: the next language of the fallback chain is shown, else the label as written, and the dataset keeps answering.
+  
+  - A bundle that is already published keeps loading. Its next check or publish judges it.
+  - `@objectstack/lint` exports the rule as `validateDatasetMemberTranslations` and its ids as `DATASET_TRANSLATION_DESCRIPTION_TOO_LONG` and `DATASET_TRANSLATION_LABEL_IS_SYNONYM`.
+  - `@objectstack/spec/ui` exports the limit as `DATASET_MEMBER_DESCRIPTION_MAX_LENGTH`, and `datasetSynonymHolder`, which names the other member that lists a label as its synonym.
+- 62daa73: fix(metadata-protocol)!: publishing a dashboard, a report or a list-view chart on a dataset its package cannot reach is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no published skill says which package's dataset a chart may bind
+  
+  <!-- adr-0087: registered dataset-outside-closure-refused-at-publish -->
+  
+  **BREAKING** accept-set narrowing at the metadata doors of a running system (Studio, REST `PUT /api/v1/meta/TYPE/NAME`, MCP).
+  
+  A package could publish a dashboard or a report on a dataset of an app it does not declare as a dependency. The save and the publish answered `200`, and everybody who opened the item got `409 RESOURCE_CONFLICT`. A live save and a publish now ask the question the read asks. An install that writes through the save door, a package file's or a customization package's, asks it too. They refuse the item with `422 INVALID_METADATA`, under `widget-dataset-unknown` or `chart-dataset-unknown`, and the message names the package that holds the dataset and the dependency to declare. A name that two declared packages hold is refused too: only a user who may query exactly one of the two was ever answered with data. A user who may query both got the `409`, and one who may query neither was told that the dataset is not found.
+  
+  An override of an installed app's item is read as that app's item, so it is judged on what that app reaches.
+  
+  A draft still saves. A dataset the live item already binds is not refused, so an item published before this change can still be edited. A dataset that the same package publish writes resolves. Copying a package and moving an item into one carry the binding as it is. `os validate`, `os lint` and `os build` answer as before.
+  
+  FROM a dashboard, report or view on a dataset of an app that its package does not declare, TO the same item with that app under `dependencies` in the package's manifest.
+
+### Patch Changes
+
+- 521c92f: docs(lint): the approval edge hint says what a decision without its own edge does
+  
+  The message and the explanation of `flow-approval-decision-unrouted`, and the upgrade note that lists it, now say that a decision goes on along the out-edge that carries its label, and is refused where the out-edges carry other labels. They also say that a step which approves with no approver (`onEmptyApprovers: 'auto_approve'`) makes no request, so without an `approve` edge it takes every out-edge. What the rule matches, its id and its level are unchanged.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- a7473bc: fix(lint,metadata-protocol): the warning about an approver who may not write reads the right permission set where two packages hold one of the same name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `flow-decider-write-ungranted` found a position's permission set by its name alone and took the last one. Where a customer's own set had the name of an installed app's set, saving a flow could warn about an approver who may write, or say nothing about one who may not.
+  
+  The rule now finds the set as a run does: the set of the package that declares the position, else the one holder among that package's dependencies. A set added to a position in Setup together with its package is that package's set. This holds on a save, on "Publish all", on a change made in Setup, and in `os validate`, `os build` and `os lint`.
+  
+  Where a run refuses the name because several packages hold it, the rule says nothing. With one set of a name, nothing changes. It is still a warning and never refuses.
+- 5e90653: feat(lint): a warning when an approval leaves the outcome notice to the flow and the flow sends none
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  An approval step with `outcomeNotice: 'flow'`, `'flow_on_approve'` or `'flow_on_reject'` tells the platform to send the submitter nothing for that outcome, because the flow does. Nothing said so when the flow did not. `os validate`, `os build`, `os lint` and the save of a flow now warn with `flow-approval-outcome-untold`, which names the step and the outcome (approve or reject) for which no `notify` step can be reached from that edge.
+  
+  It is a warning and refuses nothing. To clear it, add a `notify` step to the submitter after that edge, or set `outcomeNotice` so that the platform tells that outcome.
+  
+  No warning is given where the flow may tell people in a way that cannot be seen: a `script`, an `http` request, a `connector_action`, a step type of a plugin, or a `subflow` or `map` step that calls a flow which cannot be read. A decision that opens another approval is not reported either: that later step says who tells the outcome. `os explain flow-approval-outcome-untold` prints the full reasoning.
+  
+  In `@objectstack/spec` only the source comment on `outcomeNotice` changed.
+- 8296b7c: docs(spec, lint): four upgrade entries no longer list `owning_business_unit_id` as a column the platform adds
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The platform adds `owning_business_unit_id` to no object since 19.1.0. The upgrade entries `hook-condition-reference-traversal-refused`, `injected-column-field-type-judged`, `injected-lookup-hop-judged` and `validation-rule-required-when-injected-column-null-guard`, and three comments in `@objectstack/lint`, still listed it among the columns the platform adds. They no longer do. What is checked is unchanged: a field of that name which an object declares itself is judged as any declared field is.
+- ef51ba7: fix(lint): a refusal for a view, page or form on a draft object says the object is not published
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a list view, a page or a form is published on an object that is still a draft, the refusal said that no "saved object" has the name, or that the object "exists nowhere in this deployment". It now says that the name "is not a published object of this deployment" and that "a draft does not count", and the fix line says to publish the object first or together with it. The `os explain` texts of `list-view-object-unknown`, `page-object-unknown` and `form-object-unknown` say the same. What is refused does not change.
+- 7ec34dd: A report, dashboard widget or chart that groups a balance measure in a way its query is refused for is now warned about where it is saved.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A dataset measure with `balance` cannot be grouped by its own date with no bucket size, by that date in two columns, or together with a balance on another date by both dates. The query answers `400 DATASET_INVALID`, and only the person who opened the dashboard was told. `os validate`, `os build`, `os lint` and the save of a dashboard, report, view, object or page now answer the warning `balance-measure-split-refused`, which names the measure, the date and the repair, in the saver's language. It is a warning: the item still saves, and every query is answered or refused as before.
+  
+  `@objectstack/spec/ui` exports the judgement both sides read, `judgeBalanceSplit`.
+- d960e5f: feat(runtime): a hook, an action or a job can notify the people who hold a position
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A script body had no way to send a notification, and neither a body nor a flow could address a position. An app that wanted to tell whoever approves payouts read the position assignments itself, and had to remember validity dates, bans and people who had left.
+  
+  - **`ctx.notification.send({ recipients, title, message })`**, under the new `notification.send` capability, sends one notification from a hook, an action or a job body. The door sends to the inbox only; other channels are a later decision. The input takes `recipients`, `title`, `message`, `topic`, `severity`, `related` and `actionUrl`; any other key, `channels` included, is refused, and so is a `topic` the deployment lists in `mandatoryTopics`. `os build` infers the capability. `os validate` refuses a hook or action body that calls it without one; a job body that does not declare it is refused by the runtime at the call. The recipients are those of a flow's `notify` step. An email address and a phone number are refused: use `ctx.email.send`. The answer is `{ id, delivered, enqueued, failed }`. The notification commits or rolls back with the write that runs the body.
+  - **`position:NAME`** is a new recipient, in a body and in a `notify` step: the people who hold that position in the notification's organization at that moment. An assignment that has ended or has not begun, a banned user and a person who left the organization are left out. A position nobody holds reaches nobody, with a line in the server log.
+  
+  There is no recipient for a capability. A user who may do something only through a permission set assigned to them directly is reached once they are put in the position.
+  
+  Nothing is sent unless an app asks for it. Before, `position:NAME` was no selector: the text was taken for a user id and reached nobody.
+- bad4860: feat(rest): an app gives the example value of a text column in the import template
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  In the import template (`GET /data/:object/export?template=true`), the example cell of a text, email, URL or phone column now shows the field's `placeholder`, in the caller's language. A field that holds an ISO week can show `2026-W46` there instead of the word "Sample".
+  
+  - A field without a `placeholder` shows the same example as before.
+  - A `placeholder` is not used when the field's length, its `valueDomain`, the format of its type or a `format` validation rule on it refuses it. So write a value, not "e.g. 2026-W46".
+  - It is shown only for a field the caller may read.
+  - The example row is imported when it is left in the file, as before. An example that satisfies a rule is then stored, where "Sample" was refused.
+  - In the template of an import mapping, a column that is joined into one field keeps the platform's example, and so does a part of a split column whose placeholder holds the separator.
+  
+  A field's translated `placeholder` (`objects.OBJECT.fields.FIELD.placeholder` in a translation bundle) is now applied to the object the server answers, so forms show it too. Bundles could carry the key before, and nothing read it. A field that authors no `placeholder` gains none, and saving an object read in another language keeps the authored text. `os i18n extract` and `os i18n check` now also ask for the translation of a `placeholder` that a `fieldPatches` entry of an extension writes.
+- 664512c: fix(studio): the object editor says in the author's language why a save is refused, and asks once before a field is deleted
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Refusals.** When a formula, a field condition or a validation rule reads a field the object does not have, or a formula, roll-up, relationship or choice field lacks the setting it works by, the refusal now carries a sentence in the language of the request (`userMessage`), in every platform locale. Studio shows that sentence and a **Show me** button for the field. The raw text, with its paths and engine source, is under **Developer details**. A finding on a field's expression or condition now has the field's key path (`objects.<object>.fields.<field>.expression`) instead of a line of prose. Rule ids and verdicts are unchanged.
+  - **Changes to stored data.** The server's list of what a save would lose reads as one sentence per change, with the field's label, in English and Chinese.
+  - **Formula fields.** A formula field with no formula is caught before Save, as a choice field without options is.
+  - **Deleting a field.** Studio looks up what uses the field first. If a formula, condition, validation rule or action needs it, the first dialog names that place and offers no Delete. Otherwise the same dialog names the stored values that go, and any list view, form, flow, report or dashboard that shows the field. That is the only question: Save no longer asks again, and no browser `confirm` box opens.
+  - **Smaller texts.** The hint under an empty Studio list quotes the button as it reads. The example in an empty value expression fits the field's type. A value made from a Chinese option label is one word (`待到访` gives `daidaofang`, not `daidao_fang`); values already saved do not change.
+- 14cb1d3: fix(i18n)!: the platform's menus and system fields read in the person's language, whatever languages the project declares
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered platform-column-label-duplicate-in-platform-languages -->
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, a person who picked that language read the Setup, Account and Workbench menus, the platform's objects and the metadata forms in English, although their translations ship and are loaded. A `/meta` read now serves them in every platform language.
+  
+  - A reader of Traditional Chinese in a project that declares Simplified Chinese gets the platform's text in Traditional Chinese.
+  - The system fields (Owner, Created At and the others) have a label and a description in all eleven platform languages. Seven had none and read in English: Traditional Chinese, Arabic, French, Brazilian Portuguese, Russian, German and Korean.
+  - The project's own objects, views and apps are served as before, and `GET /i18n/locales` still answers the declared languages.
+  - A chart or report that groups the platform's records by an option field names its groups in the same language as the field's options.
+  - An invitation mail names the invited person's role in the language of the mail.
+  - A platform object saved from a session in one of these languages stores its source text, not the translation.
+  - A save already puts a label back to its source text when the label equals the source's translation in some language. It now looks in all eleven platform languages, not only the declared ones and the four above. So an `owner_id` somebody renamed to `Eigentümer` in Studio is stored as typed today, and goes back to `Owner` at its next save or when the stored rows are migrated. On a platform object, `Email` renamed to `E-Mail` goes back the same way. A label that is no translation of the source stays as typed.
+  
+  **BREAKING** for an app with a visible field whose label is the platform's own name for `owner_id`, or for a `created_*` / `updated_*` column, in one of those seven languages. `os validate`, `os build`, `os lint` and the metadata publish door now refuse it as `field-label-duplicate`, because a reader of that language sees two columns of one name. English, Simplified Chinese, Japanese and Spanish were already compared. For example, `account_manager: Field.text({ label: 'Eigentümer' })` built before and is refused now: a German reader sees `owner_id` as Eigentümer too.
+  
+  Fix, any one of these:
+  
+  - give the field another label;
+  - give the field a label of its own in that language, in a translation bundle, and list the language in `i18n.supportedLocales`;
+  - give the platform column another label in that language, in a translation bundle (`objects.OBJECT.fields.owner_id.label`), and list the language in `i18n.supportedLocales`;
+  - set `hidden: true` on the field readers should not see.
+  
+  A translation in a language that `i18n.supportedLocales` leaves out passes the check but is not served on your objects, so the reader would still see two columns of one name.
+  
+  An app already installed keeps being served. Its next build or publish is refused until one of the two labels changes.
+- a83771c: feat(setup): the pages the system keeps say what they govern and when they are needed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Descriptions.** Thirteen objects listed in Setup, such as Search Terms, Exchange Rates, Record Shares and Delivery Log, say what the page governs and whom or what it affects, in all eleven languages. The Approval Delegations description stays as it was.
+  - **Empty states.** An empty page says when it is needed or when to come back to it, in place of the general sentence about approvals, shares and invitations, which was wrong for most of these pages.
+  - **New list views.** `sys_search_term` declares `all_terms` and `sys_knowledge_sync_state` declares `all_sources`, with the columns their lists already showed, so that they can carry an empty state.
+- d0f6000: perf(lint): publishing the objects of a large package takes less than half the time
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A publish judges every draft against the whole stack of the server. In a package of 100 objects and 100 list views, publishing 20 objects took 14 seconds and now takes 6; the first `os push` of that package took 193 seconds and now takes 102. The findings are the same.
+  
+  - The publish gate judges the stack with the draft in it first. A rule that finds nothing there is no longer asked about the stack without the draft and about the stored one.
+  - The rule about an action that names a field a permission set hides hands the mask the hidden field alone, and asks key by key only about an action the mask withholds.
+- 2e734d5: feat(lint): `action-delete-unconfirmed` also reports an action marked `variant: 'danger'` that an agent runs unasked
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An agent's `run_action` call is held for a person only when the action declares `ai.requiresConfirmation: true`. Until now the advisory for a missing key read deletes only, so an order cancel or a ticket close that its author marks `variant: 'danger'` ran for an agent with no person asked, and nothing said so.
+  
+  - **What is new.** An action that is open to AI, that the server can run, and that declares `variant: 'danger'` gets the same warning when the key is absent, on `os validate`, `os build` and `os lint` and in the verdict of an action's or object's draft and publish. A tool record that binds such an action is reported as for a delete. An action that also deletes is still one finding.
+  - **What to do.** Add `requiresConfirmation: true` to the action's `ai` block. When the action is safe without a person, write `requiresConfirmation: false`: the finding then drops to an info note.
+  - **It refuses nothing** by itself. `os validate --strict`, which fails on warnings, now fails on such an action until the key is written.
+  - **Not covered.** A cancel, a void or a close without `variant: 'danger'`: the rule guesses nothing from the action's name or its `confirmText`. Set the key on it, or mark it `variant: 'danger'`.
+- 449258f: fix(datasource): no message or description still advises MongoDB or the in-memory driver
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  MongoDB and the in-memory driver were removed in 19.2. Some texts still spoke as if both could be used.
+  
+  - **A start with a datasource on one of them** now says that the driver is no longer supported and what to use, also when its stored credential cannot be read. Before, it blamed the credential. This is the answer of the built-in driver factory; a host that supplies its own factory for one of these drivers still connects, and is told the same only when the stored credential cannot be read. Such a start now also stops when objects are routed to the datasource by a `datasourceMapping` rule, as it already did without a credential. When the server is started anyway with `OS_ALLOW_DRIVER_CONNECT_FAILURE`, the warning says that the objects fail until the datasource is pointed at a supported database, and no longer "until it is reachable".
+  - **A MongoDB datasource that binds a secret and names no user** is refused as before. The message now says to move the data or to remove the binding; it used to say to add a username.
+  - **The refusals of a condition, a grouping or a read scope through a related record** name only the SQL drivers as the ones that serve it.
+  - The published descriptions of filters, queries, batches and discovery, and two lint explanations, no longer name the two drivers.
+  
+  What metadata is accepted and refused does not change.
+- 2d9df1c: fix(lint,runtime): a script whose last line is a `//` comment is accepted and runs
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The body of a hook, an action, a job or a flow's `script` step is placed inside an async function, and the closing brace stood on the script's last line. A script that ended in a `//` comment commented that brace out, so Studio, `os push`, `os validate` and `os build` refused it with `SyntaxError: Unexpected end of input`. The brace now has a line of its own. A script that really ends too early is still refused, and the line named is one of its own.
+- 667afd3: feat(setup): three Setup pages open from the list they belong to instead of the menu
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Queue Members, Failing Jobs and Standard Unit Decimals are no longer menu entries. Each opens from a button on its list: **All Members** on Work Queues, **Failing Jobs** on Job Runs, **Standard Unit Decimals** on Units of Measure. On a phone the button is in the list's ⋯ menu. The pages, their addresses and who may open them are unchanged, so a saved link still works.
+  - Searching for a former entry name, in each language, finds the list that now holds the button.
+  - A reader who may not open Queue Members or Failing Jobs is not shown its button. The members of a queue that an app declares, which has no record page, are reached through All Members.
+  - The ids `nav_queue_members`, `nav_settings_failing_jobs` and `nav_standard_unit_settings` are gone from the Setup app.
+- f8a8172: fix(lint): publishing only a page or a list view on a draft object of its own package says to publish the object
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a page or a list view was published alone and its object was still a draft of the same package, the refusal said that the object is outside the package and to declare a dependency. It now says that the object "is not published yet: it is a draft of package …, and a draft does not count", and the fix line says to publish the object first or together with it. An object of another package keeps the old message. The `os explain` texts of `page-object-outside-closure` and `list-view-object-outside-closure` name the case. What is refused does not change.
+- ce435a5: feat(spec): a table whose rows stay editable during an approval can say why
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An approval locks the record and its `master_detail` rows, not the rows of a `lookup` child that a field group draws in the record's body. The checks warn about such a table (`approval-detail-editable-while-pending`), and where the gap was meant there was no way to say so, so `os lint --strict` stayed red.
+  
+  - **New key:** `detailEditableWhilePendingReason` on the field group, beside `relatedList`:
+  
+    ```ts
+    { key: 'lines', label: 'Lines', relatedList: 'hr_expense',
+      detailEditableWhilePendingReason: 'A hook on the expense refuses changes while its report waits' }
+    ```
+  
+  - **Effect:** the warning for that table becomes an `info` note that quotes the reason. Every other finding is unchanged, and the warning itself now names the key. The key locks nothing, and the runtime does not read it. It is served with the object's definition, so write nothing confidential in it.
+  - **Refused:** a blank reason, and a reason on a group without `relatedList`.
+  - **Where two groups name the same list,** the first draws the table, so only its reason counts.
+  - The key is written in source. Studio's field layout has no box for it yet.
+- e800a87: fix(lint): a child list that is read-only for everybody no longer needs `bulk`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `relationship/inline-edit-needs-bulk` warned about a child list placed by a field group (`fieldGroups[].relatedList`) even where nobody can ever save it, so `os lint --strict` failed on an object that leaves `bulk` out on purpose.
+  
+  - **No longer warned:** the parent's `uiReadonlyWhen` is the literal `true`, New is closed on the parent (`userActions: { create: false }`, a `managedBy` that closes it, or an `enable.apiMethods` without `create`), and no field has a `uiReadonlyWhen` of its own that can open it.
+  - **Also no longer warned:** under such a lock, a child whose own `enable.apiMethods` has no `create`. New offers no lines for it.
+  - **Still warned:** every other list. `uiReadonlyWhen` does not lock New, so a parent that is locked on Edit but still offers New saves its lines there, and the save is refused without `bulk`. The warning now says so and names both remedies: add `bulk`, or close New.
+- 73af3e4: feat(formula): the working-day functions take the calendar from a text field of the record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - `addWorkingDays()`, `workingDaysBetween()` and `addWorkingHours()` took the code of a working calendar as a quoted literal only. They now also take it from a text field stored on the same record: `workingDaysBetween(record.from, record.until, record.calendar_code)`. Two records with the same dates and different calendars count differently, so an app that does not know the calendar codes of its customers can count by country, by site or for a part-time week.
+  - A record whose field is empty counts with the default calendar of its organization, and so does a call with the empty literal `''`, which was an error until now. A code no calendar of that organization has reads blank, and the server log names each such code once per field, up to 50. It never counts with the default instead.
+  - A stored field counts again when only the code changes. A list loads each distinct calendar once, one call looks up all its codes with one query, and a record counts with the calendars of its own organization only.
+  - `os validate`, `os build` and a save still refuse a code that is computed in the call or read from a related record. They also refuse a code field that is not plain text, or is itself a formula or computed field.
+  - `@objectstack/formula`: `workingDayCalendarNeeds()` also answers `codeFields`, and `computedCalendarCodeMessage()` takes an optional second argument that resolves a field's declaration. An evaluation error carries `unknownCalendar` when no calendar has the code.
+- 0556c9d: feat(metadata-protocol): code that holds records on a database that cannot is named when it is published or installed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A read with `lockRows: true` in an action or hook body is refused (`501 NOT_IMPLEMENTED`) where the database cannot hold records, and until now that showed at the first run. Saving or publishing an action, a hook or an object with actions now answers a warning for each such body, in `advisories`, under the rule `held-read-unsupported`. It names the object and says what to change. The save goes through.
+  - `POST /api/v1/marketplace/install-local` answers the same warning for a package, with a `packageId`, also in a dry run and an upgrade. `os package install` prints it. The server logs it at the install and at each start.
+  - Each read is judged by the database its object is stored in. On PostgreSQL, MySQL and SQLite nothing is said about an object on the default datasource. On Turso's remote transport with `shortTransactions: true`, a body is named when it holds records outside `ctx.api.transaction`, and a `before*` hook always. With that option off, every body that holds records is named.
+  - `os validate`, `os build` and `os lint` do not know the database. They add one note that names the bodies that hold records (`held-read-needs-database`). `os explain held-read-needs-database` says which databases can.
+  - `@objectstack/lint` exports the two rule ids, and `@objectstack/lint/runtime` exports the judgement for the two server doors.
+- b68d7e9: fix(lint): publishing only a flow, a dataset or an action on a draft object of its own package says to publish the object
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a flow, a dataset or an action was published alone and its object was still a draft of the same package, the refusal said to declare a dependency on the package that defines the object, which is the package being written. For a dataset it also called the reference inert at run time. The refusal now says that the object "is not published yet: it is a draft of package …, and a draft does not count", and the fix line says to publish the object first or together with it. It covers a flow's trigger object, its time-relative sweep, its record inputs and the steps that read or write records. An object of another package keeps the old message. The `os explain` texts of `flow-trigger-unknown-object`, `flow-input-unknown-object` and `object-reference-unknown` name the case. What is refused does not change.
+- d5ffe12: feat(lint): listing a linked field in `searchableFields` warns that search matches only its stored ID
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  **A new warning, `searchable-field-by-record-id`.** A `lookup`, `master_detail`, `user` or `tree` field stores the ID of the record it points at, and search scans the stored value. An object that lists one in `searchableFields` looked as if it could be searched by the related record's name, and that search found nothing, without a message. `os validate`, `os lint` and `os build` now say so for an object, a list view and a `<ListView>` of a React page, and saving the object or the view returns it as advice in the reader's language. A column the platform adds, such as `owner_id`, is judged too.
+  
+  To search by the related name, keep a copy of it in a stored text field of the same object and list that field. Nothing is refused that was accepted before, and what a search finds does not change. A run that treats warnings as failures (`--strict`) fails on such an entry until it is replaced or removed.
+  
+  The fix line of `searchable-field-unsearchable` no longer tells you to add a linked field to the object's `searchableFields`, for the same reason.
+  
+  `@objectstack/lint` exports `SEARCHABLE_FIELD_BY_RECORD_ID`.
+- 9aff31d: feat(lint): a dataset save says when a new synonym hides a published translation
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Within one dataset a word answers to one member, so a translated label that another member lists as a synonym is not shown. Publishing such a translation is already refused. Adding the synonym afterwards said nothing: the dataset saved, and readers of that language saw another label.
+  
+  The save or publish of the dataset now answers a warning (`dataset-synonym-hides-translated-label`) that names the synonym, both members and the languages. It is judged against the translations the environment serves, packaged and stored. The save is never refused for it. To fix it, remove the synonym or translate the label with another word.
+  
+  - The server logs once per process each label it leaves out for this reason, for a clash that no save made, such as a package upgrade that adds the synonym.
+  - `@objectstack/lint` exports the rule as `validateDatasetSynonymTranslations` and its id as `DATASET_SYNONYM_HIDES_TRANSLATED_LABEL`. `runRuntimeAuthoringRules` takes the catalog as `servedTranslations`.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [6aad288]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [7ed780f]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [76050a4]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [dd23f16]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+  - @objectstack/spec@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/formula@19.2.0
+  - @objectstack/sdui-parser@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

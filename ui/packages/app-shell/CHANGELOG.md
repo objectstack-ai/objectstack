@@ -1,5 +1,1722 @@
 # @object-ui/app-shell — Changelog
 
+## 18.8.0
+
+### Minor Changes
+
+- fc92fa5: feat(metadata-core,cloud-connection,runtime)!: an app can state the ObjectStack release it needs, and an older system refuses it with both versions
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: none — no published skill teaches `engines.platform`
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling, export or stored shape is removed or renamed, and an installed package is loaded as before; what narrows is the install of a package whose declared `engines.platform` excludes the running release -->
+  
+  **BREAKING** An install or update is refused with `422 OS_PLATFORM_INCOMPATIBLE` when the running ObjectStack release is outside the package's `engines.platform`, minor and patch included. Before, that range was not read beside `engines.protocol`, and was compared by major alone without it.
+  
+  - **Declare it** as `engines: { protocol: '^19', platform: '>=19.3.0' }`. In an app of several packages the range of every package counts. `19.3.0-next.3` meets `>=19.3.0`. The release is the version of the installed `@objectstack/*` packages, not the `OS_RUNTIME_VERSION` label.
+  - **The refusal** is the same at the marketplace install, `POST /api/v1/packages`, an unmanaged copy and a duplicate. The marketplace install gives it before it reads the content of the package; `POST /api/v1/packages` still answers `400` first for a body that is not valid. `error.details` holds `platformVersion`, `unmet` (each package and its range) and, when a newer release would do, `minimumVersion`.
+  - **Before the install**, the marketplace list marks the app and says "It needs ObjectStack 19.3.0 or later, and this system runs 19.2.0. Upgrade the platform first, then install.", in every language of the Console. Its page says the same and holds Install. `latest_version.protocol_check` carries the code and the versions. The list only reads the range of the app itself, so put it there and not on an inner package alone.
+  - **An installed app keeps loading** when the platform no longer meets its range. The start logs one line, `GET /api/v1/marketplace/install-local` gains `platformUnmet` on that app, and its page says so.
+  - A range that cannot be read is not enforced, as before. The install logs it, and `os validate` and `os build` name it.
+  
+  Releases up to 19.1 do not enforce the range and install the app whatever it says.
+  
+  If an install is refused now: upgrade the platform to the release named, or install a version of the app that supports yours. An author whose range is too narrow widens `engines.platform` and publishes again. `engines.protocol` and packages without `engines.platform` behave as before.
+
+### Patch Changes
+
+- 7b371eb: fix(ui): the first-run checklist, dragged list columns and the timeline each lose one small fault
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - First-run checklist, "Install or build your first app": an administrator who can open neither the marketplace nor App Studio is no longer shown the row. Before, it sent them to both and had no button. Where no marketplace is mounted, the button opens App Studio.
+  - List view: a column declared `hidden: true` that is shown after another column was dragged keeps its place when the view is saved. Before, the list drew it last and the saved view put it back at its declared place.
+  - Timeline: the end date and the count beside a group name are as dark as the text around them. Before, they were too faint to read in the light theme.
+- e1d36f7: fix(console): a flow's warning names the object whose records were not created, and a step that sends SMS suggests phone fields
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - When a flow could not create some of its records, the warning names their object by its label in the reader's language: "Records not created (Invoice): 3 of 5". A flow that was refused records of two objects gave two warnings that differed only in their numbers. In `@object-ui/i18n` the text of `flowRunner.recordsNotCreated` has one more hole, `{{object}}`, in all eleven languages.
+  - In App Studio, a Record field recipient of a notify step suggests phone fields too where the step's channels include `sms`. Other steps suggest the same fields as before.
+- 0dbdacf: fix: small corrections to approvals and to Claim on a record page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An approval deadline that only notifies `escalateTo` by email now reaches a
+    person whose account stores the address in mixed letter case.
+  - On a database that ignores letter case, reassigning a request to a user id
+    written in another letter case now stores the account's own id. Before, the
+    request waited on nobody.
+  - Reassigning to somebody who is already an approver names the address as it was
+    written.
+  - Claim on a record that keeps changing, or whose owner the reader may not see,
+    says in the reader's language that the claim was not accepted.
+- 437cdfb: feat(spec,approvals,lint)!: an approver's `organization` is retired: a save or a build refuses it, and a stored flow that carries it still runs
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Ruling-ref: 8274625330
+  Skills-docs: none — no published skill names the key
+  
+  <!-- adr-0087: registered approval-approver-organization-retired -->
+  
+  **BREAKING** `organization` on an approver of an `approval` node, in `approvers` or `fallbackApprovers`, looked the approver up in another organization of the same group. That worked under the `group` tenancy posture, which no deployment can request any more, and in a stack that runs without a tenancy service. Under `single` and `isolated` the step fails when it looks up an approver that carries the key. The key is now also refused, with a sentence that says what to change, by `defineStack`, `os validate`, `os build`, and the save and the publish of a flow. It is never dropped automatically, and `os migrate meta` lists it as a decision to take.
+  
+  FROM `{ type: 'position', value: 'cfo', organization: '$root' }` TO `{ type: 'position', value: 'cfo' }`: delete the key, and check that `type` and `value` name somebody of the organization the request belongs to. To have one company's request approved by somebody at the group, keep the companies as business units of one organization and name the group's position.
+  
+  - **A flow that is already stored or installed keeps running.** It loads with one finding for each such approver, in the startup log and on the flow's registration. Only the step that carries the key fails, when it looks up that approver, as before, and it now says what to change. The next save of the flow is refused until the key is gone.
+  - A request that is open at the upgrade keeps the approvers it was opened with, and can be decided.
+  - Removed from `@objectstack/spec/automation`: `APPROVER_ORG_SYMBOLS`, `ApproverOrgSymbol` and `approverTypeIsOrgScoped`. Each described this key only and has no replacement. `APPROVER_ORG_SCOPED` stays for now, and nothing reads it. Added: `APPROVER_ORGANIZATION_RETIRED`, the sentence above, and `APPROVER_ORGANIZATION_RULE_ID`, its rule in `AT_REST_TOLERATED_RULES`. The `ruleId` of a flow registration's `atRestFindings` can now be that rule.
+  - Removed from `@objectstack/lint`: the rule `approval-approver-cross-org-unsupported` and its constant `APPROVAL_APPROVER_CROSS_ORG_UNSUPPORTED`. The flow contract refuses the key on every approver type.
+  - Studio's approvers table shows Organization only on an approver that still has it, so that it can be cleared. Editing another column keeps it, and the save is refused until it is gone.
+  
+  The retirement kit: the `retiredKey()` tombstone, its entry in step 19 of the migration registry and the semantic entry `approval-approver-organization-retired`. There is no mechanical conversion.
+- d2ce697: Clause-②: no
+  Metadata-protocol: none
+  
+  The Console no longer carries what it drew for the `group` tenancy posture alone.
+  
+  No deployment can run that posture any more, so nobody saw these: the "Working organization" label and its hint in the avatar menu's organization list, and an Organization column added at the end of a list that declares no columns. What `single` and `isolated` show does not change.
+- 3386793: refactor(console): the record form, the object data page and the position delete no longer read the retired tenancy posture `group`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A server refuses to start with the posture, so no page showed these any more: the "Creates in …" badge on a new record, the organization column on an object's data page, and the reading of several organizations when a position is deleted. Under `single` and `isolated` every page is as before.
+- 0c0078b: feat(rest): the audit trail of an item can be read by package
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill teaches the audit or the history read of a metadata item
+  
+  - `GET /api/v1/meta/:type/:name/audit` takes `?package=`, for the types `/history` takes it on: the records of that package's item, including the changes saved in its customization package, while they are still a draft and after they are removed too. `limit` counts those records. Where two packages hold an item of the same name, this is how to read either trail. Naming no package answers as before: for a dashboard, app, book, doc or view two packages hold it is refused `409` with both named.
+  - A record that names no package belongs to the item while one package holds the name, a package that ships it in code or stores only a draft of it included. Otherwise it is left out, unless it was recorded as the environment's own and that stored item is the one the package serves, and `omittedWithoutPackage` in the answer says how many were. Old records are never assigned to a package by guess.
+  - In Studio the audit log opens for the package the item is opened under. Two dashboards of the same name each show their own records, where the tab used to show an error, and the panel says how many records were left out.
+  - The record of a save refused because the item had changed meanwhile (`metadata_conflict`) now names the item's package. A delete that names an empty package records none.
+  - A record still names no package where it was written before records carried one, where a refused write named none, where the lock refused a write that named none, and where a draft save that named none was given a parent version by the caller. An item that belongs to no package is recorded as the environment's own.
+- 05f252a: feat(metadata-protocol): the write that ends a flow's short address says so
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Two packages of different namespaces may each hold a flow of one name. From then on a call that names only the flow is refused `409`, and each flow answers at its namespace address. The write that brought the second flow used to answer as if nothing had changed. Now it answers one `warning` in `advisories`, rule `flow-bare-address-ended`: which flow, whether posts from outside start it, and the address left for each holder. The write still succeeds.
+  - It is said by a save that is live at once, a publish (one draft, or a package's drafts), a restore of one version, the revert of a publish, and an install from a file or the marketplace. An install as an editable copy never ends one: it is refused when a name is taken. Saving a draft says nothing, and neither does a later write over a name that is already shared.
+  - The console shows it after a save and a publish as it shows the other findings, and now also in the result of an install: on the Marketplace page, on a package's page, and after Import under Installed Apps.
+  - Enabling a package again, duplicating one, moving a flow into one (`POST /api/v1/packages/:id/move-in`) and `POST /api/v1/packages` can end an address too. Their answers have no `advisories`, so they do not say it yet.
+  - `@objectstack/metadata-protocol` exports `captureFlowBareAddresses`, which the install doors use.
+- 19b368b: feat(console): a public form shows the saved product name and logo
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A public form opened by its own link shows the product name and the logo saved in Setup, under Branding, above the form and above its closing message. Each is shown only if it was saved; with neither saved, nothing is shown. The name and logo of the deployment (`OS_PRODUCT_NAME`, `OS_LOGO_URL`) are never drawn there.
+  - A form embedded in a frame on another site shows neither. There is nothing to set.
+  - `GET /api/v1/runtime/config` answers `branding.saved: { productName, logoUrl }`: for each of the two, whether the served value comes from the Branding settings. `RuntimeBranding` of `@object-ui/app-shell` has the same optional member.
+- fdda891: feat(service-messaging): a notification can be sent to the members of an ownership queue
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `notify` step could not name a queue, so a record parked in one told nobody: its members found new work only by opening the list. Two recipients now reach them:
+  
+  - `queue:NAME`: the members of that queue, one an app declares or one the organization made in Setup. Studio's recipient picker has a **Work queue** type that lists both.
+  - `queue_of:OBJECT:ID`: the members of the queue that record sits in, for example `{ dialect: 'cel', source: "'queue_of:crm_case:' + record.id" }`. A record that has an owner sits in no queue, so it names nobody.
+  
+  Each member gets one message, whichever member row (user, position, team, business unit) makes them one, and only members of the notification's own organization get it. A member row that names no such person (an address, a deleted user) is left out and logged. An empty queue and a name no queue has reach nobody, with a line in the server log, and do not fail the run; a member list that could not be read is logged as a failed read. Without `@objectstack/plugin-sharing` there are no queues, and the log says so. Nothing is sent unless a flow asks for it.
+  
+  Before, `queue:` and `queue_of:` were no selectors: the text was taken for a user id that no person has. A comment that mentions one still notifies nobody.
+  
+  For code that calls `emit()`: `callerPackageId` is a new optional member of `EmitInput`, the package a `queue:NAME` is read from when two packages declare a queue of that name. A `notify` step of a packaged flow sends it. `MessagingServiceContext` and `RecipientResolverOptions` take an optional `getOwnershipQueues`.
+- 27b8969: feat(studio): the sync wizard lists datasources served by a plugin driver, such as an SAP OData service
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Sync external data** in Studio offered databases and web services only. It now also lists, under **Other systems**, each external datasource whose driver comes from a plugin, `@objectstack/driver-odata` today. Once a developer has declared the datasource, the sync is created without code: table, fields, schedule and deleted records, as for a database.
+  - A table of such a source whose key is several columns is refused in the first step, in plain words, before anything is written. A table of a database is treated as before.
+  - A source whose tables cannot be read now says that nothing can be synced from it, with the server's reason, for a database too.
+- 033449f: Clause-②: no
+  Metadata-protocol: none
+  
+  Studio's action designer lists every input type a person can fill in. It listed eight, so an input of type User, which is valid, read "user (not found)".
+  
+  - Multi-Select, Radio and Checkboxes inputs get the choices editor that Select has, and a Tree input gets the object picker that Lookup has.
+  - The preview draws each type as the input dialog draws it.
+  - Formula, Rollup, Auto Number and Vector are not offered, because the dialog has nothing to fill in for them. An input already stored with one of these types shows its name.
+- e5c5c9b: fix(app-shell): an action link carries the signed-in person's email, and opens on the server from a record page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `${ctx.user.email}` in the `target` of an action that the browser opens itself was always empty in the Console, on list pages and on record pages. It is now the signed-in person's email, percent-encoded.
+  
+  On a record page, where the Console and the server have different origins, an action link to a path on the server (`/api/...` or `${ctx.apiBase}/...`) opened that path on the Console's origin. It now opens on the server, as it does from a list page.
+- 78d61fd: fix(webhooks): the Company list of a webhook leaves out the top unit of a group, and a refusal is in the writer's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The Company field of Setup's webhook form lists the companies a webhook can be saved with. The top unit of a group, which the save refuses, is no longer in it. Where the server does not answer which units those are, the list is as before and the save still refuses.
+  - A webhook limited to a company on an object whose records belong to no company is refused in the language of the person who saves it, in all eleven platform languages. It was in English for everyone.
+  - The save asks the same question as the insert about whether an object's records belong to a company, so the two cannot drift apart.
+- b169fe9: Clause-②: no
+  Metadata-protocol: none
+  
+  In an app's Design mode, a page that is held and scrolls inside its own box can be scrolled again, with the wheel, a finger or the scroll keys: the AI inquiry page, a data source's page and an opened answer in the API console's history. Nothing else on such a page can be used, as before.
+- 8c1dfcb: fix(packages): Installed Apps shows a published package before the restart that loads it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `GET /packages/summary` serves the same packages as `GET /packages`. It left out a package that `POST /packages/publish` stored and the running server had not loaded, so Setup → Installed Apps did not show it until the next restart. The list now shows it as waiting for a restart, or as refused with the server's reason.
+  - Opening such a package in App Studio says that it waits for a restart, or was refused, instead of "Package not found".
+  - Uninstalling an app whose `.custom` package holds changes is refused with a `409`. When the server has not loaded that `.custom` package, the refusal no longer sends you to an export that answers `404`: it says to restart the server first, or, for one the server refused to load, to publish a version it can load.
+  - `@object-ui/i18n`: the `studio` language pack has eight new keys: `engine.packages.notLoaded.waiting`, `engine.packages.notLoaded.refused`, `engine.packages.notLoaded.waitingDetail`, `engine.packages.notLoaded.refusedDetail`, `engine.packages.notLoaded.reason`, `engine.studio.notLoaded.waiting`, `engine.studio.notLoaded.refused` and `engine.studio.notLoaded.openInSetup`.
+- 49ff55c: feat(app-shell): in Studio, a list of record fields on a flow step is picked from the record's fields instead of typed from memory
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On an approval step, **Exclude Users In Fields** now gives each entry the field picker the step's other fields have. It offers the fields of the object that starts the flow, and lists the fields that can name a person first. Any other name can still be typed, and a stored name the object no longer has stays on screen and can be removed. What is stored is unchanged: a list of field names.
+  
+  This holds for every list of texts in a node type's configuration schema, also one inside a repeated item, whose `items` carry an `xRef`. A plugin that publishes such a list gets the matching picker in Studio without other changes.
+- a29bb78: fix(console): an action's dialog no longer writes back an old value nobody entered
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A dialog with `defaultFromRow` params opens filled from the list row or the record page. For an action whose `target` is not an address, which the console writes as an update of the record, a param left as it was filled is no longer sent. A colleague's newer value stays; it was put back to the old one before.
+  - Where the list or the page has read the record's version, that update now carries it. Where somebody else has changed a field the action sets, nothing is written and the console says so, in the dialog when there is one. Confirming again writes the person's value. A change of any other field does not stop the action.
+  - Undo of such an action restores the values it replaced, and only the fields it wrote.
+  - An action with an endpoint of its own sends what it sent before.
+- a585d3a: fix(console): an action that calls an endpoint no longer sends an old value nobody entered
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - For an action whose `target` is an address, the console now reads the record once more when the person confirms. A `defaultFromRow` param left as the dialog filled it is sent with the value the record holds then, so a colleague's newer value stays. Renaming an organization no longer puts back a logo somebody else has just changed.
+  - Every key that was sent is still sent, and what the person entered is sent as entered. A `carryOver` param is sent as the dialog showed it. If the read fails, the request is the one it was before.
+  - An action without a param filled from the row makes no extra read.
+  - A `url` param whose stored value has no scheme (`example.com`) now counts as left alone when nobody touched it, also for an action the console writes as an update of the record.
+- e7acecb: Studio: an object opened at the address of a package that does not own it goes to the app it belongs to.
+  
+  - `/studio/<app>.custom/metadata/object/<object>` drew an installed app's object as an editable page, and every Save on it was refused. The address of a person's own package and of the organization customization package did the same. Each now opens the object at the package that owns it, on the same tab, where what is added to it can be saved.
+  - An object the package itself owns, or has only drafted, opens where it did, and so do Users and Organizations in the organization customization package.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- c63043d: An object that declares no list keeps "All records" when another package adds a list to it.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The generated "All records" used to be dropped as soon as any package added a list, and the object opened on that list. It now stays in the view switcher and the object opens on it; the added lists come after it, and so do lists saved in the environment.
+  - A list marked as the default still opens first, with "All records" beside it: one an administrator set as the default, or one an app declares as `list` in its source.
+  - An object with a list of its own, in its definition or from its own package, is as before.
+  - For an app whose list should open first on another package's object: name the object on the container and write the list as `list`, as in `defineView({ object: 'sys_email', list: { type: 'grid', columns: [...] } })`.
+- e17e924: fix(studio): a condition on an optional read says how to repair it, in the author's language
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - In Studio, a condition such as `record.?a > 1` was refused with the engine's own fault, and the two spellings that work were left out. The condition field and the flow panels now name them, in English and in Chinese. Every other engine fault keeps its plain sentence. Where the engine prints the line with a `^` under the fault, the field now sets it in a fixed-width font, so the mark stands under its spot.
+  - The condition field of the Setup assignment-rule form gives the same advice, in each of its eleven languages.
+  - `validateExpression` reports this refusal under a code of its own, `cel-optional-read`, with the operator and, for each optional read, its spellings as `params`. It was `invalid-cel` before. The sentence, what is refused and the `role`, `detail`, `celCode` and `pos` params are unchanged. A consumer that keys on `invalid-cel` and means this fault too adds the new code.
+- a3b08b2: Clause-②: no
+  Metadata-protocol: none
+  
+  A printed dashboard no longer hides numbers.
+  
+  - The notice about positions that nobody holds yet does not print. It lay over two or three table rows on every sheet. The action result panel, the button that opens the chat, and a phone's bottom bar and create button do not print either.
+  - A table tile takes the full width of the sheet, whatever its width on screen, and a table that is still too wide wraps its cells. In a half-width tile the last columns printed under the card beside it. The last rows of a long table that is not bound to a dataset no longer print under the next card.
+- 5379e74: Opening an app no longer saves the last opened app (`ui.app.last`) again when it did not change
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The console used to save the open app before it had read the saved one back, so a page load could send one write too many, and a changed app could be saved twice. It now waits for the first read and compares: the same app is not written, another app is written once. If that read fails or does not answer, the app is still saved.
+- f6d9384: Clause-②: no
+  Metadata-protocol: none
+  
+  On a permission set's page in Setup, "New similar" and "New from this template" now ask before they drop an unsaved edit.
+  
+  Before, creating the new set opened its page and the edit on the first set was gone, with no question. The page now asks as soon as the button is pressed. Staying opens no form, makes no new set and keeps the edit. An edit is also kept when the form is opened and then cancelled.
+- d960e5f: feat(runtime): a hook, an action or a job can notify the people who hold a position
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A script body had no way to send a notification, and neither a body nor a flow could address a position. An app that wanted to tell whoever approves payouts read the position assignments itself, and had to remember validity dates, bans and people who had left.
+  
+  - **`ctx.notification.send({ recipients, title, message })`**, under the new `notification.send` capability, sends one notification from a hook, an action or a job body. The door sends to the inbox only; other channels are a later decision. The input takes `recipients`, `title`, `message`, `topic`, `severity`, `related` and `actionUrl`; any other key, `channels` included, is refused, and so is a `topic` the deployment lists in `mandatoryTopics`. `os build` infers the capability. `os validate` refuses a hook or action body that calls it without one; a job body that does not declare it is refused by the runtime at the call. The recipients are those of a flow's `notify` step. An email address and a phone number are refused: use `ctx.email.send`. The answer is `{ id, delivered, enqueued, failed }`. The notification commits or rolls back with the write that runs the body.
+  - **`position:NAME`** is a new recipient, in a body and in a `notify` step: the people who hold that position in the notification's organization at that moment. An assignment that has ended or has not begun, a banned user and a person who left the organization are left out. A position nobody holds reaches nobody, with a line in the server log.
+  
+  There is no recipient for a capability. A user who may do something only through a permission set assigned to them directly is reached once they are put in the position.
+  
+  Nothing is sent unless an app asks for it. Before, `position:NAME` was no selector: the text was taken for a user id and reached nobody.
+- 556bb39: fix(recycle-bin): an optional link of a restored record comes back empty when its record is gone
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-interface-only ui/packages/i18n/src/locales/en.ts#TranslationKeys) the key type of the console's own translation catalogue: no Zod schema, no spec declaration and no stored metadata reads it, so the compiler is the channel that reaches every caller -->
+  
+  A record in the recycle bin kept its links while the records they point at were deleted. Restoring it brought back an optional link to a record that no longer exists, and nothing said so.
+  
+  - An optional `lookup` or `tree` field whose record is gone now comes back empty. A `lookup` with `multiple: true` loses only the records that are gone. A required lookup refuses the restore when none of its records is left, and comes back as it was otherwise, as before.
+  - If the other record is in the recycle bin too, restoring it fills the link again, unless somebody changed the field since. The bin is searched up to 2,000 entries for a record that went as a line of another one.
+  - The answer of a restore has a new optional key, `emptied`: a list of `{ object, id, field }`, one for each field that lost a record, also a multi-valued one that still holds others. It is absent when there is none. A field the caller may not query is left out. `RecycleBinRestoreReport` in `@objectstack/client` declares it.
+  - In the Console, the message after a restore names the fields of that list.
+  - `beforeRestore` and `afterRestore` hooks, roll-ups and the `data.record.restored` event read the record with those fields empty.
+  
+  Columns the platform fills in (who created a record, who owns it, its organization) and `user` fields come back as they were, and so do an optional link whose store cannot be read at that moment and the lookup of an amount's `homeAmount.rateFrom`, since emptying it would change the exchange rate of the amount. Records restored by an earlier version are not changed.
+  
+  The strings of Setup's Cloud Connection panel (`cloudConnection.*`) left the language packs (all eleven) for the lazy namespace `@object-ui/i18n/namespaces/settings-pages`, to keep the Console's first load under its size limit: the English pack's chunk goes from 80,606 to 80,182 gzipped bytes. The panel shows a skeleton until its strings are in. Every string is still in every language and no text changed.
+  
+  **BREAKING** (`@object-ui/i18n`, TypeScript and the pack modules): the package entry's `en`, the exported `TranslationKeys` (`typeof en`) and the pack modules `@object-ui/i18n/locales/<code>` no longer hold `cloudConnection`. A `t()` call that names one of its keys still compiles, since its key is a `string`. A component outside those pages that reads one calls `useSettingsPagesNamespace()` (from `@object-ui/i18n/namespaces/settings-pages`) and renders it once the answer is `ready`; code that reads the catalogue objects directly imports the language from `@object-ui/i18n/locales` instead (`builtInLocales`, or one by name, such as `en`), where each is complete.
+- ea2136d: Setup's Sharing Rules list: the note about the rules installed apps have in force now leads straight to the list where such a rule can be switched off or cloned.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The link used to open App Studio's list across packages, which has neither the switch nor Clone; both were one more menu away. It now reads "View all" and stays in Setup. A reader who may not open Setup gets the same list in App Studio. The notes on Work Queues and Assignment Rules are unchanged: those types have no switch and no Clone in any list.
+- 5a19a98: Clause-②: no
+  Metadata-protocol: none
+  
+  Two approvers who have the same name are drawn as two people. The record's approvals panel and the approval request's page drew them as one person who "holds 2 approver slots", so nobody could see that a second person still had to decide.
+  
+  - Each of the two shows their email beside the name, as the people picker does. It is read with the reader's own access to users; a reader who may not read it still sees two people.
+  - When one of them has decided, the activity names that person's email too, so it is clear who approved and who is still waited on.
+  - One person who fills several slots is still drawn once, with the count.
+- a17c533: fix(app-shell): Studio holds an unfinished field added to an installed app's object
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A Lookup with no related object, or a Picklist with no options, added to an installed app's object now shows the line "Not ready to save" with the field's label, as it already does on an object of your own package. Save sends nothing until the field is filled in, and the edit stays on the page. Before, Save sent it and showed the server's message written for developers.
+  - Only the fields you add are judged. A formula with no formula yet, or a roll-up that is not set up, is still saved on an installed app's object as before.
+- e824bad: fix(app-shell): going from one object's list to another's asks for the new object's own columns from the first request
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An object that declares no list view was first read through the previous object's default view: the page still held that object's saved views until the new object's arrived, so the first request named columns the new object does not have and the server refused it with a 400. Saved views and stored view settings are now used only for the object they were read for. A stored sort or density of one object's view no longer applies for a moment to another object's view of the same name either.
+- ff843bd: feat(automation): a `script` step of a flow can carry its script, which runs in the sandbox
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `script` step could only call a function that the app's code registers, so a flow made in Studio could not compute anything beyond a formula. It now takes the script itself in `config.body`, in the shape of a hook's or an action's body:
+  
+  ```ts
+  config: {
+    body: { language: 'js', source: 'return ctx.input.days * 2;' },
+    inputs: { days: { dialect: 'cel', source: 'record.days' } },
+    outputVariable: 'doubled',
+  }
+  ```
+  
+  - The script reads `ctx.input` and returns a value. It computes only: `body.capabilities` may name `log` and `crypto.uuid`, and the records are read and written by the other steps of the flow.
+  - A step has a `body` or a `function`. A step with neither, or with both, is refused when the flow is saved, as before for one without a `function`.
+  - A script that throws fails the step with its own sentence, so a `fault` edge or a `try_catch` catches it.
+  - `os validate` and the save refuse a script that does not compile (`flow-script-body-does-not-compile`) or that calls something it may not (`flow-script-capability-undeclared`).
+  - `OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1` stops the scripts of flows written in the environment. The scripts that an app's own code ships keep running. A server that already sets `OS_DISABLE_AUTHORED_HOOKS` and `OS_DISABLE_AUTHORED_ACTIONS` has to set this one too: neither covers a flow.
+  - The text of a script is served to people who may author metadata, as that of a hook, an action and a job is. Everyone else is served the flow without it.
+  - In Studio, the step's panel has a Script box and the two capabilities.
+- f4a0246: feat(app-shell): an app's sidebar drops Recent on a desktop, and the workbench home's Recent leaves objects out
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  From 768 px up, the sidebar of every app except the workbench no longer draws the Recent section. The workbench lists what was opened in every app. The phone drawer keeps its Recent section.
+  
+  The workbench home's Recent no longer lists objects and their list views, which an app's menu opens in one click, so the records a person goes back to are no longer pushed down. Records, dashboards and pages stay. The workbench sidebar's Recent, drawn between 768 and 1023 px, still lists every kind.
+- 68c857a: feat(app-shell): the workbench home's Recent says what will show up in it while it is empty
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Before, the workbench home drew no Recent section until something was opened. On a phone and from 1024 px up it now draws the section with one line, "Records you open will show up here." Between 768 and 1023 px the sidebar holds Recent, and the home still draws none.
+  
+  The line (`home.continueEmpty`) said "Items you open". It now says "Records" in all 11 languages, on this home and on `/home`.
+- ef38c19: feat(workbench): the sidebar's Favorites list the menu items starred in each app
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - The workbench's sidebar lists the menu items a person starred in every app they can open, up to eight, each on a tile in its app's colour with the entry's current label. It used to list starred records, dashboards and other content, and no app's menu items. Only entries the person can still see in that app are listed.
+  - **All favorites** in the workbench holds every favorite, grouped by app, and counts menu items and content each against its own limit of 20. A menu item that is gone, or hidden from the person, is dimmed there with a remove control. One that works only from its own app's menu says so.
+  - A starred menu item belongs to its app: starring one no longer stars an entry with the same id in another app. Favorites stored before keep working and are not rewritten.
+  - A business app's sidebar is unchanged.
+  - `useNavPins()` takes an optional `{ app, apps }`, and `FavoriteItem` gains the optional `app`. New text keys: `sidebar.favoriteMenuItems`, `sidebar.favoriteContent`, `sidebar.menuItemGone`, `sidebar.menuItemOwnAppOnly`, `home.recentApps.itemType.nav`.
+- 6faed66: fix(record page): a child list offers only what the reader may do, and keeps its authored columns
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - On a record the user may read and not edit, a master-detail list whose rows are written by the right to the record (`sharingModel: 'controlled_by_parent'`) no longer offers New, Import, Add, Edit or Delete. The server refused each of them. A list whose rows have rights of their own is unchanged, and so are the object's `writeRequiresMasterRead` and `ownerMayEdit` settings.
+  - A column named in `tableColumns`, a related list's `columns` or a named view is now always shown. It used to disappear, header included, while no row had a value in it. Columns the platform chooses itself are still left out when empty.
+  - `RelatedRecordHandlers` gains the optional `addWithheld` and `rowEditWithheld`, with which a host tells a list to draw no picker and no in-place cell edit.
+- dac45cc: Saving an object that newly sets `unique` over rows that already hold duplicates is refused before anything is stored.
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for a save that used to be accepted: a field newly set to `unique`, or a new entry in `indexes` with `unique`, on an object whose stored rows already repeat that key now answers `409 DESTRUCTIVE_CHANGE` with a `unique_over_duplicates` finding. Before, the save was stored and reported live, the unique index could not be built, and duplicates kept being accepted; only the server log said so. The finding gives the number of duplicate groups and rows, never a value. `force` does not lift it, because the rule could not hold. To save, change or delete the repeated rows first, or save without the unique rule. An invalid body is still answered as invalid first.
+  
+  Not asked, so saved as before:
+  
+  - a rule that is already declared; an object on an external, memory or MongoDB datasource; a table without rows;
+  - a write that carries a stored or packaged body over: installing a package or a customization package, copying a package or moving items into one, `os migrate meta --stored`, and changing an object's default visibility while an extension draft is pending. A rule that such a write leaves off is reported as before, by the `[schema-drift] … BLOCKED` log line once it is live and by `os migrate plan`.
+  
+  Studio tells this in its own words and offers no "Force save" for it. `os meta register` and `os push` no longer suggest `--force` or `--allow-data-loss` for it, and the `force` option of the SDK's `saveItem` documents it.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata spelling changes: the same `unique` declaration stays valid, and whether a save is refused depends on the rows of that one database, which no rewrite of the source can answer. -->
+- 664512c: fix(studio): the object editor says in the author's language why a save is refused, and asks once before a field is deleted
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Refusals.** When a formula, a field condition or a validation rule reads a field the object does not have, or a formula, roll-up, relationship or choice field lacks the setting it works by, the refusal now carries a sentence in the language of the request (`userMessage`), in every platform locale. Studio shows that sentence and a **Show me** button for the field. The raw text, with its paths and engine source, is under **Developer details**. A finding on a field's expression or condition now has the field's key path (`objects.<object>.fields.<field>.expression`) instead of a line of prose. Rule ids and verdicts are unchanged.
+  - **Changes to stored data.** The server's list of what a save would lose reads as one sentence per change, with the field's label, in English and Chinese.
+  - **Formula fields.** A formula field with no formula is caught before Save, as a choice field without options is.
+  - **Deleting a field.** Studio looks up what uses the field first. If a formula, condition, validation rule or action needs it, the first dialog names that place and offers no Delete. Otherwise the same dialog names the stored values that go, and any list view, form, flow, report or dashboard that shows the field. That is the only question: Save no longer asks again, and no browser `confirm` box opens.
+  - **Smaller texts.** The hint under an empty Studio list quotes the button as it reads. The example in an empty value expression fits the field's type. A value made from a Chinese option label is one word (`待到访` gives `daidaofang`, not `daidao_fang`); values already saved do not change.
+- b0c4ac0: fix(studio): a flow's start condition can say "Status becomes Arrived"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The condition builder could only say what a record holds now, so a flow that runs on an update and notifies when "Status equals Arrived" notified again at every later edit of that record.
+  
+  - **becomes** and **changed** are new operators in the start condition of a flow that runs when a record is updated, or created or updated. A new condition on a single-choice field starts on "becomes". A record created with the value counts as "becomes", and a new record counts as "changed".
+  - "changed" does not count an empty text that a form stored as `''` over no value.
+  - A stored condition such as `status == 'arrived' && previous.status != 'arrived'` now opens as one row, and its text stays as it is until the row is edited.
+  - A flow already saved with "equals" keeps it. To stop its repeated notifications, choose "becomes" and save.
+  - The recipient field list of a notify step offers only fields that can name a person: a user, an email address, or a lookup to a user. A field that is already stored stays.
+  - The channels of a notify step show their names ("In-app", "Email") and not their codes.
+- 1bec160: fix(console): ⌘K finds the recycle bin from a business app, and the unheld-positions line no longer covers a phone's list
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Searching "Recycle bin" in the ⌘K palette of a business app used to offer a new record of that name. It now offers the recycle bin, opened on the object of the page on screen, for people who manage a recycle bin in Setup. Nobody else is offered it.
+  - On a phone, the line that says an app has positions nobody holds used to lie on the rows of the page that was open when it arrived. It now waits for the next page, where it stands above the content. Wider screens are unchanged.
+- 276c32d: feat(console): the delete question says which links the delete clears
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Deleting a record empties the fields of other records that point at it, and the question said nothing of it. It now names each object and field with the number of records affected: "This also clears the link to it in: Contact (Company): 12. Counts include only the records you can see." The list comes from the server and leaves out what the user may not read. A count that fails or takes over two seconds is left out, and the delete is never held back. Deleting several records names the objects without counts, and past eight references the question says only that links on other records are cleared. All four delete questions say it: the object list, the record page, a list placed on a page, and a related list.
+  
+  The Recycle bin button of the delete toast, pressed while an edit dialog held typed input, left the page and dropped the input. It now asks first.
+  
+  `@object-ui/core` gains `attachClearedReferences`, `readClearedReferences`, `describeDeleteClears` and the `clears` option of `recordDelete.confirmCopy`. A server that does not serve `clearedReferences` leaves the question as it was.
+- 9dfba4d: fix(console): the toast of a delete opens the recycle bin
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A record deleted in a business app could be brought back only by the toast's Undo, which is gone after a few seconds, or from Setup, which nothing in the app pointed to. The toast of a record that went to the recycle bin now also carries a **Recycle bin** button, from a list and from a record's page. It opens the recycle bin on the object the record was deleted from.
+  
+  The button is offered to a person who can open Setup and who manages the object's recycle bin (`manageRecycleBin`, which `modifyAllRecords` implies), because the page lists nothing for anyone else. A person who may only restore what they deleted themselves keeps Undo and sees no button.
+  
+  For a host of the delete core: `recordDelete.run` and `recordDelete.successToast` in `@object-ui/core` take an optional `openRecycleBin`. Without it the toast is as before.
+- 6f306be: fix(studio): six small cases in the object editor and record forms
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Validation rules.** A new rule's API name follows its display name, or its message when it has no display name, until someone edits the API name. The example in the message box fits the rule's type.
+  - **Layout designer.** A field that is hidden on every form carries a **Hidden** badge and is dimmed on the canvas.
+  - **Section columns.** The column setting of a section says that it applies to the record page, and that create and edit forms choose their own width.
+  - **Dataset save.** Saving a dataset no longer opens a notice about a missing description or synonyms for AI questions. The tip is beside the inputs it is about.
+  - **Save conflict.** When someone else saved the record first, the dialog names the fields they changed. Record forms and the record page also offer **Load their version** beside keeping your own.
+- 14cb1d3: fix(i18n)!: the platform's menus and system fields read in the person's language, whatever languages the project declares
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered platform-column-label-duplicate-in-platform-languages -->
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, a person who picked that language read the Setup, Account and Workbench menus, the platform's objects and the metadata forms in English, although their translations ship and are loaded. A `/meta` read now serves them in every platform language.
+  
+  - A reader of Traditional Chinese in a project that declares Simplified Chinese gets the platform's text in Traditional Chinese.
+  - The system fields (Owner, Created At and the others) have a label and a description in all eleven platform languages. Seven had none and read in English: Traditional Chinese, Arabic, French, Brazilian Portuguese, Russian, German and Korean.
+  - The project's own objects, views and apps are served as before, and `GET /i18n/locales` still answers the declared languages.
+  - A chart or report that groups the platform's records by an option field names its groups in the same language as the field's options.
+  - An invitation mail names the invited person's role in the language of the mail.
+  - A platform object saved from a session in one of these languages stores its source text, not the translation.
+  - A save already puts a label back to its source text when the label equals the source's translation in some language. It now looks in all eleven platform languages, not only the declared ones and the four above. So an `owner_id` somebody renamed to `Eigentümer` in Studio is stored as typed today, and goes back to `Owner` at its next save or when the stored rows are migrated. On a platform object, `Email` renamed to `E-Mail` goes back the same way. A label that is no translation of the source stays as typed.
+  
+  **BREAKING** for an app with a visible field whose label is the platform's own name for `owner_id`, or for a `created_*` / `updated_*` column, in one of those seven languages. `os validate`, `os build`, `os lint` and the metadata publish door now refuse it as `field-label-duplicate`, because a reader of that language sees two columns of one name. English, Simplified Chinese, Japanese and Spanish were already compared. For example, `account_manager: Field.text({ label: 'Eigentümer' })` built before and is refused now: a German reader sees `owner_id` as Eigentümer too.
+  
+  Fix, any one of these:
+  
+  - give the field another label;
+  - give the field a label of its own in that language, in a translation bundle, and list the language in `i18n.supportedLocales`;
+  - give the platform column another label in that language, in a translation bundle (`objects.OBJECT.fields.owner_id.label`), and list the language in `i18n.supportedLocales`;
+  - set `hidden: true` on the field readers should not see.
+  
+  A translation in a language that `i18n.supportedLocales` leaves out passes the check but is not served on your objects, so the reader would still see two columns of one name.
+  
+  An app already installed keeps being served. Its next build or publish is refused until one of the two labels changes.
+- 15b9c8e: fix(studio): the translation editor lists and counts a package's own texts
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A package whose objects look up to Users showed every text of Users, Organizations and Business Units among its own, so "45 of 407 untranslated" said little about the package. The count now covers the package's own texts. The objects it refers to outside itself are folded into one group below them, which says that a translation written there applies to every app.
+- cdb2e64: fix(studio): the sync wizard marks a column name that is already taken, at the column
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In "Sync external data", a column named like a system field (更新时间, Owner) was refused only after "Create and start syncing", with a long English message. Step 2 now says it beside the column, in the console's language, and goes on once the name is changed. Two columns given one name are both marked the same way.
+- 9d3e216: fix(setup): a Setup page is titled as its menu entry, and a session's revoke reason reads in words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The pages behind Standard Unit Decimals, Delivery Log, Notification Events and Webhooks carry the menu entry's name in all 11 languages. In English the plural labels change: `sys_standard_unit_setting` is "Standard Unit Decimals" (was "Standard Unit Settings") and `sys_notification_delivery` is "Delivery Log" (was "Notification Deliveries"). Six Spanish menu entries and the Japanese Search Terms entry take their page's spelling.
+  - `sys_session.revoke_reason` is a read-only select with the 12 values the server writes, so the list and the record show "Ended by the user" instead of `user_revoked`. Stored values do not change, and the schema comparison reports no difference for a column an earlier version created. A new filter on this field offers "in" and "not in" instead of the five text matches (contains, contains ignoring case, does not contain, starts with, ends with). A filter saved with one of those keeps it and returns the same records.
+  - Chinese help on the platform's objects and forms, and the notes that say why the default currency is locked or not set, call it 默认货币 (預設貨幣), as the setting does. One validation message about money values still says 默认币种.
+  - Help texts on the platform's objects and forms and in the console name Setup, and in Chinese App Studio, by the name the menu shows in that language. The Chinese description of the full access administrator permission set does so too.
+  - The recycle bin shows its records as cards where the table does not fit, such as on a phone, so Restore is on the screen.
+- 818cffa: Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's **Delivery Log** and **Notification Events** show the title of each notification, on a wide screen and on a phone, so notifications that share a topic can be told apart. It is computed from what each row already holds, so older rows show it too, and a reader who may not see the row's payload does not see the title.
+  
+  In Studio, a notify step you add to a flow starts with a topic (the field *Category*): the flow's name, then `NAME.2`, `NAME.3` for further steps of the same flow. A notification template or a notification preference can then choose that one notification. You can change the topic, or clear it to send under `notify` as before. Steps that exist are not changed, and the default of a step with no topic stays `notify`.
+  
+  A preference that turns off `notify` does not cover a new step, because the step no longer sends under it.
+- 43331f9: fix(app-shell): saving a switched-off flow outside a package's designer no longer says it is live
+  
+  A flow that belongs to no package, or one opened from a review link, is saved on the general item page. That page said "Saved, live now" for a flow that is switched off, and for every new flow made there, which starts switched off. It now says what the flow designer says: "Saved: Deposit approval (switched off; it runs once you switch it on)". When the save also raises findings of the authoring check, that message stands beside theirs. A flow that is on, and every other kind of item, read as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 6c12b7e: fix(studio): saving a switched-off flow no longer says it is live
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Saving a flow that is switched off showed "Saved, live now", while nothing of the flow ran. The message now says the flow is saved, is switched off, and runs once you switch it on.
+  - Saving a flow that is switched on, or any other item, reads as before.
+- 86de95a: fix(marketplace): Installed Apps no longer offers an update this system cannot run
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup, Installed Apps said "Update available" for a newer version that the marketplace list already marks as one this system cannot run, and the install then refused it. The Update column now names that version with the list's own mark and offers no upgrade, and the count above the list leaves it out.
+  - `GET /api/v1/marketplace/packages/:id` carries this server's verdict, `protocol_check`, on `package.latest_version` and on each entry of `versions`, as `GET /api/v1/marketplace/packages` does on its rows: `{ "compatible": true }`, or `{ "compatible": false, "code": "OS_PROTOCOL_INCOMPATIBLE" }`. It is absent where the version declares no range the server can read. An answer that carries a verdict has no `etag` and no `last-modified`.
+  - Without a verdict, as from a hosted control plane or an older server, the page says what it said before.
+- a111efe: feat(marketplace): the marketplace list marks an app whose newest version this system cannot run
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup › Marketplace marks such an app in the list, with the mark its page already has. The app stays listed and its page opens as before. An installed app whose newest version does not fit carries the mark in place of "Update available".
+  - `GET /api/v1/marketplace/packages` gains `latest_version.protocol_check` on each row whose version declares a protocol range (`engines`): `{ "compatible": true }`, or `{ "compatible": false, "code": "OS_PROTOCOL_INCOMPATIBLE" }`, the code the install answers. It is this server's own verdict, made for each answer. A row without a range, or with one the server cannot read, has no such key: it was not judged.
+  - The verdict is about the declared range only. A version refused for its content is still found on the app's page, which asks the server before anyone presses Install.
+  - A list answer with a verdict no longer carries the catalog's `ETag` and `Last-Modified`, which describe the catalog's own body.
+- 3ae5b75: feat(console): a refused marketplace install says what happened and what to do, in the user's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - When an app from the marketplace is refused, the Console first says in the user's language what happened and what an administrator can do. The server's own text, with its code, is behind "Technical details", where it can be read and copied. Before, the page showed the server's English text.
+  - The page of an app says before anyone presses Install that this version does not fit this system: a mark beside the version, a note with the reason, and Install not offered. The page asks the server once, with the install door's dry run, which installs nothing. This is on systems that install apps themselves; an app opened from a hosted environment is judged when it is installed, as before.
+  - The sentence is chosen by the refusal's code. A code without a sentence of its own reads a general one.
+  - `@object-ui/i18n`: the marketplace strings gain `marketplace.install.refused.*`, in every language. `marketplace.install.localManifestConflict` no longer takes `{{message}}`.
+- 99aab2b: fix(setup): five Setup screens say it in words instead of system strings
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Audit log.** The details of an entry name the tenant, the person and the record. Their ids are no longer printed; a button beside each name copies the id. What you may not read, or what is gone, reads "record unavailable", and its id can still be copied. Where the browser does not copy it, as on a page served over plain `http`, the id is shown to be selected.
+  - **Background jobs.** The job that keeps sharing with business units up to date has a name in all 11 languages. The list showed `sharing_unit_row_upkeep`.
+  - **Data sources.** Test connection answered the driver's own words, such as `timeout expired`. A timeout, a refused connection, an unknown host, a refused sign-in and a missing database are now each a sentence in your language, with the host and port and what to check. Where the address in the settings cannot be read, the sentence names no address. Any other failure keeps the driver's text behind "Connection test failed", with passwords taken out.
+  - **Disabling a package.** The list of positions and permission sets that stop working shows a stored name only where two items of one kind share a label.
+  - **Public forms.** With no public form yet, the page links to the forms in App Studio. Someone who cannot open App Studio is told to ask an administrator who can.
+  - For hosts: `testConnection` of the `datasource-admin` and `external-datasource` services takes an optional last argument, `{ locale }`. With it a failure's `error` is that sentence; without it, the driver's text as before. The admin list's `statusReason` and the server log keep the driver's text.
+  - `@object-ui/i18n` gains `publicFormsSetup.emptyBodyNoStudio`, `publicFormsSetup.emptyAction`, and `console.system.auditLog.idNotCopied`.
+- 5081497: fix(console): a linked external table without an owner column no longer offers Change Owner in a translated Console
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - In Chinese, Japanese or Spanish, a record of an external object with no owner column listed Change Owner in its menu, and a list offered it for the selected rows. The server refused every attempt. The Console no longer offers it there, as it already did not in English.
+  - An external object that declares `owner_id`, or maps a remote column onto it in `external.columnMap`, still offers it.
+- 43c1aae: fix(console): a refused phone sign-in reads in the user's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Signing in with a phone number and a wrong password showed "Invalid phone number or password" in English in every language. It now shows a translated sentence, with the same advice on the pause and on resetting the password as an email sign-in.
+  - A verification code entered for a number no account holds also reads in the user's language.
+  - `createAuthClient` gives these two errors a `code`: `INVALID_PHONE_NUMBER_OR_PASSWORD` and `PHONE_NUMBER_NOT_EXIST`.
+- 5441211: fix(console): five small faults of Setup addresses, the workbench home, Recent, the language switch and the error screen
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A person the Setup app refuses now gets "You don't have access to this app" on Setup's dashboards, pages, reports and component pages opened by address. They used to get the page in another app's frame. Record addresses under Setup are unchanged.
+  - With the sidebar collapsed, the workbench home draws the "Expand sidebar" button at the start of the greeting's line. It used to lie over the greeting.
+  - A page, dashboard or report address that does not exist no longer stays in Recent.
+  - After a language switch, the approvals, notifications and activity on the workbench home are read again in the new language, and dates follow it. Both used to stay in the old language until a reload. The console now announces record writes (`useMutationInvalidationBridge`) from its shell, `ConnectedShell`, instead of from `AppContent`, so pages outside an app hear them too.
+  - When a part of a page fails to load, the error screen says so in a sentence, under the new key `errors.partNotLoaded` in all 11 language packs. It used to show the script's address.
+- 29bcd31: fix(studio): a menu entry just added to an app is not called an error before an object is picked
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - "Add nav item" used to draw the red validation banner at once, for the object nobody had had a chance to pick. The entry now keeps only its "Incomplete" mark until the author edits it or saves. After that the missing object is said as before. Other entries and other fields are judged as before.
+- 267772c: fix(console): a refused verification code reads in the user's language
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - Signing in with a code sent by text message showed the server's English text when the code was wrong, expired, not found or tried too often, and when the phone number was not valid. Each now shows a translated sentence that says what to do next.
+  - Resetting a password with such a code shows the same sentences.
+  - The `@object-ui/i18n` language packs gain five keys under `auth.login.errors`: `phoneCodeInvalid`, `phoneCodeExpired`, `phoneCodeNotFound`, `phoneCodeTooManyAttempts` and `phoneNumberInvalid`.
+- 1998006: feat(spec): a knowledge source's name and description can be translated
+  
+  A translation bundle takes `knowledgeSources.<name>.label` and `.description`, beside `queues`. The served knowledge source, and its name in Setup's Knowledge Sync Status list, read in the language of the person who opens them; before, the author's text was shown in every language. `os i18n extract` writes the entries, `os i18n check` reports the missing ones, and a key that names no declared source is refused like any other.
+  
+  An app that ships a knowledge source and checks its translations strictly has new entries to fill in. Nothing else to do.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+- 4193be5: feat(console): the condition of an assignment rule is built by picking fields
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup → Assignment Rules: an administrator builds a rule's condition, and what counts as open work, by picking a field of the rule's object, a comparison and a value. The expression can still be written as text, and a stored one opens unchanged. When the rule moves to another object, the condition stays and the form names the fields that object does not have.
+- 5ee0ed9: Clause-②: no
+  Metadata-protocol: none
+  
+  Studio: two corrections in "Sync external data".
+  
+  - The column picked on the last step to say that a record was deleted is now checked for its name, also when it is not brought in as a field. A table's sync keeps that column on its source object, so a field renamed to the same name was refused only on Create, with a long English text. The wizard now says so in the console's language below the picker, and Create waits until another column is picked or the name is changed on the step before.
+  - A name is now held only where the publish refuses it. A web service's field may be called "Owner", and so may a table's own `owner_id` column.
+  - In the customization package of an app made of several packages, the list of services now also holds those that come with the app's other packages. The server accepted them already.
+- 27aab87: fix(ui): a form says a wrong phone number before it is sent, and an untouched stored value no longer stops a save
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A `phone` field is checked in the browser by the pattern the server uses, on a record form, a public form, an inline grid cell and an action's dialog. A wrong number is told under its field on the first submit, together with the form's other errors, in the 11 languages of the console. What the server accepts and refuses has not changed. In an action's dialog the check comes before the action runs, as it does for an email and a web address, so the dialog also refuses a phone parameter that the action's API would take as plain text.
+  - On an edit form, a stored phone, email or web address that breaks its format no longer stops a save of other fields when nobody changed it. The save leaves it out, and the server does not check it. A changed value is checked as before, and a required field still has to be filled.
+  - `@objectstack/spec` exports `PHONE_FIELD_VALUE_RE`, from `./data` and `./browser-safe`.
+- 90963c1: feat(console): Setup pages that the system keeps say what they are for
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Page header.** In Setup, a page that lists what the system keeps (`managedBy: 'system-data'` or `'engine-owned'`, such as Search Terms or Knowledge Sync State) shows the object's description under its name all the time. It wraps instead of being cut, and on a phone it stands under the page's top row. It is no longer repeated in the ⋮ menu. Every other list keeps its description in ⋮.
+  - **Empty state.** An empty Search Terms page offers **Preview Terms** beside the add-record button, to readers who may run it. For this, `ListView` takes a new optional React prop, `emptyStateAction`: a node that the host draws in the empty state of a list that no search or filter of the reader emptied. Without the prop, nothing changes.
+  - **Settings pages.** Mail, SMS, company, localization, sign-in, file storage and AI settings say what they are for, when to change them, and whether they affect the whole system or only this organization, in all eleven languages.
+- b124dce: feat(studio): publishing a public form asks first, and says who will be able to submit it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A publish that opens a public form now asks before anything goes live. The question names the form and its address, says that anyone who has the address can submit it without signing in, and says where to switch it off (Setup → Public forms). Cancel publishes nothing.
+  - It is one question for every place that publishes a draft form: the form editor, Publish all in Studio, the pending changes on the workbench, the draft preview bar, and the draft card in the AI chat.
+  - It is asked only when an address that is closed now would open: a first publish, a new address, or a switched-off form that the draft switches on. Publishing a change to a form that is already live does not ask. A form that cannot be read is asked about.
+  - What a publish does is unchanged.
+  - `@object-ui/i18n` gains `preview.publicForms.*` (six keys) in every console language.
+- 4e954e0: feat(studio,setup): public forms, approval flows and assignment rules link between App Studio and Setup, and back
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  App Studio designs these three and Setup administers them, but each side only named the other in plain text.
+  
+  - **Public forms.** Setup → Public forms opens App Studio to make a new form, and each row opens its form there. App Studio's form editor says beside the title whether the published form takes submissions now, with a link to switch it off or on in Setup; so does each row of its form list.
+  - **Approval flows.** Setup's Approval Requests and Approval History link to the flows in App Studio, and the flow list links to the requests.
+  - **Assignment rules.** Setup's list holds the organization's own rules, App Studio's the rules that come with apps. Each says so and links to the other.
+  - **The way back** leads to the page the person came from: Setup draws “Back to App Studio”, App Studio draws “Back to Setup”. Someone who may not open the other side sees no link to it.
+  
+  **Widening.** The language bundles that load with their page gain keys: five in 11 languages (`settings-pages`, `setup-access`) and the App Studio bundle its own in English and Chinese. None is removed, and the first load carries none of the five. `DraftReviewPublishResult` (`@object-ui/plugin-chatbot`) gains `{ kind: 'cancelled' }`, which a host may report and need not.
+  
+  **A form switched off while the publish question is open stays off.** App Studio's form editor read the switches before it asked and wrote them after the answer. It reads them again once the question is answered.
+  
+  **A cancelled publish in the AI chat is no error.** Answering no to the public form question left the draft's row reading "Not published." in the error colour. The row now offers Publish again.
+- d531fa0: fix(console): the Undo of an action's toast undoes that action's change, and a refused undo says why
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - The Undo button of an action's toast undoes the change that toast is about. It used to undo the newest undoable change, which could be on another record. When the change is already undone, the toast closes. When a newer change of the same record is not undone, nothing is written and the existing "changed after that action" message is shown. Ctrl+Z picks the same change as before.
+  - An undo or redo that fails for another reason than a conflict, such as a missing permission, now shows "Action failed" with the server's reason. It used to show nothing.
+  - New optional members, for hosts that raise their own toasts: `undo.operation` in the options a `ToastHandler` is given; `undoOperation` in what `useGlobalUndo` returns, and its option `onError`; `findUndo`, `hasNewerUndo` and `takeUndo` on `UndoManager`. A host that uses none of them behaves as before.
+  - The example of a Format rule in Studio is `^[A-Z]{2}\d{4}$`. It had a doubled backslash, and a rule typed as shown refused every valid code.
+  - The view name above a list is no longer cut at the bottom in fonts with longer tails, such as Arial.
+- ef46e20: fix(studio): "is false" on a yes/no field in the condition builder also takes a record where nobody answered the box
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The condition builder in Studio, and in Setup's assignment rules, wrote "is false" as `!record.urgent`. That form fails on an empty box, so the rule passed over every record whose box was never answered, and only the log said so. A new or edited "is false" row now writes `record.urgent != true`, which takes "no" and an unanswered box.
+  
+  A stored rule with `!record.urgent` still opens as "is false" and keeps its text and its answer until somebody edits that row: to correct one, choose another operator on the row, choose "is false" again, and save.
+  
+  **Validation rules and hooks.** In a validation rule that blocks a save, or in the condition of a hook that runs before one, `!record.urgent` on an empty box stopped the save with a message that the condition could not be evaluated. With `record.urgent != true` the rule answers as it is written.
+  
+  **List filters are not changed.** "Equals No" in a list filter still leaves out an empty box; "Does not equal Yes" takes it.
+  
+  **Sharing rules.** Studio also shows a sharing rule's condition in this builder, but only to read, unless the operator has opened the type for editing with `OS_METADATA_WRITABLE=sharing_rule`. Where that is so, more records can be shared: a rule with `!record.urgent` shared nothing, and once "is false" is chosen again it shares the records answered "no" and every record nobody answered. To share only the records answered "no", choose "equals" and type `false`.
+- 0195a1b: Clause-②: no
+  Metadata-protocol: none
+  
+  A searchable picker in Studio and Setup, such as the field list of a condition, opens with the arrow up and arrow down keys again, as well as with Enter and Space.
+- e6fa97d: fix(studio): "becomes … is false" in a flow's start condition takes an emptied box, and a refused condition says so once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - In the start condition of a flow that runs on an update, "becomes … is false" on a yes/no field now means "was yes, is no longer yes": `done != true && (previous == null || previous.done == true)`. It compared with the literal `false` before. A box that goes from yes to empty now starts the flow. A box that goes from empty to no no longer does. Where the flow also runs when a record is created, a record created with the box empty now starts it too. A stored condition keeps its text and its answer until somebody edits that row. "Becomes … is true" is unchanged.
+  - A start condition written as an expression no longer shows its refusal twice. The expression editor says it, beside the spot.
+  - The advice for a condition on an optional read is reworded in German, where a sentence could be read as "cannot give a value", and in Chinese, where both repairs began with the same words.
+- 68c301b: On a phone, an app's home page now ends with a "Help & Documentation" row. It opens the help menu that the question mark opens on a computer: this app's docs (for an app that ships some), all documentation, the online documentation and About. Keyboard shortcuts are left out, because a phone has no keyboard for them. Before, a phone had no way from an app to its docs. Nothing changes from 768 px up.
+  
+  `HelpMenu` takes `trigger="row"`, which draws its trigger as a row of the app's menu instead of an icon button; without it the component is as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- a7f1dd2: fix(queues): Claim no longer takes a record from a colleague who was faster
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Claim** on a record page takes the record only while nobody has it, whoever presses. For somebody who may change the owner of a record, such as a team lead, it was a plain change of owner: on a page loaded a moment ago it took the record from the agent who had just claimed it, and both were told that it worked. Two leads who pressed at once were both told so too. Now the one who comes second reads that somebody else claimed the record first.
+  - Taking a record from its owner is **Change Owner**, as before.
+  - A record in which only something else changed since the page loaded is still claimed.
+  - Where the page has no version of the record, because `updated_at` is hidden from the person or the object does not keep it, a lead's Claim still takes the record, as before. Where the platform does not store `updated_at` itself (an external object whose remote column no field maps), a record claimed earlier is left alone, but two leads at the same moment can still both be told that it worked.
+  - Of two agents who press at once on an object with private records, the second now often reads "This record is no longer waiting to be claimed." where "Someone else claimed this record first." came before: by then the record is out of their sight.
+  - The server is unchanged. An API caller who may change owners and sends `owner_id` alone still makes a transfer. To claim only while nobody has the record, send the `updated_at` you read as `If-Match`.
+  - `claimQueuedRecord` of `@object-ui/plugin-detail` takes the record the page shows as an optional fifth argument, and `ClaimWriter.update` gets an optional `{ ifMatch }`. A call with four arguments writes as before.
+- 98ee973: Clause-②: no
+  Metadata-protocol: none
+  
+  **A locked record no longer offers an owner or company change that the server refuses.** On the page of a record closed by `closedStates`, or held by an approval that locks it, *Change Owner*, *Move to Another Company* and *Claim* stayed live. The dialog opened, and the save ended in `409 RECORD_LOCKED`. They are now drawn disabled, with the reason the page already gives for *Edit*, or for the approval. A record that is not locked, or is under an approval that does not lock it, is unchanged.
+- 79d54d5: fix(console): an install result says which unique rules are not in force
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - When records here already repeat a value that an installed package declares unique, the rule is not in force and repeated values are still accepted. The Console now says so in the result of an install, on an app's Marketplace page, on the Marketplace page for an app of your organization, and after an import in Installed Apps. It names each rule by its object and field.
+  - The note also says what to do once the repeated records are corrected: reinstall the app, import the same file again, or, for an unmanaged copy, change and save the object in App Studio.
+- e695ce2: Studio names the unique rules that are not in force in a package copy
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  After a package was duplicated, the result dialog in Studio did not say that a unique rule is off in the copy, although the server names it in `notes` since #47804. The dialog now lists each such rule by its object and field, in Chinese and English, and says what to do: change or delete the repeated records, then open the object in the copy, make any change and save.
+- 8033542: feat(spec): the name and description of a capability an app declares can be translated
+  
+  A translation bundle takes `capabilities.<name>.label` and `.description`, beside `permissions`. The permission-set and position pages in Setup, the same pages in App Studio and the capability pickers show them in the language of the person who opens them; before, the author's text was shown in every language. `os i18n extract` writes the entries, `os i18n check` reports the missing ones, and a key that names no capability the stack declares is refused like any other. The platform's own capabilities were already translated and stay as they are.
+  
+  An app that declares capabilities and checks its translations strictly has new entries to fill in. Nothing else to do.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+- 9e695fb: feat(actions): an action's dialog asks for a param, and requires it, by what is entered in another
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - An action param takes `visibleWhen` and `requiredWhen`, the keys a form field has. `record` is what is entered in the dialog, by param name, and `current_user` is the person running the action: `visibleWhen: "record.reason == 'duplicate'"` with `required: true` asks for the other ticket only when a ticket is closed as a duplicate, and then requires it.
+  - The dialog of one record, the dialog of several selected records and the server judge the two alike. While a param is not asked for, it is not required and its value is not sent; choosing back shows what was typed. A call that sends a value for such a param is refused with `400 VALIDATION_ERROR`, and the message names the condition.
+  - `visible` still says who is offered a param, and reads the page, not the dialog. A `visible` that reads `record` keeps its param always shown, as before, and the metadata check now warns about it and names `visibleWhen`.
+  - The metadata check refuses a condition that reads anything but the action's own params and the person, that fails while a param is empty, or that reads another in a circle.
+  
+  An action that uses neither key behaves as before. Nothing to do.
+- 98454d1: fix(console): six places in Setup and App Studio show names instead of stored values
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Delivery Log and Notification Events** show a notification's topic and channel by name, in the reader's language. The stored value is in the tooltip. A topic that no feature names is shown as stored, muted. The lists of notification preferences and notification templates gain the same names.
+  - **Approval History** names the people in the comment of an out-of-office hand-over, and says what an overdue request's escalation does and to whom: "Hand over to Mei" where it read `reassign → usr_…`. Names are looked up when the row is shown, so a renamed person reads by today's name. A person who was deleted or may not be read is "an unknown person". The timeline of a request says the same of its escalation. What is stored does not change.
+  - **Preview Terms**, and the knowledge source fields of search terms and of Knowledge Sync Status, say where to read the source's name instead of how a package's source is spelled.
+  - **App Studio**: an empty list of a type that is only made in an app says "These come with apps and can't be created here." Another list that offers no New says that it can only be viewed here. The Object column of the form list shows the object's label.
+  - **Setup pages opened from App Studio** draw the way back as an arrow with its words, also on a phone. On Public Forms it takes the place of the link that creates a form in App Studio.
+  
+  `notification-topic` and `notification-channel`, until now only the widgets of a form, have a read face over a text field. `approval-note` is a new field widget, on the comment of an approval action. A record page passes the new cell prop `wholeText`, by which that face shows a long note in full there; a list keeps one line.
+  
+  The Chinese help of a sync run's drift field loses a stray space.
+- 65d1718: Studio: the "Reassign approval" flow step reads in Chinese in a Chinese console, in the step list and in its form.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 90b84e2: Clause-②: no
+  Metadata-protocol: none
+  
+  On a permission set's page in Setup, "Edit" now asks before it drops an unsaved permission change.
+  
+  Before, ticking a box without saving, then opening Edit and saving a new name, kept the name and put the box back, with no question. The page now asks as soon as Edit is pressed. Staying opens no form and keeps the change. The change is also kept when the form is opened and then cancelled.
+- b741cc2: Clause-②: no
+  Metadata-protocol: none
+  
+  The ✕ of a record page opened by a link now asks before it drops a field you changed and did not save.
+  
+  A record opened from a list already asked. One opened by a direct link, a notification or a search did not: its ✕ went to the object's list at once and the new value was lost. It now asks the same question. Staying keeps the page and the value, and with nothing unsaved nothing is asked.
+- 44c956d: Clause-②: no
+  Metadata-protocol: none
+  
+  A record page opened from a list now asks before it drops a field you changed and did not save.
+  
+  Before, changing a field and then pressing the page's ✕, Previous record, Next record or the list's name left at once: the new value was not saved, and nothing said so. Each now asks the question the page already asks when you follow a link. Staying keeps the page and the value. With nothing unsaved, or when the press itself saves the field, nothing is asked. In the permission set editor, History and "Save as new" ask too.
+- 2f5ccda: feat(studio): after an export, the page lists what the package file lacks
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Export on a package's Overview page in Studio downloaded the file and said "Package exported.", also when the package holds things that the file does not carry: the connection details of a datasource, code, settings of the server, or a connector's header and environment-variable maps. The page now lists each of them in a card, with its type, count and names where the server gives them (a connector's map with its connector and place), why the file lacks it and what to do about it, in the words of `os package export`. The card stays on the Overview page until the person closes it, exports again or leaves the page. A file that lacks nothing is announced as before. English and Chinese.
+- c221ed3: A skill can mark a bound tool as one it can do without, so an MCP connection that lacks it is still offered the skill.
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A skill's prompt is withheld from an MCP connection that does not serve every tool the skill binds. That also withheld a skill that only prefers a tool: one that binds `search_knowledge`, which MCP lists only where an embedder is configured, was offered by no connection of a default installation.
+  
+  `optionalTools` on a skill names the entries of its `tools` the skill can do without:
+  
+  ```ts
+  defineSkill({
+    name: 'handbook_qa',
+    label: 'Handbook',
+    instructions:
+      'To find an article: if search_knowledge is in your tool list, search with it. '
+      + 'Otherwise call query_records on help_article with words from the question.',
+    tools: ['query_records', 'search_knowledge'],
+    optionalTools: ['search_knowledge'],
+  });
+  ```
+  
+  - **The offer.** `prompts/list` and `prompts/get` offer the skill where only marked tools are missing. A missing tool that is not marked still withholds it, and the withheld message names only such tools.
+  - **`tools` is unchanged.** It stays the whole binding. An entry of `optionalTools` that is not in `tools` is refused, and so is `get_record_context` on a skill that sets `context`, whose prompt tells the model to call it.
+  - **`os validate`.** `ai-skill-tool-unresolved` no longer warns that no MCP connection serves a marked tool. A name that resolves nowhere is still reported.
+  - **Studio.** The skill form has an Optional Tools row.
+  
+  A skill without the key is offered exactly as before. `optionalSkillTools` (`@objectstack/spec/ai`) reads the marks off a skill.
+- 0790d3a: A datasource that holds objects can no longer be deleted through the metadata API.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for what used to be accepted: `DELETE /api/v1/meta/datasource/:name` on a stored datasource that holds objects now answers `400 DATASOURCE_ADMIN_ERROR` with the sentence of `DELETE /api/v1/datasources/:name`, and changes nothing. The sentence gives the number of objects and the package; this door does not list the objects. The objects are those that name it, those a `datasourceMapping` rule places there, and those of a package that names it as its `defaultDatasource`. Before, the delete succeeded, and the next records of such a package went into the main database. Undoing the publish that created the datasource keeps it while an object that stays is on it: the undo reports it under `failed` with the same code and sentence. When the objects cannot be read, the answer is `503 SERVICE_UNAVAILABLE`. To delete it, first uninstall the package, or change the rule or the objects that name it.
+  
+  - A datasource that holds nothing is deleted as before. So are an unpublished draft, a stored row beside a datasource of the same name that your code declares, and a stored row when another package stores a datasource of that name too. A package author's own kernel refuses nothing.
+  - Undoing a publish asks again about an item that something else held, once the rest of the publish is taken back. So a permission set that only a position of the same publish held is now removed by the undo too; before, it stayed and was reported under `failed`.
+  - `GET /api/v1/datasources/:name` lists what holds the datasource in `boundObjects` and `boundPackages`, and the `details` of the refusal of `DELETE /api/v1/datasources/:name` name the packages in `packages`.
+  - The delete dialog in Setup lists these objects and names the packages whose default datasource it is, with what to do. Before, it listed only the objects that name the datasource themselves.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata an author writes changes: what narrows is a delete that would leave stored objects without their database, which depends on the deployment and no rewrite of the source can settle. -->
+- 723acd5: fix(console): a menu entry whose condition names a value that does not exist no longer opens every record
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  **A menu entry that used to open the whole list without saying so can now be greyed.** When the `filters`, `recordId` or `params` of an entry name something that does not exist, such as `{today}` or a misspelt selector, the console dropped that condition and opened every record. The entry is now greyed and says which name is wrong: in its tooltip and to a screen reader on a desktop, in a line under the entry on a phone. ⌘K, the search page, an app's landing and Favorites leave it out until the entry is corrected; a star on it is kept.
+  
+  To correct an entry, use `{current_user_id}`, `{current_org_id}`, the id of a selector the app declares in `contextSelectors`, or a plain value. `{today}` is not supported in a menu entry; put a date condition in a saved view and name it in `viewName`.
+  
+  Nothing changes for a declared selector that has no value yet, or while the session is still being read: the condition is left out, as before.
+  
+  For a host that renders `NavigationRenderer` or calls `resolveHref` itself: `NavTemplateContext` takes an optional `contextSelectorIds`, the ids of every selector the app declares. With it, `resolveHref` answers `{ href: '#', unknownName }` for such an entry, and `NavigationRenderer` takes an optional `describeUnknownName` for the sentence. Without it nothing changes.
+- dd4fc98: fix(metadata-protocol,app-shell): a package shows one item count in Studio's menu, its type tiles, its lists and its Issues page
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `GET /api/v1/meta/diagnostics?package=<id>` counted items of other packages in `stats[type].count` and `stats[type].locked`: an object the package only extends, and, for a `<base>.custom` package, the base's item it overrides. With `package`, both now cover only the items that package owns. `scannedItems`, `total`, `entries` and `stats[type].packages` keep their meaning, and a sweep with no `package` answers what it did. A caller that needs the earlier number, with the extended and overridden items in it, reads `scannedItems` of a sweep with both `type` and `package`, or counts the rows of `GET /api/v1/meta/<type>?package=<id>`.
+  
+  - In Studio, a package's count of a type is its own items plus the ones its `<base>.custom` package adds, which is what the type's list shows. The menu, the tiles on All Metadata Types and the Issues page read it the same way. The menu counted extended objects, and the tiles left the `.custom` package's items out.
+  - The Issues page of a package also lists what is wrong with the items its `.custom` package adds. When that package cannot be read, the page says so instead of "All clear".
+- 0fca788: feat: the release notes of an app have a part for administrators and a part for developers, each in the reader's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - On an app's page in the Console, the notes of a version can show two parts: what an administrator must know, and what a developer must do. Each part is in the reader's language. When the publisher did not write that language, the page shows English and names the languages there are. Notes written as one text look as before.
+  - An app author writes the parts in one Markdown file and names it in `releaseNotesPath` of `objectstack.manifest.json`. `--note` still works and wins. The marketplace handbook shows the form.
+  - `os package publish` and `os validate` check the notes: an empty part, an unknown part or language, a part written twice and a hidden text never closed are refused, and a command in the administrators' part is a warning.
+  - New in `@objectstack/spec/marketplace`: `readReleaseNotes(text)`, the one reader of the two parts, for the CLI, the Console and an app's own release script.
+- ca526a1: A menu link, a menu group or the AI inquiry entry named in design mode in another language than the app's own no longer shows its address, its id or `ai:chat` to everyone else
+  
+  Design mode stores a name typed outside the app's source language as that language's translation only. An object, a page or a dashboard in the menu then shows the name of what it opens, but these three kinds have no other name. Each now also stores the typed name until the app's source language gives it one. A stored name is never replaced from another language. An entry of these kinds saved earlier without a name gets one the next time it is renamed.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- a4d1cf5: fix(console): a list page opened from another one starts with its own tab, search and sort
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Going in the menu from one list page to another over the same object kept what the reader had set on the first: the tab and its filter, the search text, the sort, the grouping and the ticked rows. The second page could show too few records with no filter on screen, until a reload.
+  - Each list page now opens with its own settings. A tab or chip chosen on a page still stays in that page's address, so a reload or a shared link keeps it.
+- 4186391: fix(packages): purging an app's sample data leaves the records people entered
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - "Purge sample data" no longer deletes a record somebody entered under the name of a sample record, after the sample was deleted or before an upgrade shipped a sample of that name. The count before the purge leaves such records out, and the app no longer reads as having sample data because of them. A sample record somebody only edited is still deleted.
+  - Sample data loaded by an earlier version is judged by the audit log. A record nothing shows to be a sample stays, and the count, the purge's answer and the Console say how many there are. Delete those by hand if they are samples.
+  - The answers of `GET …/install-local/:manifestId/sample-data` and `POST …/purge-sample-data` carry `kept.unclear`, the number of those records, when there are any. `kept.count` includes it.
+  - `sys_seed_landed_key` has a new field, `record_id`: the record a load of seed data created. The column is added when the server starts, or with `os migrate`.
+  - `@objectstack/metadata-protocol` exports `SEED_LANDED_KEY_OBJECT`, `seedLandedKey` and `isSeedRecordAsCreated`.
+  - `@object-ui/i18n`: the `marketplace` language pack has a new key, `marketplace.detail.purgeUnclear`.
+- 99a388a: fix(app-shell): creating a record from inside another create window keeps the first window
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In a create form, *Create new* in a lookup opens the form of the record to add. Using *Create new* again inside that form replaced it: the first form was gone with everything typed in it, and a message said that the action had worked. Now the second form opens over the first. When it closes, the first is there again as it was left, and the record just created is chosen in its lookup. This holds at any depth, on a computer and on a phone.
+  
+  Cancel, Escape and a press outside close the top form alone. So does the browser's or the phone's Back, which used to close the form at the bottom.
+- 9e8656a: fix(studio): a flow condition that compares with a text holding a bracket is no longer marked as unbalanced
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A condition such as `notes == '('` is correct, and Studio still said "Unbalanced parentheses" under it, in the start condition, on a connection and in the Problems panel. Brackets inside quoted text are now read as text. A bracket that is really missing is reported as before.
+  
+  When a quote is never closed, as in `notes == '(`, the message now names the unclosed text and no longer a missing bracket.
+- a4dab54: fix(app-shell,console): an approval opened from Home or a notification links to its record, Home says who asks, and the count of waiting approvals follows a decision at once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Open record.** A request opened from Home, the bell or a notification showed no "Open record" link until the page was reloaded, although the approver may read the record. It now shows on the first visit. An approver who may not read the record still sees no link.
+  - **Home.** Each approval on Home now names the person who submitted it, so two requests for records with the same title can be told apart.
+  - **The count.** The number beside Approvals, in the bell, in the phone's bottom bar and on Home, now follows a decision taken anywhere in the same tab: on the request's page, on the record's page, or from the approvals list. It used to keep the decided request for up to three minutes.
+- 6297f4d: feat(approvals,app-shell): Home tells a submitter that an approver is waiting for their answer
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When an approver asks for more information, the person who submitted the request now sees it on Home, in a section "Waiting for your answer" that opens the request. Before, only a notification said so. The section goes away when they reply, or when the request ends.
+  
+  `sys_approval_request` has a new read-only column, `info_requested_at`: when an approver last asked for information that has not been answered yet. The approvals service writes it. A reply of the submitter clears it, and so does every end of the request: a decision, a recall, a send back or a cancellation. Requests that were open before the upgrade have no value until the next question.
+- 6d7c7b4: fix(console): a list view in Recent says which page it is on
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An entry for a list view that is not its page's default reads as the page, then the view: "Sessions · All", "Notification Events · Recent". It read "All" or "Recent" alone, so two pages looked alike. A page's default view reads as the page alone.
+  - Both names come from the reader's language when the list is drawn, so entries recorded earlier change too.
+- f4b9a07: fix(console): a position or queue created a moment ago shows its name in lists, not its id
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An administrator who creates a position and then adds it to a queue sees the position's name in the queue's Members list at once. Before, the list showed the stored id, such as `position_epmkzs`, until the page was reloaded. The same holds for the other lists that name a position, a queue, an object, a setting, a sharing rule or a scheduled job. A sharing rule published a moment ago is no longer called deleted.
+- fd8c895: feat(core,rest,client,app-shell): the ban dialog counts the approval requests waiting on the person and can hand them over
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An administrator who bans a leaver now sees how many approval requests wait for that person, beside the records they hold, and the optional hand-over moves both to somebody else. Each request is reassigned under the rules of the Reassign action: the administrator needs the authority to reassign it, the new approver is notified, and the history records it. A request that may not go to the chosen person stays and is listed with the reason.
+  
+  `GET /api/v1/security/users/:id/assigned-work` and `security.assignedWork.count` report them as one more row (`object: 'sys_approval_request'`, `field: 'pending_approvers'`), included in `total`; the transfer call moves them, and its `objects` filter takes that name. Its answer gains `unreadable`, which names `sys_approval_request` when the approvals could not be read. A client that treats every `object` in the answer as an app object will meet this one. A deployment without the approvals plugin answers as before.
+- 68ee6e5: fix(setup): "Check if someone can access" lets you choose the record by its title
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup → Access Overview → "Check if someone can access" has a **Choose a record** button. It lists the records of the chosen object by their title, whatever field holds the title, and the box then shows the title of the chosen record. The list holds the records that the administrator can view. Whether the chosen person can reach the record is still what the answer says.
+  - A record ID can still be pasted, and the box now says that it takes a record ID. Before, a record's name typed there was answered with "Cannot view this record".
+  - While a typed ID has not been checked, the dialog asks for Enter in place of the earlier answer about the whole object.
+  - Choosing another object clears the record. Before, the ID of the old record was sent with the new object.
+  - `@object-ui/i18n` gains four keys under `setupAccess.accessOverview.explain` in the `setup-access` namespace, in every console language: `pickRecord`, `recordId`, `enterRecord` and `clearRecord`. The text of `record` there changed.
+- 6e2a33c: fix(setup): "Check if someone can access" says why a person can open a record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup → Access Overview → "Check if someone can access" ends its answer about one record with the reason: for example "Why they can view this record: sharing rule "Deals to sales" opens it to Mei." It says so in an organization with one company, and for an administrator who checks their own access ("… opens it to you"). Before, only an organization with two or more companies got a reason, and only about another person.
+  - The sentence that names the record's company is unchanged and, where it is shown, stays the only one. A record that the person cannot open reads as before, and so does an answer from a server that sends no reason.
+  - A sharing rule without a label is called "a sharing rule". Before, the sentence about the company showed the rule's API name. A kind of reason that this console does not know reads "another access setting".
+  - `@object-ui/i18n` gains keys under `setupAccess.accessOverview.explain` in the `setup-access` namespace, in every console language: `whyRecord`, `co.ruleUnnamed`, `co.other`, and the group `you` (`why`, `owner`, `own`, `share`, `rule`, `ruleWithin`, `ruleUnnamed`, `approval`, `queue`, `other`).
+- 9a13583: fix(console): Setup says names where it showed stored values (#47960)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The sharing rules an application ships are listed in the words of the rule form: the kind of recipient, who it is, and the access level. A rule for the business unit on a record says so, where it read like a rule for a user.
+  - The Clone dialog of such a rule says the same, names the rule and the object by their labels, and shows the condition as a sentence in place of raw JSON.
+  - A view for "mine" that compares a text column with the signed-in user's id shows that person's name in its condition. This covers "Granted to Me" of sharing details, "My Profile" of users and "My Pending" of approval requests.
+- 62958b6: feat(spec): the name and description of a sharing rule an app declares can be translated
+  
+  A translation bundle takes `sharingRules.<name>.label` and `.description`, beside `permissions`. Setup's list of the rules apps ship, its Clone dialog and the source of a record share show them in the language of the person who reads them; before, the author's text was shown in every language. The platform's own rule, `sys_task_assignee`, is translated into every language the platform ships. A rule an administrator creates in Setup keeps the name they typed.
+  
+  `os i18n extract` writes the entries and `os i18n check` reports the missing ones. A key that names no sharing rule the stack declares is an error, also when another package or the platform declares that rule.
+  
+  An app that declares sharing rules and checks its translations strictly has new missing entries. To fill them in, run `os i18n extract`, or add `sharingRules.<name>.label` and `.description` for each declared rule to every translated language. Nothing else to do.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+- 97523ef: fix(ui): the top bar names the record while it is edited
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - On a phone, the edit page's top bar showed `#` and the first characters of the record's id. It now shows the record's name, as the record page does, and clears it when the page is left.
+  - A record named by a related record shows that record's name. When the reader may not read it, the bar shows the record's own name, never the stored id.
+  - While the record loads, and when it cannot be read, the bar reads as it did.
+- 8890a8a: fix(app-shell): a permission set, position or list view renamed on an app installed as an editable copy shows its new name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An app installed as an editable copy (`installMode: 'unmanaged'`) stores a translation of each name in every language it shipped with, and readers are served that translation. Renaming a permission set, a position or a list view changed the item alone, so the old name stayed.
+  
+  - **A permission set or a position** shows and edits the name and description in your language. In the source language the item and its stored translation change together; in another language the translation alone. Both are saved as a draft, take effect when the app is published, and are given up with "Discard draft".
+  - **A list view** renamed in Manage views, View settings or App Studio follows the same rules, and takes effect at once.
+  - **While such a draft is pending**, another rename in that language is refused until the app is published or the draft is discarded. The refusal now comes before anything is written, so the name and its translation both stay as they were, and it says that the app's names in this language have unpublished changes, and where to publish or discard them.
+  - **When the stored translations cannot be read**, the page offers to try again.
+  
+  An installed app that is not a copy, and an app with no stored translation, are saved as before.
+- 5376cbb: fix(app-shell): an object, app, page, dashboard, report, dataset or action renamed on an app installed as an editable copy shows its new name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An app installed as an editable copy (`installMode: 'unmanaged'`) stores a translation of each name in every language it shipped with, and readers are served that translation. Renaming one of these items changed the item alone, so the old name stayed.
+  
+  - **In the source language** a new name or description changes the item and its stored translation together.
+  - **In another language** App Studio shows that language's stored translation, says so above the boxes, and a new name changes that translation alone. The item keeps the name it stores, whatever else is changed in the same save.
+  - **The boxes open once the stored translations are read.** When they cannot be read, the page says why instead of opening names that would be saved in the wrong language.
+  - **A dashboard, a card or a report renamed in design mode** follows the same two rules.
+  
+  An installed app that is not a copy, and an app with no stored translation, are saved as before.
+- 2b424be: fix(app-shell): a field, an option or a menu entry renamed on an app installed as an editable copy shows its new name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An app installed as an editable copy (`installMode: 'unmanaged'`) stores the translations it shipped with, those of its source language included. A stored translation is read over the field's own label, so a rename was saved, App Studio said "Saved, live now", and the old name stayed in every language.
+  
+  - **In the source language** a new name of a field, an option or a menu entry now changes the label and its stored translation together.
+  - **In another language** it changes that language's stored translation, as it already does for an installed app. The other languages keep their names.
+  - **A menu entry renamed in design mode, and a field changed from a list,** follow the same two rules, and are written to the translation item that holds the name now. They were written to a new item that the copied one covered.
+  
+  An installed app that is not a copy, and an app with no stored translation, are saved as before.
+- 665a296: fix(ui): a country code reads as the country's name in lists, groups and filters
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A text field with `valueDomain: 'iso_3166_alpha2'` shows the country's name in the reader's language in list cells, cards, related lists, dashboard tables and the record page, under the name the form shows. Before, only the form did; everywhere else read `FR`. A value that is no country code is shown as stored.
+  - The record page follows the form for every text field with a `valueDomain`. A country code is edited in place with the country picker, and a currency code (`iso_4217_currency`) reads "EUR — Euro" and is edited with the currency picker. Before, both were plain text boxes that took any text and let the server refuse it, and the currency read "EUR".
+  - Grouping by such a field heads each group, and each kanban swimlane, with the country's name. Grid groups are ordered by that name.
+  - A filter on such a field offers the country list, searched by name, English name or code, and still stores the code. It takes the operators of a select; a saved filter that searches part of the text keeps working.
+- 3e08b19: fix(console): the record panel beside a list keeps a value typed in it when it closes or shows another record
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A value typed in place in the record panel is saved when the panel is closed with ✕ or by the list's name, and when the record is opened as a full page. It was dropped without a word. The panel that a related record opens over a record page does the same.
+  - When something in the panel is still unsaved after that press, the page's own question comes first: on Cancel the panel stays on its record with the value. This covers another row's "Open in side panel", a lookup value of the list, Previous and Next, and a record opened inside the panel.
+  - With nothing unsaved, each of these works at once, as before.
+- 43bc4f3: feat(packages): an app can say which of its seed rows are no sample data
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - New optional key `sample: false` on a seed dataset: the app needs these rows on every installation, such as a settings record. A dataset without the key is sample data, as before.
+  - A package marks as needed only data of its own objects. `os validate`, `os build` and `os lint` refuse the key on a dataset of any other object (`seed-needed-object-not-own`), and the install answers `422 VALIDATION_ERROR`. Leave the key away there.
+  - The marketplace's install preview names what comes without asking: how many records the app needs, and for which objects, also when the sample data is left out. The dialog for a cloud environment does so for an unmanaged copy only.
+  - "Purge sample data" leaves the rows of such a dataset, and the sample-data counts leave them out. An upgrade after a purge loads the missing ones, and an install without sample data loads them too: an unmanaged copy, an install that holds its samples because an earlier one left some, and an app restored into an empty database.
+  - An organization that purged before its app declared the key gets the rows back with the next version, with the values of the seed. A row a person had deleted before that purge comes back once as well.
+  - A server started with `OS_SKIP_SEED_DATA=1` loads these rows, and leaves out every other dataset. The banner then says `sample data not loaded`.
+  - `os validate`, `os build` and `os lint` warn when such a row links to a sample row (`seed-needed-row-names-sample`). After a purge, and on a load without the sample data, an optional link stays empty and is no error.
+  - An earlier server refuses the key: it installs the package and loads none of its seed data, or does not start on the app's artifact. Set `engines.platform` to the first version that has the key. Servers enforce that range from 19.2.0 on, so name the needed release in your release notes for an older one.
+  - In the install answer, `seeded.objects` marks these rows with `sample: false`, and an unmanaged copy's answer carries `objects` when it has any.
+- 33b2c23: A child table that a field group places now follows the group's `visibleWhen` in the create and edit form, as the group's own fields do. Lines already typed are still saved when the table is hidden. The record page no longer shows a developer note about bulk writes above the save bar while you edit.
+- 1d92ce2: A child table that a field group places now follows the group's own keys on two more pages. The approval page shows the group's `tableColumns`, ahead of the list's own columns. The record page hides the table when the group's `visibleWhen` is false. A record tab that holds only that table is hidden with it.
+- 5b00c24: fix(app-shell): the browser's Back asks before it closes a record form with typed input
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A new or an edit form that opens over a page closed on Back with no question, and what was typed in it was gone. Back now asks *Discard changes?*, as the form's close button and Escape do. *Keep editing* leaves the form, its input and the address as they were, and the next Back asks again. With one window over another, only the top one asks. A form with nothing typed in it closes at once, as before.
+  
+  `ModalForm` takes a new optional prop, `onCloseGuardChange`. It tells the host when closing the dialog would ask first, and hands it the function that puts the question. Without it nothing changes.
+- 3d54f13: feat(console): on a development server, an open page shows what `os sync` or `os push` published, without a reload
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **On a server in development** (`os dev`), a page that is open in a browser takes up what was published, by `os sync`, `os push`, Studio in another tab or an API call, and what `os dev` rebuilt from the source files: the menu, lists, records, forms, pages, dashboards and reports of the app, and the editors of Studio. It reads again in place, in about half a second. Input that is not saved stays, and a form or an editor that holds some takes the change up once it is saved or taken back.
+  - **On every server**, an open list shows a new column and an empty form a new field as soon as they are published in the same tab, by the assistant beside the page for example. They used to wait until the page was opened again.
+  - The Console that `os dev` serves listens to the server's stream, `/api/v1/dev/metadata-events`. Before, only a Console under Vite did, and it reloaded the whole page. A hidden tab closes its stream and reads what it missed when it is shown, and so does a tab whose server restarted. In production there is no stream, and nothing is sent or listened to.
+  - The stream announces published items with a `reload` event whose `reason` is `published`, and each of its events carries a `revision` that moves with every announcement.
+  - New exports: `notifyDefinitionsChanged`, `useDefinitionsRevision` and `keepSameDefinition` from `@object-ui/react`, and `emitMetadataRefresh` from `@object-ui/app-shell`. `useSettledSchema` reads its definition again when definitions changed.
+- 28e9d71: fix(ui): a form that says the record cannot be created no longer creates it
+  
+  With New closed on an object that has inline child lines, or for a person without the create grant, the form said that the record could not be created and locked its header, but **Add line** and **Save** still worked and stored the record. The form now offers neither. The same holds on the edit side: where the record cannot be edited, its lines are read-only too and there is no Save.
+  
+  The typed `/new` address of an object whose New is closed now opens the object's list, as `?form=new` already opened no form.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 60618ea: feat(jobs): a cron schedule can run on its organization's clock, `timezone: 'organization'`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #48420
+  
+  A job or a scheduled flow could only name a fixed IANA zone, which an app that is
+  installed for many customers does not know. It now takes the reserved value
+  `'organization'` too:
+  
+  ```ts
+  schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'organization' }
+  ```
+  
+  The expression is read in the time zone of the one organization the job or flow
+  runs as, the zone a job body reads as `ctx.timezone`. When that organization's
+  Localization setting changes, the next run already follows it, on every server and
+  with no restart. Every due time inside the hours between the old and the new zone can
+  be missed or come again at that change, and at each further one. A schedule that names
+  a zone, or none, runs as before.
+  
+  `@objectstack/spec/system` exports the value as `ORGANIZATION_TIME_ZONE`. For an
+  implementation of `IJobService`: `JobSchedule` has an optional `organization`, and a
+  handler's context an optional `schedule`, the schedule as it is armed. One that does
+  not serve the value must reject the schedule.
+- 3558e71: The console's first load is about 114 KB smaller: Studio's English text loads with the pages that show it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A module the console registers at startup imported Studio's whole text catalogue for two type names, so every page downloaded it. Those names now live in a module without text. Studio's own pages are unchanged.
+- 6630475: fix(packages): an upgrade after a sample data purge no longer says that samples were deleted
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - After "Purge sample data", an upgrade or reinstall loads no sample record. The Console said these records were "already here, or were deleted after an earlier load", also for samples that are new in the version and never existed. It now says that they were not loaded because the sample data was removed, and that loading the sample data again brings them. The install log says the same.
+  - The install answer counts these rows in `seeded.objects[].heldBack`. They were counted in `withdrawn`, which now counts only rows that a person deleted after an earlier load.
+  - Where the Console says how many records it cannot tell from sample data, it now also says when the audit log could not be read.
+  - `SeedLoaderService` has a new method, `isHeldBackResult(result)`: whether a purge of the package's sample data held back the rows of that result.
+- fcb5470: fix(console): an amount is typed with the decimals its field declares, and Studio can declare them
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says how many decimals the Console takes for an amount
+  
+  The Console now follows `currencyConfig.maxDecimals`, which the server already kept to:
+  
+  - `'any'`: more decimals than the currency has are meant. A unit price of 0.0125 USD can be typed in a form, a list cell, a line table, a dialog and a timesheet, and is saved as typed. It was refused before.
+  - `'currency'`: the Console refuses what the server refuses, and no more. With no currency known, or a code such as `BTC`, there is no limit.
+  - Not declared: as before, the Console asks for an amount no longer than its currency takes.
+  
+  Studio's field editor sets the key on a currency field, in every currency mode, and keeps it when the currency mode, the currency or the currency field is changed.
+- 01d0e5f: Clause-②: no
+  Metadata-protocol: none
+  
+  A record page's Activity tab no longer shows one number and then another while the page loads. Where the record's history holds an entry the reader is not shown, the tab named the server's count first and the reader's own count once the history had been read. The tab now shows no number until the history has been read, then the reader's count. A history read that is refused or fails shows the server's count, as before.
+  
+  `RecordTimelineTotalContext` (`@object-ui/plugin-detail`) also takes `'reading'`, for a host that is still reading the field changes.
+- b3a08cb: feat(runtime): a script body reads the working days of a span
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #48193
+  
+  A hook, action or job body can now ask for the working days of a span, on the organization's working calendar:
+  
+  ```js
+  const { days } = await ctx.workCalendar.workingDays({ from: '2027-01-01', through: '2027-12-31' });
+  ```
+  
+  It needs the new capability `calendar.read`. The answer is `{ code, maintained_from, maintained_through, days }`: holidays are out, and a Saturday worked in exchange for one is in. `calendar` names a calendar by its code; left out, it is the organization's default. Until now only a formula and the approval clock could count with the calendar, so a script that planned many dates, such as a material requirement run, had to skip weekends by itself and knew no holiday.
+  
+  - **Whose calendar.** The platform decides: the caller's organization in an action, the job's declared one, the record's own in a hook. The user who starts the script needs no right to read the calendar's records.
+  - **Refusals.** The calendar service's own codes. A span past the one the calendar is maintained for is refused with `ERR_WORK_CALENDAR_NOT_MAINTAINED`, and the error carries `maintained_from` and `maintained_through`, so the script can ask again for that part.
+  - **Limits.** One call covers at most 1,827 days (five years). It answers days, not hours. Inside `ctx.api.transaction` it is refused: read the days before it.
+  - **A flow's `script` step** still takes only `log` and `crypto.uuid`, and its refusal of `calendar.read` says what to use instead.
+  
+  `os build` infers the capability from the call, `os validate` and the publish check name it when it is missing, and the Console offers it in the list of a script's capabilities.
+- d612182: feat(service-automation): a notification to a position can stay within the company of the record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  In a group of companies, a `notify` step with a `position:NAME` recipient told the holders of the position in every company. With `withinRecordCompany: true` on the step, only the holders whose post is in the company of the record, in one of its departments or above it are told, the same people a sharing rule with that option shares the record with.
+  
+  - The record is the one `sourceObject` and `sourceId` name, else the one that started the run. When there is none, or it no longer exists, the step fails and sends nothing.
+  - A record marked with no company tells the holders at the top of the group. Somebody with two such posts gets one message. With fewer than two companies the key changes nothing.
+  - The key is refused beside a recipient that is not a position. The flow designer offers it as **Only within the record's company**.
+  - Without `@objectstack/plugin-sharing` a step with the key reaches nobody, and the server log says so. A step without the key works as before.
+  
+  For code: `EmitInput` takes an optional `positionsWithinCompany`, and `MessagingServiceContext` and `RecipientResolverOptions` an optional `getPositionCompanyHolders`. `@objectstack/spec/contracts` exports `POSITION_COMPANY_HOLDERS_SERVICE` and its contract.
+- 4c276df: feat(security): a detail that follows a shared record can be kept to its own company
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  In a group, East and South share the customer Acme. A quote that follows the customer (`sharingModel: 'controlled_by_parent'`) was read by everybody who reads Acme, so Sam of South read the 900,000 that Ann of East had offered. The object can now say that its records stay within their own company:
+  
+  ```ts
+  sharingModel: 'controlled_by_parent',
+  sharing: { controlledByParent: { withinRecordCompany: true } },
+  ```
+  
+  A quote is then read when its customer is read **and** its company is one covered by the posts that give the person the read of quotes, or the person owns it. This holds at every door: lists, related lists, search, reports and totals, exports, imports, attachments, flows that run as the person, and assistants. What a person cannot read they cannot edit or delete, and they cannot add a line under it: the answer is that of a record that does not exist.
+  
+  **Nothing changes until an app declares the key**, and with the key nothing changes while the organization has fewer than two companies.
+  
+  | | Reads |
+  |---|---|
+  | Sam, a post in South | South's quotes and those marked with their group |
+  | A quote's owner, in any company | that quote, where they read the customer |
+  | View All, or `readScope: 'org'`, on the quote | every company's |
+  | A pending approver | the quote they decide on |
+  | Somebody in no company, such as a portal customer | only the quotes they own |
+  
+  **Deleting the customer.** A person with `allowDelete` on customers deletes it with the quotes of every company, as before. A person with `allowDeleteOwn` alone is now refused where a record kept to its company hangs under the customer and they do not read it, unless they hold `allowDelete` on that object.
+  
+  **Before you declare it**
+  
+  - Look for permission sets that say `readScope: 'org'` on the detail. It decided nothing there, and with the key it opens every company's records.
+  - Declare `owningCompany.inheritFrom` on the detail. Without it a quote takes the company of its customer.
+  - An app that uses the key needs this version: an older one refuses the app and names the key as unknown.
+  
+  `os validate` refuses the key on an object that is not `controlled_by_parent`, and on one whose records name no company.
+  
+  **Explain** has one new answer: `reason.kind` can be `other_company`, when the person reads the record it follows and its company alone keeps it back. Code that lists every kind needs the new one. "Check if someone can access" says it in words, in every language.
+  
+  The guide "A group of companies" has a section on it: "A detail kept to its own company".
+- 3fdfe7b: Setup → Users shows each user's role in the active organization, in an "Organization role" column after the email. The role belongs to the membership, so the console reads it beside each page of users: the column is not sorted, filtered or exported. Company Information gains an "Open organization record" link, which leads to the record with the fields and actions a package adds to it.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 2ea0ec6: fix(console): closing a record over a save that is then refused no longer loses the typed value
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Closing the record panel, stepping to another record, or leaving the record page from one of its buttons now waits for a save under way. When the server refuses the value, the record stays on the screen with the message, and the console asks before the value is dropped. When the save lands, the way out goes on without a question. A save that does not answer within ten seconds is asked about too.
+  - With unsaved edits on a record page and in the panel open over it, closing the panel asks about the panel's own value, and never about the page's, which closing the panel does not lose.
+- 60458d9: feat(studio): a Save keeps what went live since the editor was opened, and asks only where both changed the same place
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Studio's editors** of an object, a flow, a hook, the sharing defaults, a page, a view, an app, a dataset, an action and the like, the editor of public forms, and the pages whose drafts are published later: permission sets, positions, translations and email templates. When the item changed on the server since it was opened, by `os sync`, `os push` or another person, a Save puts the two together by the rules that the commands merge by, and a message says what came in. Before, the object editor asked to confirm "Field removed" for a field that an AI agent had just added, and most others asked whether to overwrite the item or to load it again.
+  - **The design mode of an app** does the same for a dashboard, a report, a shared list view, and an object's fields, header buttons, tabs, groups and highlights. Before, the Save was refused and the change had to be made again. An installed app's customization is refused as before.
+  - **Where both changed the same place**, a dialog lists each one with both values and asks which side counts; everything else of both sides is kept either way. Nothing is stored before the answer: going on with editing, or closing the page, leaves no draft behind. Such a draft used to stop `os push`.
+  - **In an app installed as an editable copy**, which also stores each name as a translation, the translation is saved with the name that the person settles on.
+  - **Where the two contradict each other**, such as a field that one side removed and the other uses, the server refuses the Save as it refuses any such item, and a message says what came in with it.
+  - An item whose draft is waiting to be published is saved as before.
+  - New exports of `@objectstack/metadata-core`: `mergeValues`, `sameValue`, `valueText`, `isOrderedMap`, `ORDERED_MAPS` and the type `Side`, which `@objectstack/cli` had for itself.
+- c69b5c7: fix(cloud-connection): an installed app that needs a service the server does not run says so
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Installing an app whose `requires` list names a service this server does not run now answers a warning: which services, what does not work without them, and how to turn them on. Before, the install reported success, and the app's flows or approvals never ran. Nothing is refused, and the status is as before.
+  - `POST /api/v1/marketplace/install-local` carries it in `advisories`, as an entry of rule `required-capability-not-running` with the fields `packageId` and `capabilities` (`[{ capability, edition }]`). A dry run, an upgrade, a reinstall and an unmanaged copy answer the same. The answer about a package that lacks nothing is unchanged.
+  - `os package install` prints the warning, also with `--dry-run`. With `--dry-run` it now prints every advisory of the answer. The Console shows the warning where an install ends: on the package's page, in the Marketplace list and after an import in Studio's package list.
+  - At each start the server logs one line for each installed app that still lacks a service.
+  - A service of another edition of ObjectStack is named as that, with no advice to turn it on. In an environment that someone else hosts, the entry carries `hosted: true` and says that whoever provides the environment has to turn the services on.
+  - `@objectstack/core` exports `CLOUD_TIER_PROVIDER_IDENTITIES`, and `@objectstack/runtime` exports `EMPTY_BOOT_STUB_ID`. `@object-ui/i18n` gains the keys `marketplace.install.missingServices` in every console language.
+- b7ad9a0: feat(cli): a restart turns on the flows, triggers and approvals an installed app requires
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `os serve`, `os start` and `os dev` read the installed apps before they choose the services, and turn on `automation`, `triggers` and `approvals` if an installed app lists them in `requires`. Before, the flows and approvals of an app that was installed on a server without these services never ran, until somebody edited the server's own `requires` list. No other service is turned on this way.
+  - **After this update, the next start of such a server turns them on.** The scheduled flows of all its installed apps then run.
+  - A service that cannot be loaded for an installed app is one warning that names the app and the service. The server starts without it. The same holds for `job` and `queue`, which two of them bring under `--preset minimal`. A module of an app that is switched off does not count.
+  - The install answer asks for a restart in place of an edit: in the entry `required-capability-not-running` these services carry `atRestart: true`. The command line and the Console say the same. An unmanaged copy, and an environment that someone else hosts, answer as before. For `push` on a server with no control plane that is started from an app, the answer now says to add it to the list and to set up a push transport in that app.
+  - On a database server (PostgreSQL, MySQL, a remote libSQL database) the start asks the database which apps are installed, on one short connection that writes nothing, so a server with a new disk runs the same services. Without an answer in 5 seconds it turns on none of the three and logs one warning. A project that connects such a database with a driver plugin of its own cannot be asked before the start: there the install answer keeps asking for an edit of the `requires` list.
+  - `os migrate plan` and `os migrate apply` know the tables of these services on such a server.
+  - A server started with `--preset minimal` whose app requires `triggers` now gets `job` and `queue` too. Before, that server did not start. Every other server mounts what it did.
+  - `@objectstack/core` exports `INSTALLED_APP_CAPABILITIES`. `@objectstack/cloud-connection` exports `installedAppsRequiring`, `INSTALLED_APP_CAPABILITIES_SERVICE`, `PackageRecords` and `databaseIsShared`. `DefaultDatasourcePlugin` (`@objectstack/runtime`) gains `readBeforeStart`, and `hostNamedStorage` of `MarketplaceInstallLocalPlugin` is public. `@object-ui/i18n` gains `marketplace.install.missingServices.restart` and `.scheduled` in every console language.
+- 9b5c434: fix(marketplace): an app with only pre-releases can be installed from its page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The marketplace lists an app whose versions are all pre-releases, and its Install button always failed: the page named no version, and an install without one asks for the latest release. The page now offers the newest pre-release, says that it is one, and names it in the install. The list of what the install adds and the check before it are of that version too.
+  - The marketplace list shows that version, a pre-release mark and its languages.
+  - An app that has a release is shown and installed as before, also when a newer pre-release exists.
+- 5121f62: feat(app-shell): an approval delegation's end cleared in a list cell or on the record page asks before it is saved
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - The form already asked before it saved an approval delegation with no end date. Clearing **Valid Until** in a cell of the list, or in place on the record page, still stored it at once. Both now ask the same question, with whose new approvals go to whom. **Save without an end date** saves once; **Set an end date** sends nothing, and the field says "Not saved."
+  - One save that clears the end of several delegations asks once about all of them. A save from the form is not asked about twice. Nothing changes for the data API.
+  - In Chinese, simplified and traditional, the question now calls the field by its own name (失效时间, 失效時間), not 结束时间.
+- 540ddcb: feat(app-shell): an approval delegation with no end date says whose approvals go to whom before it is saved
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Saving an approval delegation (Account → Inbox → Out of Office) with the end left empty used to store it at once, and it then rerouted every new approval until somebody noticed. The form now asks first: "From now on, every new approval assigned to Alice personally goes to Bob, until you end this delegation." Where the delegation starts later, it says from when. **Save without an end date** saves it; **Set an end date** saves nothing, keeps what was typed and puts the cursor in the end field.
+  - It asks on a new delegation, and on an edit that clears the end. Editing another field of a delegation that already has no end asks nothing. Nothing changes for the data API.
+  - `@object-ui/plugin-form` exports `FormSaveQuestionContext` (also from `/core`), with the types `FormSave`, `FormSaveQuestion`, `FormSaveQuestionHost` and `FormSaveQuestionProps`: a host can put a question before a record form saves. `ObjectForm`'s own layout and `ModalForm` ask it, on create and on edit. Without a host no form changes.
+  - A create form placed on a page clears itself after a save. It now keeps what was typed when its submit wrote nothing because the person went back to the form.
+- 15e1145: fix(ui): a table in an action window keeps its columns readable on a phone
+  
+  A table that an action shows before it is confirmed (`preflight`) or as its answer (`resultDialog`) squeezed its columns to the width of a phone, so Chinese text stood one character a line. A short value now stays on its line, a long one wraps at a readable width, and a table wider than its box scrolls sideways with the same edge shadow as the other tables. Nothing changes on a wider screen for a table that fits.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 14ccb4f: fix(packages): uninstalling a package removes its tables in the datasource their records are in
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Uninstalling a package, or deleting an object with its data, drops the object's table in the datasource its records are in. Before, a table in a named datasource stayed there with its records while the answer said success, and an object of that name created again showed the old records. "Structure only" (`?keepData=true`) still keeps every table, and a table of an external datasource is never dropped.
+  - A table that could not be dropped, because its datasource cannot be reached for example, is named in the answer: one `object-storage-left` entry, severity `warning`, in the `advisories` of `DELETE /api/v1/packages/:id`, with the table and the datasource it is still in. Studio and Setup show it as a warning that stays on the screen until it is closed.
+  - A package that brings its own datasource now has its tables dropped before the datasource goes.
+  - For a host that calls the engine: `ObjectQL` has a new method `objectStorageOf(name)`, which answers where an object's records are. `dropObjectSchema(name, storage?)` takes that answer for an object that has since left the registry; without it, such a name still goes to the default database. It now rejects when the table could not be dropped, where it returned without a word before.
+- 027b00f: fix(console): Studio edits the settings of a table a field group places, and turning the table off no longer blocks the save
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - In Studio's field layout, the panel of a group that places a related table now edits that table's own settings: initial rows, table columns, form columns, inline edit, amount field and the reason why its rows stay editable during an approval, with the labels and help texts the object form declares. Before, no control on the page showed them.
+  - Setting the group's table to "None" removes these settings in the same change. They used to stay behind, and the server refused the save.
+  - Placing another child's table removes them too, since they describe the first child.
+- 64a5643: fix(console): the section headings of an app show in the reader's language right after it is installed or updated
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - After an app was installed or updated, the section headings of its forms and record pages stayed in the language the app was written in until the page was reloaded. The console now reads the app's translations again when it refreshes its metadata.
+  - In `@object-ui/i18n`, `useReloadAppTranslations` also makes every other language already read be read again on the next switch to it.
+- 78f0d8c: On the workbench home, the Ask AI button no longer covers part of "Customize home". For administrators who see "Customize home", with AI on, the help and Ask AI buttons now stand beside it, as in the header of other pages.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 2437943: fix(ui): the import dialog takes an option by the label its author wrote, in a console of any language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The import dialog's preview no longer refuses a choice written as the app's author labelled it ("On Hold") when the console shows that choice in another language ("已暂停"). The server always took such a cell, but the dialog marked it as not allowed and offered to import 0 rows.
+  - The preview also takes a choice's stored value in any letter case (`CN` for `cn`), as the server does.
+  - `ObjectStackAdapter` has one more read, `getAuthoredObjectSchema(objectName)`: the object in force, with its labels as written instead of translated.
+- d15b420: fix(app-shell): the browser's Back no longer leaves the page from a record form opened by itself
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A record form that opens in its own window, such as the one behind *Create new* in a lookup field on a page, held no history entry when no other dialog was under it. Back left the whole page, and what was typed in the form was gone with no question. Back now closes the form and the page stays. With typed input it asks *Discard changes?* first, as the form's close button and Escape do, and *Keep editing* leaves the form and its input as they were.
+- fc1962f: fix(studio): a Save that renames an object or a flow says the new name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Studio, after a Save that gave an object or a flow another display name, the line "Saved, live now: …" still showed the old name. It now shows the name the item has after the Save. A Save that is refused still names the item as it was.
+- f953682: fix(marketplace): an organization's own app with only pre-releases can be installed from its card
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Marketplace, "Your organization": the card of an app that has no release yet shows its newest pre-release, marks it as one, and installs exactly that version. It reads the pre-release from the new field `latest_prerelease` of the control plane's answer. With a control plane that does not send the field yet, the card is as before.
+  - An install that is refused because the app has only pre-releases (`PACKAGE_HAS_NO_RELEASE`) says so, and no longer that a name is taken.
+  - An app that has a release is shown and installed as before.
+- b7f047e: fix(console): a link or the browser's Back pressed while a record is saving no longer loses a value the server refuses
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Pressing a link to another page, or the browser's Back or Forward, while a record is saving now waits for the save, as the record's own buttons do. When the save lands, the page is left without a question. When the server refuses the value, the record stays on the screen with the message, and the console asks before the value is dropped. A save that does not answer within ten seconds is asked about too.
+- 826dff9: Clause-②: no
+  Metadata-protocol: none
+  
+  The record side panel of an object's data page and of an app's list page no longer closes over a typed value. ✕, Esc and a press outside the panel now wait for a save under way and ask before an unsaved or refused value is dropped, as the object view's panel already does; on the data page so do "Open as full page" and "Ask AI". Closing with ✕ also takes the record out of the address, so a reload no longer opens the panel again and the same record can be reopened from its row.
+- 750145f: fix(console): an amount typed with too many decimal places is refused, never stored rounded
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - An amount typed with more decimal places than its currency has (10.999 dollars) used to be stored as another number (11), without a word. A list cell, a form, a field edited in place on the record page and the record page's own edit state now all say how many places the amount takes, keep what was typed and send nothing.
+  - An amount stored with more places than that is the record's own: it is never refused while it is left as it is, so the other fields of the record still save.
+  - The places follow the currency: none for the yen, three for the Kuwaiti dinar. An amount whose record names no currency is not limited.
+  - `@object-ui/fields` exports `amountRefusals`, the one rule these editors share.
+- c21964b: A list whose columns were moved and put back no longer says that it has unsaved changes.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Moving a column away and back left Reset and "Save as my view" on, although the list was the same as its view. Both now go away once the columns are in the view's own order again. They stay while another change is there, such as a sort, a filter or a hidden column.
+- 918d228: Clause-②: no
+  Metadata-protocol: none
+  
+  The field list of a condition in Studio can be searched by typing. It narrows by a field's label or machine name, and typed text no longer lands in the value box beside it.
+  
+  Every searchable picker in the Studio inspectors now opens on its current choice, so pressing Enter at once keeps it. Before, it opened on the first entry and Enter replaced the stored value.
+- 8c2c781: fix(console): the condition builder of an assignment rule speaks the console's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - In Setup, the condition builder of an assignment rule spoke English and Chinese only. Its operators, joins, buttons, placeholders, hints and the names a screen reader reads now follow the console language, in all eleven languages, and so do the expression editor's own messages. Studio keeps English and Chinese.
+  - An empty "Open Work" used to say "Always — no condition". Beside "Least loaded" it now says that a condition is required. An empty "Condition" still says that the rule always applies.
+- 129a2e2: Letters typed on a page that is still loading stay in their field.
+  
+  - In 19.1.0 an administrator who opened an app could lose the first letter: "Localization" typed into the command palette read "ocalization". The check for positions nobody holds caused it, in the palette and in a record form, also in an app where every position has a holder.
+  - Letters typed right after Ctrl+K or ⌘K, before the palette had the focus, were selected as the focus arrived, and the next letter replaced them. The caret now goes after them. 19.0.0 has this too.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 78a1e6f: fix(list): a column that a view declares hidden stands among the hidden ones in View settings, and can be shown
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A list view's column with `hidden: true` was listed in View settings as shown, and Show did nothing. It now stands among the hidden columns; Show draws it and Hide takes it away again. An export leaves it out while it is hidden.
+  - Saving the view keeps the reader's choice: a column they showed is drawn by the saved view. One that stays hidden keeps its label and width in the view.
+- a6d7a1c: fix(console): a line table, a dialog and a timesheet no longer send an amount with too many decimal places
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - An amount typed with more decimal places than its currency has (10.999 dollars) was still sent from a line table, from the dialog of an action, from the dialog that asks for required fields and from a timesheet. Each now says how many places the amount takes, keeps what was typed and sends nothing.
+  - In a line table the sentence stands under the line, and no line is saved until that one is corrected or removed: on a form with lines, in the lines of a record page, and in the page's own edit state.
+  - An amount stored with more places is never refused while it is left as it is, and neither is a dialog's default or the default of a new line nobody has edited. An amount whose record names no currency is not limited. Nothing is rounded.
+  - A form that pins its section navigation to the top no longer hides the reason a save was refused behind it.
+  - `@object-ui/fields` exports `lineAmountRefusals` and `refusedLinesText`, the same rule over the lines of a table. `BodyTableEditHandle` of `@object-ui/plugin-form` gains `refusedAmounts()`.
+- d6e4d39: fix(studio): the merge at Save loads its rules and its dialog through files of its own package
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A test that only imports this code and is changed no longer has to load both packages at its top. The app loads the same code at the same moments as before.
+- 45bc6f2: fix(ui,types): a field's `nullLabel` is drawn on cards, approval requests, line tables and shared records
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A number, currency, percent, formula or summary field that declares a `nullLabel` ("Unlimited" on a credit limit nobody set) now shows that word on kanban and gallery cards, in the submitted, changed and current values of an approval request, in the cells of a line table that are not typed in, and on the page a share link opens. They showed a dash, a blank box, or left the field out.
+  - `GET /share-links/:token/resolve` serves the word as `fields.NAME.nullLabel`, in the request's language, only for a field the shared record already shows. `ShareLinkFieldDisplay` of `@objectstack/types` has the new optional member.
+  - Only a stored `null` shows the word. A value the answer does not carry and a line that is not saved yet stay as they were, and filters, sums and exports still read `null`.
+- 3b1dfa9: Signed in and offline, a reload says "No network connection" with Retry, and the page opens by itself when the network is back. Before, it waited about a minute and then went to a sign-in page that could not load. A server that does not answer for a minute is named in place too. A refused session still goes to the sign-in page. `useAuth()` has two new members, `sessionReadFailure` and `retrySessionRead`; an `AuthGuard` with a `loadingFallback` keeps showing it while `sessionReadFailure` is set. The `AuthState` that `onAuthStateChange` receives carries `sessionReadFailure` too: with it set, `isAuthenticated: false` is not a sign-out.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- 2e45b9f: fix(studio): an unfinished validation rule is asked about before it is dropped, and a hook's settings keep their width
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Validations tab.** A new rule that is not complete yet is kept on the page only. The menu, another tab of the object, the close button and a reload dropped it without a word, while the page said "Your changes are kept here". Each of them now asks first, and Cancel keeps the rule.
+  - **Hooks tab, More fields.** "Timeout Ms" and "Run As" were about 30 px wide, and their labels ran into the next one. Every setting now has the full width of the form.
+- d20f248: In App Studio's All metadata, the address of a permission set that does not exist says it was not found instead of opening an empty matrix.
+- c694207: Studio's pickers and action page offer what will work. A menu entry's view picker now lists the list views an object declares itself. The action page no longer offers the settings that only an exported handler function may hold, which the server refused on save, and a new script starts as JavaScript, the language its example is written in; its script and AI description boxes are named for screen readers. The "end after start" validation preset no longer picks dates the platform writes, and the currency settings' pickers show each field's label beside its API name.
+- c694207: App Studio says why and who. On a read-only package the object's Settings and Actions tabs give the reason their controls are disabled, on hover and to the keyboard. The build history names the person behind each change, reads "1 item", and no longer shows a commit's internal id. A new action that waits for its flow, page or web address is asked about before another tab, the menu or a reload drops it.
+- Updated dependencies [e1d36f7]
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3386793]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [fdda891]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [27b8969]
+- Updated dependencies [36c3e54]
+- Updated dependencies [4faf763]
+- Updated dependencies [a7473bc]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [7e7c522]
+- Updated dependencies [75e7010]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [ef51ba7]
+- Updated dependencies [8296b7c]
+- Updated dependencies [bb96735]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [bc9425a]
+- Updated dependencies [e17e924]
+- Updated dependencies [a3b08b2]
+- Updated dependencies [8eb0fec]
+- Updated dependencies [749572f]
+- Updated dependencies [9de7b35]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [0bda9a4]
+- Updated dependencies [24b68c3]
+- Updated dependencies [35ea9e4]
+- Updated dependencies [63a5c22]
+- Updated dependencies [19b3a05]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [eb32ecb]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [96c6120]
+- Updated dependencies [bad4860]
+- Updated dependencies [aa7ddab]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [df1c347]
+- Updated dependencies [dbf210d]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [68c857a]
+- Updated dependencies [ef38c19]
+- Updated dependencies [5276acf]
+- Updated dependencies [6faed66]
+- Updated dependencies [8b8f26c]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [b0c4ac0]
+- Updated dependencies [6df145f]
+- Updated dependencies [276c32d]
+- Updated dependencies [9dfba4d]
+- Updated dependencies [479b934]
+- Updated dependencies [6f306be]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [15b9c8e]
+- Updated dependencies [1642473]
+- Updated dependencies [cdb2e64]
+- Updated dependencies [dfd8b9c]
+- Updated dependencies [9d3e216]
+- Updated dependencies [01c9835]
+- Updated dependencies [6c12b7e]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [3ae5b75]
+- Updated dependencies [99aab2b]
+- Updated dependencies [43c1aae]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [6aad288]
+- Updated dependencies [5441211]
+- Updated dependencies [a5a087c]
+- Updated dependencies [267772c]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [4193be5]
+- Updated dependencies [27aab87]
+- Updated dependencies [39a473a]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [90963c1]
+- Updated dependencies [b124dce]
+- Updated dependencies [4e954e0]
+- Updated dependencies [d0f6000]
+- Updated dependencies [7ed780f]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [2e734d5]
+- Updated dependencies [5fe871a]
+- Updated dependencies [6a8f881]
+- Updated dependencies [d531fa0]
+- Updated dependencies [6ce4b47]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [e6fa97d]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [a7f1dd2]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [2d9df1c]
+- Updated dependencies [774578e]
+- Updated dependencies [79d54d5]
+- Updated dependencies [e695ce2]
+- Updated dependencies [306d68e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [65d1718]
+- Updated dependencies [ae00e2e]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [b66f79f]
+- Updated dependencies [894c660]
+- Updated dependencies [42ed41b]
+- Updated dependencies [2f5ccda]
+- Updated dependencies [b0f0e2c]
+- Updated dependencies [6403dff]
+- Updated dependencies [3b24f7f]
+- Updated dependencies [719a504]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [2b2fdbd]
+- Updated dependencies [2e31d94]
+- Updated dependencies [0790d3a]
+- Updated dependencies [723acd5]
+- Updated dependencies [9f11e99]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [6297f4d]
+- Updated dependencies [667afd3]
+- Updated dependencies [c559465]
+- Updated dependencies [fd8c895]
+- Updated dependencies [68ee6e5]
+- Updated dependencies [6e2a33c]
+- Updated dependencies [9a13583]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [8890a8a]
+- Updated dependencies [7548772]
+- Updated dependencies [f8a8172]
+- Updated dependencies [b57cd8a]
+- Updated dependencies [c0fc4f4]
+- Updated dependencies [665a296]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [0151091]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [e800a87]
+- Updated dependencies [33b2c23]
+- Updated dependencies [1d92ce2]
+- Updated dependencies [5b00c24]
+- Updated dependencies [df901f7]
+- Updated dependencies [3d54f13]
+- Updated dependencies [28e9d71]
+- Updated dependencies [1817ec3]
+- Updated dependencies [60618ea]
+- Updated dependencies [a89456d]
+- Updated dependencies [b832d49]
+- Updated dependencies [6630475]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [01d0e5f]
+- Updated dependencies [0ba0e49]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [08e5053]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [3fdfe7b]
+- Updated dependencies [60458d9]
+- Updated dependencies [f6cdfaf]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [0556c9d]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [9b5c434]
+- Updated dependencies [5121f62]
+- Updated dependencies [540ddcb]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [b68d7e9]
+- Updated dependencies [64a5643]
+- Updated dependencies [2437943]
+- Updated dependencies [3808ddb]
+- Updated dependencies [76050a4]
+- Updated dependencies [d5ffe12]
+- Updated dependencies [9aff31d]
+- Updated dependencies [f953682]
+- Updated dependencies [69dde70]
+- Updated dependencies [8741bf4]
+- Updated dependencies [524c8da]
+- Updated dependencies [c446666]
+- Updated dependencies [81a66a5]
+- Updated dependencies [750145f]
+- Updated dependencies [8c2c781]
+- Updated dependencies [fcca3b5]
+- Updated dependencies [dd23f16]
+- Updated dependencies [78a1e6f]
+- Updated dependencies [8fd0f42]
+- Updated dependencies [a6d7a1c]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [787b01d]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [78ab109]
+- Updated dependencies [3b1dfa9]
+  - @object-ui/i18n@19.2.0
+  - @objectstack/spec@19.2.0
+  - @objectstack/lint@19.2.0
+  - @object-ui/auth@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @object-ui/data-objectstack@19.2.0
+  - @object-ui/types@19.2.0
+  - @object-ui/react@19.2.0
+  - @object-ui/components@19.2.0
+  - @object-ui/plugin-charts@19.2.0
+  - @object-ui/core@19.2.0
+  - @object-ui/fields@19.2.0
+  - @object-ui/plugin-report@19.2.0
+  - @objectstack/formula@19.2.0
+  - @object-ui/plugin-dashboard@19.2.0
+  - @object-ui/plugin-chatbot@19.2.0
+  - @object-ui/plugin-form@19.2.0
+  - @object-ui/plugin-list@19.2.0
+  - @object-ui/plugin-view@19.2.0
+  - @object-ui/plugin-detail@19.2.0
+  - @object-ui/plugin-grid@19.2.0
+  - @object-ui/layout@19.2.0
+  - @object-ui/plugin-kanban@19.2.0
+  - @object-ui/plugin-calendar@19.2.0
+  - @object-ui/collaboration@19.2.0
+  - @object-ui/plugin-designer@19.2.0
+  - @object-ui/mobile@19.2.0
+  - @object-ui/permissions@19.2.0
+  - @object-ui/plugin-editor@19.2.0
+
 ## 18.7.0
 
 ### Minor Changes

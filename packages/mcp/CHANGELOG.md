@@ -1,5 +1,325 @@
 # @objectstack/plugin-mcp-server
 
+## 19.2.0
+
+### Minor Changes
+
+- c221ed3: A skill can mark a bound tool as one it can do without, so an MCP connection that lacks it is still offered the skill.
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A skill's prompt is withheld from an MCP connection that does not serve every tool the skill binds. That also withheld a skill that only prefers a tool: one that binds `search_knowledge`, which MCP lists only where an embedder is configured, was offered by no connection of a default installation.
+  
+  `optionalTools` on a skill names the entries of its `tools` the skill can do without:
+  
+  ```ts
+  defineSkill({
+    name: 'handbook_qa',
+    label: 'Handbook',
+    instructions:
+      'To find an article: if search_knowledge is in your tool list, search with it. '
+      + 'Otherwise call query_records on help_article with words from the question.',
+    tools: ['query_records', 'search_knowledge'],
+    optionalTools: ['search_knowledge'],
+  });
+  ```
+  
+  - **The offer.** `prompts/list` and `prompts/get` offer the skill where only marked tools are missing. A missing tool that is not marked still withholds it, and the withheld message names only such tools.
+  - **`tools` is unchanged.** It stays the whole binding. An entry of `optionalTools` that is not in `tools` is refused, and so is `get_record_context` on a skill that sets `context`, whose prompt tells the model to call it.
+  - **`os validate`.** `ai-skill-tool-unresolved` no longer warns that no MCP connection serves a marked tool. A name that resolves nowhere is still reported.
+  - **Studio.** The skill form has an Optional Tools row.
+  
+  A skill without the key is offered exactly as before. `optionalSkillTools` (`@objectstack/spec/ai`) reads the marks off a skill.
+
+### Patch Changes
+
+- a207024: fix(datasource): an import `rename` of a column the table does not have is refused
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING** for an import call whose `rename` names a column the remote table does not have. FROM: the entry was ignored without a word, and the object was saved. TO: `400 column_not_found` with the names that are not there, as for an unknown `includeColumns`, and nothing is saved. Correct the name, or take the entry out.
+  
+  The text of the MCP tool `import_object` says this, and says what happens to the first object when a table is imported again under a new name.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) `rename` is an argument of one import call and is stored in no metadata, so there is nothing to migrate -->
+- 2a5112e: feat(mcp): `import_object` takes `rename`, so an assistant can give an external table its key
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The MCP tool `import_object` takes the optional `rename` that `POST …/external/tables/NAME/import` takes: an object of remote column name to field name, such as `{ "order_no": "id" }`. Where no column of a table could be saved as `id`, the import's `review` says to import again with a `rename`; an assistant can now do that itself. Where an object of the table is saved already, it gives a new `name` too. The tool's description and the served `SKILL.md` say so.
+  
+  A `rename` that is no object of names is refused before anything is read. Every other refusal is the REST import's own.
+- 2a37b2e: fix: five server answers name the right cause
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **MCP over stdio:** when the owner of the key is banned during an open session, every call is refused with `401 UNAUTHENTICATED`, as REST refuses the same key. It was a bare error without a code, which a client read as a server failure. Nothing was served before either.
+  - **Analytics on a datasource that is not connected:** the answer is `503 ERR_DATASOURCE_UNAVAILABLE`, as the data API answers it. It was `500 ANALYTICS_QUERY_FAILED`. `DatasourceUnavailableError` now carries `status: 503`; the data API's answer is unchanged.
+  - **A condition on a column the table lacks:** when the request is not shown to have named the column, the `400 INVALID_FILTER` no longer tells the caller to correct their filter. It says that the condition may come from an access rule, and whom to ask. A column that the request did name is reported as before.
+  - **Update by id with no active organization:** it is refused with the `403 PERMISSION_DENIED` that a create gets, which names the missing organization. It was "not found", or "no access to this record". The answer is the same for every id. A delete answers as before (ADR-0123 D2).
+  - **`limit: 0` on a grouped query:** it answers no group, with `total` the number of all groups, as `limit: 0` on a list answers no record. It answered every group: a caller that sends `limit: 0` with groups and reads the rows gets none from now on, and leaves `limit` out to read them all.
+- 6056790: perf(mcp): the JSON of tool answers and resources carries no indentation
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An MCP client reads every character of an answer out of its own context and AI plan, and about 40% of a long one was white space. `list_datasets` on an app with 35 datasets goes from 42,829 to 26,137 characters, `query_records` with 20 rows from 9,725 to 7,064. The same JSON comes back: the values, the keys and their order do not change, on HTTP and on stdio, in answers, refusals, the facts block of `read_file` and the `objectstack://` resources. A client that parses the JSON reads what it read before.
+- 941f36d: perf(spec,service-analytics)!: with `terms`, `list_datasets` answers a dataset the terms lead to nothing in with a short entry
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: added
+  Skills-docs: none — what the published ask skill says of `list_datasets` still holds
+  
+  <!-- adr-0087: not-required (no-migration-prescription) the two keys added are optional and in the answer of one AI tool, which nobody writes as metadata, and no key, accepted metadata value or stored row is removed or changed; what narrows is that answer, for a caller who sends search words, and the same call without them still lists every dataset whole -->
+  
+  **BREAKING** for a client that reads the members of every dataset out of a `list_datasets` answer it asked for with `terms`. On an app with 35 datasets that answer was about 27,000 characters for every question once its white space was gone, and nearly all of it was datasets the question had nothing to do with. It is now about 7,400 for a word that leads to one dataset.
+  
+  - **Whole, as before:** a dataset with a match, with an entry in the answer's `candidates`, or with a measure left out of `candidates` because a term names the field it aggregates. A call without `terms`, or with an empty list, is unchanged.
+  - **Short:** every other dataset, also one whose possible reading fell past the five candidates a term may have. It keeps `name`, `label`, `object`, `membersWithheld` and an empty `matches`, and carries `short: { measures: [...] }`, the labels of the measures the caller may read. `dimensions` and `measures` are empty and `description` is absent, because they are left out and not because the dataset has none.
+  - `shortNote` on the answer says so in the caller's language, beside `nextStep`. `candidates`, `nextStep` and every match are what they were.
+  
+  To read the members of a dataset the terms do not lead to, call `list_datasets` without `terms`. No switch brings the old answer back.
+  
+  `DatasetToolCatalogEntry` gains the optional `short` and `ListDatasetsOutput` the optional `shortNote`. No key is removed, and every answer still parses with `ListDatasetsOutputSchema` of the release before. The JSON Schema projected from it is closed: a client that checks answers against a stored copy from the release before refuses the two new keys, and takes the new projection instead.
+  
+  The guide the MCP server serves at `/api/v1/mcp/skill`, which the Console offers for download, says what a call with `terms` lists.
+- 4eba238: fix(mcp): an amount names the organization's currency, or says that none is set
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An assistant that asked for an amount got a number without its currency, and left the currency out or guessed one.
+  
+  - `query_dataset`: `sourceLine` now writes each measure that is an amount with its currency, such as `Total Amount (EUR)`. The columns already carried the code. When the organization has set no default currency, the line says so.
+  - `aggregate_records`: `currencies` now also names the organization's default currency for a sum, average, minimum or maximum of an amount that has no currency of its own. It is `null` when the organization has set none. `source.line` states the same beside each measure.
+  - `query_records`: the answer gains `currencies`, by field name, for the amounts its records hold, and `source.line` states them.
+  - An amount with a fixed currency keeps its own. An amount whose records each carry a currency answers as before, as do counts, percentages and plain numbers.
+  - When the default currency cannot be read, the answer says nothing about it.
+  
+  A client that reads `currencies` of `aggregate_records` may now meet `null` there. The REST answers and the Console do not change.
+- 79a036e: Through MCP, "my" means my own records, and what is hidden is no longer called "not recorded"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two people were told something false by an assistant that reads the platform's MCP door.
+  
+  - A manager who asked "how much am I owed?" was given the sum of everybody they can see, because "only records visible to you" read as "your own records". The server's instructions and the descriptions of `query_dataset`, `query_records` and `aggregate_records` now say that a question with "my" or "me" needs a filter with `{current_user_id}` on the field that holds the person as a user. `query_dataset` has always resolved that placeholder in `selection.runtimeFilter`; only `query_records` said so. The source line now reads "only records you may see, which can be other people's too", in English, both Chinese scripts and Japanese, for datasets and object queries alike.
+  - An employee who asked for a price hidden from them was told that the company does not record it. The server's instructions, `describe_object` and the `no_measure` note of `list_datasets` now carry one fixed sentence: these tools show only what you may read, and what is in none of them may be hidden from you. It is the same for every caller and every object, so it is no sign that something is hidden. `ifNotRecorded`, beside a refused read, says the same instead of "tell the user this data is not recorded".
+  
+  Only texts change: no tool, answer member, error code or permission does. The server's instructions say a few of their other sentences in fewer words, to stay under the 4,096 characters a client reads.
+- ecadc4a: `query_records`, `aggregate_records` and the preview of `delete_records` say so when a filter compares a lookup with a value that is no record the caller can read, such as a department's or a person's name
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A filter on a reference field (`lookup`, `master_detail`, `user`, `tree`) compares the id the field stores. Filtered by a name, the object tools answered a plain 0 (or, with `$ne`, every record), and nothing said that the name was not understood. The two read tools and the preview an unconfirmed `delete_records` answers now give the note `query_dataset` gives, in the same members and words.
+  
+  - The answer carries an entry in `notAnOption`: the field, the value, the object the field refers to in `reference`, and in `storedValue` the id of the record when the value is the exact name of one record the caller can read. `ifNotAnOption` says what to do about it. The `filter` of a single aggregation is judged beside `where`.
+  - The query still runs on the filter as sent: no filter is rewritten, none is refused, and the rows and figures are what they were. Answers about choice fields are unchanged.
+  - The preview still deletes nothing. A confirmed `delete_records` is unchanged: no note, no refusal, no extra read.
+  - The records are read as the caller, through the same door and checks as `aggregate_records` itself, over HTTP and over stdio. An id or a name of a record the caller cannot read and a made-up value get the same words.
+  - Nothing is read for a filter that compares no reference field with a value. Otherwise there are at most three reads per referenced object, for at most 500 values of it.
+  - `query_dataset`: a select filtered by an option's label under the name of its dimension, where that differs from the field's own name, gets the note the field's own spelling already got.
+  - `@objectstack/core` exports the shared reading: `referenceValuesNotRecords`, `readReferenceValues` and `REFERENCE_VALUES_MAX`, with their types.
+- 438a263: Clause-②: no
+  Metadata-protocol: none
+  
+  The `source.line` of `aggregate_records` and `query_records` now always ends with the words that say whose records the figures cover. A long line is shortened in its filter, then in the middle, with a visible `…`. When an organization has set no default currency, the line, and `query_dataset`'s `sourceLine`, say so once for several amounts instead of beside each one.
+- a3f0ded: Clause-②: no
+  Metadata-protocol: none
+  
+  A dataset keeps answering in every language when one translated member description is too long. A translation of a dimension's or measure's `description` over 500 characters made the whole dataset "not found" for an assistant that asks in that language, and refused the dashboard tiles on it. The next language of the fallback chain is shown now, else the description as written.
+  
+  When only the translation of a dataset is refused, the server's warning names the language and no longer says that every caller is refused.
+- d399068: "My" filtered with `{current_user_id}` on a lookup that stores another record's id, such as an employee's, is no longer a plain 0: the answer says that no record has that id
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An app that keeps people apart from logins stores an employee record in a field such as `claimant`, and the login in a field of that employee. `{"claimant": "{current_user_id}"}` compares the employee's id with the login and matches nothing. Sent as the login id itself, that filter already got a note; sent as the placeholder, it did not.
+  
+  - `query_dataset`, `query_records`, `aggregate_records` and the preview of an unconfirmed `delete_records` now judge `{current_user_id}` on a reference field (`lookup`, `master_detail`, `user`, `tree`) as the id it stands for, and give the `notAnOption` entry and the `ifNotAnOption` text that the written-out id gets. The entry shows the placeholder as it was sent, never the id.
+  - A field that does hold the login, a lookup to the user object, gets no note.
+  - The filter that answers "my" goes through the field that holds the login: `{"claimant": {"user": "{current_user_id}"}}`.
+  - Every other placeholder is judged as before: `{current_org_id}`, the dates, the instants and the week key get no such note.
+  - The query runs on the filter as sent, and the rows and figures are what they were. The bound of three reads per referenced object stays; a right filter on `{current_user_id}` costs one of them.
+  - `@objectstack/core`: `ReferenceTargetReads.rowsBy` takes an optional third argument, `mark`, and answers in `_m` how many of a row's records match it too. A reader that ignores it still answers as before for every value but the placeholder.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [36c3e54]
+- Updated dependencies [4faf763]
+- Updated dependencies [a7473bc]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [404eae1]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [ef51ba7]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [0bda9a4]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [ae75db0]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [df1c347]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [6aad288]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [d0f6000]
+- Updated dependencies [7ed780f]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [2e734d5]
+- Updated dependencies [5fe871a]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [2d9df1c]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [719a504]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [cd6d813]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [fd8c895]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [f8a8172]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [e800a87]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [5a2a148]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [0556c9d]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [b68d7e9]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [d5ffe12]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [f07a26f]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/lint@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/rest@19.2.0
+  - @objectstack/formula@19.2.0
+
 ## 19.1.0
 
 ### Patch Changes

@@ -1,5 +1,468 @@
 # Changelog — @objectstack/service-analytics
 
+## 19.2.0
+
+### Patch Changes
+
+- 0a06be2: fix(analytics): a row with no related record is in the empty group for a reader no read rule restricts
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A chart grouped by a field of a related record no longer says `(restricted)` for rows that have no related record when no read rule on the related object restricts the reader. Served by `engine.aggregate`, such a query now answers the empty value for that group, sorted last, as the native SQL path does. A reader whom a read rule restricts still gets `(restricted)` for unreadable and absent records alike. The empty group is also kept apart from related records whose field holds the text `null`.
+- 7ec34dd: A report, dashboard widget or chart that groups a balance measure in a way its query is refused for is now warned about where it is saved.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A dataset measure with `balance` cannot be grouped by its own date with no bucket size, by that date in two columns, or together with a balance on another date by both dates. The query answers `400 DATASET_INVALID`, and only the person who opened the dashboard was told. `os validate`, `os build`, `os lint` and the save of a dashboard, report, view, object or page now answer the warning `balance-measure-split-refused`, which names the measure, the date and the repair, in the saver's language. It is a warning: the item still saves, and every query is answered or refused as before.
+  
+  `@objectstack/spec/ui` exports the judgement both sides read, `judgeBalanceSplit`.
+- 8c38052: fix(service-analytics): a period written as instants adds no empty month over a `date` field
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A chart or report by day, week, month, quarter or year over a `date` field fills the
+  buckets that hold no record. When its period was given as instants
+  (`2026-04-01T00:00:00.000Z` to `2026-04-30T23:59:59.999Z`), the fill read them in the
+  workspace's time zone while the query read the days they are written on. East of UTC the
+  answer had one bucket too many at the end, west of UTC one at the start, with 0 in it, or
+  with the unchanged balance for a balance measure. The fill now reads the same days as the
+  query, for a `dateRange` and for a filter.
+  
+  Nothing changes for a `datetime` field, for a period given as plain days, or for a preset.
+- eb32ecb: fix(service-analytics)!: a balance over a filter whose period starts after it ends is refused, and so is a range of date macros that is always the wrong way round
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling, export or stored shape is removed or renamed, and no stored row is read or rewritten by an upgrade. What narrows is the accept set of two query arguments: a period that holds no moment on any day is refused where it was answered. -->
+  
+  **BREAKING** accept-set narrowing of a dataset query, in two places. No switch restores the old behaviour. It ships as `patch` because it is not a metadata-protocol change. Both answer `400 ANALYTICS_DATE_RANGE_UNRECOGNIZED`, and the message names both ends as they were written.
+  
+  - **A balance over such a filter.** A selection with a `balance` measure and `runtimeFilter: { posted_on: { $gte: '2026-03-31', $lte: '2026-03-01' } }` answered an opening and a closing that belong to no period. A dashboard whose reader types the two dates the wrong way round sends this. Judged are the two bounds of one condition (`$between` included). Two conditions that do not meet, such as a widget's own dates and the dashboard's, are still answered, and so is such a filter without a balance: it matches nothing.
+  - **A range of two date macros that is the wrong way round on every day,** such as `['{today}', '{7_days_ago}']`, in `timeDimensions[].dateRange` and in the filter above. `['{current_month_start}', '{yesterday}']` is empty only on the 1st of a month and is still answered. Not judged, and answered as before: a macro beside a plain date; a macro whose name is longer than 32 characters; the start or end of a week beside a month, quarter or year when the two come within six days of each other, such as `['{next_week_start}', '{current_month_start}']`; and, in one `timeDimensions` list or one balance filter, every pair of macros after the first four different ones, which count whether they are in order or not.
+  
+  Fix: put the earlier date first. A client that reads date macros itself and sends plain days should send a macro period as it was written, so that one which is only empty today is answered.
+- 14cb1d3: fix(i18n)!: the platform's menus and system fields read in the person's language, whatever languages the project declares
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered platform-column-label-duplicate-in-platform-languages -->
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, a person who picked that language read the Setup, Account and Workbench menus, the platform's objects and the metadata forms in English, although their translations ship and are loaded. A `/meta` read now serves them in every platform language.
+  
+  - A reader of Traditional Chinese in a project that declares Simplified Chinese gets the platform's text in Traditional Chinese.
+  - The system fields (Owner, Created At and the others) have a label and a description in all eleven platform languages. Seven had none and read in English: Traditional Chinese, Arabic, French, Brazilian Portuguese, Russian, German and Korean.
+  - The project's own objects, views and apps are served as before, and `GET /i18n/locales` still answers the declared languages.
+  - A chart or report that groups the platform's records by an option field names its groups in the same language as the field's options.
+  - An invitation mail names the invited person's role in the language of the mail.
+  - A platform object saved from a session in one of these languages stores its source text, not the translation.
+  - A save already puts a label back to its source text when the label equals the source's translation in some language. It now looks in all eleven platform languages, not only the declared ones and the four above. So an `owner_id` somebody renamed to `Eigentümer` in Studio is stored as typed today, and goes back to `Owner` at its next save or when the stored rows are migrated. On a platform object, `Email` renamed to `E-Mail` goes back the same way. A label that is no translation of the source stays as typed.
+  
+  **BREAKING** for an app with a visible field whose label is the platform's own name for `owner_id`, or for a `created_*` / `updated_*` column, in one of those seven languages. `os validate`, `os build`, `os lint` and the metadata publish door now refuse it as `field-label-duplicate`, because a reader of that language sees two columns of one name. English, Simplified Chinese, Japanese and Spanish were already compared. For example, `account_manager: Field.text({ label: 'Eigentümer' })` built before and is refused now: a German reader sees `owner_id` as Eigentümer too.
+  
+  Fix, any one of these:
+  
+  - give the field another label;
+  - give the field a label of its own in that language, in a translation bundle, and list the language in `i18n.supportedLocales`;
+  - give the platform column another label in that language, in a translation bundle (`objects.OBJECT.fields.owner_id.label`), and list the language in `i18n.supportedLocales`;
+  - set `hidden: true` on the field readers should not see.
+  
+  A translation in a language that `i18n.supportedLocales` leaves out passes the check but is not served on your objects, so the reader would still see two columns of one name.
+  
+  An app already installed keeps being served. Its next build or publish is refused until one of the two labels changes.
+- 5fe871a: fix(i18n): mails, notifications, approvals, activity and refusals name the platform's objects in the reader's language, whatever languages the project declares
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, the menus and pages of the platform already read in the language a person picked. The sentences about the same records did not: a German reader of a project that declares English read English names, and a Traditional Chinese reader of a project that declares Simplified Chinese read Simplified ones.
+  
+  - A mail, a notification, an approval, an activity line, a refused write, a formula's `label()`, the currency lock, the upload page, the share page and the knowledge source list now name the platform's objects, fields, options, permission sets and positions in the reader's language.
+  - A sentence the platform ships in Traditional Chinese reaches a Traditional Chinese reader of a project that declares Simplified Chinese. Where only the project's Simplified text exists, they read that, as before. So a sentence the project reworded in Simplified Chinese alone no longer replaces the platform's Traditional one for them: reword it in `zh-Hant` too.
+  - The names of a package that declares `i18n` stay in the languages it declares.
+  - A package that declares no `i18n` and ships a Simplified Chinese translation of its own is named to a Traditional Chinese reader as the screen names it: its Traditional translation, else the text as written.
+  - German: the field that says who created an import job or a file is "Erstellt von", the words the platform uses for it everywhere else.
+  
+  `@objectstack/types` exports `readerTranslation`, `readerTranslationTables`, `itemTranslationTable`, `readerLocale`, `readerLocaleAmong`, `readerTextLocale` and `readerText`. Code that names metadata to a person asks them instead of building a table from `getLocales()`.
+- ee53bc9: chore(drivers)!: the in-memory driver package is deleted
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  <!-- adr-0087: not-required (already-registered datasource-mongodb-and-memory-drivers-refused) the refusal of a memory datasource carries the migration; this change deletes the package nothing opens any more -->
+  
+  **BREAKING** `@objectstack/driver-memory` is no longer part of ObjectStack. 19.1 is the last version that carries it, and no later version is published. `@objectstack/cli` and `@objectstack/service-datasource` no longer install it.
+  
+  | FROM | TO |
+  | --- | --- |
+  | `new InMemoryDriver()` from `@objectstack/driver-memory` | `new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true })` from `@objectstack/driver-sql` |
+  | `InMemoryDriver` with `persistence: 'file'` | `SqlDriver` on a database file: `connection: { filename: 'path/to/app.db' }` |
+  | `InMemoryDriver` with `persistence: 'local'` (browser `localStorage`) | no replacement |
+  | `InMemoryDriver` with `persistence: 'auto'` | on a server, `SqlDriver` on a database file; in a browser, no replacement |
+  | `InMemoryDriver` with a custom `persistence: { adapter }`, `FileSystemPersistenceAdapter`, `LocalStoragePersistenceAdapter` | no replacement for an adapter; `SqlDriver` keeps its data in the database file |
+  | `InMemoryDriver` with `initialData` | write the records with `create` after `syncSchema`; `SqlDriver` takes no `initialData` |
+  | `MemoryAnalyticsService`, `InMemoryStrategy` | `AnalyticsService` from `@objectstack/service-analytics`, over the SQL driver |
+  | `@objectstack/driver-memory` in a `package.json` | delete the line; on 19.1 it stays installable |
+  | code that reads the error code `MEMORY_MULTI_TENANT_UNSUPPORTED` | delete the branch: nothing raises it, and `ErrorCode` no longer accepts it |
+  
+  Two things differ when a host or a test builds the SQL driver itself. A table has to exist before the first write, so call `syncSchema(object, schema)` for each object first (a booted app does this for you). And the driver holds a connection, so call `disconnect()` when you are done.
+  
+  Data an `InMemoryDriver` saved to a file or to `localStorage` is not read by the SQL driver. Nothing deletes it.
+  
+  Two messages about a datasource config stop naming the in-memory driver as a choice: `memory` on a SQLite datasource, and `filename` on a memory one. Both point to SQLite.
+- c254a68: Clause-②: no
+  Metadata-protocol: none
+  
+  An AI client that names no language is now answered over HTTP MCP in the language of the person or the company, before the app's default.
+  
+  Claude Code and most other MCP clients send no `Accept-Language`. Their answers used to come in the language the app was built with, so in a company whose language in Setup is Chinese, `list_datasets` did not find a metric asked for by the Chinese name that the product's own screens show. The order is now: the language of the request (`Accept-Language`, then `?locale=`; `*` names none), the language the person saved for themselves, the company's language when somebody set it in Setup, the app's default.
+  
+  All tools of the door read that one language: the dataset tools with the values in their rows, `list_objects`, `describe_object`, the record tools' labels and source lines, the manual pages, and the sentences a saved draft is judged with. These answers change besides:
+  
+  - With `?locale=` or a language from that order, the rows of `query_dataset` name a select value, an empty value (`nullLabel`) and a standard unit in the language of the rest of the answer, and a sort by such a label follows it. They used to follow the header and the company setting alone, so a Chinese answer could hold English stages.
+  - A manual page asked for with no language is served in its translation for the language above. It used to be served as its author wrote it.
+  - With `?locale=`, the sentences of the record tools are in the same language as the labels.
+  
+  An app whose company never chose a language keeps its own default. `/meta`, REST and the stdio MCP server answer as before. To have one client answered in another language, send `Accept-Language` or add `?locale=` to the server address.
+- 941f36d: perf(spec,service-analytics)!: with `terms`, `list_datasets` answers a dataset the terms lead to nothing in with a short entry
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: added
+  Skills-docs: none — what the published ask skill says of `list_datasets` still holds
+  
+  <!-- adr-0087: not-required (no-migration-prescription) the two keys added are optional and in the answer of one AI tool, which nobody writes as metadata, and no key, accepted metadata value or stored row is removed or changed; what narrows is that answer, for a caller who sends search words, and the same call without them still lists every dataset whole -->
+  
+  **BREAKING** for a client that reads the members of every dataset out of a `list_datasets` answer it asked for with `terms`. On an app with 35 datasets that answer was about 27,000 characters for every question once its white space was gone, and nearly all of it was datasets the question had nothing to do with. It is now about 7,400 for a word that leads to one dataset.
+  
+  - **Whole, as before:** a dataset with a match, with an entry in the answer's `candidates`, or with a measure left out of `candidates` because a term names the field it aggregates. A call without `terms`, or with an empty list, is unchanged.
+  - **Short:** every other dataset, also one whose possible reading fell past the five candidates a term may have. It keeps `name`, `label`, `object`, `membersWithheld` and an empty `matches`, and carries `short: { measures: [...] }`, the labels of the measures the caller may read. `dimensions` and `measures` are empty and `description` is absent, because they are left out and not because the dataset has none.
+  - `shortNote` on the answer says so in the caller's language, beside `nextStep`. `candidates`, `nextStep` and every match are what they were.
+  
+  To read the members of a dataset the terms do not lead to, call `list_datasets` without `terms`. No switch brings the old answer back.
+  
+  `DatasetToolCatalogEntry` gains the optional `short` and `ListDatasetsOutput` the optional `shortNote`. No key is removed, and every answer still parses with `ListDatasetsOutputSchema` of the release before. The JSON Schema projected from it is closed: a client that checks answers against a stored copy from the release before refuses the two new keys, and takes the new projection instead.
+  
+  The guide the MCP server serves at `/api/v1/mcp/skill`, which the Console offers for download, says what a call with `terms` lists.
+- 8cb6d3c: Clause-②: no
+  Metadata-protocol: none
+  
+  `list_datasets` no longer offers a metric because the letters of its name turn up inside another word. Asked for "accounts receivable", an assistant was offered a metric labelled "Counts"; asked for "still to deliver", it was offered every metric with "still" in its name, and it then asked the person about something unrelated.
+  
+  - In languages that put spaces between words, a term and a metric's name, label or synonym are near only on whole words. "orders" is still near "sales orders", and a plain plural still counts: "booking total" still offers a metric with the synonym "bookings".
+  - Chinese, Japanese, Korean and Thai answer as before: 金额 is near 合同金额, also inside a mixed text such as "Q3 合同金额".
+  - A phrase of which only a word such as "still" is left is offered nothing. The assistant answers it from the records and says so.
+  - Another form of a word is no longer near: "approve" does not offer "Approved amount". If people ask with such a word, add it to the metric's `synonyms`.
+  
+  What counts as a match is unchanged.
+- 5517ee6: A duration measure answers in a dataset that includes a person.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A dataset that joins `sys_user` (a lookup to a person in `include`) refused every duration measure with `400 INVALID_FIELD`, also in a query that did not use the person. It answers now, and can be grouped by a field of the person, such as the department of the owner: how long an approval takes, per department. The reader still sees only the records and people they may read.
+  - `@objectstack/plugin-auth`, `@objectstack/plugin-sharing`: the session read cache and the rule on `manager_id` are registered as middlewares of every object, because they watch writes only. Registered for `sys_user` and `sys_session` by name, they read as a gate on reading those objects, and datasets that join a person left the SQL path.
+  - `@objectstack/service-analytics`: an object in `include` that only the engine may read takes a query off the SQL path only when the query reads that object.
+- 4eba238: fix(mcp): an amount names the organization's currency, or says that none is set
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An assistant that asked for an amount got a number without its currency, and left the currency out or guessed one.
+  
+  - `query_dataset`: `sourceLine` now writes each measure that is an amount with its currency, such as `Total Amount (EUR)`. The columns already carried the code. When the organization has set no default currency, the line says so.
+  - `aggregate_records`: `currencies` now also names the organization's default currency for a sum, average, minimum or maximum of an amount that has no currency of its own. It is `null` when the organization has set none. `source.line` states the same beside each measure.
+  - `query_records`: the answer gains `currencies`, by field name, for the amounts its records hold, and `source.line` states them.
+  - An amount with a fixed currency keeps its own. An amount whose records each carry a currency answers as before, as do counts, percentages and plain numbers.
+  - When the default currency cannot be read, the answer says nothing about it.
+  
+  A client that reads `currencies` of `aggregate_records` may now meet `null` there. The REST answers and the Console do not change.
+- 86249f2: `query_dataset` says so when a filter compares a lookup with a value that is no record the caller can read, such as a department's or a person's name
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: none — the new key is on a tool's answer, no metadata author writes it, and the ask skill already says to do what `ifNotAnOption` says
+  
+  A filter on a reference field (`lookup`, `master_detail`, `user`, `tree`) compares the id the field stores. Filtered by a name, `query_dataset` answered a plain 0 (or, with `$ne`, every row), and nothing said that the name was not understood, although the same dataset grouped by that field shows the name.
+  
+  - The answer now carries an entry in `notAnOption`, as it does for a choice field: the field as the filter spells it, the value, the object the field refers to in the new optional member `reference`, and in `storedValue` the id of the record when the value is the exact name of one record the caller can read, unless that object's `enable` block serves no `list`. `ifNotAnOption` says what to do about it. Fields of the dataset's object, dimension names and relationship paths (`owner_id.primary_business_unit_id`) are judged alike.
+  - The query still runs on the filter as sent: no filter is rewritten and none is refused.
+  - The records are read as the caller. An id or a name of a record the caller cannot read and a value that is nothing at all get the same words, and the text says that the answer stands if that id was meant.
+  - Nothing is read for a filter that names no reference field. Otherwise there is one read per referenced object, and up to two more when a value is no id.
+  - Answers about choice fields are unchanged.
+  - `@objectstack/core` exports `referenceValuesCompared`; `DimensionLabelDeps` in `@objectstack/service-analytics` takes an optional `readReferenceValues`.
+- 8a3c733: Clause-②: no
+  Metadata-protocol: none
+  
+  A figure split by a field of a related record is no longer called partial when nothing was kept from the reader.
+  
+  `query_dataset` states what its figures cover in `provenance.scope` and at the end of `sourceLine`. Split by department through the owner of a record, a complete company-wide answer read `visible_to_you` and "only records visible to you", for somebody who reads every record and for the administrator alike, because the related user has read rules of its own. Such a rule leaves no record out of the sum. It can only hide which group a record belongs to.
+  
+  The scope now says `all_records` when the records themselves are unrestricted and the read found a readable related record behind every group. It still says `visible_to_you` when a related record was hidden, when a limit cut the groups before that could be seen, when a filter, a measure or a date window reads the related record, and when the records themselves are restricted.
+  
+  The published description of `provenance.scope` now states that rule. Its two values are unchanged.
+- 79a036e: Through MCP, "my" means my own records, and what is hidden is no longer called "not recorded"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two people were told something false by an assistant that reads the platform's MCP door.
+  
+  - A manager who asked "how much am I owed?" was given the sum of everybody they can see, because "only records visible to you" read as "your own records". The server's instructions and the descriptions of `query_dataset`, `query_records` and `aggregate_records` now say that a question with "my" or "me" needs a filter with `{current_user_id}` on the field that holds the person as a user. `query_dataset` has always resolved that placeholder in `selection.runtimeFilter`; only `query_records` said so. The source line now reads "only records you may see, which can be other people's too", in English, both Chinese scripts and Japanese, for datasets and object queries alike.
+  - An employee who asked for a price hidden from them was told that the company does not record it. The server's instructions, `describe_object` and the `no_measure` note of `list_datasets` now carry one fixed sentence: these tools show only what you may read, and what is in none of them may be hidden from you. It is the same for every caller and every object, so it is no sign that something is hidden. `ifNotRecorded`, beside a refused read, says the same instead of "tell the user this data is not recorded".
+  
+  Only texts change: no tool, answer member, error code or permission does. The server's instructions say a few of their other sentences in fewer words, to stay under the 4,096 characters a client reads.
+- ecadc4a: `query_records`, `aggregate_records` and the preview of `delete_records` say so when a filter compares a lookup with a value that is no record the caller can read, such as a department's or a person's name
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A filter on a reference field (`lookup`, `master_detail`, `user`, `tree`) compares the id the field stores. Filtered by a name, the object tools answered a plain 0 (or, with `$ne`, every record), and nothing said that the name was not understood. The two read tools and the preview an unconfirmed `delete_records` answers now give the note `query_dataset` gives, in the same members and words.
+  
+  - The answer carries an entry in `notAnOption`: the field, the value, the object the field refers to in `reference`, and in `storedValue` the id of the record when the value is the exact name of one record the caller can read. `ifNotAnOption` says what to do about it. The `filter` of a single aggregation is judged beside `where`.
+  - The query still runs on the filter as sent: no filter is rewritten, none is refused, and the rows and figures are what they were. Answers about choice fields are unchanged.
+  - The preview still deletes nothing. A confirmed `delete_records` is unchanged: no note, no refusal, no extra read.
+  - The records are read as the caller, through the same door and checks as `aggregate_records` itself, over HTTP and over stdio. An id or a name of a record the caller cannot read and a made-up value get the same words.
+  - Nothing is read for a filter that compares no reference field with a value. Otherwise there are at most three reads per referenced object, for at most 500 values of it.
+  - `query_dataset`: a select filtered by an option's label under the name of its dimension, where that differs from the field's own name, gets the note the field's own spelling already got.
+  - `@objectstack/core` exports the shared reading: `referenceValuesNotRecords`, `readReferenceValues` and `REFERENCE_VALUES_MAX`, with their types.
+- 438a263: Clause-②: no
+  Metadata-protocol: none
+  
+  The `source.line` of `aggregate_records` and `query_records` now always ends with the words that say whose records the figures cover. A long line is shortened in its filter, then in the middle, with a visible `…`. When an organization has set no default currency, the line, and `query_dataset`'s `sourceLine`, say so once for several amounts instead of beside each one.
+- 5db755c: fix(service-analytics): a driver that answers raw SQL with something other than rows no longer shows an empty report
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The raw-SQL bridge of `AnalyticsServicePlugin` reads a row array, `{ rows }` or `[rows, fields]` as rows. Any other answer of a driver was read as no rows. It now raises `RAW_SQL_UNSUPPORTED`, as `null` already did: the report is answered by the aggregate path, or fails where there is none.
+  - No answer changes on a driver of this repository.
+  - The dry run's refusal of a date bucket (`/analytics/sql`, 501) names the OData driver as its example of a driver that runs no SQL, no longer the in-memory and MongoDB drivers.
+- 1d26d97: A chart, report or `query_dataset` answer split by a lookup shows the record's name, not its id, to a person who may not read that record, where the field declares `referenceNameVisible: true`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `referenceNameVisible` already made `$expand` name such a record. A dataset split by the same field did not follow it, so the same person read the name on the record page and a bare id on the dashboard.
+  
+  - The name is the one `$expand` serves that person, field-level rules included: where the name field is kept from them, the row reads `Record #` and the id.
+  - Totals take the same names, and a sort or a top-N by the field goes by the names shown. Drill-down keeps the ids.
+  - A field reached through a relationship is judged by its own declaration.
+  - An object the person may not read at all no longer fails the whole query when a dataset is split by a reference to it. A declared field shows the name; any other shows the id.
+  - A field that does not declare the key shows the id, as before.
+  - Where the source object declares its own text `id` field, at most 200 such names are looked up for one query; rows past that keep the id, and the server logs a warning.
+- a3f0ded: Clause-②: no
+  Metadata-protocol: none
+  
+  A dataset keeps answering in every language when one translated member description is too long. A translation of a dimension's or measure's `description` over 500 characters made the whole dataset "not found" for an assistant that asks in that language, and refused the dashboard tiles on it. The next language of the fallback chain is shown now, else the description as written.
+  
+  When only the translation of a dataset is refused, the server's warning names the language and no longer says that every caller is refused.
+- d399068: "My" filtered with `{current_user_id}` on a lookup that stores another record's id, such as an employee's, is no longer a plain 0: the answer says that no record has that id
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An app that keeps people apart from logins stores an employee record in a field such as `claimant`, and the login in a field of that employee. `{"claimant": "{current_user_id}"}` compares the employee's id with the login and matches nothing. Sent as the login id itself, that filter already got a note; sent as the placeholder, it did not.
+  
+  - `query_dataset`, `query_records`, `aggregate_records` and the preview of an unconfirmed `delete_records` now judge `{current_user_id}` on a reference field (`lookup`, `master_detail`, `user`, `tree`) as the id it stands for, and give the `notAnOption` entry and the `ifNotAnOption` text that the written-out id gets. The entry shows the placeholder as it was sent, never the id.
+  - A field that does hold the login, a lookup to the user object, gets no note.
+  - The filter that answers "my" goes through the field that holds the login: `{"claimant": {"user": "{current_user_id}"}}`.
+  - Every other placeholder is judged as before: `{current_org_id}`, the dates, the instants and the week key get no such note.
+  - The query runs on the filter as sent, and the rows and figures are what they were. The bound of three reads per referenced object stays; a right filter on `{current_user_id}` costs one of them.
+  - `@objectstack/core`: `ReferenceTargetReads.rowsBy` takes an optional third argument, `mark`, and answers in `_m` how many of a row's records match it too. A reader that ignores it still answers as before for every value but the placeholder.
+- 7919127: fix(driver-sql): a search of a large list on PostgreSQL answers in a fraction of the time
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Searching a list, and the filters `$icontains` and `$ilike`, ignore upper and lower case for the letters A to Z only. On PostgreSQL that was written as `translate(column, 'ABC…', 'abc…')`, which is slow on a long text. It is now `lower((column) COLLATE "C")`. With 50,000 records, three searched fields and a text of 330 characters, the query for a page went from about 2.7 seconds to about 0.07, and so did the count. The same records are found: `É` and `é` stay different letters.
+  - Filters of dashboards and reports on PostgreSQL use the same expression.
+  - If you created an index of your own on the old `translate(…)` expression, create it again on the new one; the old one is no longer used. ObjectStack creates no such index.
+  - Oracle, SQL Server, MySQL and SQLite are unchanged.
+  - `@objectstack/core` exports `postgresAsciiLowerSql` and `oracleAsciiLowerSql`, the two expressions.
+- 170b083: Small data fixes.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `@objectstack/driver-sql`: on an external MySQL table, a `VARBINARY` lookup beside a `BINARY(16)` key is compared as it is stored, so the database can use its index. The rows are the same as before.
+  - `@objectstack/driver-sql`: when the organization the platform writes on a new row does not fit its column in an external table, the message no longer tells the caller to send another key. It says to change the type of the column.
+  - `@objectstack/service-analytics`: when a date splits the rows only through its `timeDimensions` entry (with a `granularity`, and not named in `dimensions`), `drillRanges` and `compareDrillRanges` hold each row's own bucket. They held the whole period, so a click on one month listed the records of all of them.
+  - `@objectstack/core`: an import makes the id of a new row in an external object whose `id` is declared both `required` and `readonly`, as a create does. Only a `required` one that the caller may write has to be in the file.
+  - `@objectstack/objectql`: the note of `os migrate owning-companies` on a source object that is not loaded says that a record can take the company of its next source document or of its owner. It said that it does, which is not so where there is neither.
+- fcca3b5: fix(service-analytics): a measure derived from exact amounts is exact too: 0.3 minus 0.1 is 0.2, no longer 0.19999999999999998
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A dataset measure with `derived: { op: 'difference' | 'sum' | 'product' }` answers the number nearest to the exact result, in the rows and in the totals. A `ratio` stays the plain quotient.
+  - The summary of a column in the older report view adds its amounts by the same rule.
+- 0bdd8e4: A sum or an average of amounts answers the exact number: 0.10 and 0.20 are 0.3, no longer 0.30000000000000004
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `sum` and `avg` over a `number`, `currency`, `percent` or `summary` field added binary fractions on every
+  database, so a report, an export, a `having` and the total stored on a parent record carried digits that no
+  amount had. They now answer the number nearest to the exact result, the same one on SQLite, PostgreSQL and
+  MySQL, through a dataset, `POST /api/v1/data/:object/query`, `engine.aggregate` and a roll-up field:
+  
+  - PostgreSQL and MySQL add the decimals they store.
+  - SQLite stores binary fractions. Its sum is rounded to the most decimal places any of the amounts has, so
+    an amount with more places than its currency keeps them.
+  - Where the amounts need more digits than a number holds (about 15), the last of them may still differ
+    between SQLite and the other two.
+  
+  A remote Turso database answers as SQLite does. A rule that reads a parent's total while many lines are saved
+  at once reads the exact total too. A dataset measure computed from other measures (`difference`, `sum`,
+  `product`) is still computed in binary fractions and can carry such digits.
+  
+  What you may notice: `having: { total: { $eq: 0.3 } }` now keeps the group of 0.1 and 0.2. A roll-up stored
+  before keeps its digits until one of its lines changes; that save then stores the exact total once, as any
+  change of a total does.
+  
+  `@objectstack/core` gains `aggregateCallSql`, the SQL of an aggregate per dialect, and `decimalTotal`, the same
+  sum for what is added in JavaScript. `aggregandOperandSql` now hands PostgreSQL and MySQL a decimal where it
+  handed a double.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b81fad2]
+- Updated dependencies [5fe871a]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [fd8c895]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/types@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

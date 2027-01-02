@@ -1,5 +1,360 @@
 # @object-ui/plugin-detail
 
+## 19.2.0
+
+### Patch Changes
+
+- 6faed66: fix(record page): a child list offers only what the reader may do, and keeps its authored columns
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - On a record the user may read and not edit, a master-detail list whose rows are written by the right to the record (`sharingModel: 'controlled_by_parent'`) no longer offers New, Import, Add, Edit or Delete. The server refused each of them. A list whose rows have rights of their own is unchanged, and so are the object's `writeRequiresMasterRead` and `ownerMayEdit` settings.
+  - A column named in `tableColumns`, a related list's `columns` or a named view is now always shown. It used to disappear, header included, while no row had a value in it. Columns the platform chooses itself are still left out when empty.
+  - `RelatedRecordHandlers` gains the optional `addWithheld` and `rowEditWithheld`, with which a host tells a list to draw no picker and no in-place cell edit.
+- 8b8f26c: fix: a record with a total under its child table asks the server for that total once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Opening a record:** the total under a child table was asked twice with the same request, once beside the rows and again when they arrived. It is asked once. The figure was right before and is the same now.
+  - **After a line is added or deleted, and on moving to another record:** the same second request is gone there too. The total is still asked again after every such change, after an edited line, and when the list's filter changes.
+- 276c32d: feat(console): the delete question says which links the delete clears
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Deleting a record empties the fields of other records that point at it, and the question said nothing of it. It now names each object and field with the number of records affected: "This also clears the link to it in: Contact (Company): 12. Counts include only the records you can see." The list comes from the server and leaves out what the user may not read. A count that fails or takes over two seconds is left out, and the delete is never held back. Deleting several records names the objects without counts, and past eight references the question says only that links on other records are cleared. All four delete questions say it: the object list, the record page, a list placed on a page, and a related list.
+  
+  The Recycle bin button of the delete toast, pressed while an edit dialog held typed input, left the page and dropped the input. It now asks first.
+  
+  `@object-ui/core` gains `attachClearedReferences`, `readClearedReferences`, `describeDeleteClears` and the `clears` option of `recordDelete.confirmCopy`. A server that does not serve `clearedReferences` leaves the question as it was.
+- 75a9c93: fix(setup): the queue, assignment rule and approval history pages name things the way a person reads them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A queue's record page lists its members by name. It showed the stored id of a position or a person, where the member list page showed the name. Every related list now hands its cells the row they stand in, as the grid does.
+  - The object picker of an assignment rule lists the apps' own objects first and the platform's after them. `DataSource.getObjects()` answers `isSystem: true` for an object the registry marks as the platform's.
+  - Setup's menu entry for `sys_approval_action` and the page it opens carry one name in every language: Approval History, where the menu said Action History and the page Approval Actions.
+  - **Acting As** (`sys_approval_action.acted_as_label`) is empty when a person acted for themselves. It repeated the person's own name on every such decision. It still names a slot that is not the person's own, such as a position, and `acted_as` is unchanged. Rows written before this release keep the name they hold: an approval history is not rewritten.
+- a7f1dd2: fix(queues): Claim no longer takes a record from a colleague who was faster
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Claim** on a record page takes the record only while nobody has it, whoever presses. For somebody who may change the owner of a record, such as a team lead, it was a plain change of owner: on a page loaded a moment ago it took the record from the agent who had just claimed it, and both were told that it worked. Two leads who pressed at once were both told so too. Now the one who comes second reads that somebody else claimed the record first.
+  - Taking a record from its owner is **Change Owner**, as before.
+  - A record in which only something else changed since the page loaded is still claimed.
+  - Where the page has no version of the record, because `updated_at` is hidden from the person or the object does not keep it, a lead's Claim still takes the record, as before. Where the platform does not store `updated_at` itself (an external object whose remote column no field maps), a record claimed earlier is left alone, but two leads at the same moment can still both be told that it worked.
+  - Of two agents who press at once on an object with private records, the second now often reads "This record is no longer waiting to be claimed." where "Someone else claimed this record first." came before: by then the record is out of their sight.
+  - The server is unchanged. An API caller who may change owners and sends `owner_id` alone still makes a transfer. To claim only while nobody has the record, send the `updated_at` you read as `If-Match`.
+  - `claimQueuedRecord` of `@object-ui/plugin-detail` takes the record the page shows as an optional fifth argument, and `ClaimWriter.update` gets an optional `{ ifMatch }`. A call with four arguments writes as before.
+- 306d68e: fix(ui): a long text in a related list leaves room for the other columns and shows two lines
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - On a record page, a long-text column of a related list (text area, Markdown, HTML or rich text) no longer takes up to 400 px before the other columns get theirs. The other columns are sized first, the text takes what is left, and its cell shows at most two lines. This holds for a list shown as a tab and for one in the page's body, in every app, with nothing to set.
+  - A width the reader dragged still wins, and so do a width and a `wrap` set on a column of a `record:related_list` page block. An object's own list page and the editable line grid are unchanged.
+  - `@object-ui/components` exports `GridLongTextProvider`, through which the related list names its long-text columns to the table it draws. It is not a setting for app authors.
+- 98454d1: fix(console): six places in Setup and App Studio show names instead of stored values
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Delivery Log and Notification Events** show a notification's topic and channel by name, in the reader's language. The stored value is in the tooltip. A topic that no feature names is shown as stored, muted. The lists of notification preferences and notification templates gain the same names.
+  - **Approval History** names the people in the comment of an out-of-office hand-over, and says what an overdue request's escalation does and to whom: "Hand over to Mei" where it read `reassign → usr_…`. Names are looked up when the row is shown, so a renamed person reads by today's name. A person who was deleted or may not be read is "an unknown person". The timeline of a request says the same of its escalation. What is stored does not change.
+  - **Preview Terms**, and the knowledge source fields of search terms and of Knowledge Sync Status, say where to read the source's name instead of how a package's source is spelled.
+  - **App Studio**: an empty list of a type that is only made in an app says "These come with apps and can't be created here." Another list that offers no New says that it can only be viewed here. The Object column of the form list shows the object's label.
+  - **Setup pages opened from App Studio** draw the way back as an arrow with its words, also on a phone. On Public Forms it takes the place of the link that creates a form in App Studio.
+  
+  `notification-topic` and `notification-channel`, until now only the widgets of a form, have a read face over a text field. `approval-note` is a new field widget, on the comment of an approval action. A record page passes the new cell prop `wholeText`, by which that face shows a long note in full there; a list keeps one line.
+  
+  The Chinese help of a sync run's drift field loses a stray space.
+- 2b2fdbd: fix(ui): an empty related list says "No records you can see", because it cannot tell "none" from "none for you"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A related list on a record page said "No related records found" both when the record has none and when it has some that the reader may not see. A person without access concluded that nothing had been entered. The list now says "No records you can see", in all eleven languages, in the same words a list page already uses. Every reader gets the same sentence, so it does not reveal that hidden records exist.
+  
+  The translation key `detail.noRelatedRecords` keeps its name.
+- 2e31d94: fix(ui): a related list in the page body shows every column that fits the first time the record is opened
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - On a record page in a narrower window, a related list could leave out its last column though there was room for it, until the window was made wider once. The columns to draw are now decided from the widths of what the cells show, not from an estimate of the stored values (a related person's id is much longer than the name drawn for it).
+  - A column left out while the names of its related records were still loading is measured again when they arrive.
+  - A column left out while the window was narrow comes back as soon as it fits. Before, the row actions' stretched width was counted against it.
+- c559465: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Adding or removing one file of a list on the record page was refused with "invalid file value". The page sent the files it kept as they were read, with their name and size, where the server stores a file's id alone. The page now sends the ids, in the editor opened on the field, in the edit of the whole record and in the record overlay. Copying a line that holds a file, in the edit form of a stored record, was refused the same way and is saved now.
+  
+  `@object-ui/fields` exports the function that does it, `withStoredFiles`, and the record forms use the same one.
+- 665a296: fix(ui): a country code reads as the country's name in lists, groups and filters
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A text field with `valueDomain: 'iso_3166_alpha2'` shows the country's name in the reader's language in list cells, cards, related lists, dashboard tables and the record page, under the name the form shows. Before, only the form did; everywhere else read `FR`. A value that is no country code is shown as stored.
+  - The record page follows the form for every text field with a `valueDomain`. A country code is edited in place with the country picker, and a currency code (`iso_4217_currency`) reads "EUR — Euro" and is edited with the currency picker. Before, both were plain text boxes that took any text and let the server refuse it, and the currency read "EUR".
+  - Grouping by such a field heads each group, and each kanban swimlane, with the country's name. Grid groups are ordered by that name.
+  - A filter on such a field offers the country list, searched by name, English name or code, and still stores the code. It takes the operators of a select; a saved filter that searches part of the text keeps working.
+- 0151091: fix(console): an owner an object declares hidden is no longer named on its edit form and record page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An object that declares `owner_id` with `hidden: true` still had its owner named in two places: a line above the fields of the edit form, and the "System information" group (or the one-line footer) of the default record page. Both now leave the owner out, as the form and the page already do for every other hidden field.
+  
+  With the line, the Change Owner button beside it leaves the edit form too. Change Owner stays in the record page's menu, for the people who may transfer the record. An `owner_id` the object does not declare, or declares without `hidden`, is shown as before. `hidden` is about what is drawn, not about access: whoever may read the field still gets it from the data API.
+- 1d92ce2: A child table that a field group places now follows the group's own keys on two more pages. The approval page shows the group's `tableColumns`, ahead of the list's own columns. The record page hides the table when the group's `visibleWhen` is false. A record tab that holds only that table is hidden with it.
+- a89456d: fix(plugin-detail): a record's activity says that the record was restored, and its number is that of the entries shown
+  
+  A record deleted and then restored from the recycle bin showed the deletion as the last thing that happened to it. The restore is now an entry of its own in the record's activity, with who restored it and when.
+  
+  The number on the Activity tab and on the activity panel could differ from the number of entries listed. It is now the number of entries the reader is shown. What a reader may see has not changed.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 01d0e5f: Clause-②: no
+  Metadata-protocol: none
+  
+  A record page's Activity tab no longer shows one number and then another while the page loads. Where the record's history holds an entry the reader is not shown, the tab named the server's count first and the reader's own count once the history had been read. The tab now shows no number until the history has been read, then the reader's count. A history read that is refused or fails shows the server's count, as before.
+  
+  `RecordTimelineTotalContext` (`@object-ui/plugin-detail`) also takes `'reading'`, for a host that is still reading the field changes.
+- 750145f: fix(console): an amount typed with too many decimal places is refused, never stored rounded
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - An amount typed with more decimal places than its currency has (10.999 dollars) used to be stored as another number (11), without a word. A list cell, a form, a field edited in place on the record page and the record page's own edit state now all say how many places the amount takes, keep what was typed and send nothing.
+  - An amount stored with more places than that is the record's own: it is never refused while it is left as it is, so the other fields of the record still save.
+  - The places follow the currency: none for the yen, three for the Kuwaiti dinar. An amount whose record names no currency is not limited.
+  - `@object-ui/fields` exports `amountRefusals`, the one rule these editors share.
+- 78ab109: Clause-②: yes (widening)
+  
+  Metadata-protocol: none
+  
+  Editing a record while somebody else adds, edits or removes one of its lines no longer ends in the "Save conflict" dialog. Saving a line works the parent's roll-up summary totals out again, which moves the parent's version, so the edit was refused although nobody had changed the record. The edit forms, the record page's inline edit, the form page and a save with lines now save on the new version when only totals, and the calculated fields and home amounts that follow them, have moved. A change of any other field still opens the dialog.
+  
+  Limit: a change of a field the person saving may not read is not seen, because neither copy of the record carries it. Editing a cell in a list still asks, as before.
+  
+  `@object-ui/core` exports two functions for this: `versionPastMovedTotals`, which reads a refused save and answers the version to send it on again, or `undefined`; and `writePastMovedTotals`, which runs one guarded write that way.
+- Updated dependencies [e1d36f7]
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [fdda891]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [27b8969]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [7e7c522]
+- Updated dependencies [75e7010]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [8296b7c]
+- Updated dependencies [bb96735]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [bc9425a]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [19b3a05]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [eb32ecb]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [96c6120]
+- Updated dependencies [bad4860]
+- Updated dependencies [aa7ddab]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [68c857a]
+- Updated dependencies [ef38c19]
+- Updated dependencies [5276acf]
+- Updated dependencies [6faed66]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [b0c4ac0]
+- Updated dependencies [6df145f]
+- Updated dependencies [276c32d]
+- Updated dependencies [9dfba4d]
+- Updated dependencies [479b934]
+- Updated dependencies [6f306be]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [15b9c8e]
+- Updated dependencies [cdb2e64]
+- Updated dependencies [dfd8b9c]
+- Updated dependencies [9d3e216]
+- Updated dependencies [01c9835]
+- Updated dependencies [6c12b7e]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [3ae5b75]
+- Updated dependencies [99aab2b]
+- Updated dependencies [43c1aae]
+- Updated dependencies [5441211]
+- Updated dependencies [267772c]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [4193be5]
+- Updated dependencies [27aab87]
+- Updated dependencies [39a473a]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b124dce]
+- Updated dependencies [4e954e0]
+- Updated dependencies [b81fad2]
+- Updated dependencies [6a8f881]
+- Updated dependencies [d531fa0]
+- Updated dependencies [6ce4b47]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [e6fa97d]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [79d54d5]
+- Updated dependencies [e695ce2]
+- Updated dependencies [306d68e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [65d1718]
+- Updated dependencies [ae00e2e]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [b66f79f]
+- Updated dependencies [2f5ccda]
+- Updated dependencies [6403dff]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [2b2fdbd]
+- Updated dependencies [0790d3a]
+- Updated dependencies [723acd5]
+- Updated dependencies [9f11e99]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [6297f4d]
+- Updated dependencies [c559465]
+- Updated dependencies [fd8c895]
+- Updated dependencies [68ee6e5]
+- Updated dependencies [6e2a33c]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [8890a8a]
+- Updated dependencies [7548772]
+- Updated dependencies [665a296]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [33b2c23]
+- Updated dependencies [df901f7]
+- Updated dependencies [3d54f13]
+- Updated dependencies [60618ea]
+- Updated dependencies [6630475]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [0ba0e49]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [08e5053]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [3fdfe7b]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [9b5c434]
+- Updated dependencies [5121f62]
+- Updated dependencies [540ddcb]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [64a5643]
+- Updated dependencies [3808ddb]
+- Updated dependencies [9aff31d]
+- Updated dependencies [f953682]
+- Updated dependencies [524c8da]
+- Updated dependencies [c446666]
+- Updated dependencies [81a66a5]
+- Updated dependencies [750145f]
+- Updated dependencies [8c2c781]
+- Updated dependencies [dd23f16]
+- Updated dependencies [8fd0f42]
+- Updated dependencies [a6d7a1c]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [78ab109]
+- Updated dependencies [3b1dfa9]
+  - @object-ui/i18n@19.2.0
+  - @objectstack/spec@19.2.0
+  - @object-ui/types@19.2.0
+  - @object-ui/react@19.2.0
+  - @object-ui/components@19.2.0
+  - @object-ui/core@19.2.0
+  - @object-ui/fields@19.2.0
+  - @object-ui/permissions@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

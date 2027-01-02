@@ -1,5 +1,291 @@
 # Changelog
 
+## 19.2.0
+
+### Minor Changes
+
+- dd23f16: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A package that reads an organization's directory can now create its people and follow those who leave, through one door in the server process: `directoryDoor()` of the `auth` service (ADR-0166 D8). No sync ships with it. Without one, only the removal of a link changes: it leaves the record described below.
+  
+  - The door creates a person together with their link to a sign-in provider that declares `linkByIdentity`, and gives them no password and no permission. It puts a link on hold, disables and restores people, and refuses what the record says it must.
+  - Signing in through a link on hold is refused with the new code `SIGN_IN_METHOD_HELD`, and the sign-in page says to ask an administrator. A link on hold no longer counts as a way to sign in: unlinking the only other one is refused, and the protection of the last administrator does not count it.
+  - `sys_user.ban_cause` has a new value, `directory_sync_disabled`. `sys_user` and `sys_account` gain hidden, read-only columns for what the door has to know: `ban_ended_at`, `ban_lifted_at`, `directory_disable_lifted_at`; `held_at`, `held_by`, `hold_notice_at`, `hold_return_from`.
+  - Removing a link of such a provider, by an unlink, a reset (`os user set-password` too) or a deletion, leaves a keyed digest of the directory's id behind, so that a sync does not create the person again. Where there is no crypto key to make it with, or `os user set-password` does not find the key the server uses, the link is removed all the same, and a sync creates nobody for that provider until the server has a crypto provider and a platform administrator drops the records it cannot read. The ids recorded under the server's own key stay removed. The dropped ones are forgotten, so after a drop the door refuses what the sync would create by itself until a platform administrator has confirmed a new list.
+  - While a declared sync is on, minting a SCIM credential is refused with `409 RESOURCE_CONFLICT`.
+
+### Patch Changes
+
+- 11ce6fe: Clause-②: no
+  Metadata-protocol: none
+  
+  Creating the same user twice at the same moment on PostgreSQL answers the later request `400 USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`, as it does when sent a moment later. It answered 500 wherever the account is stored in one unit with something else: a membership in the current organization, a permission set, a position or a phone number. One account was stored then too.
+- 46476b7: fix(plugin-security,plugin-auth)!: an invitation that names a position that does not exist is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the positions of an invitation
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, metadata value or stored row changes; what narrows is the answer to an invite request that names a position nobody declared -->
+  
+  **BREAKING** `POST /api/v1/auth/organization/invite-member` answers `400 VALIDATION_FAILED` when `positions` holds a name that no position carries. `fields` has one entry for each such name, with `field: 'positions'` and `code: 'reference_not_found'`. The direct assignment in `sys_user_position` already answered so. No invitation is stored and no mail is sent. Before, the request answered 200, and the person joined with an assignment that granted nothing.
+  
+  Send the machine name of an existing position, not its record id, or declare the position first. The issuer's authority is checked first, as before: a caller who may not place people, and an organization administrator or a delegated admin who names an unknown position, are still refused with `403 INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE`. Invitations that are already stored can be sent again and accepted as before.
+- 14cb1d3: fix(i18n)!: the platform's menus and system fields read in the person's language, whatever languages the project declares
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered platform-column-label-duplicate-in-platform-languages -->
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, a person who picked that language read the Setup, Account and Workbench menus, the platform's objects and the metadata forms in English, although their translations ship and are loaded. A `/meta` read now serves them in every platform language.
+  
+  - A reader of Traditional Chinese in a project that declares Simplified Chinese gets the platform's text in Traditional Chinese.
+  - The system fields (Owner, Created At and the others) have a label and a description in all eleven platform languages. Seven had none and read in English: Traditional Chinese, Arabic, French, Brazilian Portuguese, Russian, German and Korean.
+  - The project's own objects, views and apps are served as before, and `GET /i18n/locales` still answers the declared languages.
+  - A chart or report that groups the platform's records by an option field names its groups in the same language as the field's options.
+  - An invitation mail names the invited person's role in the language of the mail.
+  - A platform object saved from a session in one of these languages stores its source text, not the translation.
+  - A save already puts a label back to its source text when the label equals the source's translation in some language. It now looks in all eleven platform languages, not only the declared ones and the four above. So an `owner_id` somebody renamed to `Eigentümer` in Studio is stored as typed today, and goes back to `Owner` at its next save or when the stored rows are migrated. On a platform object, `Email` renamed to `E-Mail` goes back the same way. A label that is no translation of the source stays as typed.
+  
+  **BREAKING** for an app with a visible field whose label is the platform's own name for `owner_id`, or for a `created_*` / `updated_*` column, in one of those seven languages. `os validate`, `os build`, `os lint` and the metadata publish door now refuse it as `field-label-duplicate`, because a reader of that language sees two columns of one name. English, Simplified Chinese, Japanese and Spanish were already compared. For example, `account_manager: Field.text({ label: 'Eigentümer' })` built before and is refused now: a German reader sees `owner_id` as Eigentümer too.
+  
+  Fix, any one of these:
+  
+  - give the field another label;
+  - give the field a label of its own in that language, in a translation bundle, and list the language in `i18n.supportedLocales`;
+  - give the platform column another label in that language, in a translation bundle (`objects.OBJECT.fields.owner_id.label`), and list the language in `i18n.supportedLocales`;
+  - set `hidden: true` on the field readers should not see.
+  
+  A translation in a language that `i18n.supportedLocales` leaves out passes the check but is not served on your objects, so the reader would still see two columns of one name.
+  
+  An app already installed keeps being served. Its next build or publish is refused until one of the two labels changes.
+- 8b894cb: Clause-②: no
+  Metadata-protocol: none
+  
+  A business unit that only closed invitations name can be deleted again. Until now one accepted, declined, canceled or expired invitation was enough to refuse the delete with `403 PERMISSION_DENIED`, "Identity table 'sys_invitation' is managed by better-auth". The delete now succeeds: the invitation stays and its `business_unit_id` becomes empty. A pending invitation still refuses the delete with `409 DELETE_RESTRICTED`, and a direct update of an invitation through the data API is still refused.
+  
+  `Clause-②: no`, because the published help text of `sys_invitation.business_unit_id` already promises it: "A business unit that a pending invitation places into cannot be deleted until the invitation is canceled or moved to another unit; accepted, declined, canceled and expired invitations do not block it."
+- 5517ee6: A duration measure answers in a dataset that includes a person.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A dataset that joins `sys_user` (a lookup to a person in `include`) refused every duration measure with `400 INVALID_FIELD`, also in a query that did not use the person. It answers now, and can be grouped by a field of the person, such as the department of the owner: how long an approval takes, per department. The reader still sees only the records and people they may read.
+  - `@objectstack/plugin-auth`, `@objectstack/plugin-sharing`: the session read cache and the rule on `manager_id` are registered as middlewares of every object, because they watch writes only. Registered for `sys_user` and `sys_session` by name, they read as a gate on reading those objects, and datasets that join a person left the SQL path.
+  - `@objectstack/service-analytics`: an object in `include` that only the engine may read takes a query off the SQL path only when the query reads that object.
+- e870cd7: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(plugin-auth): a sign-up in the Chinese Console gets the verification mail in Chinese
+  
+  The Console states its own language as `Accept-Language: zh-Hans`, and the auth mail knew only `zh-CN` and `zh`, so the mail went out in the deployment's default language. The request's language is now read through the platform locale table: `zh-Hans`, `zh-Hans-CN`, `zh-SG` and `zh-CN` all pick the Simplified Chinese mail for verification, password reset, magic link and the address-change notice. Traditional Chinese (`zh-Hant`, `zh-TW`) and a language with no mail template still take the deployment default.
+- 50c00ff: feat(approvals,auth)!: a banned person is no longer asked to approve
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says who a banned approver's slot goes to
+  
+  **BREAKING** for a caller that hands a request to a banned person, and for a step that counts on one: see below. An approval step that opens leaves out anyone whose ban is in force, whichever entry names them: a user, a record field, an expression, the submitter's manager, a team, a department, a position, a queue or a membership level. They cannot sign in, so their slot waited for good. When nobody is left, the step's `onEmptyApprovers` decides, and the administrators it may open on are read the same way. A delegate the banned person set is still asked. A ban changes no request that is already open; a later renewed look-up of its approvers leaves the person out.
+  
+  **A step that asks everybody then asks one person fewer**, and a `minApprovals` larger than the number of slots left is lowered to that number. One case waits instead: a team, a department, a position or a membership level whose people are all banned, beside other approvers, keeps its slot as one nobody is in does, and a step that needs it waits until an administrator reassigns it or the position gets another holder. To keep a second signature, name somebody else before or after the ban.
+  
+  **Reassign now refuses a banned person** with `VALIDATION_FAILED` and says so; before, it accepted them and the request waited on somebody who cannot sign in. A decision output that names a banned member of the request's organization is refused too, and an escalation that leads only to banned people keeps the approvers and tells them. To hand a request to that person, end the ban first.
+  
+  **Set Manager** still accepts a banned person. `POST /api/v1/auth/admin/set-user-manager` then answers `data.outcome: 'manager_banned'`, and the console shows a warning instead of "Manager updated".
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata spelling changes: every approver entry stays valid as written, and who is asked depends on which people are banned when a step opens, which no rewrite of the source can answer. -->
+- e492bc6: fix(plugin-auth): a calendar subscription shows the name of the record its title field points at, not the record's id
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A calendar view whose title field points at another record (a lookup, master-detail, user or parent field) gave a subscription whose events were titled by that record's id. Each event now has the record's name, read as the owner of the link, in one query for the whole feed.
+  - Where the owner may not read that record or its name, or the record is deleted, neither its name nor its id is in the feed: the event has its own record's name. A field that holds several records does the same, as the calendar on screen does.
+- 81a66a5: feat(auth): the register page can show the application a visitor came to get
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - `features.signUpOffer` on `GET /api/v1/auth/config`, and the host option `AuthManagerOptions.signUpOffer` behind it, take an optional `application`: a `heading` (at most 80 characters), and optionally a `tagline` (at most 160) and an https `iconUrl`. The host resolves the words in the request language.
+  - With an `application`, the Console's register page is a two-column card on a wide screen: the icon, heading, tagline and the offer's lines on the left, the form on the right. On a phone it is one centred column. The brand row above the card goes, and the footer says "Powered by" and the product name. An icon that does not load is left out.
+  - Without an `application`, and for an invitation sign-up or a deployment's first owner, the page keeps its layout.
+  - `RegisterForm` takes `hideHeader`, for a page that draws its own heading.
+  - The password placeholders on the register form are shorter in every language, so a phone no longer cuts them off.
+- 1825048: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  After the records of removed directory ids are dropped, `directoryDoor().removedIds()` of the `auth` service answers `listOwed`, which names the last drop, and `confirmList()` takes that name with the confirmation. A platform administrator who confirms a list that was made before a later drop is refused with `list_unconfirmed`, so the sync reads the directory again and shows a new list. `listOwed` is `null` when no list has to be confirmed.
+  
+  An error of the crypto provider is logged in the platform's own words, and the log says whether the key is missing or the provider did not answer.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [fdda891]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [24c595b]
+- Updated dependencies [8296b7c]
+- Updated dependencies [4726a12]
+- Updated dependencies [2a8516c]
+- Updated dependencies [404eae1]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [ae75db0]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3287297]
+- Updated dependencies [2db828a]
+- Updated dependencies [9d3e216]
+- Updated dependencies [bf7eb47]
+- Updated dependencies [818cffa]
+- Updated dependencies [01c9835]
+- Updated dependencies [75a9c93]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [a83771c]
+- Updated dependencies [b81fad2]
+- Updated dependencies [5fe871a]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [719a504]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [cd6d813]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [667afd3]
+- Updated dependencies [f595b5b]
+- Updated dependencies [fd8c895]
+- Updated dependencies [50c00ff]
+- Updated dependencies [6be4052]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [5a2a148]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [f07a26f]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/rest@19.2.0
+  - @objectstack/service-messaging@19.2.0
+  - @objectstack/platform-objects@19.2.0
+  - @objectstack/plugin-hono-server@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

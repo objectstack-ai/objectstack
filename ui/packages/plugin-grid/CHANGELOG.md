@@ -1,5 +1,360 @@
 # @object-ui/plugin-grid
 
+## 19.2.0
+
+### Minor Changes
+
+- b105abe: feat(ui): a bulk action's confirmation can say the total of the ticked records
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #48427
+  
+  - A bulk action's `confirmText` takes `{{ sum.<field> }}`, the total of a numeric field of the view's object over the records the run covers: `Mark {{ count }} invoice(s) as paid, {{ sum.total }} in total?`. The field need not be a column of the view.
+  - The total is written as the list writes the field. Amounts in different currencies, or quantities in different units, are never added: each currency or unit gets its own total (`$100.00 + €50.00`).
+  - A field that cannot be totalled (misspelled, not numeric, or not readable by the user) prints `—`, and the browser console names the field and the reason.
+  - A param named `sum` keeps the name, so a sentence that already reads `{{ sum }}` is unchanged.
+  - `@objectstack/spec` exports `BULK_CONFIRM_SUM_ROOT`, and `bulkConfirmTemplateRoots` answers `sum` last. `@object-ui/core` exports `bulkConfirmSumFields` and `replaceBulkConfirmSums`.
+
+### Patch Changes
+
+- 1642473: fix(plugin-grid): the import preview names a column of the lines as the mapping step does
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - With a saved mapping whose file brings documents with their lines, the preview showed a line's column under its bare label, so a document's "Name" and a line's "Name" had one heading. The preview now names the line's object first, as the mapping step does ("Order line · Name").
+  - The row errors of such an import, in the check, in the result and in the file of failed rows, name a field of the lines the same way.
+  - An import without lines is unchanged.
+- a5a087c: fix(plugin-grid): the import wizard brings the validation result into view and keeps the keyboard on "Validate data"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - When "Validate data" has checked the rows, the wizard scrolls the result into view. It used to be drawn below the visible part of the preview step.
+  - The "Validate data" button keeps the keyboard focus while the check runs and after it. It used to lose it, and the keyboard started again outside the step. A press while a check runs asks nothing more.
+- 27aab87: fix(ui): a form says a wrong phone number before it is sent, and an untouched stored value no longer stops a save
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A `phone` field is checked in the browser by the pattern the server uses, on a record form, a public form, an inline grid cell and an action's dialog. A wrong number is told under its field on the first submit, together with the form's other errors, in the 11 languages of the console. What the server accepts and refuses has not changed. In an action's dialog the check comes before the action runs, as it does for an email and a web address, so the dialog also refuses a phone parameter that the action's API would take as plain text.
+  - On an edit form, a stored phone, email or web address that breaks its format no longer stops a save of other fields when nobody changed it. The save leaves it out, and the server does not check it. A changed value is checked as before, and a required field still has to be filled.
+  - `@objectstack/spec` exports `PHONE_FIELD_VALUE_RE`, from `./data` and `./browser-safe`.
+- 39a473a: fix(console): a public form shows every error at once, under its field
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A public form, and a form opened by an action, no longer shows the browser's message bubble. One submit now writes every error the page can judge under its field, moves focus to the first one, and says beside the button how many fields are left to fix. The "Required: …" banner and toast that repeated those messages are gone; the banner for a refusal by the server stays.
+  - A date or a location the box cannot read is refused. Before, the page showed the text and submitted the field as empty.
+  - Web addresses, text length and decimal places are checked before the form is sent, by the rules the record form uses. An edit does not check a stored value nobody changed.
+  - `@object-ui/components` exports `readControlRefusal`, its type `ControlRefusal`, and `INVALID_INPUT_REPORTING_WIDGET_TYPES`; `@object-ui/fields` exports `fieldRuleRefusals` and its type `FieldRuleRefusal`. They are for a form that draws its own rows.
+- c9bb544: fix(spec): a refused field value is explained in all eleven platform languages
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  The platform's own sentences for a refused field value or import row existed in English, Simplified Chinese, Japanese and Spanish. A reader in Arabic, French, Brazilian Portuguese, Russian, German or Korean got the English sentence, and a Traditional Chinese reader got the Simplified one. `BUILTIN_VALIDATION_MESSAGES` now holds all 80 entries in every language of `PLATFORM_LOCALES`, under the new keys `zh-Hant`, `ar`, `fr`, `pt-BR`, `ru`, `de` and `ko`. The four existing languages read as before, and a deployment's own `validation.field.*` translation still wins over the built-in sentence.
+  
+  A client that compares `message` with the English text for one of these languages now reads the translated sentence. Branch on `code`, which is unchanged.
+  
+  The import wizard puts the row numbers of these sentences on the rows of the person's own file in every one of the eleven languages.
+- 9e695fb: feat(actions): an action's dialog asks for a param, and requires it, by what is entered in another
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - An action param takes `visibleWhen` and `requiredWhen`, the keys a form field has. `record` is what is entered in the dialog, by param name, and `current_user` is the person running the action: `visibleWhen: "record.reason == 'duplicate'"` with `required: true` asks for the other ticket only when a ticket is closed as a duplicate, and then requires it.
+  - The dialog of one record, the dialog of several selected records and the server judge the two alike. While a param is not asked for, it is not required and its value is not sent; choosing back shows what was typed. A call that sends a value for such a param is refused with `400 VALIDATION_ERROR`, and the message names the condition.
+  - `visible` still says who is offered a param, and reads the page, not the dialog. A `visible` that reads `record` keeps its param always shown, as before, and the metadata check now warns about it and names `visibleWhen`.
+  - The metadata check refuses a condition that reads anything but the action's own params and the person, that fails while a param is empty, or that reads another in a circle.
+  
+  An action that uses neither key behaves as before. Nothing to do.
+- c0fc4f4: fix(plugin-grid): the dialog for several selected records hides a param its `visible` hides
+  
+  An action param that its `visible` predicate hides in the dialog of one record was still asked for when several rows were selected. It is now left out there too: it is not drawn, its default is not sent, and a `required` one no longer holds back the run. A predicate that cannot be evaluated shows its param, as in the dialog of one record.
+- 665a296: fix(ui): a country code reads as the country's name in lists, groups and filters
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A text field with `valueDomain: 'iso_3166_alpha2'` shows the country's name in the reader's language in list cells, cards, related lists, dashboard tables and the record page, under the name the form shows. Before, only the form did; everywhere else read `FR`. A value that is no country code is shown as stored.
+  - The record page follows the form for every text field with a `valueDomain`. A country code is edited in place with the country picker, and a currency code (`iso_4217_currency`) reads "EUR — Euro" and is edited with the currency picker. Before, both were plain text boxes that took any text and let the server refuse it, and the currency read "EUR".
+  - Grouping by such a field heads each group, and each kanban swimlane, with the country's name. Grid groups are ordered by that name.
+  - A filter on such a field offers the country list, searched by name, English name or code, and still stores the code. It takes the operators of a select; a saved filter that searches part of the text keeps working.
+- 3d54f13: feat(console): on a development server, an open page shows what `os sync` or `os push` published, without a reload
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **On a server in development** (`os dev`), a page that is open in a browser takes up what was published, by `os sync`, `os push`, Studio in another tab or an API call, and what `os dev` rebuilt from the source files: the menu, lists, records, forms, pages, dashboards and reports of the app, and the editors of Studio. It reads again in place, in about half a second. Input that is not saved stays, and a form or an editor that holds some takes the change up once it is saved or taken back.
+  - **On every server**, an open list shows a new column and an empty form a new field as soon as they are published in the same tab, by the assistant beside the page for example. They used to wait until the page was opened again.
+  - The Console that `os dev` serves listens to the server's stream, `/api/v1/dev/metadata-events`. Before, only a Console under Vite did, and it reloaded the whole page. A hidden tab closes its stream and reads what it missed when it is shown, and so does a tab whose server restarted. In production there is no stream, and nothing is sent or listened to.
+  - The stream announces published items with a `reload` event whose `reason` is `published`, and each of its events carries a `revision` that moves with every announcement.
+  - New exports: `notifyDefinitionsChanged`, `useDefinitionsRevision` and `keepSameDefinition` from `@object-ui/react`, and `emitMetadataRefresh` from `@object-ui/app-shell`. `useSettledSchema` reads its definition again when definitions changed.
+- b832d49: fix(ui): a date on a phone's list card carries its field's label
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - On a phone, a list draws each record as a card. A date, or a date and time, on that card now has its field's label before it, so a reader can tell which of the record's dates it is. Names, texts and badges stay without.
+  - The date is never cut: where the label and the date do not fit on one line, the date moves under its label.
+- f6cdfaf: fix(ui): a bulk action that runs once for the selection no longer counts a paused or refused flow as succeeded
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A bulk action with `execution: 'aggregate'` whose flow stops at a screen now reports its records as waiting for input, also after the person cancels that screen. Before, the result said that all of them had succeeded.
+  - When the flow ends `refused`, the result counts the records as refused and shows the flow's sentence once. Before, it said that all of them had succeeded, with the sentence in a second window on top.
+- 2437943: fix(ui): the import dialog takes an option by the label its author wrote, in a console of any language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The import dialog's preview no longer refuses a choice written as the app's author labelled it ("On Hold") when the console shows that choice in another language ("已暂停"). The server always took such a cell, but the dialog marked it as not allowed and offered to import 0 rows.
+  - The preview also takes a choice's stored value in any letter case (`CN` for `cn`), as the server does.
+  - `ObjectStackAdapter` has one more read, `getAuthoredObjectSchema(objectName)`: the object in force, with its labels as written instead of translated.
+- 750145f: fix(console): an amount typed with too many decimal places is refused, never stored rounded
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - An amount typed with more decimal places than its currency has (10.999 dollars) used to be stored as another number (11), without a word. A list cell, a form, a field edited in place on the record page and the record page's own edit state now all say how many places the amount takes, keep what was typed and send nothing.
+  - An amount stored with more places than that is the record's own: it is never refused while it is left as it is, so the other fields of the record still save.
+  - The places follow the currency: none for the yen, three for the Kuwaiti dinar. An amount whose record names no currency is not limited.
+  - `@object-ui/fields` exports `amountRefusals`, the one rule these editors share.
+- 8fd0f42: fix(ui): the import dialog no longer calls rows valid that the app can still refuse
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **What you see:** beside "Validate data", the import dialog now says that it checks every row
+    against the fields and the validation rules, and that the app's other rules can still refuse a
+    row during the import. The result says how many rows passed this check, and no longer that they
+    are valid. For a file whose rows make up documents, the counts below it are headed "What to
+    expect from the import". All languages of the console say the same.
+  - **What stays:** the check itself is unchanged.
+- Updated dependencies [e1d36f7]
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [fdda891]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [27b8969]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [7e7c522]
+- Updated dependencies [75e7010]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [05f40d8]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [8296b7c]
+- Updated dependencies [bb96735]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [bc9425a]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [19b3a05]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [eb32ecb]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [96c6120]
+- Updated dependencies [bad4860]
+- Updated dependencies [aa7ddab]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [68c857a]
+- Updated dependencies [ef38c19]
+- Updated dependencies [5276acf]
+- Updated dependencies [6faed66]
+- Updated dependencies [8b8f26c]
+- Updated dependencies [dac45cc]
+- Updated dependencies [664512c]
+- Updated dependencies [b0c4ac0]
+- Updated dependencies [6df145f]
+- Updated dependencies [276c32d]
+- Updated dependencies [9dfba4d]
+- Updated dependencies [479b934]
+- Updated dependencies [6f306be]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [15b9c8e]
+- Updated dependencies [cdb2e64]
+- Updated dependencies [dfd8b9c]
+- Updated dependencies [9d3e216]
+- Updated dependencies [01c9835]
+- Updated dependencies [6c12b7e]
+- Updated dependencies [75a9c93]
+- Updated dependencies [c2488a8]
+- Updated dependencies [3ae5b75]
+- Updated dependencies [99aab2b]
+- Updated dependencies [43c1aae]
+- Updated dependencies [5441211]
+- Updated dependencies [267772c]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [4193be5]
+- Updated dependencies [27aab87]
+- Updated dependencies [39a473a]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [b124dce]
+- Updated dependencies [4e954e0]
+- Updated dependencies [b81fad2]
+- Updated dependencies [6a8f881]
+- Updated dependencies [d531fa0]
+- Updated dependencies [6ce4b47]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [e6fa97d]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [a7f1dd2]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [79d54d5]
+- Updated dependencies [e695ce2]
+- Updated dependencies [306d68e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [98454d1]
+- Updated dependencies [65d1718]
+- Updated dependencies [65d1718]
+- Updated dependencies [ae00e2e]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [b66f79f]
+- Updated dependencies [2f5ccda]
+- Updated dependencies [6403dff]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [2b2fdbd]
+- Updated dependencies [2e31d94]
+- Updated dependencies [0790d3a]
+- Updated dependencies [723acd5]
+- Updated dependencies [9f11e99]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [6297f4d]
+- Updated dependencies [c559465]
+- Updated dependencies [fd8c895]
+- Updated dependencies [68ee6e5]
+- Updated dependencies [6e2a33c]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [8890a8a]
+- Updated dependencies [7548772]
+- Updated dependencies [665a296]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [0151091]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [33b2c23]
+- Updated dependencies [1d92ce2]
+- Updated dependencies [df901f7]
+- Updated dependencies [3d54f13]
+- Updated dependencies [60618ea]
+- Updated dependencies [a89456d]
+- Updated dependencies [6630475]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [01d0e5f]
+- Updated dependencies [0ba0e49]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [08e5053]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [1f0727c]
+- Updated dependencies [3fdfe7b]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [9b5c434]
+- Updated dependencies [5121f62]
+- Updated dependencies [540ddcb]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [64a5643]
+- Updated dependencies [3808ddb]
+- Updated dependencies [9aff31d]
+- Updated dependencies [f953682]
+- Updated dependencies [524c8da]
+- Updated dependencies [c446666]
+- Updated dependencies [81a66a5]
+- Updated dependencies [750145f]
+- Updated dependencies [8c2c781]
+- Updated dependencies [dd23f16]
+- Updated dependencies [8fd0f42]
+- Updated dependencies [a6d7a1c]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [78ab109]
+- Updated dependencies [3b1dfa9]
+  - @object-ui/i18n@19.2.0
+  - @objectstack/spec@19.2.0
+  - @object-ui/types@19.2.0
+  - @object-ui/react@19.2.0
+  - @object-ui/components@19.2.0
+  - @object-ui/core@19.2.0
+  - @object-ui/fields@19.2.0
+  - @object-ui/plugin-detail@19.2.0
+  - @object-ui/mobile@19.2.0
+  - @object-ui/permissions@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

@@ -1,5 +1,990 @@
 # @objectstack/objectql
 
+## 19.2.0
+
+### Minor Changes
+
+- 479b934: feat(metadata): the object read names the references a delete clears
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  `GET /meta/object/:name`, and an object in the app bundle, serve `clearedReferences` beside `cascadeDeleteObjects`: one `{ object, field }` for each field of another object that a delete of one of its records empties while the record holding it stays (a `lookup` or `tree` by default). A client can then say what a delete unlinks without a copy of the delete rule. A `restrict` relation and a required single-value field are not named, because they refuse the delete, and the list covers the deleted record only, not the records its cascade deletes.
+  
+  The list is filtered for the caller. A reference held in an object or a field they may not read is left out, and when that cannot be evaluated the key is absent. So a list, `[]` included, is what that caller may be told, not everything the delete clears, and an absent key never means that nothing is cleared.
+  
+  `IObjectQLEngine` gains the optional `getClearedReferences(objectName)`, which answers the unfiltered list. A door that serves it must filter it first. `MetaItemAnswerSources` in `@objectstack/rest` gains the optional `resolveClearedReferences`. A transport of your own that calls `createMetaItemAnswer` keeps compiling and serves no list until it supplies it.
+- 567fdbb: Clause-②: yes
+  Metadata-protocol: added
+  
+  The open work of an assignment rule may be a yes/no field alone, and a condition that cannot become a query filter now says what to write.
+  
+  An assignment rule that picks the least loaded member counts each member's open records by an expression. `!record.is_converted` was refused when the rule was saved, with `unsupported operator "."`, although the form writes it. It is now accepted, and so is `record.is_converted`. `!record.is_converted` counts the records answered "no"; a record nobody has answered yet is not counted. To count that one too, write `record.is_converted != true`. A field that is not a yes/no field still needs a comparison, and the refusal says which.
+  
+  Sharing rules and row-level rules still refuse a field that stands alone. Their refusal now names the part in the author's own words and gives the comparisons: `record.is_converted != true` ("not yes, or not answered") or `record.is_converted == false` ("answered no"). The other rows the condition builder writes are refused the same way: `size(record.tags) == 0` (write `record.tags == null`), `'a' in record.tags` (write `record.tags != null && record.tags.contains('a')`) and `date('2026-01-01')` (write `'2026-01-01'`).
+  
+  For code that calls the compiler: `compileCelToFilter`, `isPushdownableCel` and `lowerCelAst` accept a new option, `fields`, the declared columns of the object, as a record or a map of `{ type }` by field name (exported type `CelFilterFieldTypes`). With it, a field declared `boolean` or `toggle` may stand alone: `record.f` becomes `{ f: true }` and `!record.f` becomes `{ f: false }`, also under `&&`, `||` and `!( … )`. Without it a bare field is refused as before. `assignmentExpressionRefusals` takes the rule's object as an optional second argument, for the same purpose.
+- dfb8af1: fix(objectql): an assignment rule reads a field the new record leaves out as empty
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  Skills-docs: none — the formula skill already says that `has(record.f)` is always true on a server record and that an empty field is asked with `null`
+  
+  The condition of an assignment rule failed when the new record did not carry a field it names, so a rule such as "Priority is empty" matched a record that sent the field as `null` and skipped one that left it out. A public form leaves out every field the visitor did not fill, so its submissions met this most. Both now answer the same, as they do once the record is stored.
+  
+  | Condition, on a new record that leaves `priority` out | Before | Now |
+  |:---|:---|:---|
+  | `record.priority == null` | fails, does not match | matches |
+  | `record.priority != 'high'` | fails, does not match | matches |
+  | `!has(record.priority)` | matches | **does not match** |
+  | `has(record.priority)` | does not match | **matches** |
+  
+  **Rewrite a condition that asks `has()`.** `has(record.priority)` is now true for every field the object declares except one whose value comes later, such as a record number, a formula or the owning company, also where it is empty, as it already was where the record sent `null`. A rule with `!has(record.priority)` took the records that left the field out and now takes none of them, without a warning. Write `record.priority == null` for `!has(record.priority)`, and `record.priority != null` for `has(record.priority)`.
+  
+  **Check your rules after the upgrade.** A rule that asks "is empty" or "is not" can now take new records it used to skip, before a later rule or before they were left without an owner. Records that exist already are not routed again. To find submissions that were skipped, open the object's list and filter Owner by "is empty". Those that "In a queue" shows too are waiting in a queue; select the others and give them to a person or a queue with "Change Owner". A yes/no field nobody answered is empty, not "no": `record.urgent != true` takes both, and `!record.urgent` still matches neither and logs one warning.
+- 67b6eda: fix(objectql)!: a record without a company gets the company of its first owner
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: follow-up owed — `skills/objectstack-data/references/examples-objects.md` says that the company is written "once, at create"
+  
+  <!-- adr-0087: registered owning-company-filled-at-first-owner -->
+  
+  **BREAKING** for an organization with a business unit of kind `company`. An update that gives an owner to a record with an empty `owning_company_id` now writes the company in the same statement. Until now the company was written at create alone, so a web lead taken from a queue had none for good, and the managers of the company whose person took it did not see it.
+  
+  - **Which company:** the one a create would write for that owner: of the first source document in `owningCompany.inheritFrom` that has one, or of the master, else of the owner's primary unit. The person who writes is not asked, and needs no right to move records.
+  - **Every door:** taking from a queue, Change Owner, an edit, an import, an upsert, a batch, a flow, and an update of many records by a condition. The record's history shows the company beside the owner.
+  - **A record that has a company keeps it**, whoever its next owner is, also when it went back to a queue in between. Only Move to Another Company changes it.
+  - **Who sees the record changes:** the holders of the record scope `company` in that company see it from then on. The top of every group reads the records without a company, so the top of another group no longer sees this one.
+  - **An update that was stored can now be refused:** where a field or an index is `unique: 'company'` and the owner's company already holds the value, giving the owner answers `UNIQUE_VIOLATION` and the record stays as it was. A row rule whose `check` names the company judges the record with the company it gets, so it can refuse, or let through, an update it answered the other way before.
+  - **Two people at once:** the first one's company stays. On a database that cannot lock rows, the second update by id answers a conflict (409), and an update of many records leaves such a record out of its count.
+  
+  Fix: FROM a hook or a flow that writes the new owner's company after a record was taken TO none. One that chooses another company stays; where it waits for an empty `owning_company_id`, take that condition out, because the record has a company by the time it runs. A system write that gives an owner and wants no company sends `owning_company_id: null` beside it. Records that were taken before the upgrade are filled by `os migrate owning-companies`.
+  
+  The help of `owningCompany` in the Studio object form, in every language, says when the company is read.
+- 61fe86a: fix(objectql)!: a write refuses an address whose country code is no ISO 3166-1 alpha-2 code
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — `skills/objectstack-data/rules/field-types.md` lists `address` and teaches no value of `countryCode`, and `references/seeds.md` already says that a seed row passes the same field validation as a user's insert
+  
+  <!-- adr-0087: registered seed-address-country-code-refused -->
+  
+  **BREAKING** accept-set narrowing of every write of a record: create, update, batch, import, seed, hook and flow. The write answers `400 VALIDATION_FAILED`, with the field code `value_domain` on the address, `{ valueDomain: 'iso_3166_alpha2', part: 'countryCode' }` in `constraint`, and a sentence that names the field, the part and the value. No switch restores the old behaviour. `@objectstack/objectql` takes a `minor`: a seed record is authored metadata, and its values are held to the same rule.
+  
+  Until now `UK` or `fr` was stored. Where an app copies the code into a field with `valueDomain: 'iso_3166_alpha2'`, every later save of the record was then refused, and the message named that read-only field.
+  
+  - **Taken:** the officially assigned codes, in capitals, exactly as a `text` field with that `valueDomain` takes them. Nothing is trimmed, upper-cased or guessed from a name. An address without a `countryCode` is accepted as before.
+  - **Unchanged:** a stored wrong code stays as it is, and holds up no edit that does not change it, also where the update sends the address with that same code. An update of many records by a condition is refused whatever they hold. A `readonly` address written by the system is not judged, as its other limits are not. A restore from the recycle bin puts a record back as it stood.
+  - **A stored wrong code is not repaired by itself.** A field that copies it still refuses the record until the country is picked again. Cloning such a record is a create, so it is refused until the clone names a right code.
+  - **Import:** the preview names the same rows as the import. A file that holds `UK` is read with a mapping whose `valueMap` turns it into `GB`.
+  - **Seed records:** `os validate` and `os build` do not judge an address. The seed load drops the one record, logs the field, and writes the others.
+  - **Defaults:** a create that takes a field's `defaultValue` is refused when the default holds a wrong code. `os validate` does not name such a default.
+  
+  Fix: FROM `countryCode: 'UK'` TO `countryCode: 'GB'`, FROM `'fr'` TO `'FR'`, FROM `'USA'` TO `'US'`. A country outside the standard goes into `country` as a name, with no `countryCode`.
+  
+  `@objectstack/spec`: the sentence in every built-in language. A deployment can override it as `validation.field.address_country_code`.
+- 5b4ba4c: feat(objectql): a currency field can refuse an amount with more decimals than its currency has
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — no published skill says what a typed amount with too many decimals gets; the field rules list the keys of `currencyConfig`, and the new one is optional
+  
+  A `currency` field takes a new key, `currencyConfig.maxDecimals`:
+  
+  - `'currency'`: a write of an amount with more decimals than its currency has is refused, `VALIDATION_FAILED` with a `max_scale` error on the field, such as 10.005 in USD or 10.5 in JPY. The rule is the same for the API, an import, a flow, a hook, an action and sample data. The amount is never rounded.
+  - `'any'`: more decimals are meant, such as a unit price of 0.0125 USD, and the amount is stored as sent.
+  
+  With `'currency'`, a save that changes only the currency is refused too when the new one cannot hold the stored amount: 10.125 KWD does not become 10.125 JPY. An amount that stays as it is stored passes, so a record from before the declaration can still be edited and restored.
+  
+  A field that does not declare the key works as before: the server stores the amount as sent. The key is refused on a formula, on a roll-up and on a field with an `expression`, whose amounts the server computes.
+
+### Patch Changes
+
+- 41da329: refactor(core,objectql,plugin-security,plugin-sharing,service-knowledge,service-storage)!: the branches of the retired tenancy posture `group` are gone
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches the posture
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, metadata value or stored row changes; what leaves is one optional input of an exported function of `@objectstack/core` and the branch that read it, for a posture that a deployment cannot start with -->
+  
+  **BREAKING** for a host that calls the code itself. `TenantLayer0Input` of `@objectstack/core` has no `accessibleOrgIds` any more, and `computeTenantLayer0Verdict` no longer answers `organizations`. Fix: delete `accessibleOrgIds` from the call. Under `single` and `isolated` it was never read, so the answer stays the same.
+  
+  Nothing changes for a deployment. `OS_TENANCY_POSTURE=group` is refused at start with the same message as before, and `single` and `isolated` answer as before. A host that registers a `tenancy` service of its own and lets it answer `group` now gets the rule of `isolated`: the active organization. On such a host an API key that names no organization is refused with `organization_required`, and `servedOrganizations` answers the active organization alone. Fix: answer `isolated`; "Moving a `group` deployment" in the tenancy modes page says what to do with the organizations.
+  
+  The adapter contract of `@objectstack/service-knowledge/testing` runs its organization case under `isolated`, no longer under `group`. An adapter that passed before still passes.
+- 67a44af: fix(metadata-protocol): a restart no longer asks to delete an app's own item that shares its name with another package's item
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An app made in Studio can hold a flow, page, action or hook under a name that another installed package ships. Both are served and both run. At every restart, two log lines said otherwise about the app's own item, and both were wrong:
+  
+  - `[metadata_sealed_overlay_unserved]` said that no read serves the stored row, and how to delete it.
+  - The upgrade report counted such a flow among the stored flows that never run, and did the same for a flow customized in the package's own `<X>.custom` package.
+  
+  Neither names these items now. Nothing was deleted or switched off by either line, and no stored row changes. A row that really is not served is still named, with the same words. That line now comes at the end of the start, once every installed package is back.
+  
+  `@objectstack/plugin-security` now depends on `@objectstack/metadata-protocol`, which `@objectstack/objectql` already brings.
+  
+  `loadMetaFromDb` of `@objectstack/metadata-protocol` takes `{ holdSealedOverlayReport: true }`, for a host that registers packages after the load: the line is then not written by the load, and is returned as `sealedOverlayReport` for the host to call. Without the option nothing changes.
+- 85a7bb0: fix(cloud-connection)!: a package with a menu entry that saving the app would refuse is no longer installed
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says what the install door does with a broken menu entry
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling or stored shape changes: the schema is the one a save has always been judged by. What narrows is which packages the install door takes, and nothing that is installed already is read or rewritten. -->
+  
+  **BREAKING** `POST /api/v1/marketplace/install-local` refuses a package whose app has a navigation entry that fails the app schema, with `422 INVALID_METADATA`. The message names the app and the entry, `error.details.refusals` lists every menu at fault, and nothing is installed or written. A dry run answers the same. Until now such a package was installed and the app was served with the broken entry.
+  
+  - **Judged:** the `navigation` and `areas` of every app in the package, nested entries included, and the items of its `navigationContributions`. A package with any other fault in an app is installed as before.
+  - **An unmanaged install** already refused a broken app, but only in the middle of the copy, which it then rolled back. It now refuses before the first write.
+  
+  Whom this reaches: packages whose artifact was made by hand, and packages built on an older release under a rule that has been tightened since. `os build` refuses such an entry today.
+  
+  FROM a package with a refused entry TO one that installs: repair the entry the message names, build the package on the current release, and publish it again. An export file (`os package export`) carries contributed menu entries unchecked, so one that holds a refused entry is no longer installed either. Whoever holds such a file exports the author's repaired version, or repairs or removes the named entry in the file's `navigationContributions`. An older version that is installed already goes on running, and it still loads at a restart: only its install, its reinstall and its upgrade to another broken version are refused.
+  
+  The log now also reports a broken `navigationContributions` entry of an installed package at the start, as `[metadata_spec_invalid]`. It reported only the apps.
+- b7206da: fix(metadata-protocol)!: a permission set saved into a package is refused or lands the same way, whatever another package has stored under the name
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill describes a permission set that the environment holds under no package
+  
+  **BREAKING** for a save of a new permission set into a package, where the environment has a set of that name that belongs to no package, and exactly one other package has stored a set of the name too. That save landed. It is now refused with `422 NAMESPACE_CONFLICT`, as it always was without the other package's set, and a disabled package makes no difference. Fix: save the set under another name.
+  
+  The same rule holds where a stored version goes live. A draft of such a set, saved in an earlier release and not yet published, can no longer be published, and a publish of all the drafts of its package stops at it. Fix: save the set under another name and discard the draft. A revert of a package's commit no longer brings such a set back after it was deleted.
+  
+  - The environment's set no longer stops a package from editing a set that the package has stored already. Before, such an edit was refused as soon as a second package had stored a set of the name.
+  - No grant reads another set than before. A set that the refused save stored in an earlier release stays, and its package can edit it again.
+  - The refusal offers to delete the environment's set only where no package has stored the name, because a delete that names no package removes the package's set first. Beside one package's set it now names the environment as well. Both hold for the refusal of a capability too.
+  - `@objectstack/core` exports the rule: `packagelessRowOwner` and `packagelessRowStandsAgainst`.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is one save at the metadata door, and a set already stored is served and edited as before -->
+- 11ce6fe: Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) the change judges one character in the values of records; no metadata an author writes changes, so there is no metadata to migrate -->
+  
+  **BREAKING** A value of a text field type that holds the NUL character (U+0000) is refused on every database: `400 VALIDATION_FAILED`, `invalid_format` on the field. PostgreSQL refused it already, because its text cannot hold the character; SQLite and MySQL stored it. It holds for every text type (`text`, `textarea`, `email`, `url`, `phone`, `password`, `markdown`, `html`, `richtext`, `code`, `signature`, `qrcode`). Send the value without the character. A row that holds one already is read as before, and a write that leaves that field out is accepted. An import fails only the row that carries the character, and names the field. A write in the system context is as before, also where a flow with `runAs: 'system'` or an elevated hook passes on a person's text: it is not judged, SQLite and MySQL store it, and PostgreSQL refuses it. The same holds for the platform's own records (a job's error, a mail's body, an inbox message). The record `id`, a field named `created_at`, `created_by`, `updated_at` or `updated_by`, and a field flagged `readonly` or `system` are not judged either. `os validate` and `os build` fail on the character in seed data, which the seed load, a system write, still stores on SQLite and MySQL.
+  
+  The answer of a webhook receiver is kept with the character replaced (U+FFFD). On PostgreSQL such an answer could not be recorded, so the delivery was sent again.
+- 3a9ac08: Clause-②: no
+  Metadata-protocol: none
+  
+  The start log no longer advises dropping the column of a field added in Studio.
+  
+  At every start the log named the columns of fields that people had added in Studio, and the indexes of those fields, as "in the database but not in metadata", with `os migrate apply --allow-destructive` to drop them. The schema was compared before the saved changes were read. These findings now wait until the saved changes are in place. `os serve`, `os dev`, and the `os migrate` commands that start the app all behave the same.
+  
+  A column or an index that nothing declares is reported as before, once, with the same command.
+  
+  When a start cannot read all the changes saved in Studio, or the schema sync of a table fails, it is not known what uses the column. The line then says to keep it, gives the reason, and names no command.
+  
+  No table is changed by this, and `os migrate plan` and `os migrate apply` decide as they did.
+- 8c1dfcb: fix(packages): Installed Apps shows a published package before the restart that loads it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `GET /packages/summary` serves the same packages as `GET /packages`. It left out a package that `POST /packages/publish` stored and the running server had not loaded, so Setup → Installed Apps did not show it until the next restart. The list now shows it as waiting for a restart, or as refused with the server's reason.
+  - Opening such a package in App Studio says that it waits for a restart, or was refused, instead of "Package not found".
+  - Uninstalling an app whose `.custom` package holds changes is refused with a `409`. When the server has not loaded that `.custom` package, the refusal no longer sends you to an export that answers `404`: it says to restart the server first, or, for one the server refused to load, to publish a version it can load.
+  - `@object-ui/i18n`: the `studio` language pack has eight new keys: `engine.packages.notLoaded.waiting`, `engine.packages.notLoaded.refused`, `engine.packages.notLoaded.waitingDetail`, `engine.packages.notLoaded.refusedDetail`, `engine.packages.notLoaded.reason`, `engine.studio.notLoaded.waiting`, `engine.studio.notLoaded.refused` and `engine.studio.notLoaded.openInSetup`.
+- af22a25: fix(objectql): a roll-up total no longer counts a line that another save had just moved to that parent
+  
+  When one person moved a line from parent X to Y, and at the same moment another person deleted the line, changed it by a condition, or saved it whole with the parent X it had, the stored total of Y kept counting the line until a line under Y was saved again. Nobody was told. A delete, an update by condition and a whole save by id now know which parent the line had when they landed, and recompute that parent too. It holds on its own and inside a transaction, on PostgreSQL, MySQL and SQLite.
+  
+  What it costs, only for an object that a roll-up reads:
+  
+  - A delete by id, a whole save by id, and a write by condition of one line whose hooks had it read: no statement more. The statement compares the parent that was read, and only when the line has another one by then is it read again under a lock and written once more.
+  - An update or delete by condition without hooks and outside a transaction: the read it made before is made under a lock, so a transaction is opened around the read and the write.
+  - A driver without row locks (memory, MongoDB, remote Turso): an update or delete by condition of two or more lines whose after hooks had them read, and a delete by condition that first looks for the records that refer to the lines, send two reads where they sent one.
+  
+  One case stays: a whole save by id on a driver without row locks still does not know that the line was moved in between. Neither does an `increment` whose row could not be locked.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 15ebac5: fix(objectql): a computed multiple select is stored as a list on an update too
+  
+  A multiple select can take its value from an `expression`. Where the expression gives one value, a new record stored it as a list and an update by id stored the bare value. The "contains" filter did not find such a record. A computed list also counted as changed on every save, so a record that held an option since taken off the list refused every edit, even one of another field.
+  
+  - One computed value is stored as a list on every write: a create, an update by id, an update by condition and a recompute.
+  - A computed list with the same members in the same order as the stored one is no change. It is not written, and not checked against the options again. An edit that gives the field a new value is checked as before.
+  - A value sent for the field that is the computed one, as a list or bare, is no longer reported as replaced, and `strictReadonlyWrites` no longer refuses it.
+  
+  A record stored bare before this release keeps the bare value until it is next updated by id, whatever field that update changes. An update by condition repairs it only where it changes the computed value. `os migrate stored-expressions` counts such records, and stores the list in all of them with `--changed --apply`.
+  
+  Clause-②: yes
+  Metadata-protocol: none
+- 15ebac5: fix(objectql): the check before a save leaves a locked field out, as the save does
+  
+  An update takes out a value sent for a field that its `readonlyWhen` rule locks, and only then computes and checks the record. `validate()` and the dry run of an import kept the value. So they could refuse a record the update saves: a total computed from the locked field was over its limit, for example.
+  
+  - `validate()` in `update` mode now judges each `readonlyWhen` lock on the stored record, its header record and the values the update computes, before it checks the record. It names the field in `droppedFields` with the reason `readonly_when`, as the update does. The dry run of an import reports the same per row.
+  - A lock that cannot be evaluated is answered with the update's refusal.
+  - A lock that reads a stored value the caller cannot read, on the record or on its header record, is not judged. The field then stays in the check as sent and is not named in `droppedFields`, so the save may still leave it out.
+  
+  The primary-key strip is still not part of the check.
+  
+  Clause-②: yes
+  Metadata-protocol: none
+- 1bfadf1: fix(i18n): a translation a company stored is shown instead of the label it changed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  A company renames a field of an installed app to `Full name` and stores `姓名` as its Chinese name. The server answered `Full name` to every reader, Chinese ones too: in the object it serves, in the error for an empty field, in the header of an exported file. Now a reader of Chinese gets `姓名`, and every other reader `Full name`.
+  
+  | The field was renamed, and for the reader's language | Before | Now |
+  |---|---|---|
+  | nothing is stored | the new name | the new name |
+  | the package ships a translation of the old name | the new name | the new name |
+  | an installed package gave the new name and ships its translation, and nothing is stored | that package's translation | that package's translation |
+  | an installed package gave the new name, and a translation is stored in the environment | **that package's translation, or the new name where it ships none** | the stored translation |
+  | the company gave the new name, and a translation is stored in the environment | **the new name** | the stored translation |
+  | it is the language the object is written in | the new name | the new name |
+  
+  The same holds for the other changed texts of an object: its own name and description, a field's help, an option, a list view, a related list and the message of a validation rule. The error for a rejected write and the rule served with the object show one sentence.
+  
+  An object that was read in Chinese and saved back keeps `Full name` as its name. The translation is not written in its place.
+  
+  **What to do after the upgrade.** A translation that was stored before a later rename is shown again, for it is stored for that field, not for one wording. Where a renamed text now reads as an older name in some language, change the name in App Studio in that language, or delete the text from the `translation` item that holds it.
+  
+  **For code that provides the `i18n` service.** `II18nService` has a new optional method, `getAuthoredTranslations(locale)`: the stored translations of one language, without the shipped ones. Both engines of the platform have it. With a service that lacks it, a changed label is shown as written in every language, as before.
+- 556bb39: fix(recycle-bin): an optional link of a restored record comes back empty when its record is gone
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-interface-only ui/packages/i18n/src/locales/en.ts#TranslationKeys) the key type of the console's own translation catalogue: no Zod schema, no spec declaration and no stored metadata reads it, so the compiler is the channel that reaches every caller -->
+  
+  A record in the recycle bin kept its links while the records they point at were deleted. Restoring it brought back an optional link to a record that no longer exists, and nothing said so.
+  
+  - An optional `lookup` or `tree` field whose record is gone now comes back empty. A `lookup` with `multiple: true` loses only the records that are gone. A required lookup refuses the restore when none of its records is left, and comes back as it was otherwise, as before.
+  - If the other record is in the recycle bin too, restoring it fills the link again, unless somebody changed the field since. The bin is searched up to 2,000 entries for a record that went as a line of another one.
+  - The answer of a restore has a new optional key, `emptied`: a list of `{ object, id, field }`, one for each field that lost a record, also a multi-valued one that still holds others. It is absent when there is none. A field the caller may not query is left out. `RecycleBinRestoreReport` in `@objectstack/client` declares it.
+  - In the Console, the message after a restore names the fields of that list.
+  - `beforeRestore` and `afterRestore` hooks, roll-ups and the `data.record.restored` event read the record with those fields empty.
+  
+  Columns the platform fills in (who created a record, who owns it, its organization) and `user` fields come back as they were, and so do an optional link whose store cannot be read at that moment and the lookup of an amount's `homeAmount.rateFrom`, since emptying it would change the exchange rate of the amount. Records restored by an earlier version are not changed.
+  
+  The strings of Setup's Cloud Connection panel (`cloudConnection.*`) left the language packs (all eleven) for the lazy namespace `@object-ui/i18n/namespaces/settings-pages`, to keep the Console's first load under its size limit: the English pack's chunk goes from 80,606 to 80,182 gzipped bytes. The panel shows a skeleton until its strings are in. Every string is still in every language and no text changed.
+  
+  **BREAKING** (`@object-ui/i18n`, TypeScript and the pack modules): the package entry's `en`, the exported `TranslationKeys` (`typeof en`) and the pack modules `@object-ui/i18n/locales/<code>` no longer hold `cloudConnection`. A `t()` call that names one of its keys still compiles, since its key is a `string`. A component outside those pages that reads one calls `useSettingsPagesNamespace()` (from `@object-ui/i18n/namespaces/settings-pages`) and renders it once the answer is `ready`; code that reads the catalogue objects directly imports the language from `@object-ui/i18n/locales` instead (`builtInLocales`, or one by name, such as `en`), where each is complete.
+- fef6f8c: fix(core): a request that sends no language is answered in the app's default language, not in English
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a request sends no `Accept-Language` and nobody set a language in the Localization setting, its language is now the app's declared `i18n.defaultLocale`. It was the setting's built-in `en-US`, so an app with `defaultLocale: 'zh-CN'` answered an API client's refused action in English beside texts in Chinese. Refusals, texts marked `locale: 'caller'`, validation messages and translated option labels now follow the app's default for such a request, over REST, over MCP, and for an AI client connected over stdio. A flow such a request starts keeps that language.
+  
+  Nothing changes for a request that sends `Accept-Language`, for an organization with a language set in Localization, for a deployment that sets `OS_LOCALIZATION_LOCALE`, or for an app that declares no default language or declares `en`: those read as before. To keep English for API clients of an app with another default, send `Accept-Language: en`.
+- 224fb08: feat(objectql,driver-sql): a grouped query takes `orderBy`, `offset` and `limit` beside `having`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  "The top five regions with more than 10,000 in sales" is now one query, and one statement in the database: `POST /api/v1/data/OBJECT/query` with `groupBy`, `having`, `orderBy` and `limit` answered `400 INVALID_QUERY`, and so did an `offset` beside `having`. The order, the page, `total` and `hasMore` are of the groups `having` keeps.
+  
+  - It works for a `having` that compares number columns of the row (a count, a sum, an average, the smallest or largest number) with numbers, or tests any column for a value, under `$and`, `$or` and `$not`.
+  - Beside any other `having`, such as a condition on text, a date or another column, an `orderBy` or an `offset` is still refused, and the message names the condition. Put a condition on a grouped field in `where`.
+  - A `limit` alone beside a `having` of the first kind now answers the first groups by the grouped fields, ascending, as it does without `having`, so it agrees with the pages an `offset` reads after it. It answered them as the database gave them before.
+- e1bcb2f: fix(import): the dry run and the import refuse the same row for a taken value, and both name the field
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - **The same row is refused.** In an upsert, one row can create a record with a unique value and a later row can update a stored record to that value. Where a row between them, or the later row itself, named a record of the same object that had to be looked for twice, the import refused the later row and the dry run the first one. The dry run now judges the rows in the order the import writes them. The number of refused rows was right before, and no wrong value was written.
+  - **The field is named.** A taken value of a field that is unique inside a company (`unique: 'company'`) was refused with "A record with this value already exists" and no `field`. The refusal now names the field, on SQLite, PostgreSQL and MySQL, in an import and in every other write. A key of several fields is named by their labels in the sentence. The company itself is not named.
+  - On MySQL a field with another `unique` scope is still refused without a `field` by the import, because MySQL does not state the column.
+  - New exports: `uniqueViolationIndex(error)` in `@objectstack/types`, the name of the unique index a database refused; `buildIndexName` and `companyKeyColumns` in `@objectstack/core`, which `@objectstack/driver-sql` names its indexes with. No index gets another name.
+- 3680894: fix(metadata,objectql)!: two metadata files that carry one name are refused, and a server with such a pair does not start
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling, export or stored shape is removed or renamed, and no stored row is read or rewritten by an upgrade. What narrows is which set of files on disk the file loader accepts; the fix is to delete or rename one file, which no conversion can choose. -->
+  
+  **BREAKING** for a host that reads its metadata from files (`filesystemLoader: true`, off by default, or `NodeMetadataManager` used directly). Two things that were accepted are refused, and one reload behaviour changes. No switch restores the old behaviour. It ships as `patch` because it is not a metadata-protocol change.
+  
+  - **Two files that carry one `name`.** With `object/sales/one.object.json` and `object/crm/two.object.json` both named `account`, one of them won by the speed of the disk, and the next start could pick the other. `loadMany`, `loadManyKeyed` and `list` now throw `AmbiguousMetadataStemError` (`AMBIGUOUS_METADATA_STEM`, `500`), and the message names both files.
+  - **The start, for that pair and for two files with one stem** (`twin.object.json` beside `twin.object.yml`). `MetadataManager.loadMany` and `loadManyKeyed` swallowed the refusal of one stem, so a server with such a pair started with no item of that type at all. Both now throw it, as `list` and `listNames` do, and a server that loads its files at start stops and names them. The engine's own reads of objects, views, apps, flows, hooks and actions at start let it through too, so this also holds with `bootstrap: 'lazy'`; a type the engine does not read at start is refused at its first read there.
+  - **On a running server nothing stops.** When a reload or a save makes the engine read its hooks or actions again and finds such a pair, it keeps the ones it has bound and logs an error that names both files. Nothing of that type saved since takes effect until the files are corrected.
+  
+  Fix: delete all but one of the files the message names, or give each its own `name` (its own file name, for one stem).
+  
+  Still accepted: one action or field name on two objects, one email template in two locales, two bodies that declare two locales, one name in two packages for a type stored per package, and files without a `name`. A file seen in two places while it is being moved is not refused: the loader looks again after 250 ms. Files are now read in path order, so a pair that is accepted is answered the same way every time. `limit` still bounds the items answered, but every matched file is read first.
+- c2488a8: fix(console): the Data Retention page asks before a shorter period erases records
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Saving a shorter retention in Setup, under Data Retention, now asks first. The question names each object, the period before and after, and whether its older records are erased for good or moved to the archive. Removing a row, or restoring the default, asks too when that makes the period shorter.
+  - Each row shows the object's default period and the date it is counted from. A period the object does not use says so instead of taking a value that would do nothing.
+  - The Recycle Bin row says where its number of days is set: `OS_RECYCLE_BIN_RETENTION_DAYS` on the server, 30 if it is not set. This page can only keep deleted records longer.
+  - Objects are listed under their translated names, and the page's labels and help no longer use terms such as TTL, rotation or telemetry, in every language.
+  - What the cleanup erases, and when, has not changed.
+- 2a37b2e: fix: five server answers name the right cause
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **MCP over stdio:** when the owner of the key is banned during an open session, every call is refused with `401 UNAUTHENTICATED`, as REST refuses the same key. It was a bare error without a code, which a client read as a server failure. Nothing was served before either.
+  - **Analytics on a datasource that is not connected:** the answer is `503 ERR_DATASOURCE_UNAVAILABLE`, as the data API answers it. It was `500 ANALYTICS_QUERY_FAILED`. `DatasourceUnavailableError` now carries `status: 503`; the data API's answer is unchanged.
+  - **A condition on a column the table lacks:** when the request is not shown to have named the column, the `400 INVALID_FILTER` no longer tells the caller to correct their filter. It says that the condition may come from an access rule, and whom to ask. A column that the request did name is reported as before.
+  - **Update by id with no active organization:** it is refused with the `403 PERMISSION_DENIED` that a create gets, which names the missing organization. It was "not found", or "no access to this record". The answer is the same for every id. A delete answers as before (ADR-0123 D2).
+  - **`limit: 0` on a grouped query:** it answers no group, with `total` the number of all groups, as `limit: 0` on a list answers no record. It answered every group: a caller that sends `limit: 0` with groups and reads the rows gets none from now on, and leaves `limit` out to read them all.
+- 5b2dc44: fix(spec): after the upgrade from 19.0.0, an app of several packages keeps the related list columns it chose
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  19.1 retired `relatedListColumns` on a relationship field, and the platform converts it when an installed app loads: the columns move to the parent object. Where another package of the same app defines the parent, the columns were deleted instead, so the list showed its default columns. In HotCRM 7.1.0 that was 19 related lists, among them Quotes, Payment Plans, Invoices and Payments on an account.
+  
+  The conversion now sees the whole app and keeps the columns:
+  
+  - They go on a list placement of the package that brings the child object, as `os migrate meta` writes them. What the parent's own package declares in `relatedLists` is not changed, and columns it states there win.
+  - If the parent declares no `relatedLists`, its package gets the names of the lists in the order the page draws them, so no tab moves.
+  - A table that a field group of the parent places, and that has no tab, takes the columns as the group's `tableColumns`.
+  
+  Each package is still converted only inside the range it declares. A parent package built after the retirement is not rewritten. Its page then shows the default columns in two cases: it declares no `relatedLists`, or a field group places the list and it has no tab. The start log names the list and says what to write. If no package of the app defines the parent, the columns are deleted as before.
+  
+  On a parent that declares its lists, a list it does not name now stands at the end of the named tabs, before the lists of other packages that it does not name either.
+  
+  No action is needed. The stored copy of an app was never rewritten, so the columns come back at the next start, also when the app already ran on 19.1.0.
+- e1792a8: fix(driver-sql): on SQLite, a server started with `OS_SKIP_SCHEMA_SYNC=1` writes the activity timeline
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - On SQLite the activity timeline (`sys_activity`) is one table per day behind a read-only view. A start that skips the schema sync did not look for those tables, so each new entry was refused with `cannot modify sys_activity because it is a view` and lost, until the hourly lifecycle sweep first ran. Changing or deleting an entry failed the same way. The start now finds the existing tables and writes to the newest one. It still creates and alters nothing; the lifecycle sweep creates the table of the current day, as before. When the tables or the view are missing, the start says so in the log and goes on.
+  - When the server was down for longer than the 14 days the timeline keeps, the sweep drops the table such a start wrote to. It now moves the new entries to the current table first.
+  - `SqlDriver` has a new method, `adoptRotationShards(objects)`, which the engine calls on such a start. It reads the SQLite catalog once per object that declares `lifecycle.storage`, and does nothing on PostgreSQL, MySQL and a remote Turso database.
+- 27aab87: fix(ui): a form says a wrong phone number before it is sent, and an untouched stored value no longer stops a save
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - A `phone` field is checked in the browser by the pattern the server uses, on a record form, a public form, an inline grid cell and an action's dialog. A wrong number is told under its field on the first submit, together with the form's other errors, in the 11 languages of the console. What the server accepts and refuses has not changed. In an action's dialog the check comes before the action runs, as it does for an email and a web address, so the dialog also refuses a phone parameter that the action's API would take as plain text.
+  - On an edit form, a stored phone, email or web address that breaks its format no longer stops a save of other fields when nobody changed it. The save leaves it out, and the server does not check it. A changed value is checked as before, and a required field still has to be filled.
+  - `@objectstack/spec` exports `PHONE_FIELD_VALUE_RE`, from `./data` and `./browser-safe`.
+- b81fad2: fix(spec): after the upgrade from 19.0.0, an app of several packages keeps the table titles, inline editing and body tables it chose
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  19.1 retired six layout values on a relationship field: `relatedListTitle`, `inlineEdit`, `inlineTitle`, `inlineColumns`, `inlineAmountField` and `relatedList: 'primary'`. The platform converts them when an installed app loads: each moves to the parent object. Where another package of the same app defines the parent, they were deleted instead, so the parent's page showed the default title, a table that is read only and has no total, or a tab in place of a table in the page. `relatedListColumns` was fixed the same way before.
+  
+  The conversion now sees the whole app and keeps the values:
+  
+  - `relatedListTitle` becomes the `label` of a list placement of the package that brings the child object.
+  - `inlineEdit`, `inlineColumns` and `inlineAmountField` go on the field group that places the child, in the package that holds that group.
+  - `inlineTitle` becomes the label of that group where a package places it on another package's object.
+  - `relatedList: 'primary'` becomes a field group. The package that defines the child places it on the parent. If the parent declares no field groups, its own package gets the group.
+  - The translated titles in the language packs of the app follow.
+  
+  What the parent's own package declares is not changed: a label, a column list or a total that it states stands. Two values are still lost:
+  
+  - `inlineTitle`, if the parent's own field group places the child: that group always has a label, which stands. The start log names the title. To show it, write it as the label of that group.
+  - `relatedListTitle` of a table that has no tab, because the parent's `relatedLists` has neither `'*'` nor an entry for it, also inside one package. To keep it, add `{ list, label }` to the parent's `relatedLists`, which also gives the table a tab.
+  
+  Each package is still converted only inside the range it declares. Where a parent package built after the retirement should have taken a value, the start log names the value and says what to write.
+  
+  No action is needed. The stored copy of an app was never rewritten, so the values come back at the next start, also when the app already ran on 19.1.0.
+- 5fe871a: fix(i18n): mails, notifications, approvals, activity and refusals name the platform's objects in the reader's language, whatever languages the project declares
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  In a project whose `i18n.supportedLocales` leaves a language out, the menus and pages of the platform already read in the language a person picked. The sentences about the same records did not: a German reader of a project that declares English read English names, and a Traditional Chinese reader of a project that declares Simplified Chinese read Simplified ones.
+  
+  - A mail, a notification, an approval, an activity line, a refused write, a formula's `label()`, the currency lock, the upload page, the share page and the knowledge source list now name the platform's objects, fields, options, permission sets and positions in the reader's language.
+  - A sentence the platform ships in Traditional Chinese reaches a Traditional Chinese reader of a project that declares Simplified Chinese. Where only the project's Simplified text exists, they read that, as before. So a sentence the project reworded in Simplified Chinese alone no longer replaces the platform's Traditional one for them: reword it in `zh-Hant` too.
+  - The names of a package that declares `i18n` stay in the languages it declares.
+  - A package that declares no `i18n` and ships a Simplified Chinese translation of its own is named to a Traditional Chinese reader as the screen names it: its Traditional translation, else the text as written.
+  - German: the field that says who created an import job or a file is "Erstellt von", the words the platform uses for it everywhere else.
+  
+  `@objectstack/types` exports `readerTranslation`, `readerTranslationTables`, `itemTranslationTable`, `readerLocale`, `readerLocaleAmong`, `readerTextLocale` and `readerText`. Code that names metadata to a person asks them instead of building a table from `getLocales()`.
+- 69e679e: fix(spec): an order form on a page keeps its total after the upgrade to 19.1 where another package of the app defines the lines
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  19.1 sums nothing for an `object-master-detail-form` entry that names `totalField` and no `amountField`, unless the parent's field group that places the lines names the column (`amountField`). The platform writes the missing `amountField` when an app built for 19.0 or earlier loads. In an app of several packages it did not where another package of the app defines the child object: unless that group names the column, the form showed no total, and the new record was saved with that field empty.
+  
+  The conversion now reads the objects and extensions of every package of the app, by the rules it has for one package, and writes the column in the page's own package. An installed app gets its totals back at its next start. Its stored copy is not changed, and no package is rewritten outside its own protocol range.
+  
+  Where the app does not prove which column was summed, for example because no package of it defines the child object, the page stays as written, and its form saves no total unless the parent's field group that places the lines names the column. The start log now names each such page once, with its package and the total field, and says what to do: if that group names an `amountField`, change nothing; if it names none, set `amountField` on the page's entry to the numeric child column, or delete `totalField`. This holds for an app of one package too.
+  
+  **Records already saved without a total are not repaired.** To find them, list the records of the parent object created since the upgrade to 19.1.0 whose total field is empty while they have lines. Enter the total by hand or compute it from the lines. Where the page and the lines are in one package and the parent's field group in another package names a different column, 19.1.0 summed the lines' own column instead of the group's, so those records hold a wrong total and not an empty one; the page now sums the group's column.
+  
+  For code that reads the result: `applyArtifactForwardConversions` in `@objectstack/metadata-core` returns one more field, `unprovenTotals`, a list of the new type `ArtifactUnprovenTotal` (`conversionId`, `path`, `reason`) with the entries described above.
+- f211048: fix(service-datasource): the refusal for an unreachable main database no longer offers a setting that does not start the server
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  With `OS_DATABASE_URL` at a server that does not answer, `os start` refused and named `OS_ALLOW_DRIVER_CONNECT_FAILURE=1` as the way to start anyway. With that setting it printed `DEGRADED BOOT: … starting anyway` and then stopped at the auth plugin, which reads the main database while it starts.
+  
+  - The refusal for the main database now says what to check instead: that the database server is running and can be reached, and that the address, the database name and the credentials are right.
+  - With the setting, the banner for the main database no longer says "starting anyway". It says that `os start` and `os serve` stop without that database, and that a failure to read it reported afterwards has this cause.
+  
+  The setting works as before: a server still starts with it when a datasource other than the main database is down, and so does an embedded host whose plugins read nothing from the main database.
+- 1241145: An app whose own default datasource cannot be connected no longer writes its records into the main database.
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for what used to be accepted: while the connect of the datasource that a package names as its `defaultDatasource` has failed, or the host's connect policy refuses it, every read and write of the package's objects now answers `503 ERR_DATASOURCE_UNAVAILABLE`, as for an object bound to that datasource by name. Before, the main database took them, without a word, and the app showed none of those records once its own database was back.
+  
+  - The server still starts. The package's tables are not created in the main database, and its seed records are refused and logged. They load at the next start that reaches the datasource.
+  - The same `503` covers the moment in which an edit in Setup replaces the connection of a datasource. Before, a package's objects went to the main database in that moment, and mapped objects got a plain error. When the new connection fails, the previous one stays in use, as before.
+  - A datasource that connects gets the tables of the packages that name it as their default. Before, neither one declared with `autoConnect: true` nor one created in Setup got them, and the objects answered "no such table". The seed records of an app now load after the datasources made in Setup have been tried.
+  - A `defaultDatasource` that no datasource has, or that nothing connects, keeps the objects in the main database as before. One warning in the server log now names the package, the datasource and the objects.
+  - A package whose default datasource is the main database answers as before. So do the platform's own packages when the datasource they name failed to connect or was refused by the policy: they stay in the main database. While an edit replaces the connection of that datasource, they get the same `503`.
+  
+  **If the datasource of one of your apps was ever down while the server ran**, look for records left behind. Nothing moves them. The tables to look at carry the names of the objects of that package that have no `datasource` of their own and no mapping rule. Open each of them in the main database: an empty or missing table means that nothing was left. For one that holds rows, compare its `id` values with the same table in the app's own database. A row whose `id` is only in the main database was written while the other was down; `created_at` gives the time. Copy those rows over yourself, and only then empty the table in the main database. Seed records can be in both, with different ids: compare them by the key the seed names.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata an author writes changes: the same defaultDatasource stays valid, and what narrows is the answer while that datasource is not connected, which depends on the deployment and no rewrite of the source can settle. -->
+- dbe23c6: fix(objectql): a search finds a telephone number in any spelling
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #47609
+  
+  - A search on a `phone` field compares digits: ordinary spaces, hyphens, brackets, dots and a leading `+` or `00` make no difference, in what is typed and in what is stored. `(202) 555 0133` now finds a record that stores `+12025550133`. Records saved before this are found as well, and no stored value changes. A term with any other character, or with fewer than three digits, is still matched as text, and so is every field of another type.
+  - `DriverCapabilities` has a new optional bit, `phoneDigitsMatch`. A driver that declares it receives `{ $icontains: PhoneDigits }` on a `phone` field; the SQL drivers (`driver-sql`, `driver-sqlite-wasm`, `driver-turso`) declare it. A driver that does not gets the text clauses it got before: `driver-memory` and `driver-mongodb`, which are being retired (#47610), keep searching a phone number as text.
+  - `@objectstack/spec/data` exports `PhoneDigits`, `isPhoneDigits`, `isPhoneText`, `phoneDigitsOfText`, `PHONE_SIGNS` and `PHONE_DIGITS_BRAND`; `@objectstack/core` exports `phoneDigitsMatchSql`.
+  - A search on a `phone` field is faster on PostgreSQL and MySQL, and slower on SQLite: about 66 ms instead of 15 ms over 200,000 rows.
+- 0c0f484: chore(runtime): the package no longer depends on `@objectstack/driver-memory`
+  
+  Nothing in `@objectstack/runtime` loaded the in-memory driver; only two of its tests did. The dependency is gone from the package, and the README's examples register `SqlDriver` on SQLite instead. No option or export changed.
+  
+  A host that imports `InMemoryDriver` itself while declaring only `@objectstack/runtime` adds `@objectstack/driver-memory` to its own `package.json`, or moves to `SqlDriver` from `@objectstack/driver-sql` with `filename: ':memory:'`. The driver package is removed in 19.2, so the second is the one that lasts.
+  
+  `@objectstack/spec`: only comments changed; two of them no longer cite the deleted `examples/embed-objectql`.
+  
+  `@objectstack/objectql`: only a comment changed, on who issues an autonumber.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 449258f: fix(datasource): no message or description still advises MongoDB or the in-memory driver
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  MongoDB and the in-memory driver were removed in 19.2. Some texts still spoke as if both could be used.
+  
+  - **A start with a datasource on one of them** now says that the driver is no longer supported and what to use, also when its stored credential cannot be read. Before, it blamed the credential. This is the answer of the built-in driver factory; a host that supplies its own factory for one of these drivers still connects, and is told the same only when the stored credential cannot be read. Such a start now also stops when objects are routed to the datasource by a `datasourceMapping` rule, as it already did without a credential. When the server is started anyway with `OS_ALLOW_DRIVER_CONNECT_FAILURE`, the warning says that the objects fail until the datasource is pointed at a supported database, and no longer "until it is reachable".
+  - **A MongoDB datasource that binds a secret and names no user** is refused as before. The message now says to move the data or to remove the binding; it used to say to add a username.
+  - **The refusals of a condition, a grouping or a read scope through a related record** name only the SQL drivers as the ones that serve it.
+  - The published descriptions of filters, queries, batches and discovery, and two lint explanations, no longer name the two drivers.
+  
+  What metadata is accepted and refused does not change.
+- cfca57f: fix(objectql): two updates by condition over the same lines no longer lock each other out
+  
+  When two people changed the same lines of a document by a condition at the same moment, PostgreSQL sometimes stopped one of the two, and that person was told to send the save again. An update by condition of lines that a roll-up reads first takes the lines it will change, in one order. Where it found none, it still sent the update, which could then meet a line that had just come to match, and take the lines in another order.
+  
+  - An update or delete by condition that finds no line under the lock now sends nothing more and answers 0. A line that comes to match right then is left as it is, as if it had come after the save.
+  - An update by condition of more than 500 lines that the database stops for a deadlock is sent again, three tries at most. Hooks run once. This holds where the engine opened the transaction itself. Inside your own transaction the answer is still `409 LOCK_CONFLICT`, as it is after the third try.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 1a724e2: An app whose own default datasource is switched off or deleted in Setup no longer writes its records into the main database.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for what used to be accepted, for a datasource made in Setup:
+  
+  - **Switched off.** Every read and write of what is placed on it now answers `503 ERR_DATASOURCE_UNAVAILABLE`, and the sentence says that the datasource is switched off. This covers the objects of a package that names it as its `defaultDatasource`, which the main database took before without a word, and objects bound by name or by a `datasourceMapping` rule, which got a plain error. It holds after a restart, on every server of a cluster, and for a package installed later. Switch the datasource on again to bring the objects back. A datasource created switched off behaves the same.
+  - **Deleted.** `DELETE /api/v1/datasources/:name` is now refused (`400`, `details.reason: 'objects_bound'`, with the objects in `details.objects`) also when the objects are there because their package names the datasource as its `defaultDatasource`, or because a mapping rule places them. Before, only objects that name the datasource themselves were counted, and one saved since the last start was missed. The sentence names the package. To delete the datasource, uninstall the package, or change the rule or the objects that name it. When only the platform's own packages hold it, switch it off first.
+  - The platform's own packages keep answering from the main database while the datasource they name is switched off. A datasource declared in code with `active: false`, and a `defaultDatasource` that no datasource has, keep the package in the main database as before.
+  
+  **If the default datasource of one of your apps was ever switched off or deleted while the server ran**, look for records left behind in the main database, in the tables that carry the names of the objects of that package. Nothing moves them.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata an author writes changes: the same defaultDatasource stays valid, and what narrows is the answer while an administrator has that datasource switched off, and a delete that would leave its objects without their database. -->
+- a77e0c7: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(recycle-bin): two deleted records are linked again whichever of them is restored first
+  
+  Deleting a customer empties the link of a ticket that names it. When the ticket was deleted after that, and the customer was restored before the ticket, the ticket came back with the link empty, and nothing said so. Restoring the ticket first kept the link.
+  
+  - The link now comes back in both orders, for an optional `lookup`, also with `multiple: true`, and for a `tree` field, unless somebody changed the field before the ticket was deleted.
+  - If the customer is deleted again before the ticket is restored, the field comes back empty and is named in `emptied`, as for every link to a record that is gone.
+  - `relinked` in the answer of a restore still counts live records only.
+  - The ticket is looked for among the recycle-bin entries the person who restores can see, and in 2,000 of them at most when it went as a line of another record.
+  
+  Entries whose link was lost in an earlier version are not repaired.
+- b312b75: A save of a line on a remote database waits for fewer requests.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A save of a line also stores the totals above it, and each of those writes asked the database again whether its object has a sharing rule, and for the organization's home currency. Now all the totals one save moves are asked about together, once, after the last of them is stored, and the home currency is read once for the whole save. A home currency that is recorded costs no request at all.
+  
+  With 32 ms per request, one new line under an order and a project took 30 requests and now takes 25, and an import of 200 lines into 20 orders took 313 and now takes 230.
+  
+  Nothing is remembered from one save to the next: a sharing rule stored on another server is seen by the next write, as before.
+  
+  New for code that builds on the engine: `openRollUps` and its type `OpenRollUps` are exported, `HomeAmountServing` has an optional `currencyToRound`, and the resolver that `setHomeLocalizationResolver` takes can carry an optional `currencyAlone`, which answers the currency without the time zone. Code that gives neither works as before.
+- 645460a: fix(cli,objectql,metadata-protocol)!: `os migrate apply --allow-destructive` no longer deletes the columns of fields added in Studio
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: follow-up #47945
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is what one command does while the saved changes are not all read, and the operator repairs the record and runs it again -->
+  
+  A field added in Studio is declared by its saved record and by nothing else. Where `os migrate` did not have that record, the field's column looked like one nobody uses: `os migrate plan` proposed to drop it, and `os migrate apply --allow-destructive` dropped it with its values.
+  
+  - **A project whose config brings its own `ObjectQLPlugin`.** The `os migrate` commands never read the saved changes there, so this happened on a healthy database. They read them now, and the saved fields and objects are part of the plan.
+  - **BREAKING: a saved object or object extension that cannot be read, or a `sys_metadata` table that cannot be read.** An extension whose `package_id` is empty counts as not read: it was left out without a word. `os migrate apply --allow-destructive` refuses the whole run when its plan holds a destructive change: exit code 1, and nothing is written. The message names each record and says how to repair it. Without the flag every other change is applied as before. `os migrate plan` and `os migrate unmapped-columns` name the records, call the answer incomplete and do not offer the command. Repair the record, or restore the table, and run it again.
+  - **BREAKING: a host that does not read the saved changes.** The same refusal, on a database where nothing is damaged. The message says which case it is and what ends it:
+    - the project's `@objectstack/objectql` is older than its `@objectstack/cli`, and does not say what it read: update it to the same version. Where only its `@objectstack/metadata-protocol` is older, update that;
+    - its `ObjectQLPlugin` has an `environmentId` and not `hydrateMetadataFromDb: true`, and `sys_metadata` holds a saved object or object extension: set the option, if that table is in the kernel's own database and no other kernel shares its registry;
+    - its `ObjectQLPlugin` has `registerProtocol: false` with no protocol plugin in its place, and `sys_metadata` holds such a record: remove the option, or add `createMetadataProtocolPlugin()`.
+  
+    In the last two cases, with no such record saved, nothing is refused.
+  - **A field that an earlier release saved on an app's object in a record of the whole object.** Such a record no longer takes effect. The columns of its fields, and the indexes over them, are now kept whatever the flags, and listed with the ways to use the field again. Every other change goes ahead. The start log says to keep them too. A column is kept until the app or its customization package declares the field.
+  
+  A column that nothing declares is dropped as before once everything is read.
+  
+  **A start pinned to an artifact (`OS_ARTIFACT_URL`) follows the same reading.** It refused to run over such columns and told the operator to run `os migrate apply --allow-destructive`, which now keeps them or refuses. It names them, leaves them alone and starts. Every other destructive change still refuses the start, and so does a column that nothing declares once everything is read.
+  
+  The `--json` documents of `os migrate plan`, `apply` and `unmapped-columns` have a new member `savedChanges`: `state` (`read`, `record_not_read`, `store_not_read` or `not_asked`), `reason` (beside `not_asked`: `hydration_off`, `no_protocol`, `protocol_does_not_say` or `engine_does_not_say`; otherwise `null`), `notRead` (`type`, `name`, `packageId` of each record) and `unservedObjects` (`name`, `packageId`, `fields`). `plan` and `apply` also have `keptSavedFields` (`table`, `column`, `index`, `object`). A refused `apply` answers `message: 'refused_saved_changes_not_read'` with the sentence in `detail`.
+- ee3c5f9: fix(objectql): a flow that starts on a change starts once when two updates of one record overlap
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An update by id read the record before it held it, and handed that reading to its `afterUpdate` hooks as `previous`. Of two updates at the same moment the later one then saw the change of the earlier one as its own: a flow with the start condition `record.status == "submitted" && previous.status != "submitted"` started a second time, for an update that changed no status, and created its records twice.
+  
+  `previous` in `afterUpdate`, and in the start condition of a record-change flow, is now the record as the update replaced it. An update by id of an object that has an `afterUpdate` hook or such a flow reads the record once more for this, under a row lock where the database has them, in a short transaction that ends with the write. An update that nothing listens to reads as often as before. Where the database cannot lock the row, the record is read right before the write, which leaves a short moment.
+  
+  Validation rules now judge such an update on the record read again too. So a rule on a change of status can refuse the later of two overlapping saves that was stored before. An app need not change for this, but it can meet that refusal.
+  
+  A hook registered in code that took `ctx.previous` in `afterUpdate` for the row its own `beforeUpdate` handler had seen now gets the row the update replaced: keep what the first handler judged instead. The check of who may save a webhook does this now.
+- bf034e4: fix(objectql): a batch that writes to an object on another datasource answers 400 with the reason
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  One transaction covers one datasource, so an atomic batch refuses a write to an object on another one, such as an external table. The refusal now says so to the caller:
+  
+  - `POST /api/v1/batch` answers `400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE` with `failedOperation`. It answered a plain `500` (`DATABASE_ERROR` or `INTERNAL_ERROR`).
+  - `POST /api/v1/data/OBJECT/batch`, `/updateMany` and `/deleteMany` with `options.atomic: true` still answer `207`. The row's error carries the sentence and `httpStatus: 400` in place of "The reason is in the server log".
+  - The sentence says what to do: send the writes to that object in requests of their own, one record at a time or as a batch of that object without `options.atomic`.
+  
+  `CrossDatasourceTransactionWriteError` declares `status: 400`, so every other door that meets it answers 400 too. Its `message` no longer names the two datasources: read them from its `datasource` and `transactionDatasource` fields.
+- 6636b26: fix(objectql): a flow no longer starts twice when an update by condition overlaps another save
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - After an update by a condition (`multi: true`, and each entry of `updateEach`), `ctx.previous` in an `after*` hook and `previous` in a flow are the record as the write replaced it, as after an update by `id`. A flow that starts when a field changes starts for the save that changed it, and the history credits that save.
+  - Where an `after*` hook or a flow listens, an update by a condition that matches one record makes one read more, in a transaction; so does each `updateEach` entry that is written by itself. An update of several records sends as many statements as before, and one that nothing listens to is unchanged.
+  - On a database without row locks (remote Turso / libSQL, MongoDB, the memory driver, an external object) the records are read once more right before the write, so a save that lands between the two can still be missed.
+  - On a driver that hands out its own nested values, such as the memory driver, a `before*` hook that edits `ctx.previous` in place no longer changes the recorded old value.
+- 30a1b49: fix(security): permissions on an object the customization package created are not listed as changes to the app
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - An app's `.custom` package can hold an object of its own, and permissions on it. `GET /api/v1/security/access-adjustment-findings`, the `accessAdjustments` of an upgrade and its dry run, and the report at a start listed those permissions as changes to the app, some with `requiresAcknowledgement: true`. They no longer do. Permissions on an object of the app, or of another package, are listed as before, also where the `.custom` package adds fields to that object.
+  - An adjustment of a permission set the new version no longer ships is judged as before: when it withholds access, on whatever object, the upgrade asks for a confirmation.
+  - `@objectstack/core` exports `objectsOwnedByPair(registry)`, the one reading of "an object the `.custom` package itself created", and its type `ObjectOwnedByPair`. `classifyAccessAdjustments` and `classifyAccessUpgradeAdjustments` take it as an optional `ownedByPair`; without it they judge every cell as before.
+- f595b5b: feat(setup): Setup's menu puts a company's first-day settings in one group, and logs with logs
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Setup has nine groups instead of ten. Company Settings is second and holds what a company sets once on its first day: Company Information, Branding, Language & Region, the calendars, and the three entries of the former Currency & Units group. Sharing Details, Delivery Log and Notification Events moved to Audit & Data. Calendar subscriptions moved to Integrations & Developer. No page, address or entry name changed, and searching for "Currency & Units", in each language, finds Company Settings.
+  - The Integrations & Developer group no longer asks for `manage_platform_settings` itself; its entries do. OAuth Applications, Webhooks and HTTP Deliveries had relied on the group and now ask for it on the entry, so the same people see them.
+  - **Organization administrators see more entries.** Connector Connections, and Slack where the Slack connector is installed, were hidden from them by the group although their own permission allows both. They now appear. Only the menu changes: what a page serves is decided by the server as before.
+  - **If your package adds an entry to this group**, give the entry its own `requiredPermissions`. Without one, it is now shown to everyone who can open Setup. This also holds for a contribution that still names `group_integrations` or `group_advanced`, which land in this group. To keep the audience you had, add `requiredPermissions: ['manage_platform_settings']` to the item.
+  - A contribution that names `group_currency_units` lands in Company Settings, with the usual notice to name `group_company`.
+- b804e76: feat(cli): `os package install FILE` sends each action once, and `os build` writes the artifact without indentation
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: none — no published skill describes the layout of the artifact file
+  
+  An action with an `objectName` stands twice in `dist/objectstack.json`, with its whole handler: in the top-level `actions` and in its object's `actions`. `os package install FILE` now sends it once to a server of 19.1.0 or newer, which puts it on its object. An older server still gets the file as before; the command reads the version from `GET /api/v1/discovery`, and a pre-release or an unreadable version counts as older. For HotERP, with 215 actions, the body goes from 21.3 MB to 14.6 MB. The file loses its indentation, which takes it from 25.6 MB to 21.3 MB, and keeps both copies.
+  
+  - An object is sent with its own `actions` when a server would not put back the same list: when it declares an action of its own, or when another action of the artifact has the same name.
+  - A dry run and an upgrade find no difference between an app installed from one shape and a file in the other.
+  - `os package publish` still sends the artifact as it is built.
+  - The general request limit of a server is unchanged, 10 MiB by default. A package install is read under a limit of its own, 32 MiB.
+  - **On a 19.1 server**, a button that an administrator customized moves behind the buttons of equal `order` at the next install. It works as before, and a declared `order` still decides. From this version on the server keeps its place.
+  - When an older server refuses the file for its size, the command names the upgrade.
+  - A server that boots from an artifact whose objects lack their bound actions now lists the actions on the objects in the metadata service too, not only in what it serves.
+- 4d4be29: fix(objectql): the recycle bin names a deleted record by its name field when that field is a formula
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An object whose `nameField` is a formula listed its deleted records by another field's value, so two records could read the same and the wrong one could be restored. `listRecycleBin` and `listRecycleBinOverview` now compute that field for each entry's own record and answer it in the row's `values`.
+  - It is computed when the bin is listed, so entries already in the bin have their name too. Nothing new is stored.
+  - The formula is read as the caller. A field or related record the caller may not read gives no name, and neither does a related record that is deleted too; the entry then shows the next text field, as before.
+- 73af3e4: feat(formula): the working-day functions take the calendar from a text field of the record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - `addWorkingDays()`, `workingDaysBetween()` and `addWorkingHours()` took the code of a working calendar as a quoted literal only. They now also take it from a text field stored on the same record: `workingDaysBetween(record.from, record.until, record.calendar_code)`. Two records with the same dates and different calendars count differently, so an app that does not know the calendar codes of its customers can count by country, by site or for a part-time week.
+  - A record whose field is empty counts with the default calendar of its organization, and so does a call with the empty literal `''`, which was an error until now. A code no calendar of that organization has reads blank, and the server log names each such code once per field, up to 50. It never counts with the default instead.
+  - A stored field counts again when only the code changes. A list loads each distinct calendar once, one call looks up all its codes with one query, and a record counts with the calendars of its own organization only.
+  - `os validate`, `os build` and a save still refuse a code that is computed in the call or read from a related record. They also refuse a code field that is not plain text, or is itself a formula or computed field.
+  - `@objectstack/formula`: `workingDayCalendarNeeds()` also answers `codeFields`, and `computedCalendarCodeMessage()` takes an optional second argument that resolves a field's declaration. An evaluation error carries `unknownCalendar` when no calendar has the code.
+- e453749: One refused row of an import no longer makes every row fail for a person who may not edit the owner
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An import sends its rows together and, when that is refused (a duplicate, a hook that throws), one by one. The platform had written the owner into the caller's own rows the first time, so the second time field security read it as the person's value and answered `PERMISSION_DENIED` for every row. A write now works on its own copy of each row: what the platform or a middleware fills in is stored and never comes back as the caller's value. An `owner_id` that the caller does send is refused as before, for its row alone.
+  
+  Code that read a value the platform had filled in from the object it passed to `insert` or `update` must read it from the record those calls return.
+- 2ef3cdd: fix(metadata-protocol): a delete naming no package removes the old row, not the customization in use, and the start-up lines name steps that work
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Two enabled packages ship an item of one name, one of them is customized in its `.custom` package, and an old row of no package is stored as well. `DELETE /api/v1/meta/TYPE/NAME` without `?package=` removed the customization in use and left the old row. It now removes the old row. Sent once more, it is refused with the names of both packages.
+  - The start-up line `metadata_sealed_overlay_unserved` no longer tells an administrator to delete such an old row. It says that the row needs no delete, and names the package whose row is to be left alone.
+  - The start-up line `metadata_spec_invalid` says what to do for a type that takes no change on a running server, such as `sharing_rule`: start the server with `OS_METADATA_WRITABLE` naming the type, send the delete, and start it again without the setting. For a row of no package whose name a package holds as well, it says that the row can stay stored.
+  - The line about an object whose owning package is gone names the delete request for a running server, beside the table row for a server that does not start.
+  - The upgrade notice for a removed `inlineTitle` names the lookup field as well as the object, because an object can have two lookups to one parent.
+- 5d9cac5: feat(objectql): an action can hold the records it reads on a remote Turso database, inside `ctx.api.transaction`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A read with `lockRows: true` was refused with 501 on Turso's remote transport, also inside `ctx.api.transaction`, so an action that worked on PostgreSQL and SQLite failed there. With `shortTransactions: true` on the driver:
+  
+  - **Answered now:** a read with `lockRows` inside an open short transaction, which `ctx.api.transaction`, `POST /batch` and an atomic batch on one object open. No other writer changes anything in the database from the transaction's first statement to its end. The 5 second limit stays: after it every later call and the commit are refused, and nothing is stored.
+  - **Still refused with 501:** the same read where no short transaction is open. The message now names `ctx.api.transaction` and the atomic batch. So is a read in the `before*` hook of a record saved alone, also when the hook opens a transaction itself, because that one ends before the record is written.
+  - **New driver capability:** `supports.lockRowsInShortTransaction`, optional, absent means `false`. `supports.lockRows` and `skipLockedRows` stay off on this transport, and the reads the engine makes on its own account take no lock there, as before.
+  - **Not changed:** PostgreSQL, MySQL, SQLite, and a remote database without `shortTransactions`.
+  
+  Measured on `sqld` 0.24.32 with two connections. That Turso Cloud does the same is inferred.
+- 14ccb4f: fix(packages): uninstalling a package removes its tables in the datasource their records are in
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - Uninstalling a package, or deleting an object with its data, drops the object's table in the datasource its records are in. Before, a table in a named datasource stayed there with its records while the answer said success, and an object of that name created again showed the old records. "Structure only" (`?keepData=true`) still keeps every table, and a table of an external datasource is never dropped.
+  - A table that could not be dropped, because its datasource cannot be reached for example, is named in the answer: one `object-storage-left` entry, severity `warning`, in the `advisories` of `DELETE /api/v1/packages/:id`, with the table and the datasource it is still in. Studio and Setup show it as a warning that stays on the screen until it is closed.
+  - A package that brings its own datasource now has its tables dropped before the datasource goes.
+  - For a host that calls the engine: `ObjectQL` has a new method `objectStorageOf(name)`, which answers where an object's records are. `dropObjectSchema(name, storage?)` takes that answer for an object that has since left the registry; without it, such a name still goes to the default database. It now rejects when the table could not be dropped, where it returned without a word before.
+- 184bd8c: fix(objectql): saves under one record at the same moment no longer refuse each other over its roll-up totals
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A line can move the totals of several records: its order, the region it names, and the region of the order. Inside a transaction each of them is locked until the commit. They were locked in the order the roll-ups were declared, so two lines saved at the same moment could lock the same two records the other way round, and the database refused one save with `LOCK_CONFLICT`. This was most frequent on MySQL.
+  
+  - The totals now lock their records in one order, the same for every save: nearest the line first, and by id within one object. It holds for an insert, an update, a delete and a restore, one row or many, and for an update by a condition.
+  - On PostgreSQL two lines that change orders with each other are both stored, and so are an update by a condition and an update by id of the same lines.
+  - The locks are taken when the totals are computed, after the `after*` hooks, as before. A slow hook does not hold up saves under another order of the same region.
+  - A save that moves one record's totals sends no statement more. One that moves several, in a transaction, sends one more for each object they belong to.
+  
+  What can now be refused, and was stored before: a record is deleted while a save in a transaction moves a total from a record below it (a region is deleted while one of its orders changes). One of the two can answer `LOCK_CONFLICT` (409). Nothing of it is stored, and it can be sent again. On PostgreSQL the save waited before. On MySQL it was seen with many people at once, and not with two.
+  
+  The code of a refused save changes in one case. A save that was rolled back because its totals lost their locks to another save answered `INTERNAL_ERROR` (500), which says that sending it again does not help. It answers `LOCK_CONFLICT` (409) now. It stays 500 where there was no transaction to roll back, or where a total failed for any other reason.
+  
+  Not changed: a transaction that changes an order and then adds a line with an automatic number can still meet another numbered line saved on that order.
+- 2c590e0: fix(automation): a packaged flow or action switched off on one replica stops on every replica
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - With several replicas over the redis cluster driver, switching a packaged flow or action off or on took effect only on the replica that served the request; the others kept the old state until they restarted. Every replica now follows within seconds, with no restart: a flow's trigger is unbound or armed there too, and a switched-off action answers `ACTION_DISABLED` there too.
+  - Each replica also reads the switches from the database again every 30 seconds, whether or not Redis is reachable, so a switch made during a Redis outage reaches every replica within 30 seconds of being made. When the connection returns, each replica reads them at once.
+  - One replica, or the in-process cluster driver, works as before: no message, no timer, no extra read.
+  - `@objectstack/core` exports `MetadataActivationClusterSync`, with its option and payload types, and the constants `METADATA_ACTIVATION_CLUSTER_CHANNEL` and `METADATA_ACTIVATION_REREAD_MS`. `AutomationEngine` has `attachFlowActivationPubSub()` and `resyncFlowActivationPubSub()`, and `ObjectQL` has `attachActionActivationPubSub()` and `resyncActionActivationPubSub()`; `MetadataClusterBridgePlugin` calls them.
+- 170b083: Small data fixes.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `@objectstack/driver-sql`: on an external MySQL table, a `VARBINARY` lookup beside a `BINARY(16)` key is compared as it is stored, so the database can use its index. The rows are the same as before.
+  - `@objectstack/driver-sql`: when the organization the platform writes on a new row does not fit its column in an external table, the message no longer tells the caller to send another key. It says to change the type of the column.
+  - `@objectstack/service-analytics`: when a date splits the rows only through its `timeDimensions` entry (with a `granularity`, and not named in `dimensions`), `drillRanges` and `compareDrillRanges` hold each row's own bucket. They held the whole period, so a click on one month listed the records of all of them.
+  - `@objectstack/core`: an import makes the id of a new row in an external object whose `id` is declared both `required` and `readonly`, as a create does. Only a `required` one that the caller may write has to be in the file.
+  - `@objectstack/objectql`: the note of `os migrate owning-companies` on a source object that is not loaded says that a record can take the company of its next source document or of its owner. It said that it does, which is not so where there is neither.
+- edbb3a9: A datasource created in Setup whose host does not answer no longer keeps the server from starting
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  At every start the server connected the datasources created in Setup one after the other and waited
+  for each. A host that accepts a connection and never answers takes about ten seconds to give up, so
+  three of them passed the 30-second limit of a start and the server exited.
+  
+  Their connects now run beside the start, eight at a time, and nothing waits for them. Until a connect
+  has a result:
+  
+  - queries against the datasource's objects answer `503 ERR_DATASOURCE_UNAVAILABLE`, saying that the
+    server is still connecting to it;
+  - the Datasources page shows `unvalidated`, and a Test says the same;
+  - the boot check of external objects leaves the datasource out and runs once it has connected. A
+    mismatch found then is logged as an error; it cannot refuse a start that is over.
+  
+  An edit or a delete made meanwhile takes effect at once, and a stop of the server does not wait.
+  
+  The start still waits for a Setup-created datasource that holds the app's own data: one that an object
+  of a code package is bound to, one that a package names as its `defaultDatasource`, or the one named
+  `telemetry`. Datasources declared in code connect as before.
+  
+  Also fixed: changing the connection settings of an external datasource in Setup made its imported
+  objects answer `500` until the next restart.
+  
+  Creating a managed datasource in Setup, or changing its connection settings there, now also creates the
+  tables of the objects that a `datasourceMapping` rule routes to it. A change also creates those of a
+  package that names it as its `defaultDatasource`; creating the datasource does not. Before, only
+  objects bound by `object.datasource` got their tables.
+- 830d98d: fix(recycle-bin): a restored record and the roll-up totals of its parents are saved together
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Restoring a record from the recycle bin saved the record first and the roll-up totals of its parents after it, in separate transactions. In between, a reader saw the record back and the old total, and a process that stopped there left the total wrong.
+  
+  - The totals are now saved in the restore's own transaction, up the whole chain of parents.
+  - A total that cannot be saved is answered as before, and as a create answers it: the record stays restored, and the restore throws `ERR_SUMMARY_RECOMPUTE` with the totals that failed.
+  - On a database without transactions, or when a parent is stored in another datasource, the totals are still saved right after the record.
+- 84ec9ce: fix(objectql): when a save fails and is rolled back, a write it still had under way is no longer stored
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A hook that runs past its time limit is cut off, and its save is rolled back and answers an error. The write the hook was waiting for went on, ran outside the transaction and was stored, with its rows in `sys_audit_log` and `sys_activity`. The same happened when one branch of a `Promise.all` threw while another was still writing, in `ctx.api.transaction` of an action, and when a commit failed. Shown on PostgreSQL and MySQL.
+  
+  - Such a write is now stopped at its next statement, and so is everything it sets off. The server log has one warning for it, which names the object.
+  - Code that still waits for such a write gets `409 ERR_TRANSACTION_ENDED`.
+  - A write that is called only after the rollback is stored as before.
+  - Work nobody waits for in a save that **commits** goes on and is stored, as before.
+- ef16051: fix(objectql): a package created in Studio or through `POST /packages` uses the `defaultDatasource` it names
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Its objects were served by the main database whatever the key said, also after a restart. They are now in the named datasource, at once and after a restart, and the delete guard of that datasource counts them.
+  
+  No record moves by itself. A package that already has records in the main database stays there: the `/packages` answers carry the new `defaultDatasourceNotFollowed` (`datasource`, `objects`, `message`) to a deployment administrator, and the server log says the same. To change that, stop every server process, move the records to the named datasource, remove them from the main database and start again. An install that names another datasource, or none, over a package whose records are in the one it has keeps that one and says so.
+  
+  A package without records in the main database changes at the next start: its tables are created in the named datasource, and while that datasource cannot be reached its objects answer `503 ERR_DATASOURCE_UNAVAILABLE`, as those of a package from code do. Leave `defaultDatasource` out of the package to keep it in the main database.
+  
+  While the server could not read yet where the records of such a package are, its objects answer the same `503`, and nothing is read from or written to either database. It asks again on a later request, without a restart.
+- 0bdd8e4: A sum or an average of amounts answers the exact number: 0.10 and 0.20 are 0.3, no longer 0.30000000000000004
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `sum` and `avg` over a `number`, `currency`, `percent` or `summary` field added binary fractions on every
+  database, so a report, an export, a `having` and the total stored on a parent record carried digits that no
+  amount had. They now answer the number nearest to the exact result, the same one on SQLite, PostgreSQL and
+  MySQL, through a dataset, `POST /api/v1/data/:object/query`, `engine.aggregate` and a roll-up field:
+  
+  - PostgreSQL and MySQL add the decimals they store.
+  - SQLite stores binary fractions. Its sum is rounded to the most decimal places any of the amounts has, so
+    an amount with more places than its currency keeps them.
+  - Where the amounts need more digits than a number holds (about 15), the last of them may still differ
+    between SQLite and the other two.
+  
+  A remote Turso database answers as SQLite does. A rule that reads a parent's total while many lines are saved
+  at once reads the exact total too. A dataset measure computed from other measures (`difference`, `sum`,
+  `product`) is still computed in binary fractions and can carry such digits.
+  
+  What you may notice: `having: { total: { $eq: 0.3 } }` now keeps the group of 0.1 and 0.2. A roll-up stored
+  before keeps its digits until one of its lines changes; that save then stores the exact total once, as any
+  change of a total does.
+  
+  `@objectstack/core` gains `aggregateCallSql`, the SQL of an aggregate per dialect, and `decimalTotal`, the same
+  sum for what is added in JavaScript. `aggregandOperandSql` now hands PostgreSQL and MySQL a decimal where it
+  handed a double.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [60ac6b8]
+- Updated dependencies [0c0078b]
+- Updated dependencies [05f252a]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [8b694a2]
+- Updated dependencies [67a44af]
+- Updated dependencies [4faf763]
+- Updated dependencies [a7473bc]
+- Updated dependencies [5e90653]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [4048c82]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [5cce92e]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [e17e924]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [a063e81]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [3680894]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [6aad288]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [fc9f3a4]
+- Updated dependencies [48a77b4]
+- Updated dependencies [7ed780f]
+- Updated dependencies [b81fad2]
+- Updated dependencies [567fdbb]
+- Updated dependencies [5fe871a]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [a78107c]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [0790d3a]
+- Updated dependencies [d74f4a1]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [645460a]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [4186391]
+- Updated dependencies [f20ca08]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [cd6d813]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [fd8c895]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [b804e76]
+- Updated dependencies [7548772]
+- Updated dependencies [f8a8172]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [c4407f0]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [3d54f13]
+- Updated dependencies [60618ea]
+- Updated dependencies [6630475]
+- Updated dependencies [73af3e4]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [0556c9d]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [40cae63]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [b68d7e9]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [59a1ab3]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [7067b7c]
+- Updated dependencies [170b083]
+- Updated dependencies [dd23f16]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [caf4435]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/metadata-protocol@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/formula@19.2.0
+  - @objectstack/metadata@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

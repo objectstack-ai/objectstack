@@ -1,5 +1,474 @@
 # @objectstack/service-external-datasource
 
+## 19.2.0
+
+### Minor Changes
+
+- 92555c9: fix(service-datasource)!: a datasource saved through the metadata API is refused for a file it may not open, as in Setup
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no published skill says which file a datasource may name
+  
+  <!-- adr-0087: not-required (already-registered datasource-file-place-refused) the rule on the file a datasource names is the one that entry describes, in the same words; this asks it at one more door, which the entry now names, and a stored datasource reads as blocked for its file before and after -->
+  
+  **BREAKING** `PUT /api/v1/meta/datasource/:name` answers `400 DATASOURCE_ADMIN_ERROR` for a datasource whose `config` names a file it may not open, with the setting in `issues[].path` and what to write in `issues[].message`. Nothing is stored, and a draft is refused too. Before, the answer was 200 and the datasource never connected. `POST /api/v1/datasources` already refused the same datasource with the same message.
+  
+  It concerns `config.filename` of `sqlite` and `sqlite-wasm`, a `file:` `config.url` of `turso` and `config.persistence.path` of `memory`:
+  
+  - a SQLite `filename` that begins with `file:`, or a turso `url` that has `file:` twice: write the path itself;
+  - the platform's own database, a database the project declares, a file beside one of them, or an environment file: name another file.
+  
+  Every path that connects today is saved as before. A datasource already stored with such a file is still loaded, listed and repaired, and a save that leaves its file as it is, to rename it or switch it off, is accepted.
+- 00da482: feat(datasource)!: a MongoDB database, and an in-memory datasource, are refused
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — the published skills are updated for this removal on their own card (#47621)
+  
+  <!-- adr-0087: registered datasource-mongodb-and-memory-drivers-refused -->
+  
+  **BREAKING** ObjectStack no longer opens MongoDB, and no longer opens the in-memory (mingo) driver as a datasource. Nothing is opened in place of either one, and the data in MongoDB is not touched.
+  
+  | FROM | TO |
+  | --- | --- |
+  | `OS_DATABASE_URL=mongodb://…` or `mongodb+srv://…` | `OS_DATABASE_URL=postgres://…` or `mysql://…`, after moving the data |
+  | `OS_DATABASE_DRIVER=mongodb`, `--database-driver mongodb` | `postgres` or `mysql`, or leave it out and let the URL decide |
+  | the `databaseDriver: 'mongodb'` option of the standalone stack | `'postgres'` or `'mysql'`, or leave it out |
+  | a datasource with `driver: 'mongodb'`, managed or external | the same datasource on `driver: 'postgres'` or `driver: 'mysql'`, after moving the data |
+  | a datasource with `driver: 'memory'` | `driver: 'sqlite'` with `config: { filename: ':memory:' }` |
+  
+  To move the data first, follow https://objectstack.ai/docs/deployment/move-from-mongodb
+  
+  - The URL, the variable and the flag get one refusal. It names PostgreSQL and MySQL and links the page above. It shows no address and no credentials.
+  - A datasource **declared in code** that an object is bound to stops the start, as any declared datasource that cannot be opened does. A managed one that nothing is bound to never stops it: with `autoConnect: true` the refusal is reported and the server starts, and without it the datasource is not opened at all. An external one (`schemaMode: 'external'` or `'validate-only'`) is opened with or without `autoConnect`, so the refusal stops the start when `external.validation.onMismatch` is `'fail'`, the default. With `'warn'` or `'ignore'`, and nothing bound to it, the refusal is reported and the server starts.
+  - A datasource **stored from Setup** never stops the start. It is still listed, with its credentials withheld. It can be edited, switched off, moved to another driver and deleted.
+  - Setup no longer offers either driver. Setup and the `/api/v1/datasources` API refuse to create a datasource on one, to move one onto one, and to test a connection on one. One saved through the metadata API is stored and not opened: its connection gives the same refusal.
+  - `objectstack verify` no longer runs a datasource on either driver on an in-memory stand-in. It refuses it as `objectstack start` does. This is also the rule in this release for `driver: 'memory'`, which the note on development and verify running on SQLite only still describes as running on a stand-in under verify and opening outside it. `objectstack db clean` refuses a URL of either one in the same words. The messages of `os db clean` name the database without its credentials.
+  - Removed from `@objectstack/service-datasource`: `missingMongodbDriverMessage`, `MONGODB_DRIVER_PACKAGE`, `MONGODB_DRIVER_INSTALL_COMMAND`, `POOL_UNREAD_KEYS_BY_DRIVER`, `unreadPoolKeys` and `unreadPoolKeysMessage`. They described the driver that is no longer opened, and nothing replaces them.
+
+### Patch Changes
+
+- 9970ce6: fix: small corrections to approvals, external imports and data pulls
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An out-of-office delegate named by email who is away too: a new request now
+    goes on to their own delegate, as it does when the delegate is named by user id.
+  - Importing an Oracle table keeps the decimal places of a `NUMBER(*,s)` column.
+  - A data pull that stopped part-way now says that the next run starts from the
+    beginning where no position is held.
+  - The published descriptions now say: a pull that reads from the start
+    a source that gives no next-page marker is recorded `degraded`; which connector connections are refused because
+    of their provider; that `connectorAuthFetch` must honor the `redirect` mode and
+    the timeout `signal`; and that a resubmit that was cut off holds its request
+    for ten minutes.
+- a207024: fix(datasource): a column of several bits is imported as text, and the SQL driver reads, filters and writes it as its digits
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING** for an external table with a column of several bits: for an import of it, and on MySQL for a text field already bound to one by hand.
+  
+  - **The import.** FROM: every `bit` column became a yes/no field, so `bit(8)` with `00000101` read as `true`. TO: a column of one bit is still yes/no. A wider one, and PostgreSQL's `bit varying`, becomes a text field, and its value reads `00000101`.
+  - **The driver.** It reports the width of such a column: `bit(8)`, where it said `bit`. A text field over it reads, filters, searches, sorts into groups and is written as its digits, on MySQL and on PostgreSQL. FROM, on MySQL: such a field, bound by hand, read raw bytes, a filter by the decimal number (`5`) found the row, and a write took a number. TO: it reads `00000101`, a filter by `00000101` finds the row and one by `5` does not, and a write takes the digits. So change such filters and writes to the digits. On PostgreSQL "contains" and "starts with" answered an error before. A write that is not exactly as many 0s and 1s as a `bit(n)` has is refused with the field's name, and so is `x05`, which PostgreSQL itself would read. A `bit varying` also takes fewer digits, and an empty text.
+  - **"Contains" and the other text filters on PostgreSQL** work on every external column that is not text, such as `uuid`. Before, they answered an error, and so did a search of the object.
+  - **The check of a binding.** A yes/no field over a column of several bits is now reported as lossy. It does not stop a start or a write. Two bindings that were refused are now lossy too: a yes/no field over `bit varying`, and a JSON field over `bit(8)`. `canonicalizeSqlType` answers a new class, `bits`, for these columns.
+  
+  An object imported before keeps its yes/no field and its answers, also when its table is imported again; the import's `review` then names the field. To read the digits, change that field's type to `text`.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) a yes/no field over such a column stays valid and answers as before; whether a field has one depends on the width of a column in the external database, which no rewrite of the metadata can read -->
+- a207024: fix(datasource): an import `rename` of a column the table does not have is refused
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING** for an import call whose `rename` names a column the remote table does not have. FROM: the entry was ignored without a word, and the object was saved. TO: `400 column_not_found` with the names that are not there, as for an unknown `includeColumns`, and nothing is saved. Correct the name, or take the entry out.
+  
+  The text of the MCP tool `import_object` says this, and says what happens to the first object when a table is imported again under a new name.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) `rename` is an argument of one import call and is stored in no metadata, so there is nothing to migrate -->
+- 99aab2b: fix(setup): five Setup screens say it in words instead of system strings
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Audit log.** The details of an entry name the tenant, the person and the record. Their ids are no longer printed; a button beside each name copies the id. What you may not read, or what is gone, reads "record unavailable", and its id can still be copied. Where the browser does not copy it, as on a page served over plain `http`, the id is shown to be selected.
+  - **Background jobs.** The job that keeps sharing with business units up to date has a name in all 11 languages. The list showed `sharing_unit_row_upkeep`.
+  - **Data sources.** Test connection answered the driver's own words, such as `timeout expired`. A timeout, a refused connection, an unknown host, a refused sign-in and a missing database are now each a sentence in your language, with the host and port and what to check. Where the address in the settings cannot be read, the sentence names no address. Any other failure keeps the driver's text behind "Connection test failed", with passwords taken out.
+  - **Disabling a package.** The list of positions and permission sets that stop working shows a stored name only where two items of one kind share a label.
+  - **Public forms.** With no public form yet, the page links to the forms in App Studio. Someone who cannot open App Studio is told to ask an administrator who can.
+  - For hosts: `testConnection` of the `datasource-admin` and `external-datasource` services takes an optional last argument, `{ locale }`. With it a failure's `error` is that sentence; without it, the driver's text as before. The admin list's `statusReason` and the server log keep the driver's text.
+  - `@object-ui/i18n` gains `publicFormsSetup.emptyBodyNoStudio`, `publicFormsSetup.emptyAction`, and `console.system.auditLog.idNotCopied`.
+- ef83862: fix: a wrong MySQL password, the libSQL banner, two edits of one datasource and a stop during an audit seal say what happened
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **MySQL sign-in without TLS:** the refusal now also says that the password may be wrong. MySQL gives a wrong password the same answer as a missing TLS connection, and the text named TLS only.
+  - **Start banner on a remote libSQL database:** it names the driver in use, `TursoDriver(libsql)`. It said `SqlDriver(better-sqlite3)`.
+  - **Two edits of one datasource at the same time:** `PATCH /datasources/:name` answers the later one `409 RESOURCE_CONFLICT` and asks to load the datasource again. It was `400 DATASOURCE_ADMIN_ERROR`, in some cases with "Duplicate record refused on 'Metadata History'". Nothing was saved for that edit before either.
+  - **Stopping a server during an audit seal:** the cluster service closes after the plugins that use it have stopped, so the seal in progress keeps its lock and no longer logs `AuditSealer: sealing 'sys_audit_log' FAILED`.
+- f211048: fix(service-datasource): the refusal for an unreachable main database no longer offers a setting that does not start the server
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  With `OS_DATABASE_URL` at a server that does not answer, `os start` refused and named `OS_ALLOW_DRIVER_CONNECT_FAILURE=1` as the way to start anyway. With that setting it printed `DEGRADED BOOT: … starting anyway` and then stopped at the auth plugin, which reads the main database while it starts.
+  
+  - The refusal for the main database now says what to check instead: that the database server is running and can be reached, and that the address, the database name and the credentials are right.
+  - With the setting, the banner for the main database no longer says "starting anyway". It says that `os start` and `os serve` stop without that database, and that a failure to read it reported afterwards has this cause.
+  
+  The setting works as before: a server still starts with it when a datasource other than the main database is down, and so does an embedded host whose plugins read nothing from the main database.
+- 1241145: An app whose own default datasource cannot be connected no longer writes its records into the main database.
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for what used to be accepted: while the connect of the datasource that a package names as its `defaultDatasource` has failed, or the host's connect policy refuses it, every read and write of the package's objects now answers `503 ERR_DATASOURCE_UNAVAILABLE`, as for an object bound to that datasource by name. Before, the main database took them, without a word, and the app showed none of those records once its own database was back.
+  
+  - The server still starts. The package's tables are not created in the main database, and its seed records are refused and logged. They load at the next start that reaches the datasource.
+  - The same `503` covers the moment in which an edit in Setup replaces the connection of a datasource. Before, a package's objects went to the main database in that moment, and mapped objects got a plain error. When the new connection fails, the previous one stays in use, as before.
+  - A datasource that connects gets the tables of the packages that name it as their default. Before, neither one declared with `autoConnect: true` nor one created in Setup got them, and the objects answered "no such table". The seed records of an app now load after the datasources made in Setup have been tried.
+  - A `defaultDatasource` that no datasource has, or that nothing connects, keeps the objects in the main database as before. One warning in the server log now names the package, the datasource and the objects.
+  - A package whose default datasource is the main database answers as before. So do the platform's own packages when the datasource they name failed to connect or was refused by the policy: they stay in the main database. While an edit replaces the connection of that datasource, they get the same `503`.
+  
+  **If the datasource of one of your apps was ever down while the server ran**, look for records left behind. Nothing moves them. The tables to look at carry the names of the objects of that package that have no `datasource` of their own and no mapping rule. Open each of them in the main database: an empty or missing table means that nothing was left. For one that holds rows, compare its `id` values with the same table in the app's own database. A row whose `id` is only in the main database was written while the other was down; `created_at` gives the time. Copy those rows over yourself, and only then empty the table in the main database. Seed records can be in both, with different ids: compare them by the key the seed names.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata an author writes changes: the same defaultDatasource stays valid, and what narrows is the answer while that datasource is not connected, which depends on the deployment and no rewrite of the source can settle. -->
+- 0dba0fb: feat(service-datasource,plugin-dev,verify)!: development and verify run on SQLite only, and refuse when it cannot load
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill names `databaseDriver: 'memory'`, the third engine of the SQLite fallback, or the database `DevPlugin` assembles
+  
+  Development used to have a third database behind the two builds of SQLite: an in-memory document store that treats filters, types and unwritten columns differently, so an app could pass there and fail on its real database. It is gone from `os dev`, from `DevPlugin` and from `@objectstack/verify`.
+  
+  **BREAKING**
+  
+  - **A development start where neither build of SQLite loads is refused.** Before, it ran on the document store with a warning. The refusal gives both load failures and the commands that repair them, `npm rebuild better-sqlite3` (`pnpm rebuild better-sqlite3`) or `npm install @objectstack/driver-sqlite-wasm`. `os db clean` and `DevPlugin` refuse the same way. A direct caller of `resolveSqliteDriver` gets it as `SqliteEngineUnavailableError`, exported by `@objectstack/service-datasource`; a boot throws the connection service's error with the same text. Native SQLite still comes first, with WASM SQLite behind it.
+  - **`bootStack(config, { databaseDriver: 'memory' })` of `@objectstack/verify` is refused** with `INVALID_REQUEST` (400), and the type no longer admits it.
+    - FROM `bootStack(config, { databaseDriver: 'memory' })`
+    - TO `bootStack(config)`
+  - **A managed datasource an app declares with `driver: 'memory'` runs on SQLite under verify**, as every other managed datasource already did. The declaration stays valid, and outside verify it still opens the in-memory driver.
+  - **`NATIVE_SQLITE_MEMORY_FALLBACK_WARNING` is no longer exported** by `@objectstack/service-datasource`, and `SqliteFallbackEngine` no longer has `'memory'`. FROM a check on `resolved.engine === 'memory'` TO a catch of `SqliteEngineUnavailableError`.
+  
+  `DevPlugin` keeps its data in an in-memory SQLite database, empty at every start, and closes it when the stack stops. It now has a database under the `isolated` tenancy posture too, where the document store refused to be built and the stack ran without one. `@objectstack/plugin-dev` no longer installs `@objectstack/driver-memory`: an app that imports it has to declare it. The kernel service `driver.com.objectstack.driver.memory` is gone with it: the engine's default driver is the one to ask for. `DevPlugin` opens no database where the host mounts a `DefaultDatasourcePlugin`, before it, after it or in `extraPlugins`, and puts none in its place when that one cannot be opened: the boot is refused. It opens none either where a driver service is registered before it, other than an OData service or the `telemetry` store. A host whose driver is registered later turns DevPlugin's database off with `services: { driver: false }`.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key or stored value changes, and `driver: 'memory'` in a datasource stays valid; what narrows is a test-harness option, one exported constant and one union member, which the compiler reports at the caller, and a development start with no loadable SQLite, which names its own repair -->
+- 558c373: chore(drivers)!: the MongoDB driver package is deleted
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  <!-- adr-0087: not-required (already-registered datasource-mongodb-and-memory-drivers-refused) the refusal of a MongoDB datasource carries the migration; this change deletes the package nothing opens any more -->
+  
+  **BREAKING** `@objectstack/driver-mongodb` is no longer part of ObjectStack. 19.1 is the last version that carries it, and no later version is published. `@objectstack/cli` and `@objectstack/runtime` no longer install it, and `@objectstack/service-datasource` no longer lists it as an optional peer.
+  
+  | FROM | TO |
+  | --- | --- |
+  | an app that runs on MongoDB | PostgreSQL or MySQL, after moving the data: https://objectstack.ai/docs/deployment/move-from-mongodb |
+  | `import { MongoDBDriver } from '@objectstack/driver-mongodb'` in a host | `SqlDriver` from `@objectstack/driver-sql` |
+  | `@objectstack/driver-mongodb` in a `package.json` | delete the line; on 19.1 it stays installable |
+  | code that reads the error code `MONGODB_MULTI_TENANT_UNSUPPORTED` | delete the branch: nothing raises it, and `ErrorCode` no longer accepts it |
+  
+  Your data in MongoDB is not touched.
+  
+  The messages of `os db clean` name the database without its credentials.
+  
+  A `memory` datasource that names a file is now answered like every other one on that driver, with the refusal that names SQLite. It used to be able to meet the rule about the files a datasource may open first.
+- 449258f: fix(datasource): no message or description still advises MongoDB or the in-memory driver
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  MongoDB and the in-memory driver were removed in 19.2. Some texts still spoke as if both could be used.
+  
+  - **A start with a datasource on one of them** now says that the driver is no longer supported and what to use, also when its stored credential cannot be read. Before, it blamed the credential. This is the answer of the built-in driver factory; a host that supplies its own factory for one of these drivers still connects, and is told the same only when the stored credential cannot be read. Such a start now also stops when objects are routed to the datasource by a `datasourceMapping` rule, as it already did without a credential. When the server is started anyway with `OS_ALLOW_DRIVER_CONNECT_FAILURE`, the warning says that the objects fail until the datasource is pointed at a supported database, and no longer "until it is reachable".
+  - **A MongoDB datasource that binds a secret and names no user** is refused as before. The message now says to move the data or to remove the binding; it used to say to add a username.
+  - **The refusals of a condition, a grouping or a read scope through a related record** name only the SQL drivers as the ones that serve it.
+  - The published descriptions of filters, queries, batches and discovery, and two lint explanations, no longer name the two drivers.
+  
+  What metadata is accepted and refused does not change.
+- ee53bc9: chore(drivers)!: the in-memory driver package is deleted
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  <!-- adr-0087: not-required (already-registered datasource-mongodb-and-memory-drivers-refused) the refusal of a memory datasource carries the migration; this change deletes the package nothing opens any more -->
+  
+  **BREAKING** `@objectstack/driver-memory` is no longer part of ObjectStack. 19.1 is the last version that carries it, and no later version is published. `@objectstack/cli` and `@objectstack/service-datasource` no longer install it.
+  
+  | FROM | TO |
+  | --- | --- |
+  | `new InMemoryDriver()` from `@objectstack/driver-memory` | `new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true })` from `@objectstack/driver-sql` |
+  | `InMemoryDriver` with `persistence: 'file'` | `SqlDriver` on a database file: `connection: { filename: 'path/to/app.db' }` |
+  | `InMemoryDriver` with `persistence: 'local'` (browser `localStorage`) | no replacement |
+  | `InMemoryDriver` with `persistence: 'auto'` | on a server, `SqlDriver` on a database file; in a browser, no replacement |
+  | `InMemoryDriver` with a custom `persistence: { adapter }`, `FileSystemPersistenceAdapter`, `LocalStoragePersistenceAdapter` | no replacement for an adapter; `SqlDriver` keeps its data in the database file |
+  | `InMemoryDriver` with `initialData` | write the records with `create` after `syncSchema`; `SqlDriver` takes no `initialData` |
+  | `MemoryAnalyticsService`, `InMemoryStrategy` | `AnalyticsService` from `@objectstack/service-analytics`, over the SQL driver |
+  | `@objectstack/driver-memory` in a `package.json` | delete the line; on 19.1 it stays installable |
+  | code that reads the error code `MEMORY_MULTI_TENANT_UNSUPPORTED` | delete the branch: nothing raises it, and `ErrorCode` no longer accepts it |
+  
+  Two things differ when a host or a test builds the SQL driver itself. A table has to exist before the first write, so call `syncSchema(object, schema)` for each object first (a booted app does this for you). And the driver holds a connection, so call `disconnect()` when you are done.
+  
+  Data an `InMemoryDriver` saved to a file or to `localStorage` is not read by the SQL driver. Nothing deletes it.
+  
+  Two messages about a datasource config stop naming the in-memory driver as a choice: `memory` on a SQLite datasource, and `filename` on a memory one. Both point to SQLite.
+- 1a724e2: An app whose own default datasource is switched off or deleted in Setup no longer writes its records into the main database.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for what used to be accepted, for a datasource made in Setup:
+  
+  - **Switched off.** Every read and write of what is placed on it now answers `503 ERR_DATASOURCE_UNAVAILABLE`, and the sentence says that the datasource is switched off. This covers the objects of a package that names it as its `defaultDatasource`, which the main database took before without a word, and objects bound by name or by a `datasourceMapping` rule, which got a plain error. It holds after a restart, on every server of a cluster, and for a package installed later. Switch the datasource on again to bring the objects back. A datasource created switched off behaves the same.
+  - **Deleted.** `DELETE /api/v1/datasources/:name` is now refused (`400`, `details.reason: 'objects_bound'`, with the objects in `details.objects`) also when the objects are there because their package names the datasource as its `defaultDatasource`, or because a mapping rule places them. Before, only objects that name the datasource themselves were counted, and one saved since the last start was missed. The sentence names the package. To delete the datasource, uninstall the package, or change the rule or the objects that name it. When only the platform's own packages hold it, switch it off first.
+  - The platform's own packages keep answering from the main database while the datasource they name is switched off. A datasource declared in code with `active: false`, and a `defaultDatasource` that no datasource has, keep the package in the main database as before.
+  
+  **If the default datasource of one of your apps was ever switched off or deleted while the server ran**, look for records left behind in the main database, in the tables that carry the names of the objects of that package. Nothing moves them.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata an author writes changes: the same defaultDatasource stays valid, and what narrows is the answer while an administrator has that datasource switched off, and a delete that would leave its objects without their database. -->
+- 0790d3a: A datasource that holds objects can no longer be deleted through the metadata API.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for what used to be accepted: `DELETE /api/v1/meta/datasource/:name` on a stored datasource that holds objects now answers `400 DATASOURCE_ADMIN_ERROR` with the sentence of `DELETE /api/v1/datasources/:name`, and changes nothing. The sentence gives the number of objects and the package; this door does not list the objects. The objects are those that name it, those a `datasourceMapping` rule places there, and those of a package that names it as its `defaultDatasource`. Before, the delete succeeded, and the next records of such a package went into the main database. Undoing the publish that created the datasource keeps it while an object that stays is on it: the undo reports it under `failed` with the same code and sentence. When the objects cannot be read, the answer is `503 SERVICE_UNAVAILABLE`. To delete it, first uninstall the package, or change the rule or the objects that name it.
+  
+  - A datasource that holds nothing is deleted as before. So are an unpublished draft, a stored row beside a datasource of the same name that your code declares, and a stored row when another package stores a datasource of that name too. A package author's own kernel refuses nothing.
+  - Undoing a publish asks again about an item that something else held, once the rest of the publish is taken back. So a permission set that only a position of the same publish held is now removed by the undo too; before, it stayed and was reported under `failed`.
+  - `GET /api/v1/datasources/:name` lists what holds the datasource in `boundObjects` and `boundPackages`, and the `details` of the refusal of `DELETE /api/v1/datasources/:name` name the packages in `packages`.
+  - The delete dialog in Setup lists these objects and names the packages whose default datasource it is, with what to do. Before, it listed only the objects that name the datasource themselves.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata an author writes changes: what narrows is a delete that would leave stored objects without their database, which depends on the deployment and no rewrite of the source can settle. -->
+- d74f4a1: fix(service-datasource)!: a SQLite datasource saved through the metadata API is refused when its file cannot be opened or created, as in Setup
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill says what a save answers for a file the disk refuses
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No key of any schema is added, removed, renamed or re-shaped, and no value is refused for what it says: the same path is accepted on a server whose disk can hold the file. A stored datasource loads and lists as before, and a save that keeps the file of a published one is accepted, so there is nothing at rest for a migration to rewrite. -->
+  
+  **BREAKING** `PUT /api/v1/meta/datasource/:name` answers `400 DATASOURCE_ADMIN_ERROR` for a `sqlite` or `sqlite-wasm` datasource whose `config.filename` is a path the server can neither open nor create: for a file that is not there yet, a path under a regular file, in a directory the server may not write or on a read-only disk, or a symbolic link into a directory that does not exist. The setting is in `issues[].path`, and nothing is stored. Before, the answer was 200 and only the datasource's status said that it could not be opened. `POST /api/v1/datasources` already refused the same datasource, and both answer with the same message.
+  
+  A refusal of a datasource file does not say why, as the header of `datasource-file-place.ts` states: both doors answer that the server cannot open or create the file the setting names, in one sentence for every cause, and the cause is in the server log.
+  
+  Writes through the metadata save are asked the same, among them a draft, a restored version, the copy of a package and the import of an editable package. Such an import is refused as a whole. Its answer now names the setting here, and quotes the first issue of any other refusal that only counted its issues. The issues of a fault of the server are no longer copied onto the import's error.
+  
+  **The way out.** Name a path the server can open or create, or make its directory writable, and save or import again.
+  
+  A file that exists, and a path where the file can still be created, are saved as before, and the save creates nothing to find out. A published datasource whose file cannot be opened at the moment is still loaded and listed, and a save that leaves its path as it is written, to give it another label or to switch it off, is accepted. A datasource that exists only as a draft has no such exemption.
+- c4407f0: Uninstalling a package no longer takes away a datasource that objects of other packages are on.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  BREAKING for what used to be accepted: uninstalling a package that brought a datasource, stored with it or declared by an installed marketplace package, is refused, before anything is removed, while objects of another package, or objects of no package, are on that datasource. The answer is `400 DATASOURCE_ADMIN_ERROR`, as when the datasource itself is deleted, and names the datasource, the first ten objects and their packages. Before, the uninstall succeeded: the next records of a package that names the datasource as its `defaultDatasource` went into the main database, and the records of an object that names the datasource itself could no longer be reached. When it cannot be read which datasources go with the package, or which objects are on them, the answer is `503 SERVICE_UNAVAILABLE` and nothing is removed. To uninstall the package, first uninstall the packages named, or change the rule or the objects that name the datasource.
+  
+  - The objects of the package being uninstalled do not count, nor those of the other packages that the same uninstall removes. A package whose datasources hold only its own objects is uninstalled as before, and so is one whose datasource another package stores under the same name.
+  - A pre-uninstall guard (`registerUninstallGuard`) now gets `leaving`, the packages that one uninstall removes together, when the door knows them.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata an author writes changes: what narrows is an uninstall that would leave stored objects without their database, which depends on the deployment and no rewrite of the source can settle. -->
+- edbb3a9: A datasource created in Setup whose host does not answer no longer keeps the server from starting
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  At every start the server connected the datasources created in Setup one after the other and waited
+  for each. A host that accepts a connection and never answers takes about ten seconds to give up, so
+  three of them passed the 30-second limit of a start and the server exited.
+  
+  Their connects now run beside the start, eight at a time, and nothing waits for them. Until a connect
+  has a result:
+  
+  - queries against the datasource's objects answer `503 ERR_DATASOURCE_UNAVAILABLE`, saying that the
+    server is still connecting to it;
+  - the Datasources page shows `unvalidated`, and a Test says the same;
+  - the boot check of external objects leaves the datasource out and runs once it has connected. A
+    mismatch found then is logged as an error; it cannot refuse a start that is over.
+  
+  An edit or a delete made meanwhile takes effect at once, and a stop of the server does not wait.
+  
+  The start still waits for a Setup-created datasource that holds the app's own data: one that an object
+  of a code package is bound to, one that a package names as its `defaultDatasource`, or the one named
+  `telemetry`. Datasources declared in code connect as before.
+  
+  Also fixed: changing the connection settings of an external datasource in Setup made its imported
+  objects answer `500` until the next restart.
+  
+  Creating a managed datasource in Setup, or changing its connection settings there, now also creates the
+  tables of the objects that a `datasourceMapping` rule routes to it. A change also creates those of a
+  package that names it as its `defaultDatasource`; creating the datasource does not. Before, only
+  objects bound by `object.datasource` got their tables.
+- ef16051: fix(objectql): a package created in Studio or through `POST /packages` uses the `defaultDatasource` it names
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Its objects were served by the main database whatever the key said, also after a restart. They are now in the named datasource, at once and after a restart, and the delete guard of that datasource counts them.
+  
+  No record moves by itself. A package that already has records in the main database stays there: the `/packages` answers carry the new `defaultDatasourceNotFollowed` (`datasource`, `objects`, `message`) to a deployment administrator, and the server log says the same. To change that, stop every server process, move the records to the named datasource, remove them from the main database and start again. An install that names another datasource, or none, over a package whose records are in the one it has keeps that one and says so.
+  
+  A package without records in the main database changes at the next start: its tables are created in the named datasource, and while that datasource cannot be reached its objects answer `503 ERR_DATASOURCE_UNAVAILABLE`, as those of a package from code do. Leave `defaultDatasource` out of the package to keep it in the main database.
+  
+  While the server could not read yet where the records of such a package are, its objects answer the same `503`, and nothing is read from or written to either database. It asks again on a later request, without a restart.
+- Updated dependencies [9970ce6]
+- Updated dependencies [91be287]
+- Updated dependencies [c72659f]
+- Updated dependencies [7063689]
+- Updated dependencies [521c92f]
+- Updated dependencies [713bbf4]
+- Updated dependencies [437cdfb]
+- Updated dependencies [41da329]
+- Updated dependencies [3aeb26d]
+- Updated dependencies [0c0078b]
+- Updated dependencies [c3d6cf3]
+- Updated dependencies [4faf763]
+- Updated dependencies [5e90653]
+- Updated dependencies [6441abf]
+- Updated dependencies [a207024]
+- Updated dependencies [fd5087b]
+- Updated dependencies [ff646b0]
+- Updated dependencies [3e1cec3]
+- Updated dependencies [8296b7c]
+- Updated dependencies [2a8516c]
+- Updated dependencies [1e512c5]
+- Updated dependencies [b7206da]
+- Updated dependencies [05f40d8]
+- Updated dependencies [11ce6fe]
+- Updated dependencies [3a9ac08]
+- Updated dependencies [8296b7c]
+- Updated dependencies [3259a5d]
+- Updated dependencies [3ff5279]
+- Updated dependencies [3422820]
+- Updated dependencies [5c636b4]
+- Updated dependencies [749572f]
+- Updated dependencies [7ec34dd]
+- Updated dependencies [15ebac5]
+- Updated dependencies [24b68c3]
+- Updated dependencies [63a5c22]
+- Updated dependencies [1bfadf1]
+- Updated dependencies [f6cb7d3]
+- Updated dependencies [b860a6a]
+- Updated dependencies [4955acc]
+- Updated dependencies [d960e5f]
+- Updated dependencies [556bb39]
+- Updated dependencies [bad4860]
+- Updated dependencies [fef6f8c]
+- Updated dependencies [224fb08]
+- Updated dependencies [4f30195]
+- Updated dependencies [9c6edae]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [92555c9]
+- Updated dependencies [d60ed85]
+- Updated dependencies [cf4d623]
+- Updated dependencies [ff843bd]
+- Updated dependencies [aeebc97]
+- Updated dependencies [dac45cc]
+- Updated dependencies [479b934]
+- Updated dependencies [14cb1d3]
+- Updated dependencies [8048c27]
+- Updated dependencies [ef83862]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5b2dc44]
+- Updated dependencies [e1792a8]
+- Updated dependencies [1998006]
+- Updated dependencies [27aab87]
+- Updated dependencies [cfbcd7e]
+- Updated dependencies [48a77b4]
+- Updated dependencies [b81fad2]
+- Updated dependencies [5fe871a]
+- Updated dependencies [27538f2]
+- Updated dependencies [69e679e]
+- Updated dependencies [b860a6a]
+- Updated dependencies [1241145]
+- Updated dependencies [c661630]
+- Updated dependencies [dbe23c6]
+- Updated dependencies [c9bb544]
+- Updated dependencies [8a95139]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [449258f]
+- Updated dependencies [ee53bc9]
+- Updated dependencies [774578e]
+- Updated dependencies [8033542]
+- Updated dependencies [c1ec880]
+- Updated dependencies [9e695fb]
+- Updated dependencies [941f36d]
+- Updated dependencies [65d1718]
+- Updated dependencies [4d92e6c]
+- Updated dependencies [9b6167a]
+- Updated dependencies [c221ed3]
+- Updated dependencies [86249f2]
+- Updated dependencies [8a3c733]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [dd4fc98]
+- Updated dependencies [0fca788]
+- Updated dependencies [67b6eda]
+- Updated dependencies [5c4bd90]
+- Updated dependencies [f20ca08]
+- Updated dependencies [107b94e]
+- Updated dependencies [6636b26]
+- Updated dependencies [290a8ea]
+- Updated dependencies [ecadc4a]
+- Updated dependencies [30a1b49]
+- Updated dependencies [fd8c895]
+- Updated dependencies [d55cdd7]
+- Updated dependencies [62958b6]
+- Updated dependencies [9e0e9a0]
+- Updated dependencies [7548772]
+- Updated dependencies [61fe86a]
+- Updated dependencies [0fb167f]
+- Updated dependencies [efafe9f]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [ce435a5]
+- Updated dependencies [df901f7]
+- Updated dependencies [60618ea]
+- Updated dependencies [5b4ba4c]
+- Updated dependencies [fcb5470]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [b105abe]
+- Updated dependencies [79bb73a]
+- Updated dependencies [2ef3cdd]
+- Updated dependencies [d612182]
+- Updated dependencies [4c276df]
+- Updated dependencies [60458d9]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [5d9cac5]
+- Updated dependencies [1d26d97]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [a4a7071]
+- Updated dependencies [62daa73]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [d399068]
+- Updated dependencies [2c590e0]
+- Updated dependencies [76050a4]
+- Updated dependencies [7919127]
+- Updated dependencies [9aff31d]
+- Updated dependencies [524c8da]
+- Updated dependencies [81a66a5]
+- Updated dependencies [170b083]
+- Updated dependencies [62bc743]
+- Updated dependencies [dd23f16]
+- Updated dependencies [6e73814]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [84ec9ce]
+- Updated dependencies [ef16051]
+- Updated dependencies [0bdd8e4]
+  - @objectstack/spec@19.2.0
+  - @objectstack/core@19.2.0
+  - @objectstack/types@19.2.0
+  - @objectstack/metadata-core@19.2.0
+  - @objectstack/driver-sql@19.2.0
+  - @objectstack/driver-turso@19.2.0
+  - @objectstack/driver-sqlite-wasm@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes

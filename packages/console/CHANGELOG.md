@@ -1,5 +1,9 @@
 # @objectstack/console
 
+## 19.2.0
+
+No changes in this release.
+
 ## 19.1.0
 
 ### Minor Changes

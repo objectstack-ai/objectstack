@@ -1,5 +1,93 @@
 # @objectstack/hono
 
+## 19.2.0
+
+### Patch Changes
+
+- 2a8516c: fix(http): every request has one id, and a settings change or reset records it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A setting changed or reset over HTTP never recorded which request did it:
+  `request_id` on `sys_setting_audit` and `sys_platform_setting_audit` stayed
+  empty, and the `config_change` row of `sys_audit_log` carried no `requestId`.
+  The request had no id to record, because only the runtime dispatcher's own
+  routes got one.
+  
+  - `@objectstack/plugin-hono-server` now makes the id, once per request, for
+    every route it serves. Every answer carries `X-Request-Id` (the settings and
+    data APIs, raw mounts, refusals and 404s included), and a handler or a
+    middleware reads it as `req.requestId`. An app built with `createHonoApp`
+    (`@objectstack/hono`) answers `X-Request-Id` by the same rule, always on that
+    header. A request that passes both keeps one id, except on a runtime whose
+    request headers cannot be written, where the outer one's id is answered.
+  - Both settings audits record that id, and so does the log line of a settings
+    route that fails with a 5xx.
+  - `IHttpRequest.requestId` and `IHttpServer.configureRequestId` are new and
+    optional in `@objectstack/spec/contracts`. A transport that implements
+    neither is served as before: the dispatcher makes ids for its own routes.
+  - `observability.requestIdHeader` and `observability.generateRequestId` now
+    apply to every route of the main server, not only to the dispatcher's.
+  
+  Which ids are accepted does not change: a caller's `X-Request-Id` up to 200
+  characters, and what a custom `generateRequestId` returns. In
+  `sys_setting_audit` and `sys_platform_setting_audit` the audit row keeps a
+  valid request id of up to 128 characters, or none.
+  
+  A handler that reads the `x-request-id` request header now finds the id of the
+  request there, also when the caller sent none or an invalid one. A
+  `generateRequestId` that throws no longer fails the request, and a
+  `requestIdHeader` that is no valid header name falls back to `X-Request-Id` and
+  is logged once at the start.
+- Updated dependencies [3aeb26d]
+- Updated dependencies [87dad36]
+- Updated dependencies [2a8516c]
+- Updated dependencies [404eae1]
+- Updated dependencies [8c1dfcb]
+- Updated dependencies [2a5112e]
+- Updated dependencies [63a5c22]
+- Updated dependencies [d960e5f]
+- Updated dependencies [4f30195]
+- Updated dependencies [e1bcb2f]
+- Updated dependencies [ff843bd]
+- Updated dependencies [479b934]
+- Updated dependencies [8048c27]
+- Updated dependencies [01c9835]
+- Updated dependencies [2a37b2e]
+- Updated dependencies [5fe871a]
+- Updated dependencies [1241145]
+- Updated dependencies [fa9bcef]
+- Updated dependencies [0dba0fb]
+- Updated dependencies [0c0f484]
+- Updated dependencies [00da482]
+- Updated dependencies [558c373]
+- Updated dependencies [2d9df1c]
+- Updated dependencies [774578e]
+- Updated dependencies [9e695fb]
+- Updated dependencies [c254a68]
+- Updated dependencies [4eba238]
+- Updated dependencies [fc92fa5]
+- Updated dependencies [7791a05]
+- Updated dependencies [30a1b49]
+- Updated dependencies [7548772]
+- Updated dependencies [43bc4f3]
+- Updated dependencies [60618ea]
+- Updated dependencies [b3a08cb]
+- Updated dependencies [fdbb6d1]
+- Updated dependencies [c69b5c7]
+- Updated dependencies [b7ad9a0]
+- Updated dependencies [a3f0ded]
+- Updated dependencies [d346cb3]
+- Updated dependencies [14ccb4f]
+- Updated dependencies [76050a4]
+- Updated dependencies [45bc6f2]
+- Updated dependencies [edbb3a9]
+- Updated dependencies [ef16051]
+  - @objectstack/types@19.2.0
+  - @objectstack/runtime@19.2.0
+  - @objectstack/plugin-hono-server@19.2.0
+
 ## 19.1.0
 
 ### Minor Changes
