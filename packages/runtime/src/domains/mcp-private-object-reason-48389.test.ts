@@ -17,8 +17,9 @@ import { HttpDispatcher } from '../http-dispatcher.js';
 // Paid at collection, not inside a case's clock: the dispatcher's reach loads it lazily.
 import '@objectstack/metadata';
 
-const LEAVE = { name: 'leave', label: 'Leave', fields: { title: { type: 'text' } } };
+const LEAVE = { name: 'leave', label: 'Leave', access: { default: 'private' }, fields: { title: { type: 'text' } } };
 const ROOM = { name: 'room', label: 'Room', fields: { title: { type: 'text' } } };
+const PAY = { name: 'pay', label: 'Pay', fields: { title: { type: 'text' } } };
 const WHY = 'The app marks these records as private.';
 const PERSON = { userId: 'usr_ada', systemPermissions: [] };
 const ASSISTANT = { userId: 'agent_x', principalKind: 'agent', permissions: ['mcp_agent_data_read'], systemPermissions: [], onBehalfOf: { userId: 'usr_ada' } };
@@ -39,10 +40,10 @@ async function bridgeFor(executionContext: Record<string, unknown>, read: () => 
     const findData = vi.fn(async (_request: { object: string; context?: unknown }) => read());
     let diagnose: ((object: string) => Promise<unknown>) | undefined;
     const services: Record<string, any> = {
-        protocol: { getMetaItems: async (req: any) => ({ type: req.type, items: req.type === 'object' ? [LEAVE, ROOM] : [] }), findData },
-        metadata: { listObjects: async () => [LEAVE, ROOM], getObject: async (name: string) => [LEAVE, ROOM].find((o) => o.name === name), list: async () => [] },
+        protocol: { getMetaItems: async (req: any) => ({ type: req.type, items: req.type === 'object' ? [LEAVE, ROOM, PAY] : [] }), findData },
+        metadata: { listObjects: async () => [LEAVE, ROOM, PAY], getObject: async (name: string) => [LEAVE, ROOM, PAY].find((o) => o.name === name), list: async () => [] },
         security: {
-            canReadObject: async (object: string) => object !== LEAVE.name,
+            canReadObject: async (object: string) => object === ROOM.name,
             getReadableFields: async () => ['title'],
             getSchemaReadableFields: async () => ['title'],
             describeDelegationNarrowing: async () => DEPTH,
@@ -95,6 +96,12 @@ describe('an object the assistant is not served', () => {
         const { bridge, findData, diagnose } = await bridgeFor(PERSON, marked);
         expect(await settled(bridge.describeObject(LEAVE.name))).toEqual({ value: null });
         expect(await diagnose(LEAVE.name)).toBeUndefined();
+        expect(findData).not.toHaveBeenCalled();
+    });
+
+    it('an object that is closed and not private is asked no second read', async () => {
+        const { bridge, findData } = await bridgeFor(ASSISTANT, marked);
+        expect(await settled(bridge.describeObject(PAY.name))).toEqual({ value: null });
         expect(findData).not.toHaveBeenCalled();
     });
 

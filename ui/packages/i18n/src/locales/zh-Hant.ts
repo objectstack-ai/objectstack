@@ -4098,7 +4098,7 @@ const zhHant = {
         metadataWrite: '以草稿形式構建和修改此應用的中繼資料（不超出您自己的權限），由人來發布',
         unrecognised: '無法識別的權限：{{scope}}',
       },
-      privateRecords: '在此系統中標記為私人的記錄，不對以這種方式連接的助理開放，即使您本人可以開啟。',
+      privateRecords: '在本系統中標記為私有的記錄，不對以這種方式連線的助手開放，即使您本人可以開啟。',
       deny: '拒絕',
       authorize: '授權',
       submitting: '授權中…',

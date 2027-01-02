@@ -1386,6 +1386,8 @@ export function buildMcpBridge(
         describeObject: async (name: string) => {
             const described = await describeForCaller(name);
             if (described) return described;
+            // Only a declared private object is asked about: any other is closed for another reason.
+            if ((await readServedObject(name))?.access?.default !== 'private') return null;
             const reason = await privateObjectReason(deps, context, name, ec);
             if (reason === undefined) return null;
             throw Object.assign(new Error(reason), { status: 404 });
