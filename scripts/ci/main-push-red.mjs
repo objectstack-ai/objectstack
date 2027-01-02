@@ -258,9 +258,10 @@ async function readJobs({ github, owner, repo, runId, attempt = null }) {
  * The red jobs of the two suites on one ended attempt; null when it gave no
  * answer. That is an attempt that a person or a newer run stopped; one whose
  * limit was met by a job outside the two suites, or by a suite's own aggregate
- * beside a stopped shard of it, while a job of theirs was stopped and none is red; and a first try on which no job of the two suites is
- * red or cancelled, whose cause is not read. Throws when a cancelled attempt's
- * cause is read and no job says why (`jobsOverTheirLimit`).
+ * beside a stopped shard of it, while a job of theirs was stopped and none is
+ * red; and a first try on which no job of the two suites is red or cancelled,
+ * whose cause is not read. Throws when a cancelled attempt's cause is read and
+ * no job says why (`jobsOverTheirLimit`).
  */
 async function readReds({ github, owner, repo, run, jobs }) {
   if (run.conclusion !== 'cancelled') return RED_CONCLUSIONS.includes(run.conclusion) ? redTestJobs(jobs) : [];
