@@ -257,7 +257,7 @@ import {
   type CountedStep,
 } from './approval-service/excluded-places.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
-import { ApproverHolders } from './approval-service/approver-holders.js';
+import { ApproverHolders, BANNED_TARGET_REFUSAL, NOT_COUNTING_BANNED } from './approval-service/approver-holders.js';
 import { BY_COMPANY_SNAPSHOT_KEY, groupedBy, subjectOfRequest, type ApprovalSubject } from './approval-service/approver-company-levels.js';
 import { ESCALATION_NOT_APPLIED, reresolvePositionSteps, type PositionStepSource } from './approval-service/approver-reresolution.js';
 import { linkMayDecideFor, personOfLinkSlot } from './approval-service/action-link-slot.js';
@@ -4896,7 +4896,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * request's organization:
    *
    *  - `user`: a record id an account carries — {@link ApproverHolders.reassignTargetRefusal}
-   *    asked with no organization, as a `user` approver asks it. A slot
+   *    asked with no organization, as a `user` approver asks it — and no banned
+   *    member of the request's organization. A slot
    *    address (`kind:value`) or an email is not a record id.
    *  - `department`: an active department of the organization —
    *    {@link ApproverHolders.businessUnitIsLive}, the seed check of the department expansion.
@@ -4920,7 +4921,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       if (kind === 'user') {
         if (value.includes(':') || value.includes('@')) return 'is not a user id';
-        return (await this.holders.reassignTargetRefusal(value, null)) === undefined ? undefined : 'names no user';
+        const why = await this.holders.reassignTargetRefusal(value, null);
+        if (why !== undefined && why !== BANNED_TARGET_REFUSAL) return 'names no user';
+        // A ban counts for the members of the request's organization, and any
+        // other account stands. Membership is asked of every account found, so
+        // a failed read refuses each alike.
+        if (await this.holders.isOutsideOrganization(value, organizationId)) return undefined;
+        return why === undefined ? undefined : 'names a user whose account is banned';
       }
       if (kind === 'department') {
         return (await this.holders.businessUnitIsLive(value, organizationId))
@@ -4936,7 +4943,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (kind === 'position') {
         if ((await this.holders.expandPositionUsers(value, organizationId, subject)).length) return undefined;
         return `is not a position anyone holds in ${subject.byCompany
-          ? 'the company of this request\'s record or above it' : 'this request\'s organization'} (a position is named by its machine name)`;
+          ? 'the company of this request\'s record or above it' : 'this request\'s organization'}${NOT_COUNTING_BANNED} (a position is named by its machine name)`;
       }
     } catch (err) {
       const directory = { user: 'sys_user', department: 'sys_business_unit', team: 'sys_team' }[kind];
@@ -6818,7 +6825,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *     screen every slate is built through
    *     (`peopleOutsideOrganization`, `approval-service/current-members.ts`),
    *     which judges nobody for a request with no organization or in a
-   *     deployment that keeps no memberships;
+   *     deployment that keeps no memberships. [#47939] A member whose ban is in
+   *     force is refused, and the refusal says so;
    *   - `position:<p>` — someone the request's record routes to holds `p`
    *     ({@link ApproverHolders.expandPositionUsers}, the routing read a position approver
    *     opens on, by the record's company);

@@ -94,7 +94,10 @@ Content-Type: application/json
 `"managerId": null` clears the link. The endpoint refuses a link that would make a user their own
 manager, close a cycle in the reporting chain, run past the chain depth cap, or point at a manager
 who is provably outside every organization the user belongs to — each with the reason in the
-response. It is platform-admin gated, like every other `/api/v1/auth/admin/*` route.
+response. It is platform-admin gated, like every other `/api/v1/auth/admin/*` route. A manager who is
+banned is accepted, and the answer's `data` carries `outcome: 'manager_banned'`, which **Set Manager**
+shows as a warning: while the ban lasts, the rung expands to nobody, or to the out-of-office delegate
+the manager set ([Banned people](#banned-people)).
 
 For many users at once, the admin bulk import (`POST /api/v1/auth/admin/import-users`) reads a
 `manager_id` column holding the manager's email address (or phone number, where phone sign-in is
@@ -569,6 +572,35 @@ looked up in the organization the request belongs to — see
 A `position` or `queue` name is not checked when the flow is saved: positions and
 queues are runtime data an administrator adds and removes, so a name nobody holds
 yet saves, and it is resolved when the run reaches the node.
+
+#### Banned people [#banned-people]
+
+A person whose [ban](/docs/permissions/administrator-guide) is in force cannot sign in, so no new
+step asks them, whichever entry leads to them:
+
+- **Named one by one** (`user`, `field`, `manager`, an `expression` of ids): the entry adds no slot for
+  them. If they set an [out-of-office delegate](#out-of-office-delegation), the delegate is asked. A
+  banned delegate who set a delegate of their own passes the request on. Where the chain ends on a
+  banned person, the slot goes back to the person the entry named, if they are not banned themselves.
+- **In a group** (`team`, `department`, `position`, `queue`, `org_membership_level`): they are left off and
+  the others are asked. **A step that asks everybody (`unanimous`, or a `quorum` with no number) then asks
+  one person fewer.** A `minApprovals` larger than the number of slots is lowered to that number: a step
+  that asks for two approvals and has one person left finishes on that one approval.
+- **Nobody left**: a slate that names no one goes to the node's `onEmptyApprovers`. The administrators it
+  may open on are read the same way.
+- **Nobody left in one group, beside other approvers**: a `team`, `department`, `position` or
+  `org_membership_level` whose people are all banned keeps its slot, as one nobody is in does. A step
+  that needs that slot then waits until an administrator reassigns it, or the position gets another
+  holder. Name somebody else for that entry before you ban the last person in it.
+- **Handing on**: `reassign` refuses a banned person and says why, and so does a decision output that
+  names one who is a member of the request's organization. An `escalateTo` that leads only to banned people leaves the approvers as they are and
+  tells them the SLA has lapsed.
+
+A ban that has run out is no ban. A ban changes no request that is already open: the **Ban User**
+dialog counts the ones waiting on the person and can hand them over. Two open requests do lose the
+person later: one whose approvers are looked up again because
+[a second company was added](#position-approvers-by-company), and one opened by a version that did not
+yet keep a copy of its approvers, which looks them up at each decision.
 
 #### A position in an organization with several companies [#position-approvers-by-company]
 

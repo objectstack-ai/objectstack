@@ -378,6 +378,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Establecer gerente",
         description: "Establece el gerente de este usuario. La cadena de reporte decide quién aprueba las solicitudes de este usuario y permite a los gerentes ver los registros de las personas que les reportan.",
         successMessage: "Gerente actualizado",
+        outcomeMessages: {
+          manager_banned: "Gerente actualizado, pero el nuevo gerente está bloqueado. Mientras dure el bloqueo, no se le pedirá que apruebe las solicitudes de este usuario."
+        },
         params: {
           managerId: {
             label: "Gerente",

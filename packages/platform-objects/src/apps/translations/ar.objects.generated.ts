@@ -378,6 +378,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "تعيين المدير",
         description: "عيِّن مدير هذا المستخدم. تحدد سلسلة التبعية الإدارية من يوافق على طلبات هذا المستخدم، وتتيح للمديرين رؤية سجلات من يتبعونهم.",
         successMessage: "تم تحديث المدير",
+        outcomeMessages: {
+          manager_banned: "تم تحديث المدير، لكن المدير الجديد محظور. طوال مدة الحظر، لا يُطلب منه الموافقة على طلبات هذا المستخدم."
+        },
         params: {
           managerId: {
             label: "المدير",

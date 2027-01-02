@@ -378,6 +378,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Vorgesetzten festlegen",
         description: "Legen Sie den Vorgesetzten dieses Benutzers fest. Die Berichtskette bestimmt, wer die Anträge dieses Benutzers genehmigt, und lässt Vorgesetzte die Datensätze ihrer Mitarbeitenden sehen.",
         successMessage: "Vorgesetzter aktualisiert",
+        outcomeMessages: {
+          manager_banned: "Vorgesetzter aktualisiert, aber der neue Vorgesetzte ist gesperrt. Solange die Sperre gilt, wird er nicht um die Genehmigung der Anträge dieses Benutzers gebeten."
+        },
         params: {
           managerId: {
             label: "Vorgesetzter",

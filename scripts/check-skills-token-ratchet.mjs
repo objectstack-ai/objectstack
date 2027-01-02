@@ -1881,7 +1881,12 @@ export const CEILINGS = new Map([
   // an increment and a failed statement go: 19.2 removes that driver.
   // 42352 -> 42127 bytes.
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42127 / 4)
-  ['skills/objectstack-data/references/data-hooks.md', 10532],
+  // 10532 -> 10531 (#47717): LOWERED. The `beforeRestore` row says that a restored row's optional
+  // links are already cleared of records that are gone. PAID IN FULL in that row ("It cannot
+  // change the record", "as on insert") and by "recycle-bin" in the overlap hook's known limits.
+  // 42127 -> 42123 bytes.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42123 / 4)
+  ['skills/objectstack-data/references/data-hooks.md', 10531],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   // 908 -> 1052 (#46674): one paragraph says what a database the operator names (the two
   // flags, the three variables, `os dev --fresh`) does to a stack that declares its own: it
