@@ -31,6 +31,9 @@
  * own admission (`canReadObject`), asked `byGrant`: an admission to particular
  * records, such as a pending approver's, is no right to read the object.
  *
+ * A preview (`validate()`, the dry run of an import) asks only where the write
+ * would get this far ({@link writeReachesTheQuestion}).
+ *
  * ## When it cannot be answered
  *
  * As for the ban: a check that cannot run refuses nothing and logs a warning.
@@ -43,7 +46,9 @@
  */
 
 import { ownerReadScope, resolveUserSecurityContext } from '@objectstack/core';
+import type { ISecurityService, SecurityContext } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { objectPermissionGrants } from '@objectstack/spec/security';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { SecurityResolversFacet } from './engine-security-resolvers.js';
 import type { ObjectQL } from './engine.js';
@@ -64,26 +69,51 @@ const answersOf = new WeakMap<object, Answers>();
 export const ownerQuestionKey = (object: string, userId: string, organizationId: string | undefined): string =>
   JSON.stringify([object, userId, organizationId ?? null]);
 
-/** {@link OwnerReadsObject}, asked once per person, object and organization inside a scope (`ownerReadScope`). */
+/**
+ * {@link OwnerReadsObject}, asked once per person, object and organization
+ * inside a scope (`ownerReadScope`). `previewedFor` is the caller, when a
+ * preview of the write asks.
+ */
 export async function ownerReadsObject(
   engine: ObjectQL,
   logger: ObjectQL['logger'],
+  previewedFor: ExecutionContext | undefined,
   object: string,
   userId: string,
   organizationId: string | undefined,
 ): Promise<boolean | null> {
+  if (previewedFor && !(await onceInScope(JSON.stringify(['reaches', object, previewedFor.userId ?? null]),
+    () => writeReachesTheQuestion(engine, previewedFor, object)))) return null;
+  return onceInScope(ownerQuestionKey(object, userId, organizationId), () => ask(engine, logger, object, userId, organizationId));
+}
+
+async function onceInScope(key: string, question: () => Promise<boolean | null>): Promise<boolean | null> {
   const scope = ownerReadScope();
-  if (!scope) return ask(engine, logger, object, userId, organizationId);
+  if (!scope) return question();
   let answers = answersOf.get(scope);
   if (!answers) answersOf.set(scope, answers = new Map());
-  const key = ownerQuestionKey(object, userId, organizationId);
   const kept = answers.get(key);
   if (kept && Date.now() - kept.at < ANSWER_KEPT_MS) return kept.answer;
-  const answer = ask(engine, logger, object, userId, organizationId);
+  const answer = question();
   answers.set(key, { at: Date.now(), answer });
   // What could not be answered is asked again for the next record.
   if (await answer === null) answers.delete(key);
   return answer;
+}
+
+/**
+ * Whether the write a preview stands for would get as far as this question.
+ * The write's owner gate runs before the engine and refuses another person as
+ * the owner without the transfer grant, so the preview asks with the grant
+ * only. What cannot be read here, and a write on somebody's behalf, which
+ * needs the grant of both, is not asked about: the write still judges it.
+ */
+async function writeReachesTheQuestion(engine: ObjectQL, context: ExecutionContext, object: string): Promise<boolean> {
+  const security = SecurityResolversFacet.resolveReadableIdsSecurity.call({ facade: engine });
+  if (security.kind !== 'usable' || !context.userId || context.onBehalfOf?.userId) return false;
+  const svc = security.svc as Partial<Pick<ISecurityService, 'getEffectiveObjectPermissions'>>;
+  const granted = await Promise.resolve(svc.getEffectiveObjectPermissions?.(context as SecurityContext)).catch(() => undefined);
+  return granted !== undefined && Object.prototype.hasOwnProperty.call(granted, object) && objectPermissionGrants(granted[object], 'allowTransfer');
 }
 
 async function ask(

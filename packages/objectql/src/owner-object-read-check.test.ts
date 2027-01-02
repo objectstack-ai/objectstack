@@ -107,6 +107,22 @@ describe('[#48372] an owner who may not read the object, at the engine', () => {
     });
   });
 
+  it('a preview asks only where the caller holds the transfer grant the write needs first, and asks for the grant once per door', async () => {
+    const granted = vi.fn(async () => ({ ocr_deal: { allowTransfer: false } }) as any);
+    wire(() => ({ getReadFilter: async () => null, canReadObject, getEffectiveObjectPermissions: granted }));
+    const previewed = async () => {
+      const { results } = await engine.validate('ocr_deal', { name: 'a', owner_id: 'u_blind' }, { mode: 'insert', ...ALICE }) as any;
+      return results[0].errors?.[0]?.code;
+    };
+    await askingOwnersOnce(async () => { expect([await previewed(), await previewed()]).toEqual([undefined, undefined]); });
+    expect(granted).toHaveBeenCalledTimes(1);
+    expect(canReadObject).not.toHaveBeenCalled();
+    granted.mockResolvedValue({ ocr_deal: { allowTransfer: true } });
+    expect(await previewed()).toBe('reference_owner_cannot_read');
+    granted.mockRejectedValue(new Error('the grants could not be read'));
+    expect(await previewed()).toBeUndefined();
+  });
+
   it('a host without a security service restricts nothing, and nothing is logged', async () => {
     wire(undefined);
     expect(await codeOf(engine.insert('ocr_deal', { name: 'a', owner_id: 'u_blind' }, ALICE))).toBe('stored');

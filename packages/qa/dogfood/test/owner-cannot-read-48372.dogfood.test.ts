@@ -68,9 +68,11 @@ const app = defineStack({
 const rights = { allowRead: true, allowCreate: true, allowEdit: true, allowTransfer: true };
 const nothing = PermissionSetSchema.parse({ name: 'onr_nothing', label: 'No right on a deal', objects: {} });
 const seller = PermissionSetSchema.parse({ name: 'onr_seller', label: 'Seller', objects: { [OBJECT]: rights } });
+/** Writes deals, and may not hand one to somebody else. */
+const clerk = PermissionSetSchema.parse({ name: 'onr_clerk', label: 'Clerk', objects: { [OBJECT]: { ...rights, allowTransfer: false } } });
 const filer = PermissionSetSchema.parse({ name: 'onr_filer', label: 'Creates without reading', objects: { [OBJECT]: { allowCreate: true } } });
 
-type Who = 'seller' | 'colleague' | 'reader' | 'blind' | 'filer' | 'leaver';
+type Who = 'clerk' | 'seller' | 'colleague' | 'reader' | 'blind' | 'filer' | 'leaver';
 
 describe('[#48372] an owner who may not read the object is refused', () => {
   let stack: VerifyStack;
@@ -95,13 +97,13 @@ describe('[#48372] an owner who may not read the object is refused', () => {
   beforeAll(async () => {
     stack = await bootStack(app as never, {
       security: new SecurityPlugin({
-        defaultPermissionSets: [...securityDefaultPermissionSets, nothing, seller, filer],
+        defaultPermissionSets: [...securityDefaultPermissionSets, nothing, seller, clerk, filer],
         fallbackPermissionSet: nothing.name,
       }),
     });
     ql = await stack.kernel.getServiceAsync('objectql');
     const admin = await stack.signIn();
-    for (const who of ['seller', 'colleague', 'reader', 'blind', 'filer', 'leaver'] as const) {
+    for (const who of ['clerk', 'seller', 'colleague', 'reader', 'blind', 'filer', 'leaver'] as const) {
       const email = `onr-${who}@verify.test`;
       token[who] = await stack.signUp(email);
       id[who] = String((await ql.findOne('sys_user', { where: { email }, context: SYS })).id);
@@ -113,6 +115,7 @@ describe('[#48372] an owner who may not read the object is refused', () => {
     });
     expect(saved.status, await saved.clone().text()).toBe(200);
     const grant = (who: Who, set: string) => ql.insert('sys_user_permission_set', { user_id: id[who], permission_set: set }, { context: SYS });
+    await grant('clerk', clerk.name);
     await grant('seller', seller.name);
     await grant('colleague', seller.name);
     await grant('leaver', seller.name);
@@ -183,6 +186,24 @@ describe('[#48372] an owner who may not read the object is refused', () => {
     }
     expect(await named('import 1')).toEqual([]);
     expect((await named('import 2'))[0].owner_id).toBe(id.reader);
+  });
+
+  it.each([
+    ['create', {}], ['update', { writeMode: 'update', matchFields: ['name'] }],
+  ] as const)('a preview of a %s asks the question only where the write itself would get to it', async (verb, options) => {
+    const name = `previewed ${verb}`;
+    await deal(name, 'clerk');
+    const preview = async (who: Who, owner: Who) => {
+      const answer = await call(who, 'POST', `${DOOR}/import`, { format: 'json', dryRun: true, rows: [{ name, owner_id: id[owner] }], ...options });
+      const { ok, code, error } = answer.body.results[0];
+      return { ok, code, error };
+    };
+    // The write of a member without the transfer grant is refused before the question, whoever is named.
+    expect(await preview('clerk', 'blind')).toEqual(await preview('clerk', 'reader'));
+    expect((await preview('seller', 'blind')).code, 'CONTROL: with the grant it is asked').toBe(CODE);
+    for (const owner of ['blind', 'reader'] as const) {
+      expect((await call('clerk', 'POST', DOOR, { name: 'clerk hands over', owner_id: id[owner] })).status).toBe(403);
+    }
   });
 
   it('an import asks for one person once, however many rows name them', async () => {
