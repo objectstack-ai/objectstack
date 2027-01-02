@@ -144,7 +144,9 @@ const WIDGETS = [
     mount: () =>
       mountWidget(
         asWidget(CurrencyField),
-        { name: 'amount', type: 'currency', currency: 'USD', precision: 2 },
+        // Three decimal places: every readable value below fits, so the only
+        // thing left to announce is text that is not a number (objectstack#47742).
+        { name: 'amount', type: 'currency', currency: 'KWD' },
         null,
       ),
   },

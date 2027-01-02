@@ -198,13 +198,16 @@ describe('Data pillar — the Records grid shows the labels a Save just made liv
   });
 
   it('keeps the grid as it was when the Save is refused', async () => {
-    await openRecords();
+    const grid = await openRecords();
     const reads = srv.reads;
     srv.refusePublish = true;
     await renameDevice('Faulty unit');
     await pressStudioSave();
-    await waitFor(() => expect(mockClient.publish).toHaveBeenCalled());
+    // A refused Save sends the live-metadata pulse too (its draft came and went), and the grid
+    // asks once on it (objectstack#48074): the object is the same, so nothing in the grid moves.
+    await waitFor(() => expect(srv.reads).toBe(reads + 1));
     await header('Device');
-    expect(srv.reads, 'the grid did not read the object again').toBe(reads);
+    expect(noHeader('Faulty unit')).toBeNull();
+    expect(screen.getByTestId('data-table-scroll-box'), 'the grid is not remounted').toBe(grid);
   });
 });

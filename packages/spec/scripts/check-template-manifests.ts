@@ -144,7 +144,7 @@ export function checkManifest(path: string): string[] {
 // green case is the #7319 shape (no `manifestId`) and the red cases include the
 // #6861 key (`namespace`), so both intents this schema carries are exercised.
 
-function selfTest(): never {
+function selfTest(): 0 {
   const failures: string[] = [];
   const check = (ok: boolean, what: string) => {
     if (!ok) failures.push(what);
@@ -254,11 +254,15 @@ function selfTest(): never {
       '    rejects a malformed manifestId / namespace (#6861), a missing required key, a\n' +
       '    retired key, a contradictory $schema and malformed JSON; discovery walks the template tree.',
   );
-  process.exit(0);
+  return 0;
 }
 
 function main(): void {
-  if (process.argv.includes('--self-test')) selfTest();
+  // No `process.exit(0)` on the green path: in Node 24 it can wait for ever (nodejs/node#64274).
+  if (process.argv.includes('--self-test')) {
+    process.exitCode = selfTest();
+    return;
+  }
 
   console.log(`🧪 Parsing every shipped ${MANIFEST_FILENAME} against TemplateManifestSchema...\n`);
 
@@ -307,7 +311,7 @@ function main(): void {
       `      packages/spec/src/marketplace/template-manifest.zod.ts, and keep the relaxation\n` +
       `      LOCAL: CreatePackageRequestSchema is the publish request and must stay strict.\n`,
   );
-  process.exit(1);
+  process.exitCode = 1;
 }
 
 main();

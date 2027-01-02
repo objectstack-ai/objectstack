@@ -3,54 +3,50 @@
 /**
  * MetadataHmrReloader
  *
- * Dev-only component. Subscribes to the server's metadata-events SSE
- * stream and triggers `location.reload()` (debounced) whenever any
- * metadata file changes on disk.
+ * On a development server, keeps the open page at what is published. It listens
+ * to the server's metadata-events stream (SSE) and, when definitions changed,
+ * sends the Console's own refresh signal, the one a publish in this tab sends:
+ * the menu, pages, dashboards, lists, forms and Studio read again in place, and
+ * what was typed and not saved stays (objectstack#48074). So a change that an
+ * AI agent pushes with `os sync` shows on the page a person has open.
  *
- * Why a full reload?
- *   Studio owns its metadata-fetching layer and can invalidate granular
- *   caches via `useMetadataHmr` + custom `subscribe(...)` listeners.
- *   The runtime Console, by contrast, leans entirely on
- *   `@object-ui/app-shell` and the `@object-ui/plugin-*` packs for
- *   data loading — their caches are not externally invalidatable. A
- *   debounced page reload is the simplest reliable strategy in dev.
+ * Which Console listens
+ *   - One served by Vite, and any other whose server answers
+ *     `environment: 'development'` in the discovery document, which the Console
+ *     has read already. Production opens no stream: an open page there keeps
+ *     what it read until it is opened again.
+ *   - SSR-safe: no-op when `EventSource` is unavailable.
  *
- * Mount-time gating
- *   - `enabled` defaults to `import.meta.env.DEV` so production builds
- *     never run this component.
- *   - SSR-safe: no-op when `window`/`EventSource` are unavailable.
+ * One connection per visible tab
+ *   A browser keeps six connections to a host over HTTP/1.1, counted over all
+ *   its tabs, and each stream holds one. A hidden tab closes its own, and opens
+ *   it again when it is shown. What changed meanwhile, and what changed while
+ *   the server restarted, is known from the `revision` in the stream's first
+ *   frame (`ready`): another one than the last seen refreshes the page.
  *
  * Give-up-after-first-failure (objectui#7257)
- *   `enabled` alone is not a hard guarantee that the server actually mounts
- *   `/api/v1/dev/metadata-events` — a build can end up with
- *   `import.meta.env.DEV === true` baked in (e.g. a "prod-like" rig that
- *   forces `NODE_ENV=development` for the *build tooling* while running the
- *   server itself in production posture) even though the route is absent
- *   there. Treat the very first `connect()` attempt as the real capability
- *   probe: if the stream is closed before it ever reaches `open`, the server
- *   doesn't support it (a 404, most likely), and retrying on a fixed
- *   interval would just recreate that 404 every `reconnectDelayMs` forever —
- *   so this gives up permanently instead of retrying or backing off. A
- *   stream that HAS opened at least once and later drops (dev server
- *   restart, network blip) keeps reconnecting as before — that scenario
- *   means the route genuinely exists, so it is ordinary dev-time churn, not
- *   a production posture mismatch.
- *
- * No production-posture substitute
- *   This component's only job is dev-time "a metadata file changed on disk"
- *   -> full reload. Production deployments never have metadata files
- *   changing on the server's disk after a publish, so there is nothing for
- *   an equivalent production channel to watch — this card intentionally
- *   ships no replacement. A separate, unrelated caching bug (the Studio left
- *   nav not refreshing after a metadata change) needs its own fix elsewhere;
- *   it does not go through this SSE stream today either way.
+ *   Neither sign above is a hard guarantee that the server mounts
+ *   `/api/v1/dev/metadata-events`: it does so under the literal
+ *   `NODE_ENV=development` only, while a Console build can have
+ *   `import.meta.env.DEV` baked in, and the discovery document says
+ *   "development" for a spelling it does not know (`qa`). Treat the very first
+ *   `connect()` attempt as the real capability probe: if the stream is closed
+ *   before it ever reaches `open`, the server doesn't support it (a 404, most
+ *   likely), and retrying on a fixed interval would just recreate that 404
+ *   every `reconnectDelayMs` forever, so this gives up permanently instead of
+ *   retrying or backing off. A stream that HAS opened at least once and later
+ *   drops (dev server restart, network blip) keeps reconnecting: the route
+ *   genuinely exists, so it is ordinary dev-time churn.
  */
 
-import { useEffect, useRef } from 'react';
-import { toast } from 'sonner';
+import { useEffect, useState } from 'react';
+import { emitMetadataRefresh } from '@object-ui/app-shell';
+import { readConsoleDiscovery } from '../lib/early-discovery';
+
+const SERVER_BASE = (import.meta.env.VITE_SERVER_URL || '').replace(/\/+$/, '');
 
 export interface MetadataHmrReloaderProps {
-  /** Toggle to force-disable. Defaults to `import.meta.env.DEV`. */
+  /** Listen or not. Left out: where the Console or its server is a development one. */
   enabled?: boolean;
   /** SSE endpoint. Defaults to the standard dev route. */
   url?: string;
@@ -60,103 +56,103 @@ export interface MetadataHmrReloaderProps {
   reconnectDelayMs?: number;
 }
 
+/** Whether this Console is served by Vite or by a development server; asked only when `ask`. */
+function useDevelopmentServer(ask: boolean): boolean {
+  const [development, setDevelopment] = useState<boolean>(import.meta.env.DEV ?? false);
+  useEffect(() => {
+    if (!ask || development) return;
+    let cancelled = false;
+    readConsoleDiscovery(SERVER_BASE).then(
+      (answer) => {
+        const { environment } = (answer ?? {}) as { environment?: unknown };
+        if (!cancelled && environment === 'development') setDevelopment(true);
+      },
+      () => undefined, // Not read: no sign of a development server.
+    );
+    return () => { cancelled = true; };
+  }, [ask, development]);
+  return development;
+}
+
+/** What the server had announced when it sent this frame; `undefined` for one that does not say. */
+function revisionOf(event: Event): unknown {
+  try {
+    return (JSON.parse((event as MessageEvent<string>).data) as { revision?: unknown }).revision;
+  } catch {
+    return undefined;
+  }
+}
+
 export function MetadataHmrReloader({
-  enabled = (import.meta as any).env?.DEV ?? false,
-  url = '/api/v1/dev/metadata-events',
-  debounceMs = 400,
+  enabled,
+  url = `${SERVER_BASE}/api/v1/dev/metadata-events`,
+  debounceMs = 150,
   reconnectDelayMs = 2000,
 }: MetadataHmrReloaderProps) {
-  const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const development = useDevelopmentServer(enabled === undefined);
+  const listen = enabled ?? development;
 
   useEffect(() => {
-    if (!enabled) return;
-    if (typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+    if (!listen || typeof EventSource === 'undefined') return;
 
-    let es: EventSource | null = null;
-    let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    let cancelled = false;
-    // Set once the stream has ever reached `open`. Until then, a closed
-    // connection is read as "this server doesn't mount the route" rather
-    // than "a transient drop" — see the give-up-after-first-failure note
-    // in the file header (objectui#7257).
+    let stream: EventSource | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    // Set once the stream has ever reached `open`; `gaveUp` once it was closed
+    // before that. See the give-up-after-first-failure note in the file header.
     let hasOpenedOnce = false;
+    let gaveUp = false;
+    // The revision this page shows. A tab opened in the background has been
+    // deaf since it loaded, so whatever its first `ready` says is another one.
+    let seen: unknown = document.hidden ? null : undefined;
 
-    const scheduleReload = (reason: string) => {
-      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
-      reloadTimerRef.current = setTimeout(() => {
-        try {
-          toast.info(`Metadata changed (${reason}) — reloading…`, { duration: 800 });
-        } catch { /* toaster may be unmounted */ }
-        // Small extra delay so the toast paints before navigation.
-        setTimeout(() => {
-          try { window.location.reload(); } catch { /* noop */ }
-        }, 150);
-      }, debounceMs);
+    const onChange = (event: Event) => {
+      seen = revisionOf(event);
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(emitMetadataRefresh, debounceMs);
     };
 
-    const onChange = (event: MessageEvent<string>) => {
-      try {
-        const data = JSON.parse(event.data) as {
-          metadataType?: string;
-          name?: string;
-        };
-        const label = data?.name
-          ? `${data.metadataType ?? 'metadata'}:${data.name}`
-          : 'metadata';
-        scheduleReload(label);
-      } catch {
-        scheduleReload('change');
-      }
+    const onReady = (event: Event) => {
+      // The first one is the state the page has just been opened in.
+      if (seen !== undefined && revisionOf(event) !== seen) onChange(event);
+      else seen = revisionOf(event);
     };
 
-    const onReload = (event: MessageEvent<string>) => {
-      let reason = 'rebuild';
-      try {
-        const data = JSON.parse(event.data) as { reason?: string };
-        reason = data?.reason ?? reason;
-      } catch { /* tolerate */ }
-      scheduleReload(reason);
+    const disconnect = () => {
+      clearTimeout(retryTimer);
+      stream?.close();
+      stream = undefined;
     };
 
     const connect = () => {
-      if (cancelled) return;
-      try {
-        es = new EventSource(url);
-        es.addEventListener('open', () => {
-          hasOpenedOnce = true;
-        });
-        es.addEventListener('metadata-change', onChange as EventListener);
-        es.addEventListener('reload', onReload as EventListener);
-        es.addEventListener('error', () => {
-          if (cancelled) return;
-          if (es?.readyState === EventSource.CLOSED) {
-            es = null;
-            if (!hasOpenedOnce) {
-              // Never got past the first attempt — most likely a 404
-              // (production posture doesn't mount this dev-only route).
-              // Retrying on a timer would just recreate the same 404 every
-              // `reconnectDelayMs` forever; give up instead of extending
-              // the interval.
-              return;
-            }
-            retryTimer = setTimeout(connect, reconnectDelayMs);
-          }
-        });
-      } catch {
-        if (!hasOpenedOnce) return;
-        retryTimer = setTimeout(connect, reconnectDelayMs);
-      }
+      disconnect();
+      const opened = new EventSource(url);
+      stream = opened;
+      opened.addEventListener('open', () => { hasOpenedOnce = true; });
+      opened.addEventListener('ready', onReady);
+      opened.addEventListener('metadata-change', onChange);
+      opened.addEventListener('reload', onChange);
+      opened.addEventListener('error', () => {
+        // A browser that is connecting again by itself is left to it.
+        if (stream !== opened || opened.readyState !== EventSource.CLOSED) return;
+        if (hasOpenedOnce) retryTimer = setTimeout(connect, reconnectDelayMs);
+        else gaveUp = true;
+      });
     };
 
-    connect();
+    const onVisibility = () => {
+      if (document.hidden) disconnect();
+      else if (!gaveUp) connect();
+    };
+    onVisibility();
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
-      cancelled = true;
-      if (retryTimer) clearTimeout(retryTimer);
-      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
-      if (es) { try { es.close(); } catch { /* noop */ } }
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearTimeout(refreshTimer);
+      disconnect();
     };
-  }, [enabled, url, debounceMs, reconnectDelayMs]);
+  }, [listen, url, debounceMs, reconnectDelayMs]);
 
   return null;
 }

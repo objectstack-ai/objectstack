@@ -83,7 +83,7 @@ import {
   type CalendarWindow,
 } from './calendarWindow';
 import { useListEffectiveFilterReport, type ListEffectiveFilter } from './listEffectiveFilter';
-import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useRereadAsked, createOpenRowEdits, OpenRowEditsContext, notifyDataChanged, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
+import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useRereadAsked, createOpenRowEdits, OpenRowEditsContext, notifyDataChanged, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites, useSettledSchema } from '@object-ui/react';
 import type { LoadErrorKind, AnsweredLoadFailure } from '@object-ui/react';
 import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig, QueryParams } from '@object-ui/types';
@@ -2978,12 +2978,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // week query takes the view filter and the date window, and no term.
   const searchlessViewOnScreen = currentView === 'tree' || currentView === 'chart' || currentView === 'timesheet';
 
-  // The object definition, read from the data source below ("Fetch object
-  // definition"). Declared here because the toolbar's search decision reads it.
-  const [objectDef, setObjectDef] = React.useState<any>(null);
+  // The object definition. Declared here because the toolbar's search decision
+  // reads it; the data fetch below waits until it has settled. Read again in
+  // place when definitions changed on the server (objectstack#48074).
+  const { ready: objectDefLoaded, def: objectDef } = useSettledSchema<any>(schema.objectName ?? '', props.dataSource);
   // objectstack#35702 — the grid draws its resident footer row, which says the record count.
   const [gridDrawsCount, setGridDrawsCount] = React.useState(false);
-  const [objectDefLoaded, setObjectDefLoaded] = React.useState(false);
 
   /**
    * ONE read of the served per-column sortability projection
@@ -4256,38 +4256,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       ? `listview-${schema.objectName}-${schema.id}-view`
       : `listview-${schema.objectName}-view`;
   }, [schema.objectName, schema.id]);
-
-  // Fetch object definition
-  React.useEffect(() => {
-    let isMounted = true;
-    // Reset loaded flag so data fetch waits for the new schema
-    setObjectDefLoaded(false);
-    setObjectDef(null);
-    const fetchObjectDef = async () => {
-      if (!dataSource || !schema.objectName) {
-        setObjectDefLoaded(true);
-        return;
-      }
-      if (typeof dataSource.getObjectSchema !== 'function') {
-        setObjectDefLoaded(true);
-        return;
-      }
-      try {
-        const def = await dataSource.getObjectSchema(schema.objectName);
-        if (isMounted) {
-          setObjectDef(def);
-        }
-      } catch (err) {
-        console.warn("Failed to fetch object schema for ListView:", err);
-      } finally {
-        if (isMounted) {
-          setObjectDefLoaded(true);
-        }
-      }
-    };
-    fetchObjectDef();
-    return () => { isMounted = false; };
-  }, [schema.objectName, dataSource]);
 
   // Permissions context — must be read before the `$expand` memo below AND
   // before the data-fetch effect, so both can FLS-gate what they ask the server
