@@ -148,8 +148,8 @@ describe('MCP delete_record takes run_action\'s confirmation gate; REST DELETE s
     // The action is object-less, so its details carry no `objectName`; every
     // key it does carry, the delete refusal carries too, save `reason`:
     // [#33690] `run_action` hands a gated call to the person and, with no
-    // pending-confirmation service, says so in `details.reason`, while the
-    // delete gate still reads `confirm: true` and names no reason.
+    // pending-confirmation service, says so in `details.reason`, while a
+    // delete without `confirm: true` was not asked for yet and names no reason.
     expect(a.details.reason).toBe('no_confirmation_service');
     expect(d.details).not.toHaveProperty('reason');
     expect(Object.keys(d.details)).toEqual(expect.arrayContaining(Object.keys(a.details).filter((k) => k !== 'reason')));
@@ -165,6 +165,26 @@ describe('MCP delete_record takes run_action\'s confirmation gate; REST DELETE s
     expect(deleted.payload).toMatchObject({ object: OBJECT, success: true });
     expect(await readStatus(id), 'the confirmed delete left the record').toBe(404);
   }, 60_000);
+
+  it('[#48181] with no pending-confirmation service, a bulk delete and a sixth single one are refused, 0 deleted', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) ids.push(await createNote(`no service ${i}`));
+
+    const bulk = await tool('delete_records', { objectName: OBJECT, recordIds: ids, [AI_ACTION_CONFIRMATION_MEMBER]: true });
+    expect(bulk.payload.error).toMatchObject({
+      code: 'ACTION_CONFIRMATION_REQUIRED', status: 428, details: { actionName: 'delete_records', reason: 'no_confirmation_service' },
+    });
+    expect(bulk.text).not.toContain('no service 0');
+    for (const id of ids) expect(await readStatus(id)).toBe(200);
+
+    // The administrator deleted one record by itself above: four more, and the next one asks.
+    const answers = [];
+    for (const recordId of ids) answers.push(await tool('delete_record', { objectName: OBJECT, recordId, [AI_ACTION_CONFIRMATION_MEMBER]: true }));
+    expect(answers.map((a) => a.payload.error?.details.reason ?? 'deleted')).toEqual([
+      'deleted', 'deleted', 'deleted', 'deleted', 'no_confirmation_service', 'no_confirmation_service',
+    ]);
+    expect(await readStatus(ids[5]!)).toBe(200);
+  }, 120_000);
 
   it('control: REST DELETE /data/:object/:id takes no confirmation and deletes', async () => {
     const id = await createNote('rest delete');
