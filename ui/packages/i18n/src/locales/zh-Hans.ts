@@ -3689,6 +3689,7 @@ const zh = {
         ssoAccountNotLinked: "本系统中已有使用你邮箱的账户，但它尚未关联单点登录。请改用其他方式登录，或请管理员为你关联。",
         ssoResponseRejected: "你所在组织的登录服务返回了本系统无法接受的响应。请联系管理员检查单点登录配置。",
         ssoEmailDomainNotAllowed: "未创建账户：你的邮箱不属于本系统接受新账户的域名。请使用你的组织邮箱，或联系管理员。",
+        signInMethodHeld: "你的账户暂时不能用这种方式登录。请联系本系统的管理员。",
         ssoEmailNotAnAddress: "未创建账户：你所在组织的登录服务没有提供可用的邮箱地址。请联系管理员检查单点登录配置。",
         ssoStartFromLoginPage: "登录需要从本系统的登录页发起。请在此输入你的工作邮箱，然后选择“使用 SSO 登录”。",
         ssoTechnicalDetails: "技术详情",

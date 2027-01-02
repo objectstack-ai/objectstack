@@ -319,6 +319,7 @@
  * reach the identity tables reach this guard.
  */
 
+import { withoutFullyHeld } from './directory-hold.js';
 import type { StandardErrorCode } from '@objectstack/spec/api';
 import type { BaseEngineOptions, EngineQueryOptions } from '@objectstack/spec/data';
 import {
@@ -385,6 +386,8 @@ export interface LastAdminGuardEngine {
     query?: EngineQueryOptions,
     options?: BaseEngineOptions,
   ): Promise<Array<Record<string, unknown>>>;
+  /** The object as registered; read for whether `sys_account` has the hold column. */
+  getSchema?(objectName: string): { fields?: Record<string, unknown> } | undefined;
 }
 
 export interface LastAdminGuardOptions {
@@ -1604,7 +1607,7 @@ export function registerLastAdminGuard(
     resolveAdminUserIds,
   } = createStandingReader(engine, maxScan);
 
-  /** Of `adminIds`, those whose `sys_user` row is present and not banned. */
+  /** Of `adminIds`, those whose `sys_user` row is present and not banned, and who have a way in no directory sync holds. */
   const resolveUnbannedAdmins = async (
     op: GuardedOp,
     adminIds: Set<string>,
@@ -1620,7 +1623,14 @@ export function registerLastAdminGuard(
       // administrators this write could be taking away.
       if (id && adminIds.has(id) && !isTrueFlag(row.banned)) out.add(id);
     }
-    return out;
+    // [ADR-0166 D8 rule 10] Neither can one whose every sign-in method a
+    // directory sync holds. Without the column there is no hold to ask about.
+    if (out.size === 0 || !engine.getSchema?.(SystemObjectName.ACCOUNT)?.fields?.held_at) return out;
+    const ways = await scan(op, SystemObjectName.ACCOUNT, {
+      where: { user_id: { $in: [...out] } },
+      fields: ['id', 'user_id', 'provider_id', 'held_at'],
+    });
+    return withoutFullyHeld(out, ways);
   };
 
   /**

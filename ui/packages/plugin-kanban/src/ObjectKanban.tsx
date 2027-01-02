@@ -51,7 +51,10 @@ import {
   extractRecords,
   buildExpandFields,
   convertSortToQueryParams,
+  declaredNameField,
   getRecordDisplayName,
+  recordTitleResolver,
+  titleReferenceObject,
   groupingLevelOf,
   isEmptyValue,
   nullLabelOf,
@@ -1320,32 +1323,35 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
   const swimlaneTargetObject = typeof swimlaneFieldDef?.reference === 'string' ? swimlaneFieldDef.reference : '';
   const { def: swimlaneTargetDef } = useSettledSchema<any>(swimlaneTargetObject, dataSource);
 
+  /**
+   * The author's card-title choice: `cardTitle`, else the legacy `titleField`,
+   * and `''` on either counts as unset. Read once, for the cards and for the
+   * opened record's heading, so they cannot answer one authored document two
+   * ways (objectui#8308). Where it points at another record, that record is
+   * named by its own object's definition (objectstack#48133).
+   */
+  const explicitTitleField = resolveKanbanTitleField(schema);
+  const { ready: titleTargetReady, def: titleTargetDef } = useSettledSchema<any>(titleReferenceObject(objectDef, explicitTitleField), dataSource);
+  const { ready: nameTargetReady, def: nameTargetDef } = useSettledSchema<any>(titleReferenceObject(objectDef, declaredNameField(objectDef)), dataSource);
+  // Until these definitions settle, the id of a related record cannot be told
+  // from a title, so a board that names a title field draws no card.
+  const titlesReady = !explicitTitleField || typeof dataSource?.getObjectSchema !== 'function'
+    || (objectDefReady && titleTargetReady && nameTargetReady);
+  /** What a card is called, and the opened record's panel with it. */
+  const resolveTitle = useMemo(
+    () => recordTitleResolver(objectDef, { titleField: explicitTitleField, titleTargetDef, nameTargetDef }),
+    [objectDef, explicitTitleField, titleTargetDef, nameTargetDef],
+  );
+
   // Enhance data with title mapping and ensure IDs
   // The host predicate scope a card's declared deadline is judged in
   // (objectui#11815).
   const predicateScope = usePredicateScope();
   const effectiveData = useMemo(() => {
-    if (!Array.isArray(boardData)) return [];
+    if (!Array.isArray(boardData) || !titlesReady) return [];
 
-    // The author's card-title choice — `cardTitle`, else the legacy
-    // `titleField`, and `''` on either counts as unset. Resolved by the shared
-    // `resolveKanbanTitleField` so this site and the detail drawer's heading
-    // below cannot answer one authored document two ways (objectui#8308).
-    const explicitTitleField: string | undefined = resolveKanbanTitleField(schema);
-
-    // Title is resolved per-item below via:
-    //   1. the explicit title field (`resolveKanbanTitleField`), if it
-    //      yields a non-empty value for the record;
-    //   2-4. otherwise the unified `@object-ui/core#getRecordDisplayName`
-    //      (ADR-0079): objectDef.titleFormat → objectDef.displayNameField →
-    //      type-aware field derivation → `Record #<id>` floor.
-    //
-    // ListView used to default titleField to the literal "name" for objects
-    // that had none, which made the explicit-only path resolve to undefined for
-    // every record and bypassed any objectDef-derived inference. The shared
-    // resolver removes that footgun.
-    // `nameFieldKey` is retained: it still feeds the description-field skip set
-    // below so the title field's raw value isn't repeated in the card body.
+    // The title field's value is the card's heading, so its body leaves it out.
+    // `nameFieldKey` feeds the same skip set below.
     //
     // ⭐ It reads the SHARED name-space resolver, not a key of its own
     // (objectui#8400). This line used to be `objectDef?.NAME_FIELD_KEY`, and
@@ -1362,7 +1368,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     // objects whose name field is literally `name`.
     //
     // `resolveNameField` is the name-space twin of the `getRecordDisplayName`
-    // call that resolves the heading a few lines below, so the two now agree
+    // ladder that resolves the heading (`resolveTitle`), so the two now agree
     // about WHICH field titles this object — declared `nameField` /
     // `displayNameField` / `NAME_FIELD_KEY`, else the type-aware derivation.
     //
@@ -1381,27 +1387,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     const nameFieldKey: string | undefined = resolveNameField(objectDef);
 
     return boardData.map(item => {
-      let resolvedTitle: any = undefined;
-
-      // 1. The explicit title field (`resolveKanbanTitleField`).
-      if (explicitTitleField) {
-        resolvedTitle = item[explicitTitleField];
-        if (typeof resolvedTitle === 'string') resolvedTitle = resolvedTitle.trim();
-      }
-
-      // 2-4. Unified object-level resolver (ADR-0079): titleFormat →
-      //   objectDef.displayNameField → type-aware field derivation. Replaces the
-      //   old per-view chain (template render → NAME_FIELD_KEY → hard-coded
-      //   name list) so a board over an object whose name lives in e.g.
-      //   `activity_name` shows the real name instead of "Untitled".
-      if (!resolvedTitle) {
-        const unified = getRecordDisplayName(objectDef, item);
-        const id = item.id ?? item._id;
-        const isFloor =
-          unified === 'Untitled' ||
-          (id !== null && id !== undefined && unified === `Record #${id}`);
-        if (!isFloor) resolvedTitle = unified;
-      }
+      const title = resolveTitle(item);
 
       // Derive a short description and badges from common semantic fields so
       // mobile cards aren't a wall of bare titles. Only emit when not already
@@ -1638,7 +1624,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
           const d = resolveDisplay(k);
           if (d) { orgDisplay = d; break; }
         }
-        if (orgDisplay && (!resolvedTitle || !String(resolvedTitle).includes(orgDisplay))) {
+        if (orgDisplay && !title.includes(orgDisplay)) {
           descParts.push(orgDisplay);
         }
         const ownerKeys = ['owner', 'owner_name', 'assignee', 'assignee_name'];
@@ -1706,10 +1692,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         ...item,
         // Ensure id exists
         id: item.id || item._id,
-        // Map title. When neither the explicit field nor the unified resolver
-        // produced a name, fall back to the resolver's floor (`Record #<id>`,
-        // or 'Untitled' only for a truly id-less record) — ADR-0079.
-        title: resolvedTitle || getRecordDisplayName(objectDef, item),
+        title,
         ...(synthesizedSubtitle ? { cardSubtitle: synthesizedSubtitle } : {}),
         ...(cardFieldCells.length > 0 ? { cardFieldCells } : {}),
         ...(!Array.isArray(item.badges) && cardBadges.length > 0
@@ -1718,7 +1701,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         ...(cardOwner ? { cardOwner } : {}),
       };
     });
-  }, [boardData, schema, objectDef, ownerField, ownerReadable, ownerPersonObject, perms, predicateScope]);
+  }, [boardData, schema, objectDef, ownerField, ownerReadable, ownerPersonObject, perms, predicateScope, resolveTitle, titlesReady]);
 
   // Generate columns if missing but groupBy is present
   const effectiveColumns = useMemo(() => {
@@ -2943,15 +2926,9 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     const rec = navigation.selectedRecord as Record<string, any>;
     const recordId = rec.id ?? rec._id;
     if (!objectName || recordId == null) return null;
-    // Same resolver as the card list's `explicitTitleField` above — one
-    // read of the pair, one precedence (objectui#8308). This site used to
-    // spell the fallback `??`, which kept an authored `''` and dropped this
-    // heading to the `Record #<id>` floor on a board whose cards were
-    // titled from `titleField`.
-    const titleField = resolveKanbanTitleField(schema);
-    const titleText = titleField && rec[titleField]
-      ? String(rec[titleField])
-      : detailTitle;
+    // Headed as its card is. A record with nothing in the title field keeps the
+    // object's own heading.
+    const titleText = explicitTitleField && rec[explicitTitleField] ? resolveTitle(rec) : detailTitle;
     return (
       <NavigationOverlay
         {...navigation}
@@ -3007,7 +2984,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
           package may set this. Context crosses the board's
           `Suspense`/`React.lazy` boundary normally, which is what makes the
           private channel possible at all. Full argument on the context. */}
-      <KanbanRecordsSettledContext.Provider value={recordsSettled}>
+      <KanbanRecordsSettledContext.Provider value={recordsSettled && titlesReady}>
       {/* objectui#11629 — the lane total rides the same kind of private
           channel, for the same reason. `null` (no `summarizeField`) leaves
           every header exactly as it was. See `KanbanColumnSummary`. */}
