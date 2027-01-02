@@ -23,6 +23,9 @@
  * `findData` / `getData`, the calls `GET /api/v1/data/sys_approval_action`
  * and `GET …/:id` make.
  *
+ * The record title (`display_title`) names the step too, and a read may expand
+ * `request_id`, as the console's own reads do; both are held here.
+ *
  * ⚠️ Direction, predicted before running: every zh-CN pin on the data door is
  * RED on the unfixed door (it served the stored text whatever the locale);
  * every "as stored" pin is green on both sides on purpose, fencing the
@@ -97,7 +100,10 @@ const FLOW = {
 const ZH = approvalMessages['zh-CN'] as Record<string, string>;
 /** The app's zh-CN pack: the subject object, the flow and its step — plus this plugin's `messages` face. */
 const ZH_PACK = {
-  objects: { [OBJECT]: { label: '客户' } },
+  objects: {
+    [OBJECT]: { label: '客户' },
+    [ACTION]: { fields: { action: { options: { submit: '提交', approve: '批准', comment: '评论' } } } },
+  },
   flows: { account_approval: { label: '客户审批', approvals: { manager_review: { label: '经理审核' } } } },
   messages: ZH,
 };
@@ -181,6 +187,8 @@ describe('[#37531] the data door serves an approval action\'s step label and sys
     automation = new AutomationEngine(silent);
     const i18n = createMemoryI18n();
     i18n.loadTranslations('zh-CN', ZH_PACK);
+    // The engine words an option label (`label()` in the title) by the same service.
+    engine.setI18nService(i18n as any);
 
     const services: Record<string, unknown> = { objectql: engine, automation, i18n };
     const ctx: any = {
@@ -244,6 +252,35 @@ describe('[#37531] the data door serves an approval action\'s step label and sys
       expect(res.record.comment).toBe(EXCLUDED_ZH);
     });
 
+    it('the record title, a phone card\'s and the record page\'s heading, names the action and the step in zh-CN', async () => {
+      const req = await submit();
+      await svc.decide(req.id, { decision: 'approve', actorId: MANAGER }, reader(MANAGER));
+      const ctx = reader(SUBMITTER, 'zh-CN');
+      for (const $select of [undefined, `${RECENT_SELECT},display_title`, 'action,display_title']) {
+        const rows = await listActions(ctx, req.id, $select ? { $select } : {});
+        const titles = rows.map((r) => r.display_title);
+        expect(titles, String($select)).toContain('提交 · 经理审核');
+        expect(titles, String($select)).toContain('批准 · 经理审核');
+      }
+      // The title alone: nothing it was picked by is left on the row.
+      const alone = await listActions(ctx, req.id, { $select: 'display_title' });
+      for (const row of alone) expect(Object.keys(row)).toEqual(['display_title']);
+      const { id } = (await storedActions(req.id)).find((r) => r.action === 'approve');
+      const res: any = await protocol.getData({ object: ACTION, id, context: ctx } as any);
+      expect(res.record.display_title).toBe('批准 · 经理审核');
+    });
+
+    it('a read that expands the request, as the console\'s list and record page do: step, title and note in zh-CN', async () => {
+      const req = await submit();
+      const rows = await listActions(reader(SUBMITTER, 'zh-CN'), req.id, { $expand: 'request_id' });
+      expect(rows.length).toBeGreaterThanOrEqual(2);
+      for (const row of rows) expect(row.request_id?.id, 'the read expanded the request').toBe(req.id);
+      const submitted = rows.find((r) => r.action === 'submit');
+      expect(submitted?.step_label).toBe('经理审核');
+      expect(submitted?.display_title).toBe('提交 · 经理审核');
+      expect(noteRow(rows)?.comment).toBe(EXCLUDED_ZH);
+    });
+
     it('the record-deleted cancellation, re-composed from the request with the object in zh-CN; its stored English is the sentence it always was', async () => {
       const req = await submit();
       await svc.cancelForDeletedRecord(OBJECT, req.record_id);
@@ -278,6 +315,8 @@ describe('[#37531] the data door serves an approval action\'s step label and sys
       expect(rows.find((r) => r.action === 'cancel')?.comment, String(locale)).toBe(cancelledEn(req.record_id));
       expect(rows.filter((r) => r.step_label != null).map((r) => r.step_label), String(locale))
         .toEqual(rows.filter((r) => r.step_label != null).map(() => 'Manager Review'));
+      const titled = await listActions(reader(SUBMITTER, locale), req.id);
+      expect(titled.find((r) => r.action === 'submit')?.display_title, String(locale)).toBe('Submit · Manager Review');
     }
   });
 

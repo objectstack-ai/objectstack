@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 import { registerAllFields } from '@object-ui/fields';
 import type { DataSource } from '@object-ui/types';
@@ -116,6 +116,47 @@ describe('ModalForm unsaved-changes guard', () => {
     // Confirmation shown, overlay NOT yet closed.
     await waitFor(() => expect(screen.getByText('Discard changes?')).toBeTruthy());
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('tells a host when closing would ask, with the question to put, and when it no longer would', async () => {
+    const onOpenChange = vi.fn();
+    const onCloseGuardChange = vi.fn();
+    const form = (over: object = {}) => (
+      <ModalForm
+        schema={{ objectName: 'task', mode: 'create', open: true, onOpenChange, ...over } as any}
+        dataSource={ds}
+        onCloseGuardChange={onCloseGuardChange}
+      />
+    );
+    const { rerender } = render(form());
+    await waitFor(() => expect(screen.getByTestId('modal-form-footer')).toBeTruthy());
+    expect(onCloseGuardChange).not.toHaveBeenCalled();
+
+    await dirtyTheForm();
+    await waitFor(() => expect(onCloseGuardChange).toHaveBeenCalledTimes(1));
+    const ask = onCloseGuardChange.mock.calls[0][0] as () => void;
+    act(() => ask());
+    expect(screen.getByText('Discard changes?')).toBeTruthy();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Discard'));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+
+    rerender(form({ open: false }));
+    expect(onCloseGuardChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('a form told not to confirm has nothing to tell its host', async () => {
+    const onCloseGuardChange = vi.fn();
+    render(
+      <ModalForm
+        schema={{ objectName: 'task', mode: 'create', open: true, confirmOnDiscard: false } as any}
+        dataSource={ds}
+        onCloseGuardChange={onCloseGuardChange}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('modal-form-footer')).toBeTruthy());
+    await dirtyTheForm();
+    expect(onCloseGuardChange).not.toHaveBeenCalled();
   });
 
   it('"Keep editing" dismisses the confirm and leaves the form open', async () => {

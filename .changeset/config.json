@@ -33,7 +33,6 @@
       "@objectstack/rest",
       "@objectstack/driver-memory",
       "@objectstack/driver-sql",
-      "@objectstack/driver-mongodb",
       "@objectstack/driver-sqlite-wasm",
       "@objectstack/driver-turso",
       "@objectstack/driver-odata",

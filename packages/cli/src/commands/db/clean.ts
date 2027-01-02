@@ -60,9 +60,11 @@ export default class DbClean extends Command {
     const primary = raw.replace(/^file:/i, '').replace(/^sqlite:/i, '');
 
     // What the messages below call it. A connection string may carry credentials,
-    // so one is named by its kind; a file is named by its path.
-    const kind = /^[a-z][a-z0-9+.-]+:/i.exec(primary)?.[0];
-    const shown = kind ? `a ${kind} address` : primary;
+    // so one that begins with a scheme is named by its kind, and any other value
+    // that is no file and does not read as a path is not shown at all.
+    const kind = /^([a-z][a-z0-9+.-]+:)\/\//i.exec(primary)?.[1];
+    const pathLike = existsSync(primary) || !/[@?=]|:\/\/|^[a-z][a-z0-9+.-]+:/i.test(primary);
+    const shown = kind ? `a ${kind} address` : pathLike ? primary : 'the value is not a file path, and is not shown because it may hold a password';
 
     if (!primary || primary === ':memory:' || primary.startsWith(':')) {
       printError('No file-backed SQLite database to clean (in-memory databases reclaim nothing).');

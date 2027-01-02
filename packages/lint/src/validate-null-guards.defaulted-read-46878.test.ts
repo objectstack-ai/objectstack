@@ -183,4 +183,60 @@ describe('every site that refuses the plain read refuses the defaulted one (#468
       expect(errorsAt('a validation rule', accepted), accepted).toEqual({ build: [], door: [] });
     }
   });
+
+  it.each(Object.keys(SITES))('[#47965] a read with its name in brackets, at %s: refused as the dot read, at both doors', (site) => {
+    for (const [bracket, dot] of [
+      ["record['amount'] > 1", 'record.amount > 1'],
+      ["record[?'amount'].orValue(0) > 1", 'record.?amount.orValue(0) > 1'],
+    ] as const) {
+      const { build, door } = errorsAt(site, bracket);
+      expect(build, bracket).toHaveLength(1);
+      expect(door, bracket).toEqual(build);
+      expect(errorsAt(site, dot).build, dot).toHaveLength(1);
+    }
+    for (const accepted of ["record['total'] > 1", "record['amount'] == 1", "record['amount'] != null && record.amount > 1", "coalesce(record['amount'], 0) > 1"]) {
+      expect(errorsAt(site, accepted), accepted).toEqual({ build: [], door: [] });
+    }
+  });
+});
+
+/**
+ * [#47965] `record['a']` is `record.a`: a literal name in brackets is judged as
+ * the dot read, as an operand and as the thing a null test proves.
+ */
+describe('a read with its name in brackets has the verdict of the dot read (#47965)', () => {
+  const BRACKETS: Array<[string, string]> = [["record['a']", 'record.a'], ["previous['a']", 'previous.a'], ["record[?'a']", 'record.?a'], ["record[?'a'].orValue(0)", 'record.?a.orValue(0)']];
+  const SHAPES = [
+    ...['<', '<=', '>', '>=', '+', '-', '*', '/', '%'].flatMap((op) => [`X ${op} 1`, `1 ${op} X`]), '-X',
+    'X == 1', 'X in [1, 2]', 'X != null && X > 1', 'X == null || X > 1', '!isBlank(X) && X > 1',
+  ];
+  it.each(BRACKETS)('%s as %s', (bracket, dot) => {
+    for (const shape of SHAPES) {
+      const source = shape.replaceAll('X', bracket);
+      // All but the operand as its author spelled it, which the message quotes.
+      const verdicts = (written: string) => find(written).map((f) => ({ ...f, defaulted: undefined }));
+      expect(verdicts(source), source).toEqual(verdicts(shape.replaceAll('X', dot)));
+      // The engine reads both alike too, with the field empty and filled.
+      for (const value of [null, 5]) expect(evaluate(source, value).ok, source).toBe(evaluate(shape.replaceAll('X', dot), value).ok);
+    }
+  });
+
+  it('refuses what faults on an empty field', () => {
+    for (const source of ["record['a'] > 1", "record[?'a'].orValue(0) > 1", "-record['a']", "record[?'a'] > 1"]) {
+      expect(evaluate(source, null).ok, source).toBe(false);
+      expect(find(source).map((f) => f.operand), source).toEqual(['record.a']);
+    }
+  });
+
+  it('a test in one spelling proves the read in the other', () => {
+    for (const source of ["record['a'] != null && record.a > 1", "record.a != null && record['a'] > 1", "!isBlank(record['a']) && record.a > 1"]) {
+      expect(evaluate(source, null), source).toMatchObject({ ok: true, value: false });
+      expect(find(source), source).toEqual([]);
+    }
+    expect([...provenNonNullKeys("record['a'] != null", {})]).toEqual(['record.a']);
+  });
+
+  it('a computed name, an index and a field that is never null stay silent', () => {
+    for (const source of ['record[record.b] > 1', "record['a' + 'b'] > 1", 'record.list[0] > 1', "record['n'] > 1", "other['a'] > 1"]) expect(find(source), source).toEqual([]);
+  });
 });

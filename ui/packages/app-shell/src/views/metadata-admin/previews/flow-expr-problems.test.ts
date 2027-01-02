@@ -2,8 +2,9 @@
 
 import { describe, it, expect } from 'vitest';
 import { flowExpressionProblems } from './flow-expr-problems';
-// Pay the lazy permission adapter's first load during collection, not inside a clocked case.
+// Pay the first load of the lazy permission adapter and of the save merge during collection, not inside a clocked case.
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 
 const startUpdate = { id: 'start', type: 'start', config: { triggerType: 'record-after-update', objectName: 'crm_lead' } };
 
@@ -22,6 +23,18 @@ describe('flowExpressionProblems', () => {
     expect(brace).toBeDefined();
     expect(brace!.target).toEqual({ kind: 'node', nodeId: 'd' });
     expect(brace!.message).toMatch(/Big:.*map literal/);
+  });
+
+  it('reads a bracket inside quoted text as text, on a start condition and on an edge', () => {
+    const problems = (condition: string) => flowExpressionProblems({
+      nodes: [{ ...startUpdate, config: { ...startUpdate.config, condition } }, { id: 'end', type: 'end' }],
+      edges: [{ source: 'start', target: 'end', condition }],
+    });
+    expect(problems("notes == '('")).toEqual([]);
+    expect(problems("(notes == '('").map((p) => p.target)).toEqual([
+      { kind: 'node', nodeId: 'start' },
+      { kind: 'edge', source: 'start', target: 'end' },
+    ]);
   });
 
   it('flags an unknown reference (warning) on a downstream decision condition', () => {

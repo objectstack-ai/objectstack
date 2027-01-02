@@ -69,17 +69,21 @@ import {
   IMPORT_REQUIRED_HEADER_MARK,
   MULTI_OPTION_TYPES,
   NUMERIC_VALUE_TYPES,
+  PHONE_FIELD_VALUE_RE,
   SINGLE_OPTION_TYPES,
   STANDARD_UNITS,
   UNIT_DIMENSIONS,
   UNIT_DIMENSION_BASE_CODES,
+  URL_FIELD_STORED_VALUE_RE,
   isExpressionEnvelopeDefault,
   isMultiValueField,
+  normalizeUrlFieldValue,
   standardUnitName,
   type UnitDimension,
   type ValueShapeFieldDef,
 } from '@objectstack/spec/data';
 import type { ISecurityService, SecurityContext } from '@objectstack/spec/contracts';
+import { isValueDomainMember, type ValueDomain } from '@objectstack/spec/shared';
 // From core, where they live, not through `./export-format.js`'s re-export:
 // that module reads `templateText` from here (#24945), and the two modules do
 // not import each other.
@@ -97,6 +101,11 @@ export interface TemplateFieldDef {
   /** What the app says about the field. See {@link templateDescription}. */
   description?: unknown;
   inlineHelpText?: unknown;
+  /** What the app shows in the empty input, and the field's bounds on it. See {@link appExample}. */
+  placeholder?: unknown;
+  minLength?: unknown;
+  maxLength?: unknown;
+  maskingRule?: unknown;
   /** The parts a filled-in address must carry. */
   requiredParts?: unknown;
   defaultValue?: unknown;
@@ -105,7 +114,7 @@ export interface TemplateFieldDef {
   multiple?: unknown;
   min?: unknown;
   max?: unknown;
-  /** `iso_4217_currency` marks a currency code column. */
+  /** `iso_4217_currency` marks a currency code column; each domain bounds {@link appExample}. */
   valueDomain?: unknown;
   /** Read for the code field an amount or a quantity points at. See {@link templateCodeColumns}. */
   currencyConfig?: unknown;
@@ -734,6 +743,11 @@ export interface TemplateColumn {
   description?: string;
   /** The example cell under the header. `undefined` leaves it blank. */
   example: string | number | undefined;
+  /**
+   * The platform's word for the cell, present when `example` is the app's own. A
+   * mapping whose column holds more or less than this one field shows this one.
+   */
+  standInExample?: string;
   /** The values a dropdown offers, for a closed single-valued domain. */
   dropdown?: readonly string[];
   /** Format the column as text, so a value like `00123` keeps its zeros. */
@@ -750,7 +764,7 @@ export interface DescribeTemplateOptions {
    */
   unitName?: (code: string) => string | undefined;
   /**
-   * The fields whose help text is shown, or `undefined` for every one: it is
+   * The fields whose help text and placeholder are shown, or `undefined` for every one: they are
    * shown for a field the caller may read, as the object's own definition is.
    */
   describable?: ReadonlySet<string>;
@@ -791,7 +805,7 @@ function numberExample(def: TemplateFieldDef | undefined): number {
 
 const TIME_OF_DAY_TYPES = new Set(['date', 'datetime', 'time']);
 
-/** Free-text types whose example is the localized word for "sample". */
+/** Free-text types whose example is the app's own ({@link appExample}), else the localized word for "sample". */
 const SAMPLE_TEXT_TYPES = new Set(['text', 'textarea', 'markdown', 'richtext', 'html']);
 
 /** Example values that satisfy the write door's format check for their type. */
@@ -800,6 +814,59 @@ const FORMATTED_TEXT_EXAMPLES: Readonly<Record<string, string>> = Object.freeze(
   url: 'https://example.com',
   phone: '+1 202 555 0100',
 });
+
+/** The import's own check of an email field, for which the spec exports no pattern (`record-validator.ts`). */
+const EMAIL_VALUE_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
+/** The `phone` of a `format` validation rule, which is not the phone FIELD's pattern (`rule-validator.ts`). */
+const PHONE_RULE_RE = /^\+?[\d\s().-]{7,20}$/;
+
+const parses = (read: () => unknown): boolean => {
+  try { read(); return true; } catch { return false; }
+};
+
+/** Does a `format` validation rule of the object refuse this value of the field on insert? */
+function formatRuleRefuses(rule: Record<string, unknown>, field: string, value: string): boolean {
+  if (rule?.type !== 'format' || rule.field !== field || rule.active === false) return false;
+  if (rule.severity !== undefined && rule.severity !== 'error') return false;
+  if (Array.isArray(rule.events) && !rule.events.includes('insert')) return false;
+  const { regex } = rule;
+  if (typeof regex === 'string' && regex) {
+    // The write door skips a rule whose pattern does not compile, its `format` too.
+    if (!parses(() => new RegExp(regex))) return false;
+    if (!new RegExp(regex).test(value)) return true;
+  }
+  switch (rule.format) {
+    case 'email': return !EMAIL_VALUE_RE.test(value);
+    case 'phone': return !PHONE_RULE_RE.test(value);
+    case 'url': return !parses(() => new URL(value));
+    case 'json': return !parses(() => JSON.parse(value));
+    default: return false;
+  }
+}
+
+/**
+ * [#47115] The example the app itself gives for a free-text column: the field's
+ * `placeholder`, which the form shows in the empty input and a translation
+ * reaches. `undefined` when there is none, and when the field's own rules would
+ * refuse it: its length, its domain, the format of its type, and the object's
+ * `format` rules on it. An example the import refuses teaches the wrong
+ * spelling. No other kind of rule is asked: most need the rest of the record.
+ */
+function appExample(field: string, type: string, def: TemplateFieldDef, rules: unknown): string | undefined {
+  const example = typeof def.placeholder === 'string' ? def.placeholder.trim() : '';
+  if (example.length === 0) return undefined;
+  // The write door completes a bare domain (`acme.com`) before it judges it.
+  const value = type === 'url' ? normalizeUrlFieldValue(example) : example;
+  if (typeof def.maxLength === 'number' && value.length > def.maxLength) return undefined;
+  if (typeof def.minLength === 'number' && value.length < def.minLength) return undefined;
+  if (type === 'text' && typeof def.valueDomain === 'string' && !isValueDomainMember(def.valueDomain as ValueDomain, value)) return undefined;
+  if (type === 'email' && !EMAIL_VALUE_RE.test(value)) return undefined;
+  if (type === 'url' && !URL_FIELD_STORED_VALUE_RE.test(value)) return undefined;
+  if (type === 'phone' && !PHONE_FIELD_VALUE_RE.test(value)) return undefined;
+  // A masked field refuses a value that looks masked already.
+  if (def.maskingRule !== undefined && value.includes('*')) return undefined;
+  return Array.isArray(rules) && rules.some((rule) => formatRuleRefuses(rule, field, value)) ? undefined : example;
+}
 
 /**
  * Describe each template column: its header, the instructions row and the
@@ -842,7 +909,13 @@ export function describeTemplateColumns(
       column.howToFill = text.unknownField;
       return column;
     }
-    if (!opts.describable || opts.describable.has(field)) column.description = templateDescription(def);
+    const describable = !opts.describable || opts.describable.has(field);
+    if (describable) column.description = templateDescription(def);
+    const showExample = (standIn: string): void => {
+      const own = describable ? appExample(field, type, def, (schema as { validations?: unknown }).validations) : undefined;
+      column.example = own ?? standIn;
+      if (own !== undefined) column.standInExample = standIn;
+    };
     const multi = isMultiValueField({ type, multiple: meta.multiple });
     const code = codeColumns.get(field);
 
@@ -893,10 +966,10 @@ export function describeTemplateColumns(
     } else if (FILE_REFERENCE_TYPES.has(type)) {
       column.howToFill = multi ? text.multiFile : text.file;
     } else if (SAMPLE_TEXT_TYPES.has(type)) {
-      column.example = text.sampleText;
+      showExample(text.sampleText);
     } else if (type in FORMATTED_TEXT_EXAMPLES) {
       column.howToFill = type === 'email' ? text.email : type === 'url' ? text.url : text.phone;
-      column.example = FORMATTED_TEXT_EXAMPLES[type];
+      showExample(FORMATTED_TEXT_EXAMPLES[type]!);
     }
     return column;
   });

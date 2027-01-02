@@ -1212,7 +1212,7 @@ export interface LocalManagedInstallResult {
   protocolCheckSkipped?: ProtocolCheckSkipped;
   /** objectstack#43415 — the addresses the app opens to callers who are not signed in. Omitted when there is none; `null` when they could not be read. */
   openAddresses?: OpenAddress[] | null;
-  /** What the door warns of about an install that succeeded; read by rule (`closedSetsOf`, `./closedSets.ts`; `FlowAddressesNote`). */
+  /** What the door warns of about an install that succeeded; read by rule (`closedSetsOf`, `./closedSets.ts`; `missingCapabilitiesOf`, `./missingCapabilities.ts`; `FlowAddressesNote`). */
   advisories?: Array<{ rule: string; severity: 'info' | 'warning'; message: string; [key: string]: unknown }>;
   /** The install's sample-data report ({@link LocalInstallSeeded}). */
   seeded?: LocalInstallSeeded;
@@ -1362,6 +1362,8 @@ export interface LocalUnmanagedInstallResult {
   note?: string;
   /** As on the managed answer ({@link LocalManagedInstallResult.protocolCheckSkipped}). */
   protocolCheckSkipped?: ProtocolCheckSkipped;
+  /** As on the managed answer ({@link LocalManagedInstallResult.advisories}). */
+  advisories?: LocalManagedInstallResult['advisories'];
   /** `skipped` when the package bundles sample data: a copy loads none of it. */
   seeded?: LocalInstallSeeded;
 }

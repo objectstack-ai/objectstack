@@ -183,7 +183,7 @@ describe('claimOrgSeedOwnership', () => {
       {
         object: 'crm_lead',
         data: { owner_id: OWNER },
-        where: { organization_id: ORG, owner_id: null, id: { $in: seeded } },
+        where: { organization_id: ORG, owner_id: null, queue: null, id: { $in: seeded } },
         matched: ['l1', 'l4'],
         context: { isSystem: true, skipAutomations: true },
       },
@@ -225,6 +225,31 @@ describe('claimOrgSeedOwnership', () => {
       form_1: null,
       hook_1: 'usr_set_by_hook',
     });
+  });
+
+  it('[ADR-0142 D3] a seeded row that sits in a queue stays there; an author\'s own `queue` field keeps nothing back', async () => {
+    const schemas = [
+      { name: 'crm_case', fields: BOTH_COLUMNS },
+      {
+        name: 'crm_print_job',
+        ownership: 'org',
+        fields: { owner_id: { type: 'lookup' }, organization_id: { type: 'lookup' }, queue: { type: 'text', label: 'Printer queue' } },
+      },
+    ];
+    const cases = [
+      { id: 'parked', organization_id: ORG, owner_id: null, queue: 'intake' },
+      { id: 'plain', organization_id: ORG, owner_id: null, queue: null },
+    ];
+    const jobs = [{ id: 'p1', organization_id: ORG, owner_id: null, queue: 'laser' }];
+    const { ql } = makeQL(schemas, { crm_case: cases, crm_print_job: jobs });
+
+    const result = await claimOrgSeedOwnership(ql, ORG, OWNER, {
+      seededRecordIds: seededIds({ crm_case: ['parked', 'plain'], crm_print_job: ['p1'] }),
+    });
+
+    expect(result).toEqual([{ object: 'crm_case', count: 1 }, { object: 'crm_print_job', count: 1 }]);
+    expect(cases.map((r) => r.owner_id)).toEqual([null, OWNER]);
+    expect(jobs[0].owner_id).toBe(OWNER);
   });
 
   it('without a seeded reading it re-owns nothing — never every unowned row — and says so', async () => {
@@ -306,7 +331,7 @@ describe('claimOrgSeedOwnership', () => {
     // nothing was read.
     expect(writes.map((w) => w.matched.length)).toEqual(Array.from({ length: N / HANDOVER_ROWS }, () => HANDOVER_ROWS));
     for (const w of writes) {
-      expect(Object.keys(w.where).sort()).toEqual(['id', 'organization_id', 'owner_id']);
+      expect(Object.keys(w.where).sort()).toEqual(['id', 'organization_id', 'owner_id', 'queue']);
       expect(w.where).toMatchObject({ organization_id: ORG, owner_id: null });
       expect(w.where.id.$in.length).toBeLessThanOrEqual(HANDOVER_ROWS);
       expect(w.context).toEqual({ isSystem: true, skipAutomations: true });

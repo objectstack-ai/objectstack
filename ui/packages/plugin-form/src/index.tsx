@@ -871,6 +871,9 @@ export { FormOwnerLine } from './formOwnerLine';
 export type { FormOwnerLineProps } from './formOwnerLine';
 export { FormOwnerLineContext } from './formOwnerLineContext';
 export type { FormOwnerActionTarget, FormOwnerLineHost } from './formOwnerLineContext';
+// objectstack#48224 — the host's question before a record form saves.
+export { FormSaveQuestionContext } from './formSaveQuestionContext';
+export type { FormSave, FormSaveQuestion, FormSaveQuestionHost, FormSaveQuestionProps } from './formSaveQuestionContext';
 
 // The record form's control for a `referenceVia` pointer pair, the widget type
 // `foldRecordPointerPairs` draws (`RECORD_POINTER_WIDGET_TYPE`). A display to

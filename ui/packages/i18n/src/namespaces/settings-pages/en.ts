@@ -406,6 +406,13 @@ const en = {
       connect: 'Connect',
     },
   },
+  // The Organization section of Setup → Company Information (objectstack#48185).
+  companyOrganization: {
+    title: "Organization",
+    nameHelp: "Shown in invitation emails and on the invitation page. Where there are several organizations, the console shows it too.",
+    logoHelp: "The organization's own logo. The logo on the sign-in page and the home header is a separate setting.",
+    noLogo: "No logo",
+  },
 };
 
 export default en;

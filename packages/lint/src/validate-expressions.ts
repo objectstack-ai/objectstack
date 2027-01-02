@@ -133,7 +133,9 @@ import {
   ruleMessageTranslationIssues,
   VALIDATION_MESSAGE_SLOT,
 } from './validate-rule-message-templates.js';
+import { unknownAddressParts, unwrappedAddressPart } from './address-part-reads.js';
 import { gridColumnCellWhenIssue, gridColumnVisibleWhenIssue, type GridColumnHeader } from './grid-column-condition-reads.js';
+import { actionParamConditionIssues } from './action-param-conditions.js';
 import { workingDayElsewhereMessage, workingDayValueSiteIssues } from './validate-working-day-sites.js';
 // [#15137] The `value`-role half. Same two published primitives the engine
 // composes at `registerFlow` (`FlowEvaluation.valueEnvelopeRefusals`), in the
@@ -3130,6 +3132,23 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     }
   };
 
+  /**
+   * [#47728] Refuse a read of an address part that no address has
+   * (`record.addr.cty`) and, where the expression is the value of the field
+   * `valueOf`, one it answers as an optional (`record.addr.?city`).
+   */
+  const refuseAddressPartReads = (where: string, raw: unknown, objectName: string, valueOf?: string): void => {
+    const source = celSourceOf(raw);
+    const types = fieldTypeIndex.get(objectName);
+    if (!source || !types) return;
+    const addressFields = new Set(Object.keys(types).filter((name) => types[name] === 'address'));
+    const messages = unknownAddressParts(source, addressFields);
+    const unwrapped = valueOf === undefined ? undefined : unwrappedAddressPart(source, addressFields, types[valueOf] !== 'formula');
+    for (const message of unwrapped ? [...messages, unwrapped] : messages) {
+      issues.push({ where, message, source, severity: 'error' });
+    }
+  };
+
   // [#8116] object name → the injected anchors registered with NO storage
   // behind them (non-empty only for ADR-0015 `external` objects). The other
   // half of {@link buildFieldIndex}'s #5378 widening: the anchors ARE
@@ -3439,6 +3458,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     if (objectName && traversalHydration) refuseStoredMetadataBodyHop(where, raw, objectName, 'rule');
     if (objectName && traversalHydration) refuseUndeclaredHopField(where, raw, objectName, 'rule');
     if (objectName && traversalHydration) refuseHopListEquality(where, raw, objectName);
+    if (objectName) refuseAddressPartReads(where, raw, objectName);
     // [#8116] Provenance rides every object-bound predicate this helper
     // validates, whichever scope: the `record`/`previous` roots are explicit
     // in the source, so flattened flow conditions are covered without ever
@@ -4429,12 +4449,15 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       if (objectName) refuseUndeclaredHopField(fieldWhere, f.expression, objectName, 'formula');
       // [#36237] And a list-valued hop target field compared with a scalar.
       if (objectName) refuseHopListEquality(fieldWhere, f.expression, objectName);
+      // [#47728] And an address part that does not exist, or one answered as an optional.
+      if (objectName) refuseAddressPartReads(fieldWhere, f.expression, objectName, fname);
       // [#8116] Formulas read the same record binding the predicates do, so
       // a `record.<anchor>` read inside one degrades identically.
       warnUnprovisionedAnchors(fieldWhere, f.expression, objectName);
       // ADR-0157 D4: the engine loads the calendars an expression names before
-      // evaluating it, so a calendar code must be a quoted literal.
-      const computedCode = computedCalendarCodeMessage(celSourceOf(f.expression));
+      // evaluating it, so a calendar code must be a quoted literal or a text
+      // field stored on the same record.
+      const computedCode = computedCalendarCodeMessage(celSourceOf(f.expression), (name) => fieldDefs.get(name));
       if (computedCode) issues.push({ where: fieldWhere, message: computedCode, source: celSourceOf(f.expression) ?? '', severity: 'error' });
       // [#32529, #32554] A STORED field's `expression` (any field but a
       // `formula`) is computed at the write and kept: a read of another
@@ -5351,6 +5374,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
         check(`${where} · action '${name}' notice '${notice}' visible`, visible, obj, 'record', undefined, undefined, 'action notice visible');
       }
     }
+    // [#47671] What each param's own conditions read.
+    issues.push(...actionParamConditionIssues(`${where} · action '${name}'`, action, obj, { types: fieldTypeIndex, multiValued: multiValueFieldIndex }));
     // No `checkNullGuards` here, and the reason is measured rather than assumed
     // (#4811). These predicates DO reach real CEL — a bare authored string is
     // normalized to a `{dialect:'cel'}` envelope by `ExpressionInputSchema` and

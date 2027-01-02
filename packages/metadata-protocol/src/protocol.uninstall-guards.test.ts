@@ -152,6 +152,11 @@ describe('#31283: the guard runner and the audit writer, reachable without delet
 
         expect(guard.mock.calls).toEqual([[{ packageId: PACKAGE_ID, actor: 'usr_1' }]]);
         expect(touched(rig)).toEqual(NOTHING);
+
+        // [#48048] A door that removes several packages in one uninstall names them all.
+        const leaving = [PACKAGE_ID, 'com.example.member'];
+        await expect(rig.protocol.runUninstallGuards({ packageId: PACKAGE_ID, leaving })).rejects.toMatchObject({ code: CODE });
+        expect(guard.mock.calls[1]).toEqual([{ packageId: PACKAGE_ID, leaving }]);
     });
 
     it('control: runUninstallGuards resolves when no guard refuses, and on a bare protocol', async () => {

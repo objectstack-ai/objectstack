@@ -3777,7 +3777,7 @@ export function selfTest({ tier = 'full' } = {}) {
   t('it reaches the api-surface shards every NAMED claim resolves against', llmsReaches('packages/spec/api-surface/data.json'));
   t('it reaches the manifest whose exports keys the SUBPATH claims resolve against', llmsReaches('packages/spec/package.json'));
   t('it reaches the repo-root workspace file it opens', llmsReaches('pnpm-workspace.yaml'));
-  t('and the workspace manifests whose set is the package-ecosystem denominator', llmsReaches('packages/drivers/driver-mongodb/package.json'));
+  t('and the workspace manifests whose set is the package-ecosystem denominator', llmsReaches('packages/drivers/driver-sql/package.json'));
   // The negative half, and the load-bearing one. A population this broad is
   // one respelling away from the "22 leads is the same as none" failure the
   // header prices: `packages/spec` or `packages/**` would have bought the flip

@@ -15,6 +15,7 @@ import { ENTITLED_CREDENTIAL, createSessionAuthService, createGrantsEngine } fro
 // load, not inside a clocked `it()` (see `scripts/check-test-source-alias.mjs`).
 import '@objectstack/spec/kernel';
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 
 /**
  * [#27512] The draft probe — `POST /api/v1/datasources/test`, the wizard's
@@ -172,7 +173,8 @@ describe('the judgement is the probe\'s, whichever factory builds (#27512)', () 
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data: { result: { ok: boolean; error?: string } } };
     expect(body.data.result.ok).toBe(false);
-    expect(body.data.result.error).toContain(file);
+    expect(body.data.result.error).toContain('config.filename: the server cannot open or create the file this setting names');
+    expect(body.data.result.error).not.toContain(file);
     expect(readdirSync(root)).toEqual(['blocker']);
   });
 

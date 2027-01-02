@@ -14,23 +14,13 @@
  * both, and what comes back is said in the words that the file has for it.
  */
 
+import { ORDERED_MAPS, sameValue } from '@objectstack/metadata-core';
 import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import type { SyncedType } from './synced-types.js';
 
 type Value = Record<string, unknown>;
 
 const isRecord = (v: unknown): v is Value => v !== null && typeof v === 'object' && !Array.isArray(v);
-const sortedKeys = (_key: string, v: unknown): unknown => (isRecord(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
-
-/** A value as text, which is the same for the same value, whatever order its keys are written in. */
-export const valueText = (value: unknown): string | undefined => JSON.stringify(value, sortedKeys);
-
-/** Whether two values are the same, whatever order their keys are written in. */
-export const sameValue = (a: unknown, b: unknown): boolean => valueText(a) === valueText(b);
-
-/** The maps whose order people see: an object's fields, and the list views of an object. */
-export const ORDERED = new Set(['fields', 'listViews']);
-
 const withoutRequires = ({ requires: _, ...page }: Value): Value => page;
 
 /** What the schema of a type reads out of a body: the same for the body a file has and for what an environment makes of it. */
@@ -71,7 +61,7 @@ function said({ written, here, there, stored }: Place, sugar: boolean, whole = f
   const same = (key: string): boolean => key in here && key in there && sameValue(here[key], there[key]);
   const out: Value = {};
   for (const [key, value] of Object.entries(stored)) {
-    if (key in written && key in here && key in there) out[key] = said({ written: written[key], here: here[key], there: there[key], stored: value }, sugar, ORDERED.has(key));
+    if (key in written && key in here && key in there) out[key] = said({ written: written[key], here: here[key], there: there[key], stored: value }, sugar, ORDERED_MAPS.has(key));
     else if (key in written || !same(key)) out[key] = value;
   }
   for (const key of Object.keys(written)) if (!(key in stored) && (same(key) || (sugar && consumed(key)))) out[key] = written[key];

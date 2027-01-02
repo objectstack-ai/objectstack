@@ -60,6 +60,7 @@ const GRANTS = {
 };
 const engines: ObjectQL[] = [];
 const warnings: string[] = [];
+const logger = { info() {}, debug() {}, warn: (m: string, meta?: unknown) => void warnings.push(`${m} ${JSON.stringify(meta ?? '')}`), error() {} };
 beforeEach(() => {
   vi.stubEnv('OS_PLATFORM_OWNER_EMAIL', `${ADMIN_EMAIL},${SECOND_ADMIN_EMAIL}`);
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-04T08:00:00Z') });
@@ -157,12 +158,12 @@ async function boot(config: Record<string, unknown> = {}, opts: { admin?: boolea
       getToken: async () => ({}),
       getUserInfo: async () => ({ id: identity.id, email: `${identity.id}-7f3a9c@placeholder.invalid`, name: 'Member', emailVerified: false }),
     }],
-    logger: { info() {}, debug() {}, warn: (m: string, meta: unknown) => warnings.push(`${m} ${JSON.stringify(meta ?? '')}`), error() {} },
+    logger,
     ...config,
   } as never);
   registerLastAdminGuard(engine as never, { packageId: 'test.guard' });
   registerDirectoryBanHistory(engine as never, { packageId: 'test.ban-history' });
-  registerRememberedIds(engine as never, { packageId: 'test.removed-ids', bindOnlyProviderIds: () => manager.bindOnlyProviderIds() });
+  registerRememberedIds(engine as never, { packageId: 'test.removed-ids', bindOnlyProviderIds: () => manager.bindOnlyProviderIds(), logger });
   const knex = (driver as any).getKnex();
   const admin = opts.admin === false ? { id: '', cookies: [] } : await signUp(manager, knex, ADMIN_EMAIL);
   return { manager, engine, door: manager.directoryDoor(), knex, admin };
@@ -192,6 +193,11 @@ const removedIds = async (s: Stack, provider: string, ids: string[]) => {
   const answer = await s.door.removedIds(provider, ids);
   if (!answer.ok) throw new Error(answer.message);
   return answer.removed;
+};
+const owed = async (s: Stack): Promise<string | null> => {
+  const answer = await s.door.removedIds(CORP, []);
+  if (!answer.ok) throw new Error(answer.message);
+  return answer.listOwed;
 };
 const boundPeople = async (s: Stack) => {
   const answer = await s.door.boundPeople(CORP);
@@ -444,12 +450,29 @@ describe('an id whose binding was removed here (rules 5 and 11)', () => {
     expect(await counts(s.knex)).toEqual(before);
     // The one an administrator confirmed by name is theirs to decide.
     expect(await s.door.createPerson({ ...person('m-1'), by })).toMatchObject({ ok: true, created: true });
-    await expectRefused(s.door.confirmList({ providerId: CORP, by: { kind: 'sync' } }), 'not_an_administrator');
+    await expectRefused(s.door.confirmList({ providerId: CORP, listOwed: await owed(s), by: { kind: 'sync' } }), 'not_an_administrator');
     await expectRefused(s.door.createPerson(person('m-2')), 'list_unconfirmed');
-    for (let i = 0; i < 2; i++) expect(await s.door.confirmList({ providerId: CORP, by })).toEqual({ ok: true });
+    for (let i = 0; i < 2; i++) expect(await s.door.confirmList({ providerId: CORP, listOwed: await owed(s), by })).toEqual({ ok: true });
     expect(await s.door.createPerson(person('m-2'))).toMatchObject({ ok: true, created: true });
     const said = (await audits(s.knex)).filter((a: any) => /dropped|list_confirmed/.test(a.metadata?.event)).map((a: any) => [a.metadata.event, a.metadata.count]);
     expect(said).toEqual([['directory.removed_ids_dropped', 2], ['directory.list_confirmed', undefined]]);
+  });
+
+  it('a list made before a later drop does not settle that drop', async () => {
+    const s = await boot();
+    const by: DirectoryActor = { kind: 'administrator', userId: s.admin.id };
+    const drop = () => s.door.dropRemovedIds({ providerId: CORP, which: 'all', by });
+    expect(await owed(s)).toBeNull();
+    await drop();
+    const first = await owed(s);
+    await drop();
+    const second = await owed(s);
+    expect(second).not.toBe(first);
+    for (const listOwed of [first, null]) await expectRefused(s.door.confirmList({ providerId: CORP, listOwed, by }), 'list_unconfirmed');
+    await expectRefused(s.door.createPerson(person('m-1')), 'list_unconfirmed');
+    expect(await s.door.confirmList({ providerId: CORP, listOwed: second, by })).toEqual({ ok: true });
+    expect(await owed(s)).toBeNull();
+    expect(await s.door.createPerson(person('m-1'))).toMatchObject({ ok: true, created: true });
   });
 
   it('a drop that fails leaves the records and owes no list', async () => {
@@ -493,7 +516,7 @@ describe('an id whose binding was removed here (rules 5 and 11)', () => {
     await expectRefused(s.door.allowRemovedId(target('m-1', { kind: 'administrator', userId: s.admin.id })), 'unreadable');
     expect(await counts(s.knex)).toEqual(before);
     expect(await s.door.dropRemovedIds({ providerId: CORP, which: 'unreadable', by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
-    expect(await s.door.confirmList({ providerId: CORP, by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
+    expect(await s.door.confirmList({ providerId: CORP, listOwed: await owed(s), by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
     expect(await s.door.createPerson(person('m-2'))).toMatchObject({ ok: true, created: true });
   });
 });
@@ -561,7 +584,7 @@ describe('every removal leaves the record', () => {
       digest.mockRestore();
       for (const id of ['own', 'somebody-else']) await expectRefused(s.door.createPerson(person(id)), 'unreadable');
       expect(await s.door.dropRemovedIds({ providerId: CORP, which: 'unreadable', by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
-      expect(await s.door.confirmList({ providerId: CORP, by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
+      expect(await s.door.confirmList({ providerId: CORP, listOwed: await owed(s), by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
       expect(await s.door.createPerson(person('somebody-else'))).toMatchObject({ ok: true, created: true });
       await expectRefused(s.door.createPerson(person('removed-before')), 'remembered');
     }
@@ -581,6 +604,14 @@ describe('every removal leaves the record', () => {
       vi.useRealTimers();
     }
     expect(await binding(s.knex, 'm-1')).toBeUndefined();
+    const said = () => warnings.splice(0).filter((w) => /could not be recorded/.test(w));
+    expect(said()).toEqual([expect.stringContaining('did not answer in time')]);
+
+    vi.mocked((s.engine as any).getKeyedDigest).mockReturnValue(async (plain: string) => { throw new TypeError(`no digest of ${plain}`); });
+    await s.engine.insert('sys_account', { id: 'again', user_id: s.admin.id, provider_id: CORP, account_id: 'secret-id' } as never, { context: { isSystem: true } } as never);
+    await s.engine.delete('sys_account', { where: { id: 'again' }, multi: true, context: { isSystem: true } } as never);
+    expect(warnings.join()).not.toContain('secret-id');
+    expect(said()).toEqual([expect.stringContaining('could not make a digest (TypeError)')]);
   });
 
   it('no marker of a removal or a drop has a name a visitor could send', async () => {
@@ -596,6 +627,12 @@ describe('every removal leaves the record', () => {
     const left = await named();
     expect(left).toEqual([expect.stringMatching(random)]);
     expect(left[0]).toMatch(/^directory-list-owed:/);
+    await s.knex('sys_verification').delete();
+    await s.door.confirmList({ providerId: CORP, listOwed: null, by: { kind: 'administrator', userId: s.admin.id } });
+    await created(s, 'm-2');
+    const all = (await s.knex('sys_verification').select('identifier')).map((r: any) => String(r.identifier)).filter((i: string) => i.startsWith('directory-'));
+    expect(all.map((i: string) => i.split(':')[0]).sort()).toEqual(['directory-door-turn', 'directory-door-write']);
+    for (const identifier of all) expect(identifier).toMatch(random);
   });
 
   it('for want of its audit row neither, which is written once the removal is committed', async () => {

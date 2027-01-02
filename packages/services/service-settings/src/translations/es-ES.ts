@@ -83,7 +83,7 @@ export const esES: PlatformTranslationData = {
             'El nombre del producto en la consola, en la página de inicio de sesión y en el título del navegador, ' +
             'y en los correos de inicio de sesión, la aplicación de autenticación y el inicio de sesión de MCP. ' +
             'Déjelo vacío para usar el nombre con el que se configuró esta implantación. ' +
-            'No es el nombre propio de la organización, que es el Nombre del registro de la organización.',
+            'No es el nombre propio de la organización, que se cambia al principio de Configuración de la empresa → Información de la empresa.',
         },
         accent_color: {
           label: 'Color del navegador y del inicio de sesión',
@@ -318,7 +318,7 @@ export const esES: PlatformTranslationData = {
         contact: { title: 'Contacto' },
       },
       keys: {
-        legal_name: { label: 'Razón social', help: 'Nombre legal registrado de la organización, tal como aparece en contratos y facturas.' },
+        legal_name: { label: 'Razón social', help: 'Nombre legal registrado de la organización, para contratos y facturas. Mientras no guarde uno, coincide con el nombre de la organización.' },
         registration_number: { label: 'Número de registro', help: 'Número de registro / constitución de la empresa (p. ej. EIN, n.º de sociedad).' },
         tax_id: { label: 'ID fiscal / IVA', help: 'Identificador fiscal que aparece en las facturas (p. ej. IVA, GST, ABN).' },
         address_line1: { label: 'Dirección línea 1' },

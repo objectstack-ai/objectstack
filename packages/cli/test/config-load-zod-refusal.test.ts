@@ -197,6 +197,14 @@ export default defineStack({ manifest: ${MANIFEST}, objects: [T] });
     expect(message).toContain('✗ name:');
   });
 
+  // esbuild percent-encodes these in the source map. The last two hold a real percent sign.
+  it.each(['项目', '项目 (1)', 'a(b)', '50%25', '100%'])('a project in a folder named %j is located too', async (folder) => {
+    const config = viewProject(folder, `[{ field: 'subject', link: true }, 'status', 'priority']`);
+    const message = await loadMessage(config);
+    expect(message).toMatch(LOCATED_HEAD);
+    expect(message).toContain(`/${folder}/src/views/ticket.view.ts:5:28 · `);
+  });
+
   it('a stack the bundle frame is missing from names the config entry, never a guessed module', async () => {
     const parsed = z.object({ name: z.string() }).safeParse({ name: 1 });
     if (parsed.success) throw new Error('fixture parse unexpectedly succeeded');

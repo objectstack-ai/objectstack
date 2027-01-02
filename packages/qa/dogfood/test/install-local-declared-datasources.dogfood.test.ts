@@ -45,6 +45,10 @@
 //   6. on a restart, the rehydrate connects the ledger's package again, as
 //      code, and its bound object reads (`200`). The store is `:memory:`, so
 //      the pin is that the read reaches a driver, not that a row survives.
+//   7. [#48048] the uninstall is refused, with nothing withdrawn, while objects
+//      of a package that stays are on the datasource; it passes once that
+//      package is gone, and answers `503` while the stored datasources cannot
+//      be read. `DELETE /packages/:id` refuses in the same way.
 //
 // Boots fixture stacks of its own (the install-local plugin mounted), so it
 // stays out of `SHARED_SHOWCASE`.
@@ -53,7 +57,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
 import { bootShowcase } from './showcase-boot.js';
@@ -293,4 +297,110 @@ describe('dogfood: the install-local rehydrate connects a ledgered package\'s de
     expect(rehydrated.codeNames).toEqual(expect.arrayContaining([STORE, VAULT]));
     expect(rehydrated.read.status, JSON.stringify(rehydrated.read.body)).toBe(200);
   });
+});
+
+describe('dogfood: an install-local uninstall keeps a datasource that objects of another package are on (#48048)', () => {
+  const USER_ID = 'com.example.qadsu';
+  const USER_BODY = {
+    manifest: {
+      id: USER_ID,
+      namespace: 'qadsu',
+      name: 'QA datasource user',
+      version: '1.0.0',
+      type: 'app',
+      defaultDatasource: STORE,
+      objects: [
+        { name: 'qadsu_note', label: 'By default', fields: { title: { type: 'text', label: 'Title' } } },
+        { name: 'qadsu_named', label: 'By name', datasource: STORE, fields: { title: { type: 'text', label: 'Title' } } },
+      ],
+    },
+  };
+  let storageDir: string;
+  let stack: VerifyStack;
+
+  beforeAll(async () => {
+    storageDir = mkdtempSync(join(tmpdir(), 'dogfood-install-local-ds-held-'));
+    stack = await bootShowcase({
+      extraPlugins: [new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir })],
+    });
+  }, 300_000);
+
+  afterAll(async () => {
+    await stack?.stop?.();
+    if (storageDir) rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('refuses the uninstall until the other package is gone, and the records stay where they are', async () => {
+    const token = await stack.signIn();
+    const call = async (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) => json(await stack.apiAs(token, method, path, body));
+    expect((await call('POST', ROUTE, INSTALL_BODY)).status).toBe(200);
+    expect((await call('POST', ROUTE, USER_BODY)).status).toBe(200);
+    for (const object of ['qadsu_note', 'qadsu_named']) {
+      expect((await call('POST', `/data/${object}`, { title: 'kept' })).status, object).toBe(201);
+    }
+
+    const refused = await call('DELETE', `${ROUTE}/${PACKAGE_ID}`);
+    expect(refused).toMatchObject({
+      status: 400,
+      body: { success: false, error: { code: 'DATASOURCE_ADMIN_ERROR' } },
+    });
+    for (const name of [PACKAGE_ID, `'${STORE}'`, `'qadsu_note' of package '${USER_ID}'`, `'qadsu_named' of package '${USER_ID}'`]) {
+      expect(refused.body.error.message).toContain(name);
+    }
+    expect(refused.body.error.message).not.toContain(NOTE);
+    expect(codeNamesOf(stack)).toContain(STORE);
+    for (const object of ['qadsu_note', 'qadsu_named']) {
+      const { status, body } = await call('GET', `/data/${object}`);
+      expect({ status, titles: (body?.records ?? []).map((r: { title?: string }) => r.title) }, object).toEqual({ status: 200, titles: ['kept'] });
+    }
+
+    expect((await call('DELETE', `${ROUTE}/${USER_ID}`)).status).toBe(200);
+
+    // The stored datasources cannot be read: a retryable answer, and nothing is withdrawn.
+    const data = stack.kernel.getService('data') as { find(object: string, query?: any, options?: any): Promise<unknown> };
+    const find = data.find.bind(data);
+    const outage = vi.spyOn(data, 'find').mockImplementation(async (object, query, options) => {
+      if (object === 'sys_metadata' && query?.where?.type === 'datasource') throw Object.assign(new Error('connection lost'), { code: 'DATABASE_ERROR', status: 500 });
+      return find(object, query, options);
+    });
+    try {
+      expect(await call('DELETE', `${ROUTE}/${PACKAGE_ID}`)).toMatchObject({ status: 503, body: { success: false, error: { code: 'SERVICE_UNAVAILABLE' } } });
+    } finally {
+      outage.mockRestore();
+    }
+    expect(codeNamesOf(stack)).toContain(STORE);
+
+    expect((await call('DELETE', `${ROUTE}/${PACKAGE_ID}`)).status).toBe(200);
+    expect(codeNamesOf(stack)).not.toContain(STORE);
+  }, 120_000);
+
+  it('`DELETE /packages/:id` answers the same refusal for a package that stored its datasource (#48030)', async () => {
+    const token = await stack.signIn();
+    const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) => json(await stack.apiAs(token, method, path, body));
+    const ok = ({ status, body }: Answer) => expect(status, JSON.stringify(body)).toBeLessThan(300);
+    const [brings, uses] = ['com.example.qadsbring', 'com.example.qadsuse'];
+    for (const id of [brings, uses]) ok(await call('POST', '/packages', { manifest: { id, name: id, namespace: id.split('.')[2], version: '1.0.0', type: 'app' } }));
+    ok(await call('PUT', `/meta/datasource/qadsbring_db?package=${brings}`, { name: 'qadsbring_db', label: 'Brought', driver: 'sqlite', schemaMode: 'managed', config: { filename: ':memory:' } }));
+    ok(await call('PUT', `/meta/object/qadsuse_note?package=${uses}`, { name: 'qadsuse_note', label: 'Note', datasource: 'qadsbring_db', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } } }));
+
+    const refused = await call('DELETE', `/packages/${brings}`);
+    expect(refused).toMatchObject({ status: 400, body: { success: false, error: { code: 'DATASOURCE_ADMIN_ERROR' } } });
+    expect(refused.body.error.message).toContain(`The objects: 'qadsuse_note' of package '${uses}'.`);
+    expect((await call('GET', '/data/qadsuse_note')).status).toBe(200);
+
+    ok(await call('DELETE', `/packages/${uses}`));
+
+    // [#48003] A package made here that follows its `defaultDatasource` names it on no object, and holds it as well.
+    const follows = 'com.example.qadsfollow';
+    ok(await call('POST', '/packages', { manifest: { id: follows, name: follows, namespace: 'qadsfollow', version: '1.0.0', type: 'app', defaultDatasource: 'qadsbring_db' } }));
+    ok(await call('PUT', `/meta/object/qadsfollow_note?package=${follows}`, { name: 'qadsfollow_note', label: 'Note', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } } }));
+    expect((await call('POST', '/data/qadsfollow_note', { title: 'kept' })).status).toBe(201);
+    const held = await call('DELETE', `/packages/${brings}`);
+    expect(held).toMatchObject({ status: 400, body: { success: false, error: { code: 'DATASOURCE_ADMIN_ERROR' } } });
+    expect(held.body.error.message).toContain(`It is the default datasource of package '${follows}'. The objects: 'qadsfollow_note' of package '${follows}'.`);
+    expect((await call('GET', '/data/qadsfollow_note')).body?.records).toMatchObject([{ title: 'kept' }]);
+
+    ok(await call('DELETE', `/packages/${follows}`));
+    ok(await call('DELETE', `/packages/${brings}`));
+  }, 120_000);
 });

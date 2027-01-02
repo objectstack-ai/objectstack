@@ -12,9 +12,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
   STAMP_PATTERNS,
@@ -27,6 +25,7 @@ import {
   PROVENANCE_WAIVERS,
   type ProvenanceWaiver,
 } from '../src/api/error-code-ledger.zod';
+import { spawnScript } from './lib/spawn-with-limit';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -258,12 +257,8 @@ describe('rows the scan cannot see, pinned by hand (the declared helper-call bli
 
 describe('the shipped script', () => {
   it('--self-test passes (the per-pattern red legs, run exactly as CI runs them)', () => {
-    const require = createRequire(import.meta.url);
-    const tsx = require.resolve('tsx/cli');
-    const result = spawnSync(process.execPath, [tsx, path.join(HERE, 'check-error-code-provenance.ts'), '--self-test'], {
+    const result = spawnScript(path.join(HERE, 'check-error-code-provenance.ts'), ['--self-test'], {
       cwd: path.resolve(HERE, '..'),
-      encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
     });
     if (result.error) throw result.error;
     const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;

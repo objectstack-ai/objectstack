@@ -19,11 +19,16 @@
  *    rules on);
  *  - the read counts through the service's cache, and sees an edit once the
  *    cache is dropped (as a calendar or exception write drops it);
- *  - a formula that calls none of the three reads no calendar at all.
+ *  - a formula that calls none of the three reads no calendar at all;
+ *  - the calendar code read from a text field of the record: two records with
+ *    the same dates and different codes count differently, an empty code is the
+ *    default, an unknown one is blank and named in the log, and each distinct
+ *    calendar is loaded once per organization.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { WorkCalendarService } from './work-calendar-service.js';
 import { setFormulaWorkCalendarService } from './formula-work-calendars.js';
+import { WorkCalendarUnresolvedError } from '@objectstack/formula';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQL } from './engine.js';
 import { ObjectQLPlugin } from './plugin.js';
@@ -165,6 +170,22 @@ const WD_CASE = {
   },
 };
 
+/** A leave request that names its working calendar in a text field of its own: the days, read and stored. */
+const LEAVE_DAYS = 'workingDaysBetween(record.from, record.until, record.calendar_code)';
+const WD_LEAVE = {
+  name: 'wd_leave',
+  label: 'Leave',
+  fields: {
+    id: { name: 'id', label: 'ID', type: 'text' as const, primaryKey: true },
+    organization_id: text('organization_id'),
+    from: { name: 'from', label: 'From', type: 'date' as const },
+    until: { name: 'until', label: 'Until', type: 'date' as const },
+    calendar_code: text('calendar_code'),
+    days: { name: 'days', label: 'Days', type: 'formula' as const, expression: cel(LEAVE_DAYS) },
+    days_stored: { name: 'days_stored', label: 'Days (stored)', type: 'number' as const, expression: cel(LEAVE_DAYS) },
+  },
+};
+
 const WEEKDAY = '09:00-12:00, 13:00-18:00';
 const weekdays = { monday_periods: WEEKDAY, tuesday_periods: WEEKDAY, wednesday_periods: WEEKDAY, thursday_periods: WEEKDAY, friday_periods: WEEKDAY };
 const calendarRow = (id: string, organization: string, code: string, isDefault: boolean, timezone = 'Asia/Shanghai'): Rec => ({
@@ -181,7 +202,7 @@ async function makeRig(options: { defaultInOrgB?: boolean } = {}) {
   const { driver, storeFor, finds, projections } = makeStubDriver();
   engine.registerDriver(driver as never, true);
   await engine.init();
-  for (const obj of [SYS_WORK_CALENDAR, SYS_WORK_CALENDAR_EXCEPTION, WD_CASE]) engine.registry.registerObject(obj as never, 'test');
+  for (const obj of [SYS_WORK_CALENDAR, SYS_WORK_CALENDAR_EXCEPTION, WD_CASE, WD_LEAVE]) engine.registry.registerObject(obj as never, 'test');
   const service = new WorkCalendarService({
     // The tenant wall the security plugin applies in a kernel: the service's
     // elevated read under `tenantId` sees that organization's calendars only.
@@ -203,12 +224,16 @@ async function makeRig(options: { defaultInOrgB?: boolean } = {}) {
   cals.set('cal_weekly', calendarRow('cal_weekly', 'org_a', 'weekly_only', false));
   // org_b: its default counts in New York, with no exceptions.
   if (options.defaultInOrgB !== false) cals.set('cal_b', calendarRow('cal_b', 'org_b', 'us_office', true, 'America/New_York'));
+  // The same code in both organizations: three days a week in org_a, one in org_b.
+  const off = { monday_periods: null, tuesday_periods: null, wednesday_periods: null, thursday_periods: null, friday_periods: null };
+  cals.set('cal_part_a', { ...calendarRow('cal_part_a', 'org_a', 'part_time', false), thursday_periods: null, friday_periods: null });
+  cals.set('cal_part_b', { ...calendarRow('cal_part_b', 'org_b', 'part_time', false), ...off, monday_periods: WEEKDAY });
   const exceptions = storeFor('sys_work_calendar_exception');
   ['01', '02', '03', '04', '05', '06', '07'].forEach((d) => {
     exceptions.set(`ex_${d}`, { id: `ex_${d}`, organization_id: 'org_a', calendar: 'cal_cn', date: `2026-10-${d}`, kind: 'off', periods: null });
   });
   exceptions.set('ex_10', { id: 'ex_10', organization_id: 'org_a', calendar: 'cal_cn', date: '2026-10-10', kind: 'on', periods: WEEKDAY });
-  const faultLines = (field: string) => warns.filter((w) => w.meta?.object === 'wd_case' && w.meta?.field === field);
+  const faultLines = (field: string, object = 'wd_case') => warns.filter((w) => w.meta?.object === object && w.meta?.field === field);
   return { engine, service, storeFor, finds, projections, warns, faultLines };
 }
 
@@ -312,6 +337,125 @@ describe('ADR-0157 D6, open point 1 — the write-time due column', () => {
     expect(stored).toBeDefined();
     expect(stored.due_at ?? null).toBeNull();
     expect(String(rig.faultLines('due_at')[0]?.meta?.error)).toContain('maintained from 2026-01-01 through 2026-12-31');
+  });
+});
+
+describe('ADR-0157 D2 — the calendar code read from a text field of the record', () => {
+  // Friday 2026-09-04 to Friday 2026-09-11: five days by the default, three part-time.
+  const week = { from: '2026-09-04', until: '2026-09-11' };
+  const put = (rig: Rig, id: string, code: unknown, organization = 'org_a') =>
+    rig.storeFor('wd_leave').set(id, { id, organization_id: organization, ...week, calendar_code: code });
+  const daysById = async (rig: Rig, query: Rec = {}) =>
+    Object.fromEntries((await rig.engine.find('wd_leave', query as never) as Rec[]).map((row) => [row.id, row.days]));
+  const calendarReads = (rig: Rig) => rig.finds.filter((object) => object === 'sys_work_calendar').length;
+
+  it('two records with the same dates and different codes count differently; an empty code is the default', async () => {
+    const rig = await makeRig();
+    put(rig, 'full', 'cn_mainland');
+    put(rig, 'part', 'part_time');
+    put(rig, 'none', null);
+    put(rig, 'blank', '');
+    expect(await daysById(rig)).toEqual({ full: 5, part: 3, none: 5, blank: 5 });
+    expect(await daysById(rig, { fields: ['id', 'days'] })).toEqual({ full: 5, part: 3, none: 5, blank: 5 });
+    expect(((await rig.engine.findOne('wd_leave', { where: { id: 'part' } } as never)) as Rec).days).toBe(3);
+    expect(rig.warns, JSON.stringify(rig.warns)).toEqual([]);
+  });
+
+  it.each(['mars', '__proto__', 'constructor'])('a code no calendar has (%s) is blank and named in the log, never the default', async (code) => {
+    const rig = await makeRig();
+    put(rig, 'lost', code);
+    put(rig, 'part', 'part_time');
+    expect(await daysById(rig)).toEqual({ lost: null, part: 3 });
+    const lines = rig.faultLines('days', 'wd_leave');
+    expect(lines).toHaveLength(1);
+    expect(String(lines[0]!.meta?.error)).toContain(`'${code}'`);
+  });
+
+  it('each unknown code is named once, also after the field met another refusal; fifty at most', async () => {
+    const rig = await makeRig();
+    rig.storeFor('wd_leave').set('late', { id: 'late', organization_id: 'org_a', from: '2026-12-30', until: '2027-01-05', calendar_code: 'part_time' });
+    put(rig, 'm1', 'mars');
+    put(rig, 'm2', 'mars');
+    put(rig, 'v', 'venus');
+    await daysById(rig);
+    await daysById(rig);
+    const named = () => rig.faultLines('days', 'wd_leave').map((line) => String(line.meta?.error).split("'")[1]);
+    expect(named().sort()).toEqual(['mars', 'part_time', 'venus']);
+    for (let i = 0; i < 60; i += 1) put(rig, `x${i}`, `code_${i}`);
+    await daysById(rig);
+    expect(named()).toHaveLength(51);
+  });
+
+  it('a date past the maintained span of the named calendar is blank (D8)', async () => {
+    const rig = await makeRig();
+    rig.storeFor('wd_leave').set('late', { id: 'late', organization_id: 'org_a', from: '2026-12-30', until: '2027-01-05', calendar_code: 'part_time' });
+    expect(await daysById(rig)).toEqual({ late: null });
+    expect(String(rig.faultLines('days', 'wd_leave')[0]?.meta?.error)).toContain("Working calendar 'part_time' is maintained from");
+  });
+
+  it('two organizations with the same code each count with their own calendar, and with their own default', async () => {
+    const rig = await makeRig({ defaultInOrgB: false });
+    put(rig, 'a', 'part_time');
+    put(rig, 'b', 'part_time', 'org_b');
+    // org_a has both, org_b has neither: nothing is borrowed.
+    put(rig, 'b_other', 'cn_mainland', 'org_b');
+    put(rig, 'b_none', null, 'org_b');
+    expect(await daysById(rig)).toEqual({ a: 3, b: 1, b_other: null, b_none: null });
+  });
+
+  it('a list of many records loads each distinct calendar once', async () => {
+    const rig = await makeRig();
+    const codes = ['cn_mainland', 'part_time', 'weekly_only', 'mars', null];
+    for (let i = 0; i < 200; i += 1) put(rig, `r${i}`, codes[i % codes.length]);
+    await daysById(rig);
+    // Four codes and the default; the unknown one too is asked once for the list.
+    expect(calendarReads(rig)).toBe(5);
+    await daysById(rig);
+    // Served from the cache; only the refusal is asked again, as ever.
+    expect(calendarReads(rig)).toBe(6);
+  });
+
+  it('a list whose records each name a different unknown code reads the calendar table once', async () => {
+    const rig = await makeRig();
+    for (let i = 0; i < 200; i += 1) put(rig, `r${i}`, `code_${i}`);
+    expect(Object.values(await daysById(rig))).toEqual(Array(200).fill(null));
+    expect(calendarReads(rig)).toBe(1);
+    expect(String(rig.faultLines('days', 'wd_leave')[0]?.meta?.error)).toBe(new WorkCalendarUnresolvedError('not_found', 'code_0').message);
+    // A calendar the list names beside them is still counted with: the codes, then that calendar.
+    put(rig, 'part', 'part_time');
+    expect((await daysById(rig)).part).toBe(3);
+    expect(calendarReads(rig)).toBe(3);
+  });
+
+  it('a list whose records all name a code does not read the default', async () => {
+    const rig = await makeRig();
+    put(rig, 'part', 'part_time');
+    await daysById(rig);
+    expect(calendarReads(rig)).toBe(1);
+  });
+
+  it('a stored column counts with the code of the write, and counts again when only the code changes', async () => {
+    const rig = await makeRig();
+    const stored = (id: string) => rig.storeFor('wd_leave').get(id)!.days_stored ?? null;
+    const made = await rig.engine.insert('wd_leave', [
+      { id: 'w1', organization_id: 'org_a', ...week, calendar_code: 'part_time' },
+      { id: 'w2', organization_id: 'org_a', ...week },
+      { id: 'w3', organization_id: 'org_b', ...week, calendar_code: 'part_time' },
+    ]) as Rec[];
+    expect(made.map((row) => [row.days, row.days_stored])).toEqual([[3, 3], [5, 5], [1, 1]]);
+    expect(['w1', 'w2', 'w3'].map(stored)).toEqual([3, 5, 1]);
+    for (const [code, days] of [['cn_mainland', 5], ['part_time', 3], [null, 5], ['mars', null], ['part_time', 3]] as const) {
+      const answer = await rig.engine.update('wd_leave', { id: 'w1', calendar_code: code }, {} as never) as Rec;
+      expect(stored('w1'), String(code)).toBe(days);
+      expect(answer.days, String(code)).toBe(days);
+    }
+    expect(String(rig.faultLines('days_stored', 'wd_leave')[0]?.meta?.error)).toContain("'mars'");
+  });
+
+  it('the backfill of stored columns counts each row with its own code', async () => {
+    const rig = await makeRig();
+    const rows = [['part_time', 'org_a'], [null, 'org_a'], ['part_time', 'org_b']].map(([calendar_code, organization_id], i) => ({ id: `b${i}`, organization_id, ...week, calendar_code }));
+    expect((await rig.engine.computeStoredExpressionsOver('wd_leave', rows)).map((values) => values.days_stored)).toEqual([3, 5, 1]);
   });
 });
 
