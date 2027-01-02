@@ -22,7 +22,7 @@ import {
 } from '@objectstack/spec/data';
 import { ObjectQL } from '../engine.js';
 import { LifecycleService } from '../lifecycle/lifecycle-service.js';
-import { cascadeMembersInOrder } from './capture.js';
+import { cascadeMembersInOrder, recycleBinKeepsDeletesOf } from './capture.js';
 import { cascadeMemberKey, type CascadeDeleteSet } from '../engine-top-level.js';
 
 type Row = Record<string, unknown>;
@@ -387,6 +387,14 @@ describe('deletes that do not enter the bin (v1 reach, seat ruling Q6)', () => {
     await engine.delete(object, { where: { id: 's1' }, ...USER } as any);
     expect(driver.rowsOf(object)).toHaveLength(0);
     expect(entriesOf(driver)).toHaveLength(0);
+  });
+
+  it('recycleBinKeepsDeletesOf answers for each what the delete does (#48181)', async () => {
+    const { engine } = await makeEngine();
+    const { engine: binless } = await makeEngine({ withBin: false });
+    expect(['loner', 'sys_thing', 'cloud_thing', 'ai_thing'].map((object) => recycleBinKeepsDeletesOf(engine.registry, object))).toEqual([true, false, false, false]);
+    expect(recycleBinKeepsDeletesOf(binless.registry, 'loner')).toBe(false);
+    expect(recycleBinKeepsDeletesOf(undefined, 'loner')).toBe(false);
   });
 
   it('a composition with no bin deletes as before and says so once per engine', async () => {

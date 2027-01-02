@@ -69,10 +69,10 @@ import { inflateRawSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CAPABILITY_PROVIDERS } from '@objectstack/core';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
-import { HttpDispatcher } from '@objectstack/runtime';
+import { HttpDispatcher, dispatchRecordDelete } from '@objectstack/runtime';
 import { defineStack } from '@objectstack/spec';
 import { ApiEndpointSchema } from '@objectstack/spec/api';
-import { EMBEDDER_SERVICE } from '@objectstack/spec/contracts';
+import { ACTION_CONFIRMATION_SERVICE, EMBEDDER_SERVICE, type RecordDeleteConfirmationHandOff } from '@objectstack/spec/contracts';
 import { Field, ObjectSchema } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { MCP_DOOR_TOOL_NAMES } from '@objectstack/spec/system';
@@ -213,6 +213,18 @@ const app = defineStack({
 const embedder = {
   name: 'com.dogfood.fixed-embedder', version: '0.0.0',
   init: async (ctx: any) => ctx.registerService(EMBEDDER_SERVICE, { id: 'fixed', dimensions: 1, embed: async (texts: string[]) => texts.map(() => [1]) }),
+};
+
+/** [#48181] A person confirms a bulk delete over MCP: here they say yes at once, and the approved delete runs as them. */
+const approver = {
+  name: 'com.dogfood.approves-deletes', version: '0.0.0',
+  init: async (ctx: any) => ctx.registerService(ACTION_CONFIRMATION_SERVICE, {
+    accepts: ['record_delete'],
+    submit: async ({ objectName, records, permanent }: RecordDeleteConfirmationHandOff, executionContext: any) => {
+      await dispatchRecordDelete(stack.kernel as never, { executionContext, objectName, records, permanent, confirm: true });
+      return { pendingId: 'approved' };
+    },
+  }),
 };
 
 const UNIT: Record<Person | 'owner', string> = { owner: 'rwc_east_sales', colleague: 'rwc_east_sales', rep: 'rwc_south', manager: 'rwc_south', finance: 'rwc_finance' };
@@ -797,7 +809,7 @@ const envBefore = Object.fromEntries(Object.keys(ENV).map((name) => [name, proce
 beforeAll(async () => {
   Object.assign(process.env, ENV);
   stack = await bootStack(app as never, {
-    companies: 'any-number', extraPlugins: [embedder],
+    companies: 'any-number', extraPlugins: [embedder, approver],
     security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, baseline, finance], fallbackPermissionSet: baseline.name }),
   });
   dispatcher = new HttpDispatcher(stack.kernel as never);
