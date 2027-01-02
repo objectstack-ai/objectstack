@@ -1,6 +1,8 @@
 ---
 '@objectstack/objectql': minor
 '@objectstack/spec': minor
+'@objectstack/platform-objects': patch
+'@objectstack/cli': patch
 ---
 
 fix(objectql)!: a record without a company gets the company of its first owner
@@ -21,3 +23,5 @@ Skills-docs: follow-up owed — `skills/objectstack-data/references/examples-obj
 - **Two people at once:** the first one's company stays. On a database that cannot lock rows, the second update by id answers a conflict (409), and an update of many records leaves such a record out of its count.
 
 Fix: FROM a hook or a flow that writes the new owner's company after a record was taken TO none. One that chooses another company stays; where it waits for an empty `owning_company_id`, take that condition out, because the record has a company by the time it runs. A system write that gives an owner and wants no company sends `owning_company_id: null` beside it. Records that were taken before the upgrade are filled by `os migrate owning-companies`.
+
+The help of `owningCompany` in the Studio object form, in every language, says when the company is read.

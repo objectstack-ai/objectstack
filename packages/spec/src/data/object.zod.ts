@@ -4874,8 +4874,8 @@ const ObjectSchemaBase = strictObject(
    *     `'org' | 'none'`.
    *   - `owning_company_id` — `lookup → sys_business_unit`, the company the
    *     record belongs to. [ADR-0117] Injected exactly where `owner_id` is.
-   *     The engine writes it when a record is created (see the `owningCompany`
-   *     key); a create may name one, an update by a caller may not. An author's
+   *     The engine writes it when a record is created, and when an update gives
+   *     an owner to a record that has none (see the `owningCompany` key); a create may name one, an update by a caller may not. An author's
    *     own field under this name is refused on such an object.
    *
    * The authority on which of these an object actually carries is
@@ -7805,7 +7805,7 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
    */
   owningCompany: EXTENSION_OWNING_COMPANY_SCHEMA.optional().describe(
     'Lookups this extension adds to the extended object\'s `owningCompany.inheritFrom` (which related records '
-    + 'give a new record its company), each at a place in the order: '
+    + 'give a record its company), each at a place in the order: '
     + '{ inheritFrom: [{ field: \'quote\', before: \'contract\' }] }. `field` is a single-value lookup of this extension\'s own '
     + '`fields`; write `after` or `before` (a lookup of the list), or neither to be asked last. On an object that '
     + 'declares no list, the entries start one, and the object then no longer takes its master\'s company. An anchor '
