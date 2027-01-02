@@ -769,8 +769,9 @@ What an entry that resolves to nobody leaves on the slate depends on its kind:
   address as the account spells it, and so does the slot a `reassign` or an
   `escalateTo` names by email. If several accounts differ only in letter case,
   only an exact spelling names one of them; any other names nobody, and the log
-  says so. An `escalateTo` that is only notified takes no slot: its address is
-  read as [the recipient of a `notify` step](/docs/automation/flows) is.
+  says so. An `escalateTo` that is only notified takes no slot, and its address
+  finds the account in the same way; one that names nobody is read as
+  [the recipient of a `notify` step](/docs/automation/flows) is.
 - **A group entry** (`position`, `team`, `department`, `org_membership_level`)
   keeps its `<type>:<value>` literal as a slot, and so does an
   `expression` value that `resolveAs` re-expands into a group with nobody in it.
@@ -2046,9 +2047,10 @@ window. A row stored with either shape before this check existed stays inert:
 correct its dates or its delegate (an organization owner or administrator can
 also delete it).
 
-An empty `valid_until` lasts until somebody ends the delegation, so the console's
-form asks before it saves one, and says whose new approvals go to whom and from
-when. The data API does not ask.
+An empty `valid_until` lasts until somebody ends the delegation, so the console
+asks before it saves one, and says whose new approvals go to whom and from when.
+It asks in the form, and when you clear the end in a list cell or on the record
+page. The data API does not ask.
 
 A delegation belongs to the organization it is created in, and reroutes only the
 approvals opened in that organization; a request's organization is its record's.

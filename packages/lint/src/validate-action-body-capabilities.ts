@@ -403,7 +403,7 @@ function escapeIdentifier(name: string): string {
 }
 
 /** The index just past the `)` that closes the `(` at `open`, or -1. */
-function closeParen(masked: string, open: number): number {
+export function closeParen(masked: string, open: number): number {
   let depth = 0;
   for (let k = open; k < masked.length; k++) {
     const c = masked[k];
@@ -642,7 +642,7 @@ function contextRoots(masked: string): string[] {
  * a local bound once to it (`const api = ctx.api`) and a local destructured
  * once from ROOT (`const { api } = ctx`, `const { api: a } = ctx`).
  */
-function memberReceivers(masked: string, member: string, roots: readonly string[] = contextRoots(masked)): string[] {
+export function memberReceivers(masked: string, member: string, roots: readonly string[] = contextRoots(masked)): string[] {
   const receivers: string[] = [];
   const { starts } = scanDeclarations(masked);
   for (const root of roots) {
@@ -664,21 +664,26 @@ function memberReceivers(masked: string, member: string, roots: readonly string[
   return receivers;
 }
 
-/** One call a reading found: its leaf, and where the `(` of its arguments stands in the masked source. */
+/**
+ * One call a reading found: its leaf, and where the `(` of its arguments stands in the masked source. `object`, on a
+ * call of an object's member: where the `(` of the `object(…)` it was read through stands.
+ */
 export interface ApiCallSite {
   leaf: string;
   open: number;
+  object?: number;
 }
 
 /** Each leaf of `sites` once, in first-seen order. */
 const leavesOf = (sites: readonly ApiCallSite[]): string[] => [...new Set(sites.map((site) => site.leaf))];
 
 /** The calls of a leaf on `RECEIVER.object(…)`, directly or through a handle bound once to it, and the names of those handles. */
-function objectLeafSites(masked: string, receivers: readonly string[], leaves: readonly string[]): { calls: ApiCallSite[]; handles: string[] } {
+export function objectLeafSites(masked: string, receivers: readonly string[], leaves: readonly string[]): { calls: ApiCallSite[]; handles: string[] } {
   const alt = leafAlternation(leaves);
   const chained = new RegExp(String.raw`^\s*\??\.\s*(${alt})(?![\w$])\s*\(`);
   const calls: ApiCallSite[] = [];
   const handles: string[] = [];
+  const objectOf = new Map<string, number>();
   for (const receiver of receivers) {
     const handle = new RegExp(receiver + String.raw`\s*\??\.\s*object\s*\(`, 'g');
     for (const m of masked.matchAll(handle)) {
@@ -687,18 +692,21 @@ function objectLeafSites(masked: string, receivers: readonly string[], leaves: r
       if (close < 0) continue;
       const leaf = chained.exec(masked.slice(close));
       if (leaf) {
-        calls.push({ leaf: leaf[1], open: close + leaf[0].length - 1 });
+        calls.push({ leaf: leaf[1], open: close + leaf[0].length - 1, object: open });
         continue;
       }
       // `const repo = <receiver>.object(…)` with nothing chained after it.
       const before = masked.slice(0, m.index ?? 0);
       const bound = new RegExp(String.raw`\b(?:const|let|var)\s+(${IDENT})\s*=\s*$`).exec(before);
-      if (bound && /^\s*(?:;|\n|$)/.test(masked.slice(close)) && boundOnce(masked, bound[1], 1)) handles.push(bound[1]);
+      if (bound && /^\s*(?:;|\n|$)/.test(masked.slice(close)) && boundOnce(masked, bound[1], 1)) {
+        handles.push(bound[1]);
+        objectOf.set(bound[1], open);
+      }
     }
   }
   for (const name of handles) {
     const call = new RegExp(String.raw`(?<![\w$.])${escapeIdentifier(name)}\s*\??\.\s*(${alt})(?![\w$])\s*\(`, 'g');
-    for (const m of masked.matchAll(call)) calls.push({ leaf: m[1], open: (m.index ?? 0) + m[0].length - 1 });
+    for (const m of masked.matchAll(call)) calls.push({ leaf: m[1], open: (m.index ?? 0) + m[0].length - 1, object: objectOf.get(name) });
   }
   return { calls, handles };
 }
@@ -709,7 +717,7 @@ function objectLeafCalls(masked: string, receivers: readonly string[], leaves: r
 }
 
 /** The calls of a leaf on a receiver itself: `RECEIVER.LEAF(…)`, and `RECEIVER.LEAF?.(…)` unless `optional` is false. */
-function memberLeafSites(masked: string, receivers: readonly string[], leaves: readonly string[], optional = true): ApiCallSite[] {
+export function memberLeafSites(masked: string, receivers: readonly string[], leaves: readonly string[], optional = true): ApiCallSite[] {
   const alt = leafAlternation(leaves);
   const calls: ApiCallSite[] = [];
   for (const receiver of receivers) {
@@ -808,6 +816,9 @@ export function bodyGatedCalls(source: string, kind: BodyKind): GatedCalls[] {
   return [...byToken].map(([token, calls]) => ({ token, calls }));
 }
 
+/** `lockRows` spelled `true` or in shorthand, in masked code. A quoted key is blanked with the strings, so it is not found. */
+export const ASKS_TO_HOLD = /(?<![\w$.])lockRows\s*(?::\s*true(?![\w$])|[,}])/;
+
 /**
  * Does a body ask a read to hold its records: a `find` / `findOne` on
  * `ctx.api.object(…)`, and `lockRows` spelled `true` or in shorthand somewhere
@@ -816,8 +827,7 @@ export function bodyGatedCalls(source: string, kind: BodyKind): GatedCalls[] {
 export function bodyHoldsRecords(source: string): boolean {
   if (!/\blockRows\b/.test(source)) return false;
   const masked = maskBodySource(source);
-  // A quoted key is blanked with the strings, so it is not found.
-  return /(?<![\w$.])lockRows\s*(?::\s*true(?![\w$])|[,}])/.test(masked)
+  return ASKS_TO_HOLD.test(masked)
     && objectLeafCalls(masked, memberReceivers(masked, 'api'), ['find', 'findOne']).length > 0;
 }
 

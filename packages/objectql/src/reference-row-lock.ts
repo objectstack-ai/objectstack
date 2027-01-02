@@ -30,9 +30,22 @@
  * the record stays. Any number of saves hold it on one record, and an update of
  * that record goes on beside them. Inside an open transaction, the first update
  * of a row that moves a total of its parent sends one statement more, to hold
- * the parent first: the lock the roll-up takes on it anyway, taken earlier. The
+ * the parent first: the lock the roll-up takes on it anyway, taken earlier. An
+ * update that moves the row to another parent holds both. The
  * next one under the same parent sends none where that transaction is the
  * engine's ambient one ({@link parentsHeldIn}).
+ *
+ * ## Where the two can still wait for each other (#48270)
+ *
+ * A record that holds roll-up totals itself (an order) is locked before its own
+ * parent (the region): every save of a line locks the two in that order
+ * (`summary-parent-lock-order.ts`), and an update of the order must not take
+ * them the other way round. A delete of the region goes from the region down to
+ * its orders. So when a region is deleted while an update in a transaction
+ * moves a total from one of its orders, the database can end one of the two. It
+ * is answered `LOCK_CONFLICT`, nothing of it is stored, and it can be sent
+ * again. No link to a missing record is stored: that rests on the two holds
+ * above, not on their order.
  *
  * ## Where it holds nothing, and everything stays as it was
  *
@@ -66,6 +79,7 @@ import { deleteWalkTargetOf, statesDeleteSemantics } from './engine-top-level.js
 import { isFederatedObject } from './federated-object.js';
 import { ValidationError, buildFieldError } from './validation/record-validator.js';
 import type { ValidationMessageContext } from './validation/record-validator.js';
+import { byLockOrder } from './summary-parent-lock-order.js';
 import { ObjectQLStatics } from './engine.js';
 import type { ObjectQL } from './engine.js';
 
@@ -114,13 +128,20 @@ export interface ReferencingWrite {
   /** The rows an update writes to. Absent on an insert. */
   target?: QueryAST;
   /**
-   * The links the updated row stores already, to records whose roll-up this
+   * The links the updated rows store already, to records whose roll-up this
    * write moves in the same transaction. Inside an open transaction the roll-up locks the parent while
    * the row is locked too, and a delete takes the two the other way round, so
    * the parent is held first here. Outside one the roll-up runs after the
-   * commit, and nothing is held for it.
+   * commit, and nothing is held for it. Absent for a row that holds roll-up
+   * totals itself: it is locked before its parents (the module's docblock).
    */
-  rollsUpInto?: Row;
+  rollsUpInto?: readonly Row[];
+  /**
+   * [#48270] The same links as the update stores them. A row that moves from one
+   * parent to another moves the totals of both, so both are held here, in the
+   * order the roll-up locks them: two rows that change places wait in turn.
+   */
+  movesInto?: Row;
   messages?: ValidationMessageContext;
 }
 
@@ -194,7 +215,8 @@ export async function holdReferencesFirst(w: ReferencingWrite, check: () => Prom
       await check();
     } catch (error) {
       if (!(error instanceof ValidationError)) throw error;
-      named = named.filter((one) => one.hold !== 'keep');
+      // A refused link is not held as the parent the row moves to either.
+      named = namedReferences({ ...w, movesInto: undefined }).filter((one) => one.hold !== 'keep');
     }
   }
   await holdAll(w.engine, named, w.driverOptions);
@@ -249,8 +271,8 @@ export function creatingWithReferencesHeld(w: ReferencingWrite): IDataDriver {
 function namedReferences(w: ReferencingWrite): Named[] {
   const system = Boolean(w.context?.isSystem);
   const judged = !system || keepsFlowWriteReferenceCheck(w.context);
-  const parents = isOpen(w.driverOptions) ? w.rollsUpInto : undefined;
-  if (!judged && !parents) return [];
+  const parents = isOpen(w.driverOptions) ? [...w.rollsUpInto ?? [], ...(w.movesInto ? [w.movesInto] : [])] : [];
+  if (!judged && parents.length === 0) return [];
   const fields = (w.schema as { fields?: Record<string, { type?: unknown; readonly?: unknown; label?: string } | undefined> } | undefined)?.fields;
   if (!fields || isFederatedObject(w.schema)) return [];
   const named = new Map<string, Named | null>();
@@ -258,14 +280,14 @@ function namedReferences(w: ReferencingWrite): Named[] {
     const ids = valuesOf(values).filter((value) => typeof value === 'string' || typeof value === 'number');
     const object = ids.length === 0 ? undefined : targetObject(w.engine, def);
     if (object === undefined) return;
-    // The parents first, then the records that only have to stay; objects by name.
+    // The parents first, in the order the roll-ups lock them; then the records that only have to stay, by name.
     const key = `${hold} ${object}`;
     if (!named.has(key)) named.set(key, holdOf(w, object, hold));
     named.get(key)?.references.push(...ids.map((value) => ({ row, field, def, value })));
   };
   for (const [field, def] of Object.entries(fields)) {
     if (!def || !statesDeleteSemantics(def)) continue;
-    add('change', 0, field, def, parents?.[field]);
+    for (const row of parents) add('change', 0, field, def, row[field]);
     if (!judged) continue;
     w.rows.forEach(({ data, supplied }, row) => {
       // [ADR-0117] The company a caller names on a create is the readonly link the check judges.
@@ -275,7 +297,10 @@ function namedReferences(w: ReferencingWrite): Named[] {
       if (valuesOf((supplied as Row | null | undefined)?.[field]).length > 0) add('keep', row, field, def, (data as Row | null | undefined)?.[field]);
     });
   }
-  return [...named].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([, one]) => one ?? []);
+  const inOrder = byLockOrder((object) => w.engine['getSummaryDescriptors'](object));
+  return [...named.values()].flatMap((one) => one ?? []).sort((a, b) => (a.hold !== b.hold
+    ? (a.hold === 'change' ? -1 : 1)
+    : a.hold === 'change' ? inOrder(a.object, b.object) : a.object < b.object ? -1 : 1));
 }
 
 function valuesOf(value: unknown): unknown[] {
@@ -324,7 +349,7 @@ const parentsHeld = new WeakMap<object, Set<string>>();
  * savepoint may still name the handle of the transaction around it: what that
  * takes goes with the savepoint too, so nothing is kept then.
  */
-function parentsHeldIn(engine: ObjectQL, transaction: unknown): Set<string> {
+export function parentsHeldIn(engine: ObjectQL, transaction: unknown): Set<string> {
   const unit = engine['txStore'].getStore();
   if (!unit || unit.transaction !== transaction) return new Set();
   const held = parentsHeld.get(unit) ?? new Set();
