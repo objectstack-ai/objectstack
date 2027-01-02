@@ -1,6 +1,7 @@
 ---
 '@objectstack/runtime': patch
 '@objectstack/cli': patch
+'@objectstack/verify': patch
 ---
 
 A server can start its apps without their seed data: set `OS_SKIP_SEED_DATA=1`.
@@ -13,6 +14,7 @@ Before, every start loaded the seed data of the apps the server starts itself, a
 - It covers the start, the rows a new organization gets, and objects added while `os dev` runs. A package somebody installs works as before.
 - Rows already in the database are neither deleted nor updated, not even by an `upsert` dataset.
 - Keep it set: the first start without it loads the seed data. It leaves out all seed data, rows an app needs to work included.
+- `os verify` reports such a seed as not run, with the name of the setting.
 - The refusal of an `OS_SEED_LOCALE` no dataset names now also names this setting.
 
 Without the setting nothing changes.
