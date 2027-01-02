@@ -158,6 +158,59 @@ describe('#47381 what another rule lets repeat is still accepted', () => {
   });
 });
 
+describe('one action or field name on two objects: every plural read answers both', () => {
+  const OWNED = [
+    ['action', 'objectName', 'approve'],
+    ['field', 'object', 'amount'],
+  ] as const;
+  const file = (type: string, owner: string, name: string, object: string): Record<string, unknown> => ({
+    [`${type}/${object}/${object}_${name}.json`]: { name, [owner]: object, label: object },
+  });
+  const pair = (type: string, owner: string, name: string) => ({ ...file(type, owner, name, 'lead'), ...file(type, owner, name, 'case') });
+  const secondLoader = (root: string): FilesystemLoader => {
+    const loader = loaderOf(managerOf(root));
+    Object.assign(loader.contract, { name: 'second' });
+    return loader;
+  };
+
+  it.each(OWNED)('%s: loadMany, loadManyKeyed and list', async (type, owner, name) => {
+    const manager = managerOf(await tree(pair(type, owner, name)));
+    expect(labels(await manager.loadMany(type))).toEqual(['case', 'lead']);
+    const keyed = await manager.loadManyKeyed(type);
+    expect(labels(keyed.map(({ data }) => data))).toEqual(['case', 'lead']);
+    expect(keyed.map((entry) => entry.name)).toEqual([name, name]);
+    expect(labels(await manager.list(type))).toEqual(['case', 'lead']);
+  });
+
+  it.each(OWNED)('%s: after a start has registered what it read', async (type, owner, name) => {
+    // A start reads the type's own file patterns, so the names carry its suffix (JSON is YAML too).
+    const root = await tree(Object.fromEntries(Object.entries(pair(type, owner, name))
+      .map(([rel, body]) => [rel.replace(/\.json$/, `.${type}.yml`), body])));
+    const plugin = new MetadataPlugin({ rootDir: root, watch: false, filesystemLoader: true } as never) as any;
+    await plugin.start({
+      logger: { debug() {}, info() {}, warn() {}, error() {} }, registerService() {}, getService() { throw new Error('none'); },
+      getServices: () => new Map(), hook() {}, trigger: async () => {},
+    });
+    const manager = plugin.manager as NodeMetadataManager;
+    expect((manager as any).registry.get(type)?.size ?? 0).toBeGreaterThan(0);
+    expect(labels(await manager.list(type))).toEqual(['case', 'lead']);
+    const { items } = await manager.listPackageBindings(type);
+    expect(items.map((item) => item.name)).toEqual([name, name]);
+  });
+
+  it.each(OWNED)('%s: a true duplicate across two loaders still answers once, the first loader\'s', async (type, owner, name) => {
+    const manager = managerOf(await tree(pair(type, owner, name)));
+    manager.registerLoader(secondLoader(await tree({
+      [`${type}/b/lead.json`]: { name, [owner]: 'lead', label: 'second lead' },
+      [`${type}/b/task.json`]: { name, [owner]: 'task', label: 'task' },
+    })));
+    const expected = ['case', 'lead', 'task'];
+    expect(labels(await manager.loadMany(type))).toEqual(expected);
+    expect(labels((await manager.loadManyKeyed(type)).map(({ data }) => data))).toEqual(expected);
+    expect(labels(await manager.list(type))).toEqual(expected);
+  });
+});
+
 describe('#47381 a file moved while the server runs', () => {
   it('is not refused for the moment both places hold it', async () => {
     const root = await tree({ [SALES]: PAIR[SALES] });

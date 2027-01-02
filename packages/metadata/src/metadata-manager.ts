@@ -97,6 +97,7 @@ import {
   latestMemberOf,
   latestMembersFirst,
   memberSuffixOf,
+  namedEntryKey,
   pluralEntryKeys,
   readStoreEntry,
   inheritStoreWriteOrder,
@@ -1942,7 +1943,7 @@ export class MetadataManager implements IMetadataService {
           if (!entry || typeof entry.name !== 'string' || entry.name === '') continue;
           // Keyed exactly as `admitLoaderSlots` / `admitLoaderItems` key it.
           const data = this.servedLoaderBody(loader, entry.data);
-          const key = slotted ? storeSlotKey(canonical, entry.name, entry.packageId ?? indexedItemPackageId(data), data) : entry.name;
+          const key = slotted ? storeSlotKey(canonical, entry.name, entry.packageId ?? indexedItemPackageId(data), data) : namedEntryKey(canonical, entry.name, data);
           if (!rowColumns.has(key)) rowColumns.set(key, entry.rowPackageId);
         }
       } catch (e) {
@@ -1953,7 +1954,7 @@ export class MetadataManager implements IMetadataService {
     }
     const bindings = this.listedInSlotOrder(canonical, items).map((key): MetadataPackageBinding => {
       const data = items.get(key);
-      const name = slotted ? storedNameOf(key) : key;
+      const name = storedNameOf(key);
       const readColumn = this.readRowColumnOf(data);
       if (readColumn !== undefined) return { name, data, packageId: readColumn, source: 'row' };
       const keyedColumn: string | null | undefined = rowColumns.has(key) ? rowColumns.get(key) : undefined;
@@ -2117,13 +2118,12 @@ export class MetadataManager implements IMetadataService {
     items: Map<string, unknown>
   ): Promise<void> {
     // [ADR-0150 D4] A registry entry's key can be a package slot; a loader's
-    // item is shadowed by any registry entry of its NAME, as before.
+    // item is shadowed by any registry entry of its name (a field: of its
+    // object and name, `namedEntryKey`).
     if (PACKAGE_SLOTTED_STORE_TYPES.has(type)) return this.admitLoaderSlots(loader, type, items);
-    const held = new Set([...items.keys()].map(storedNameOf));
     for (const entry of await this.loaderEntries(loader, type)) {
-      if (held.has(entry.name)) continue;
-      held.add(entry.name);
-      items.set(entry.name, entry.data);
+      const key = namedEntryKey(type, entry.name, entry.data);
+      if (!items.has(key)) items.set(key, entry.data);
     }
   }
 
@@ -2237,7 +2237,7 @@ export class MetadataManager implements IMetadataService {
     const typeStore = this.registry.get(type);
     if (typeStore) {
       for (const [key, data] of typeStore) {
-        items.set(key, data);
+        items.set(PACKAGE_SLOTTED_STORE_TYPES.has(type) ? key : namedEntryKey(type, key, data), data);
       }
     }
 
@@ -4341,8 +4341,9 @@ export class MetadataManager implements IMetadataService {
     // per `(package, name, member)` (`bundleEntryKey`), never one per name.
     // [#32517] An unbundled one keeps one per `(package, name)`
     // (`pluralEntryKeys`): keyed by name alone, two packages' items of one
-    // name were folded into the first loader's one. Every other type: one per
-    // name, the first loader's, as before.
+    // name were folded into the first loader's one. An action or a field is
+    // told apart by its object too: both may hold one name on two objects.
+    // Every other type: one per name, the first loader's, as before.
     const gathered: Array<{ item: T; loader: MetadataLoader }> = [];
 
     for (const loader of this.loaders.values()) {
@@ -4387,7 +4388,7 @@ export class MetadataManager implements IMetadataService {
             this.reportLoaderReadFailure(loader.contract.name, type, e);
         }
     }
-    const keys = pluralEntryKeys(type, gathered.map(({ item }) => ({ name: (item as { name?: unknown } | null)?.name, data: item })));
+    const keys = pluralEntryKeys(type, gathered.map(({ item }) => ({ name: (item as { name?: unknown } | null)?.name, data: item })), { perObject: true });
     const kept = new Set<string>();
     const results: T[] = [];
     gathered.forEach(({ item, loader }, at) => {
@@ -4473,7 +4474,8 @@ export class MetadataManager implements IMetadataService {
     // `(package, name)` over every loader (`pluralEntryKeys`), as `loadMany`.
     if (PACKAGE_SLOTTED_STORE_TYPES.has(type) && !isBundledStoreType(type)) return this.loadManyKeyedSlotted<T>(type, options);
     // Keyed by name — or, [#31699 R3-B] for a bundled type stored per
-    // `(package, name)`, by `(package, name, member)` (`bundleEntryKey`).
+    // `(package, name)`, by `(package, name, member)` (`bundleEntryKey`); a
+    // field bound to an object by its object and name (`namedEntryKey`).
     const items = new Map<string, MetadataKeyedItem<T>>();
 
     for (const loader of this.loaders.values()) {
@@ -4522,7 +4524,7 @@ export class MetadataManager implements IMetadataService {
         this.reportLoaderReadFailure(loader.contract.name, type, e);
       }
     }
-    const keys = pluralEntryKeys(type, gathered);
+    const keys = pluralEntryKeys(type, gathered, { perObject: true });
     const kept = new Set<string>();
     const out: MetadataKeyedItem<T>[] = [];
     gathered.forEach((entry, at) => {
@@ -4558,7 +4560,7 @@ export class MetadataManager implements IMetadataService {
       const keyed = await loader.loadManyKeyed<T>(type, options);
       for (const entry of keyed) {
         if (!entry || typeof entry.name !== 'string' || entry.name === '') continue;
-        const key = bundleEntryKey(type, entry.name, entry.data, entry.packageId) ?? entry.name;
+        const key = bundleEntryKey(type, entry.name, entry.data, entry.packageId) ?? namedEntryKey(type, entry.name, entry.data);
         if (items.has(key)) continue;
         items.set(key, keyedEntryOf({ ...entry, data: this.servedLoaderBody(loader, entry.data) }));
       }
@@ -4569,7 +4571,7 @@ export class MetadataManager implements IMetadataService {
       if (typeof name !== 'string' || name === '' || items.has(name)) continue;
       const result = await loader.load(type, name, options);
       if (result?.data == null) continue;
-      const key = bundleEntryKey(type, name, result.data) ?? name;
+      const key = bundleEntryKey(type, name, result.data) ?? namedEntryKey(type, name, result.data);
       if (items.has(key)) continue;
       items.set(key, { name, data: this.servedLoaderBody(loader, result.data as T) });
     }
