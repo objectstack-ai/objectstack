@@ -895,6 +895,20 @@ describe('[#48342] lane 7 — the activation ledger’s metadata-activation.chan
         expect(h.detachActions).toHaveBeenCalledTimes(1);
     });
 
+    it('re-reads both owners once when the cluster connection returns', async () => {
+        const h = makeHarness({ driver: 'redis', metadata: 'none', protocol: 'none', activation: 'real' });
+        const liveness = new ClusterDriverLiveness({ driver: 'redis', nodeId: 'node-a', logger: { warn: vi.fn(), info: vi.fn() } });
+        offerClusterDriverLiveness(h.ctx.getService<object>('cluster'), liveness);
+        await new MetadataClusterBridgePlugin().init(h.ctx);
+        await h.fire('kernel:ready');
+        liveness.reportUp('command');
+        liveness.reportDown('command', new Error('ECONNREFUSED'));
+        liveness.reportUp('command');
+        await new Promise((r) => setTimeout(r, 0));
+        expect(h.resyncFlows).toHaveBeenCalledTimes(1);
+        expect(h.resyncActions).toHaveBeenCalledTimes(1);
+    });
+
     it('one owner failing to attach leaves the other attached', async () => {
         const h = makeHarness({ driver: 'redis', metadata: 'none', protocol: 'none', activation: 'action-throws' });
         await new MetadataClusterBridgePlugin().init(h.ctx);

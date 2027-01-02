@@ -64,7 +64,7 @@ function replica(store: InMemoryFlowActivationStore, flows: Array<ReturnType<typ
         start: (b: FlowTriggerBinding) => { bound.add(b.flowName); moves.push(`start ${b.flowName}`); },
         stop: (name: string) => { bound.delete(name); moves.push(`stop ${name}`); },
     } as unknown as FlowTrigger);
-    for (const f of flows) engine.registerFlow(f.name, f as never);
+    for (const f of flows) engine.registerFlow(f.name, f as never, { source: 'package', packageId: 'crm' });
     moves.length = 0;
     const runs = async (name: string) => (await engine.execute(name)).success;
     return { engine, bound, moves, runs, attach: (bus: IPubSub, node: string) => { detachers.push(engine.attachFlowActivationPubSub(bus, node)); } };
