@@ -108,9 +108,8 @@ describe('describeRegisteredDriver', () => {
         config: { client: 'better-sqlite3', url: 'libsql://app-org.turso.io?authToken=secret-jwt' },
       },
     });
-    // The label is the knex client's, which a remote TursoDriver names too.
     expect(describeRegisteredDriver(kernel)).toEqual({
-      label: 'SqlDriver(better-sqlite3)',
+      label: 'TursoDriver(libsql)',
       url: 'libsql://app-org.turso.io',
     });
   });
