@@ -400,6 +400,33 @@ describe('[ADR-0168 D2] the check lists the access adjustments the upgrade meets
     expect(c.findingSet).not.toBe(a.findingSet);
   });
 
+  it('[#47920] a permission cell on an object the pair itself created is not listed and never asked; a real adjustment beside it still is', async () => {
+    const OLD = 'u2_old_user';
+    const withOld = (version: string) => {
+      const body = vendorBody(version, V1);
+      return { ...body, permissions: [...body.permissions, { name: OLD, label: 'Old user', objects: { u2_deal: { allowRead: true, allowEdit: true } } }] };
+    };
+    // The app drops the set the customer adjusted.
+    const upgrade = async (objects: Record<string, unknown>) => {
+      const check = await boot({
+        installed: withOld('1.0.0'),
+        pair: {
+          id: PAIR_ID, name: PAIR_ID, version: '0.1.0', type: 'app', namespace: 'u2_custom', dependencies: { [VENDOR]: '^1' },
+          objects: [{ name: 'u2_custom_visit', label: 'Visit', fields: { note: { type: 'text' } } }],
+          permissionExtensions: [
+            { extend: OLD, package: VENDOR, objects: { u2_custom_visit: { allowRead: true }, ...objects }, fields: { 'u2_custom_visit.note': { readable: false } } },
+            { extend: V1.set, package: VENDOR, objects: { u2_custom_visit: { allowRead: true } } },
+          ],
+        },
+      });
+      const result = await check.check({ packageId: VENDOR, manifest: vendorBody('2.0.0', V1) });
+      if (result.outcome === 'stopped') throw new Error('stopped');
+      return [result.outcome, result.adjustments?.map((f) => [f.class, f.name, f.cell ?? null, f.acknowledgement?.required ?? false])];
+    };
+    expect(await upgrade({})).toEqual(['clean', [['orphan_harmless', OLD, null, false]]]);
+    expect(await upgrade({ u2_deal: { allowEdit: false } })).toEqual(['findings', [['orphan_tightening_lost', OLD, null, true]]]);
+  });
+
   it('a cell on a field added to the app\'s object is judged against the object as it is served; one the incoming version drops keeps its finding', async () => {
     const fields = { amount: { type: 'number' }, stage: { type: 'text' }, code: { type: 'text' }, note: { type: 'text' } };
     const before = vendorBody('1.0.0', V1, { fields });

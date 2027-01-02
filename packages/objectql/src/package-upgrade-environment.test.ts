@@ -626,6 +626,38 @@ describe('the access adjustments of an upgraded app (ADR-0168 D2, D4)', () => {
     expect(storedRows(engine)).toBe(before);
   });
 
+  it('[#47920] leaves out a permission cell on an object the pair itself created; one on an object of the app, extended, dropped or a third package\'s stays', async () => {
+    const engine = await makeEngine([], {});
+    (engine.registry as { logLevel?: string }).logLevel = 'silent';
+    const fields = { name: text };
+    const gone = { name: 'crm_gone', sharingModel: 'private', fields };
+    const before = { ...V400, objects: [...(V400 as any).objects, gone] };
+    engine.registerApp(before as any);
+    engine.registerApp({ id: 'com.example.scale', name: 'scale', version: '1.0.0', type: 'app', namespace: 'scale', objects: [{ name: 'scale_reading', sharingModel: 'private', fields }] } as any);
+    const visit = { crm_custom_visit: { allowRead: true, allowExport: false } };
+    const closed = { readable: false };
+    engine.registerApp({
+      ...PAIR_BODY, positionExtensions: [], objects: [{ name: 'crm_custom_visit', sharingModel: 'private', fields }],
+      objectExtensions: [{ extend: 'crm_account', fields: { region__c: text } }],
+      permissionExtensions: [
+        {
+          extend: 'crm_manager', package: CRM,
+          objects: { ...visit, crm_account: { allowEdit: true }, crm_gone: { allowRead: true }, scale_reading: { allowRead: true } },
+          fields: { 'crm_custom_visit.name': closed, 'crm_account.region__c': closed },
+        },
+        { extend: 'crm_legacy', package: CRM, objects: visit, fields: { 'crm_custom_visit.name': closed } },
+      ],
+    } as any);
+    const { environment } = await planPackageUpgrade(engine, before, V410);
+    expect(environment.accessAdjustments?.map((f) => [f.class, f.name, f.cell ?? null, f.requiresAcknowledgement])).toEqual([
+      ['in_force_wider_than_app', 'crm_manager', 'objects.crm_account.allowEdit', true],
+      ['in_force_wider_than_app', 'crm_manager', 'objects.crm_gone.allowRead', true],
+      ['in_force_wider_than_app', 'crm_manager', 'objects.scale_reading.allowRead', true],
+      ['in_force_narrower_than_app', 'crm_manager', 'fields.crm_account.region__c.readable', false],
+      ['orphan_harmless', 'crm_legacy', null, false],
+    ]);
+  });
+
   describe('a cell on a field added to the app\'s object is judged against the object as it is served', () => {
     const ADDON = 'com.example.scoring';
     const closed = { readable: false, editable: false };
