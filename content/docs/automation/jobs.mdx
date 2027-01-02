@@ -257,6 +257,10 @@ It does not from a `handler` name: `defineStack` parses `functions` into wrapper
 so the build cannot read their source, and a handler written against
 `JobHandlerContext` would not run in the sandbox as it stands.
 
+A job's `body` runs on a worker thread of its own, so a long computation does not
+stop the server from answering requests. Where no worker can be started, the body runs
+on the server's own thread, and the server logs a warning with the reason.
+
 ### Time limit and long-running work
 
 A body job has **one** time limit, the job's `timeoutMs`. One attempt is one
@@ -1005,7 +1009,8 @@ export const PlantSweepJob = defineJob({
 });
 ```
 
-Every run form runs as it: a `body`'s `ctx.api`, a `pull`'s reads and writes, and
+Every run form runs as it: a `body`'s `ctx.api`, the working calendar it reads with
+[`ctx.workCalendar`](/docs/automation/hook-bodies#planning-many-dates--ctxworkcalendar), a `pull`'s reads and writes, and
 the `executionContext` a `handler` is handed are all system access carrying that
 organization, so a tenant-scoped row the job writes is stamped with it. Whether the
 key is required depends on the deployment's tenancy posture and the job's run form.

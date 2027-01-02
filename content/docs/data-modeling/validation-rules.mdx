@@ -423,7 +423,7 @@ columns is a child object with a `master_detail` field — see
 
 ### `address`
 
-**Default constraints:** Stored as structured object with `street`, `city`, `state`, `postalCode`, `country`, `countryCode`, `formatted` (all parts optional unless `requiredParts` lists them).
+**Default constraints:** Stored as structured object with `street`, `city`, `state`, `postalCode`, `country`, `countryCode`, `formatted` (all parts optional unless `requiredParts` lists them). A written `countryCode` must be an ISO 3166-1 alpha-2 code in capitals (`value_domain` otherwise).
 
 | Property | Type | Default | Validation Behavior |
 |:---|:---|:---|:---|

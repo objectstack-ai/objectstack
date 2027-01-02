@@ -18,8 +18,7 @@
  * version on that the documents have in common as a whole.
  */
 
-import { isOrderedMap } from './documents.js';
-import { ORDERED, valueText } from './stored-form.js';
+import { ORDERED_MAPS, isOrderedMap, valueText } from '@objectstack/metadata-core';
 
 type Value = Record<string, unknown>;
 type Path = readonly string[];
@@ -181,7 +180,7 @@ function inOrder(base: ReadonlyMap<string, unknown>, keys: readonly string[][], 
 /** A value as text, with the order of the keys where it is part of the value. */
 function textOf(value: unknown, path: Path): string | undefined {
   if (!isRecord(value)) return valueText(value);
-  const ordered = path.length === 0 ? [...ORDERED].map((key) => (isRecord(value[key]) ? Object.keys(value[key]) : [])) : isOrderedMap(path) ? Object.keys(value) : [];
+  const ordered = path.length === 0 ? [...ORDERED_MAPS].map((key) => (isRecord(value[key]) ? Object.keys(value[key]) : [])) : isOrderedMap(path) ? Object.keys(value) : [];
   return `${valueText(value)}${JSON.stringify(ordered)}`;
 }
 

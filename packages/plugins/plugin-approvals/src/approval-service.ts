@@ -117,7 +117,7 @@ import {
   type SubmitterApprovalRefusal,
 } from './no-approver-note.js';
 import {
-  reassignAlreadyPendingUserMessage, reassignSubmitterRefusalUserMessage, reassignUserExcludedUserMessage,
+  reassignAlreadyPendingUserMessage, reassignFromNotPendingRefusal, reassignSubmitterRefusalUserMessage, reassignUserExcludedUserMessage,
   type ReassignSubmitterRefusal,
 } from './reassign-refusal-user-message.js';
 import { RECORD_DELETED_ABANDON_REASON, RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from './record-deleted-cancel-note.js';
@@ -257,7 +257,7 @@ import {
   type CountedStep,
 } from './approval-service/excluded-places.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
-import { ApproverHolders } from './approval-service/approver-holders.js';
+import { ApproverHolders, BANNED_TARGET_REFUSAL, NOT_COUNTING_BANNED } from './approval-service/approver-holders.js';
 import { BY_COMPANY_SNAPSHOT_KEY, groupedBy, subjectOfRequest, type ApprovalSubject } from './approval-service/approver-company-levels.js';
 import { ESCALATION_NOT_APPLIED, reresolvePositionSteps, type PositionStepSource } from './approval-service/approver-reresolution.js';
 import { linkMayDecideFor, personOfLinkSlot } from './approval-service/action-link-slot.js';
@@ -4896,7 +4896,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * request's organization:
    *
    *  - `user`: a record id an account carries — {@link ApproverHolders.reassignTargetRefusal}
-   *    asked with no organization, as a `user` approver asks it. A slot
+   *    asked with no organization, as a `user` approver asks it — and no banned
+   *    member of the request's organization. A slot
    *    address (`kind:value`) or an email is not a record id.
    *  - `department`: an active department of the organization —
    *    {@link ApproverHolders.businessUnitIsLive}, the seed check of the department expansion.
@@ -4920,7 +4921,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       if (kind === 'user') {
         if (value.includes(':') || value.includes('@')) return 'is not a user id';
-        return (await this.holders.reassignTargetRefusal(value, null)) === undefined ? undefined : 'names no user';
+        const why = await this.holders.reassignTargetRefusal(value, null);
+        if (why !== undefined && why !== BANNED_TARGET_REFUSAL) return 'names no user';
+        // A ban counts for the members of the request's organization, and any
+        // other account stands. Membership is asked of every account found, so
+        // a failed read refuses each alike.
+        if (await this.holders.isOutsideOrganization(value, organizationId)) return undefined;
+        return why === undefined ? undefined : 'names a user whose account is banned';
       }
       if (kind === 'department') {
         return (await this.holders.businessUnitIsLive(value, organizationId))
@@ -4936,7 +4943,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (kind === 'position') {
         if ((await this.holders.expandPositionUsers(value, organizationId, subject)).length) return undefined;
         return `is not a position anyone holds in ${subject.byCompany
-          ? 'the company of this request\'s record or above it' : 'this request\'s organization'} (a position is named by its machine name)`;
+          ? 'the company of this request\'s record or above it' : 'this request\'s organization'}${NOT_COUNTING_BANNED} (a position is named by its machine name)`;
       }
     } catch (err) {
       const directory = { user: 'sys_user', department: 'sys_business_unit', team: 'sys_team' }[kind];
@@ -6615,7 +6622,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * slate holds no real user — an unstaffed-position literal — by handing the
    * whole request to a real approver, rescuing it from the locked dead-end.
    * An administrator who holds no slot and names no `from` hands over every
-   * pending slot, never one of their own.
+   * pending slot, never one of their own. A named `from` that is not on the
+   * slate is refused: it never replaces approvers the call did not name.
    * Audits `reassign`, one row per slot handed over, and notifies the new
    * approver.
    */
@@ -6691,6 +6699,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         );
       }
     } else if (isOverride) {
+      // [#48053] The caller names a slot the slate does not hold: the list
+      // changed after they read it. The rescue below replaces everyone on it,
+      // so it is only for a call that names nobody.
+      const named = String(input.from ?? '').trim();
+      if (named) throw reassignFromNotPendingRefusal(named, this.display.readerLabels(context)?.sentence);
       // Admin rescue (#3424): the caller holds no slot — the slate is an
       // unstaffed-position literal or a set of departed approvers. Reassign the
       // whole request to a real approver so the normal decision flow can resume.
@@ -6818,7 +6831,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *     screen every slate is built through
    *     (`peopleOutsideOrganization`, `approval-service/current-members.ts`),
    *     which judges nobody for a request with no organization or in a
-   *     deployment that keeps no memberships;
+   *     deployment that keeps no memberships. [#47939] A member whose ban is in
+   *     force is refused, and the refusal says so;
    *   - `position:<p>` — someone the request's record routes to holds `p`
    *     ({@link ApproverHolders.expandPositionUsers}, the routing read a position approver
    *     opens on, by the record's company);
@@ -7401,6 +7415,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       actor_id: recordedActor(context), acted_as: slot ?? null,
       comment: input.comment.trim(), created_at: now,
     }), { context: SYSTEM_CTX });
+    if (raw.submitter_id) await this.markInfoRequested(requestId, now);
 
     if (raw.submitter_id) {
       await this.notifier.notify({
@@ -7417,6 +7432,26 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh };
+  }
+
+  /**
+   * [#47919] Whether the request waits for its submitter's answer
+   * (`info_requested_at`): `at` is when an approver asked, `null` once the
+   * submitter has answered. Only a request still pending is written, so a
+   * question that crosses a decision leaves no mark on an ended request.
+   * The thread already holds the message, so a failed mark is reported and
+   * does not fail the call, which would be sent again and post it twice.
+   */
+  private async markInfoRequested(requestId: string, at: string | null): Promise<void> {
+    try {
+      await this.engine.update('sys_approval_request', { info_requested_at: at }, {
+        where: { id: requestId, status: 'pending' }, multi: true, context: SYSTEM_CTX,
+      });
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not mark whether a request waits for its submitter\'s answer; their Home may not say so', {
+        request: requestId, asked: at !== null, error: err?.message ?? String(err),
+      });
+    }
   }
 
   /** Free-form reply on the thread (submitter or any pending approver). */
@@ -7449,6 +7484,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       created_at: now,
       // Acts in the request's organization, as the decision row does.
     }), { context: { ...SYSTEM_CTX, ...(raw.organization_id ? { tenantId: raw.organization_id } : {}) } });
+
+    if (isSubmitter && raw.info_requested_at) await this.markInfoRequested(requestId, null);
 
     // Notify the other side of the thread.
     const audience = isSubmitter ? pending : [String(raw.submitter_id ?? '')].filter(Boolean);

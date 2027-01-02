@@ -28,23 +28,17 @@
 // there is nothing to sandbox and no way for it to differ from what CI runs.
 
 import { describe, it, expect } from 'vitest';
-import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { spawnScript } from './lib/spawn-with-limit';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SPEC = path.resolve(HERE, '..');
 
 function runReconcile(): { status: number | null; output: string } {
-  const require = createRequire(import.meta.url);
-  const tsx = require.resolve('tsx/cli');
-  const result = spawnSync(process.execPath, [tsx, path.join(HERE, 'check-generated.ts'), '--reconcile-only'], {
-    cwd: SPEC,
-    encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
-  });
+  const result = spawnScript(path.join(HERE, 'check-generated.ts'), ['--reconcile-only'], { cwd: SPEC });
   if (result.error) throw result.error;
   return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };
 }

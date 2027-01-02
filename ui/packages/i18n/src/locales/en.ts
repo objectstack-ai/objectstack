@@ -3317,6 +3317,8 @@ const en = {
       firstRecord: { title: 'Add your first record', todo: 'Nobody has created a record in your apps yet.', done: 'A record was created in your apps.', action: 'Open app' },
     },
     error: {
+      offline: 'No network connection',
+      offlineHint: 'Check your network. This page opens by itself once you are back online.',
       connectionFailed: 'Cannot connect to server',
       checkServer: 'Please check your network connection or that the backend is running.',
       notAnswering: 'Waited {{seconds}} seconds, and the system is still not answering.',
@@ -4380,6 +4382,7 @@ const en = {
         // this system accepts (`EMAIL_DOMAIN_NOT_ALLOWED`, from the SSO proven-domain rule
         // or the `email_domain` audience posture), or is not an address (`INVALID_EMAIL`).
         ssoEmailDomainNotAllowed: "No account was created: your email address isn't at a domain this system accepts new accounts from. Use your organization email, or ask your administrator.",
+        signInMethodHeld: "Signing in this way is on hold for your account. Ask an administrator of this system.",
         ssoEmailNotAnAddress: "No account was created: your organization's sign-in service did not send a usable email address for you. Ask your administrator to check the single sign-on setup.",
         ssoStartFromLoginPage: "Sign-in has to start from this system's login page. Enter your work email here and choose Sign in with SSO.",
         ssoTechnicalDetails: "Technical details",
@@ -5287,6 +5290,8 @@ const en = {
       viewAll: "View all",
       approvals: "Awaiting approval",
       approvalsEmpty: "Nothing waiting for your approval",
+      answers: "Waiting for your answer",
+      answersHint: "An approver asked for more information",
       notifications: "Notifications",
       notificationsEmpty: "No unread notifications",
     },
@@ -5311,6 +5316,7 @@ const en = {
       approvals_one: 'You have {{count}} approval waiting today',
       approvals_other: 'You have {{count}} approvals waiting today',
       none: 'Nothing is waiting for you today',
+      answerAwaited: "An approver is waiting for your answer",
       tasks: 'You have {{count}} open task(s)',
       tasks_one: 'You have {{count}} open task',
       tasks_other: 'You have {{count}} open tasks',

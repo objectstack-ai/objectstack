@@ -34,6 +34,7 @@ import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/br
 import { resolveFieldScale } from '@objectstack/spec/browser-safe';
 import {
   useNavigationOverlay,
+  useSafeFieldLabel,
   useSettledSchema,
   NonGridRowCeilingNote,
   useDataInvalidation,
@@ -74,7 +75,10 @@ import {
   extractRecords,
   buildExpandFields,
   convertSortToQueryParams,
-  getRecordDisplayName,
+  declaredNameField,
+  recordTitleResolver,
+  singleChoiceOptions,
+  titleReferenceObject,
   resolveDataSource,
   createFieldColorResolver,
   resolveRecordSourceConfig,
@@ -945,6 +949,24 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     hasInlineData ? undefined : effectiveDataSource,
   );
 
+  // A title field may point at another record, which is named by its own
+  // object's definition. Until these definitions settle, a stored
+  // id cannot be told from a name, so no bar is drawn.
+  const titleField = ganttConfig?.titleField;
+  const titleObject = titleReferenceObject(objectSchema, titleField);
+  const { ready: titleTargetReady, def: titleTargetDef } = useSettledSchema<any>(titleObject, effectiveDataSource);
+  const { ready: nameTargetReady, def: nameTargetDef } = useSettledSchema<any>(titleReferenceObject(objectSchema, declaredNameField(objectSchema)), effectiveDataSource);
+  const titlesReady = hasInlineData || typeof effectiveDataSource?.getObjectSchema !== 'function'
+    || (objectSchemaReady && titleTargetReady && nameTargetReady);
+  /** The title field holds a code, drawn by its option's label (objectstack#48323). */
+  const titleIsChoice = !!singleChoiceOptions(objectSchema?.fields?.[titleField ?? '']);
+  const { fieldOptionLabel } = useSafeFieldLabel();
+  /** What a bar is called, and the head of the record opened from it. */
+  const titleOf = useMemo(
+    () => recordTitleResolver(objectSchema, { titleField, titleTargetDef, nameTargetDef, fieldOptionLabel }),
+    [objectSchema, titleField, titleTargetDef, nameTargetDef, fieldOptionLabel],
+  );
+
   // Permissions context, read here rather than inside `reload` below: a
   // `useCallback`'s DEPENDENCY ARRAY is evaluated during render, so `perms` has
   // to be a binding that already exists by the time render reaches it
@@ -1362,7 +1384,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       return [];
     }
 
-    const { startDateField, endDateField, titleField, progressField, dependenciesField, colorField, borderColorField, parentField, typeField, lockField, tooltipFields, baselineStartField, baselineEndField, quickFilters } = ganttConfig;
+    const { startDateField, endDateField, progressField, dependenciesField, colorField, borderColorField, parentField, typeField, lockField, tooltipFields, baselineStartField, baselineEndField, quickFilters } = ganttConfig;
     const fieldDefs: Record<string, any> = objectSchema?.fields ?? {};
     // One resolver per declared colour field, built once for the whole
     // dataset rather than per row: rung 1 (the field's own option colour)
@@ -1402,17 +1424,18 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     };
 
     // Title resolution (ADR-0079):
-    //   1. configured `titleField` (supports dotted paths, e.g. `account.name`);
+    //   1. the configured `titleField`: a related record by its own name, a
+    //      choice by its option's label, else
+    //      what the field or the dotted path (`account.name`) holds;
     //   2. a couple of common embedded-lookup labels that the object-level
     //      resolver can't see (the gantt often renders related records);
-    //   3. the unified `@object-ui/core#getRecordDisplayName` — objectSchema
-    //      titleFormat → displayNameField → type-aware field derivation →
-    //      `Record #<id>` floor. This is what stops a task object whose name
-    //      lives in e.g. `activity_name` (no `name`/title field) from rendering
-    //      "Untitled".
+    //   3. the record's own name, down to its `Record #<id>` floor.
     const resolveTitle = (record: any): string => {
+      const declared = resolvePath(record, titleField ?? '');
+      // An object is a related record that came without a definition.
+      if (titleObject || (titleIsChoice && declared) || (declared && typeof declared === 'object')) return titleOf(record);
       const direct: unknown[] = [
-        resolvePath(record, titleField),
+        declared,
         // Common single embedded lookup labels (e.g. account.name on a contract).
         record?.account?.name,
         record?.opportunity?.name,
@@ -1421,7 +1444,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       for (const v of direct) {
         if (v != null && String(v).trim() !== '') return String(v);
       }
-      return getRecordDisplayName(objectSchema, record);
+      return titleOf(record);
     };
 
     // Label for a tooltip field: explicit override → object schema label →
@@ -1686,7 +1709,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     // on it alone. It is not covered by `displayLocale`: a tenant that
     // configures a currency but no locale (the common shape) leaves that value
     // untouched, and the tooltip would keep its pre-resolution rendering.
-  }, [data, ganttConfig, chartZone, objectSchema, displayLocale, tenantCurrency]);
+  }, [data, ganttConfig, chartZone, objectSchema, displayLocale, tenantCurrency, titleField, titleObject, titleIsChoice, titleOf]);
 
   // Dynamic Group by accessor. Resolves each task's grouping
   // value off its backing record, mapping select options / lookups to their
@@ -2234,7 +2257,14 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       if (!ganttConfig) return false;
       if (!effectiveDataSource || typeof effectiveDataSource.update !== 'function') return false;
 
-      const { startDateField, endDateField, titleField, progressField } = ganttConfig;
+      // The title is the name of another record, or an option's label: a text
+      // typed over it is no value for the reference or the code that is stored.
+      if (typeof changes.title === 'string' && (titleObject || titleIsChoice)) {
+        refuseLockedWrite();
+        return false;
+      }
+
+      const { startDateField, endDateField, progressField } = ganttConfig;
       // A `date` field is written as the calendar day, a `datetime` as the
       // instant (objectui#10866, `toStoredDateValue`).
       const fieldDefs = objectSchema?.fields as Record<string, { type?: unknown } | undefined> | undefined;
@@ -2308,7 +2338,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
         return false;
       }
     },
-    [ganttConfig, chartZone, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, sayOvertaken],
+    [ganttConfig, titleField, titleObject, titleIsChoice, chartZone, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, sayOvertaken],
   );
 
   // One edit of a target's links at a time (objectstack#46692): `tails` holds
@@ -2523,7 +2553,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
   const taskEditGranted = resolveAffordance('rowEdit', writeAffordanceSource).allowed;
   const taskDeleteGranted = resolveAffordance('rowDelete', writeAffordanceSource).allowed;
 
-  if (loading) {
+  if (loading || !titlesReady) {
     return (
       <div className={className}>
         <div className="flex items-center justify-center h-96">
@@ -2609,9 +2639,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     if (!detail || isSyntheticRow(rec)) return null;
     const { objectName, recordId } = detail;
     const fullPageHref = detail.href ?? undefined;
-    const titleText = ganttConfig?.titleField
-      ? String(rec[ganttConfig.titleField] ?? t('gantt.drawer.fallbackTitle'))
-      : t('gantt.drawer.fallbackTitle');
+    const titleText = titleField && rec[titleField] != null ? titleOf(rec) : t('gantt.drawer.fallbackTitle');
     // Row-level lock (lockField) and global readOnly must also lock the
     // drawer: omitting onFieldSave/onDelete renders it strictly read-only.
     const recLocked =

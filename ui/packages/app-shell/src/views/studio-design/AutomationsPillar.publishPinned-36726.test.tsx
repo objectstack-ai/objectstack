@@ -59,6 +59,10 @@ const server = vi.hoisted(() => ({
   servesPublishedVersion: true,
   /** The draft write's 200 carries an advisory finding (objectstack#43060). */
   advisesDraft: false,
+  /** Runs once, when a draft has been written: what goes live before that draft's publish. */
+  whileSaving: null as (() => void) | null,
+  /** The next layered read fails. */
+  unread: false,
   saves: [] as Array<{ name: string; body: Record<string, unknown>; ifMatch: string | undefined; ifNoneMatch: string | undefined }>,
   publishes: [] as Array<{ name: string; ifMatch: string | undefined; ifNoneMatch: string | undefined }>,
   seq: 0,
@@ -95,6 +99,10 @@ const mockClient = vi.hoisted(() => {
     get: vi.fn(async () => null),
     references: vi.fn(async () => []),
     layered: vi.fn(async (_type: string, name: string) => {
+      if (server.unread) {
+        server.unread = false;
+        throw new Error('offline');
+      }
       const live = server.active.get(name) ?? null;
       const draft = server.drafts.get(name)?.body ?? null;
       const version = server.servesPublishedVersion ? { overlayVersion: live ? (server.activeVersions.get(name) ?? null) : null } : {};
@@ -115,6 +123,9 @@ const mockClient = vi.hoisted(() => {
       const version = `hmac-sha256:v${server.seq}`;
       server.drafts.set(name, { body, version });
       if (server.advisesDraft) raiseDraftAdvisory(type, name);
+      const between = server.whileSaving;
+      server.whileSaving = null;
+      between?.();
       return { success: true, version, state: 'draft' };
     }),
     publish: vi.fn(async (_type: string, name: string, options?: { ifMatch?: string; ifNoneMatch?: '*' }) => {
@@ -164,7 +175,7 @@ import { registerMetadataPreview } from '../metadata-admin/preview-registry';
 import { registerMetadataInspector } from '../metadata-admin/inspector-registry';
 import { FlowPreview } from '../metadata-admin/previews/FlowPreview';
 import { FlowInspector } from '../metadata-admin/inspectors/FlowInspector';
-import { t } from '../metadata-admin/i18n';
+import { t, tFormat } from '../metadata-admin/i18n';
 // The source under test reaches these dynamic imports (the command palette's
 // record preview, the drafts panel's lint, the code editor): their first load
 // is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
@@ -184,12 +195,15 @@ beforeEach(() => {
   server.drafts.clear();
   server.servesPublishedVersion = true;
   server.advisesDraft = false;
+  server.whileSaving = null;
+  server.unread = false;
   server.saves.length = 0;
   server.publishes.length = 0;
   server.seq = 0;
   for (const fn of Object.values(mockClient)) (fn as unknown as { mockClear: () => void }).mockClear();
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.warning).mockClear();
+  vi.mocked(toast.info).mockClear();
   window.confirm = vi.fn(() => true) as unknown as typeof window.confirm;
   // The `/automation/_status` probe, the action catalog and the run history read go through the global `fetch`.
   vi.stubGlobal('fetch', fetchSpy);
@@ -249,13 +263,27 @@ function anotherWriterPublishes(patch: Record<string, unknown>): string {
   return version;
 }
 
+/**
+ * Their version goes live after the Save's look at the published flow (the
+ * last describe), while its draft is being written. The publish's pin tells,
+ * and as the flow cannot be read again then, the two cannot be put together.
+ */
+function theirsGoesLiveWhileSaving(): { version: string } {
+  const theirs = { version: '' };
+  server.whileSaving = () => {
+    theirs.version = anotherWriterPublishes({ description: 'Theirs' });
+    server.unread = true;
+  };
+  return theirs;
+}
+
 async function racePublished(): Promise<string> {
   await openFlow();
   await editStartLabel('Kick-off');
-  const theirs = anotherWriterPublishes({ description: 'Theirs' });
+  const theirs = theirsGoesLiveWhileSaving();
   await save();
   await screen.findByTestId('draft-conflict-dialog', undefined, WAIT);
-  return theirs;
+  return theirs.version;
 }
 
 describe('Flows — two Saves over one published flow are not last-writer-wins (objectstack#36726)', () => {
@@ -308,7 +336,7 @@ describe('Flows — two Saves over one published flow are not last-writer-wins (
 
   it('the switch\'s publish is pinned too: a flip over a flow another writer published is asked about', async () => {
     await openFlow();
-    anotherWriterPublishes({ description: 'Theirs' });
+    theirsGoesLiveWhileSaving();
     fireEvent.click(screen.getByRole('switch'));
     await screen.findByTestId('draft-conflict-dialog', undefined, WAIT);
     expect(server.publishes.map((p) => p.ifMatch)).toEqual([LIVE]);
@@ -435,7 +463,7 @@ describe('Flows — a finding on the switch\'s draft waits for its publish (obje
   it('reload at the publish\'s conflict: the draft is taken back, and its finding with it', async () => {
     server.advisesDraft = true;
     await openFlow();
-    anotherWriterPublishes({ description: 'Theirs' });
+    theirsGoesLiveWhileSaving();
     fireEvent.click(flowSwitch());
     fireEvent.click(await screen.findByTestId('draft-conflict-reload', undefined, WAIT));
     await waitFor(() => expect(screen.queryByTestId('draft-conflict-dialog')).toBeNull(), WAIT);
@@ -455,5 +483,67 @@ describe('Flows — a finding on the switch\'s draft waits for its publish (obje
     await settled();
     expect(warnings()).toEqual([]);
     expect(server.publishes).toEqual([]);
+  }, 30_000);
+});
+
+describe('Flows — a Save holds what went live since the flow was opened (ADR-0171 D5)', () => {
+  it('each changed another place: both are live, nobody is asked, and a line says what came in', async () => {
+    await openFlow();
+    await editStartLabel('Kick-off');
+    const theirs = anotherWriterPublishes({ description: 'Theirs' });
+    await saveAndLand();
+    expect(live().description).toBe('Theirs');
+    expect(liveNodeLabel('start')).toBe('Kick-off');
+    expect(server.publishes.map((p) => p.ifMatch)).toEqual([theirs]);
+    expect(server.drafts.size).toBe(0);
+    expect(screen.queryByTestId('live-clash-dialog')).toBeNull();
+    expect(screen.queryByTestId('draft-conflict-dialog')).toBeNull();
+    expect(vi.mocked(toast.info).mock.calls).toEqual([[en('engine.liveMerge.cameIn'), { description: 'Description (added)' }]]);
+    expect(vi.mocked(toast.success).mock.calls.map(([text]) => text)).toEqual([tFormat('engine.studio.save.done', 'en', { items: 'Notify owner' })]);
+  }, 30_000);
+
+  it('a flow switched off meanwhile is said to be saved, not to run', async () => {
+    await openFlow();
+    await editStartLabel('Kick-off');
+    anotherWriterPublishes({ status: 'obsolete' });
+    await saveAndLand();
+    expect(live().status).toBe('obsolete');
+    expect(liveNodeLabel('start')).toBe('Kick-off');
+    expect(vi.mocked(toast.success).mock.calls.map(([text]) => text)).toEqual([tFormat('engine.studio.save.savedOff', 'en', { items: 'Notify owner' })]);
+  }, 30_000);
+
+  it('the switch does not take back what the AI changed in the flow', async () => {
+    await openFlow();
+    const theirs = anotherWriterPublishes({ description: 'Theirs' });
+    fireEvent.click(screen.getByRole('switch'));
+    await waitFor(() => expect(live().status).toBe('obsolete'), WAIT);
+    expect(live().description).toBe('Theirs');
+    expect(server.publishes.map((p) => p.ifMatch)).toEqual([theirs]);
+    expect(server.drafts.size).toBe(0);
+  }, 30_000);
+
+  it('both renamed one step: asked before anything is written, and the answer goes live', async () => {
+    await openFlow();
+    await editStartLabel('Kick-off');
+    const theirs = anotherWriterPublishes({
+      description: 'Theirs',
+      nodes: FLOW.nodes.map((n) => (n.id === 'start' ? { ...n, label: 'Begin' } : n)),
+    });
+    await pressStudioSave({ settle: false });
+    const places = within(await screen.findByTestId('live-clash-dialog', undefined, WAIT)).getByTestId('live-clash-places');
+    expect(places).toHaveTextContent('Yours: Kick-off');
+    expect(places).toHaveTextContent('Theirs: Begin');
+    // Going on editing leaves nothing on the server, and the edit on the page.
+    fireEvent.click(screen.getByTestId('live-clash-cancel'));
+    expect((await screen.findAllByText(/Not saved:/, undefined, WAIT)).length).toBeGreaterThan(0);
+    expect(server.saves).toEqual([]);
+    expect(server.drafts.size).toBe(0);
+    expect(liveNodeLabel('start')).toBe('Begin');
+
+    await pressStudioSave({ settle: false });
+    fireEvent.click(await screen.findByTestId('live-clash-ours', undefined, WAIT));
+    await waitFor(() => expect(liveNodeLabel('start')).toBe('Kick-off'), WAIT);
+    expect(live().description).toBe('Theirs');
+    expect(server.publishes.map((p) => p.ifMatch)).toEqual([theirs]);
   }, 30_000);
 });

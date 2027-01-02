@@ -268,3 +268,8 @@ export * from './agent-skill-resolution.js';
 // test) and the note-prose helper stay module-internal.
 export { inPlacementOrder, placeInRounds, placementAnchorOf } from './extension-placement-order.js';
 export type { PlacementJob, PlacementSlot } from './extension-placement-order.js';
+
+// [ADR-0171 D6] Two versions of one definition put together by what they say:
+// the rules `os pull` and `os sync` merge the files and the environment by, and
+// Studio an edit and what went live since its editor was opened.
+export { ORDERED_MAPS, isOrderedMap, mergeValues, sameValue, valueText, type Side } from './merge-values.js';

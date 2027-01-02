@@ -162,12 +162,12 @@ function makeAdapter(current: Record<string, unknown> | null) {
   };
 }
 
-function mount(current: Record<string, unknown> | null = CURRENT) {
+function mount(current: Record<string, unknown> | null = CURRENT, objects: Array<{ name: string }> = [PURCHASE_REQUEST, PURCHASE_LINE]) {
   const adapter = makeAdapter(current);
   const metadata = {
-    objects: [PURCHASE_REQUEST, PURCHASE_LINE],
+    objects,
     getItem: async (type: string, name: string) =>
-      type === 'object' ? ([PURCHASE_REQUEST, PURCHASE_LINE].find((o) => o.name === name) ?? null) : null,
+      type === 'object' ? (objects.find((o) => o.name === name) ?? null) : null,
   };
   render(
     <MetadataCtx.Provider value={metadata as never}>
@@ -252,6 +252,23 @@ describe('the request page shows the business record whole (objectstack#34588)',
     expect(table.querySelector('[data-submitted-child-note]')?.textContent).toContain('Current rows');
     expect(within(table).queryByRole('button', { name: /^new$/i })).toBeNull();
     expect(within(table).queryByRole('button', { name: /^add/i })).toBeNull();
+  });
+
+  it("a child table a field group places draws the group's `tableColumns`, ahead of the list's own (objectstack#48062)", async () => {
+    const drawsColumns = async (request: Record<string, unknown>, columns: string[]) => {
+      const { panel } = mount(CURRENT, [{ ...PURCHASE_REQUEST, ...request }, { ...PURCHASE_LINE, highlightFields: ['item'] } as never]);
+      const children = await within(panel).findByTestId('submitted-child-tables');
+      await waitFor(() => expect([...children.querySelectorAll('th')].map((th) => th.textContent)).toEqual(columns));
+      cleanup();
+    };
+    const placing = { key: 'lines', label: 'Lines', relatedList: 'purchase_line' };
+    const relatedLists = [{ list: 'purchase_line', columns: ['item', 'qty'] }];
+    const withGroup = (group: Record<string, unknown>) => [...PURCHASE_REQUEST.fieldGroups, group];
+
+    await drawsColumns({ fieldGroups: withGroup({ ...placing, tableColumns: ['qty', 'item'] }) }, ['Qty', 'Item']);
+    await drawsColumns({ fieldGroups: withGroup({ ...placing, tableColumns: ['qty', 'item'] }), relatedLists }, ['Qty', 'Item']);
+    // CONTROL: a group that declares none leaves the list its own columns.
+    await drawsColumns({ fieldGroups: withGroup(placing), relatedLists }, ['Item', 'Qty']);
   });
 
   it('the record is read once, by id, with no params: the read the record page sends', async () => {

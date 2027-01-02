@@ -226,6 +226,28 @@ describe('create submit — a touched-then-cleared server-owned field', () => {
     expect(Object.prototype.hasOwnProperty.call(body, 'owner')).toBe(false);
   });
 
+  // objectstack#47129 keeps `required` over a default the NEW form works out and
+  // shows. This page shows none (objectstack#44589), so nothing here may require it.
+  it('does not require a required CEL default it does not show, and leaves it to the server', async () => {
+    const fields = { title: OBJECT_SCHEMA.fields.title, due: { type: 'text', label: 'Due', required: true, defaultValue: { dialect: 'cel', source: "'a'" } } };
+    vi.stubGlobal('fetch', stubFetch({
+      ...CREATE_ROUTES,
+      '/meta/form/': { ...formItem(), sections: [{ label: 'Task', fields: ['title', 'due'] }] },
+      '/meta/object/': { ...OBJECT_SCHEMA, fields },
+    }));
+    renderInternal();
+
+    const due = await screen.findByLabelText(/Due/);
+    expect(due).toHaveValue('');
+    expect(due).not.toBeRequired();
+    await userEvent.type(screen.getByLabelText(/Title/), 'T');
+    await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
+
+    const body = await submittedPayload();
+    expect(body).toMatchObject({ title: 'T' });
+    expect(body).not.toHaveProperty('due');
+  });
+
   it('omits it on the date arm too', async () => {
     vi.stubGlobal('fetch', stubFetch(CREATE_ROUTES));
     renderInternal();

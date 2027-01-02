@@ -43,6 +43,7 @@ import {
     findUndeclarableFieldType,
     isObjectFieldTypeRefused,
     readLegacyOrganizationRows,
+    storedMetadataTypesWithheldFrom,
 } from '@objectstack/metadata-core';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -51,7 +52,7 @@ import { installedManifestsOfEngine } from './installed-manifests.js';
 import { isOwnPackageItem, isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { someShipperOf } from './protocol-environment-rows.js';
 import type { ServedOverrideRow } from './served-override.js';
-import { REFERENCE_SITES } from './reference-sites.js';
+import { CONNECTOR_REFERENCE_SITES, REFERENCE_SITES } from './reference-sites.js';
 import { computeMetadataDiagnostics } from './metadata-diagnostics.js';
 import { hasMetadataRedactor, redactMetadataItem } from './metadata-redaction.js';
 import { isPairRowRemoval } from './protocol-packaged-base-refusal.js';
@@ -70,7 +71,7 @@ import {
     carryDeclaredUserMessage,
     overlayDeleteFailureMessage,
 } from './protocol-client-failures.js';
-import { collectCompositeKeyHeadHits, collectReferenceHits } from './protocol-reference-hits.js';
+import { collectCompositeKeyHeadHits, collectConnectorReferenceHits, collectReferenceHits } from './protocol-reference-hits.js';
 import { diffShallow } from './protocol-write-face.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import type { DeleteMetaItemRequest } from './protocol-door-requests.js';
@@ -87,6 +88,7 @@ import { bareRemovalTakesEnvironmentRow, closedEnvironmentRowRemedy, environment
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, historyRowAttribution, isPlatformRecordRow } from '@objectstack/metadata';
 import { sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
+import { storedSpecInvalidRemedy } from './protocol-stored-spec-invalid-remedy.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
@@ -1675,10 +1677,39 @@ export class ProtocolDiffDeleteLoadFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#loadMetaFromDb`; the method's docblock there is its contract. */
-    static async loadMetaFromDb(host: Pick<ProtocolHost, 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureOverlayMembersBackfilled' | 'environmentId' | 'findEnvironmentRows' | 'hydrateOverlayIntoRegistry' | 'isArtifactBacked' | 'isHostCodeDatasource' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isUnservedSealedOverlay' | 'originGatedRemovalRefusal' | 'overlayPackageMismatchError' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'registryAllowsOverlay' | 'reportPageRequiresAbsentAtLoad' | 'reportSealedOverlayRows' | 'resolveSduiManifest' | 'shippedArtifactsOf' | 'storeHydratedIntoRegistry'>, options: { holdSealedOverlayReport?: boolean } = {}): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; retiredFieldNotice?: () => string | undefined; sealedOverlayReport?: () => void }> {
+    static async loadMetaFromDb(host: Pick<ProtocolHost, 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureOverlayMembersBackfilled' | 'environmentId' | 'findEnvironmentRows' | 'hydrateOverlayIntoRegistry' | 'isArtifactBacked' | 'isHostCodeDatasource' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isUnservedSealedOverlay' | 'originGatedRemovalRefusal' | 'overlayPackageMismatchError' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'registryAllowsOverlay' | 'reportPageRequiresAbsentAtLoad' | 'reportSealedOverlayRows' | 'resolveSduiManifest' | 'shippedArtifactsOf' | 'storeHydratedIntoRegistry'>, options: { holdSealedOverlayReport?: boolean } = {}): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; notRead: Array<{ type: string; name: string; packageId: string | null }>; unservedObjects: Array<{ name: string; packageId: string | null; fields: string[] }>; retiredFieldNotice?: () => string | undefined; sealedOverlayReport?: () => void }> {
         let loaded = 0;
         let errors = 0;
         let invalid = 0;
+        /**
+         * [#47834] The rows whose content is not in the registry after this load,
+         * each with its address, so a caller about to act on "nothing declares
+         * this" can say which definition it did not read.
+         */
+        const notReadRows: Array<{ type: string; name: string; packageId: string | null }> = [];
+        const packageIdOf = (record: { package_id?: unknown }): string | null =>
+            typeof record.package_id === 'string' && record.package_id !== '' ? record.package_id : null;
+        const notRead = (record: { type?: unknown; name?: unknown; package_id?: unknown }): void => {
+            notReadRows.push({ type: pluralToSingular(String(record.type)), name: String(record.name), packageId: packageIdOf(record) });
+        };
+        /**
+         * [#47834] The object rows this loop skips because a package ships the
+         * object (`isUnservedSealedOverlay`), each with the fields it declares:
+         * their columns are in the table, with values, and nothing served names them.
+         */
+        const unservedObjects: Array<{ name: string; packageId: string | null; fields: string[] }> = [];
+        const notServed = (record: { type?: unknown; name?: unknown; package_id?: unknown; metadata?: unknown }): void => {
+            try {
+                const body = (typeof record.metadata === 'string' ? JSON.parse(record.metadata) : record.metadata) as { fields?: unknown } | null;
+                const fields = body?.fields ?? {};
+                unservedObjects.push({
+                    name: String(record.name), packageId: packageIdOf(record),
+                    fields: Array.isArray(fields) ? fields.flatMap((f) => (typeof f?.name === 'string' ? [f.name] : [])) : Object.keys(fields),
+                });
+            } catch {
+                notRead(record);
+            }
+        };
         /** The rows whose text names a field the platform no longer adds, kept for `retiredFieldNotice`. */
         const namingRetired: any[] = [];
         /** #5897 — see the TSDoc: set only on the non-benign outer-catch branch. */
@@ -1809,7 +1840,10 @@ export class ProtocolDiffDeleteLoadFacet {
                             if (servedInOwnPackageSlot(host, normalizedType, recordName, record.package_id)) ownSlotCensus = record;
                             else sealedOverlays.push(record);
                         }
-                        if (normalizedType === 'object') continue;
+                        if (normalizedType === 'object') {
+                            notServed(record);
+                            continue;
+                        }
                     }
                     if (mayNameRetiredField(normalizedType, record.metadata)) namingRetired.push(record);
                     // [ADR-0168 D4.7] A pair adjustment row whose body cannot be
@@ -1847,6 +1881,7 @@ export class ProtocolDiffDeleteLoadFacet {
                                 : serveUnreadableStoredPermissionExtension(registry, record.name, boundPackageOf(record.package_id), unreadable, unreadablePermissionExtensionNames(data));
                     if (servedClosed !== undefined) {
                         console.error(servedClosed.line);
+                        notRead(record);
                         if (servedClosed.closed) {
                             invalid++;
                             loaded++;
@@ -1905,8 +1940,8 @@ export class ProtocolDiffDeleteLoadFacet {
                                 `[Protocol] [metadata_spec_invalid] stored ${normalizedType}/${record.name} fails the ` +
                                 `current spec schema even after conversion` +
                                 (first ? ` (${first.path || '<root>'}: ${first.message})` : '') +
-                                `. Registered anyway so it stays serveable and fixable — correct it in Studio ` +
-                                `(the read carries the full _diagnostics), or delete the sys_metadata row.`,
+                                `. Registered anyway so it stays serveable and fixable. ` +
+                                storedSpecInvalidRemedy(normalizedType, record),
                             );
                         }
                     }
@@ -2025,10 +2060,21 @@ export class ProtocolDiffDeleteLoadFacet {
                             )
                             : undefined;
                         if (kernelLine !== undefined) console.error(kernelLine);
+                        // [#47834] The registry takes no extension without a package. No door
+                        // stores such a row, so it is a damaged one, and its fields are missing.
+                        if (!hydrated && normalizedType === OBJECT_EXTENSION_TYPE) {
+                            notRead(record);
+                            console.error(
+                                `[Protocol] stored object_extension/${record.name} is NOT registered: its package_id is ` +
+                                'empty, and an extension belongs to a package. The fields it adds are missing from the ' +
+                                'object. Set package_id to the customization package it was saved in (<app id>.custom).',
+                            );
+                        }
                     }
                     loaded++;
                 } catch (e) {
                     errors++;
+                    notRead(record);
                     // [#32692] A held census entry whose row the hydration threw on is named after all.
                     if (ownSlotCensus !== undefined) sealedOverlays.push(ownSlotCensus);
                     if (pluralToSingular(record.type) === OBJECT_EXTENSION_TYPE) {
@@ -2133,8 +2179,9 @@ export class ProtocolDiffDeleteLoadFacet {
                 );
             }
         }
-        const held = sealedOverlayReport === undefined ? {} : { sealedOverlayReport };
-        if (namingRetired.length === 0) return { loaded, errors, invalid, storeUnavailable, ...held };
+        // What this load left out, and the report it holds back (absent when no row is a candidate).
+        const leftOut = { notRead: notReadRows, unservedObjects, ...(sealedOverlayReport === undefined ? {} : { sealedOverlayReport }) };
+        if (namingRetired.length === 0) return { loaded, errors, invalid, storeUnavailable, ...leftOut };
         // There only when a row's text names a field the platform no longer adds.
         // Answers the one line to log about the row rules, views and flows whose
         // object does not have the field, or `undefined` when every object does.
@@ -2149,13 +2196,14 @@ export class ProtocolDiffDeleteLoadFacet {
                 },
                 record.metadata, host.engine.registry,
             )));
-        return { loaded, errors, invalid, storeUnavailable, retiredFieldNotice, ...held };
+        return { loaded, errors, invalid, storeUnavailable, ...leftOut, retiredFieldNotice };
     }
 
     /** The body of `ObjectStackProtocolImplementation#findReferencesToMeta`; the method's docblock there is its contract. */
     static async findReferencesToMeta(host: Pick<ProtocolHost, 'getMetaItems'>, request: {
             type: string;
             name: string;
+            caller?: unknown;
         }): Promise<{
             references: Array<{
                 type: string;
@@ -2311,7 +2359,10 @@ export class ProtocolDiffDeleteLoadFacet {
         // set whose only rule for an object was a field rule was missing here,
         // and the "Used by" panel could clear that object for deletion.
         const compositeSites = REFERENCE_SITES.compositeKeyByTarget.get(singularTarget) ?? [];
-        if (sites.length === 0 && compositeSites.length === 0) {
+        // [#47900] `connector` is no declared type, so neither map above holds a
+        // site for it and its answer was `[]` while a flow called it.
+        const connectorSites = singularTarget === 'connector' ? CONNECTOR_REFERENCE_SITES : undefined;
+        if (sites.length === 0 && compositeSites.length === 0 && !connectorSites) {
             return { references: [] };
         }
 
@@ -2339,11 +2390,22 @@ export class ProtocolDiffDeleteLoadFacet {
             separators.set(site.property, site.separator);
             if (!propertiesByFromType.has(site.fromType)) propertiesByFromType.set(site.fromType, new Map());
         }
+        for (const fromType of connectorSites?.keys() ?? []) {
+            if (!propertiesByFromType.has(fromType)) propertiesByFromType.set(fromType, new Map());
+        }
         const matchers = [...propertiesByFromType].map(([fromType, properties]) => ({
             fromType,
             properties,
             separators: separatorsByFromType.get(fromType),
+            connectorSite: connectorSites?.get(fromType),
         }));
+
+        // The stored types this caller may not read (the `/meta` doors' own row,
+        // `STORED_METADATA_TYPE_READ_CAPABILITIES`). An item of one still counts
+        // as a use, so the answer is never empty for a target in use, but its
+        // row names no item: `name` is empty and there is no label. An absent
+        // caller holds nothing.
+        const withheldTypes = new Set(storedMetadataTypesWithheldFrom(request.caller));
 
         const seen = new Set<string>(); // dedup key: `${fromType}|${itemName}|${path}`
         const out: Array<{ type: string; name: string; label?: string; path: string; kind: string }> = [];
@@ -2382,6 +2444,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 const result = await host.getMetaItems({
                     type: matcher.fromType,
                 });
+                const withheld = withheldTypes.has(matcher.fromType);
                 const items = (result?.items ?? []) as unknown[];
                 for (const raw of items) {
                     if (!raw || typeof raw !== 'object') continue;
@@ -2392,6 +2455,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     const isSelfReference = matcher.fromType === singularTarget && sourceName === targetName;
                     const hits = collectReferenceHits(raw, matcher.properties, targetName);
                     if (matcher.separators) hits.push(...collectCompositeKeyHeadHits(raw, matcher.separators, targetName));
+                    if (matcher.connectorSite) hits.push(...collectConnectorReferenceHits(raw, matcher.connectorSite, targetName));
                     for (const { path, property } of hits) {
                         // An item naming ITSELF through a scalar property is
                         // the item, not a dependent. Collection-valued paths
@@ -2399,17 +2463,20 @@ export class ProtocolDiffDeleteLoadFacet {
                         // many (an object's own field pointing back at it) is
                         // a real edge an admin needs to see before a delete.
                         if (isSelfReference && !path.includes('[]') && !path.includes('{}')) continue;
-                        const key = `${matcher.fromType}|${sourceName}|${path}`;
+                        // One row per path for a withheld type, however many
+                        // items hold it: the count is not told either.
+                        const servedName = withheld ? '' : sourceName;
+                        const key = `${matcher.fromType}|${servedName}|${path}`;
                         if (seen.has(key)) continue;
                         seen.add(key);
-                        const label = (raw as any).label as string | undefined;
+                        const label = withheld ? undefined : (raw as any).label as string | undefined;
                         // `kind` is a human label for the edge, derived from the
                         // property that produced it rather than hand-written per
                         // row — a curated label is the same maintenance debt as
                         // a curated path, one field over.
                         out.push({
                             type: matcher.fromType,
-                            name: sourceName,
+                            name: servedName,
                             ...(label ? { label } : {}),
                             path,
                             kind: `${matcher.fromType} ${property}`,

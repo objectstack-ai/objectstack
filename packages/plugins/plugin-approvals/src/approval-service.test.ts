@@ -2102,7 +2102,7 @@ describe('ApprovalService (node era)', () => {
       const id = await openOn(['u9']);
       await expectRefusedUnchanged(
         id, svc.reassign(id, { actorId: 'u9', to: 'position:finance' }, asUser('u9')),
-        /^VALIDATION_FAILED: cannot reassign to 'position:finance' — no one holds position 'finance' in this request's organization\./,
+        /^VALIDATION_FAILED: cannot reassign to 'position:finance' — no one holds position 'finance' in this request's organization, not counting anyone whose account is banned\./,
         ['u9'],
       );
     });
@@ -2784,7 +2784,7 @@ describe('ApprovalService (node era)', () => {
       const team = await overdueReassign('team:night_shift');
       await expectKeptAndNotified(team, 'team:night_shift', 'it is a slot literal no approver acts under, so no one could ever decide the request.');
       const ghost = await overdueReassign('position:ghost', 'opp2');
-      await expectKeptAndNotified(ghost, 'position:ghost', 'no one holds position \'ghost\' in this request\'s organization.');
+      await expectKeptAndNotified(ghost, 'position:ghost', 'no one holds position \'ghost\' in this request\'s organization, not counting anyone whose account is banned.');
     });
 
     it('a failed sys_user read moves nothing and records nothing, so the next sweep escalates', async () => {
@@ -8018,8 +8018,9 @@ describe('ApproverHolders — the service\'s one holders module', () => {
     ];
     expect(moved.map((f) => f.object)).toEqual([
       'sys_user', 'sys_member',
-      'sys_user_position', 'sys_member', 'sys_member',
-      'sys_member',
+      // [#47939] Each group's people are asked about a ban in one read.
+      'sys_user_position', 'sys_member', 'sys_user', 'sys_member',
+      'sys_member', 'sys_user',
       'sys_user', 'sys_member',
       'sys_member',
     ]);

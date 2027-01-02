@@ -32,11 +32,13 @@ import { inboxPagePath } from '../../views/inbox/inboxPageModel.js';
 import { openInboxNotification } from '../../layout/openInboxNotification.js';
 import { isApprovalsInboxLink } from '../../utils/appRoute.js';
 import type { useHomeInbox } from '../../hooks/useHomeInbox.js';
+import type { InfoRequestedOfMe } from '../../hooks/useInfoRequestedOfMe.js';
 import { ConnectAssistantCard } from '../home/ConnectAssistantCard.js';
 import { HomeGreeting } from '../home/HomeGreeting.js';
 import type { HomeRecentRows } from '../home/useHomeRecentRows.js';
 import {
   HomeActivity,
+  HomeAnswersColumn,
   HomeApprovalsColumn,
   HomeContinue,
   HomeNotificationsColumn,
@@ -71,6 +73,8 @@ export interface WorkbenchHomeData {
   inbox: HomeInbox;
   /** Whether the 待审批 column is drawn (objectstack#40264). */
   approvalsShown: boolean;
+  /** The person's own requests that wait for their answer (objectstack#47919). */
+  answers: InfoRequestedOfMe;
   markNotificationRead: (id: string) => void | Promise<void>;
   hostAppSegment: string;
   approvalsHostSegment: string;
@@ -86,6 +90,7 @@ export type WorkbenchHomeBlock = (data: WorkbenchHomeData) => ReactNode;
 
 function TodayBlock(data: WorkbenchHomeData): ReactNode {
   const { t, navigate, inbox, approvalsShown, hostAppSegment, approvalsHostSegment, approvalsInboxPath } = data;
+  const answers = approvalsShown && data.answers.requests.length > 0 ? data.answers : null;
   const todayColumns = (approvalsShown ? 1 : 0) + (inbox.notificationsReadable ? 1 : 0);
   if (todayColumns === 0) return null;
   return (
@@ -93,6 +98,17 @@ function TodayBlock(data: WorkbenchHomeData): ReactNode {
       <h2 id="workbench-today-title" className="mb-2 text-sm font-medium tracking-tight">
         {t('workbench.today.title', { defaultValue: 'Today' })}
       </h2>
+      {answers && (
+        <div className="mb-3">
+          <HomeAnswersColumn
+            requests={answers.requests}
+            total={answers.total}
+            onViewAll={() => navigate(`${approvalsInboxPath}?scope=submitted`)}
+            onOpen={(r) => navigate(`${approvalsInboxPath}?request=${encodeURIComponent(r.id)}`)}
+            t={t}
+          />
+        </div>
+      )}
       <div
         className={cn(
           // Side by side, the columns stretch to one height, at least a header
@@ -149,8 +165,10 @@ function TodayBlock(data: WorkbenchHomeData): ReactNode {
 const BLOCKS: Readonly<Record<string, WorkbenchHomeBlock>> = {
   'workbench:greeting': ({ summary, customize, sidebarExpand, t }) =>
     customize || sidebarExpand ? (
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 items-start gap-2 [&>button]:mt-0.5">
+      // The buttons take a line of their own once the greeting has less than
+      // 14rem left beside them.
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-[1_1_14rem] items-start gap-2 [&>button]:mt-0.5">
           {sidebarExpand}
           <HomeGreeting summary={summary} t={t} />
         </div>

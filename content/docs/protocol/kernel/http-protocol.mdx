@@ -995,6 +995,11 @@ Content-Type: application/json
   fails, all are rolled back (commit-all-or-nothing). The batch is always
   atomic; an explicit `"atomic": false` is rejected with `400 BATCH_NOT_ATOMIC`
   (use `POST /data/{object}/batch` for a non-atomic per-object batch)
+- That transaction covers the **default datasource** only. An operation on an
+  object of another datasource, such as an external table, is refused with
+  `400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`, and nothing is written. Send its
+  writes in requests of their own: one record at a time, or with
+  `POST /data/{object}/batch` without `options.atomic`
 - Every operation is subject to the **same per-object API-exposure gate** as the
   single-record routes, enforced before the transaction opens: an object with
   `enable.apiEnabled: false` returns `404 OBJECT_API_DISABLED`, and an action
@@ -1550,7 +1555,7 @@ GET /api/data/account?select=id,name,status
 const res = await fetch('/api/data/task');
 const { records } = await res.json();
 for (const task of records) {
-  task.assignee = await fetch(`/api/data/user/${task.assignee_id}`);
+  task.assignee = await fetch(`/api/data/sys_user/${task.assignee_id}`);
 }
 ```
 

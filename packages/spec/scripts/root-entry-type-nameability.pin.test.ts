@@ -97,7 +97,6 @@
  * — the other consumer-shaped gates that read the built dist.
  */
 
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -107,6 +106,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { inspectDistFreshness } from './lib/dist-freshness';
+import { spawnScript } from './lib/spawn-with-limit';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PKG_DIR = path.resolve(HERE, '..');
@@ -182,11 +182,13 @@ function writeProgram(program: Program): void {
 function runTsc(program: Program): { code: number; output: string } {
   const require = createRequire(import.meta.url);
   const tscBin = require.resolve('typescript/bin/tsc');
-  const res = spawnSync(
-    process.execPath,
-    [tscBin, '--pretty', 'false', '-p', path.join(sandbox, program.tsconfigName)],
-    { cwd: sandbox, encoding: 'utf-8' },
+  // In the package: `spawnScript` finds tsx from its `cwd`, and the sandbox has none.
+  const res = spawnScript(
+    tscBin,
+    ['--pretty', 'false', '-p', path.join(sandbox, program.tsconfigName)],
+    { cwd: PKG_DIR },
   );
+  if (res.error) throw res.error;
   return { code: res.status ?? 1, output: `${res.stdout ?? ''}${res.stderr ?? ''}` };
 }
 

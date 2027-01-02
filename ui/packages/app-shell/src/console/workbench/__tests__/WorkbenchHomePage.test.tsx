@@ -30,6 +30,7 @@ vi.mock('react-router-dom', async () => {
   return {
     useNavigate: () => navigate,
     useParams: () => ({ appName: 'workbench' }),
+    useLocation: () => ({ pathname: '/apps/com.objectstack.workbench/component/workbench/home' }),
     Link: ({ to, ...rest }: { to: string } & Record<string, unknown>) => createElement('a', { ...rest, href: to }),
   };
 });
@@ -155,9 +156,12 @@ vi.mock('../../../hooks/useHomeInbox', () => ({
     activity: { value: [], status: 'ready', readable: viewer.activityReadable },
   }),
 }));
+let answersFixture: { value: { requests: any[]; total: number }; status: string; readable: boolean };
+vi.mock('../../../hooks/useInfoRequestedOfMe', () => ({ useInfoRequestedOfMe: () => answersFixture }));
+let aiServed = true;
 vi.mock('../../../hooks/useAiSurface', () => ({
   resolveAiApiBase: () => '',
-  useAiSurfaceEnabled: () => ({ enabled: true, buildServed: false, loading: false }),
+  useAiSurfaceEnabled: () => ({ enabled: aiServed, buildServed: false, loading: false }),
 }));
 vi.mock('../../../preview/usePublishAllDrafts', () => ({
   usePublishAllDrafts: () => ({ publishAll: async () => ({ ok: true }), publishing: false }),
@@ -173,6 +177,7 @@ vi.mock('../../../runtime-config', () => ({
 vi.mock('../../../hooks/useInboxBell', () => ({ useInboxBell: () => ({ markRead: vi.fn() }) }));
 vi.mock('../../deployment-notice/DeploymentNotice', () => ({ DeploymentNotice: () => null }));
 // Its entries are `HomeMenuBlock-46639`'s; here only where the home draws it.
+vi.mock('../../../layout/HelpMenu', () => ({ HelpMenu: () => <button type="button" data-testid="help-stub" /> }));
 vi.mock('../HomeMenuBlock', () => ({ HomeMenuBlock: () => <nav data-testid="home-menu-stub" /> }));
 vi.mock('../../home/ConnectAssistantCard', () => ({ ConnectAssistantCard: () => null }));
 vi.mock('../../home/RecoveryPasswordReminder', () => ({ RecoveryPasswordReminder: () => null }));
@@ -210,7 +215,7 @@ import { WORKBENCH_HOME_BLOCK_TYPES, workbenchHomeBlock, workbenchHomeLayout } f
 import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES, CHAT_COMPOSER_MAX_FILE_SIZE } from '@object-ui/plugin-chatbot/core';
 import { DOCK_GRID_MAX_APPS, DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
 import { SidebarProvider } from '@object-ui/components';
-import { ShellPageActionsScope, ShellSidebarExpandFallback } from '../../../layout/ShellPageActions';
+import { ShellAssistantFallback, ShellPageActionsScope, ShellSidebarExpandFallback } from '../../../layout/ShellPageActions';
 import { ChatDockControlProvider, type ChatDockControl } from '../../../layout/chatDockControl';
 import { getAppComponent } from '../../../services/componentRegistry';
 import '../../../services/builtinComponents';
@@ -243,6 +248,7 @@ beforeEach(() => {
   viewer.notificationsReadable = true;
   viewer.activityReadable = false;
   studioEntry = null;
+  aiServed = true;
   appsFixture = [SETUP, WORKBENCH, CRM];
   metadataLoading = false;
   pagesFixture = [WORKBENCH_HOME_PAGE];
@@ -251,6 +257,7 @@ beforeEach(() => {
   agentsFixture = [{ name: 'ask' }];
   buildCapable = false;
   approvalsWaiting = 2;
+  answersFixture = { value: { requests: [], total: 0 }, status: 'ready', readable: true };
   recentFixture = [SALES_DASHBOARD];
   navigate.mockReset();
   openCommandPalette.mockReset();
@@ -291,6 +298,39 @@ function sectionOrder(): string[] {
     .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
     .map((n) => n.getAttribute('data-testid')!);
 }
+
+describe('a request of the person that waits for their answer (objectstack#47919)', () => {
+  const ASKED = { id: 'mine', processLabel: 'Expense', recordTitle: 'Hotel', createdAt: undefined };
+
+  it('is listed first in the day, opens the request, and the greeting no longer says that nothing waits', () => {
+    approvalsWaiting = 0;
+    answersFixture = { value: { requests: [ASKED], total: 1 }, status: 'ready', readable: true };
+    render(<WorkbenchHomePage />);
+
+    expect(screen.getByTestId('home-work-summary')).toHaveTextContent('home.summary.answerAwaited');
+    const row = screen.getByTestId('home-my-work-answer-row');
+    expect(row).toHaveTextContent('Expense · Hotel');
+    expect(row).toHaveTextContent('home.myWork.answersHint');
+    const approvals = screen.getByTestId('home-my-work-approvals');
+    expect(row.compareDocumentPosition(approvals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(row);
+    expect(navigate).toHaveBeenLastCalledWith(expect.stringMatching(/\/system\/approvals\?request=mine$/));
+    fireEvent.click(screen.getByTestId('home-my-work-answers-view-all'));
+    expect(navigate).toHaveBeenLastCalledWith(expect.stringMatching(/\/system\/approvals\?scope=submitted$/));
+  });
+
+  it('CONTROL: with none the section is not drawn; while unread nothing is claimed', () => {
+    approvalsWaiting = 0;
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('home-my-work-answers')).toBeNull();
+    expect(screen.getByTestId('home-work-summary')).toHaveTextContent('home.summary.none');
+    cleanup();
+    answersFixture = { ...answersFixture, status: 'loading' };
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByText(/home\.summary/)).toBeNull();
+  });
+});
 
 describe('WorkbenchHomePage', () => {
   it('is the component registered as workbench:home', () => {
@@ -392,7 +432,7 @@ describe('WorkbenchHomePage', () => {
     studioEntry = { path: '/studio/com.objectstack.workbench', posture: 'view' };
     const second = render(<WorkbenchHomePage />);
     const button = screen.getByTestId('workbench-customize-home');
-    expect(button.parentElement).toContainElement(screen.getByTestId('home-work-summary'));
+    expect(button.parentElement?.parentElement).toContainElement(screen.getByTestId('home-work-summary'));
     // The home's own page in the page editor, not the package's overview.
     expect(studioEntryAsked).toBe('/studio/com.objectstack.workbench/metadata/page/workbench_home');
     second.unmount();
@@ -1412,5 +1452,60 @@ describe('WorkbenchHomePage: the collapsed sidebar\'s button never lies over the
     setViewportWidth(1280);
     renderCollapsed(true);
     expect(screen.queryByTestId('shell-sidebar-expand')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#48306 — the shell pins 「Ask AI」 at the page's top end corner
+ * unless the page draws the shell's group, and 「Customize home」 sits there.
+ */
+describe('WorkbenchHomePage: the floating Ask AI never lies over Customize home (objectstack#48306)', () => {
+  const fallback = () => screen.queryByTestId('shell-assistant-fallback');
+  const group = () => screen.queryByTestId('shell-page-actions');
+  function renderInShell() {
+    return render(
+      <ShellPageActionsScope>
+        <ShellAssistantFallback />
+        <WorkbenchHomePage />
+      </ShellPageActionsScope>,
+    );
+  }
+
+  beforeEach(() => {
+    studioEntry = { path: '/studio/com.objectstack.workbench', posture: 'edit' };
+  });
+
+  it.each([1024, 1280, 1440])('at %i px Ask AI stands beside the button, and the floating one is gone', (width) => {
+    setViewportWidth(width);
+    renderInShell();
+    expect(fallback()).toBeNull();
+    expect(screen.getAllByTestId('topbar-ai-assistant')).toHaveLength(1);
+    expect(group()).toContainElement(screen.getByTestId('topbar-ai-assistant'));
+    expect(screen.getByTestId('workbench-customize-home').parentElement).toContainElement(group());
+  });
+
+  it('a page without the greeting keeps them apart too', () => {
+    setViewportWidth(1280);
+    pagesFixture = [{ ...WORKBENCH_HOME_PAGE, regions: WORKBENCH_HOME_PAGE.regions.slice(1) }];
+    renderInShell();
+    expect(fallback()).toBeNull();
+    expect(screen.getByTestId('workbench-customize-home').parentElement).toContainElement(group());
+  });
+
+  it('a member without Customize home keeps the floating Ask AI and gets no group', () => {
+    setViewportWidth(1280);
+    studioEntry = null;
+    renderInShell();
+    expect(fallback()).toBeInTheDocument();
+    expect(group()).toBeNull();
+  });
+
+  it('without AI, Customize home stands alone', () => {
+    setViewportWidth(1280);
+    aiServed = false;
+    renderInShell();
+    expect(screen.getByTestId('workbench-customize-home')).toBeInTheDocument();
+    expect(fallback()).toBeNull();
+    expect(group()).toBeNull();
   });
 });

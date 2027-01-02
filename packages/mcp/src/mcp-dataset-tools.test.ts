@@ -347,12 +347,14 @@ describe('[ADR-0149 D2] the stdio bridge\'s dataset members', () => {
     expect(executor.queryDataset).toHaveBeenCalledWith(input, PRINCIPAL);
     expect(bound.at(-1).maxQueryLimit).toBe(9);
     expect(await bound[0].loadDatasets(PRINCIPAL)).toEqual(SAVED);
+    expect(await bound[0].loadDatasetsAsWritten(PRINCIPAL)).toEqual(SAVED);
   });
 
   it('reads the metadata service on a host with no merged read', async () => {
     const { deps, service, bound, metadataService } = stdioHarness(undefined);
     createStdioDataBridge({ ...deps, datasetTools: service }).datasetToolDefinitions!();
     expect(await bound[0].loadDatasets(PRINCIPAL)).toEqual(SAVED);
+    expect(await bound[0].loadDatasetsAsWritten(PRINCIPAL)).toEqual(SAVED);
     expect(metadataService.list).toHaveBeenCalledWith('dataset');
   });
 });
@@ -461,6 +463,16 @@ describe('[#34919] nextStep and sourceLine reach the client unchanged, one sente
   const PRINCIPAL = { userId: 'u_key', tenantId: 'org_1', locale: 'zh-CN' };
   const OBJECTS: Record<string, { fields: Record<string, { type: string }> }> = {
     crm_opportunity: { fields: { id: { type: 'text' }, stage: { type: 'text' }, amount: { type: 'number' } } },
+    hr_expense: { fields: { id: { type: 'text' }, kind: { type: 'text' }, cost: { type: 'number' } } },
+  };
+  /** A dataset the terms below lead to nothing in. */
+  const EXPENSES = {
+    name: 'expense_metrics',
+    label: 'Expense Metrics',
+    description: 'What people claimed.',
+    object: 'hr_expense',
+    dimensions: [{ name: 'kind', label: 'Kind', field: 'kind', type: 'string' }],
+    measures: [{ name: 'total_cost', label: 'Total Cost', aggregate: 'sum', field: 'cost' }],
   };
   const METRICS = {
     name: 'crm_opportunity_metrics',
@@ -495,8 +507,8 @@ describe('[#34919] nextStep and sourceLine reach the client unchanged, one sente
   }
 
   /** The HTTP door's bridge members over the executor, as the runtime binds them to the request's principal. */
-  function httpBridge(service: AnalyticsService): McpDataBridge {
-    const executor = () => service.datasetTools({ loadDatasets: async () => [METRICS] });
+  function httpBridge(service: AnalyticsService, saved: unknown[] = [METRICS]): McpDataBridge {
+    const executor = () => service.datasetTools({ loadDatasets: async () => saved });
     const bridge = makeBridge();
     bridge.listDatasets = (input) => executor().listDatasets(input, PRINCIPAL as never);
     bridge.queryDataset = (input) => executor().queryDataset(input, PRINCIPAL as never);
@@ -504,11 +516,11 @@ describe('[#34919] nextStep and sourceLine reach the client unchanged, one sente
     return bridge;
   }
 
-  function stdioBridge(service: AnalyticsService) {
+  function stdioBridge(service: AnalyticsService, saved: unknown[] = [METRICS]) {
     return createStdioDataBridge({
       engine: {} as any,
       metadataService: { list: async () => [] } as any,
-      protocol: () => ({ getMetaItems: async () => ({ items: [METRICS] }) }) as any,
+      protocol: () => ({ getMetaItems: async () => ({ items: saved }) }) as any,
       resolvePrincipal: async () => PRINCIPAL as any,
       datasetTools: service as unknown as StdioDatasetToolsService,
     });
@@ -527,6 +539,35 @@ describe('[#34919] nextStep and sourceLine reach the client unchanged, one sente
     expect(direct.nextStep).toMatchObject({ decision: 'one_measure', terms: ['商机金额'] });
     expect(viaStdio.nextStep).toEqual(viaHttp.nextStep);
     expect(ListDatasetsOutputSchema.safeParse(viaHttp).success).toBe(true);
+  });
+
+  it('list_datasets: a dataset the terms lead to nothing in is short on both doors, and whole again without terms', async () => {
+    const service = await wiredService();
+    const saved = [METRICS, EXPENSES];
+    const runtime = new MCPServerRuntime({ name: 't', version: '1.0.0' });
+    const input = { terms: ['商机金额'] };
+    const json = await callTool(runtime, httpBridge(service, saved), LIST_DATASETS_TOOL_NAME, input);
+    const viaHttp = JSON.parse(json.result!.content[0].text) as ListDatasetsOutput;
+    const viaStdio = await stdioBridge(service, saved).listDatasets!(input);
+    const [reached, other] = viaHttp.datasets;
+    expect(reached.short).toBeUndefined();
+    expect(reached.measures.map((m) => m.name)).toEqual(['opp_count', 'total_amount']);
+    expect(other).toEqual({
+      name: 'expense_metrics', label: 'Expense Metrics', object: 'hr_expense',
+      short: { measures: ['Total Cost'] }, dimensions: [], measures: [], matches: [],
+    });
+    expect(viaHttp.shortNote).toEqual(expect.any(String));
+    expect(viaStdio).toEqual(viaHttp);
+    expect(ListDatasetsOutputSchema.safeParse(viaHttp).success).toBe(true);
+
+    for (const whole of [
+      JSON.parse((await callTool(runtime, httpBridge(service, saved), LIST_DATASETS_TOOL_NAME, {})).result!.content[0].text) as ListDatasetsOutput,
+      await stdioBridge(service, saved).listDatasets!({}),
+    ]) {
+      expect(whole.shortNote).toBeUndefined();
+      expect(whole.datasets[1]).toMatchObject({ description: 'What people claimed.', measures: [{ name: 'total_cost' }] });
+      expect(whole.datasets[1].short).toBeUndefined();
+    }
   });
 
   it('query_dataset: the same sourceLine on both doors, the executor\'s answer unchanged', async () => {

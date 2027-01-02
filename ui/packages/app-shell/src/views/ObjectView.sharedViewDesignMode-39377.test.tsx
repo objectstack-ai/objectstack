@@ -36,6 +36,7 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act, waitFor, within, screen, fireEvent } from '@testing-library/react';
 import { Link, MemoryRouter, Routes, Route } from 'react-router-dom';
+import { toast } from 'sonner';
 // `ObjectView` reaches a dynamic `import('@objectstack/lint')`: pay its load at
 // collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
@@ -609,6 +610,45 @@ describe('objectstack#45521 — an installed app\'s shared view is changed for e
     expect(name).toBe(SHARED_NAME);
     expect(body).toMatchObject({ label: 'Team tasks', config: { ...AUTHORED.config, columns: ['name'] } });
     expect(options).toEqual({ mode: 'draft', ifNoneMatch: '*' });
+  });
+
+  /** The view of the workspace's own package with a column hidden, and `theirs` published of it before the bar's 「Save」. */
+  async function hideAmountOverTheirs(theirs: Record<string, unknown>) {
+    let live = { view: AUTHORED as Record<string, unknown>, version: 'live-1' };
+    meta.client.layered.mockImplementation(async () => ({ code: null, overlay: live.view, effective: live.view, draft: null, overlayVersion: live.version }));
+    mount(SHARED_NAME, { designMode: true, served: { ...SERVED, _packageId: CUSTOM_PACKAGE } });
+    await waitFor(() => expect(listProps.current).not.toBeNull());
+    await hideAmount();
+    await openSaveMenu();
+    fireEvent.click(await screen.findByTestId('list-draft-save-to-view'));
+    await waitFor(() => expect(barSave()).toBeEnabled());
+    live = { view: { ...AUTHORED, ...theirs }, version: 'live-2' };
+    await act(async () => {
+      fireEvent.click(barSave());
+    });
+  }
+
+  it('where both changed the columns, the side that is chosen goes live (ADR-0171 D5)', async () => {
+    await hideAmountOverTheirs({ config: { ...AUTHORED.config, columns: ['name', 'amount', 'owner'] } });
+    fireEvent.click(await screen.findByTestId('live-clash-ours', {}, { timeout: 8000 }));
+    await waitFor(() => expect(meta.client.publish).toHaveBeenCalledWith('view', SHARED_NAME, { ifMatch: 'live-2', draftVersion: 'draft-1' }));
+    expect((meta.client.save.mock.calls[0] as unknown[])[2]).toMatchObject({ config: { ...AUTHORED.config, columns: ['name'] } });
+  });
+
+  it('what went live of it since it was read is saved with the columns, and a line says so (ADR-0171 D5)', async () => {
+    await hideAmountOverTheirs({ description: 'Tasks nobody has closed' });
+    await waitFor(() => expect(meta.client.publish).toHaveBeenCalledWith('view', SHARED_NAME, { ifMatch: 'live-2', draftVersion: 'draft-1' }));
+    expect((meta.client.save.mock.calls[0] as unknown[])[2]).toMatchObject({
+      label: 'Team tasks', description: 'Tasks nobody has closed', config: { ...AUTHORED.config, columns: ['name'] },
+    });
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith('Saved together with changes made elsewhere', { description: 'Description' }), { timeout: 8000 });
+  });
+
+  it('…and where the server refuses the two together, a line says what came in (ADR-0171 D5)', async () => {
+    meta.client.publish.mockRejectedValueOnce(Object.assign(new Error('config.columns[1]: no such field'), { status: 422 }));
+    await hideAmountOverTheirs({ description: 'Tasks nobody has closed' });
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith('What was refused also held changes made elsewhere', { description: 'Description' }), { timeout: 8000 });
+    await waitFor(() => expect(barSave()).toBeEnabled());
   });
 
   it('a view customized before is saved over that customization, whose base version is kept', async () => {

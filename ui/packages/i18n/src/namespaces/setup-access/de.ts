@@ -1220,7 +1220,7 @@ const de = {
         celOptionalRead: "„{{reference}}“ ist ein optionaler Lesezugriff, der möglicherweise keinen Wert liefert. {{operator}} lässt sich darauf nicht direkt anwenden.",
         celOptionalNullTest: "Schreiben Sie {{nullTest}}.",
         celOptionalGuard: "Sie können zuerst prüfen, ob ein Wert vorhanden ist: {{guarded}}. Setzen Sie den ursprünglichen Ausdruck in die Klammern und ersetzen Sie darin {{reference}} durch {{plain}}.",
-        celOptionalDefault: "Sie können einen Standardwert angeben: {{defaulted}}. Er gilt nur, wenn kein Wert vorhanden ist, nicht, wenn das Feld null enthält.",
+        celOptionalDefault: "Sie können einen Standardwert angeben: {{defaulted}}. Er gilt, wenn kein Wert vorhanden ist, und auch, wenn das Feld null enthält.",
       },
     },
     sharingRule: {

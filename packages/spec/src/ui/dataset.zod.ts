@@ -9,6 +9,7 @@ import { OverrideDeclarationFields } from '../kernel/override-declaration.zod';
 import { analyticsCarrierFilter } from './analytics-carrier-filter';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
 import { I18nLabelSchema } from './i18n.zod';
+import { DATASET_MEMBER_DESCRIPTION_MAX_LENGTH } from './dataset-member-description-limit';
 import { AggregationFunction, DateGranularity } from '../data/query.zod';
 import {
   ANALYTICS_BASE_COLUMN,
@@ -122,7 +123,6 @@ const DATASET_POLARITY_NOT_A_FLAG =
  */
 const DATASET_SYNONYM_MAX_LENGTH = 60;
 const DATASET_MEMBER_SYNONYMS_MAX = 20;
-const DATASET_MEMBER_DESCRIPTION_MAX_LENGTH = 500;
 
 /**
  * [ADR-0149 D1/D3] The ONE normalization a vocabulary term is compared under —

@@ -326,6 +326,8 @@ interface DatasetToolCopy {
    */
   readonly notHereTail: string;
   readonly partialTail: string;
+  /** `shortNote`: what a `short` entry leaves out, and how to get it whole. */
+  readonly shortNote: string;
   /** After a `one_measure` note: the left-out words with a measure among their candidates are asked about before use. */
   readonly leftCandidateTail: string;
   /** After a `one_measure` or `candidates_only` note: the left-out words with no measure and no reading fall back, labelled. */
@@ -333,6 +335,11 @@ interface DatasetToolCopy {
   readonly source: (measures: readonly string[], dataset: string, dimensions: readonly string[]) => string;
   /** One measure of the source line with the currency of its amounts; `null`: the organization has set none. */
   readonly sourceCurrency: (measure: string, currency: string | null) => string;
+  /**
+   * [#48112] After `source`: the same for several measures at once, separator
+   * included; all of the line's measures when none are named.
+   */
+  readonly sourceNoCurrency: (measures: readonly string[]) => string;
   /** [#42678] After `source`: the caller's runtime filter, its own separator included. */
   readonly sourceFilter: (filter: string) => string;
   /** [#42678] After `source`: the date windows, each `label` and its range, separator included. */
@@ -374,10 +381,12 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     noNumberTail: 'Only when the question has no word for a thing measured, ask the user which number they mean instead.',
     notHereTail: 'These tools show only what you may read: when something is in none of them, say you cannot see it and it may be hidden from you, never that it is not recorded.',
     partialTail: 'The catalogue was incomplete (see warning): a measure missing from this answer may still exist, so repeat the warning in the answer.',
+    shortNote: 'An entry with `short` gives only the labels of its measures: its dimensions, its description and the rest are left out. To get every entry whole, call list_datasets without terms.',
     leftCandidateTail: 'For each word above with possible readings that is the user\'s own, ask the user which one is meant before using it; do not pick one.',
     leftFallbackTail: 'For those words, use the object query tools (query_records, aggregate_records) and say in the answer that no governed metric was used for them.',
     source: (ms, ds, dims) => `${ms.length === 1 ? 'Metric' : 'Metrics'}: ${ms.join(', ')} (dataset: ${ds})${dims.length > 0 ? `; grouped by: ${dims.join(', ')}` : ''}`,
     sourceCurrency: (m, c) => `${m} (${c ?? 'default currency not set'})`,
+    sourceNoCurrency: (ms) => `; default currency not set${ms.length > 0 ? ` (${ms.join(', ')})` : ''}`,
     sourceFilter: (f) => `; filter: ${f}`,
     sourceWindows: (ws) => `; dates: ${ws.join(', ')}`,
     sourceRange: (start, end) => `${start} to ${end}`,
@@ -409,10 +418,12 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     noNumberTail: '只有当问题本身没有说要看哪个数字时，才改为问用户想看哪个数字。',
     notHereTail: '这些工具只显示你有权读取的内容：如果某项在哪个工具里都找不到，请说你看不到它、它可能对你隐藏，不要说它没有记录。',
     partialTail: '数据集目录不完整（见 warning）：这里没有列出的指标仍可能存在，请在回答中转述该警告。',
+    shortNote: '带 `short` 的数据集只列出其指标的名称，维度、说明等都已省略。不带 terms 调用 list_datasets 可得到每个数据集的完整内容。',
     leftCandidateTail: '上面有候选的词，如果就是用户的原话，先问用户指的是哪一个再使用；不要替用户选。',
     leftFallbackTail: '这些词改用对象查询工具（query_records、aggregate_records），并在回答中注明它们未使用治理指标（非指标口径）。',
     source: (ms, ds, dims) => `指标：${ms.join('、')}（数据集：${ds}）${dims.length > 0 ? `；维度：${dims.join('、')}` : ''}`,
     sourceCurrency: (m, c) => `${m}（${c ?? '未设置默认货币'}）`,
+    sourceNoCurrency: (ms) => `；未设置默认货币${ms.length > 0 ? `（${ms.join('、')}）` : ''}`,
     sourceFilter: (f) => `；筛选条件：${f}`,
     sourceWindows: (ws) => `；日期范围：${ws.join('、')}`,
     sourceRange: (start, end) => `${start} 至 ${end}`,
@@ -444,10 +455,12 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     noNumberTail: '只有當問題本身沒有說要看哪個數字時，才改為問使用者想看哪個數字。',
     notHereTail: '這些工具只顯示你有權讀取的內容：如果某項在哪個工具裡都找不到，請說你看不到它、它可能對你隱藏，不要說它沒有記錄。',
     partialTail: '資料集目錄不完整（見 warning）：這裡沒有列出的指標仍可能存在，請在回答中轉述該警告。',
+    shortNote: '帶 `short` 的資料集只列出其指標的名稱，維度、說明等都已省略。不帶 terms 呼叫 list_datasets 可取得每個資料集的完整內容。',
     leftCandidateTail: '上面有候選的詞，如果就是使用者的原話，先問使用者指的是哪一個再使用；不要替使用者選。',
     leftFallbackTail: '這些詞改用物件查詢工具（query_records、aggregate_records），並在回答中註明它們未使用治理指標（非指標口徑）。',
     source: (ms, ds, dims) => `指標：${ms.join('、')}（資料集：${ds}）${dims.length > 0 ? `；維度：${dims.join('、')}` : ''}`,
     sourceCurrency: (m, c) => `${m}（${c ?? '未設定預設貨幣'}）`,
+    sourceNoCurrency: (ms) => `；未設定預設貨幣${ms.length > 0 ? `（${ms.join('、')}）` : ''}`,
     sourceFilter: (f) => `；篩選條件：${f}`,
     sourceWindows: (ws) => `；日期範圍：${ws.join('、')}`,
     sourceRange: (start, end) => `${start} 至 ${end}`,
@@ -479,10 +492,12 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     noNumberTail: '質問そのものがどの数値も指していない場合に限り、代わりにどの数値を知りたいかユーザーに確認してください。',
     notHereTail: 'これらのツールが示すのは、あなたが閲覧できる内容だけです。どれにも見当たらないものは、見えず非表示の可能性があると伝え、記録されていないとは言わないでください。',
     partialTail: 'データセットのカタログは不完全です（warning を参照）：ここにない指標が存在する可能性があるため、回答でその警告を伝えてください。',
+    shortNote: '`short` が付いたデータセットは指標の名前だけを示し、ディメンションや説明などは省略しています。terms なしで list_datasets を呼び出すと、すべてのデータセットの全項目が返ります。',
     leftCandidateTail: '候補のある上記の語がユーザー自身の書いた語であれば、使う前にどれを指しているかユーザーに確認してください。代わりに選ばないでください。',
     leftFallbackTail: 'これらの語にはオブジェクトのクエリツール（query_records、aggregate_records）を使い、管理された指標を使っていないことを回答に明記してください。',
     source: (ms, ds, dims) => `指標：${ms.join('、')}（データセット：${ds}）${dims.length > 0 ? `；ディメンション：${dims.join('、')}` : ''}`,
     sourceCurrency: (m, c) => `${m}（${c ?? '既定の通貨は未設定'}）`,
+    sourceNoCurrency: (ms) => `；既定の通貨は未設定${ms.length > 0 ? `（${ms.join('・')}）` : ''}`,
     sourceFilter: (f) => `；条件：${f}`,
     sourceWindows: (ws) => `；期間：${ws.join('、')}`,
     sourceRange: (start, end) => `${start} から ${end} まで`,
@@ -815,6 +830,11 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
   return { decision, terms: reported.map((r) => r.term), note: sentences.join(copy.sentenceGap) };
 }
 
+/** `list_datasets`' `shortNote`, in the language its `nextStep` is written in. */
+export function datasetShortNote(locales: readonly (string | undefined)[]): string {
+  return COPY[datasetToolSentenceLocale(locales)].shortNote;
+}
+
 /**
  * [#42678] The longest `sourceLine` a filter may bring it to, the object
  * tools' budget for the same line (`SOURCE_LINE_MAX`, `@objectstack/mcp`). Only
@@ -851,7 +871,9 @@ const FILTERED_SOURCE_LINE_MAX = 280;
  * [#47750] `currencies` holds the currency of each measure that is an amount,
  * by the measure's name, written beside its label; `null` there says that the
  * organization has set no default currency. A measure it does not hold (a
- * count, a percentage) is written by its label alone.
+ * count, a percentage) is written by its label alone. [#48112] `null` for
+ * several measures is said once, after the groupings, beside their labels when
+ * the line also has a measure it does not hold for.
  */
 export function composeDatasetSourceLine(
   provenance: DatasetProvenance,
@@ -862,14 +884,17 @@ export function composeDatasetSourceLine(
   const windows = (provenance.dateRanges ?? []).map(({ label, dateRange }) => (
     `${label} ${typeof dateRange === 'string' ? dateRange : copy.sourceRange(dateRange[0], dateRange[1])}`
   ));
+  const unset = provenance.measures.filter(({ name }) => currencies.get(name) === null);
+  const once = unset.length > 1;
   const line = copy.source(
     provenance.measures.map(({ name, label }) => {
       const currency = currencies.get(name);
-      return currency === undefined ? label : copy.sourceCurrency(label, currency);
+      return currency === undefined || (once && currency === null) ? label : copy.sourceCurrency(label, currency);
     }),
     provenance.dataset.label,
     (provenance.dimensions ?? []).map((d) => d.label),
-  ) + (windows.length > 0 ? copy.sourceWindows(windows) : '');
+  ) + (once ? copy.sourceNoCurrency(unset.length === provenance.measures.length ? [] : unset.map((m) => m.label)) : '')
+    + (windows.length > 0 ? copy.sourceWindows(windows) : '');
   const close = provenance.scope === 'visible_to_you' ? copy.sourceRestricted : '';
   const filter = provenance.runtimeFilter;
   if (!isPlainRecord(filter) || Object.keys(filter).length === 0) return line + close;

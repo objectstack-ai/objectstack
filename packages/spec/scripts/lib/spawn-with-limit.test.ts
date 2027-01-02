@@ -52,6 +52,13 @@ describe('spawnScript (#47727)', () => {
     expect(run.stderr).toBe('err one\n');
   });
 
+  it('runs the child without the threads that `process.exit()` can wait for for ever (#48355)', () => {
+    const file = script('flags.ts', ['console.log(JSON.stringify(process.execArgv));', 'process.exit(0);']);
+    const run = spawnScript(file, [], { cwd: PKG });
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toContain('--single-threaded');
+  });
+
   it('stops a blocked child, says what it had printed, and leaves no process behind', async () => {
     // The child starts a second process that blocks as well, as
     // `check-skill-examples.ts` does with the compiler, and then blocks for ever.

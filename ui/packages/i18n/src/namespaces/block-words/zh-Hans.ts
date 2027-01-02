@@ -101,6 +101,15 @@ const zh = {
   navUnknownName: {
     reason: '此菜单项打不开：设置里用了不存在的名字“{{name}}”，请联系管理员修正。',
   },
+  delegationSaveQuestion: {
+    title: '不设结束时间，直接保存？',
+    now: '从现在起，直接指派给{{delegator}}的新审批都会转给{{delegate}}，直到你结束这条委派。',
+    from: '从 {{start}} 起，直接指派给{{delegator}}的新审批都会转给{{delegate}}，直到你结束这条委派。',
+    nowUnnamed: '从现在起，直接指派给你的新审批都会转给你选的人，直到你结束这条委派。',
+    fromUnnamed: '从 {{start}} 起，直接指派给你的新审批都会转给你选的人，直到你结束这条委派。',
+    save: '不设结束时间，直接保存',
+    setEnd: '设置结束时间',
+  },
 };
 
 export default zh;

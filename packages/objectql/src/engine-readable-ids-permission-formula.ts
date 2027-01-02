@@ -630,6 +630,9 @@ export async function resolveFormulaPermissions(
   }
 }
 
+/** How many unknown calendar codes one field's fault report names before it goes quiet. */
+const UNKNOWN_CALENDARS_REPORTED = 50;
+
 /**
  * [#22019] A formula field that did not evaluate, reported ONCE per
  * (object, field) per engine instance.
@@ -656,6 +659,10 @@ export async function resolveFormulaPermissions(
  * row, and a line per row is the volume that gets a log skimmed. A later
  * fault on the same pair is not re-reported, even with a different error —
  * the first line already names the field to fix.
+ *
+ * A working calendar's code that no calendar has is the exception (ADR-0157 D2):
+ * it can come from the record, so the field is not what to fix, and each code is
+ * said once per pair, up to {@link UNKNOWN_CALENDARS_REPORTED} of them.
  */
 export function reportFormulaFault(
   this: Pick<ReadableIdsPermissionFormulaHost, 'formulaFaultReported' | 'logger'>,
@@ -663,8 +670,14 @@ export function reportFormulaFault(
   field: string,
   error: EvalError,
 ): void {
-  const key = JSON.stringify([object, field]);
+  const pair = JSON.stringify([object, field]);
+  const key = error.unknownCalendar === undefined ? pair : `${pair}${JSON.stringify(error.unknownCalendar)}`;
   if (this.formulaFaultReported.has(key)) return;
+  if (key !== pair) {
+    let said = 0;
+    for (const known of this.formulaFaultReported) if (known !== pair && known.startsWith(pair)) said += 1;
+    if (said >= UNKNOWN_CALENDARS_REPORTED) return;
+  }
   this.formulaFaultReported.add(key);
   // The evaluator's message carries the source and a caret on the lines after
   // its first; the first line goes in the sentence, the whole of it in the meta.
@@ -674,7 +687,7 @@ export function reportFormulaFault(
     + `fault holds (${error.kind}: ${headline}). If the expression itself is at fault — an unknown `
     + 'function, a missing field — `os validate`, or a re-save of the object, refuses it with a located '
     + 'message; if it faults on some records\' values, guard the operands it reads. Reported once per '
-    + 'object and field per engine instance.',
+    + `object and field${key === pair ? '' : ' and calendar code'} per engine instance.`,
     { object, field, kind: error.kind, error: error.message },
   );
 }

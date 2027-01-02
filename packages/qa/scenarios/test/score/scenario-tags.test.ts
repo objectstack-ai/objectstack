@@ -786,6 +786,20 @@ describe('row-level security — each scoped persona kept to its rows by a route
     }
   });
 
+  it('[#47569] judges a yes/no field alone by the type the object declares', () => {
+    const withActive = (type: string) => richArtifact((stack) => {
+      stack.objects[0].sharingModel = 'public_read';
+      stack.objects[0].fields.active = { type };
+      stack.permissions[0].rowLevelSecurity = [{ ...ownProjects, using: 'active && owner == current_user.id' }];
+    });
+    expect(rowTags(withActive('boolean'))['access-security.row-level-security']!.status).toBe('pass');
+    expect(rowTags(withActive('text'))['access-security.row-level-security']!.checks).toEqual([{
+      check: 'row-level-security:project->enforced',
+      pass: false,
+      detail: 'the read policy own_projects on pm_contractor does not lower to a filter on project, so it matches no row',
+    }]);
+  });
+
   it('fails on an own-company read that no read policy narrows', () => {
     const t = rowTags(richArtifact((stack) => { stack.objects[0].sharingModel = 'company_read'; }));
     expect(t['access-security.row-level-security']!.checks).toEqual([

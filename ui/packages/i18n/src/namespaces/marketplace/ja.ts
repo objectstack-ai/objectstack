@@ -113,6 +113,11 @@ const ja = {
       versions: "バージョン",
       noApprovedVersions: "承認済みバージョンがありません。",
       prerelease: "プレ",
+      notes: {
+        administrators: "管理者向け",
+        developers: "開発者向け",
+        onlyIn: "この説明の提供言語: {{languages}} のみ",
+      },
       notInstallableHosted: "ホスト環境ではインストール不可",
       notInstallableHostedReason: "コードプラグインです。ホスト環境ではコードプラグインを実行できません。セルフホストまたは Enterprise のランタイムにインストールしてください。",
       moreOptions: "その他のインストールオプション",
@@ -356,6 +361,15 @@ const ja = {
         wayBackPending: "更新後に元に戻すには、「アップグレード通知」で調整を削除するか、権限セットを調整し直してください。",
         reason: "理由：{{reason}}",
         open: "「アップグレード通知」を開く",
+      },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "このアプリの一部は、このサーバーでは動作しません",
+        flows: "アプリのフローは実行されません。",
+        flowStarts: "アプリのフローは自動では開始されません。",
+        approvals: "アプリの承認は開始されません。",
+        turnOn: "サーバーで次のサービスが動いていません：{{names}}。サーバーの管理者が有効にする必要があります。方法はサーバーのログに記載されています。",
+        notInEdition: "このエディションには次のサービスが含まれていません：{{names}}。このサーバーでは有効にできません。",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

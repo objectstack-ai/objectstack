@@ -101,6 +101,15 @@ const ko = {
   navUnknownName: {
     reason: "이 메뉴 항목을 열 수 없습니다. 설정에 존재하지 않는 이름 “{{name}}”이(가) 사용되었습니다. 관리자에게 수정을 요청하세요.",
   },
+  delegationSaveQuestion: {
+    title: "종료일 없이 저장하시겠습니까?",
+    now: "지금부터 {{delegator}} 님 개인에게 지정되는 새 승인은 이 위임을 종료할 때까지 모두 {{delegate}} 님에게 전달됩니다.",
+    from: "{{start}}부터 {{delegator}} 님 개인에게 지정되는 새 승인은 이 위임을 종료할 때까지 모두 {{delegate}} 님에게 전달됩니다.",
+    nowUnnamed: "지금부터 귀하 개인에게 지정되는 새 승인은 이 위임을 종료할 때까지 모두 선택한 대리인에게 전달됩니다.",
+    fromUnnamed: "{{start}}부터 귀하 개인에게 지정되는 새 승인은 이 위임을 종료할 때까지 모두 선택한 대리인에게 전달됩니다.",
+    save: "종료일 없이 저장",
+    setEnd: "종료일 설정",
+  },
 };
 
 export default ko;

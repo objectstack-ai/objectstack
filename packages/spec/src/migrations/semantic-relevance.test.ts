@@ -76,6 +76,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:action-locations-page-parts-retired': ['actions', 'objects', 'pages'],
   '19:action-param-lookup-filter-ref-unknown-refused': ['actions', 'objects'],
   '19:action-target-browser-time-zone-misspelling-refused': ['actions', 'objects', 'pages'],
+  '19:address-part-read-refused': ['objects', 'objectExtensions', 'actions', 'hooks', 'sharingRules', 'flows'],
   '19:agent-access-permissions-retired': ['agents'],
   '19:agent-model-provider-retired': ['agents'],
   '19:app-automation-append-only-insert-refused': ['flows', 'hooks', 'actions', 'jobs', 'objects'],
@@ -101,6 +102,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:formula-computed-date-subtraction-refused': ['objects', 'objectExtensions'],
   '19:cel-decimal-beside-text-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
+  '19:optional-value-as-function-argument-refused':
+    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'assignmentRules', 'flows', 'data'],
   '19:cel-equality-ahead-of-a-mismatch-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:cel-list-equality-refused':
@@ -117,6 +120,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:day-offset-field-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'permissions', 'flows'],
   '19:defaulted-read-of-a-nullable-field-operand-refused': ['objects', 'objectExtensions', 'hooks', 'flows'],
+  '19:bracket-read-of-a-nullable-field-operand-refused': ['objects', 'objectExtensions', 'hooks', 'flows'],
   '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],
   '19:doc-audience-decided-by-governing-books': ['books'],
   '19:display-condition-never-evaluates-refused': ['apps', 'forms', 'pages'],
@@ -211,6 +215,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:row-table-row-action-copy-templates-refused': ['pages'],
   '19:screen-field-type-closed': ['flows'],
   '19:seal-default-chain-column-refused': ['objects'],
+  '19:seed-address-country-code-refused': ['data'],
   '19:seed-color-and-vector-length-refused': ['data'],
   '19:seed-key-blank-record-refused': ['data'],
   '19:seed-key-repeated-record-refused': ['data'],
@@ -251,12 +256,15 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:option-label-four-more-positions-refused': ['objects', 'pages'],
   '19:page-block-sort-judged-by-data-object': ['pages'],
   '19:page-tree-tab-and-edit-form-link-unknown-refused': ['pages'],
+  '19:page-tab-condition-never-evaluates-refused': ['pages'],
+  '19:public-form-section-group-refused': ['forms'],
   '19:react-chart-dataset-binding-unknown-refused': ['pages'],
   '19:private-object-unit-owned-refused': ['objects'],
   '19:private-object-without-owner-refused': ['objects'],
   '19:sort-by-a-dotted-path-refused': ['views', 'viewItems', 'objects', 'pages'],
   '19:transfer-cascade-never-offered-refused': ['objects', 'objectExtensions'],
   '19:transfer-cascade-publish-door-refused': ['objects', 'objectExtensions'],
+  '19:react-chart-record-mode-total-ungrouped-refused': ['pages'],
   '19:translation-form-tails-move-to-forms': ['translations'],
   '19:translation-related-list-key-under-arrangement-refused': ['translations'],
   '19:ui-action-type-ask-ai-retired': ['actions', 'objects', 'pages', 'dashboards'],

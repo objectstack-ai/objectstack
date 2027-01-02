@@ -54,6 +54,45 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_package_record: {
+    label: "应用包记录",
+    pluralLabel: "应用包记录",
+    description: "本部署运行期间安装的应用包，以及有人停用的应用包，保存在每个实例启动时都会读取的位置。",
+    fields: {
+      package_id: {
+        label: "应用包",
+        help: "本条记录所属应用包的 ID。"
+      },
+      install_state: {
+        label: "安装状态",
+        help: "应用包是已安装还是已移除。不是通过安装而来的应用包为空。",
+        options: {
+          installed: "已安装",
+          removed: "已移除"
+        }
+      },
+      install_record: {
+        label: "安装记录",
+        help: "已安装的应用包及其安装方式，JSON 格式。应用包移除后为空。"
+      },
+      install_digest: {
+        label: "安装记录摘要",
+        help: "安装记录的 SHA-256，实例仅在记录变化时才重新读取。"
+      },
+      earlier_digests: {
+        label: "早期记录摘要",
+        help: "此行以前保存过的安装记录的 SHA-256，从旧到新。与其中之一相同的文件是旧副本。"
+      },
+      switched: {
+        label: "启停",
+        help: "最近一次对该应用包的选择。没有人切换过时为空，此时为启用。",
+        options: {
+          on: "启用",
+          off: "停用"
+        }
+      }
+    }
+  },
   sys_unmanaged_copy: {
     label: "非托管副本",
     pluralLabel: "非托管副本",

@@ -53,7 +53,7 @@ import { pickTargetLocked } from './pickLock';
 import { declaresFieldRule, useObjectFormulaPlan, withoutUnservableVisibleWhen } from './objectFormulas';
 import { SuggestedFieldChangesContext, SuggestedFieldsContext } from './suggested-fields-context';
 import { hasOwn, isEmptyish, valuesEqualForDirty } from './formValueEquality';
-import { pickTargetsOf, useComputedDefaultLedger, useComputedDefaults } from './computedDefaults';
+import { pickTargetsOf, useComputedDefaultLedger, useComputedDefaultOutcome, useComputedDefaults } from './computedDefaults';
 import { FormSectionNavContext, type FormSectionNavItem, type FormSectionNavSink } from './section-nav-context';
 import { FormKeepsInputContext, FormLiveValuesContext, type FormLiveValuesSink } from './live-values-context';
 import { useSuggestFrom } from './suggestFrom';
@@ -72,6 +72,9 @@ function refusalContent(refusal: string | string[]): React.ReactNode {
     </ul>
   );
 }
+
+/** What a submit answers when nothing was written: `OCC_SAVE_KEPT_EDITING` of `@object-ui/plugin-form`, which this package cannot import. */
+const SAVE_KEPT_EDITING = Symbol.for('objectui.form.occSaveKeptEditing');
 
 /** The warning tone of a banner that asks to try again: nothing entered is wrong. */
 const NOTICE_TONE = 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground [&>svg]:text-warning-subtle-foreground';
@@ -2732,6 +2735,14 @@ ComponentRegistry.register('form',
       return hidden;
     }, [fieldTabs, hiddenFieldTabKeys]);
 
+    // objectstack#47129 — is an empty value of this field the server's to fill,
+    // so that nothing may require it here? Not where the form works the default
+    // out: that field opens filled, as one with a fixed default does, and was
+    // emptied by somebody.
+    const [defaultOutcome, setDefaultOutcome] = useComputedDefaultOutcome();
+    const isLeftToServer = (f: { name?: string } & Parameters<typeof isServerOwnedValue>[0]): boolean =>
+      isServerOwnedValue(f, isCreateForm) && !defaultOutcome.workedOut.has(f.name ?? '');
+
     // When a field's CEL rule relaxes — it becomes hidden (visibleWhen FALSE) or
     // no longer required (requiredWhen FALSE) — clear any stale validation error
     // left from a prior submit attempt. react-hook-form keeps an error until the
@@ -2754,7 +2765,7 @@ ComponentRegistry.register('form',
           {
             required: !!f.required,
             readonly: (f as any).readonly === true,
-            serverOwnedValue: isServerOwnedValue(f, isCreateForm),
+            serverOwnedValue: isLeftToServer(f),
             // The render path's required verdict, so the cleanup agrees with it.
             name,
           },
@@ -2797,7 +2808,7 @@ ComponentRegistry.register('form',
       // flip hides every field the tab claims, and its stale errors must clear
       // on that transition exactly as a section flip clears its members'.
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [ruleRecord, predicateScope, hiddenSectionFieldNames, hiddenTabFieldNames]);
+    }, [ruleRecord, predicateScope, hiddenSectionFieldNames, hiddenTabFieldNames, defaultOutcome]);
 
     // Read DataSource from SchemaRendererContext and propagate it to field
     // widgets as a prop so they can dynamically load related records.
@@ -3455,7 +3466,7 @@ ComponentRegistry.register('form',
 
     // Below the reset, whose values it fills over; above the dirty watcher,
     // which reads the baseline it keeps (objectstack#44589).
-    const defaultsThatComeToNothing = useComputedDefaults({
+    useComputedDefaults({
       form,
       ledger: computedDefaults,
       watched,
@@ -3465,6 +3476,7 @@ ComponentRegistry.register('form',
       baselineRef,
       resetInFlightRef,
       openingFillInFlightRef,
+      setOutcome: setDefaultOutcome,
     });
 
     // Watch for form changes - only track changes when onAction is available.
@@ -3824,7 +3836,10 @@ ComponentRegistry.register('form',
         }
 
         if (onSubmitProp && typeof onSubmitProp === 'function') {
-          await onSubmitProp(formData);
+          // `ObjectForm` answers this when nothing was written because the person
+          // goes on editing: what they typed stays (objectstack#48224).
+          const answer: unknown = await onSubmitProp(formData);
+          if (answer === SAVE_KEPT_EDITING) return;
         }
 
         if (resetOnSubmit) {
@@ -4217,9 +4232,9 @@ ComponentRegistry.register('form',
       // the UX and the persisted verdict agree. A field with no rules
       // resolves to its static flags unchanged.
       //
-      // `serverOwned` is read twice below — by the required suppression here
-      // and by the "set on save" hint under the control (objectui#12108) — so
-      // it is computed once: one classifier, one answer per field.
+      // `serverOwned` is the "set on save" hint's question (objectui#12108);
+      // the required suppression asks `isLeftToServer`, which answers no where
+      // the form works the default out (objectstack#47129).
       const serverOwned = isServerOwnedValue(field, isCreateForm);
       // A fail-closed section gate (objectui#13055) is judged off the triad —
       // see `isFailClosedSectionGate`.
@@ -4240,11 +4255,10 @@ ComponentRegistry.register('form',
           // A CREATE form leaves a producer-owned control empty on purpose and
           // omits the key so the server resolves the declared runtime default
           // (#4069). Nothing may then declare the field required — neither the
-          // static flag (which `@object-ui/plugin-form` already lowers at the
-          // producer) nor a `requiredWhen` predicate resolving TRUE against the
+          // static flag nor a `requiredWhen` predicate resolving TRUE against the
           // live record, which used to re-require it here with nothing the user
           // could type to unblock the submit (#4085).
-          serverOwnedValue: serverOwned,
+          serverOwnedValue: isLeftToServer(field),
           // On an EDIT form `requiredWhen` is judged as the engine judges it, a
           // transition gate against the stored row (`previousRecord`): a row
           // already missing the value rests under the rule (objectstack#30184).
@@ -4983,8 +4997,7 @@ ComponentRegistry.register('form',
                 description,
                 // objectui#12108 — shown exactly while the submit would omit
                 // the key, so the server fills the field: it is server-owned
-                // (`serverOwned`, the classifier the required suppression above
-                // reads) and its live value is empty by `isMissingForRequired`,
+                // (`serverOwned`) and its live value is empty by `isMissingForRequired`,
                 // the predicate `omitServerResolvedDefaults` drops a key by. A
                 // typed value is submitted and wins, so the hint goes with it.
                 //
@@ -4997,8 +5010,11 @@ ComponentRegistry.register('form',
                 //
                 // Nor where the form worked the default out and it comes to
                 // nothing: the save stores nothing there (objectstack#47726).
+                // Nor under a required field emptied over the default the form
+                // worked out: that save is refused (objectstack#47129).
                 serverOwned &&
-                  !defaultsThatComeToNothing.has(name) &&
+                  !required &&
+                  !defaultOutcome.comeToNothing.has(name) &&
                   !readonly &&
                   !fieldDisabled &&
                   isMissingForRequired(formField.value)

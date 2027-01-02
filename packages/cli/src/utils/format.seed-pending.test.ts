@@ -104,6 +104,17 @@ describe('printServerReady seed-settlement row (#17329)', () => {
     expect(lines.some((l) => l.includes('seeding continues'))).toBe(false);
   });
 
+  it('a seed the host switched off is one dim row that names the setting, with no warning', () => {
+    printServerReady({
+      ...base,
+      seeds: [s({ source: 'showcase', notLoadedBy: 'OS_SKIP_SEED_DATA' })],
+      seedSettlement: snap(0),
+    });
+    expect(seedLines()).toHaveLength(1);
+    expect(seedLines()[0]).toContain('not loaded, OS_SKIP_SEED_DATA is set (showcase)');
+    expect(seedLines()[0]).not.toContain('⚠');
+  });
+
   it('reports BOTH when one source finished and another is still writing', () => {
     // ⛔ Not either/or. A bundle with two config apps can be half-done, and
     // printing only the finished half is the same omission in miniature.

@@ -129,6 +129,11 @@ const ar = {
       versions: "الإصدارات",
       noApprovedVersions: "لا توجد إصدارات معتمدة.",
       prerelease: "ما قبل الإصدار",
+      notes: {
+        administrators: "للمسؤولين",
+        developers: "للمطورين",
+        onlyIn: "هذه الملاحظات متاحة فقط باللغات: {{languages}}",
+      },
       notInstallableHosted: "غير قابل للتثبيت على البيئات المستضافة",
       notInstallableHostedReason: "إضافة برمجية: البيئات المستضافة لا تشغّل الإضافات البرمجية. ثبّتها على بيئة تشغيل ذاتية الاستضافة أو بيئة Enterprise.",
       moreOptions: "مزيد من خيارات التثبيت",
@@ -421,6 +426,15 @@ const ar = {
         wayBackPending: "لاستعادتها بعد التحديث، احذف التعديل في «إشعارات الترقية» أو عدّل المجموعة من جديد.",
         reason: "السبب: {{reason}}",
         open: "فتح إشعارات الترقية",
+      },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "أجزاء من هذا التطبيق لا تعمل على هذا الخادم",
+        flows: "تدفقاته لا تعمل.",
+        flowStarts: "تدفقاته لا تبدأ من تلقاء نفسها.",
+        approvals: "موافقاته لا تبدأ.",
+        turnOn: "لا يشغّل الخادم هذه الخدمات: {{names}}. يجب أن يفعّلها من يدير الخادم، وسجل الخادم يوضح الطريقة.",
+        notInEdition: "لا يتضمن هذا الإصدار هذه الخدمات: {{names}}. لا يمكن تفعيلها على هذا الخادم.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

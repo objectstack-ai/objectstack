@@ -199,14 +199,14 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         role: 'predicate', detail: celDetail('record.?a > 1'), celCode: 'no_such_overload', pos: { start: 0, end: 13 }, operator: '>',
         reads: [{
           reference: 'record.?a', plain: 'record.a', guarded: 'has(record.a) && record.a != null && (…)',
-          defaulted: 'record.?a.orValue(<default>)',
+          defaulted: 'coalesce(record.?a.orValue(null), <default>)',
         }],
       },
       message:
         `invalid CEL predicate: ${celDetail('record.?a > 1')} — \`record.?a\` is an optional read, and \`>\` cannot be applied ` +
         'to one. Write the plain read `record.a` behind its guard: `has(record.a) && record.a != null && (…)`, with the condition ' +
-        'in the parentheses. Or give the optional read a default, `record.?a.orValue(<default>)`: the default stands in only ' +
-        'where the value is missing, so a stored null still reaches `>`.',
+        'in the parentheses. Or give the optional read a default, `coalesce(record.?a.orValue(null), <default>)`: the default ' +
+        'stands in where the value is missing or null.',
     },
     {
       produce: () => onlyError('predicate', 'record.?a == null'),
@@ -224,18 +224,18 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
       params: {
         role: 'value', detail: celDetail('record.?t[0] + record.?b'), celCode: 'no_such_overload', pos: { start: 0, end: 24 }, operator: '+',
         reads: [
-          { reference: 'record.?t[0]', defaulted: 'record.?t[0].orValue(<default>)' },
+          { reference: 'record.?t[0]', defaulted: 'coalesce(record.?t[0].orValue(null), <default>)' },
           {
             reference: 'record.?b', plain: 'record.b', guarded: 'has(record.b) && record.b != null ? (…) : <default>',
-            defaulted: 'record.?b.orValue(<default>)',
+            defaulted: 'coalesce(record.?b.orValue(null), <default>)',
           },
         ],
       },
       message:
         `invalid CEL value: ${celDetail('record.?t[0] + record.?b')} — \`record.?t[0]\` is an optional read, and \`+\` cannot be ` +
-        'applied to one. Give the optional read a default, `record.?t[0].orValue(<default>)`: the default stands in only where the ' +
-        'value is missing, so a stored null still reaches `+`. The same holds for `record.?b`: ' +
-        '`has(record.b) && record.b != null ? (…) : <default>`, or `record.?b.orValue(<default>)`.',
+        'applied to one. Give the optional read a default, `coalesce(record.?t[0].orValue(null), <default>)`: the default stands ' +
+        'in where the value is missing or null. The same holds for `record.?b`: ' +
+        '`has(record.b) && record.b != null ? (…) : <default>`, or `coalesce(record.?b.orValue(null), <default>)`.',
     },
     {
       // A query filter that lowers with no spelling: the read alone.

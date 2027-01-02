@@ -20,6 +20,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { useAuth } from '@object-ui/auth';
 import { SettingsField } from './SettingsField';
 import { BrandingLogoUpload, isBrandingLogoRow } from './BrandingLogoUpload';
+import { COMPANY_NAMESPACE, CompanyOrganizationSection } from './organization/CompanyOrganizationSection';
 import type { MapRefusalAt } from './SettingsMapField';
 import { fieldWording, settingsFieldRefusals } from './settingsFieldRefusals';
 import {
@@ -1027,6 +1028,13 @@ export function SettingsView() {
             </div>
           </CardContent>
         </Card>
+      ) : null}
+
+      {namespace === COMPANY_NAMESPACE ? (
+        // objectstack#48185 — not settings: a rename writes at once and leaves
+        // the page's edits alone; the re-read takes the name an unsaved legal
+        // name shows.
+        <CompanyOrganizationSection onRenamed={() => void reread(namespace)} />
       ) : null}
 
       <div className="mt-6 divide-y first:mt-0" ref={fieldListRef}>

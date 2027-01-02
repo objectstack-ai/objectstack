@@ -15,9 +15,7 @@
  * One case runs the gate itself on the tree, so its row rules hold here too.
  */
 
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import url from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -33,12 +31,12 @@ import {
   loadLedger,
   parseClassCell,
 } from './lib/strictness-ledger-doc';
+import { spawnScript } from './lib/spawn-with-limit';
 
 const HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const SPEC = path.resolve(HERE, '..');
 const REPO = path.resolve(SPEC, '../..');
 const SRC = path.join(SPEC, 'src');
-const TSX = createRequire(import.meta.url).resolve('tsx/cli');
 
 /**
  * The tree's ledger, loaded ONCE for the file. `loadLedger` parses every
@@ -164,11 +162,7 @@ describe('the ledger and the counted tree agree', () => {
   // Here because a merge waits for this suite, and not for the job that runs the gate:
   // a schema file with no row, or a row whose file is gone, must not land.
   it('the gate passes on the tree', { timeout: 300_000 }, () => {
-    const r = spawnSync(process.execPath, [TSX, 'scripts/check-strictness-ledger.mts'], {
-      cwd: SPEC,
-      encoding: 'utf8',
-      timeout: 240_000,
-    });
+    const r = spawnScript('scripts/check-strictness-ledger.mts', [], { cwd: SPEC, limitMs: 240_000 });
     if (r.error) throw r.error;
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
   });

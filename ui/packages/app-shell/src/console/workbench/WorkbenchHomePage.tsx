@@ -48,6 +48,7 @@ import { SchemaRenderer, toPredicateInput, useCondition } from '@object-ui/react
 import { FileText } from 'lucide-react';
 import { useMetadata } from '../../providers/MetadataProvider.js';
 import { useHomeInbox } from '../../hooks/useHomeInbox.js';
+import { useInfoRequestedOfMe } from '../../hooks/useInfoRequestedOfMe.js';
 import { useInboxBell } from '../../hooks/useInboxBell.js';
 import { useLauncherApps } from '../../hooks/useLauncherApps.js';
 import { readItemPreferLocal, useReadItemsByName } from '../../hooks/useObjectPresence.js';
@@ -103,6 +104,7 @@ export function WorkbenchHomePage() {
   const launcher = useLauncherApps(apps);
   const { isResolved: isAdminResolved } = useWorkspaceAdminStatus();
   const inbox = useHomeInbox();
+  const answers = useInfoRequestedOfMe();
   // Opening a notification marks it read through the bell's own write.
   const { markRead: markNotificationRead } = useInboxBell();
   const draftsRow = usePendingDraftsRow(t, language);
@@ -197,6 +199,9 @@ export function WorkbenchHomePage() {
       approvalsShown ? inbox.pendingApprovalsStatus : 'ready',
       approvalsShown ? inbox.pendingApprovalsCount : 0,
       tasksOnHome ? summaryTasks(tasks) : undefined,
+      approvalsShown && answers.readable
+        ? answers.status === 'ready' ? answers.value.total > 0 : null
+        : false,
     ),
     tasks,
     customize: opensWithGreeting ? customize : undefined,
@@ -205,6 +210,7 @@ export function WorkbenchHomePage() {
     routeApps: apps ?? [],
     inbox,
     approvalsShown,
+    answers: answers.value,
     markNotificationRead,
     hostAppSegment,
     approvalsHostSegment,
@@ -241,7 +247,7 @@ export function WorkbenchHomePage() {
       <div className="px-4 pt-7 pb-16 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
           {!opensWithGreeting && (customize || sidebarExpand) && (
-            <div className="flex items-center empty:hidden [&>a]:ms-auto">
+            <div className="flex items-center empty:hidden">
               {sidebarExpand}
               {customize}
             </div>

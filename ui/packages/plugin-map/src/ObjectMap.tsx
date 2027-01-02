@@ -27,6 +27,7 @@ import {
   useNavigationOverlay,
   NonGridRowCeilingNote,
   useDataInvalidation,
+  useSafeFieldLabel,
   useSettledSchema,
   useFilterScope,
   useResolvedFilter,
@@ -40,7 +41,9 @@ import { RecordDetailPanel } from '@object-ui/plugin-detail';
 import {
   buildExpandFields,
   convertSortToQueryParams,
-  getRecordDisplayName,
+  declaredNameField,
+  recordTitleResolver,
+  titleReferenceObject,
   recordDisplayValueAt,
   resolveRecordSourceConfig,
   resolveRecordSourceObjectName,
@@ -722,6 +725,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
   const [geoError, setGeoError] = useState<'unsupported' | 'failed' | null>(null);
   const [geoBusy, setGeoBusy] = useState(false);
   const { t } = useObjectTranslation();
+  const { fieldOptionLabel } = useSafeFieldLabel();
   // MapLibre writes these words itself (the zoom buttons, the canvas, the
   // popup's close button), so they go in through its `locale` option.
   const mapWords: Record<string, string> = {
@@ -926,6 +930,16 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
     recordSourceObjectName ?? '',
     hasInlineData ? undefined : dataSource,
   );
+
+  // A title field may point at another record, which is named by its own
+  // object's definition. Until these definitions settle, a stored
+  // id cannot be told from a name, so no marker is drawn.
+  const titleField = mapConfig.titleField;
+  const titleObject = titleReferenceObject(objectSchema, titleField);
+  const { ready: titleTargetReady, def: titleTargetDef } = useSettledSchema<any>(titleObject, dataSource);
+  const { ready: nameTargetReady, def: nameTargetDef } = useSettledSchema<any>(titleReferenceObject(objectSchema, declaredNameField(objectSchema)), dataSource);
+  const titlesReady = hasInlineData || typeof dataSource?.getObjectSchema !== 'function'
+    || (objectSchemaReady && titleTargetReady && nameTargetReady);
 
   // Permissions context, read here rather than inside the fetch effect below:
   // an effect's DEPENDENCY ARRAY is evaluated during render, so `perms` has to
@@ -1222,6 +1236,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
   // Transform data to map markers
   const { markers, invalidCount } = useMemo(() => {
     let invalid = 0;
+    const titleOf = recordTitleResolver(objectSchema, { titleField, titleTargetDef, nameTargetDef, fieldOptionLabel, fallback: untitledMarker });
     const validMarkers = data
       .map((record, index) => {
         const coordinates = extractCoordinates(record, mapConfig);
@@ -1230,34 +1245,11 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
           return null;
         }
 
-        // ADR-0079's unified record display-name resolver — the same one
-        // `ObjectKanban`, `ObjectCalendar` and `ObjectGantt` already title
-        // their items through. `ObjectMap` was the fourth
-        // renderer and the only one still doing a bare property read against a
-        // hard-coded `'name'` key, so every object whose display field is not
-        // literally `name` titled EVERY marker popup `undefined` (objectui#5953).
-        //
-        // The declared binding is passed through as the explicit option rather
-        // than dropped: `getRecordDisplayName` checks `options.titleField`
-        // first, so an authored `map.titleField` still wins outright. What it
-        // adds underneath are the steps a static field-name binding
-        // structurally cannot carry — the object's `nameField`, its deprecated
-        // `displayNameField` alias, the legacy `titleFormat` TEMPLATE, and the
-        // record-key probe that runs when no object definition reached us
-        // (inline `value` data never fetches one; see the schema effect above).
-        //
-        // `fallback: untitledMarker` keeps this component's own placeholder, but only
-        // in the one position where the resolver has nothing left: an id-LESS
-        // record. A record WITH an id now reads `Record #<id>`, which beats
-        // "Marker" for the reason "Marker" was always weak on a map — every
-        // marker is a marker, so the word separates none of them, while the id
-        // names exactly one record. `fallback` is a declared option of the
-        // resolver, so choosing between the two placeholders needs no change to
-        // `@object-ui/core`.
-        const title = getRecordDisplayName(objectSchema, record, {
-          titleField: mapConfig.titleField,
-          fallback: untitledMarker,
-        });
+        // The declared `titleField`, else the record's own name (ADR-0079), as
+        // `ObjectKanban`, `ObjectCalendar` and `ObjectGantt` title their items.
+        // `untitledMarker` is left for a record without an id: one with an id
+        // reads `Record #<id>`, which tells it from the other markers.
+        const title = titleOf(record);
         // The description is derived as a display STRING, once, here
         // (objectui#10456). The popup, the mobile record sheet and the search
         // filter all read this one value, and all three treat it as text: the
@@ -1269,7 +1261,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
         // A number or a boolean made the search throw the same way.
         //
         // `recordDisplayValueAt` is the resolver the title above already uses
-        // for an authored `titleField` (step 0 of `getRecordDisplayName`), so
+        // for an authored `titleField` (step 0 of `getRecordDisplayName`, which `titleOf` runs), so
         // the two text slots of one marker share one rule: an expanded lookup
         // reads as its display name, a bare id as itself, a number or a boolean
         // as its string, and an empty value as no description line.
@@ -1293,11 +1285,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
       .filter((marker): marker is NonNullable<typeof marker> => marker !== null);
 
     return { markers: validMarkers, invalidCount: invalid };
-    // `objectSchema` is a dependency now, not incidentally: it lands from an
-    // async fetch AFTER the first paint, and the titles above are resolved
-    // from it. Omitting it would leave the first-painted markers titled from
-    // a null object definition for the rest of the component's life.
-  }, [data, mapConfig, objectSchema, untitledMarker]);
+  }, [data, mapConfig, objectSchema, titleField, titleTargetDef, nameTargetDef, fieldOptionLabel, untitledMarker]);
 
   const selectedMarker = useMemo(() => 
     markers.find(m => m.id === selectedMarkerId),
@@ -1456,7 +1444,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
     );
   }
 
-  if (loading) {
+  if (loading || !titlesReady) {
     return (
       <div className={cn("min-w-0 overflow-hidden", className)}>
         <div className="flex items-center justify-center h-96 bg-muted rounded-lg border">

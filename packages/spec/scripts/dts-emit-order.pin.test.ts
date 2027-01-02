@@ -35,12 +35,13 @@
 // double that cost in CI and still pass a regression most of the time. The
 // forced order turns the same defect into a failure on every run.
 
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
+
+import { spawnScript } from './lib/spawn-with-limit';
 
 /** This package's root. Every read and write below stays inside it. */
 const PKG_DIR = path.resolve(__dirname, '..');
@@ -114,10 +115,9 @@ function dtsPass(label: string, delayed: string): { files: Map<string, string>; 
   const outDir = path.join(WORK_DIR, label);
   const log = path.join(WORK_DIR, `${label}.reads`);
   writeFileSync(log, '');
-  execFileSync(
-    process.execPath,
+  const run = spawnScript(
+    TSUP_CLI,
     [
-      TSUP_CLI,
       ...ENTRIES.map((entry) => `src/${entry}`),
       '--dts-only',
       '--format',
@@ -137,9 +137,10 @@ function dtsPass(label: string, delayed: string): { files: Map<string, string>; 
         DTS_ORDER_LOG: log,
         DTS_ORDER_SRC: SRC_DIR,
       },
-      stdio: 'pipe',
     },
   );
+  if (run.error) throw run.error;
+  expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
   const files = new Map<string, string>();
   for (const name of readdirSync(outDir).sort()) files.set(name, readFileSync(path.join(outDir, name), 'utf8'));
   const readOrder = readFileSync(log, 'utf8')

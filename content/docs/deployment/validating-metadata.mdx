@@ -495,6 +495,23 @@ the object declares, and the axes — `xAxis.field`, `yAxis[].field`,
 `series[].name` — must name a column the aggregate actually returns (plus
 `<field>__comparison` when a comparison overlay is on).
 
+A `sum`, `avg`, `min` or `max` over an amount whose currency is per record, or a
+quantity whose unit is per record, must also group by the field that holds the
+code. Otherwise it is an error (`measure-record-mode-ungrouped-refused`, as for a
+dataset measure in §6), because the server refuses the query and the chart fails
+when the page is opened:
+
+```jsx
+<ObjectChart objectName="invoice" type="bar"
+  aggregate={{ field: 'total', function: 'sum', groupBy: 'status' }} />
+//             ↑ `total` is in each invoice's own `currency_code` → error
+```
+
+Group by the code field for one bar per currency, or aggregate the amount's home
+field (`currencyConfig.homeAmount.field`) for totals in one currency; an amount
+whose currency follows its parent takes the home field only. A `count` is not
+judged.
+
 Skipped, to keep false positives at zero: any prop whose value is not a static
 literal (it comes from React state or a variable), a usage carrying a `{...spread}`,
 a chart given static `data` (its columns are the author's own), a chart given a
@@ -632,6 +649,13 @@ Skipped, to keep false positives at zero: the same set as §8 — non-static
 values, `{...spread}` usages, relationship paths, system fields, and objects
 another package defines.
 
+### A metadata file the config does not load
+
+`os validate`, `os lint` and `os build` warn when a TypeScript file under `src` is
+named as metadata (`NAME.object.ts`, `NAME.hook.ts`) but `objectstack.config.ts` does
+not load it (`metadata-file-not-loaded`). What the file declares does not exist at run
+time. Export it from the `index.ts` that the config imports, or delete it.
+
 ## The one gate, four doors
 
 `os validate`, `os build` (alias of `os compile`) and `os lint` run the **same**
@@ -679,6 +703,8 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | List-view field members — a list view's `sort` (a `sortable: false` field, a `formula`, an unknown name: `sort-field-unsortable`; a field of a related record: `list-view-field-dotted`; and, advisory, a field that stores a linked record's ID: `sort-field-by-record-id`), its `searchableFields` (`searchable-field-unknown`) and its field references, columns, filter keys, grouping and the board bindings (`list-view-field-unknown`); a filter key on a `formula` field, which the engine refuses to filter by (`list-view-filter-field-virtual`), a filter rule that compares two fields of different kinds, or two amounts or quantities in different currencies or units (`filter-field-comparison-refused`), a grid list view's grouping level over a multi-valued, JSON-stored or `formula` field, which the engine refuses to group by (`list-view-group-field-ungroupable`), and, advisory, a board grouped by a field with no fixed set of lanes (`list-view-kanban-group-field-uncategorical`); the row merges three members, so its codes follow no one rule's order, and the `page` door runs the sort member only | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵖ |
 | Page-component field bindings — §5 (`page-field-unknown`), and a block or page filter rule that compares two fields that cannot be compared (`filter-field-comparison-refused`); on a page write the two findings on a section's `count.field` are warnings, and errors in the three commands | ✓ | ✓ | ✓ | ✓ᶠᵖ |
 | React page block field bindings — §10 | ✓ | ✓ | ✓ | ✓ᶠ |
+| Advisory: balances over time — a dashboard widget, report or chart that groups a `balance` measure by its own date with no bucket size or in two columns, or two balances on two dates by both dates; its query is refused with `400 DATASET_INVALID` (`balance-measure-split-refused`) | ✓ | ✓ | ✓ | ✓ᵈʳᵛᵒᵖ |
+| Advisory: dataset vocabulary — a dimension or measure with neither `synonyms` nor a `description`, which a question asked in other words than its name or label does not find (`dataset-member-no-vocabulary`) | ✓ | ✓ | ✓ | ✓ᵈᵗ |
 | Chart bindings outside dashboards | ✓ | ✓ | ✓ | ✓ᶠʳᵛᵒ |
 | Navigation vs. granted access | ✓ | ✓ | ✓ | ✓ᶠ |
 | App shell, advisory — an app with no navigation entry, which opens on the "no access" empty state (`app-navigation-empty`) | ✓ | ✓ | ✓ | ✓ᵃ |
@@ -695,10 +721,10 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Script action bodies hold the grant they call — an L2 action body that calls a `ctx.api` write (`insert`, `update`, `updateById`, `updateEach` or `delete`) without `api.write` in its `body.capabilities`, which the sandbox refuses at every call (`action-body-write-capability-undeclared`; a read with `lockRows` that lacks it is reported as a warning) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
 | Seed record keys — a seed record key, or a seed `columns` key, that names no field of the dataset's object, no system column injected on it and none of `id` / `created_at` / `updated_at`; the engine's insert door refuses such a record and the seed load loads the rest (`seed-record-unknown-field`) | ✓ | ✓ | ✓ | ✓ˢ |
 | Seed record keys repeated — two seed records that write one row over each other on every load, in `upsert` or `update` datasets (`ignore`, the default mode, never writes a matched row and is not judged). In one dataset: a record whose `externalId` value (`name` when it names none) repeats an earlier record's; the seed load keeps the first. In two datasets of one object: two records with one key that set a column both name to different values. Each package is judged by its own run; two packages of a composed stack are judged once, over the whole stack in load order (a package after those it depends on, then `packages[]` order), and the error names both packages. The seed load refuses the later record too: between two packages, the value of the package earlier in the environment's load order stays. A masked column (`secret`, `password`) is judged only between two packages: both setting it on one key is refused without comparing the values, and the error names the column, never a value. The runtime door sees one seed item, so a clash with another dataset is left to the load (`seed-record-key-repeated`) | ✓ | ✓ | ✓ | ✓ˢ |
-| Script action bodies hold every other grant they call — an L2 action body (authored, or lowered by `os build` from a `target` function) that calls a member the sandbox gates behind a token other than `api.write` without that token in its `body.capabilities`: a `ctx.api.object(…)` read leaf (`api.read`), `ctx.api.transaction(…)` (`api.transaction`), `ctx.log.*` (`log`), `ctx.crypto.randomUUID()` (`crypto.uuid`), `ctx.email.send(…)` (`email.send`) or `ctx.activity.append(…)` (`activity.append`), each refused by the sandbox at every call (`action-body-capability-undeclared`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
+| Script action bodies hold every other grant they call — an L2 action body (authored, or lowered by `os build` from a `target` function) that calls a member the sandbox gates behind a token other than `api.write` without that token in its `body.capabilities`: a `ctx.api.object(…)` read leaf (`api.read`), `ctx.api.transaction(…)` (`api.transaction`), `ctx.log.*` (`log`), `ctx.crypto.randomUUID()` (`crypto.uuid`), `ctx.email.send(…)` (`email.send`), `ctx.activity.append(…)` (`activity.append`) or `ctx.workCalendar.workingDays(…)` (`calendar.read`), each refused by the sandbox at every call (`action-body-capability-undeclared`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
 | Hook and job bodies compile in the runtime's wrapper — an L2 hook or job `body.source` that does not compile as the body of `(async (ctx) => { … })`, most often `const ctx = …` redeclaring the parameter or one name declared twice; no door publishes a job, so the publish column is the `hook` write alone (`hook-body-does-not-compile`, `job-body-does-not-compile`) | ✓ | ✓ | ✓ | ✓ʰ |
 | The script of a flow step runs — a `script` step's `config.body.source` that does not compile as the body of `(async (ctx) => { … })`, or that calls a member the sandbox gates without its token in `body.capabilities`; the step computes only, so for `ctx.api`, `ctx.email` and `ctx.activity` the finding names the flow step to use instead (`flow-script-body-does-not-compile`, `flow-script-capability-undeclared`) | ✓ | ✓ | ✓ | ✓ᶠ |
-| Hook bodies hold the grant they call — an L2 hook body (authored, or lowered by `os build` from a `handler`) that calls a member the sandbox gates without its token in `body.capabilities`: a `ctx.api.object(…)` read or write leaf, `ctx.api.transaction(…)`, `ctx.log.*`, `ctx.crypto.randomUUID()`, `ctx.activity.append(…)` or the related-record form `ctx.title(FIELD)`, each refused by the sandbox at every call; and any `ctx.email.send(…)`, which a hook body is never granted (`hook-body-capability-undeclared`; a read with `lockRows` that lacks `api.write` is reported as a warning) | ✓ | ✓ | ✓ | ✓ʰ |
+| Hook bodies hold the grant they call — an L2 hook body (authored, or lowered by `os build` from a `handler`) that calls a member the sandbox gates without its token in `body.capabilities`: a `ctx.api.object(…)` read or write leaf, `ctx.api.transaction(…)`, `ctx.log.*`, `ctx.crypto.randomUUID()`, `ctx.activity.append(…)`, `ctx.workCalendar.workingDays(…)` or the related-record form `ctx.title(FIELD)`, each refused by the sandbox at every call; and any `ctx.email.send(…)`, which a hook body is never granted (`hook-body-capability-undeclared`; a read with `lockRows` that lacks `api.write` is reported as a warning) | ✓ | ✓ | ✓ | ✓ʰ |
 | Advisory: async hooks do not change the result — an `async: true` hook on an `after*` event whose L2 body (authored, or lowered by `os build` from a `handler`) changes `ctx.result`; the caller does not wait for the hook, so the change is not used (`hook-async-result-write`) | ✓ | ✓ | ✓ | — |
 | Advisory: an insert answers a record — an `afterInsert` hook whose L2 body (authored, or lowered by `os build` from a `handler`) sets `ctx.result` to `null`, `undefined` or a text, number, boolean or list literal; the caller gets the stored record instead, and `delete ctx.result.field` hides a field (`hook-insert-result-not-record`) | ✓ | ✓ | ✓ | — |
 | Advisory: a read hook without a condition limits filters — an `afterFind` hook with no `condition`, or with the condition `true`, on an object a single-valued `lookup`, `master_detail`, `user` or `tree` field of the app points at; a list or a report filtered by a field of that object through the relation is refused with `INVALID_FILTER` once more than 1,000 of its records match, unless a condition keeps the hook off that read; an `external` object, two objects on different datasources and a relation from a package outside the stack are not reported (`hook-after-find-relation-cap`) | ✓ | ✓ | ✓ | ✓ʰ |
@@ -722,6 +748,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Platform-schedule `create_record` organization | — | — | — | ✓ᶠ |
 | Public-form anonymous intake on this deployment's tenancy posture — advisory only | — | — | — | ✓ᵛ |
 | Public-form file fields — a form open to anonymous intake whose sections declare a `file`, `image`, `avatar`, `video` or `audio` field | ✓ | ✓ | ✓ | ✓ᵛ |
+| Public-form field groups — a form open to anonymous intake with a section that names a field group (`group`) in place of its `fields` (`public-form-section-group`) | ✓ | ✓ | ✓ | ✓ᵛ |
 | Form required fields in a user-gated section — an object-required field with no default inside a form section whose `visibleWhen` reads the acting user (`current_user`, `user`, `ctx`, `os`), or behind its own `{ field, visibleWhen }` member entry whose predicate does; a placement behind such an entry does not count as an ungated one (`form-required-in-gated-section`) | ✓ | ✓ | ✓ | ✓ᵛ |
 | Form thank-you panel fields — a `thank-you` panel may name only a field the engine generates on insert, on a `views[]` form or a page `object-form` (`thank-you-record-field`) | ✓ | ✓ | ✓ | ✓ᵛᵖ |
 | Autonumber `{field}` interpolation | ✓ | ✓ | ✓ | ✓ᵒ |
@@ -738,6 +765,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Connector credential names — a connector's `auth.credentialRef` or `auth.vendorPublicKeyRef` that names a setting of the platform, not a credential of the app (`connector-credential-platform-name`) | ✓ | ✓ | ✓ | ✓ᶜ |
 | Hook secret names — an `api` flow's `config.secretRef` that names a setting of the platform, not a secret of the app (`flow-secret-platform-name`) | ✓ | ✓ | ✓ | ✓ᶠ |
 | `views[]` and page-component conditional-visibility predicates — CEL syntax, parse budget, unregistered functions, a `has()` argument that is not a field, types that never fit together (page components and forms bound to an object), bare identifiers, binding-root layer; schema path refs on `views[]` only (page components at the save door); an app navigation entry's `visible` at the save door, for syntax, parse budget, unregistered functions, a `has()` argument that is not a field and types that never fit together | ✓ | ✓ | ✓ | ✓ᵛᵖᵃ |
+| Conditions inside a page component's `properties` — one tab of a `page:tabs` (`visibility-predicate-*`), and every other one (`page-predicate-never-evaluates`): on a `record:alert`, an `action:*` block, the action parameters of an `element:button`, the conditional formatting of an `object-grid`, `list-view` or `object-kanban`, the bulk actions of an `object-grid` or `list-view`, and the sections, inline fields, options and grid columns of an `object-form` or `object-master-detail-form`: CEL syntax, unregistered functions, a `has()` argument that is not a field, types that never fit together, and the parse budget (`page-predicate-over-budget`). Names are not judged, nor is a text that holds `${` | ✓ | ✓ | ✓ | ✓ᵖ |
 | Gated book claims — a book whose `audience` is `{ permissionSet }` or `{ systemPermission }` claiming docs by `include: '*'`, which also takes every doc bound to no package away from readers outside the audience (`book-gated-catch-all-include`) | ✓ | ✓ | ✓ | ✓ᵇ |
 | Public book claims — a book whose `audience` is `'public'` claiming docs by `include: '*'`: a public book claims its pages by name (`book-public-catch-all-include`) | ✓ | ✓ | ✓ | ✓ᵇ |
 | Advisory: record titles, semantic field pointers, action placement, seed replay/state safety, capability references | ✓ | ✓ | ✓ | — |
@@ -825,6 +853,22 @@ serves once the patches are applied, so a field added under a label whose holder
 the same entry patches away is accepted. Both are judged on the target as it will be served after the write, so only a
 clash the entry creates is charged: not one the target already carried, nor
 what is left of one after the entry took a field out of it.
+
+**A read of one part of an address** is judged with the object's other
+expressions (`expression-invalid`). A part an address does not have
+(`record.billing_address.zip`, `country_code`) is refused wherever an expression
+reads the record: a field's `expression`, its `visibleWhen`, `readonlyWhen`,
+`requiredWhen`, `settledWhen`, `uiReadonlyWhen` and `conditionalFormatting`
+conditions, a select option's `visibleWhen`, an object's `uiReadonlyWhen`, a
+field group's `visibleWhen`, a validation rule, an action, a sharing rule, a hook
+or flow condition. The finding lists the parts and suggests the nearest one. A
+stored address can hold another part where the deployment has not attested
+`os migrate value-shapes`; that command counts such records. A field's
+`expression` that ends on an optional read, `record.billing_address.?city`, is
+refused too: it answers a wrapper and not the text, so the save would fail also
+when the city is filled in. Close it with a default:
+`record.billing_address.?city.orValue(null)`. Not judged: an address on a linked
+record, and a `defaultValue`.
 
 **Declared enforcement that cannot run** is two rows for the mirror-image
 reason. That heading covers four rule ids, and

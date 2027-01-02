@@ -40,6 +40,15 @@ import {
   limitDestructiveWhileUnread,
   printInstalledPackages,
 } from '../../utils/installed-packages-reading.js';
+import {
+  describeUnreadSavedChanges,
+  incompleteSavedChanges,
+  limitDestructiveWhileChangesUnread,
+  savedChangesOf,
+  withoutDropCommand,
+} from '../../utils/saved-changes-reading.js';
+import { keepUnservedFields, printKeptSavedFields } from '../../utils/saved-field-columns.js';
+import { nameRetiredKeys } from '../../utils/superseded-unique-keys.js';
 import { probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import {
   collectUnmanagedTables,
@@ -300,8 +309,11 @@ export default class MigratePlan extends Command {
       // `telemetry` sibling the serving boot keeps lifecycle-classed objects in.
       // [#44990] Less the columns of installed apps (`installed-app-columns.ts`),
       // which `apply` keeps: listed on their own, never as a proposed change.
-      const { drift, kept } = keepInstalledAppColumns(stack, await stack.detectManagedDrift());
+      const { drift: notInstalled, kept } = keepInstalledAppColumns(stack, await stack.detectManagedDrift());
       const pending = stack.pendingSchemaWork;
+      // [#47834] …and what people saved in Studio, where a field added there is declared.
+      const savedChanges = savedChangesOf(stack.kernel);
+      const { drift, kept: keptSaved } = keepUnservedFields(savedChanges, notInstalled);
 
       // [#13204] What EXISTS that nothing declares. Deliberately computed
       // BEFORE the "in sync" early return below: a stranded table is exactly
@@ -376,12 +388,12 @@ export default class MigratePlan extends Command {
       // [#32460] The runtime-owned indexes `apply` builds once its DDL is done.
       // Read only, through the builds' own statements; `[]` when each already
       // stands or its table is not there.
-      const schemaSyncIndexes: SchemaSyncIndexStep[] = await collectSchemaSyncIndexes({
+      const schemaSyncIndexes: SchemaSyncIndexStep[] = await nameRetiredKeys(await collectSchemaSyncIndexes({
         schemaSync: stack.schemaSync,
         applyPerformsWork: drift.length > 0 || pending.length > 0,
         pending,
         engine: objectql,
-      });
+      }), objectql);
 
       if (flags.json) {
         await emitJson({
@@ -402,6 +414,12 @@ export default class MigratePlan extends Command {
           // could not read (`notRead`): the plan is incomplete while there is one.
           // `null` where no install record was looked at, which is not "none".
           installedPackages: installedPackagesOf(stack.composition),
+          // [#47834] Whether every object and object extension saved in Studio was read, and
+          // the rows that were not (`notRead`). While `state` is not `read`, a column in
+          // `changes` can be one of theirs, and `apply` refuses each destructive change.
+          savedChanges,
+          // [#47834] Kept as `keptInstalledColumns` are, for a field that only a saved record not in effect declares.
+          keptSavedFields: keptSaved,
           total: drift.length,
           changes: drift,
           // [#44990] Never in `changes` and never counted in `total`: no run of
@@ -511,8 +529,11 @@ export default class MigratePlan extends Command {
       // when there was no deployment to compose.
       for (const note of stack.composition.notes.filter((n) => n !== reported.localDatabaseNote)) console.log(chalk.dim(`      ${withJournalNote(note)}`));
       printInstalledPackages(stack.composition, 'Its own tables are not examined, and a column it adds to another app\'s table is kept only where its install record declares it.');
+      const unreadChanges = describeUnreadSavedChanges(savedChanges);
+      if (unreadChanges !== null) printWarning(unreadChanges);
       console.log('');
       printKeptInstalledColumns(kept);
+      printKeptSavedFields(keptSaved);
 
       // [#13204] Its own block, above the drift verdict and never folded into
       // the "Examined N managed table(s)" line — it is a statement about a
@@ -569,7 +590,8 @@ export default class MigratePlan extends Command {
           // [#42938] A refused or unread index is listed above: not "in sync".
           const unsettled = describeUnsettledIndexes(schemaSyncIndexes);
           const undeclared = undeclaredUniqueIndexCount(undeclaredUniqueIndexes);
-          const incomplete = incompleteAnswer(stack.composition, 'Nothing to migrate');
+          const incomplete = incompleteAnswer(stack.composition, 'Nothing to migrate')
+            ?? incompleteSavedChanges(savedChanges, 'Nothing to migrate');
           if (unsettled) printWarning(unsettled);
           else if (incomplete !== null) printWarning(incomplete);
           // [#43090] Every declaration is met, but the database also holds a rule none of them makes.
@@ -579,6 +601,8 @@ export default class MigratePlan extends Command {
             );
           } else if (kept.length > 0) {
             printSuccess(`Nothing to migrate. ${kept.length} column(s) of installed apps are kept (see above).`);
+          } else if (keptSaved.length > 0) {
+            printSuccess(`Nothing to migrate. ${keptSaved.length} column(s) and index(es) of saved fields are kept (see above).`);
           } else printSuccess('Physical schema is in sync with metadata — nothing to migrate.');
         }
         console.log('');
@@ -594,6 +618,8 @@ export default class MigratePlan extends Command {
       await addRefusedTableLimits(limits, drift, pending);
       // [#44990] …and every destructive entry while an installed package is unread.
       limitDestructiveWhileUnread(limits, drift, stack.composition);
+      // [#47834] …and while a definition saved in Studio is unread.
+      limitDestructiveWhileChangesUnread(limits, drift, savedChanges);
       // [#24925, #24958] The drops `os migrate apply` refuses here, each with
       // the gate that refuses it: an `organization_id` drop until the
       // organization-ownership ceremony has verified, and the
@@ -609,7 +635,7 @@ export default class MigratePlan extends Command {
       for (const line of renderSchemaSyncIndexes(schemaSyncIndexes)) console.log(line);
       // Still listed, still counted: it IS drift. Only the remedy changes,
       // from a command that cannot perform it here to the reason it cannot.
-      renderPlan(drift, await describeDriftEntries(limits, held));
+      renderPlan(drift, withoutDropCommand(await describeDriftEntries(limits, held), savedChanges));
       if (pending.length > 0) printInfo(await summarizePendingSchemaWork(pending));
       // Only the indexes: "0 change(s)" under a listed step would contradict it.
       if (drift.length > 0 || pending.length > 0) printInfo(summarize(drift));

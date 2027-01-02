@@ -8,7 +8,7 @@
 //   └─ Sales                  Uma (scope `unit`, held in East)
 //   Li has a share by hand, Ola a sharing rule, Kim a queue, Ann an approval;
 //   Vera has View All and Modify All, Otto the scope `org`, Cora the scope
-//   `company`, and Nick nothing.
+//   `company`, and Nick nothing. Pia has a sharing rule the app ships.
 //
 // The reports of an allowed record are recorded in
 // `explain-says-why-47971.recorded.json`, held equal to the answers here, for
@@ -30,9 +30,9 @@ import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
 const RECORDED_AT = resolve(dirname(fileURLToPath(import.meta.url)), 'explain-says-why-47971.recorded.json');
 
 const SYS = { context: { isSystem: true } } as const;
-const [DEAL, NEWS, OPEN, PLAN, SHARED_PLAN, LINE, CLAIM, RULED, RULED_PLAN] =
-  ['esw_deal', 'esw_news', 'esw_open', 'esw_plan', 'esw_shared_plan', 'esw_line', 'esw_claim', 'esw_ruled', 'esw_ruled_plan'] as const;
-const EVERY_OBJECT = [DEAL, NEWS, OPEN, PLAN, SHARED_PLAN, LINE, CLAIM, RULED, RULED_PLAN];
+const [OFFER, DEAL, NEWS, OPEN, PLAN, SHARED_PLAN, LINE, CLAIM, RULED, RULED_PLAN] =
+  ['esw_offer', 'esw_deal', 'esw_news', 'esw_open', 'esw_plan', 'esw_shared_plan', 'esw_line', 'esw_claim', 'esw_ruled', 'esw_ruled_plan'] as const;
+const EVERY_OBJECT = [OFFER, DEAL, NEWS, OPEN, PLAN, SHARED_PLAN, LINE, CLAIM, RULED, RULED_PLAN];
 const name = Field.text({ label: 'Name', required: true });
 const object = (id: string, sharingModel: string, fields: Record<string, unknown> = {}) =>
   ObjectSchema.create({ name: id, label: id, sharingModel, fields: { name, ...fields } } as never);
@@ -60,7 +60,7 @@ const app = defineStack({
   manifest: { id: 'com.dogfood.explain-says-why', namespace: 'esw', version: '0.0.0', type: 'app', name: 'Explain says why' },
   requires: ['automation', 'triggers'],
   objects: [
-    object(DEAL, 'private'), object(NEWS, 'public_read'), object(OPEN, 'public_read_write'), object(PLAN, 'company_read'),
+    object(OFFER, 'private'), object(DEAL, 'private'), object(NEWS, 'public_read'), object(OPEN, 'public_read_write'), object(PLAN, 'company_read'),
     object(SHARED_PLAN, 'public_read_company_write'), object(CLAIM, 'private'), object(RULED, 'public_read_write'), object(RULED_PLAN, 'company_read_write'),
     object(LINE, 'controlled_by_parent', { deal: Field.masterDetail(DEAL, { label: 'Deal', required: true }) }),
   ],
@@ -68,11 +68,18 @@ const app = defineStack({
   positions: [
     { name: 'esw_company_post', label: 'Company post', permissionSets: [company.name] },
     { name: 'esw_unit_post', label: 'Unit post', permissionSets: [unit.name] },
+    { name: 'esw_offer_post', label: 'Offer post' },
   ],
+  sharingRules: [{
+    name: 'esw_app_rule', label: 'Offers to the desk', object: OFFER, type: 'criteria', condition: "record.name == 'offer'",
+    sharedWith: { type: 'position', value: 'esw_offer_post' }, accessLevel: 'read',
+  }],
+  i18n: { defaultLocale: 'en', supportedLocales: ['en', 'zh-CN'] },
+  translations: [{ 'zh-CN': { sharingRules: { esw_app_rule: { label: '报价给前台' } } } }],
   flows: [flow],
 } as never);
 
-const PEOPLE = ['zhang', 'li', 'ola', 'kim', 'ann', 'vera', 'otto', 'cora', 'uma', 'nick'] as const;
+const PEOPLE = ['zhang', 'li', 'ola', 'kim', 'ann', 'vera', 'otto', 'cora', 'uma', 'nick', 'pia'] as const;
 type Person = (typeof PEOPLE)[number];
 type Kind = [visible: boolean, reason: ExplainDecision['reason']];
 
@@ -128,6 +135,8 @@ describe('[#47971] the explain report says why, with one company', () => {
     await ql.insert('sys_user_permission_set', { user_id: id.vera, permission_set: viewer.name }, SYS);
     await ql.insert('sys_user_permission_set', { user_id: id.otto, permission_set: everyRecord.name }, SYS);
 
+    await insert('sys_user_position', { user_id: id.pia, position: 'esw_offer_post' });
+    await create('offer', OFFER);
     await create('deal', DEAL);
     await create('queued', DEAL);
     await create('news', NEWS);
@@ -204,6 +213,31 @@ describe('[#47971] the explain report says why, with one company', () => {
       // The rule's label takes a person who may read the rule.
       expect(answer(report), `${who} on ${of}`).toEqual([true, who === 'ola' ? { kind: 'sharing_rule', rule: { name: RULE.name } } : reason]);
       expect(report).not.toHaveProperty('companies');
+    }
+  });
+
+  it('⭐ a rule the app ships is named to those who see it in the list of rules, in their language', async () => {
+    // It has no row: the list of rules reads it from the registry.
+    expect(await ql.find('sys_sharing_rule', { where: { name: 'esw_app_rule' }, ...SYS })).toEqual([]);
+    for (const [locale, label] of [['en', 'Offers to the desk'], ['zh-CN', '报价给前台']] as const) {
+      const ask = async (asker: string, method: string, path: string, body?: unknown) => {
+        const res = await stack.api(path, {
+          method, headers: { authorization: `Bearer ${asker}`, 'content-type': 'application/json', 'accept-language': locale },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+        return { status: res.status, said: await res.json() as any };
+      };
+      const explained = async (asker: string) => {
+        const { said } = await ask(asker, 'POST', '/security/explain', { ...question('read', 'offer'), userId: id.pia });
+        return answer(said.data ?? said);
+      };
+      // The same administrator reads the same name in Setup's list of the rules apps ship.
+      const { said: served } = await ask(admin, 'GET', '/meta/sharing_rule/esw_app_rule');
+      expect((served.item ?? served.data ?? served).label, locale).toBe(label);
+      expect(await explained(admin), locale).toEqual([true, { kind: 'sharing_rule', rule: { name: 'esw_app_rule', label } }]);
+      // Pia opens the record by the rule, and the list of rules refuses Pia.
+      expect((await ask(token.pia, 'GET', '/sharing/rules')).status).toBe(403);
+      expect(await explained(token.pia), locale).toEqual([true, { kind: 'sharing_rule', rule: { name: 'esw_app_rule' } }]);
     }
   });
 

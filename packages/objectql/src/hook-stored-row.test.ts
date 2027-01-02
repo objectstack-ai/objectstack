@@ -127,14 +127,14 @@ describe('[#44439] storedHookRow', () => {
     const context = ctx({ previous: { id: '1', status: 'draft' } });
     keepStoredHookRow('beforeUpdate', context);
     const again = { id: '1', status: 'submitted', tags: ['a'] };
-    renewPreImage(context, again);
+    renewPreImage(context, again, { id: '1', status: 'draft' });
     Object.assign(context, { previous: again, result: { id: '1' } });
     again.tags.push('EDITED');
     keepStoredHookRow('afterUpdate', context);
     expect(storedHookRow(context).previous).toEqual({ id: '1', status: 'submitted', tags: ['a'] });
     // Where no handler ran before the write, the after phase keeps `ctx.previous` itself.
     const unheard = ctx({ previous: { id: '2' }, result: { id: '2' } });
-    renewPreImage(unheard, { id: 'not kept' });
+    renewPreImage(unheard, { id: 'not kept' }, { id: '2' });
     keepStoredHookRow('afterUpdate', unheard);
     expect(storedHookRow(unheard).previous).toEqual({ id: '2' });
   });
@@ -270,6 +270,20 @@ describe('[#44439] storedHookRow: rows of one write that share a nested object',
       );
     },
   );
+
+  it.each(['beforeUpdate', 'afterUpdate'])('[#47876] update by id (%s): the pre-image is the stored one, though the row is read again after the hook', async (event) => {
+    expect(await written(event, editPreImage, (engine, ids) => engine.update('o', { id: ids[0], name: 'n' } as any), [{ name: 'r1', shape: shape() }]))
+      .toMatchObject([{ old: 1, name: 'n' }]);
+  });
+
+  it.each([['deletes', (c: any) => { delete c.previous.id; }], ['edits', (c: any) => { c.previous.id = 'another'; }]])(
+    '[#47876] bulk update, and a beforeUpdate hook %s `previous.id`: the rows matched are written, each with its own pre-image', async (_how, hook) => {
+      for (const names of [['r1'], ['r1', 'r2']]) {
+        expect(await written('beforeUpdate', hook, (engine, ids) =>
+          engine.update('o', { name: 'n' }, { where: { id: { $in: ids } }, multi: true } as any),
+        names.map((name, i) => ({ name, shape: { a: { b: i } } })))).toMatchObject(names.map((_name, i) => ({ old: i, new: i, name: 'n' })));
+      }
+    });
 
   it.each(['beforeUpdate', 'afterUpdate'])('bulk update (%s): every row\'s pre-image is the stored one', async (event) => {
     const shared = shape();

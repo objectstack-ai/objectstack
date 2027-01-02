@@ -41,11 +41,13 @@ import {
   type AggregatedField,
   type CandidateDataset,
   type CandidateMeasure,
+  type DatasetTermNamedField,
 } from './dataset-term-matcher.js';
 import {
   DATASET_NEXT_STEP_PRECEDENCE,
   composeDatasetNextStep,
   composeDatasetSourceLine,
+  datasetShortNote,
   filterFieldNames,
   filterStoredValues,
 } from './dataset-next-step.js';
@@ -279,6 +281,14 @@ export interface DatasetToolsDeps {
    * degraded read: `list_datasets` answers `partial`, `query_dataset` 503.
    */
   readonly loadDatasets: (context: ExecutionContext | undefined) => Promise<DatasetToolSource>;
+  /**
+   * The same rows as written, before the translation `loadDatasets` applies.
+   * Read only when a translated row fails its parse, at most once per tool
+   * call, to say in the server log whether the translation is what refuses it.
+   * Optional: absent or throwing, the log reports the dataset as refused for
+   * every caller.
+   */
+  readonly loadDatasetsAsWritten?: (context: ExecutionContext | undefined) => Promise<readonly unknown[]>;
   /**
    * [#35083] The locale `loadDatasets` translated the rows for. Labels are
    * read, and sentences (`nextStep`, `sourceLine`) composed, in it first, so
@@ -530,9 +540,26 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
   }
 
   /**
+   * The saved datasets that parse as written, and the language `loadDatasets`
+   * translated them for: one that fails only as loaded is refused by its
+   * translation. No rows where the host cannot say either.
+   */
+  async function validAsWritten(context: ExecutionContext | undefined): Promise<{ rows: readonly unknown[]; locale?: string }> {
+    try {
+      const locale = await deps.translationLocale?.(context);
+      if (!locale || !deps.loadDatasetsAsWritten) return { rows: [] };
+      const rows = await deps.loadDatasetsAsWritten(context);
+      return { rows: rows.filter((row) => DatasetSchema.safeParse(stripReadDecorations(row)).success), locale };
+    } catch {
+      return { rows: [] };
+    }
+  }
+
+  /**
    * The saved datasets, each stripped of read decorations and parsed as the
    * REST door parses a saved dataset; one that fails the parse is left out (a
-   * query of it would be refused for every caller) and the service log says so.
+   * query of it would be refused) and the service log says so, naming the
+   * language where only the translation is refused ({@link validAsWritten}).
    */
   async function load(service: AnalyticsService, context: ExecutionContext | undefined): Promise<LoadedDatasets> {
     const source = await deps.loadDatasets(context);
@@ -542,6 +569,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     const untranslated = Array.isArray(source) ? undefined : (source as { translationWarning?: unknown }).translationWarning;
     const datasets: Dataset[] = [];
     const holdings: Array<LoadedDatasets['holdings'][number]> = [];
+    let asWritten: ReturnType<typeof validAsWritten> | undefined;
     for (const item of items) {
       const parsed = DatasetSchema.safeParse(stripReadDecorations(item));
       const name = (item as { name?: unknown } | null | undefined)?.name;
@@ -549,7 +577,12 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
         datasets.push(parsed.data as Dataset);
         holdings.push({ packageId: listedHolder(item), name, dataset: parsed.data as Dataset });
       } else {
-        service.reportDatasetCatalogDefect(datasetItemName(item), parsed.error.message);
+        asWritten ??= validAsWritten(context);
+        const written = await asWritten;
+        const locale = written.rows.some((row) => datasetItemName(row) === datasetItemName(item) && listedHolder(row) === listedHolder(item))
+          ? written.locale
+          : undefined;
+        service.reportDatasetCatalogDefect(datasetItemName(item), parsed.error.message, locale);
         holdings.push({ packageId: listedHolder(item), name });
       }
     }
@@ -763,9 +796,12 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     const nextStep = terms !== undefined
       ? composeDatasetNextStep({ terms, datasets: entries, candidates, namedFields, partial: warnings.length > 0, locales: sentence })
       : undefined;
+    // `nextStep` reads the whole entries; every member it names is in one that is served whole.
+    const datasets = nextStep ? shortenUnreached(entries, candidates, namedFields) : entries;
     return {
-      datasets: entries,
+      datasets,
       ...(warnings.length > 0 ? { partial: true as const, warning: warnings.join(' ') } : {}),
+      ...(datasets.some((d) => d.short) ? { shortNote: datasetShortNote(sentence) } : {}),
       ...(candidates.length > 0 ? { candidates } : {}),
       ...(nextStep ? { nextStep } : {}),
     };
@@ -947,6 +983,40 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     listDatasets,
     queryDataset,
   };
+}
+
+/**
+ * The catalogue for a caller who sent terms: the datasets the terms lead to
+ * whole, the others short. Led to means a match, a candidate, or a measure left
+ * out of `candidates` because a term names the field it aggregates.
+ *
+ * A client reads this answer out of its own context for every question, and the
+ * other datasets were nearly all of it. What a short entry keeps is what a
+ * client still uses it for: `object`, and the name of the dataset and of its
+ * measures, for the line the fallback adds (D3 rule 4) and to see what else
+ * there is; and `membersWithheld`, which a client must be able to say. No
+ * description: it adds a quarter to a short entry, and the labels say the same.
+ *
+ * The labels are not a way to ask again. A label sent as a term equals its
+ * measure and reads as `one_measure`, for a word the person never used (D3 rule
+ * 1), so `shortNote` names the call without terms instead.
+ */
+function shortenUnreached(
+  entries: readonly DatasetToolCatalogEntry[],
+  candidates: readonly { readonly dataset: string }[],
+  namedFields: readonly DatasetTermNamedField[],
+): DatasetToolCatalogEntry[] {
+  const reached = new Set([...candidates, ...namedFields.flatMap((f) => f.measures)].map((m) => m.dataset));
+  return entries.map((entry) => (entry.matches?.length || reached.has(entry.name) ? entry : {
+    name: entry.name,
+    label: entry.label,
+    object: entry.object,
+    ...(entry.membersWithheld ? { membersWithheld: true as const } : {}),
+    short: { measures: entry.measures.map((m) => m.label) },
+    dimensions: [],
+    measures: [],
+    matches: [],
+  }));
 }
 
 /**

@@ -4,6 +4,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 // #40029: `customizeOverride.ts` loads the override schema on demand; pay that
 // transform at collection, not inside a case (check:test-source-alias).
 import '@objectstack/spec/kernel';
+// The merge of an in-place save, and the words on what it took in, loaded on demand too.
+import '@object-ui/i18n/namespaces/studio';
+import '@objectstack/metadata-core';
 import {
   persistRuntimeMetadata,
   publishRuntimeMetadata,
@@ -20,9 +23,12 @@ import {
   ensureDashboardSaveTarget,
   dashboardSaveBody,
   saveDashboardInPlace,
+  saveInPlace,
   type DashboardSaveTargetDoors,
+  type InPlaceSaveTarget,
 } from './runtime-metadata-persistence';
 import { draftPublishDoor } from './__tests__/draftPublishDoor-37440';
+import type { AskClash } from './metadata-admin/liveMerge';
 
 /**
  * ADR-0034 seam tests.
@@ -602,5 +608,112 @@ describe('saveAndPublishRuntimeMetadata with a published-row pin (objectstack#39
       saveAndPublishRuntimeMetadata('dashboard', 'other', { label: 'Mine' }, { metadataClient: door.metadataClient, publishPin: { ifNoneMatch: '*' } }),
     ).resolves.toBe('published-moved');
     expect(door.liveOf('dashboard', 'other')).toEqual({ label: 'Theirs' });
+  });
+});
+
+/**
+ * ADR-0171 D5 — an in-place save given the item its body was made on
+ * (`ctx.madeOn`) holds what somebody else published since, and is pinned to
+ * that version; where both changed one value nothing is written.
+ */
+describe('saveInPlace puts the edit together with what went live since (ADR-0171 D5)', () => {
+  const READ = { name: 'ops', label: 'Ops', refreshInterval: 60 };
+  const MINE = { ...READ, label: 'Ops (mine)' };
+  const CRM: InPlaceSaveTarget = { kind: 'package', packageId: 'crm' };
+
+  function saving(target: InPlaceSaveTarget = CRM, packageId: string | null = 'crm') {
+    const door = draftPublishDoor();
+    const read = door.seedLive('dashboard', 'ops', packageId, { ...READ, _packageId: 'crm' });
+    const cameIn = vi.fn();
+    return {
+      door,
+      read,
+      cameIn,
+      live: () => door.liveOf('dashboard', 'ops', packageId),
+      theirs: (change: Record<string, unknown>) => door.seedLive('dashboard', 'ops', packageId, { ...READ, _packageId: 'crm', ...change }),
+      save: (askClash?: AskClash) =>
+        saveInPlace('dashboard', 'ops', MINE, target, {
+          metadataClient: door.client,
+          publishPin: { ifMatch: read },
+          madeOn: { ...READ, _packageId: 'crm' },
+          askClash,
+          cameIn,
+        }),
+      sent: (name: string) => door.calls.filter(([call]) => call === name).map(([, , , options]) => options),
+    };
+  }
+
+  it.each([
+    ['a package\'s own item', CRM, 'crm', { packageId: 'crm' }],
+    ['an item of no package', { kind: 'unbound' } as InPlaceSaveTarget, null, {}],
+  ])('%s: both changes go live, pinned to the version they were put together with', async (_case, target, packageId, at) => {
+    const s = saving(target, packageId);
+    const theirs = s.theirs({ refreshInterval: 30 });
+    await expect(s.save()).resolves.toBe('published');
+    expect(s.live()).toEqual({ ...MINE, refreshInterval: 30 });
+    expect(s.sent('layered')).toEqual([at]);
+    expect(s.sent('publish')).toEqual([expect.objectContaining({ ...at, ifMatch: theirs })]);
+    expect(s.cameIn.mock.calls).toEqual([[MINE, { ...MINE, refreshInterval: 30 }]]);
+  });
+
+  it.each([
+    ['nobody is there to ask', undefined],
+    ['left undecided', async () => 'cancel' as const],
+  ])('one value changed by both, %s: published-moved, with no draft written', async (_case, ask) => {
+    const s = saving();
+    s.theirs({ label: 'Ops (theirs)' });
+    await expect(s.save(ask)).resolves.toBe('published-moved');
+    expect(s.live()).toMatchObject({ label: 'Ops (theirs)' });
+    expect(s.door.calls.map(([call]) => call)).toEqual(['layered']);
+    expect(s.cameIn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ours', 'Ops (mine)'],
+    ['theirs', 'Ops (theirs)'],
+  ] as const)('one value changed by both: "%s" goes live, with everything else put together', async (answer, label) => {
+    const s = saving();
+    s.theirs({ label: 'Ops (theirs)', refreshInterval: 30 });
+    const ask = vi.fn<AskClash>(async () => answer);
+    await expect(s.save(ask)).resolves.toBe('published');
+    expect(s.live()).toEqual({ ...READ, label, refreshInterval: 30 });
+    expect(ask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'dashboard', name: 'ops' }));
+  });
+
+  it('content the server refuses with what came in: that is said, and the refusal is passed on', async () => {
+    const rule = Object.assign(new Error('widgets[0]: no such field'), { status: 422 });
+    for (const at of [CRM, { kind: 'unbound' } as InPlaceSaveTarget]) {
+      const s = saving(at, at.kind === 'unbound' ? null : 'crm');
+      s.theirs({ refreshInterval: 30 });
+      s.door.client.publish = () => Promise.reject(rule);
+      await expect(s.save()).rejects.toBe(rule);
+      expect(s.cameIn.mock.calls).toEqual([[MINE, { ...MINE, refreshInterval: 30 }, true]]);
+      expect(s.live()).toMatchObject({ refreshInterval: 30, label: 'Ops' });
+    }
+  });
+
+  it('nothing published since: the edit as it is, and nothing said', async () => {
+    const s = saving();
+    await expect(s.save()).resolves.toBe('published');
+    expect(s.live()).toBe(MINE);
+    expect(s.sent('publish')).toEqual([expect.objectContaining({ ifMatch: s.read })]);
+    expect(s.cameIn).not.toHaveBeenCalled();
+  });
+
+  it('a look that fails: saved as before, held by the pin of the row it was made on', async () => {
+    const s = saving();
+    s.door.client.layered = () => Promise.reject(new Error('offline'));
+    await expect(s.save()).resolves.toBe('published');
+    s.theirs({ refreshInterval: 30 });
+    await expect(s.save()).resolves.toBe('published-moved');
+    expect(s.live()).toMatchObject({ refreshInterval: 30, label: 'Ops' });
+  });
+
+  it('an installed app\'s customization is not looked at again: its publish is pinned, as before', async () => {
+    const s = saving({ kind: 'customization', packageId: 'crm.custom', base: 'crm', basedOn: '2.1.0' }, 'crm.custom');
+    s.theirs({ refreshInterval: 30 });
+    await expect(s.save()).resolves.toBe('published-moved');
+    expect(s.sent('layered')).toEqual([]);
+    expect(s.live()).toMatchObject({ refreshInterval: 30, label: 'Ops' });
   });
 });

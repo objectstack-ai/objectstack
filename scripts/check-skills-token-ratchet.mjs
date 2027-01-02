@@ -1881,7 +1881,12 @@ export const CEILINGS = new Map([
   // an increment and a failed statement go: 19.2 removes that driver.
   // 42352 -> 42127 bytes.
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42127 / 4)
-  ['skills/objectstack-data/references/data-hooks.md', 10532],
+  // 10532 -> 10531 (#47717): LOWERED. The `beforeRestore` row says that a restored row's optional
+  // links are already cleared of records that are gone. PAID IN FULL in that row ("It cannot
+  // change the record", "as on insert") and by "recycle-bin" in the overlap hook's known limits.
+  // 42127 -> 42123 bytes.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42123 / 4)
+  ['skills/objectstack-data/references/data-hooks.md', 10531],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   // 908 -> 1052 (#46674): one paragraph says what a database the operator names (the two
   // flags, the three variables, `os dev --fresh`) does to a stack that declares its own: it
@@ -2684,7 +2689,12 @@ export const CEILINGS = new Map([
   // compute `count_distinct` goes, and MongoDB's `$dateToString` in the bucketing line.
   // 8727 -> 8654 bytes.
   //   ceil($(wc -c < skills/objectstack-query/rules/aggregation.md) / 4) == ceil(8654 / 4)
-  ['skills/objectstack-query/rules/aggregation.md', 2164], // -11 to the measurement (was 2357), then -164 (was 2346)
+  // 2164 -> 2163 (#47172): § Ordering and paging groups, where `orderBy`, `offset` and
+  // `limit` work on groups and when a `having` beside them is refused. PAID DOWN FIRST
+  // inside the file: § DISTINCT Aggregation and two common mistakes, which restate the
+  // function table and § HAVING Clause, and six wordings. 8654 -> 8651 bytes.
+  //   ceil($(wc -c < skills/objectstack-query/rules/aggregation.md) / 4) == ceil(8651 / 4)
+  ['skills/objectstack-query/rules/aggregation.md', 2163], // -11 to the measurement (was 2357), then -164 (was 2346)
   // 2149 -> 2482: the now-anchored comparand `{ $now: true, addDays }` — the
   // shape, the one example (overdue by each record's own grace days, the
   // offset column holding negative days), where it is accepted (the six scalar

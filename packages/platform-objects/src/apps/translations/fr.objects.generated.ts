@@ -46,18 +46,31 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "Cause du bannissement",
-        help: "Pourquoi la plateforme a désactivé cet utilisateur, lorsque c’est elle qui l’a fait. Compte de service IA suspendu : le compte a été suspendu, et le motif du bannissement contient les mots donnés lors de la suspension, le cas échéant. Le responsable a quitté l’organisation, a été désactivé par l’annuaire ou a été banni par un administrateur : le compte a été suspendu à cause de son responsable. Désactivé par l’annuaire : l’annuaire de l’organisation (SCIM) a désactivé ou supprimé l’utilisateur. Vide pour un bannissement prononcé par un administrateur, dont le motif est le motif du bannissement.",
+        help: "Pourquoi la plateforme a désactivé cet utilisateur, lorsque c’est elle qui l’a fait. Compte de service IA suspendu : le compte a été suspendu, et le motif du bannissement contient les mots donnés lors de la suspension, le cas échéant. Le responsable a quitté l’organisation, a été désactivé par l’annuaire ou a été banni par un administrateur : le compte a été suspendu à cause de son responsable. Désactivé par l’annuaire : l’annuaire de l’organisation (SCIM) a désactivé ou supprimé l’utilisateur. Désactivé par la synchronisation de l’annuaire : la synchronisation d’un annuaire d’organisation connecté a constaté que la personne est partie ou y est désactivée, ou ne l’a pas trouvée pendant un jour. Vide pour un bannissement prononcé par un administrateur, dont le motif est le motif du bannissement.",
         options: {
           service_account_suspended: "Compte de service IA suspendu",
           owner_left: "Le responsable a quitté l’organisation",
           owner_deactivated: "Le responsable a été désactivé par l’annuaire",
           owner_banned: "Le responsable a été banni par un administrateur",
-          scim_deactivated: "Désactivé par l’annuaire"
+          scim_deactivated: "Désactivé par l’annuaire",
+          directory_sync_disabled: "Désactivé par la synchronisation de l’annuaire"
         }
       },
       ban_expires: {
         label: "Fin du bannissement",
         help: "Si renseigné, le bannissement est levé automatiquement à cette date."
+      },
+      ban_ended_at: {
+        label: "Fin du dernier bannissement",
+        help: "Date de fin du dernier bannissement de cet utilisateur, ou date d’expiration du bannissement en cours. Ceux de la synchronisation de l’annuaire ne comptent pas."
+      },
+      ban_lifted_at: {
+        label: "Bannissement levé à la main",
+        help: "Date à laquelle quelqu’un a levé à la main le dernier bannissement. Vide s’il a expiré de lui-même ; effacé au bannissement suivant qui ne vient pas de la synchronisation de l’annuaire."
+      },
+      directory_disable_lifted_at: {
+        label: "Désactivation de la synchronisation levée",
+        help: "Date à laquelle quelqu’un a levé à la main un bannissement posé par la synchronisation de l’annuaire. Effacé au prochain bannissement qui ne vient pas d’elle."
       },
       failed_login_count: {
         label: "Nombre d’échecs de connexion",
@@ -378,6 +391,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Définir le responsable",
         description: "Définit le responsable de cet utilisateur. La chaîne hiérarchique détermine qui approuve les demandes de cet utilisateur et permet aux responsables de voir les enregistrements de leurs collaborateurs.",
         successMessage: "Responsable mis à jour",
+        outcomeMessages: {
+          manager_banned: "Responsable mis à jour, mais le nouveau responsable est banni. Tant que le bannissement dure, il ne lui est pas demandé d'approuver les demandes de cet utilisateur."
+        },
         params: {
           managerId: {
             label: "Responsable",
@@ -713,6 +729,22 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       previous_password_hashes: {
         label: "Empreintes des mots de passe précédents",
         help: "Empreintes des anciens mots de passe, au format JSON. Elles servent uniquement à empêcher leur réutilisation ; le paramètre « Historique des mots de passe (pas de réutilisation) » limite le nombre conservé. Géré par le système."
+      },
+      held_at: {
+        label: "Connexion suspendue depuis",
+        help: "Depuis quand cette méthode de connexion ne connecte plus personne, car la personne ne figure peut-être plus dans l’annuaire de l’organisation. Vide : non suspendue."
+      },
+      held_by: {
+        label: "Connexion suspendue par",
+        help: "Identifiant de l’administrateur de la plateforme qui a suspendu cette méthode de connexion. Vide si la synchronisation de l’annuaire l’a suspendue d’elle-même."
+      },
+      hold_notice_at: {
+        label: "Avis de suspension envoyé",
+        help: "Date à laquelle la synchronisation de l’annuaire a informé pour la dernière fois les administrateurs de la plateforme de cette suspension."
+      },
+      hold_return_from: {
+        label: "Retour compté à partir du",
+        help: "Jour à partir duquel sont comptés les 30 jours d’un retour automatique, une fois que la synchronisation de l’annuaire a désactivé le compte pendant cette suspension."
       }
     },
     _views: {
@@ -772,7 +804,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "Nom",
-        help: "Le nom propre de l’organisation. Modifiez-le avec Renommer l’organisation en haut de cet enregistrement. Le nom de produit affiché par la console est un autre paramètre, défini dans Configuration → Paramètres de l’entreprise → Image de marque."
+        help: "Le nom propre de l’organisation. Modifiez-le avec Renommer l’organisation. Le nom de produit affiché par la console est un autre paramètre, défini dans Configuration → Paramètres de l’entreprise → Image de marque."
       },
       slug: {
         label: "Slug",

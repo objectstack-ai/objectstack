@@ -45,6 +45,10 @@
  */
 
 import { isSystemManagedField } from '@object-ui/types';
+import type { FieldOptionLabelResolver } from './chart-series.js';
+import { buildExpandFields, isExpandableFieldType } from './expand-fields.js';
+import { parentRelationshipFieldDef } from './parent-scope.js';
+import { singleChoiceOptions } from './sort-values.js';
 
 // Sentinel marking an empty-placeholder position inside a titleFormat render,
 // so adjacent separators can be stripped in a second pass.
@@ -642,6 +646,115 @@ export function referencedRecordTitle(
 ): string | undefined {
   if (!record || typeof record !== 'object') return undefined;
   return recordTitleAboveFloor(targetDef, record, { titleField: displayField });
+}
+
+/**
+ * The object the field `name` of `objectDef` points at, or `''` when it points
+ * at none. A person field's object is fixed by its type. The definition of this
+ * object is what {@link recordTitleResolver} names the related record by.
+ */
+export function titleReferenceObject(objectDef: any, name: unknown): string {
+  if (typeof name !== 'string') return '';
+  const def = parentRelationshipFieldDef(objectDef?.fields, name) as { type?: string; reference?: unknown } | undefined;
+  if (!isExpandableFieldType(def)) return '';
+  if (typeof def?.reference === 'string' && def.reference) return def.reference;
+  return def?.type === 'user' ? 'sys_user' : '';
+}
+
+export interface RecordTitleResolverOptions extends RecordDisplayNameOptions {
+  /** The definition of `titleReferenceObject(objectDef, titleField)`, once read. */
+  titleTargetDef?: any;
+  /** The definition of `titleReferenceObject(objectDef, declaredNameField(objectDef))`, once read. */
+  nameTargetDef?: any;
+  /**
+   * Translates an option's label: `useSafeFieldLabel().fieldOptionLabel`. Left
+   * out, a choice is named by the label its field declares.
+   */
+  fieldOptionLabel?: FieldOptionLabelResolver;
+}
+
+/**
+ * What a view calls its records when a title may come from ANOTHER record: the
+ * ladder of {@link getRecordDisplayName}, in which each reference the record
+ * holds is first replaced by the name of what it points at, or by nothing. A
+ * related record the reader was not given thus leaves the record its own name,
+ * and no stored id of one is ever a title. The calendar subscription of a view
+ * answers the same. A single choice is replaced by its option's label, in the
+ * reader's language; a value that is none of the options stays as stored.
+ *
+ * Without `objectDef` a stored id cannot be told from a name, so a view that
+ * was given its records draws none of them before its definitions have settled.
+ */
+export function recordTitleResolver(
+  objectDef: any,
+  { titleTargetDef, nameTargetDef, fieldOptionLabel, ...options }: RecordTitleResolverOptions = {},
+): (record: any) => string {
+  const references = buildExpandFields(objectDef?.fields);
+  const nameField = declaredNameField(objectDef);
+  const choices = fieldEntries(objectDef?.fields).flatMap(([field, def]) => {
+    const declared = singleChoiceOptions(def);
+    return declared ? [{ field, labels: optionLabels(objectDef?.name, field, declared, fieldOptionLabel) }] : [];
+  });
+  return (record) => {
+    const shown = { ...record };
+    for (const field of references) {
+      if (field === options.titleField) shown[field] = referencedRecordName(record?.[field], titleTargetDef);
+      else if (field === nameField) shown[field] = referencedRecordName(record?.[field], nameTargetDef);
+      else if (typeof shown[field] !== 'object' || isUnnamedRefusal(shown[field])) delete shown[field];
+    }
+    for (const { field, labels } of choices) {
+      const label = labels.get(String(shown[field]));
+      if (label !== undefined) shown[field] = label;
+    }
+    return getRecordDisplayName(objectDef, shown, options);
+  };
+}
+
+/** The label of each option of a choice field, by the value a record stores. */
+function optionLabels(
+  objectName: unknown,
+  field: string,
+  options: readonly unknown[],
+  translate: FieldOptionLabelResolver | undefined,
+): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const option of options as Array<{ value?: unknown; label?: unknown } | null | undefined>) {
+    if (option?.value === undefined || option.value === null) continue;
+    const value = String(option.value);
+    const declared = typeof option.label === 'string' && option.label.trim() ? option.label : value;
+    labels.set(value, translate && typeof objectName === 'string' ? translate(objectName, field, value, declared) : declared);
+  }
+  return labels;
+}
+
+/**
+ * The name of the record a reference field holds, or `undefined` for one the
+ * reader was not given: the server leaves the bare id of a record they may not
+ * read, or that is deleted. The record is named by its own name field. Its
+ * stored id is no name, whether that field is the id, is a reference that holds
+ * another record's id, or `Record #<id>` stands for a name that is withheld.
+ * `targetDef` is absent while the record's object is unknown; the record is
+ * then named by the usual name fields.
+ */
+function referencedRecordName(value: any, targetDef: any): string | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  let name: string | undefined;
+  if (value.readRefused === true) {
+    name = recordDisplayValueAt(value, 'name');
+  } else if (targetDef) {
+    const nameField = resolveNameField(targetDef);
+    if (isExpandableFieldType(parentRelationshipFieldDef(targetDef.fields, nameField))) return undefined;
+    name = recordDisplayValueAt(value, nameField);
+  } else {
+    name = displayValueOf(value);
+  }
+  const id = String(value.id ?? value._id);
+  return name === id || name === `Record #${id}` ? undefined : name;
+}
+
+/** A record served by name alone whose name is withheld too: all it says is its id. */
+function isUnnamedRefusal(value: any): boolean {
+  return value?.readRefused === true && referencedRecordName(value, undefined) === undefined;
 }
 
 /**

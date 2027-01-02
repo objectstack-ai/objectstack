@@ -73,6 +73,8 @@ const DOORS: Doors = {
   'packages/objectql/src/engine-insert.ts': [2, 'engine', '`insertMany`, under the context of the write; and the cursor of a round-robin assignment, a platform row with no company'],
   'packages/objectql/src/engine-object-repository.ts': [2, 'engine', "`ctx.api.object(x).insert` and its `create`: the context the api was derived for, an app's hook's with the record that fired it"],
   'packages/objectql/src/engine.ts': [2, 'engine', 'two members lent to the facets, which call the insert itself'],
+  'packages/plugins/plugin-auth/src/directory-door.ts': [2, 'platform', "a directory sync's own rows in `sys_verification`: the turn and the count of undecided changes"],
+  'packages/plugins/plugin-auth/src/directory-remembered-ids.ts': [1, 'platform', 'the record of a removed sign-in and the mark of an owed list, rows in `sys_verification`'],
   'packages/plugins/plugin-auth/src/ensure-default-organization.ts': [1, 'platform', 'the default organization, its member and its grants'],
   'packages/plugins/plugin-auth/src/objectql-adapter.ts': [3, 'platform', 'the rows of the sign-in library: users, sessions, organizations'],
   'packages/plugins/plugin-email/src/email-plugin.ts': [1, 'platform', 'the log of sent mail'],
