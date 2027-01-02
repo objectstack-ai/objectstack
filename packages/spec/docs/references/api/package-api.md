@@ -801,7 +801,7 @@ Uninstall package response
 | **packageId** | `string` | ✅ | Uninstalled package ID |
 | **success** | `boolean` | ✅ | Whether uninstall succeeded |
 | **message** | `string` | optional | Uninstall status message |
-| **advisories** | `{ rule: string; path: string; where: string; message: string; … }[]` | optional | What the uninstall leaves for a person to know, in the shape a metadata save answers its findings in: one `sync-records-left-shared` for each pull job of the package whose records a job outside it still writes. Those records stay. And one `object-storage-left`, severity `warning`, for each object whose table the uninstall was asked to drop and could not: it names the table and the datasource it is still in. Absent when there is nothing to say. |
+| **advisories** | `{ rule: string; path: string; where: string; message: string; … }[]` | optional | What the uninstall leaves for a person to know, in the shape a metadata save answers its findings in: one `sync-records-left-shared` for each pull job of the package whose records a job outside it still writes. Those records stay. And one `object-storage-left`, severity `warning`, for each object whose table the uninstall was asked to drop and could not: it names the table and the datasource it is still in, or says that it may be in the default database where that could not be read. Absent when there is nothing to say. |
 
 
 ---
