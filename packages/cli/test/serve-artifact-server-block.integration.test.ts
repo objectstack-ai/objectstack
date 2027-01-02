@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 30 — spawns the real producer once per single-cause fixture: one `os start` boot (the supervisor and its `serve` child) with its requests, beside one refused `os serve` boot, both of the source entry; slowest of two local readings 21.5 s (no CI reading yet) x 1.25, rounded up
+// test-budget: 30 — spawns the real producer once per single-cause fixture: one `os start` boot (the supervisor and its `serve` child) with its requests, beside one refused `os serve` boot, both of the source entry; slowest of three local readings 23.0 s (no CI reading yet) x 1.25, rounded up
 
 /**
  * `os start --artifact <file>` in a directory with no project puts the

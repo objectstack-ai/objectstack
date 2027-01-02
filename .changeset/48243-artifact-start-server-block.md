@@ -8,7 +8,7 @@ Clause-②: no (narrowing)
 Metadata-protocol: none
 Skills-docs: none — no published skill says what a start from an artifact alone does with the `server` block
 
-<!-- adr-0087: already-registered trust-proxy-true-refused, trust-proxy-range-floor -->
+<!-- adr-0087: not-required (already-registered trust-proxy-true-refused, trust-proxy-range-floor) those entries prescribe the same rewrite; this asks the same rule at one more start, and nothing stored changes -->
 
 `os start --artifact <file>` (and `os serve`) in a directory with no
 `objectstack.config.ts` left the artifact's `server` block out of the config
