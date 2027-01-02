@@ -497,7 +497,8 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
                 expect(atForm, JSON.stringify(err.issues)).toBeDefined();
                 expect(atForm.message).toMatch(/^`view\.form` was removed in @objectstack\/spec 19\.0\.0 \(ADR-0159 D7\)/);
 
-                // Protocol 19: the form is its own item, named `OBJECT.KEY`.
+                // Protocol 19: the form is its own item, named `OBJECT.KEY`, on an object its package holds.
+                registry.registerObject({ name: 'lead', label: 'Lead', fields: { first_name: { type: 'text', label: 'First name' } } } as any, PKG);
                 await expect(
                     protocol.saveMetaItem({ packageId: PKG, type: 'form', name: 'lead.form', item: { name: 'lead.form', object: 'lead', ...body } })
                 ).resolves.toMatchObject({ success: true });

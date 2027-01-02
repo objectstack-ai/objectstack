@@ -59,7 +59,7 @@ export function formDoorOf(target: string, object: string | undefined, shipped: 
     const door = `PUT /api/v1/meta/form/${target}?package=`;
     if (shipped === undefined) {
         return `, in Studio as a new form on ${object !== undefined ? `'${object}'` : 'its object'}, or with ${door}PACKAGE, `
-            + 'where PACKAGE is a package that accepts saves and';
+            + 'where PACKAGE is a package that accepts saves and either holds that object or declares the package that does in its `dependencies`, and';
     }
     return ` with ${door}${shipped.pair}, the only package that takes a form of this name, since '${shipped.base}' ships one`
         + `${shipped.missing ? ` (create that package first, with POST /api/v1/packages/${shipped.base}/ensure-customization)` : ''}, where`;

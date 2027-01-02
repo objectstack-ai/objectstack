@@ -951,17 +951,23 @@ describe('[#42852] the repair of an unreadable form whose name an installed pack
         expect((await protocol.getMetaItem({ type: 'form', name: SUITE_NAME })).item).toMatchObject({ label: 'Ours', ...link(slug) });
     });
 
-    it('control: a form the package still ships in its `views` seals no name, so any package that accepts saves takes the form and the text says so', async () => {
+    it('control: a form the package still ships in its `views` is not named as the only way in, and its base\'s customization package takes the form', async () => {
         const { engine, protocol: typed } = await bootSuite();
         const protocol = typed as any;
         await protocol.installPackage({ manifest: { id: OTHER, name: 'other', version: '1.0.0', type: 'app', namespace: 'other' } });
         await storeRow(engine, SUITE_NAME, { name: SUITE_NAME, object: SUITE_OBJECT, viewKind: 'form', ...content, ...link('repair-42852-c') });
         for (const text of Object.values(await texts(protocol))) {
-            expect(text).toContain(`PUT /api/v1/meta/form/${SUITE_NAME}?package=PACKAGE, where PACKAGE is a package that accepts saves`);
+            expect(text).toContain(`PUT /api/v1/meta/form/${SUITE_NAME}?package=PACKAGE, where PACKAGE is a package that accepts saves and either holds that object or declares the package that does`);
             expect(text).not.toContain(SUITE_PAIR);
         }
-        expect(await protocol.saveMetaItem({ type: 'form', name: SUITE_NAME, item: { name: SUITE_NAME, object: SUITE_OBJECT, ...content }, packageId: OTHER }))
-            .toMatchObject({ success: true });
+        const save = (packageId: string, extra: Record<string, unknown> = {}) =>
+            protocol.saveMetaItem({ type: 'form', name: SUITE_NAME, item: { name: SUITE_NAME, object: SUITE_OBJECT, ...content, ...extra }, packageId });
+        // A package that neither holds the object nor declares the one that does (#47977).
+        await expect(save(OTHER)).rejects.toMatchObject({ code: 'INVALID_METADATA', issues: [expect.objectContaining({ rule: 'form-object-outside-closure' })] });
+        // One that declares it cannot bear the name either, and the pair's refusal names the declaration it needs.
+        await protocol.ensureCustomizationPackage({ basePackageId: MODULE });
+        await expect(save(SUITE_PAIR)).rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', message: expect.stringContaining('adding overrides') });
+        expect(await save(SUITE_PAIR, { overrides: { package: MODULE, basedOn: '3.1.0' } })).toMatchObject({ success: true });
     });
 
     it('a form that reads and that the `form` schema refuses: the census names the same package for its corrected save', async () => {

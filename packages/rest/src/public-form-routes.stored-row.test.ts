@@ -100,7 +100,9 @@ function stubEngine() {
                 return { deleted: 0 };
             },
             registry: {
-                registerItem: () => {}, registerObject: () => {}, listItems: () => [],
+                registerItem: () => {}, registerObject: () => {},
+                // The object the form is on: a form on no object is refused (#47977).
+                listItems: (type: string) => (type === 'object' ? [{ ...leadObject, _packageId: TEST_PACKAGE_ID }] : []),
                 // [#38174] The writable package the form is saved into.
                 getPackage: (id: string) => (id === TEST_PACKAGE_ID ? { manifest: { id } } : undefined),
             },

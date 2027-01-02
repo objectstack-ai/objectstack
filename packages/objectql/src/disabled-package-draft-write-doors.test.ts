@@ -649,7 +649,7 @@ describe('[#44182] the rollback naming no package never writes a published row a
         if (holder !== null) {
             d.engine.registry.registerObject({ name: objectName, label: 'Own', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } } as any, holder);
         }
-        const fits: Row = type === 'view' ? { object: objectName }
+        const fits: Row = type === 'view' || type === 'form' ? { object: objectName }
             : type === 'action' ? { objectName }
                 : type === 'object' ? { sharingModel: 'private' } : {};
         d.stores.set('sys_metadata_history', new Map([['v', {
@@ -880,6 +880,11 @@ describe('[#43855] with every holder disabled, a write naming no package never r
 
     it.each(['form', 'doc'])('%s, a row in its pair: the rollback is refused, and naming the pair restores it', async (type) => {
         const d = await held(type, [PAIR_ROW]);
+        if (type === 'form') {
+            // The version's form is on an object its base ships: on any other it is refused (#47977).
+            d.engine.registry.registerObject({ name: 'acmeoff_own', label: 'Own', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } } as any, OFF);
+            d.stores.get('sys_metadata_history')!.get('v')!.metadata = JSON.stringify({ ...BODIES.form('old'), object: 'acmeoff_own' });
+        }
         await expectAnswer(d, 'rollback', 'name');
         await d.rollback(VERSION, PAIR);
         expect(d.stored()).toEqual([`active:old@${PAIR}`]);
