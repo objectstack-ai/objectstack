@@ -102,6 +102,13 @@ describe('ListView export mirrors the active view', () => {
     await vi.waitFor(() => expect(exportDownload).toHaveBeenCalledTimes(1));
     expect(exportDownload.mock.calls[0][1]).not.toHaveProperty('searchFields');
   });
+
+  it('leaves out a column the view declares `hidden: true` (objectstack#48000)', async () => {
+    const { exportDownload } = harness({ ...BASE, fields: undefined, columns: [{ field: 'name' }, { field: 'stage', hidden: true }] } as unknown as ListViewSchema);
+    await clickExportCsv();
+    await vi.waitFor(() => expect(exportDownload).toHaveBeenCalledTimes(1));
+    expect(exportDownload.mock.calls[0][1]?.fields).toEqual(['name']);
+  });
 });
 
 describe('a MongoDB-style view filter is not dropped', () => {

@@ -51,6 +51,12 @@ export interface SeedSourceOutcome {
      * not run). The "installed but 0 rows" state — must never pass silently.
      */
     emptyInstall?: boolean;
+    /**
+     * The server setting that kept this source's seed from loading
+     * (`OS_SKIP_SEED_DATA`, `./seed-skip.ts`). Nothing ran, on request: every
+     * counter is zero and the outcome is clean.
+     */
+    notLoadedBy?: string;
 }
 
 /**
@@ -102,6 +108,7 @@ export function recordSeedOutcome(ctx: unknown, outcome: SeedSourceOutcome): voi
             existing.droppedRefs = (existing.droppedRefs ?? 0) + (outcome.droppedRefs ?? 0);
             existing.healed = existing.healed || outcome.healed;
             existing.emptyInstall = existing.emptyInstall || outcome.emptyInstall;
+            existing.notLoadedBy = existing.notLoadedBy ?? outcome.notLoadedBy;
         } else {
             list.push({ ...outcome });
         }

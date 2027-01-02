@@ -118,7 +118,7 @@ function makeDataSource(values: Row[]) {
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
-    getObjectSchema: vi.fn(async (name: string) => ({ name, fields: FIELDS })),
+    getObjectSchema: vi.fn(async (name: string) => ({ name, fields: name === OBJECT ? FIELDS : { name: { type: 'text' } } })),
   };
 }
 
