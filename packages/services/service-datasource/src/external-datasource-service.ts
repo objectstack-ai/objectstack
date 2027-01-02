@@ -618,9 +618,11 @@ function numberDigits(column: IntrospectedColumn, dialect: SqlDialect | undefine
   const canonical = canonicalizeSqlType(column.type, dialect);
   if (canonical === 'integer' || canonical === 'bigint') return { scale: 0 };
   if (canonical !== 'decimal') return undefined;
-  const spelled = /\(\s*(\d+)\s*,\s*(-?\d+)\s*\)/.exec(column.type);
-  const precision = column.numericPrecision ?? (spelled ? Number(spelled[1]) : undefined);
+  const spelled = /\(\s*(\d+|\*)\s*,\s*(-?\d+)\s*\)/.exec(column.type);
   const scale = column.numericScale ?? (spelled ? Number(spelled[2]) : undefined);
+  // Oracle's `NUMBER(*,2)`: decimal places, and no limit on the digits before them.
+  if (spelled?.[1] === '*' && scale !== undefined) return { scale };
+  const precision = column.numericPrecision ?? (spelled ? Number(spelled[1]) : undefined);
   return precision === undefined || scale === undefined ? undefined : { precision, scale };
 }
 

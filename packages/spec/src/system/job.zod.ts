@@ -471,8 +471,9 @@ export const JobSchema = lazySchema(() => strictObject({
   }).optional().describe(
     'Pull run form: on each run the platform pulls the named mapping\'s source (a `connectorSource` page '
     + 'by page as its `paging` declares, a `datasourceSource` in windows) and writes the rows through the import runner — no code. A refused pull records the run '
-    + '`failed` (retried per `retryPolicy`); one whose rows the import runner refused, or that leaves rows an '
-    + 'earlier pull refused still not written, records it `degraded`. Data like `body`, so every door schedules it. Refused beside `body` or `handler`.',
+    + '`failed` (retried per `retryPolicy`); one whose rows the import runner refused, that leaves rows an '
+    + 'earlier pull refused still not written, or that read from the start a source that gave no next-page '
+    + 'marker, so that it may have more records, records it `degraded`. Data like `body`, so every door schedules it. Refused beside `body` or `handler`.',
   ),
   organization: ScheduleOrganizationSchema.optional().describe(JOB_ORGANIZATION_DESCRIPTION),
   retryPolicy: RetryPolicySchema.optional().describe('Retry policy: failed runs (including timeouts) are retried with exponential backoff (delay = min(backoffMs * backoffMultiplier^(retry-1), maxRetryDelayMs), optionally jittered) up to maxRetries retries after the initial attempt. Omit the block for a single attempt; a block must state `maxRetries` >= 1 — one that omits it or writes 0 is refused, since it would buy no retry.'),

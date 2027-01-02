@@ -599,6 +599,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "تكفي القراءة على السجل الرئيسي للكتابة",
         helpText: "عند التفعيل: يجوز لكل من يستطيع قراءة السجل الرئيسي إدراج صفوف التفاصيل وتحديثها وحذفها، بالقدر الذي تسمح به صلاحيات كائن التفاصيل نفسه وأمان مستوى الصف وأمان مستوى الحقل. عند الإيقاف (الافتراضي): تحتاج كل كتابة على صف تفاصيل إلى صلاحية التعديل على سجله الرئيسي. لا تفعّله مع «يجوز للمالك التعديل»، فهذا الخيار يشمله بالفعل."
       },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "ضمن شركة السجل",
+        helpText: "لمجموعة شركات تتشارك السجل الرئيسي. عند التشغيل: من بين من يمكنهم قراءة السجل الرئيسي، لا يقرأ صف التفاصيل إلا من تمنحهم مناصبهم هذا الكائن في شركة الصف نفسه، ومالك الصف. يرفع هذا القيد «عرض الكل» أو نطاق السجلات 'org' على هذا الكائن. عند الإيقاف (الافتراضي): من يمكنه قراءة السجل الرئيسي يقرأ كل صفوف التفاصيل. لا يتغير شيء ما دام في المؤسسة أقل من شركتين."
+      },
       access: {
         label: "الوصول",
         helpText: "وضع المنح الشاملة (ADR-0066 D2). عند الغياب يُحَلّ إلى public. يحدد ما إذا كان منح الكائنات '*' في مجموعة أذونات يشمل هذا الكائن؛ أما رؤية السجلات بين المستخدمين فهي sharingModel."
@@ -4233,7 +4237,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "القدرات",
-        helpText: "ما يمكن للنص البرمجي استخدامه: api.read أو api.write أو api.transaction أو crypto.uuid أو log أو email.send أو activity.append أو calendar.read."
+        helpText: "ما يمكن للنص البرمجي استخدامه: api.read أو api.write أو api.transaction أو crypto.uuid أو log أو email.send أو activity.append أو calendar.read أو notification.send."
       },
       "body.memoryMb": {
         label: "حد الذاكرة (ميغابايت)",

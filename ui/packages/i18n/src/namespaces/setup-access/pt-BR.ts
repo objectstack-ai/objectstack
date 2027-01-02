@@ -700,6 +700,7 @@ const pt = {
           approval: "uma aprovação do registro aguarda {{person}}", queue: "{{person}} é membro da fila em que ele está",
           parent: "ele segue outro registro, que decide quem pode {{op}} este",
           readMissing: "{{person}} tem permissão para {{op}} o registro, mas não para vê-lo; conceda também a permissão para vê-lo",
+          otherCompany: "cada registro deste tipo fica na própria empresa, e nenhum cargo que permita a {{person}} ver esses registros abrange a empresa deste",
           others: "por empresa, {{person}} só pode {{op}} registros de {{companies}}, e nada mais permite {{op}} este",
           noCompany: "nenhuma empresa conta para {{person}}, e nada mais permite {{op}} o registro", nothing: "nada permite que {{person}} possa {{op}} o registro",
           ruleUnnamed: "uma regra de compartilhamento o abre para {{person}}", other: "outra configuração de acesso o abre para {{person}}",

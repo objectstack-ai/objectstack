@@ -7,7 +7,9 @@
  * (`external-import-digits-45055.dogfood.test.ts`).
  */
 
-import '@objectstack/driver-sql'; // its first load is paid here, not inside a clocked case
+// Their first load is paid here, not inside a clocked case.
+import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { describe, expect, it } from 'vitest';
 import type { ImportObjectOpts, IntrospectedColumn, IntrospectedSchema } from '@objectstack/spec/contracts';
 import { ObjectSchema } from '@objectstack/spec/data';
@@ -73,6 +75,18 @@ describe('[#45055] an import stores the digits of its columns', () => {
     expect(review.map((r) => r.column)).toEqual(['tens', 'spelled', 'finer', 'none']);
     expect(new Set(review.map((r) => r.note)).size).toBe(1);
     expect(review[0]!.note).toContain('sets no limit');
+  });
+
+  it("the decimal places alone of Oracle's NUMBER(*,s), which limits no other digit", async () => {
+    const { store, import: run } = shop('oracle');
+    const { definition, review } = await run([
+      column('price', 'NUMBER(*,2)'), column('whole', 'NUMBER(*,0)'), column('capped', 'NUMBER(10,2)'), column('free', 'NUMBER'),
+    ]);
+    expect(digitsOf(store.get('orders'))).toEqual({
+      price: [undefined, 2], whole: [undefined, 0], capped: [10, 2], free: [undefined, undefined],
+    });
+    expect(ObjectSchema.safeParse(definition).success).toBe(true);
+    expect(review).toEqual([]);
   });
 
   it('under the field name, where the column is renamed', async () => {

@@ -28,9 +28,10 @@
  * does.
  */
 
-// Pay the source's dynamic import at collection, never inside a case's clocked
+// Pay the source's dynamic imports at collection, never inside a case's clocked
 // window (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
@@ -131,7 +132,7 @@ const RECORD_ID = 'QIF202607310002';
 const OTHER_RECORD_ID = 'QIF202607310099';
 const REQUEST_ID = 'req_qif_1';
 
-/** The two decisions the card names, as `sys_approval_request` declares them. */
+/** The two decisions the card names, and Reassign, as `sys_approval_request` declares them. */
 const SYS_APPROVAL_REQUEST_DEF = {
   name: SYS_APPROVAL_REQUEST_OBJECT,
   label: 'Approval Request',
@@ -156,6 +157,14 @@ const SYS_APPROVAL_REQUEST_DEF = {
       confirmText: 'Reject this request?',
       locations: ['record_section', 'record_row'],
       successMessage: 'Rejected.', refreshAfter: true,
+    },
+    {
+      name: 'approval_reassign', label: 'Reassign', type: 'api', method: 'POST',
+      target: '/api/v1/approvals/requests/{id}/reassign',
+      params: [{ name: 'to', label: 'New approver', type: 'text', required: true }],
+      visible: 'record.viewer.can_act || record.viewer.can_override',
+      locations: ['record_section'],
+      successMessage: 'Reassigned.', refreshAfter: true,
     },
   ],
 };
@@ -323,6 +332,27 @@ describe('the count of waiting approvals after a decision here (objectstack#4791
       fireEvent.click(decisionButton('approval_approve')!);
       await waitFor(() => expect(heard).toContain(SYS_APPROVAL_REQUEST_OBJECT));
       expect(authFetchSpy).toHaveBeenCalled();
+    } finally {
+      stop();
+    }
+  });
+
+  it('and once the server handed the request to somebody else', async () => {
+    revokesOnDecision = false;
+    const heard: string[] = [];
+    const stop = subscribeDataChanges((change) => { heard.push(change.objectName); });
+    try {
+      render(page(makeDataSource(), RECORD_ID));
+      // The band folds every lever but the two decisions into one menu.
+      const menu = await screen.findByTestId('declared-actions-decision-menu');
+      fireEvent.pointerDown(menu, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+      await waitFor(() => expect(decisionButton('approval_reassign')).toBeTruthy());
+      expect(heard).not.toContain(SYS_APPROVAL_REQUEST_OBJECT);
+
+      fireEvent.click(decisionButton('approval_reassign')!);
+      await waitFor(() => expect(heard).toContain(SYS_APPROVAL_REQUEST_OBJECT));
+      expect(authFetchSpy.mock.calls.map(([url]) => String(url)))
+        .toContainEqual(expect.stringMatching(/\/actions\/sys_approval_request\/approval_reassign$/));
     } finally {
       stop();
     }
