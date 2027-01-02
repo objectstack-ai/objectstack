@@ -61,7 +61,7 @@ const result = AddressSchema.parse(data);
 | **state** | `string` | optional | State/Province |
 | **postalCode** | `string` | optional | Postal/ZIP code |
 | **country** | `string` | optional | Country name or code |
-| **countryCode** | `string` | optional | ISO country code (e.g., US, GB) |
+| **countryCode** | `string` | optional | ISO 3166-1 alpha-2 country code in capitals (e.g., US, GB). A record write refuses any other value. |
 | **formatted** | `string` | optional | Formatted address string |
 
 
@@ -78,7 +78,7 @@ const result = AddressSchema.parse(data);
 | **state** | `string` | optional | State/Province |
 | **postalCode** | `string` | optional | Postal/ZIP code |
 | **country** | `string` | optional | Country name or code |
-| **countryCode** | `string` | optional | ISO country code (e.g., US, GB) |
+| **countryCode** | `string` | optional | ISO 3166-1 alpha-2 country code in capitals (e.g., US, GB). A record write refuses any other value. |
 | **formatted** | `string` | optional | Formatted address string |
 
 

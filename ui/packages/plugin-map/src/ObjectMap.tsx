@@ -27,6 +27,7 @@ import {
   useNavigationOverlay,
   NonGridRowCeilingNote,
   useDataInvalidation,
+  useSafeFieldLabel,
   useSettledSchema,
   useFilterScope,
   useResolvedFilter,
@@ -724,6 +725,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
   const [geoError, setGeoError] = useState<'unsupported' | 'failed' | null>(null);
   const [geoBusy, setGeoBusy] = useState(false);
   const { t } = useObjectTranslation();
+  const { fieldOptionLabel } = useSafeFieldLabel();
   // MapLibre writes these words itself (the zoom buttons, the canvas, the
   // popup's close button), so they go in through its `locale` option.
   const mapWords: Record<string, string> = {
@@ -1234,7 +1236,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
   // Transform data to map markers
   const { markers, invalidCount } = useMemo(() => {
     let invalid = 0;
-    const titleOf = recordTitleResolver(objectSchema, { titleField, titleTargetDef, nameTargetDef, fallback: untitledMarker });
+    const titleOf = recordTitleResolver(objectSchema, { titleField, titleTargetDef, nameTargetDef, fieldOptionLabel, fallback: untitledMarker });
     const validMarkers = data
       .map((record, index) => {
         const coordinates = extractCoordinates(record, mapConfig);
@@ -1283,7 +1285,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
       .filter((marker): marker is NonNullable<typeof marker> => marker !== null);
 
     return { markers: validMarkers, invalidCount: invalid };
-  }, [data, mapConfig, objectSchema, titleField, titleTargetDef, nameTargetDef, untitledMarker]);
+  }, [data, mapConfig, objectSchema, titleField, titleTargetDef, nameTargetDef, fieldOptionLabel, untitledMarker]);
 
   const selectedMarker = useMemo(() => 
     markers.find(m => m.id === selectedMarkerId),

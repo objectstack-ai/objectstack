@@ -86,6 +86,7 @@ import {
 } from './lib/authorable-defaults';
 import { UNEMITTED_BASELINE_FILE } from './lib/unemitted-schemas';
 import { DROPPED_REFINEMENTS_BASELINE_FILE } from './lib/dropped-refinements';
+import { spawnScript } from './lib/spawn-with-limit';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -97,8 +98,6 @@ export const PKG = path.resolve(HERE, '..');
  *  where this out-of-package input is NAMED: `check:cross-package-test-inputs`
  *  reads a test file's own source, not the modules it imports (#25372). */
 let rootScripts: string;
-
-export const TSX = path.join(PKG, 'node_modules', '.bin', 'tsx');
 
 /**
  * Both ratchets are DIRECTORIES since #5837 (one shard per category), so every
@@ -545,11 +544,9 @@ export function useSharedSandbox(rootScriptsDir: string): void {
 }
 
 export function run(args: string[] = [], extraEnv: NodeJS.ProcessEnv = {}): { status: number; output: string } {
-  const r = spawnSync(TSX, [script, ...args], {
+  const r = spawnScript(script, args, {
     cwd: sandbox,
-    encoding: 'utf8',
-    timeout: SPAWN_TIMEOUT_MS,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    limitMs: SPAWN_TIMEOUT_MS,
     // The generator shells out to git itself (`merge-base`, `cat-file`, a
     // `--depth=1` fetch), so the fixture's isolation has to reach its children
     // too — a `GIT_DIR` inherited here would point them at another repo (#9068).

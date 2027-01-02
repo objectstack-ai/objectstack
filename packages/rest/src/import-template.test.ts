@@ -635,6 +635,23 @@ describe('describeTemplateColumns', () => {
     expect(owner.howToFill).toContain('The name of a User record');
   });
 
+  it('[#47115] the example of a free-text column is the placeholder of its field; a blank one, and one on another type, changes nothing', () => {
+    const schema = {
+      fields: {
+        week: { type: 'text', placeholder: ' 2026-W46 ' }, mail: { type: 'email', placeholder: 'ada@acme.com' },
+        blank: { type: 'text', placeholder: '  ' }, none: { type: 'textarea' }, phone: { type: 'phone' },
+        qty: { type: 'number', placeholder: '1-100' }, day: { type: 'date', placeholder: 'the day' }, unit: { type: 'text', placeholder: 'kilos', unitConfig: { unitMode: 'code' } },
+      },
+    };
+    const examples = (opts: object) => Object.fromEntries(describeTemplateColumns(schema, Object.keys(schema.fields), { locale: 'en', ...opts }).map((c) => [c.field, c.example]));
+    const shown = examples({});
+    expect(shown).toMatchObject({ week: '2026-W46', mail: 'ada@acme.com', blank: 'Sample', none: 'Sample', phone: '+1 202 555 0100', qty: 1 });
+    // A field the caller may not read keeps the platform's word.
+    expect(examples({ describable: new Set(['mail']) })).toEqual({ ...shown, week: 'Sample' });
+    expect(shown.day).not.toBe('the day');
+    expect(shown.unit).not.toBe('kilos');
+  });
+
   it('a name in ?fields= that is no field of the object is described as such', () => {
     const [unknown] = describeTemplateColumns(KITCHEN_SINK, ['nope'], { locale: 'en' });
     expect(unknown).toMatchObject({ header: 'nope', type: '', howToFill: 'Not a field of this object.' });

@@ -516,6 +516,11 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-served-read',
     reason: 'authoring-time static analysis of metadata; reads no record',
   },
+  // [#48059] A reference value in a `sample: false` seed record judged against the stack's own seed records.
+  'packages/lint/src/validate-seed-needed-links.ts': {
+    kind: 'not-a-served-read',
+    reason: 'authoring-time static analysis of metadata; reads no record',
+  },
   // [#44086] A record moved to another company: which objects are details of it.
   'packages/core/src/security/move-record-company.ts': {
     kind: 'not-a-served-read',

@@ -13338,7 +13338,7 @@ export function pendingChangesetLines(pending, probe = CHANGESET_PROBE_PATH) {
  * reader to look. Every dispatch brief in this lane says "run every family
  * `dispatch-gates` names", and nothing told a dev that the derived list is not
  * a local pre-flight equivalent of CI. A dev who followed the brief exactly
- * passed locally and then went red in CI on `check:driver-memory-census` — a
+ * passed locally and then went red in CI on `check:driver-memory-census` (retired since) — a
  * real defect, caught by a gate no derivation could ever have named. The flag
  * that would have shown it is one nobody was told to pass.
  *

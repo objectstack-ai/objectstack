@@ -113,6 +113,8 @@ export interface FlowDefinitionsHost {
     readonly flowSlotPackage: FlowSlotsModule['flowSlotPackage'];
     readonly flowSlotKeysOf: FlowSlotsModule['flowSlotKeysOf'];
     readonly isSharedFlowKey: FlowSlotsModule['isSharedFlowKey'];
+    /** The ledger was just written: tell the other replicas ({@link EnablementModule.flowActivationCluster}). */
+    readonly announceFlowSwitch: () => void;
 }
 
 /**
@@ -583,6 +585,38 @@ export async function hydrateFlowActivations(this: Pick<FlowDefinitionsHost, 'fl
 }
 
 /**
+ * [ADR-0126 §7.2] Read the ledger again after another replica may have written
+ * it, and make the running flows agree with it: a flow it now switches off is
+ * unbound, one it now switches on goes to the arming gate, and the callers of
+ * each go back to that gate, as a switch thrown here does (`toggleFlow`). A
+ * flow whose answer did not move is not touched, so a read that finds nothing
+ * new stops and starts no trigger.
+ *
+ * The §7.3 guards are not asked: the replica that took the switch asked them,
+ * and this one follows the stored row. `attached` is asked once the rows are
+ * read: a replica that is shutting down arms nothing.
+ */
+export async function refreshFlowActivations(this: Pick<FlowDefinitionsHost, 'flowActivationStore' | 'flowLedgerDisabled' | 'flows' | 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'rejudgeSubflowCallers' | 'logger'>, attached: () => boolean): Promise<void> {
+    if (!this.flowActivationStore) return;
+    const rows = await this.flowActivationStore.list();
+    if (!attached()) return;
+    const keys = [...this.flows.keys()];
+    const wasOff = new Set(keys.filter((key) => this.flowLedgerDisabled.has(key)));
+    this.flowLedgerDisabled.replace(rows);
+    const off = keys.filter((key) => !wasOff.has(key) && this.flowLedgerDisabled.has(key));
+    const on = keys.filter((key) => wasOff.has(key) && !this.flowLedgerDisabled.has(key));
+    for (const key of off) this.deactivateFlowTrigger(key, true);
+    for (const key of on) this.activateFlowTrigger(key);
+    for (const key of [...off, ...on]) this.rejudgeSubflowCallers(key);
+    if (off.length > 0 || on.length > 0) {
+        this.logger.info('[Automation] packaged flows were switched on or off on another replica; this one now agrees.', {
+            ...(off.length > 0 ? { switchedOff: off } : {}),
+            ...(on.length > 0 ? { switchedOn: on } : {}),
+        });
+    }
+}
+
+/**
  * [#26474] The ledger write's options for one toggle's `caller`: the caller's
  * id under an elevated system context, or nothing at all.
  *
@@ -613,7 +647,7 @@ function flowActivationWriteOptions(caller: Pick<AutomationContext, 'userId'> | 
 }
 
 /** The body of {@link AutomationEngine.toggleFlow}; that method's docblock is its contract. */
-export async function toggleFlow(this: Pick<FlowDefinitionsHost, 'flows' | 'refuseCustomerAuthoredToggle' | 'flowStatusDisabled' | 'packagedFlowOwner' | 'refuseEnableOntoDisabledSubflow' | 'packagedSubflowCallers' | 'isFlowEnabled' | 'parkedRunsOf' | 'refuseUnderReachingCallers' | 'flowActivationStore' | 'logger' | 'flowLedgerDisabled' | 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'rejudgeSubflowCallers' | 'flowSlotName' | 'isSharedFlowKey'>, name: string, enabled: boolean, caller?: Pick<AutomationContext, 'userId'>): Promise<void> {
+export async function toggleFlow(this: Pick<FlowDefinitionsHost, 'flows' | 'refuseCustomerAuthoredToggle' | 'flowStatusDisabled' | 'packagedFlowOwner' | 'refuseEnableOntoDisabledSubflow' | 'packagedSubflowCallers' | 'isFlowEnabled' | 'parkedRunsOf' | 'refuseUnderReachingCallers' | 'flowActivationStore' | 'logger' | 'flowLedgerDisabled' | 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'rejudgeSubflowCallers' | 'flowSlotName' | 'isSharedFlowKey' | 'announceFlowSwitch'>, name: string, enabled: boolean, caller?: Pick<AutomationContext, 'userId'>): Promise<void> {
     const flow = this.flows.get(name);
     if (!flow) {
         throw new Error(`Flow '${name}' not found`);
@@ -696,6 +730,7 @@ export async function toggleFlow(this: Pick<FlowDefinitionsHost, 'flows' | 'refu
             packageId: packageOwner,
             active: enabled,
         }, { ...flowActivationWriteOptions(caller), ...(shared ? {} : { adoptPackageless: true }) });
+        this.announceFlowSwitch();
     } else {
         // Degrading to in-process is a legitimate mode for a host with no
         // ObjectQL — degrading to it while REPORTING durability is not

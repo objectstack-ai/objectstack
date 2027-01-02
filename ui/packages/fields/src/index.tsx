@@ -766,7 +766,7 @@ import { HomeAmountHint } from './widgets/CurrencyField.js';
 export { resolveFieldCurrency, summaryDeclaresCurrency };
 // The typed amounts refused for their decimal places, for a host that saves
 // one without a form (objectstack#47742).
-export { amountRefusals } from './currencyPlaces.js';
+export { amountRefusals, lineAmountRefusals, refusedLinesText, type LineAmountRefusal } from './currencyPlaces.js';
 
 /**
  * `formatCurrency` lives beside `formatNumberFieldValue` in

@@ -298,6 +298,57 @@ describe('list_datasets — the catalogue asks the query\'s own gates', () => {
     expect(warn.mock.calls.filter((c) => String(c[0]).includes('dataset AI catalogue'))).toHaveLength(1);
   });
 
+  it('a dataset only its translation refuses is reported with the language, one refused as written for every caller', async () => {
+    const { service, warn } = await bootWired();
+    // The translated label equals another member's synonym: the dataset as written parses, this reading does not.
+    const translated = {
+      ...PIPELINE,
+      dimensions: PIPELINE.dimensions.map((d) => (d.name === 'region' ? { ...d, label: 'Sales' } : d)),
+    };
+    const broken = { ...PIPELINE, name: 'broken', object: 7 };
+    const asWritten = vi.fn(async () => [PIPELINE, broken]);
+    const tools = (locale: string | undefined, loadDatasetsAsWritten?: () => Promise<readonly unknown[]>) => service.datasetTools({
+      loadDatasets: async () => [translated, broken],
+      translationLocale: async () => locale,
+      ...(loadDatasetsAsWritten ? { loadDatasetsAsWritten } : {}),
+    });
+    const lines = (name: string) => warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes(`"${name}"`));
+
+    expect((await tools('es-ES', asWritten).listDatasets({}, ADMIN)).datasets).toEqual([]);
+    expect(lines('pipeline')).toHaveLength(1);
+    expect(lines('pipeline')[0]).toContain('for callers in es-ES');
+    expect(lines('pipeline')[0]).not.toContain('every caller');
+    expect(lines('broken')).toHaveLength(1);
+    expect(lines('broken')[0]).toContain('for every caller');
+    // Two refused rows, one read of the rows as written.
+    expect(asWritten).toHaveBeenCalledTimes(1);
+
+    // The same defects in another language are the same lines.
+    await tools('pt-BR', asWritten).listDatasets({}, ADMIN);
+    expect(warn.mock.calls.filter((c) => /"(pipeline|broken)"/.test(String(c[0])))).toHaveLength(2);
+
+    // A caller's own language names nothing where the host translated no row, or cannot say.
+    for (const [locale, read] of [[undefined, asWritten], ['es-ES', undefined], ['es-ES', async () => { throw new Error('store down'); }]] as const) {
+      const fresh = await bootWired();
+      const inSpanish = { ...ADMIN, locale: 'es-ES' } as ExecutionContext;
+      await fresh.service.datasetTools({
+        loadDatasets: async () => [translated],
+        translationLocale: async () => locale,
+        ...(read ? { loadDatasetsAsWritten: read } : {}),
+      }).listDatasets({}, inSpanish);
+      const [line] = fresh.warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('"pipeline"'));
+      expect(line).toContain('for every caller');
+    }
+  });
+
+  it('a dataset every row of which parses is never read a second time', async () => {
+    const { service } = await bootWired();
+    const loadDatasetsAsWritten = vi.fn(async () => [PIPELINE]);
+    await service.datasetTools({ loadDatasets: async () => [PIPELINE], translationLocale: async () => 'es-ES', loadDatasetsAsWritten })
+      .listDatasets({}, ADMIN);
+    expect(loadDatasetsAsWritten).not.toHaveBeenCalled();
+  });
+
   it('says which measures are a balance, and at which end of the period', async () => {
     const { service } = await bootWired();
     const stock = {

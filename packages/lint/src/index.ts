@@ -60,7 +60,7 @@ export {
   WIDGET_FILTER_FIELD_NOT_INCLUDED,
   WIDGET_SORTBY_UNSELECTED,
 } from './validate-widget-bindings.js';
-export type { WidgetBindingFinding, WidgetBindingSeverity } from './validate-widget-bindings.js';
+export type { DatasetReadRefusal, WidgetBindingFinding, WidgetBindingSeverity } from './validate-widget-bindings.js';
 
 // [#16354] The authoring-time leg of the aggregate × field-type contract
 // (director ruling, decision batch #59: "both legs, table in spec"). Exported
@@ -1382,6 +1382,8 @@ export { HOOK_AFTER_FIND_RELATION_CAP } from './validate-after-find-relation-cap
 export { SANDBOX_CAPABILITY_GATES, type SandboxCapabilityGate } from './validate-action-body-capabilities.js';
 export { SEED_RECORD_UNKNOWN_FIELD } from './validate-seed-record-keys.js';
 export { SEED_RECORD_KEY_REPEATED } from './validate-seed-repeated-keys.js';
+export { SEED_NEEDED_ROW_NAMES_SAMPLE } from './validate-seed-needed-links.js';
+export { SEED_NEEDED_OBJECT_NOT_OWN, foreignNeededSeeds, type SeedNeededObjectFinding } from './validate-seed-needed-objects.js';
 // [#35143] The Views, dashboards and app shell family's app-shell ids, all
 // advisory, exported for `os explain` as the two above; the rules run through
 // the registry and are not exported.

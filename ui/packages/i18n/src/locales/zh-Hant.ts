@@ -2791,6 +2791,8 @@ const zhHant = {
       firstRecord: { title: '新增第一條記錄', todo: '還沒有人在你的應用裡建立記錄。', done: '你的應用裡已經有人建立了記錄。', action: '開啟應用' },
     },
     error: {
+      offline: '沒有網路連線',
+      offlineHint: '請檢查網路。恢復連線後，此頁會自動開啟。',
       connectionFailed: '無法連線到伺服器',
       checkServer: '請檢查網路連線，或確認後端服務正在執行。',
       notAnswering: '已等待 {{seconds}} 秒，系統仍沒有響應。',
@@ -4365,7 +4367,7 @@ const zhHant = {
       notWritable: '這個應用的定製包不可寫，選單無法儲存。',
       storedUnread: '無法讀取這個應用已儲存的選單，所以沒有儲存任何內容。',
       publishedMoved: '儲存期間有人釋出了這個應用的選單，所以沒有儲存任何內容。再次儲存即可把你的修改應用在他們的修改之上。',
-      translationPendingDraft: '這個應用在當前語言下的選單名稱在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，再儲存。',
+      translationPendingDraft: '這個應用在當前語言下的名稱在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，再儲存。',
       refusedNotListed: '這個應用的軟體包未被列出，無法在這裡修改它的選單。',
       refusedPendingDraft: '這個應用在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，才能在這裡修改它的選單。',
       refusedWalled: '這個應用是已安裝的，你無權定製它的軟體包，無法在這裡修改它的選單。',

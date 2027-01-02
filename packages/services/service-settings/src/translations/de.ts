@@ -111,7 +111,7 @@ export const de: PlatformTranslationData = {
       keys: {
         workspace_name: {
           label: 'Produktname',
-          help: 'Der Produktname in der Konsole, auf der Anmeldeseite und im Browsertitel sowie in Anmelde-E-Mails, der Authenticator-App und der MCP-Anmeldung. Leer lassen, um den bei der Einrichtung dieser Bereitstellung vergebenen Namen zu verwenden. Dies ist nicht der Name der Organisation selbst; der steht im Feld „Name“ des Organisationsdatensatzes.',
+          help: 'Der Produktname in der Konsole, auf der Anmeldeseite und im Browsertitel sowie in Anmelde-E-Mails, der Authenticator-App und der MCP-Anmeldung. Leer lassen, um den bei der Einrichtung dieser Bereitstellung vergebenen Namen zu verwenden. Dies ist nicht der Name der Organisation selbst; der wird oben unter „Unternehmenseinstellungen → Unternehmensinformationen“ geändert.',
         },
         accent_color: {
           label: 'Browser- und Anmeldefarbe',
@@ -134,7 +134,7 @@ export const de: PlatformTranslationData = {
       keys: {
         legal_name: {
           label: 'Rechtlicher Name',
-          help: 'Eingetragener rechtlicher Name der Organisation, wie er auf Verträgen und Rechnungen steht.',
+          help: 'Eingetragener rechtlicher Name der Organisation, für Verträge und Rechnungen. Solange keiner gespeichert ist, entspricht er dem Namen der Organisation.',
         },
         registration_number: {
           label: 'Registernummer',

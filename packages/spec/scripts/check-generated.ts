@@ -961,5 +961,6 @@ const invokedDirectly = (() => {
 
 if (invokedDirectly) {
   const scripts = JSON.parse(readFileSync(join(pkgRoot, 'package.json'), 'utf8')).scripts ?? {};
-  process.exit(checkGenerated(process.argv.slice(2), scripts, realIO));
+  // No `process.exit()`: in Node 24 it can wait for ever (nodejs/node#64274).
+  process.exitCode = checkGenerated(process.argv.slice(2), scripts, realIO);
 }

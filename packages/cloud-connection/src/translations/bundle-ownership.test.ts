@@ -32,7 +32,7 @@ import { MarketplaceInstallLocalPlugin } from '../marketplace-install-local-plug
 
 // Objects the extract config (scripts/i18n-extract.config.ts) imports —
 // keep the two lists in sync when adding/moving objects.
-const OWNED_OBJECTS = new Set(['sys_cloud_binding_credential', 'sys_unmanaged_copy']);
+const OWNED_OBJECTS = new Set(['sys_cloud_binding_credential', 'sys_package_record', 'sys_unmanaged_copy']);
 
 /** Objects this package registers that its bundles leave out, each with the reason. Empty today. */
 const NOT_TRANSLATED: Readonly<Record<string, string>> = {};
@@ -121,5 +121,14 @@ describe('sys_unmanaged_copy reads in every translated locale', () => {
   it.each(LOCALES)('%s', (locale, bundle) => {
     const same = [...texts(bundle)].filter(([path, text]) => en.get(path) === text).map(([path]) => path);
     expect(same).toEqual(SAME[locale] ?? []);
+  });
+});
+
+describe('sys_package_record reads in every translated locale', () => {
+  const texts = (bundle: unknown) => leaves((bundle as Record<string, unknown>).sys_package_record);
+  const en = texts(enObjects);
+
+  it.each(LOCALES)('%s', (_locale, bundle) => {
+    expect([...texts(bundle)].filter(([path, text]) => en.get(path) === text).map(([path]) => path)).toEqual([]);
   });
 });

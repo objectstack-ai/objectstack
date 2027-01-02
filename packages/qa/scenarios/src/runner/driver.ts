@@ -786,6 +786,11 @@ export class RecordedDriver implements AgentDriver {
     return new RecordedDriver(JSON.parse(readFileSync(path, 'utf8')) as Recording, path);
   }
 
+  /** The keys ({@link stepKey}) of every turn the recording holds of `card`, as the recording spells them. */
+  keysOf(card: string): string[] {
+    return Object.keys(this.recording.turns).filter((k) => k.startsWith(`${card}/`));
+  }
+
   /**
    * How many asks of a question turn the recording holds: its first ask and
    * each repeat after it ({@link StepRef.repeat}), counted from 1 up to the

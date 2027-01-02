@@ -186,7 +186,7 @@
       "title": "An unreachable connector upstream degrades that ONE instance (CONNECTOR_UPSTREAM_UNAVAILABLE) instead of failing boot, retries on 5s→300s backoff, and recovers atomically — while config faults stay boot-fatal",
       "since": "v15.1",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P1",
       "surface": "api",
       "fixtures": {
@@ -203,7 +203,7 @@
         "watch the log through at least three retry cycles; record the intervals. Boot with --log-level info: the error-level '[Automation] connector instance … upstream unavailable … retrying with backoff, attempt N' line prints at the default level, but the 'N degraded connector instance(s); next retry in Nms' line that carries the interval is info-level (packages/services/service-automation/src/plugin.ts)",
         "restore the upstream (fix the script path is a config CHANGE — instead restore by making the original path valid again, e.g. re-adding the file) WITHOUT restarting; wait one backoff cycle; re-read the descriptor — its state flipping to 'ready' with derived actions is the recovery signal. The engine's warn `Connector 'showcase_mcp_tools' replaced` is NOT one: it prints on every re-registration under the same name, a degraded husk re-registered by a failed retry included (plugin-extension-api.ts#assertSameOriginOrFree). The '[Automation] recovered connector instance …' line is info-level and prints only on a --log-level info boot (QA run #24575)",
         "separately, boot the config-fault twin and capture that boot's outcome",
-        "trigger a metadata:reloaded reconcile WITHOUT a restart and confirm it retries immediately while the attempt count keeps climbing. A per-item publish announces one: QA run #24575 used PUT /api/v1/meta/view/NAME?mode=draft (now with &package=com.example.showcase.custom, after POST /api/v1/packages/com.example.showcase/ensure-customization: a create that names no package answers 422 WRITABLE_PACKAGE_REQUIRED), then POST /api/v1/meta/view/NAME/publish, and the retry followed 1.2 s later. The PUT body is a current view item (ViewItemSchema, packages/spec/src/ui/view.zod.ts): { name: 'OBJECT.NAME', object, viewKind: 'list', config: { type: 'grid', data: { provider: 'object', object }, columns: [...] } }, its name qualified by the object (QA run #24779 used showcase_task.qa_b_reload_view). A flat { type, columns } body answers 422 unrecognized_keys, and nothing is published. ⛔ Not by touching or saving the entry's source: under os dev that rebuilds and RESTARTS the server (dev's --restart default), which discards the in-memory retry state instead of reconciling it. Only a config edit to the entry, a changed materialization signature, resets the backoff; this item does not drive that arm live"
+        "trigger a metadata:reloaded reconcile WITHOUT a restart and confirm it retries immediately while the attempt count keeps climbing. A per-item publish of a FLOW starts one: POST /api/v1/packages/com.example.showcase/ensure-customization, then PUT /api/v1/meta/flow/NAME?mode=draft&package=com.example.showcase.custom with a small flow that nothing triggers (a create that names no package answers 422 WRITABLE_PACKAGE_REQUIRED), then POST /api/v1/meta/flow/NAME/publish. ⛔ Not a view: a publish that changes display metadata alone (dashboard, dataset, form, page, report, view) starts no reconcile (packages/core/src/metadata-reload-scope.ts#DISPLAY_METADATA_TYPES, which packages/services/service-automation/src/plugin.ts asks first), so no retry after one is the product working. Until #45192 a view did it, and QA run #24575 read the retry 1.2 s after that publish. ⛔ Not by touching or saving the entry's source: under os dev that rebuilds and RESTARTS the server (dev's --restart default), which discards the in-memory retry state instead of reconciling it. Only a config edit to the entry, a changed materialization signature, resets the backoff; this item does not drive that arm live"
       ],
       "acceptance": [
         {
@@ -311,6 +311,12 @@
           "date": "2026-12-22",
           "change": "steps[6]: the view that provokes the reload is written into the showcase's customization pair. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 11,
+          "date": "2027-01-02",
+          "change": "steps[6]: a flow's publish starts the reconcile, a view's no longer does (#45192, packages/core/src/metadata-reload-scope.ts). The clause it feeds, acceptance[3], is unchanged. QA record #46584 met it. Read from source, not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -319,7 +325,7 @@
       "title": "Declarative stdio connector transports are denied by default; the host allowlists exact commands (declarativeStdio) — and the deny is a config fault (boot fatal), not a degrade",
       "since": "v15.1",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "cli",
       "fixtures": {
@@ -357,7 +363,7 @@
         {
           "clause": "the deny is classified as a CONFIGURATION fault: boot-fatal at start (and a skipped entry on reload) — NOT a degraded husk retrying forever toward a process the host never authorized",
           "oracle": "log",
-          "verify": "the denied boots abort; no 'registered DEGRADED' line and no retry loop for the denied instance",
+          "verify": "the denied boots abort; no 'registered DEGRADED' line and no retry loop for the denied instance. For the reload half, store an instance with PUT /api/v1/meta/connector on a live host: on the allowlisted host give it a command outside the allowlist (e.g. python3), because a stored `node` instance passes the allowlist and is refused for another reason, that a stored definition has no package root on disk (packages/services/service-automation/src/plugin.ts#createInstalledPackageRefRefusal), which says nothing about this policy; on a host without the option any command does. The refusal text must be acceptance[0]'s or acceptance[1]'s",
           "evidence": "boot output"
         },
         {
@@ -398,6 +404,12 @@
           "date": "2026-10-20",
           "change": "automated.ref narrowed per clause — checklist-accuracy finding of QA run #24840 (18.0 sweep round 4, Tier 1 at 307ce4c4: a bare ref over-implies coverage), round 15 of wave anchor #24579. The one pin drives createMcpProviderFactory over a fake client factory. By RUNNER rule 6 (a pin scores only the layer it drives) it scores negative[0] (on a deny, nothing reaches the spawner) and is provider-layer evidence for the boot-output clauses acceptance[0]–[2]. Read at base b1676441ba. No clause changed",
           "ref": "#24891"
+        },
+        {
+          "revision": 4,
+          "date": "2027-01-02",
+          "change": "acceptance[2].verify: the reload half names a command that the allowlist refuses, and asks for the policy's own text. A stored `node` instance on an allowlisted host is refused for its missing package root instead. Stronger. QA record #46584 met it. Read from source, not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -406,7 +418,7 @@
       "title": "Connector openapi spec file refs resolve package-relative only: './…' works, absolute and '../' escapes reject with the confinement error, missing files fail loudly",
       "since": "v15.1",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "build",
       "fixtures": {
@@ -452,7 +464,7 @@
         {
           "clause": "a missing/unreadable file fails LOUDLY with the resolved path in the message ('could not be read (resolved to …)') — boot-fatal at start, skipped-with-log on reload, per the ADR-0097 reconcile policy",
           "oracle": "build",
-          "verify": "the missing-file boot aborts; the reload path logs + skips",
+          "verify": "the missing-file boot aborts; the reload path logs + skips. Skipped means the faulty definition is not taken: a connector of that name that was live before the reload keeps serving its earlier definition (packages/services/service-automation/src/plugin.ts#reconcileDeclaredConnectors), so its presence in GET /api/v1/automation/connectors after the skip is no failure, and a name that was never live is not listed",
           "evidence": "both captures"
         }
       ],
@@ -490,6 +502,12 @@
           "date": "2026-12-22",
           "change": "negative[0] says what 'outside' means: the guard checks the normalized path, not the realpath, so a symlink inside the root is judged by where it sits, as resolveInsidePackageRoot documents. QA record #42775 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 5,
+          "date": "2027-01-02",
+          "change": "acceptance[3].verify: on a reload the connector materialized earlier keeps serving while the faulty definition is skipped. The clause is unchanged. QA record #46584 met it. Read from source, not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -698,7 +716,7 @@
       "title": "Outbound webhooks are read from the registry (spec object→object_name, no sys_webhook row) and switched through the activation ledger, fire per trigger variant through the sys_http_delivery outbox with HMAC + timeout honored, redeliver terminal rows tenant-scoped via POST /api/v1/webhooks/redeliver, and reject retired trigger kinds",
       "since": "v15",
       "status": "active",
-      "revision": 18,
+      "revision": 19,
       "priority": "P1",
       "surface": "mixed",
       "fixtures": {
@@ -710,7 +728,7 @@
         ],
         "knownGaps": [
           "PREDICATE (multi:true) WRITES ARE UNREACHABLE OVER REST BY DESIGN (run #7690) — do not re-derive this, and do not file the 400 as a defect. #3897 made the batch routes parse their body against the spec contract, and Zod object schemas STRIP unknown keys: `options.multi` and `options.where` can no longer ride into the engine's delete/update options, and `POST /data/:object/deleteMany` now deletes per id (packages/rest/src/rest-server.ts). That is a security boundary, not a gap. The bulk_update/bulk_delete clause therefore needs a FLOW `update_record` / `delete_record` node authored with multi:true, fired through the api trigger — that is the supported predicate-write door",
-          "acceptance[2], the bulk pair, is BLOCKED(dependency) on the org-walled showcase (QA run #23166): a flow node's predicate multi-write publishes its bulk event with NO organizationId, the org-owned subscription refuses it (auto-enqueuer.ts organization match), and an org-less subscription cannot be authored to receive it. Whether flow-node multi-writes should carry the organization is a maintainer question raised on #23166, not ruled; score acceptance[2] blocked(dependency) until it is. #23166 is the closed run record that raised it, not an open card: no open issue carries the question (its successor anchors #23121 and #23169 closed with it noted, not filed). QA run #26456 re-measured the block at 756220c4 on stock `single`: a flow update_record multi:true over two rows produced no bulk delivery, and the log read '[webhook-auto-enqueuer] … names no organization — refusing to deliver it inside an organization wall'. The same run did not attempt negative[1] or negative[2] (time budget): a re-run owes them, and their text is unchanged",
+          "CLOSED (#46594): acceptance[2], the bulk pair, is no longer blocked. A system flow's predicate multi-write now names its organization whoever starts the flow: under `isolated` the one its boundary held it to (packages/plugins/plugin-security/src/app-automation-organization-wall.ts), and under `single` the deployment's organization when there is exactly one (packages/objectql/src/engine-realtime-publish.ts#soleInstallOrganizationId). Before that, QA runs #23166 and #26456 read no bulk delivery on `single`, and QA record #46584 read one on `isolated` only when the platform admin started the flow. A write that could reach several organizations still names none: an organization's webhook that takes the change then gets a `dead` sys_http_delivery row and no request (content/docs/automation/webhooks.mdx), which is the documented answer, not this clause's failure. Open on #46649: a declared webhook leaves no such row, and a scheduled job that declares its organization is not named. QA run #26456 did not attempt negative[1] or negative[2] (time budget): a re-run owes them, and their text is unchanged",
           "no pin scores a full clause of this item at its layer (RUNNER rule 6, a pin scores only the layer it drives), so the item carries no automated ref. packages/qa/dogfood/test/webhook-materialization.dogfood.test.ts boots its own fixture stack (fixtures/webhook-materialization-fixture.ts, not the showcase). At the engine it asserts that no sys_webhook row is written for a declared webhook, and that the declared-webhook reader hands a matching record event to an AutoEnqueuer over a hand-driven realtime stub. That is acceptance[0]'s no-row half only: the activation door's 200 and 404 are never driven, and nothing of acceptance[1]–[6] is asserted. automated may return when a pin drives the activation door and a delivery on the showcase"
         ]
       },
@@ -727,7 +745,7 @@
         "boot the showcase on a fresh database; verify the declared webhook is NOT materialized (ADR-0131 D2 retired the boot seeder): read sys_webhook over /api/v1/data and find NO showcase_task_changed row — the dispatcher reads the declaration from the registry",
         "switch the shipped declared showcase_task_changed on as the admin: POST /api/v1/security/_activation/webhook/showcase_task_changed with { enabled: true } — 200 { type: 'webhook', name, enabled: true }, and one sys_metadata_activation row of metadata_type 'webhook' whose `active` column is true (the door's body and answer spell it `enabled`, the row's column is `active`); an undeclared name answers 404. A declared webhook is read-only: pointing it at the receiver means a copy under a new name (the scratch webhook below). This switch is the subject of acceptance[6] ONLY: switched on, the declaration delivers under `single` (one sys_http_delivery row with ref_id declared:com.example.showcase/showcase_task_changed — the declaring package's id, then the name, packages/plugins/plugin-webhooks/src/declared-webhooks.ts#declaredWebhookRefId — stamped with the Default Organization, per task change), but only to its placeholder url (fixtures.requires[0]). Author the in-organization scratch webhook beside it for the delivery legs",
         "with the in-organization scratch webhook (fixtures.requires[0]) active and pointed at the receiver, create, update, then delete a showcase_task; capture the three deliveries at the receiver (headers incl. the HMAC signature when the row's `signing_secret` is set, body incl. recordId). The create needs showcase_task's required `project` lookup — pass an existing showcase_project id, or the create answers 400 VALIDATION_FAILED 'Project is required' and no create event fires",
-        "run a predicate multi-update and multi-delete (multi:true) matching several rows — through a FLOW node, not REST: author update_record / delete_record nodes with multi:true and fire them via the api trigger (the REST batch routes strip options.multi, #3897 — see the knownGap); capture the bulk deliveries and their { object, matched } shape",
+        "run a predicate multi-update and multi-delete (multi:true) matching several rows — through a FLOW node, not REST: author update_record / delete_record nodes with multi:true and fire them via the api trigger (the REST batch routes strip options.multi, #3897 — see the knownGap); capture the bulk deliveries and their { object, matched } shape. Start the flow twice, once as the platform admin and once as an organization admin or member who is no platform admin, and on an `isolated` boot do both: until #46594 at most the first start delivered",
         "read sys_http_delivery over /api/v1/data (a `$filter` is a JSON filter object; project with `select=`, since a single-row GET takes only expand and select and answers `fields=` 400 VALIDATION_ERROR): one row per delivery with status/attempts/response_code, its failure text in `error` and its schedule in next_retry_at / last_attempted_at (packages/services/service-messaging/src/objects/http-delivery.object.ts)",
         "kill the receiver and mutate again; re-read the delivery row through its retry/failure states",
         "restore the receiver answering a permanent 4xx (not 408/429), so the failing row reaches a terminal status (failed/dead) at its next attempt — packages/services/service-messaging/src/http-sender.ts maps a 4xx to a permanent failure and retries 408, 429, 5xx and transport errors on the outbox schedule, so a receiver that only comes back healthy leaves the row non-terminal for the whole schedule — then POST /api/v1/webhooks/redeliver with { deliveryId: <that row's id> } as the seeded admin (the body key is camelCase `deliveryId`, which webhook-outbox-plugin.ts reads; a `delivery_id` or `id` key is read as no deliveryId at all and answers 400 MISSING_REQUIRED_FIELD) (the door is gated on webhook-administration access): capture the 200 { id, status } and the receiver's re-hit — compare the replayed X-Objectstack-Signature byte-for-byte against the original delivery's; re-read the row; then probe the refusals: anonymous POST (401), non-JSON body (400 INVALID_REQUEST), body without deliveryId (400 MISSING_REQUIRED_FIELD), a garbage/unknown deliveryId (404), a row still pending/in_flight (409 DELIVERY_NOT_ELIGIBLE) — hold that row non-terminal first by pointing it at a receiver answering 503 (retryable), since a retryable row can turn terminal between your read and the redeliver and then answers 200, correctly (QA run #33853)",
@@ -749,7 +767,7 @@
         {
           "clause": "the bulk pair delivers the AGGREGATE shape — { object, matched } with no recordId and no record body — and only to webhooks that opted into bulk_update/bulk_delete; per-record subscribers do NOT receive a fabricated per-record event for a predicate write (#4639/#4626)",
           "oracle": "network",
-          "verify": "bulk delivery bodies + absence of per-record deliveries for the same predicate write on a create/update/delete-only subscription. On the org-walled showcase this clause scores blocked(dependency): knownGaps[1]",
+          "verify": "bulk delivery bodies + absence of per-record deliveries for the same predicate write on a create/update/delete-only subscription. Both starters of steps[3] deliver, under `single` and under `isolated`; a start that changes the rows and delivers nothing is the #46594 shape and a FAIL",
           "evidence": "receiver logs for both subscriptions"
         },
         {
@@ -904,6 +922,12 @@
           "date": "2026-12-04",
           "change": "fixtures.requires[0]'s scratch-webhook recipe follows sys_webhook.definition_json becoming optional: the create needs only the lower-case method, and an absent or empty definition is read as {}. Fixture-text correction, no clause change. Card #39423, PR #39546 (contract review S1)",
           "ref": "#39423"
+        },
+        {
+          "revision": 19,
+          "date": "2027-01-02",
+          "change": "fixtures.knownGaps[1], steps[3], acceptance[2].verify: the bulk pair is no longer blocked, since a system flow's multi-write names its organization whoever starts it (#46594, closed 2026-12-29). The clause is unchanged and its verify is stronger: it is scored again, for two starters. QA record #46584 met the difference between starters. Read from source, not re-run",
+          "ref": "#46637"
         }
       ],
       "enumSource": {
@@ -997,14 +1021,14 @@
       "title": "Job metadata schedules through every ScheduleSchema variant, executes with retry/timeout enforced, records sys_job/sys_job_run truth, and refuses the closed doors (id key, runtime create, missing handler)",
       "since": "v15",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "mixed",
       "fixtures": {
         "app": "showcase",
         "requires": [
           "the shipped cron fixture: showcase_health_sweep (schedule cron '0 1 * * *' UTC, handler 'sweepProjectHealth' registered in defineStack({ functions }), retryPolicy { maxRetries: 2, backoffMs: 5000, backoffMultiplier: 2 }, timeoutMs 300000 — examples/app-showcase/src/automation/jobs/index.ts; the handler-missing regression here was #4774/#4888)",
-          "scratch jobs for the interval / once / cron / failing / timing-out probes (near-term schedules so the run observes real executions), authored in a WRITABLE copy of the app: QA run #24575's recipe copies examples/app-showcase, replaces the copy's node_modules with an ABSOLUTE symlink to the tree's examples/app-showcase/node_modules (a plain `cp -a` carries pnpm's RELATIVE links, ../../../../packages/…, which break under /tmp), deletes the copy's dist/ so the boot recompiles with the scratch jobs, and boots the copy. The shipped cron fixture fires only at 01:00 UTC, so the cron variant rests on a scratch near-term cron with a timezone: pin the hour in a non-UTC zone (e.g. 'M H * * *' with timezone 'Asia/Shanghai', H that zone's current hour), since an every-minute cron fires the same in every zone and cannot prove the timezone",
+          "scratch jobs for the interval / once / cron / failing / timing-out probes (near-term schedules so the run observes real executions; a handler whose side effect is a record writes showcase_category, which needs a name only, because showcase_task also requires a `project` and its insert fails without one), authored in a WRITABLE copy of the app: QA run #24575's recipe copies examples/app-showcase, replaces the copy's node_modules with an ABSOLUTE symlink to the tree's examples/app-showcase/node_modules (a plain `cp -a` carries pnpm's RELATIVE links, ../../../../packages/…, which break under /tmp), deletes the copy's dist/ so the boot recompiles with the scratch jobs, and boots the copy. The shipped cron fixture fires only at 01:00 UTC, so the cron variant rests on a scratch near-term cron with a timezone: pin the hour in a non-UTC zone (e.g. 'M H * * *' with timezone 'Asia/Shanghai', H that zone's current hour), since an every-minute cron fires the same in every zone and cannot prove the timezone",
           "OS_AUTOMATION_SCHEDULED_WORK_ENABLED unset (or 1) on every boot of this item: package-authored scheduled work runs by default. A boot that switched it off says so in its banner ('disabled by deployment policy …'), and at info level AppPlugin logs '[AppPlugin] declarative jobs NOT scheduled — …' (packages/runtime/src/app-artifact-handlers.ts, the reason text in packages/types/src/env.ts#SCHEDULED_WORK_DISABLED_REASON) — and there neither showcase_health_sweep nor any scratch job is scheduled (sys_job holds no showcase_health_sweep row) and every firing clause is unprovable"
         ]
       },
@@ -1128,6 +1152,12 @@
           "date": "2026-12-29",
           "change": "package-authored scheduled work runs by default (#46522): fixtures.requires[2] no longer asks for the switch, it asks that nothing switched it off. No clause changed, not re-run",
           "ref": "#46522"
+        },
+        {
+          "revision": 10,
+          "date": "2027-01-02",
+          "change": "fixtures.requires[1]: names an object that a scratch handler can write, showcase_category; showcase_task needs a project (examples/app-showcase/src/data/objects/task.object.ts). No clause changed. QA record #46584 met it. Read from source, not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -1524,7 +1554,7 @@
       "title": "A declared external datasource federates: its objects query in place over REST, read-only",
       "since": "v16",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -1553,7 +1583,7 @@
         {
           "clause": "writes to a read-only external object are refused with a located error, not silently dropped or half-applied",
           "oracle": "api",
-          "verify": "POST/PATCH → 4xx naming the read-only datasource",
+          "verify": "POST, PATCH and DELETE on the object → 403 EXTERNAL_WRITE_FORBIDDEN naming allowWrites and writable, POST /api/v1/batch likewise. Two doors answer per row by contract: the object's own batch answers 207 and the import 200, and there the refusal is read on every row, with the same code and 0 rows written. A 2xx whose rows carry no refusal is the FAIL",
           "evidence": "the refusal"
         },
         {
@@ -1584,7 +1614,8 @@
         { "revision": 2, "date": "2026-08-18", "change": "re-worded clause 3 and step 5 for this item's declared api surface. Both named the Setup → Datasources console page inside an item whose surface is api, so the clause could only ever be scored by a substitution the item did not authorize. The datasources admin API is what the page renders from, so it is now the oracle and the page is the optional substitution — surface left as api rather than widened to mixed, since every other clause here is a server read (#9417)", "ref": "#9386" },
         { "revision": 3, "date": "2026-10-16", "change": "acceptance[0].verify corrected (checklist-accuracy finding of QA run #23922, wave #23878): 'filters/$top work as on a native object' — OData $filter is refused 400 INVALID_FILTER on /data (the filter must be JSON), while the JSON filter param and top work, which is what #23922 used. The verify text names the working spellings and the refusal. Not loosened: a filter that returns the unfiltered set still FAILS", "ref": "#24036" },
         { "revision": 4, "date": "2026-10-20", "change": "checklist-accuracy findings of QA run #24575 (18.0 sweep, 5b14b7f3; wave anchor #24579 §3). acceptance[2]'s oracle still read 'screenshot' and its evidence 'screenshot', although revision 2 made the datasources API the oracle; both now name the API reads. steps[4] names the console route for the substitution (…/setup/datasources is not one). fixtures.requires[0] says where the fixture DB is provisioned. Not loosened: the clause and its verify are unchanged", "ref": "#24717" },
-        { "revision": 5, "date": "2026-10-20", "change": "steps[0] respelled: 'boot showcase isolated' → 'boot the showcase on its own port and DB'. Round 12's out-of-scope finding (landing record 6287983829 on wave anchor #24579): the phrase 'showcase isolated' named the dogfood §0 own-port boot, and a runner read it as the `isolated` tenancy posture (OS_TENANCY_POSTURE=isolated). The new spelling names that boot by what it is, in RUNNER.md's own words for it (the trap table's counter: own port/DB, skill §0), and names no posture. Read at base e4d604efd3. No clause changed", "ref": "#25003" }
+        { "revision": 5, "date": "2026-10-20", "change": "steps[0] respelled: 'boot showcase isolated' → 'boot the showcase on its own port and DB'. Round 12's out-of-scope finding (landing record 6287983829 on wave anchor #24579): the phrase 'showcase isolated' named the dogfood §0 own-port boot, and a runner read it as the `isolated` tenancy posture (OS_TENANCY_POSTURE=isolated). The new spelling names that boot by what it is, in RUNNER.md's own words for it (the trap table's counter: own port/DB, skill §0), and names no posture. Read at base e4d604efd3. No clause changed", "ref": "#25003" },
+        { "revision": 6, "date": "2027-01-02", "change": "acceptance[1].verify: names the refusal's code, and the two doors that answer 207 and 200 with the refusal on each row. Stronger: 'a 4xx' did not say which code, and the per-row doors were not asked. QA record #46584 read all of them. Read from source, not re-run", "ref": "#46637" }
       ]
     },
     {
@@ -1783,7 +1814,7 @@
       "title": "External-datasource schema introspection happy path: remote-tables lists live tables with columnCount (?schema= honoured since #7955), object-draft renders a reviewable *.object.ts, both route spellings answer as one operation behind the platform auth floor",
       "since": "v16",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -1797,8 +1828,9 @@
           "os dev wiring: ExternalDatasourceServicePlugin AND registerDatasourceAdminRoutes are both wired unconditionally by packages/cli/src/commands/serve.ts (+), so both route spellings are live on a stock boot"
         ],
         "knownGaps": [
-          "live ?schema= NARROWING is not observable on the stock fixture: SQLite introspection returns bare, unqualified table names (sql-driver.ts introspectSchema reads sqlite_master), so no table carries an attributable schema and the service filter (external-datasource-service.ts — skips only when `tableSchema && tableSchema !== opts.schema`) has nothing to exclude. Since the #24664 fix a live ?schema=<x> there is REFUSED rather than answered: 400 EXTERNAL_DATASOURCE_ERROR 'Cannot narrow the remote tables … named no schema for N of its N table(s) …' on both spellings (listRemoteTables refuses a filter it cannot judge a bare-named table by), where before the fix it returned the same full set as no filter, indistinguishable from the pre-#7955 dropped-query bug. Either way nothing is narrowed, so the narrowing clause is scored by the pinned twin-equivalence test (schema-qualified postgres fake), never by the live SQLite read. A Postgres external fixture does NOT make it live-scoreable either (QA run #24615, on a real PostgreSQL 16 holding public.widgets, public.gadgets and sales.invoices): the SQL driver's Postgres branch lists only the tables of the session's current_schemas(false), with bare names (packages/drivers/driver-sql/src/sql-driver.ts#introspectSchema), so ?schema=sales answered the public tables and never sales.invoices (before the #24664 fix; with bare names it now gets the same 400 refusal). Live narrowing is unobservable on every in-tree SQL driver (#24664, #24619 row c): the fix makes an unattributable table refuse the filter instead of slipping through it; only the pinned fake, which returns qualified names, exercises the filter",
-          "the stock fixture's clean text/number/date columns may legitimately produce an EMPTY draft.review[] (notes fire only for unrecognised or lossy type mappings, external-datasource-service.ts) — an empty array is a pass, not a missing feature"
+          "live ?schema= NARROWING is not observable on the stock fixture: SQLite introspection returns bare, unqualified table names (sql-driver.ts introspectSchema reads sqlite_master), so no table carries an attributable schema and the service filter (external-datasource-service.ts — skips only when `tableSchema && tableSchema !== opts.schema`) has nothing to exclude. Since the #24664 fix a live ?schema=<x> there is REFUSED rather than answered: 400 EXTERNAL_DATASOURCE_ERROR 'Cannot narrow the remote tables … named no schema for N of its N table(s) …' on both spellings (listRemoteTables refuses a filter it cannot judge a bare-named table by), where before the fix it returned the same full set as no filter, indistinguishable from the pre-#7955 dropped-query bug. Either way nothing is narrowed, so the narrowing clause is scored by the pinned twin-equivalence test (schema-qualified postgres fake), never by the live SQLite read. A Postgres external fixture does NOT make it live-scoreable either (QA run #24615, on a real PostgreSQL 16 holding public.widgets, public.gadgets and sales.invoices): the SQL driver's Postgres branch lists only the tables of the session's current_schemas(false), with bare names (packages/drivers/driver-sql/src/sql-driver.ts#introspectSchema), so ?schema=sales answered the public tables and never sales.invoices (before the #24664 fix; with bare names it now gets the same 400 refusal). Live narrowing is observable on one in-tree SQL driver, SQL Server, which lists every table as schema.table (packages/drivers/driver-sql/src/sql-driver-introspection.ts, the SQL Server arm of introspectSchema); SQLite, PostgreSQL, MySQL and Oracle list bare names and refuse the filter (#24664, #24619 row c: the fix makes an unattributable table refuse the filter instead of slipping through it). A run without a SQL Server has the pinned fake, which returns qualified names, and nothing live",
+          "the stock fixture's clean text/number/date columns may legitimately produce an EMPTY draft.review[] (notes fire only for unrecognised or lossy type mappings, external-datasource-service.ts) — an empty array is a pass, not a missing feature",
+          "both fixture tables are keyed `id`, so this item cannot see a fault that only a table with another key column shows (QA record #46584). The last step and the last clause of integration-system.external-schema-browser-ui cover such a table, and a fixture table for it is asked for on #48357: do not score it here"
         ]
       },
       "steps": [
@@ -1925,6 +1957,12 @@
           "date": "2026-11-14",
           "change": "acceptance[2]: a draft field carries { type, label } (and reference on a lookup), not { type } only (packages/services/service-datasource/src/external-datasource-service.ts, DraftField and toLabel). The primaryKey exclusion is unchanged. Read from source at base 87330e89. Source records: QA records #33025 (comment 6844741021) and #33081 (comment 6850173588) on #32908. Batch E of the #32908 close-out, card #33331",
           "ref": "#33331"
+        },
+        {
+          "revision": 11,
+          "date": "2027-01-02",
+          "change": "fixtures.knownGaps[0]: live narrowing can be observed on SQL Server, whose listing carries the schema. fixtures.knownGaps[2] (new): both tables are keyed `id`, and names the item that covers another key. No clause changed. QA record #46584 met both. Read from source, not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -2733,7 +2771,7 @@
       "title": "Inbound mail (new on v18): with requires:[\"mailbox\"] and an IMAP mailbox, a synced message is stored as sys_mail_message and associated with the record whose mailAssociation email field matches (inline forwards by an org member match on the original participants), attachments land as sys_file + sys_attachment, and an unmatched message is visible only to manage_mailboxes holders",
       "since": "v18",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -2751,7 +2789,7 @@
         ]
       },
       "steps": [
-        "configure a sys_mailbox and run the mailbox:imap-sync job",
+        "have the scratch app insert a sys_mailbox row in system context, at boot or in a function of its own, and run the mailbox:imap-sync job. ⛔ Not over the data API: the object serves get and list only (packages/services/service-mailbox/src/objects/sys-mailbox.object.ts, apiMethods), so POST /api/v1/data/sys_mailbox answers 405",
         "deliver one message from a contact address, one inline-forwarded by an org member, one with an attachment, one from nobody",
         "GET /api/v1/data/sys_mail_message and /sys_mail_association as admin and member"
       ],
@@ -2821,6 +2859,12 @@
           "date": "2026-12-22",
           "change": "fixtures.requires[1], fixtures.knownGaps[0] and acceptance[3]: an IMAP double ships now, @objectstack/connector-imap/testing, so a run no longer writes one; the 404 is the answer to a member who may read the object, and one without object read answers 403. QA record #42775 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 6,
+          "date": "2027-01-02",
+          "change": "steps[0]: a sys_mailbox row comes from the scratch app in system context; the data API answers 405 to a create. No clause changed. QA record #46584 met it. Read from source, not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -3426,7 +3470,7 @@
       "title": "Mobile push: a device registers under the caller's session with its server origin, the push service boots on the hosted relay only where requires names push, and an air-gapped or unrequested push key says why at boot",
       "since": "v18.4",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -3451,7 +3495,7 @@
         "leg 1, as the admin: POST /api/v1/notifications/devices { token: 'qa-token-<run>', platform: 'ios', origin: 'http://localhost:<OS_PORT>' }; keep the answer's deviceId (DID)",
         "POST the same body with deviceId: DID and token 'qa-token-<run>-2'; read the admin's sys_user_device rows from the DB file",
         "POST { token: 't', platform: 'web' } (no vendor), then { token: 't', platform: 'ios', origin: 'http://my_svc:3000' }, then { token: 't', platform: 'ios', origin: 'http://localhost:3000/' }; count the rows again",
-        "as the org member, DELETE /api/v1/notifications/devices/DID; then as the admin DELETE it, and once more",
+        "as the org member, who has not registered DID on this database (a device id is kept per user, so a member who registered the same id owns a row of their own, and their DELETE answers 200, correctly), DELETE /api/v1/notifications/devices/DID; then as the admin DELETE it, and once more",
         "leg 2: boot the scratch copy with 'push' in requires and OS_CLOUD_URL unset; read the boot log through the ready banner",
         "leg 3: boot it again with OS_CLOUD_URL=off; read the exit code and the error from a FOREGROUND run: a wrapper that forks (e.g. `setsid timeout …`) reports its own exit 0, not the server's",
         "leg 4: boot the copy that sets `push: {}` with no 'push' in requires; read the boot log"
@@ -3541,6 +3585,12 @@
           "date": "2026-12-22",
           "change": "acceptance[3].verify: the '[messaging] push channel registered …' line may print on a push boot, so its presence is no finding. QA record #42775 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 5,
+          "date": "2027-01-02",
+          "change": "steps[3]: the member of acceptance[2] must not have registered that device id, because the registry looks up user and device id together (packages/services/service-messaging/src/device-registry.ts). No clause changed. QA record #46584 met it. Read from source, not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -3549,7 +3599,7 @@
       "title": "A sync loses nothing: a job's pull of a mapping's connectorSource writes every record the source answered through the import runner, a re-run sends the watermark and duplicates nothing, a refused row is counted, never silently dropped, and every pull leaves one sys_sync_run row with its counts",
       "since": "v18",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -3560,7 +3610,8 @@
         "requires": [
           "a scratch app declaring a rest connector instance whose action answers records at a recordsPath, served by a local stub that honours a watermark query parameter",
           "a mapping with targetObject, fieldMapping, mode upsert with an upsertKey, a connectorSource naming that connector and action, and a watermark field",
-          "a job whose pull names the mapping, and a way to run it on demand (the job's run door, or a short schedule)"
+          "a job whose pull names the mapping, and a way to run it on demand (the job's run door, or a short schedule)",
+          "where the stub listens on loopback, OS_EGRESS_ALLOWED_TARGETS holding its host alone, e.g. 127.0.0.1, with no port and no scheme: the egress guard compares host names and addresses (packages/core/src/egress/policy.ts), and refuses the pull without it"
         ],
         "knownGaps": [
           "the showcase declares no mapping with a connectorSource, so a run provisions the scratch app; a pull follows the source's paging only as connectorSource.paging declares it, so a stub that pages needs a mapping that declares its paging style, and a paging stub beside a mapping that declares none (one response per pull) is a fixture error, not a verdict"
@@ -3595,7 +3646,7 @@
         {
           "clause": "a pull that cannot honour its binding is refused before anything is written, and the run row says why",
           "oracle": "api",
-          "verify": "the run row reads failed with the refusal reason, and the target count is unchanged (packages/services/service-automation/src/connector-pull.ts#pullConnectorSource)",
+          "verify": "the run row reads failed with the refusal reason, and the target count is unchanged. A run asked for at the job's run door is also answered there, 400 connector_action_unknown for steps[4]'s action, beside the failed run row: read both (packages/services/service-automation/src/connector-pull.ts#pullConnectorSource)",
           "evidence": "the run row and the count"
         }
       ],
@@ -3631,6 +3682,12 @@
           "date": "2026-12-23",
           "change": "title and acceptance[2] follow ADR-0153 D7: the run row records how many rows were refused, not which row or why, so the item no longer asks for a refused row to be named or for its reason; acceptance[2].verify names the fields read. No step, oracle or negative rule changed. Read from source at 00d973eda. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 4,
+          "date": "2027-01-02",
+          "change": "acceptance[3].verify: the door that starts the run answers 400 connector_action_unknown as well. fixtures.requires[3] (new): the egress allowlist that a loopback stub needs, host only. No clause changed. QA record #46584 met both. Read from source, not re-run",
+          "ref": "#46637"
         }
       ]
     }

@@ -289,10 +289,10 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
     refuseAddressPartReads: { kind: 'pass', fixture: asValue(ADDRESS_PART) },
     unknownFieldText: { kind: 'plumbing', why: "the names an unknown-field finding's user-facing sentence interpolates" },
     locateOnFields: { kind: 'plumbing', why: "sets the field's key path on the findings already made" },
-    // [#35356] ADR-0157 D4: a working-day call whose calendar code is not a quoted literal.
+    // [#35356] ADR-0157 D4: a working-day call whose calendar code is computed.
     computedCalendarCodeMessage: {
       kind: 'pass',
-      fixture: { objects: [REQ, BAL], expression: 'addWorkingDays(today(), 3, record.title)', severity: 'error', names: 'addWorkingDays()' },
+      fixture: { objects: [REQ, BAL], expression: "addWorkingDays(today(), 3, 'cn_' + record.title)", severity: 'error', names: 'addWorkingDays()' },
     },
     warnUnprovisionedAnchors: { kind: 'pass', fixture: asValue(ANCHOR) },
     // [#33100] The formula-cycle pass, after the fields loop. It locates each

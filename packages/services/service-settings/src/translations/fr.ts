@@ -117,7 +117,7 @@ export const fr: PlatformTranslationData = {
       keys: {
         workspace_name: {
           label: 'Nom du produit',
-          help: 'Le nom du produit dans la console, sur la page de connexion et dans le titre du navigateur, ainsi que dans les e-mails de connexion, l’application d’authentification et la connexion MCP. Laissez vide pour utiliser le nom avec lequel ce déploiement a été configuré. Ce n’est pas le nom de l’organisation elle-même, qui est le Nom de la fiche Organisation.',
+          help: 'Le nom du produit dans la console, sur la page de connexion et dans le titre du navigateur, ainsi que dans les e-mails de connexion, l’application d’authentification et la connexion MCP. Laissez vide pour utiliser le nom avec lequel ce déploiement a été configuré. Ce n’est pas le nom de l’organisation elle-même, qui se modifie en haut de Paramètres de l’entreprise → Informations sur l’entreprise.',
         },
         accent_color: {
           label: 'Couleur du navigateur et de la connexion',
@@ -140,7 +140,7 @@ export const fr: PlatformTranslationData = {
       keys: {
         legal_name: {
           label: 'Raison sociale',
-          help: 'Nom légal enregistré de l’organisation, tel qu’il figure sur les contrats et les factures.',
+          help: 'Nom légal enregistré de l’organisation, pour les contrats et les factures. Tant que vous n’en avez enregistré aucun, c’est le nom de l’organisation.',
         },
         registration_number: {
           label: 'Numéro d’immatriculation',

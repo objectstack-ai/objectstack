@@ -25,6 +25,15 @@ function resyncSeamOf(owner: unknown, method: string): (() => unknown) | undefin
 }
 
 /**
+ * The two holders of a projection of `sys_metadata_activation`, lane 7: the
+ * service each is, and the names of its two seams.
+ */
+const ACTIVATION_OWNERS = [
+    { type: 'flow', service: 'automation', attach: 'attachFlowActivationPubSub', resync: 'resyncFlowActivationPubSub' },
+    { type: 'action', service: 'objectql', attach: 'attachActionActivationPubSub', resync: 'resyncActionActivationPubSub' },
+] as const;
+
+/**
  * Bridges the cluster pub/sub bus to the metadata state owners so that
  * metadata mutations on one node invalidate registry caches on peer
  * nodes. Implements the "first real consumer" of the cluster API.
@@ -35,10 +44,10 @@ function resyncSeamOf(owner: unknown, method: string): (() => unknown) | undefin
  * state-owner packages only need the `IPubSub` interface, which lives in
  * `@objectstack/spec/contracts`.
  *
- * SIX lanes, late-bound independently (lanes 1 to 4 and 6 at `kernel:ready`,
+ * SEVEN lanes, late-bound independently (lanes 1 to 4, 6 and 7 at `kernel:ready`,
  * lane 5 at `kernel:bootstrapped`), because the state
- * that goes stale lives in six different owners (#13331, #13805, #27428,
- * #31597, #38710):
+ * that goes stale lives in different owners (#13331, #13805, #27428,
+ * #31597, #38710, #48342):
  *
  *  1. **Metadata service** (`attachClusterPubSub()` — `metadata.changed`):
  *     replays watch events into peer `MetadataManager` caches
@@ -95,6 +104,15 @@ function resyncSeamOf(owner: unknown, method: string): (() => unknown) | undefin
  *     knowledge service also re-reads them after a short time, because this
  *     lane, like every other, delivers at most once.
  *
+ *  7. **Activation ledger** (`metadata-activation.changed`): fans a packaged
+ *     flow or action switched off or on out to peers, which read the shared
+ *     `sys_metadata_activation` rows again. Two owners hold a projection of
+ *     that one ledger, so two seams attach to the one channel: the automation
+ *     service (`attachFlowActivationPubSub()`) and the data engine
+ *     (`attachActionActivationPubSub()`). Without it a flow an administrator
+ *     switched off kept running on every other replica until restart
+ *     (objectstack#48342). Both owners also re-read on a timer while attached.
+ *
  * Activates each lane only when the cluster service and that lane's state
  * owner are present and expose the seam. Late binding is achieved via the
  * `kernel:ready` lifecycle hook.
@@ -110,7 +128,9 @@ function resyncSeamOf(owner: unknown, method: string): (() => unknown) | undefin
  * `settings.changed` — payload shape defined by
  * `ClusterSettingsChangePayload` in `@objectstack/service-settings`;
  * `search-term.changed` — payload shape defined by
- * `ClusterSearchTermChangePayload` in `@objectstack/service-knowledge`.
+ * `ClusterSearchTermChangePayload` in `@objectstack/service-knowledge`;
+ * `metadata-activation.changed` — payload shape defined by
+ * `ClusterMetadataActivationPayload` in `@objectstack/core`.
  *
  * ## Resync after an outage
  *
@@ -129,7 +149,9 @@ function resyncSeamOf(owner: unknown, method: string): (() => unknown) | undefin
  *  3. datasource admin service — `resyncDatasourceMutationPubSub()`;
  *  4. automation service — `resyncConnectorCredentialPubSub()`;
  *  5. settings service — `resyncSettingsChangePubSub()`;
- *  6. knowledge service — `resyncSearchTermChangePubSub()`.
+ *  6. knowledge service — `resyncSearchTermChangePubSub()`;
+ *  7. activation ledger — `resyncFlowActivationPubSub()` on the automation
+ *     service and `resyncActionActivationPubSub()` on the data engine.
  *
  * The in-process driver never emits the event, so the single-node path is
  * unchanged.
@@ -147,6 +169,7 @@ export class MetadataClusterBridgePlugin implements Plugin {
     private detachConnectorCredential?: () => void;
     private detachSettings?: () => void;
     private detachSearchTerms?: () => void;
+    private readonly detachActivations: Array<() => void> = [];
     private detachResync?: () => void;
     private readonly laneResyncs: LaneResync[] = [];
 
@@ -166,6 +189,7 @@ export class MetadataClusterBridgePlugin implements Plugin {
             this.attachDatasourceLane(ctx, cluster);
             this.attachConnectorCredentialLane(ctx, cluster);
             this.attachSearchTermLane(ctx, cluster);
+            for (const owner of ACTIVATION_OWNERS) this.attachActivationLane(ctx, cluster, owner);
             this.subscribeResync(ctx, cluster);
         });
 
@@ -239,6 +263,16 @@ export class MetadataClusterBridgePlugin implements Plugin {
                 );
             }
             this.detachSearchTerms = undefined;
+            for (const detach of this.detachActivations.splice(0)) {
+                try {
+                    detach();
+                } catch (err) {
+                    ctx.logger.error(
+                        'MetadataClusterBridgePlugin: activation-lane detach error',
+                        err as Error,
+                    );
+                }
+            }
             this.detachResync?.();
             this.detachResync = undefined;
             this.laneResyncs.length = 0;
@@ -646,6 +680,62 @@ export class MetadataClusterBridgePlugin implements Plugin {
         } catch (err) {
             ctx.logger.error(
                 'MetadataClusterBridgePlugin: search-term-lane attach failed',
+                err as Error,
+            );
+        }
+    }
+    /**
+     * Lane 7 — the activation ledger's `metadata-activation.changed` fan-out
+     * (objectstack#48342), once per projection of it ({@link ACTIVATION_OWNERS}).
+     *
+     * Duck-typed exactly like lanes 1 to 6 feature-detect their seams: this
+     * package must not depend on `@objectstack/service-automation` or
+     * `@objectstack/objectql`. Guarded on {@link isInProcessClusterDriver}
+     * like lanes 2 to 4 and 6: a single replica's own switch already moved its
+     * projection, and it gets no timer either.
+     */
+    private attachActivationLane(
+        ctx: PluginContext,
+        cluster: IClusterService,
+        owner: (typeof ACTIVATION_OWNERS)[number],
+    ): void {
+        let service: unknown;
+        try {
+            service = ctx.getService<unknown>(owner.service);
+        } catch {
+            ctx.logger.debug(
+                `MetadataClusterBridgePlugin: no "${owner.service}" service registered, skipping ${owner.type}-activation fan-out`,
+            );
+            return;
+        }
+
+        const attach = (service as Record<string, unknown> | undefined)?.[owner.attach];
+        if (typeof attach !== 'function') {
+            ctx.logger.debug(
+                `MetadataClusterBridgePlugin: ${owner.service} service does not expose ${owner.attach}(), skipping ${owner.type}-activation fan-out`,
+            );
+            return;
+        }
+
+        if (isInProcessClusterDriver(cluster.driver)) {
+            ctx.logger.debug(
+                `MetadataClusterBridgePlugin: cluster driver "${cluster.driver}" is in-process; ${owner.type}-activation fan-out has no peers to reach, skipping`,
+            );
+            return;
+        }
+
+        try {
+            this.detachActivations.push((attach as (
+                pubsub: IClusterService['pubsub'],
+                nodeId: string,
+            ) => () => void).call(service, cluster.pubsub, cluster.nodeId));
+            this.registerLaneResync(`metadata-activation.changed (${owner.type})`, service, owner.resync);
+            ctx.logger.info(
+                `MetadataClusterBridgePlugin: bridged metadata-activation.changed (${owner.type}) → cluster.pubsub (node=${cluster.nodeId})`,
+            );
+        } catch (err) {
+            ctx.logger.error(
+                `MetadataClusterBridgePlugin: ${owner.type}-activation-lane attach failed`,
                 err as Error,
             );
         }

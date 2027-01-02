@@ -2791,6 +2791,8 @@ const zh = {
       firstRecord: { title: '添加第一条记录', todo: '还没有人在你的应用里创建记录。', done: '你的应用里已经有人创建了记录。', action: '打开应用' },
     },
     error: {
+      offline: '没有网络连接',
+      offlineHint: '请检查网络。恢复连接后，此页会自动打开。',
       connectionFailed: '无法连接到服务器',
       checkServer: '请检查网络连接，或确认后端服务正在运行。',
       notAnswering: '已等待 {{seconds}} 秒，系统仍没有响应。',
@@ -4365,7 +4367,7 @@ const zh = {
       notWritable: '这个应用的定制包不可写，菜单无法保存。',
       storedUnread: '无法读取这个应用已保存的菜单，所以没有保存任何内容。',
       publishedMoved: '保存期间有人发布了这个应用的菜单，所以没有保存任何内容。再次保存即可把你的修改应用在他们的修改之上。',
-      translationPendingDraft: '这个应用在当前语言下的菜单名称在应用搭建里有未发布的改动。请先在那里发布或放弃，再保存。',
+      translationPendingDraft: '这个应用在当前语言下的名称在应用搭建里有未发布的改动。请先在那里发布或放弃，再保存。',
       refusedNotListed: '这个应用的软件包未被列出，无法在这里修改它的菜单。',
       refusedPendingDraft: '这个应用在应用搭建里有未发布的改动。请先在那里发布或放弃，才能在这里修改它的菜单。',
       refusedWalled: '这个应用是已安装的，你无权定制它的软件包，无法在这里修改它的菜单。',

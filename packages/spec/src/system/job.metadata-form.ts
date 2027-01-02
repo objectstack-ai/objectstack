@@ -121,7 +121,7 @@ export const jobForm = defineMetadataForm({
               { label: 'JavaScript (sandboxed)', value: 'js' },
             ] },
             { field: 'source', type: 'code', language: 'javascript', required: true, helpText: 'The script itself. It cannot import other files.' },
-            { field: 'capabilities', type: 'tags', helpText: 'What the script may use: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append or calendar.read.' },
+            { field: 'capabilities', type: 'tags', helpText: 'What the script may use: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read or notification.send.' },
             { field: 'memoryMb', label: 'Memory limit (MB)', type: 'number', helpText: 'The most memory one run may use, in megabytes, up to 256.' },
           ],
         },

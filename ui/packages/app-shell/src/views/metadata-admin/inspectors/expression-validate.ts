@@ -24,6 +24,12 @@
  * own words, said in the `locale` where the designer catalogue has rows for its
  * code (`celRefusalWords.ts`) and as served otherwise. The `value` and `template` roles keep the
  * shape checks only.
+ *
+ * The bracket counts read the source without its quoted text and comments: a
+ * `(` there is text. For a predicate they only choose the words — a plain
+ * sentence, in the reader's language, where the parser says `Expected RPAREN,
+ * got EOF` — and the parser alone decides whether there is a fault. A `value`
+ * has no parser behind it, so there they are the whole check.
  */
 
 import { validateExpression } from '@objectstack/formula';
@@ -41,6 +47,15 @@ export interface ExprClientIssue {
 
 /** A bare `{x}` that is NOT part of a `{{x}}` mustache hole. */
 const SINGLE_BRACE_RE = /(?:^|[^{])\{\s*([A-Za-z_$][\w.$]*)\s*\}(?!\})/;
+
+/**
+ * A CEL comment or string literal, as the parser's lexer reads them: a triple
+ * quote before a single one, and a backslash keeps the next character inside
+ * the text. A text that is never closed runs to the end, so the missing quote
+ * is not reported as a missing bracket.
+ */
+const CEL_TEXT_RE =
+  /\/\/[^\n]*|'''(?:\\[\s\S]|[^\\])*?(?:'''|$)|"""(?:\\[\s\S]|[^\\])*?(?:"""|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)/g;
 
 function balanced(src: string, open: string, close: string): boolean {
   let depth = 0;
@@ -89,22 +104,24 @@ export function validateExpressionClient(role: ExprFieldRole, raw: unknown, loca
   if (m) {
     return { message: tFormat('engine.flowExpr.braceInCondition', locale, { ref: m[1] }) };
   }
-  if (!balanced(source, '(', ')')) {
+  const refused = role === 'predicate'
+    ? validateExpression('predicate', dialect ? { dialect, source } : source).errors
+    : undefined;
+  if (refused?.length === 0) return null;
+  const code = source.replace(CEL_TEXT_RE, ' ');
+  if (!balanced(code, '(', ')')) {
     return { message: tFormat('engine.flowExpr.unbalancedParens', locale, { source }) };
   }
-  if (!balanced(source, '[', ']')) {
+  if (!balanced(code, '[', ']')) {
     return { message: tFormat('engine.flowExpr.unbalancedBrackets', locale, { source }) };
   }
-  if (role === 'predicate') {
-    const verdict = validateExpression('predicate', dialect ? { dialect, source } : source);
-    if (verdict.errors.length > 0) {
-      const say = (e: (typeof verdict.errors)[number]) =>
-        celRefusalText(celRefusalRows(e), (key) => tOptional(key, locale)) ?? e.message;
-      return {
-        message: verdict.errors.map(say).join(' '),
-        served: verdict.errors.map((e) => e.message).join(' '),
-      };
-    }
+  if (refused) {
+    const say = (e: (typeof refused)[number]) =>
+      celRefusalText(celRefusalRows(e), (key) => tOptional(key, locale)) ?? e.message;
+    return {
+      message: refused.map(say).join(' '),
+      served: refused.map((e) => e.message).join(' '),
+    };
   }
   return null;
 }

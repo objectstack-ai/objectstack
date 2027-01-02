@@ -82,6 +82,14 @@ export function withAddedListColumns(
     return { columns: [...declared, ...appended] as ListViewSchema['columns'], addedFields };
 }
 
+/** The columns a view declares `hidden: true`, by name (objectstack#48000). */
+function declaredHiddenColumns(columns: ListViewSchema['columns']): string[] {
+    return ((columns ?? []) as unknown[])
+        .filter((column) => (column as { hidden?: unknown } | null)?.hidden === true)
+        .map((column) => columnIdentity(column))
+        .filter((name): name is string => !!name);
+}
+
 /**
  * A view's `addRecord` as the object's own list hands it to `ListView`. On a
  * phone the page floats a round 「+」 on the same create (`ObjectView`), so the
@@ -468,12 +476,14 @@ export function useObjectViewListRenderer({
         // the order leaves out is one the list does not know, and a save keeps
         // its place (`layListStateOverView`).
         // objectstack#47152 — columns moved back to the view's own order are no change.
+        // objectstack#39768 — until the reader picks fields, a column declared
+        // `hidden: true` is hidden too; their pick is the whole list of hidden names.
         const persistListColumnState = (state: { order?: string[]; widths?: Record<string, number> }) => {
             listDraft.patch({
                 columnOrder: nextColumnOrderDraft(state.order ?? [], {
                     columns: listColumns.columns,
                     fieldOrder: activeViewDeclaresColumns ? (viewDef.fieldOrder ?? listSchema.fieldOrder) : undefined,
-                    hidden: viewPref?.hiddenFields ?? viewHiddenFields,
+                    hidden: viewPref?.hiddenFields ?? [...(viewHiddenFields ?? []), ...declaredHiddenColumns(listColumns.columns)],
                 }),
             });
             const keptWidths = listLayout.layout.perView?.[viewDef.id]?.widths;

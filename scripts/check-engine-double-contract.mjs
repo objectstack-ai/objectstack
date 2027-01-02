@@ -2922,7 +2922,7 @@ function retainedErrors(census, ledger, ledgerExists, declared, onDisk) {
 // check-type-check-coverage.mjs for the other instance this PR fixes, and the
 // report/finding for the three it does not
 // (check-durability-degradation-log-level.mjs, check-role-word.mjs,
-// check-driver-conformance.mjs). check-driver-memory-census.mjs is the
+// check-driver-conformance.mjs). check-adr-links.mjs is the
 // precedent worth copying: it already refuses the weakening remedy outright.
 //
 // ⛔ Strengthens ratchet governance; weakens nothing. No threshold moves, no

@@ -8,7 +8,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { authGateEvents } from './auth-gate-events.js';
-import { readBootSession, readSessionInTime } from './bootSession.js';
+import { askBootSessionNow, readBootSession, readSessionInTime, type BootSessionWait, type SessionReadFailure } from './bootSession.js';
 import { sessionEndEvents } from './session-end-events.js';
 import { keepSameUser, useServerOrganizationAdoption } from './useServerOrganizationAdoption.js';
 import { useOrganizationDetailsFollow } from './useOrganizationDetailsFollow.js';
@@ -212,6 +212,10 @@ export function AuthProvider({
   // objectstack#46346 — a session read after boot was not answered, and none
   // since has been. `useOwedSessionRead` below asks again while it is up.
   const [sessionReadOwed, setSessionReadOwed] = useState(false);
+  // objectstack#48244 — why the page load's read has no answer, while it has none.
+  const [bootReadFailure, setBootReadFailure] = useState<SessionReadFailure | null>(null);
+  // The boot read that is running, for `retrySessionRead` to hurry.
+  const bootWait = useRef<BootSessionWait | null>(null);
   // The token of the session on screen, for `loadSession` to compare.
   const heldSessionToken = useRef<string | null>(null);
   useEffect(() => { heldSessionToken.current = session?.token ?? null; }, [session]);
@@ -230,6 +234,9 @@ export function AuthProvider({
    * that cannot answer yet, it keeps asking and `isLoading` stays up, so the
    * loading frame shows and not the sign-in page (objectstack#43338).
    *
+   * One it gives up on leaves the token and says why (`sessionReadFailure`),
+   * which holds the route guard where it is (objectstack#48244).
+   *
    * After boot, a read the server could not answer, or not in time
    * (`readSessionInTime`), changes nothing on screen:
    * it is not a sign-out (objectstack#46346). It is owed, and asked again. The
@@ -238,11 +245,21 @@ export function AuthProvider({
    */
   const loadSession = useCallback(async (isCancelled?: () => boolean, atBoot = false) => {
     sessionLoadInFlight.current = true;
+    const wait: BootSessionWait = {};
+    if (atBoot) bootWait.current = wait;
     try {
       const result = atBoot
-        ? await readBootSession(client, () => isCancelled?.() ?? false)
+        ? await readBootSession(
+            client,
+            () => isCancelled?.() ?? false,
+            (failure) => { if (!isCancelled?.()) setBootReadFailure(failure); },
+            wait,
+          )
         : await readSessionInTime(client);
       if (isCancelled?.()) return;
+      // Nobody signed in or out: the question is still open.
+      if (!result && atBoot && TokenStorage.get() && sessionReadWasUnjudged(client)) return;
+      setBootReadFailure(null);
       if (!result && !atBoot && sessionReadWasUnjudged(client) && sendsAsHeldSession(heldSessionToken.current)) {
         setSessionReadOwed(true);
         return;
@@ -276,11 +293,39 @@ export function AuthProvider({
       setError(err instanceof Error ? err : new Error(String(err)));
     } finally {
       sessionLoadInFlight.current = false;
+      if (bootWait.current === wait) bootWait.current = null;
       if (!isCancelled?.()) {
         setIsLoading(false);
       }
     }
   }, [client]);
+
+  // A sign-in answers the question by itself, for good: the sign-out after it
+  // is a sign-out. Adjusted during render, as `sessionEndedBySignOut` is above.
+  if (bootReadFailure !== null && user !== null) setBootReadFailure(null);
+  const sessionReadFailure = user === null ? bootReadFailure : null;
+  const unmounted = useRef(false);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => { unmounted.current = true; };
+  }, []);
+
+  /**
+   * objectstack#48244 — asks for the page load's session again, now, with a
+   * fresh budget. ⛔ Only for the frame that shows the failure, never from here
+   * by itself: it raises `isLoading`, which disables the form of the sign-in
+   * page under a person who is typing in it.
+   */
+  const retrySessionRead = useCallback(() => {
+    if (sessionReadFailure === null) return;
+    setBootReadFailure(null);
+    if (bootWait.current) {
+      askBootSessionNow(bootWait.current);
+      return;
+    }
+    setIsLoading(true);
+    void loadSession(() => unmounted.current, true);
+  }, [sessionReadFailure, loadSession]);
 
   /**
    * objectui#4467 — re-resolve identity in place. Never raises `isLoading`:
@@ -452,9 +497,10 @@ export function AuthProvider({
       session,
       isAuthenticated,
       isLoading,
+      sessionReadFailure,
       error,
     });
-  }, [user, session, isAuthenticated, isLoading, error, onAuthStateChange]);
+  }, [user, session, isAuthenticated, isLoading, sessionReadFailure, error, onAuthStateChange]);
 
   const signIn = useCallback(
     async (email: string, password: string) => {
@@ -1336,6 +1382,8 @@ export function AuthProvider({
       clearSignOutReturnTo,
       isAuthEnabled,
       isLoading,
+      sessionReadFailure,
+      retrySessionRead,
       error,
       isPreviewMode,
       previewMode: isPreviewMode ? previewMode : null,
@@ -1397,7 +1445,7 @@ export function AuthProvider({
       listUserInvitations,
     }),
     [
-      user, session, isAuthenticated, sessionEndedBySignOut, signOutReturnTo, clearSignOutReturnTo, isAuthEnabled, isLoading, error, isPreviewMode, previewMode,
+      user, session, isAuthenticated, sessionEndedBySignOut, signOutReturnTo, clearSignOutReturnTo, isAuthEnabled, isLoading, sessionReadFailure, retrySessionRead, error, isPreviewMode, previewMode,
       signIn, twoFactorChallenge, verifySignInTwoFactor, cancelTwoFactorChallenge, signUp, signOut, refreshSession, updateUser, forgotPassword, sendVerificationEmail, resetPassword, changePassword, setInitialPassword, hasLocalPassword, client, getAuthConfig, refreshAuthConfig, signInWithProvider,
       sendPhoneOtp, signInWithPhoneOtp, signInWithPhonePassword, requestPhonePasswordReset, resetPasswordWithPhoneOtp,
       remediationRequired, enrollTotp, verifyTotp,

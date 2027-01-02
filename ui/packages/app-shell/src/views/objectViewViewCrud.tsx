@@ -17,6 +17,7 @@ import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import type { useObjectListLayout } from './listLayoutStore.js';
 import { PREVIEW_QUERY_FLAG, PREVIEW_QUERY_VALUE } from '../preview/PreviewModeContext.js';
 import type { usePreviewDrafts } from '../preview/PreviewModeContext.js';
+import { fetchListedPackageSummaries } from './studio-design/packageSummaryRead.js';
 import { defaultListViewId, isSavedViewId, viewRowId } from '../utils/viewIdentity.js';
 import type { useConsoleActionRuntime } from '../hooks/useConsoleActionRuntime.js';
 import { servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
@@ -536,16 +537,41 @@ export function useObjectViewViewCrud({
         return isSavedViewId(savedViews, vid);
     }, [savedViews]);
 
+    const renaming = useRef<string | null>(null);
     const handleRenameView = useCallback(async (vid: string, newName: string) => {
         if (!isSavedView(vid)) {
             toast.error(t('console.objectView.cannotEditMetaView'));
             return;
         }
+        // View settings commits a name on Enter and again as its box loses the
+        // focus: the second, sent beside the first, was refused for its draft.
+        const asked = JSON.stringify([vid, newName]);
+        if (renaming.current === asked) return;
+        renaming.current = asked;
         try {
+            // objectstack#47973 — a package that can be written may store a
+            // translation of the name, which readers are served ahead of it.
+            const saved = savedViews.find((sv) => viewRowId(sv) === vid) as { _packageId?: unknown } | undefined;
+            const packageId = typeof saved?._packageId === 'string' ? saved._packageId : undefined;
+            const held =
+                metadataClient && packageId && objectName && (await fetchListedPackageSummaries()).get(packageId)?.writable
+                    ? await (await import('./ownItemTexts.js')).renameOfHeld(
+                        metadataClient,
+                        { type: 'view', name: vid, packageId, language: locale, doc: { object: objectName } },
+                        { pendingDraft: t('designMode.menu.translationPendingDraft') },
+                    )
+                    : null;
+            // The view's own draft would take the new name while its translation went live.
+            if (held?.ownToo && (await metadataClient.getDraft('view', vid, { packageId }))) {
+                throw new Error(t('console.objectView.designMode.viewPendingDraft'));
+            }
+            // The translation first: refused, it leaves the view's own name as it was.
+            await held?.translate(newName);
             // Metadata overlay path — `vid` is the view's `name` field.
-            if (typeof (dataSource as any)?.updateView === 'function') {
+            if (held?.ownToo !== false && typeof (dataSource as any)?.updateView === 'function') {
                 await (dataSource as any).updateView(objectName, vid, { label: newName });
             }
+            if (held) (dataSource as any)?.invalidateViewKeys?.(objectName, vid);
             setRefreshKey(k => k + 1);
         } catch (err) {
             console.error('[ViewTabBar] Failed to rename view:', err);
@@ -556,8 +582,10 @@ export function useObjectViewViewCrud({
                 description: viewSaveRefusalText(err, t),
                 classNames: { description: 'whitespace-pre-line' },
             });
+        } finally {
+            if (renaming.current === asked) renaming.current = null;
         }
-    }, [dataSource, objectName, isSavedView, t]);
+    }, [dataSource, objectName, isSavedView, savedViews, metadataClient, locale, t]);
 
     const handleDeleteView = useCallback(async (vid: string) => {
         if (!dataSource) return;

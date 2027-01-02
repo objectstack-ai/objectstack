@@ -42,10 +42,7 @@ import {
 import type { IDataDriver, IPubSub } from '@objectstack/spec/contracts';
 // The plugin under test loads these drivers lazily, inside a function body;
 // pay that first load here, during collection, not inside a clocked case
-// (`pnpm check:test-source-alias`, "The source reach"). The memory driver
-// it also loads lazily resolves to source through this package's vitest
-// alias instead: a module binding of it would be a new arrival in
-// `pnpm check:driver-memory-census`.
+// (`pnpm check:test-source-alias`, "The source reach").
 import '@objectstack/driver-sql';
 import '@objectstack/driver-sqlite-wasm';
 import { DatasourceAdminServicePlugin } from '../datasource-admin-plugin.js';

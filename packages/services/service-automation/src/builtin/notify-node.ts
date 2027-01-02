@@ -530,8 +530,8 @@ interface AddressedRecipient {
  * `a@b.c` and `user:a@b.c` (and `user:user:a@b.c`, whose remainder is itself
  * address-shaped) reach the mail as an address. `role:`, `team:` and the
  * `org:` namespace (`org:members`, the emitting organization's members;
- * any other `org:` value resolves to nobody) yield user ids, as `queue:` and
- * `queue_of:` do (the members of an ownership queue). `owner_of:`
+ * any other `org:` value resolves to nobody) yield user ids, as `position:` (the holders of a
+ * position), `queue:` and `queue_of:` do (the members of an ownership queue). `owner_of:`
  * reads a stored owner field, which record writes put there, not the
  * expression, so it is not screened.
  */
@@ -540,7 +540,7 @@ function mailedAddressOf(recipient: string): string | undefined {
         const rest = recipient.slice('user:'.length);
         return readsAsAddress(rest) ? rest : undefined;
     }
-    if (/^(role|team|owner_of|org|queue|queue_of):/.test(recipient)) return undefined;
+    if (/^(role|team|owner_of|org|position|queue|queue_of):/.test(recipient)) return undefined;
     return readsAsAddress(recipient) ? recipient : undefined;
 }
 

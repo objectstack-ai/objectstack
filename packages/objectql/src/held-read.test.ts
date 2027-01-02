@@ -138,4 +138,152 @@ describe('a read that holds its records', () => {
     await expect(inTransaction((api) => api.object(ORDER).find({ lockRows: 'wait' }))).rejects.toThrow(/lockRows/);
     expect(main.sent).toEqual([]);
   });
+
+  describe('[#48213] on a driver that holds rows only inside a short transaction', () => {
+    const SHORT = { transactionsUnsupported: true, shortTransactions: true, lockRowsInShortTransaction: true };
+    /** `ctx.api.transaction` of a body. `engine.transaction()` opens no short one. */
+    const inShortUnit = <T>(work: (api: any) => Promise<T>): Promise<T> => engine.createContext(SYS as any).transaction(work) as Promise<T>;
+    const lockOn = (api: any, object = ORDER) => api.object(object).findOne({ where: { id: 'a' }, lockRows: true });
+    const bootShort = async (supports: Record<string, unknown> = SHORT) => {
+      await boot(supports);
+      let units = 0;
+      (main.driver as any).beginShortTransaction = async () => ({ unit: units += 1 });
+    };
+    beforeEach(() => bootShort());
+
+    it('is answered inside an open one, over both faces of ctx.api.transaction', async () => {
+      await inShortUnit((api) => lockOn(api));
+      const { ctx, handle } = (await engine.createContext(SYS as any).beginTransaction())!;
+      await lockOn(ctx);
+      await ctx.commitTransaction(handle);
+      expect(main.sent).toMatchObject([{ lock: true, tx: { unit: 1 } }, { lock: true, tx: { unit: 2 } }]);
+    });
+
+    it('is refused with none open, engine.transaction() included, and says what opens one', async () => {
+      const api = engine.createContext(SYS as any);
+      await refusedWith(lockOn(api), 'NOT_IMPLEMENTED', 501);
+      await refusedWith(inTransaction((inner) => lockOn(inner)), 'NOT_IMPLEMENTED', 501);
+      const { message } = await lockOn(api).catch((error: Error) => error);
+      expect(message).toContain('ctx.api.transaction()');
+      expect(message).toContain('atomic batch');
+      expect(message).not.toContain('engine.transaction()');
+    });
+
+    it('is refused in one that has ended, whoever hands its handle in', async () => {
+      let ended: any;
+      await inShortUnit(async (api) => { ended = api; });
+      await refusedWith(lockOn(ended), 'NOT_IMPLEMENTED', 501);
+      const unit = (await engine.createContext(SYS as any).beginTransaction())!;
+      await unit.ctx.commitTransaction(unit.handle);
+      await refusedWith(engine.find(ORDER, { transaction: unit.handle } as unknown as EngineQueryOptions, { context: SYS, lockRows: true }), 'NOT_IMPLEMENTED', 501);
+    });
+
+    it('is refused for an object on another datasource, whichever bit its driver declares', async () => {
+      await refusedWith(inShortUnit((api) => lockOn(api, REMOTE)), 'NOT_IMPLEMENTED', 501);
+      engine.registerDriver(driverOf('second', SHORT).driver as any);
+      engine.registry.registerObject({ name: 'held_second', fields: {}, datasource: 'second' } as any);
+      await refusedWith(inShortUnit((api) => lockOn(api, 'held_second')), 'NOT_IMPLEMENTED', 501);
+      await expect(inShortUnit((api) => lockOn(api, 'held_second'))).rejects.toThrow(/outside the default datasource/);
+    });
+
+    it('asks the middleware chain about the records, and keeps the limit of 500', async () => {
+      engine.registerMiddleware(async (ctx: any, next: any) => {
+        if (ctx.recordHold) throw Object.assign(new Error(`may not edit ${ctx.recordHold.ids}`), { code: 'PERMISSION_DENIED', status: 403 });
+        await next();
+      });
+      await refusedWith(inShortUnit((api) => lockOn(api)), 'PERMISSION_DENIED', 403);
+      const ids = Array.from({ length: 501 }, (_, i) => `n${i}`);
+      await refusedWith(inShortUnit((api) => api.object(ORDER).find({ where: { id: { $in: ids } }, lockRows: true })), 'VALIDATION_ERROR', 400);
+    });
+
+    it('switched off, the refusal is the one of a driver that cannot lock, word for word', async () => {
+      await bootShort({ transactionsUnsupported: true });
+      await expect(lockOn(engine.createContext(SYS as any))).rejects.toMatchObject({
+        code: 'NOT_IMPLEMENTED', status: 501,
+        message: `Cannot lock the rows of "${ORDER}": its driver (main) does not declare supports.lockRows, so it would `
+          + 'read them unlocked. Drop lockRows, or keep this object on a driver that can lock rows.',
+      });
+    });
+
+    describe('in the hooks of a save', () => {
+      const LINE = 'held_line';
+      let outcome: unknown[];
+      const hookOn = (event: string, object: string, body: (ctx: any) => Promise<unknown>) =>
+        engine.registerHook(event, async (ctx: any) => {
+          outcome.push(await body(ctx).then(() => 'held', (error: any) => error.reason ?? error));
+        }, { object });
+      const save = (api: any = engine.createContext(SYS as any), object = LINE) => api.object(object).insert({ name: 'n' });
+
+      beforeEach(() => {
+        outcome = [];
+        (main.driver as any).create = async (_object: string, data: any) => ({ id: 'new', ...data });
+        for (const name of [LINE, 'held_note']) engine.registry.registerObject({ name, fields: { name: { type: 'text', name: 'name' } } } as any);
+      });
+
+      it('a before hook of a single save is refused, with a transaction of its own too: that one ends before the save', async () => {
+        hookOn('beforeInsert', LINE, (ctx) => lockOn(ctx.api));
+        hookOn('beforeInsert', LINE, (ctx) => ctx.api.transaction((tx: any) => lockOn(tx)));
+        hookOn('beforeInsert', LINE, async (ctx) => {
+          const unit = await ctx.api.beginTransaction();
+          try { await lockOn(unit.ctx); } finally { await unit.ctx.rollbackTransaction(unit.handle); }
+        });
+        await save();
+        expect(outcome).toEqual(['no-short-transaction', 'ends-before-save', 'ends-before-save']);
+        expect(main.sent.some((s) => s.lock)).toBe(false);
+      });
+
+      it('a before hook of a save inside ctx.api.transaction is answered, and joins it', async () => {
+        hookOn('beforeInsert', LINE, (ctx) => lockOn(ctx.api));
+        hookOn('beforeInsert', LINE, (ctx) => ctx.api.transaction((tx: any) => lockOn(tx)));
+        await inShortUnit((api) => save(api));
+        expect(outcome).toEqual(['held', 'held']);
+        expect(main.sent.filter((s) => s.lock)).toMatchObject([{ tx: { unit: 1 } }, { tx: { unit: 1 } }]);
+      });
+
+      it('knows each hook body as its own: what runs beside it, or after it was not awaited, is judged by itself', async () => {
+        let opened!: () => void;
+        const isOpen = new Promise<void>((done) => { opened = done; });
+        let close!: () => void;
+        const mayClose = new Promise<void>((done) => { close = done; });
+        hookOn('beforeInsert', LINE, (ctx) => ctx.api.transaction(async (tx: any) => {
+          opened();
+          await mayClose;
+          // Work that was started and joined again is still this hook's.
+          await Promise.all([lockOn(tx), new Promise((done) => { setImmediate(done); })]);
+        }));
+        const saving = save();
+        await isOpen;
+        await expect(inShortUnit((api) => lockOn(api))).resolves.toMatchObject({ id: 'a' });
+        hookOn('beforeInsert', 'held_note', (ctx) => lockOn(ctx.api));
+        await inShortUnit((api) => save(api, 'held_note'));
+        close();
+        await saving;
+        expect(outcome).toEqual(['held', 'ends-before-save']);
+        await expect(inShortUnit((api) => lockOn(api))).resolves.toMatchObject({ id: 'a' });
+      });
+
+      it('a driver with row locks answers a before hook in its own transaction as it did', async () => {
+        await boot();
+        (main.driver as any).create = async (_object: string, data: any) => ({ id: 'new', ...data });
+        engine.registry.registerObject({ name: LINE, fields: { name: { type: 'text', name: 'name' } } } as any);
+        hookOn('beforeInsert', LINE, (ctx) => ctx.api.transaction((tx: any) => lockOn(tx)));
+        await save();
+        expect(outcome).toEqual(['held']);
+        expect(main.sent.filter((s) => s.lock)).toHaveLength(1);
+      });
+
+      it('an after hook may open one: its record is written already', async () => {
+        hookOn('afterInsert', LINE, (ctx) => ctx.api.transaction((tx: any) => lockOn(tx)));
+        await save();
+        expect(outcome).toEqual(['held']);
+      });
+
+      it('a write that a before hook makes in its own transaction is covered by it, and so is the hook of that write', async () => {
+        hookOn('beforeInsert', 'held_note', (ctx) => lockOn(ctx.api));
+        hookOn('beforeInsert', LINE, (ctx) => ctx.api.transaction((tx: any) => save(tx, 'held_note')));
+        await save();
+        expect(outcome).toEqual(['held', 'held']);
+      });
+    });
+  });
 });

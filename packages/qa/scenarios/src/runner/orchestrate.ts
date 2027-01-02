@@ -749,7 +749,8 @@ export interface CardRun {
 /** Did the turn finish: a `success` result line that is not flagged `is_error`? */
 const finished = (t: ParsedTurn): boolean => t.meta.resultSubtype === 'success' && t.meta.isError !== true;
 
-const summarize = (t: ParsedTurn): TurnSummary => {
+/** What a record keeps of a turn: how it ended and what it cost, never its reply or its tool answers. */
+export const summarize = (t: ParsedTurn): TurnSummary => {
   const p = t.meta.process;
   return {
     ...(t.meta.resultSubtype ? { resultSubtype: t.meta.resultSubtype } : {}),

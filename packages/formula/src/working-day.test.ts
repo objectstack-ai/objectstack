@@ -172,6 +172,32 @@ describe('the calendar a call counts with (ADR-0157 D2, D8)', () => {
     expect(!r.ok && r.error.message).toContain("formula field's or a computed field's `expression`");
   });
 
+  it.each([null, '', '  '])('a code field that holds %j counts with the default, in all three functions', (code) => {
+    const ctx = { record: { cal: code }, workCalendars: { default: cn, byCode: { bare } } };
+    expect(iso(value("addWorkingDays('2026-09-30', 1, record.cal)", ctx))).toBe('2026-10-08T00:00:00.000Z');
+    expect(value("workingDaysBetween('2026-09-30', '2026-10-08', record.cal)", ctx)).toBe(value("workingDaysBetween('2026-09-30', '2026-10-08')", ctx));
+    expect(iso(value("addWorkingHours('2026-09-30T02:00:00Z', 20, record.cal)", ctx))).toBe(iso(value("addWorkingHours('2026-09-30T02:00:00Z', 20)", ctx)));
+  });
+
+  it('a code field names its calendar; one the evaluation was not given refuses, the default standing beside it', () => {
+    const workCalendars = { default: bare, byCode: { cn_mainland: cn } };
+    const source = "addWorkingDays('2026-09-30', 1, record.cal)";
+    expect(iso(value(source, { record: { cal: 'cn_mainland' }, workCalendars }))).toBe('2026-10-08T00:00:00.000Z');
+    const r = run(source, { record: { cal: 'mars' }, workCalendars });
+    expect(!r.ok && r.error.message).toContain("names the working calendar 'mars'");
+    expect(run(source, { record: { cal: 7 }, workCalendars }).ok).toBe(false);
+  });
+
+  it('the error names the code no calendar has, and only then', () => {
+    const faultOf = (calendar: unknown) => {
+      const r = run("addWorkingDays('2026-12-30', 5, record.cal)", { record: { cal: 'mars' }, workCalendars: { byCode: { mars: calendar } } as never });
+      return r.ok ? undefined : r.error;
+    };
+    expect(faultOf(new WorkCalendarUnresolvedError('not_found', 'mars'))).toMatchObject({ kind: 'runtime', unknownCalendar: 'mars' });
+    expect(faultOf(new WorkCalendarUnresolvedError('ambiguous', 'mars'))).not.toHaveProperty('unknownCalendar');
+    expect(faultOf(cn)).not.toHaveProperty('unknownCalendar');
+  });
+
   it('a code the evaluation was not given throws, naming the literal rule', () => {
     const r = run("addWorkingDays('2026-09-30', 1, 'us_east')");
     expect(r.ok).toBe(false);
@@ -182,17 +208,41 @@ describe('the calendar a call counts with (ADR-0157 D2, D8)', () => {
 describe('workingDayCalendarNeeds() — the calendars an expression names', () => {
   it('reads the default and each quoted code, once each; none for an expression without a call', () => {
     expect(workingDayCalendarNeeds("addWorkingDays(record.a, 1) == addWorkingDays(record.a, 1, 'cn') || workingDaysBetween(record.a, record.b, 'cn') > addWorkingHours(record.c, 2, 'us')"))
-      .toEqual({ default: true, codes: ['cn', 'us'], computedCode: [] });
-    expect(workingDayCalendarNeeds("addWorkingDays(record.a, 1, 'cn')")).toEqual({ default: false, codes: ['cn'], computedCode: [] });
+      .toEqual({ default: true, codes: ['cn', 'us'], codeFields: [], computedCode: [] });
+    expect(workingDayCalendarNeeds("addWorkingDays(record.a, 1, 'cn')")).toEqual({ default: false, codes: ['cn'], codeFields: [], computedCode: [] });
     expect(workingDayCalendarNeeds('addDays(record.a, 1)')).toBeUndefined();
     expect(callsWorkingDayFunction('addDays(record.a, 1)')).toBe(false);
     expect(callsWorkingDayFunction('addWorkingHours (record.a, 1)')).toBe(true);
   });
 
-  it('names a call whose calendar is computed, and the authoring message says to write a literal', () => {
-    expect(workingDayCalendarNeeds('addWorkingDays(record.a, 1, record.calendar)'))
-      .toEqual({ default: false, codes: [], computedCode: ['addWorkingDays'] });
-    expect(computedCalendarCodeMessage('addWorkingDays(record.a, 1, record.calendar)')).toContain('quoted literal');
+  it('reads the field of the record a call takes its code from; an empty quoted code is the default', () => {
+    expect(workingDayCalendarNeeds("workingDaysBetween(record.a, record.b, record.cal) + workingDaysBetween(record.a, record.b, record.cal) > 1 ? addWorkingDays(record.a, 1, record.site) : addWorkingDays(record.a, 1, 'cn')"))
+      .toEqual({
+        default: false, codes: ['cn'], computedCode: [],
+        codeFields: [{ field: 'cal', fn: 'workingDaysBetween' }, { field: 'site', fn: 'addWorkingDays' }],
+      });
+    expect(workingDayCalendarNeeds("addWorkingDays(record.a, 1, '')")).toEqual({ default: true, codes: [], codeFields: [], computedCode: [] });
+  });
+
+  it.each([
+    "'cn_' + record.region", 'record.site.calendar', "record['cal']", 'record.?cal', 'previous.cal', "record.r == 'us' ? 'us' : 'cn'", 'null',
+  ])('a call whose code is `%s` is computed, and the authoring message names both ways to write it', (code) => {
+    const source = `addWorkingDays(record.a, 1, ${code})`;
+    expect(workingDayCalendarNeeds(source)).toEqual({ default: false, codes: [], codeFields: [], computedCode: ['addWorkingDays'] });
+    expect(computedCalendarCodeMessage(source)).toContain('quoted literal');
+    expect(computedCalendarCodeMessage(source)).toContain('record.calendar_code');
+  });
+
+  it('a field of the record is judged by its declaration: a stored text field, and no other', () => {
+    const source = 'addWorkingDays(record.a, 1, record.cal)';
+    const judge = (def: unknown) => computedCalendarCodeMessage(source, (name) => (name === 'cal' ? def : undefined));
+    expect(judge({ type: 'text' })).toBeUndefined();
+    expect(judge({ type: 'number' })).toContain('`record.cal`, a `number` field');
+    expect(judge({ type: 'formula', expression: "'cn'" })).toContain('which is not stored');
+    expect(judge({ type: 'text', expression: "'cn'" })).toContain('a computed field');
+    // An unknown name is the expression check's own refusal; without declarations only the spelling is judged.
+    expect(judge(undefined)).toBeUndefined();
+    expect(computedCalendarCodeMessage(source)).toBeUndefined();
     expect(computedCalendarCodeMessage("addWorkingDays(record.a, 1, 'cn')")).toBeUndefined();
   });
 });

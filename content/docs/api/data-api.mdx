@@ -105,6 +105,7 @@ wrong — three more responses that looked exactly like successful ones:
 | `?expand=no_such_rel` | `400 INVALID_FIELD` — no such field |
 | `?expand=title` | `400 INVALID_FIELD` — real field, but it holds no reference |
 | `expand: {"owner_id": {"object": "sys_user", "fields": ["no_such_field"]}}`, in the body of `POST /data/:object/query` | `400 INVALID_FIELD` naming `expand.owner_id.fields` — unknown or dotted; a field the caller may not read is left out |
+| `expand: {"owner_id": {"object": "account"}}`, in the same body, where `owner_id` refers to `sys_user` | `400 INVALID_QUERY` naming `expand.owner_id.object` — another object than the field refers to; the message names the right one |
 
 Why each one matters, since none of them changes which rows match:
 
@@ -1020,7 +1021,7 @@ permission, see [permission sets](/docs/permissions/permission-sets).
 | `header` | `false` leaves out the header row (`csv` and `xlsx`) |
 | `locale` | The language of the header row and of yes / no values, when the request has no `Accept-Language` header |
 | `fileNamePrefix` | The first part of the file's name, see [below](#the-name-of-the-file) |
-| `template` | `true` answers an `xlsx` import template instead of the data. Its second sheet says how to fill each column, and shows the help text of the field (`inlineHelpText`, else `description`) in the caller's language |
+| `template` | `true` answers an `xlsx` import template instead of the data. Its second sheet says how to fill each column, and shows the help text of the field (`inlineHelpText`, else `description`) in the caller's language. The example of a text, email, URL or phone column is the field's `placeholder`, when it has one and its length, its `valueDomain`, the format of its type and the object's `format` validation rules on it accept it |
 | `mappingName` | With `template=true`: the template of that [import mapping](/docs/data-modeling/import-mappings#a-template-for-the-people-who-fill-the-file), with the columns its file has |
 
 A parameter outside this list is refused with `400 VALIDATION_ERROR`.

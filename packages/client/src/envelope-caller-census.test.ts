@@ -70,9 +70,7 @@
  * `AnalyticsService` in `analytics-automation-json-erasure.test.ts`, where
  * `analytics` is the SERVICE, not the client. That is a producer call and no
  * part of the SDK caller population, so every row carries its receiver and the
- * ledger classifies it `NOT_SDK`. [#20897] driver-memory's refusal suite does
- * the same on its own cube service (`MemoryAnalyticsService` bound to
- * `analytics`), so it carries a `NOT_SDK` row too.
+ * ledger classifies it `NOT_SDK`.
  *
  * ## The verdicts
  *
@@ -513,12 +511,6 @@ const LEDGER: readonly LedgerRow[] = [
         method: 'analytics.query', receiver: 'service', count: 1, verdict: 'NOT_SDK',
         why: 'the real AnalyticsService (the cube read), called directly (no HTTP, no dispatcher envelope) to read its refusal of a filter that names a stored metadata table\'s body or content-hash column beneath a reference field',
     },
-    // ── a producer face outside the SDK: driver-memory's cube service ────────
-    {
-        file: 'packages/drivers/driver-memory/src/memory-exists-non-boolean-refusal.test.ts',
-        method: 'analytics.query', receiver: 'service', count: 2, verdict: 'NOT_SDK',
-        why: 'a MemoryAnalyticsService bound to `analytics`, called directly (no HTTP, no dispatcher envelope) to assert the cube face refuses a non-boolean $exists and answers find()\'s rows for true / false',
-    },
     // ── [#21441] the ObjectQL face's date-bucket echo pin: producer reads only ──
     {
         file: 'packages/services/service-analytics/src/__tests__/objectql-echo-date-bucket.test.ts',
@@ -791,23 +783,22 @@ describe('#13079 §2 — positive controls on the matcher itself', () => {
         // method, so a literal-embedded site lands HERE first, as a phantom
         // producer call. That makes this the assertion most likely to break
         // for a reason that has nothing to do with receivers.
-        // [#20897] Three producer faces call `analytics.query` bare: the real
-        // AnalyticsService behind the SDK, the same service in `@objectstack/rest`'s
-        // nested-relation pin, and driver-memory's cube service
-        // (`MemoryAnalyticsService`) in its own refusal suite. None of the
+        // [#20897] Two producer faces call `analytics.query` bare: the real
+        // AnalyticsService behind the SDK, and the same service in
+        // `@objectstack/rest`'s nested-relation pin. None of the
         // receivers is the client, and every file is pinned.
-        // [#21441] A fourth: `service-analytics`' date-bucket echo pin calls
+        // [#21441] A third: `service-analytics`' date-bucket echo pin calls
         // the real AnalyticsService that `AnalyticsServicePlugin` registers
         // over a live engine, to read the ObjectQL face's rows beside its
         // echoed `sql`. Its receiver is that service, not the client.
-        // [#21647] A fifth, two sites: the bucket echo's enumeration pin calls
+        // [#21647] A fourth, two sites: the bucket echo's enumeration pin calls
         // the same plugin-registered AnalyticsService, over an engine with the
         // driver's data doors spied, to read whether the answer carries `sql`.
-        // [#28841] A sixth, three sites: the dry-run parity pin calls the same
+        // [#28841] A fifth, three sites: the dry-run parity pin calls the same
         // plugin-registered AnalyticsService to compare the query's refusal
         // and served `sql` with `generateSql`'s. [#28852] A fourth site there:
         // the refusal precedence beside an unrecognised `dateRange`.
-        // [#28977] A seventh, two sites: the dry-run parity pin for a date
+        // [#28977] A sixth, two sites: the dry-run parity pin for a date
         // bucket over a column that is not a date calls the same
         // plugin-registered AnalyticsService to compare the query's refusal
         // and served `sql` with `generateSql`'s.
@@ -825,10 +816,9 @@ describe('#13079 §2 — positive controls on the matcher itself', () => {
         // AnalyticsService (the cube read) to read its refusal of the query.
         // [#46609] Two more: the default-zone pin calls the same plugin-registered
         // AnalyticsService to read the day labels and the total of a cube query.
-        expect(service.length, literalNote()).toBe(27);
+        expect(service.length, literalNote()).toBe(25);
         expect([...new Set(service.map((s) => s.file))].sort()).toEqual([
             'packages/client/src/analytics-automation-json-erasure.test.ts',
-            'packages/drivers/driver-memory/src/memory-exists-non-boolean-refusal.test.ts',
             'packages/rest/src/analytics-nested-relation-filter.test.ts',
             'packages/rest/src/analytics-stored-metadata-relation-filter.test.ts',
             'packages/services/service-analytics/src/__tests__/analytics-query-default-zone.test.ts',
@@ -899,7 +889,8 @@ describe('#13079 §3 — every call site is classified', () => {
         // [#43343] 23 -> 24: the pin for a rating compared with a decimal reads a cube query's count.
         // [#46507] 24 -> 25: the pin for a stored metadata table reached through a reference field reads the cube read's refusal.
         // [#46609] 25 -> 27: the pin for the zone of a cube query that names none.
-        expect(verdictTotal('NOT_SDK')).toBe(27);
+        // [#47616] 27 -> 25: driver-memory's cube service left with its package.
+        expect(verdictTotal('NOT_SDK')).toBe(25);
         // The three above are LEDGER sums and cannot move on a census reading;
         // this one is census-derived, so it carries the note. [#13874]
         // [#31695] 28 -> 31: the package-address pins' three trigger calls.

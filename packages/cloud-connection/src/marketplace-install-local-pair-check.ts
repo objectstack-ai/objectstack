@@ -92,11 +92,19 @@ export const fileItemTerms = (type: string): { force?: true; carriesDefinitionOv
 /**
  * [#46730] The objects the file writes, stated beside each item in the check
  * and in the write alike: the items go in one at a time, so a field may point
- * at an object written after it, and two objects at each other.
+ * at an object written after it, and two objects at each other. [#48246] And
+ * the datasets it writes, for a chart written before its own.
  */
-export const plannedObjectsOf = (items: readonly PairInstallItem[]): { plannedObjectNames?: readonly string[] } => {
-    const names = items.filter(({ type }) => type === 'object').map(({ name }) => name);
-    return names.length > 0 ? { plannedObjectNames: names } : {};
+export const plannedObjectsOf = (
+    items: readonly PairInstallItem[],
+): { plannedObjectNames?: readonly string[]; plannedDatasetNames?: readonly string[] } => {
+    const namesOf = (wanted: string): string[] => items.filter(({ type }) => type === wanted).map(({ name }) => name);
+    const objects = namesOf('object');
+    const datasets = namesOf('dataset');
+    return {
+        ...(objects.length > 0 ? { plannedObjectNames: objects } : {}),
+        ...(datasets.length > 0 ? { plannedDatasetNames: datasets } : {}),
+    };
 };
 
 /** What {@link declareFileDependencies} did. */

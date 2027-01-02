@@ -316,7 +316,7 @@ const STUDIO_ZH: Record<string, string> = {
   // objectui#11782.
   'designer.field.labelTranslated': '在 {language} 中显示为“{label}”：应用的翻译包覆盖了此显示名。',
   'designer.field.translatedIn': '新名称只在{language}下显示，其他语言仍显示各自的名称。',
-  'designer.field.translationPendingDraft': '该字段的翻译已有一份待发布的草稿，请先发布或丢弃它。',
+  'designer.field.translationPendingDraft': '这个应用在当前语言下的名称有未发布的改动，请先在「概览」的「待发布」里发布或放弃，再改名。',
   'designer.field.type': '类型',
   'designer.field.required': '必填',
   'designer.field.requiredCbpMaster':
@@ -5024,7 +5024,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.celRefusal.optionalRead': '“{reference}”是可选读取，结果可能没有值，不能直接用于 {operator} 运算。',
   'engine.celRefusal.optionalReadNullTest': '请写成 {nullTest}。',
   'engine.celRefusal.optionalReadGuarded': '可以先判断有没有值：{guarded}，括号里填原来的表达式，并把其中的 {reference} 改成 {plain}。',
-  'engine.celRefusal.optionalReadDefault': '带默认值的写法是：{defaulted}。默认值只在没有值时起作用，字段里存的是 null 时不起作用。',
+  'engine.celRefusal.optionalReadDefault': '带默认值的写法是：{defaulted}。没有值，或者字段里存的是 null，都用默认值。',
   'engine.celRefusal.invalidCel': '这个表达式无法计算：有内容缺失、多余、位置不对，或与旁边的值不匹配。具体原因：{detail}',
   'engine.pageBlockCanvas.renderFailed': '“{type}” 无法以当前配置渲染 —— 请检查它的属性。',
   'engine.pageBlockCanvas.itemN': '第 {n} 项',
