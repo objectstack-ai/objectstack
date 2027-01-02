@@ -4430,8 +4430,9 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       // a `record.<anchor>` read inside one degrades identically.
       warnUnprovisionedAnchors(fieldWhere, f.expression, objectName);
       // ADR-0157 D4: the engine loads the calendars an expression names before
-      // evaluating it, so a calendar code must be a quoted literal.
-      const computedCode = computedCalendarCodeMessage(celSourceOf(f.expression));
+      // evaluating it, so a calendar code must be a quoted literal or a text
+      // field stored on the same record.
+      const computedCode = computedCalendarCodeMessage(celSourceOf(f.expression), (name) => fieldDefs.get(name));
       if (computedCode) issues.push({ where: fieldWhere, message: computedCode, source: celSourceOf(f.expression) ?? '', severity: 'error' });
       // [#32529, #32554] A STORED field's `expression` (any field but a
       // `formula`) is computed at the write and kept: a read of another
