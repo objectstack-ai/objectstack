@@ -72,6 +72,12 @@ vi.mock('./i18n', async (importOriginal) => ({
   useMetadataLocale: () => 'en-US',
 }));
 
+// objectstack#47802 — the page asks whether its package has a `.custom` pair: none does here.
+vi.mock('../studio-design/packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchListedPackageSummaries: async () => new Map(),
+}));
+
 import { MetadataDiagnosticsPage } from './DiagnosticsPage';
 
 beforeEach(() => {

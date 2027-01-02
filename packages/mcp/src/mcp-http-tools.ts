@@ -63,6 +63,13 @@ import { pickSentenceLocale, recordNotFoundError } from '@objectstack/core';
 import type { ObjectQuerySource } from '@objectstack/spec/ai';
 import { composeObjectQuerySource, servedLabelsOf, type ExecutedObjectRead } from './object-query-source.js';
 import {
+  AMOUNT_AGGREGATE_FUNCTIONS,
+  aggregateCurrencies,
+  pageCurrencies,
+  withCurrencies,
+  type OrganizationCurrency,
+} from './amount-currencies.js';
+import {
   declaredFieldNamesOf,
   groupKeyColumnsOf,
   localizedDefinitionOf,
@@ -447,6 +454,17 @@ export interface McpDataBridge {
    * `en`.
    */
   userTextLocales?(): Promise<readonly string[]>;
+  /**
+   * [#47750] The default currency of the caller's organization
+   * (`localization.currency`), the one an amount with no currency of its own is
+   * in: `null` when the organization has set none, `undefined` when that could
+   * not be read. `query_records` and `aggregate_records` name it beside such an
+   * amount, and ask only when their answer holds one (`amount-currencies.ts`).
+   *
+   * OPTIONAL: for a bridge that omits it, or whose answer throws, nothing is
+   * said about such an amount's currency.
+   */
+  organizationCurrency?(): Promise<OrganizationCurrency>;
   /**
    * [ADR-0149 D2] `list_datasets`: the governed datasets this caller may
    * query, each with its dimensions and measures, their business vocabulary,
@@ -1234,7 +1252,7 @@ async function actionDetails(
       return row;
     });
     const refusedFaces = faced.refusedFaces.filter((r) => indexes.some((i) => visible[i].face === r.face));
-    return compactResult({ actions, totalCount: actions.length, ...(refusedFaces.length > 0 ? { refusedFaces } : {}) });
+    return textResult({ actions, totalCount: actions.length, ...(refusedFaces.length > 0 ? { refusedFaces } : {}) });
   }
   const where = (objectName !== undefined ? ` on object "${objectName}"` : '')
     + (namespace !== undefined ? ` in namespace "${namespace}"` : '');
@@ -1244,11 +1262,6 @@ async function actionDetails(
     message: `list_actions lists no action${name !== undefined ? ` named "${name}"` : ''}${where} for you. `
       + 'Call it with no arguments for every action you may run.',
   });
-}
-
-/** A tool answer in compact JSON, for an answer whose size is what it is judged by. */
-function compactResult(value: unknown) {
-  return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] };
 }
 
 function textResult(value: unknown) {
@@ -1550,45 +1563,6 @@ async function recordNamesAsCaller(
   } catch {
     return undefined;
   }
-}
-
-/**
- * [#35138] The aggregate functions whose value is an amount in the field's
- * currency: the ones that read the amount (ADR-0144 Open item 10, the set
- * `@objectstack/objectql`'s `record-currency-aggregate-door.ts` judges).
- * `count` reads no amount and `count_distinct` counts values, so neither
- * answers a currency.
- */
-const AMOUNT_AGGREGATE_FUNCTIONS: ReadonlySet<string> = new Set(['sum', 'avg', 'min', 'max']);
-
-/**
- * [#35138] The currency of each amount column whose field has ONE currency,
- * by the column's alias: a served field whose `currencyConfig` is
- * `currencyMode: 'fixed'` answers its `defaultCurrency`. Empty when no
- * column has one.
- *
- * The other two modes answer nothing here. A `record`-mode amount is
- * answered by the engine only grouped by its own currency code field
- * (`record-currency-aggregate-door.ts`, ADR-0144 D6), so each group's code is
- * already in its row. A `dynamic`-mode amount has no currency of its own: it
- * displays in the tenant default currency, which the served schema does not
- * carry.
- */
-function fixedAmountCurrencies(
-  aggregations: NonNullable<EngineAggregateOptions['aggregations']>,
-  fields: Record<string, unknown>,
-): Record<string, string> {
-  const currencies: Record<string, string> = {};
-  for (const aggregation of aggregations) {
-    if (!AMOUNT_AGGREGATE_FUNCTIONS.has(aggregation.function)) continue;
-    const config = servedFieldOf(fields, aggregation.field)?.currencyConfig;
-    if (config === null || typeof config !== 'object') continue;
-    const { currencyMode, defaultCurrency } = config as { currencyMode?: unknown; defaultCurrency?: unknown };
-    if (currencyMode === 'fixed' && typeof defaultCurrency === 'string' && defaultCurrency !== '') {
-      currencies[aggregation.alias] = defaultCurrency;
-    }
-  }
-  return currencies;
 }
 
 /**
@@ -3436,9 +3410,10 @@ function withWithheldFields(value: unknown, withheld: readonly string[]): unknow
   return { result: value, ...member };
 }
 
+/** A tool answer's text: JSON with no indentation, which a client would pay for and no reader needs. */
 function jsonText(value: unknown): string {
   try {
-    return JSON.stringify(value, null, 2);
+    return JSON.stringify(value);
   } catch {
     return String(value);
   }
@@ -5083,9 +5058,15 @@ export function registerObjectTools(
           // [#35138] …and the source of the page, composed from the read
           // that ran: object, filter, order, cut, expanded lookups, the
           // one-per-group reading, and the door's counted total.
-          const sourced = withObjectQuerySource(withheld, await objectQuerySourceOf(bridge, {
+          // [#47750] …with the currency of the amounts on the page, beside the
+          // records and in the line.
+          const { currencies, stated } = await pageCurrencies(
+            withheld, fieldMapOf(servedDef), expanded !== undefined, async () => bridge.organizationCurrency?.(),
+          );
+          const sourced = withObjectQuerySource(withCurrencies(withheld, currencies), await objectQuerySourceOf(bridge, {
             object: objectName,
             where,
+            amounts: stated,
             orderBy,
             limit: page,
             ...(expanded !== undefined ? { related: expanded } : {}),
@@ -5220,8 +5201,8 @@ export function registerObjectTools(
           if (bad) return codedErrorResult(bad);
           try {
             // [#35138] Read off the object as the caller is served it: the
-            // declared option order of a select group key, and the one
-            // currency of a fixed-currency amount. Only when the call has a
+            // declared option order of a select group key, and the
+            // currency of an amount. Only when the call has a
             // group key or an amount column to read it for.
             // [#35138] The definition itself is read on every call, for the
             // labels the `source` line names fields by; the facts above are
@@ -5241,7 +5222,7 @@ export function registerObjectTools(
             // [#35138] The source of the figures, composed from the aggregate
             // that ran: object, filter, measures, grouping, the caller's own
             // order and the cut beside it, and the records the groups cover.
-            const sourceOf = (read: Pick<ExecutedObjectRead, 'orderBy' | 'limit' | 'records'>) => objectQuerySourceOf(bridge, {
+            const sourceOf = (read: Pick<ExecutedObjectRead, 'orderBy' | 'limit' | 'records' | 'currencies'>) => objectQuerySourceOf(bridge, {
               object: objectName,
               where,
               groupBy,
@@ -5297,11 +5278,11 @@ export function registerObjectTools(
               });
               const groups = Array.isArray(answer?.rows) ? answer.rows : [];
               const cut = groups.length > cap;
-              const currencies = fields ? fixedAmountCurrencies(aggregations, fields) : {};
+              const currencies = await aggregateCurrencies(aggregations, fields, async () => bridge.organizationCurrency?.());
               // The groups after the cut are not all of them, so the records
               // they cover are not stated; the cut is, beside the caller's
               // own order (an order the tool supplied is not the caller's).
-              const source = await sourceOf({ orderBy, limit: cap });
+              const source = await sourceOf({ orderBy, limit: cap, currencies });
               return textResult(await noted(withObjectQuerySource({
                 rows: await labelServed(cut ? groups.slice(0, cap) : groups, fields),
                 totalGroups: answer.totalGroups,
@@ -5317,14 +5298,14 @@ export function registerObjectTools(
             })) ?? [];
             const fields = await readServedFields();
             const groups = fields ? inDeclaredOptionOrder(rows, groupBy, fields) : rows;
-            const currencies = fields ? fixedAmountCurrencies(aggregations, fields) : {};
+            const currencies = await aggregateCurrencies(aggregations, fields, async () => bridge.organizationCurrency?.());
             // Group count is unbounded (a high-cardinality groupBy can return
             // thousands of rows) — cap the tool output like query_records does.
             const truncated = groups.length > maxLimit;
             const servedGroups = truncated ? groups.slice(0, maxLimit) : groups;
             // Every group came back, so a bare count summed over them is the
             // records the figures cover, the groups past the cap included.
-            const source = await sourceOf({ records: aggregateRecordsOf(rows, aggregations) });
+            const source = await sourceOf({ records: aggregateRecordsOf(rows, aggregations), currencies });
             return textResult(await noted(withObjectQuerySource({
               rows: await labelServed(servedGroups, fields),
               totalGroups: rows.length,
@@ -5873,7 +5854,7 @@ export function registerActionTools(
         }
         // [ADR-0150 D6, Q3] A face two listed actions derive is refused once.
         const faced = faceListOfActions(visible);
-        return compactResult({
+        return textResult({
           ...(faced.actions.length > 0 ? { note: SHORT_LIST_NOTE } : {}),
           actions: shortActionRows(faced.actions),
           totalCount: faced.actions.length,

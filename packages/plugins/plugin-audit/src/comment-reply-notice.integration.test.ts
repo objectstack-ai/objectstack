@@ -58,8 +58,12 @@ const DAVE = 'u_dave';
 const BOB = 'u_bob';
 /** A participant who reads in Simplified Chinese (`sys_user.locale`). */
 const MEI = 'u_mei';
-/** Each rig user's `sys_user.locale`, which the writer's title and the e-mail template both follow. */
-const LOCALES: Record<string, string> = { [ALICE]: 'en', [BOB]: 'en', [CAROL]: 'en', [DAVE]: 'en', [MEI]: 'zh-CN' };
+/** A person who reads in Japanese. */
+const KEN = 'u_ken';
+/** A person who chose no language. */
+const NIA = 'u_nia';
+/** Each rig user's `sys_user.locale`, which the title and the e-mail template both follow; NIA has none. */
+const LOCALES: Record<string, string> = { [ALICE]: 'en', [BOB]: 'en', [CAROL]: 'en', [DAVE]: 'en', [MEI]: 'zh-CN', [KEN]: 'ja-JP' };
 /** A moment in the middle of a window, so a burst within a minute stays in it. */
 const WINDOW_START = Math.ceil(Date.UTC(2026, 10, 17, 9, 0) / MENTION_EMAIL_WINDOW_MS) * MENTION_EMAIL_WINDOW_MS;
 const IN_WINDOW = WINDOW_START + 3 * 60_000;
@@ -84,7 +88,8 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-async function boot(): Promise<Rig> {
+/** `appLocale`: the app's declared `i18n.defaultLocale`, which nobody overrode: the organization's language. `recordName`: the title every recipient may see of the record. */
+async function boot(appLocale = 'en', recordName?: string): Promise<Rig> {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(IN_WINDOW);
 
@@ -131,7 +136,11 @@ async function boot(): Promise<Rig> {
   const sent: Array<Record<string, any>> = [];
   const logger: any = { info: () => {}, debug: () => {}, warn: () => {}, error: () => {} };
   logger.child = () => logger;
+  const i18n = createMemoryI18n();
+  for (const [locale, data] of Object.entries(AuditTranslations)) i18n.loadTranslations(locale, data as Record<string, unknown>);
+  i18n.setDefaultLocale?.(appLocale);
   const services: Record<string, unknown> = {
+    i18n,
     objectql: engine,
     data: engine,
     manifest: { register: (m: any) => { for (const def of m.objects ?? []) register(def); } },
@@ -160,8 +169,6 @@ async function boot(): Promise<Rig> {
   messaging.registerBuiltinTemplates(REPLY_EMAIL_TEMPLATES);
   expect(registerCollabNotificationTopics(messaging, logger)).toBe(true);
 
-  const i18n = createMemoryI18n();
-  for (const [locale, data] of Object.entries(AuditTranslations)) i18n.loadTranslations(locale, data as Record<string, unknown>);
   // The writers' messaging service, recording each emit before handing it on.
   const emitted: Rig['emitted'] = [];
   const recording: MessagingEmitSurface = {
@@ -173,16 +180,20 @@ async function boot(): Promise<Rig> {
   installAuditWriters(engine as any, HARNESS_PACKAGE, {
     getMessaging: () => recording,
     getI18n: () => i18n as any,
-    getLocale: async (_tenantId, userId) => (userId ? LOCALES[userId] : undefined) ?? 'en',
-    admitMentionRecipients: async ({ mentions }) => [...mentions],
+    // The organization's language, as AuditPlugin answers it: nobody's own.
+    getLocale: async () => appLocale,
+    admitMentionRecipients: async ({ mentions, named }) => {
+      if (recordName) for (const uid of mentions) named?.onName(uid, recordName);
+      return [...mentions];
+    },
     getConsoleUrl: (path) => `${ORIGIN}/_console${path}`,
   });
 
-  for (const [id, name] of [[ALICE, 'Alice'], [BOB, 'Bob'], [CAROL, 'Carol'], [DAVE, 'Dave'], [MEI, 'Mei']]) {
+  for (const [id, name] of [[ALICE, 'Alice'], [BOB, 'Bob'], [CAROL, 'Carol'], [DAVE, 'Dave'], [MEI, 'Mei'], [KEN, 'Ken'], [NIA, 'Nia']]) {
     await engine.insert('sys_user', { id, name, email: `${id}@example.com`, locale: LOCALES[id] }, { context: SYSTEM });
   }
   // An in-app message reaches members of its own organization only.
-  await installMemberships(engine as any, [ALICE, BOB, CAROL, DAVE, MEI]);
+  await installMemberships(engine as any, [ALICE, BOB, CAROL, DAVE, MEI, KEN, NIA]);
   await engine.insert(TASK, { id: 't1', title: 'Launch plan' }, { context: SYSTEM });
   await engine.insert(TASK, { id: 't2', title: 'Budget' }, { context: SYSTEM });
 
@@ -236,6 +247,40 @@ const byChannel = (rows: Array<Record<string, any>>, recipient: string) =>
   rows.filter((r) => r.recipient_id === recipient).map((r) => `${r.channel}:${r.status}`).sort();
 
 describe('a reply notifies the thread\'s starter and earlier repliers', () => {
+  it('[#47999] the starter and an earlier replier each read the title in their own language, inbox and e-mail', async () => {
+    rig = await boot('zh-CN');
+    const root = await say(rig.engine, KEN);
+    await say(rig.engine, CAROL, { parentId: root });
+    await say(rig.engine, NIA, { parentId: root });
+    await drained(rig.engine);
+    rig.sent.length = 0;
+    vi.setSystemTime(IN_WINDOW + MENTION_EMAIL_WINDOW_MS);
+    await say(rig.engine, ALICE, { parentId: root, body: 'last' });
+
+    await drained(rig.engine);
+    const inbox = (await rig.engine.find('sys_inbox_message', { where: { topic: 'collab.reply', body_md: 'last' }, context: SYSTEM })) as any[];
+    const titles = {
+      [KEN]: 'Aliceさんがあなたのコメントに返信しました',
+      [CAROL]: 'Alice replied in a comment thread you are in',
+      // Chose none: the organization's language.
+      [NIA]: 'Alice 回复了你参与的评论',
+    };
+    expect(Object.fromEntries(inbox.map((r) => [r.user_id, r.title]))).toEqual(titles);
+    expect(Object.fromEntries(rig.sent.map((m) => [String(m.to).split('@')[0], m.subject]))).toEqual(titles);
+  });
+
+  it('[#47999] a reply title that names the record is in the recipient\'s language whole', async () => {
+    rig = await boot('zh-CN', 'Launch plan');
+    const root = await say(rig.engine, KEN);
+    await say(rig.engine, ALICE, { parentId: root });
+
+    await drained(rig.engine);
+    const title = 'Aliceさんがあなたのコメントに返信しました：Launch plan';
+    const inbox = (await rig.engine.find('sys_inbox_message', { where: { topic: 'collab.reply', user_id: KEN }, context: SYSTEM })) as any[];
+    expect(inbox.map((r) => r.title)).toEqual([title]);
+    expect(rig.sent.map((m) => m.subject)).toEqual([title]);
+  });
+
   it('Alice comments, Bob replies: Alice gets one inbox notice and one e-mail that open the record; Bob gets nothing', async () => {
     rig = await boot();
     const root = await say(rig.engine, ALICE, { body: 'Is the launch plan final?' });

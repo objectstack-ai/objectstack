@@ -22,7 +22,7 @@
 import * as React from 'react';
 import { checkPageRecordPlacesComponent } from '@objectstack/spec/browser-safe';
 import { registerMetadataResource, anchorByField } from './registry.js';
-import { objectCell, sharedWithCell } from './objectCell.js';
+import { accessLevelCell, objectCell, sharedWithCell } from './objectCell.js';
 
 /**
  * objectstack#39710 — the report list's 数据来源 cell names the dataset by its
@@ -675,7 +675,9 @@ export function registerBuiltinAnchors(): void {
       // objectstack#40579 — the protected object by its label, as the action
       // and dataset lists name theirs.
       object: { render: objectCell },
+      // objectstack#47960 — in the words of the rule form.
       sharedWith: { render: sharedWithCell },
+      accessLevel: { render: accessLevelCell },
     },
     listExtraColumns: [
       {

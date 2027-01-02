@@ -39,8 +39,8 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * race is still won on the primary key), and the dispatcher now settles it
  * afterwards with {@link FlowDispatchStore.settle}.
  *
- * **The write rule, exactly** — `outcome` and `settled_at` are the only columns
- * any writer ever updates, and `succeeded` is ABSORBING:
+ * **The write rule, exactly** — `outcome`, `settled_at` and `paused_run_id` are
+ * the only columns any writer ever updates, and `succeeded` is ABSORBING:
  *
  * - `null → succeeded` / `null → failed` — an ordinary run settling its claim.
  * - `failed → succeeded` — REQUIRED, not an exception: a plain `replay()`
@@ -53,6 +53,14 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *
  * The predicate is `isSettleAllowed` in `flow-dispatch-store.ts`, and refusing
  * is a no-op rather than a throw — it is the invariant working, not an error.
+ *
+ * **A run that pauses has not ended.** Its row reads `waiting` and names it in
+ * `paused_run_id`, and the engine settles the row when the run ends, wherever
+ * that is (`paused-dispatches.ts`, whose `pausedRunChange` is the write rule).
+ * A row that names a run is checked against that run where it is read. After a
+ * failure the row goes on naming the run until a job run has named the failure.
+ * A release that does not know `waiting` reads it as no result: its timers
+ * leave the row alone, as they do every claimed row.
  *
  * A row at `outcome: null` is a dispatch still running, or whose process died, or
  * a claim written before its trigger settled claims (`schedule:` keys since
@@ -117,18 +125,28 @@ export const SysFlowDispatch = ObjectSchema.create({
     // meaningful two ways: the mid-flight state between `claim()` and
     // `settle()`, and every row written before its trigger settled claims. What
     // a replay does with an absent outcome is in the docblock above.
-    outcome: Field.select(['succeeded', { label: 'failed', value: 'failed', color: 'red' }], {
+    outcome: Field.select(['waiting', 'succeeded', { label: 'failed', value: 'failed', color: 'red' }], {
       label: 'Outcome',
       required: false,
       description:
-        'What the dispatch turned into: succeeded (done, and a plain replay does not do it again) or failed (the run failed; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has rows of its own for each record. Empty means that no result is recorded: the run is still going, it was cut off, its result could not be written, or an older version wrote the row. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.',
+        'What the dispatch turned into: waiting (the run has paused; no second run is started until it ends), succeeded (done, and a plain replay does not do it again) or failed (the run failed, at once or after a pause; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has rows of its own for each record. Empty means that no result is recorded: the run is still going, it was cut off, its result could not be written, or an older version wrote the row. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.',
       group: 'State',
     }),
 
     settled_at: Field.datetime({
       label: 'Settled At',
       required: false,
-      description: 'When the outcome was recorded (immediately after the flow launch this row deduplicates returned). Null wherever outcome is.',
+      description: 'When the outcome was recorded: as soon as the run started here paused or ended. Null wherever outcome is.',
+      group: 'State',
+    }),
+
+    paused_run_id: Field.text({
+      label: 'Paused Run',
+      required: false,
+      // Written by the engine alone: `nextRunId` mints `run_` and a UUID, 40 characters.
+      maxLength: 64,
+      description:
+        'The run that is waiting. If it fails later, it stays here until the next job run of the flow has named the failure. Empty otherwise.',
       group: 'State',
     }),
 
@@ -145,6 +163,8 @@ export const SysFlowDispatch = ObjectSchema.create({
     // Retention age sweep: the platform Reaper deletes rows older than
     // `retention.maxAge` by created_at.
     { fields: ['created_at'] },
+    // Each job run of a scheduled flow asks for the rows that name a run.
+    { fields: ['paused_run_id'] },
   ],
 
   enable: {

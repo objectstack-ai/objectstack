@@ -287,6 +287,14 @@ export interface DatasetToolsDeps {
    */
   readonly translationLocale?: (context: ExecutionContext | undefined) => Promise<string | undefined>;
   /**
+   * [#47780] Read the texts of `query_dataset`'s rows and columns (option
+   * labels and the order a label sort gives, standard unit names, headers, the
+   * no-value label) in the answer's locale ({@link translationLocale}) too. For
+   * a host whose answer may be in another language than the context names: the
+   * HTTP MCP door. Absent, they are read in the context's locale.
+   */
+  readonly rowsInAnswerLocale?: boolean;
+  /**
    * [ADR-0149 D3, amendment note of 2026-12-01] The label of `field` on
    * `object`, read where `describe_object` reads it for this caller: the
    * authored label (`authored`) and the translation-bundle label resolved for
@@ -311,6 +319,15 @@ export interface DatasetToolsDeps {
   } | undefined>;
   /** `query_dataset`'s row cap — the bridge's `maxQueryLimit`. Default {@link DATASET_TOOL_DEFAULT_MAX_ROWS}. */
   readonly maxQueryLimit?: number;
+  /**
+   * [#47750] The organization's default currency (`localization.currency`):
+   * its code, `null` when the organization has set none, `undefined` when that
+   * could not be read. Asked only for a measure that is an amount in it and
+   * whose column carries no `currency`, so `sourceLine` can say that none is
+   * set. Optional: absent, answering `undefined` or throwing, the line says
+   * nothing about that measure's currency.
+   */
+  readonly organizationCurrency?: (context: ExecutionContext | undefined) => Promise<string | null | undefined>;
   /**
    * The bridge's ADR-0090 D10 probe for the dataset's base object. Optional:
    * without it the answer carries no narrowing statement, as `query_records`
@@ -625,6 +642,33 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     }
   }
 
+  /**
+   * [#47750] The currency of each selected measure that is an amount, as its
+   * result column carries it, for `sourceLine` to state: a client that reads
+   * nothing but the line then names it too. `null` for an amount in the
+   * organization's default currency when none is set. A measure that is no
+   * amount, one whose currency is each row's (`currencyField`) and one whose
+   * currency is not known have no entry.
+   */
+  async function measureCurrencies(
+    service: AnalyticsService,
+    dataset: Dataset,
+    selection: DatasetSelection,
+    answer: AnalyticsResult,
+    context: ExecutionContext | undefined,
+  ): Promise<Map<string, string | null>> {
+    const named = new Map<string, string | null>(
+      (answer.fields ?? []).flatMap((f) => (f.currency ? [[f.name, f.currency] as const] : [])),
+    );
+    const unnamed = service.measuresInOrganizationCurrency(dataset, selection).filter((name) => !named.has(name));
+    if (unnamed.length === 0) return named;
+    const organization = await Promise.resolve()
+      .then(() => deps.organizationCurrency?.(context))
+      .catch(() => undefined);
+    if (organization !== undefined) for (const name of unnamed) named.set(name, organization);
+    return named;
+  }
+
   async function listDatasets(input: unknown, context?: ExecutionContext): Promise<ListDatasetsOutput> {
     const service = wiredService(deps.analytics);
     const parsed = ListDatasetsInputSchema.safeParse(input ?? {});
@@ -814,8 +858,8 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     // windowed in memory (`dataset-group-count.ts`); an answer neither covers
     // leaves the slot empty and the member out.
     const groupCount: GroupCountRequest = {};
-    // [#42678] Whether a row-level restriction applied to the rows behind the
-    // figures, from the scopes the service ran the query under.
+    // [#42678] Whether a row-level restriction kept anything back from the
+    // figures, or may have, from the scopes the service ran the query under.
     const rowRestriction: RowRestrictionRequest = {};
     // [#45042] A request for the option labels of the filter's fields that a
     // dimension labels and, [#45369, #45539], of those no dimension reads. A
@@ -831,7 +875,10 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     // [#45413, #47764] The filter's values that are none of their field's options, or no
     // record this caller can read, noted on the answer.
     const notAnOption: NotAnOptionRequest = { filter: raw.selection.runtimeFilter, locale };
-    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, { groupCount, rowRestriction, filterOptionLabels, notAnOption });
+    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, {
+      groupCount, rowRestriction, filterOptionLabels, notAnOption,
+      ...(deps.rowsInAnswerLocale && locale !== undefined ? { labelLocale: locale } : {}),
+    });
     const totalGroups = groupCount.outcome?.groupCount;
 
     const rows = Array.isArray(answer.rows) ? answer.rows : [];
@@ -877,7 +924,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
       rows: served,
       provenance,
       // [ADR-0149 M1 note] The same source as one line, from `provenance`.
-      sourceLine: composeDatasetSourceLine(provenance, sentence),
+      sourceLine: composeDatasetSourceLine(provenance, sentence, await measureCurrencies(service, dataset, raw.selection, answer, context)),
       ...notAnOptionMembers(notAnOption.entries, sentence),
       rowCount: served.length,
       truncated,
@@ -965,7 +1012,9 @@ function assertDeclaredMembers(
  * figures. The answer settles it: a grouped dimension is one of its columns.
  *
  * `scope` is `all_records` only where the service answered that no row
- * restriction applied; an unset slot is not known, so it reads restricted
+ * restriction kept anything back: none applied, or one applied only to a
+ * related object that names the groups, and the read showed it hid none of them.
+ * An unset slot is not known, so it reads restricted
  * (`dataset-row-restriction.ts`).
  */
 function composeProvenance(

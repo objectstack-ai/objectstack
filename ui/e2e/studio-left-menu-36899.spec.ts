@@ -49,8 +49,8 @@ function workspaceSources(): Plugin {
     name: 'studio-left-menu-workspace-src',
     enforce: 'pre',
     async resolveId(id, importer) {
-      // objectstack#36900 — the menu's reads live in `studioMenuData.ts`, beside the menu.
-      if (id.endsWith('/useMetadata.js') && (importer?.endsWith('StudioMenu.tsx') || importer?.endsWith('studioMenuData.ts'))) {
+      // objectstack#36900, #47802 — the menu's reads live in `studioMenuData.ts` and `packageDiagnostics.ts`, beside the menu.
+      if (id.endsWith('/useMetadata.js') && /\/(StudioMenu\.tsx|studioMenuData\.ts|packageDiagnostics\.ts)$/.test(importer ?? '')) {
         return METADATA_STUB;
       }
       const m = /^@object-ui\/([a-z0-9-]+)(?:\/(.+))?$/.exec(id);
@@ -72,7 +72,9 @@ const ENTRIES = [
   { type: 'flow', domain: 'automation' },
   { type: 'permission', domain: 'security' },
 ];
-export const useMetadataClient = () => ({});
+// One client for the page's life, as the real hook's: the reads are keyed on it.
+const CLIENT = {};
+export const useMetadataClient = () => CLIENT;
 export const useMetadataTypes = () => ({ loading: false, error: null, entries: ENTRIES });
 export const useGlobalDiagnostics = () => ({ loading: false, error: null, countsByType: { object: 12 }, packagesByType: {}, reload: () => {} });
 `;

@@ -51,6 +51,7 @@ import {
   UNMATERIALIZED_FIELD_TYPES,
   type parseRelatedColumn,
 } from '@object-ui/core';
+import { usePredicateScope } from '@object-ui/react';
 import { useRelatedColumns, useRelatedFieldChoices, type RelatedColumnFace } from '@object-ui/plugin-grid';
 import { formatConditionDate } from './conditionDates';
 import type { DataSource } from '@object-ui/types';
@@ -110,13 +111,14 @@ function booleanWord(value: unknown, t: Translate): string {
   return written;
 }
 
-/** The name of the record a lookup value points at, or `undefined` while it is not read. */
+/** The name of the record a lookup value points at (`undefined` while it is not read), or of the signed-in user for their own id. */
 export type LookupValueName = (field: string, id: string) => string | undefined;
 
 /**
  * The value half of a chip: 「Negotiation, Proposal」, 「≥ 100」, 「Today」.
  * A lookup's value is the referenced record's name when `nameOf` has it, and
- * its id only when the name cannot be read. A date field's value reads as a
+ * its id only when the name cannot be read; on any other field the signed-in
+ * user's own id reads as their name (objectstack#47960). A date field's value reads as a
  * date in `locale` (`formatConditionDate`), never as the stored ISO string.
  */
 export function describeConditionValue(
@@ -153,7 +155,7 @@ export function describeConditionValue(
   } else if (family === 'lookup' && field && nameOf) {
     text = list.map((v) => nameOf(field.value, String(v)) ?? String(v)).join(joiner);
   } else {
-    text = list.map(shown).join(joiner);
+    text = list.map((v) => (field && nameOf?.(field.value, String(v))) ?? shown(v)).join(joiner);
   }
   // 「is any of」 is what a value list means on its own; every other operator is
   // named, and with no value it is the operator alone, never one with a trailing space.
@@ -556,12 +558,20 @@ function lookupIds(value: unknown): string[] {
  * Keyed on what it reads (targets and ids), never on the identity of the
  * arrays the host rebuilds every render (`ui/AGENTS.md` #10). A read that
  * fails, or a record nothing names, answers `undefined`: the chip keeps the id.
+ *
+ * A field that is no lookup does not say what its value names. One value is
+ * known anyway: the signed-in user's id, which a view asks for 「mine」 with on a
+ * text column too (a share's recipient, a request's approvers). It is named
+ * from the session, with no read; any other id there stays as it is.
  */
 export function useLookupValueNames(
   dataSource: Pick<DataSource, 'find' | 'getObjectSchema'> | null | undefined,
   fields: ReadonlyArray<ConditionField>,
   conditions: ReadonlyArray<NamedCondition>,
 ): LookupValueName {
+  const me = usePredicateScope().current_user as { id?: unknown; name?: unknown } | undefined;
+  const myId = me?.id;
+  const myName = typeof me?.name === 'string' && me.name ? me.name : undefined;
   const wanted = new Map<string, Set<string>>();
   for (const condition of conditions) {
     if (!condition.field || !condition.operator || isValuelessOperator(condition.operator)) continue;
@@ -620,11 +630,12 @@ export function useLookupValueNames(
   return React.useCallback<LookupValueName>(
     (fieldName, id) => {
       const field = fields.find((f) => f.value === fieldName);
+      if (field && quickFilterFamily(field) !== 'lookup') return id === myId ? myName : undefined;
       const answer = field?.referenceTo ? byTarget?.get(field.referenceTo) : undefined;
       const record = answer?.records.get(id);
       return answer && record ? referencedRecordTitle(answer.def, record, field?.displayField) : undefined;
     },
-    [byTarget, fields],
+    [byTarget, fields, myId, myName],
   );
 }
 

@@ -1080,6 +1080,9 @@ os compile --json                    # JSON output for CI pipelines
   Artifact: dist/objectstack.json (19.6 KB)
 ```
 
+The artifact is one line of JSON, without indentation. To read it, format it first,
+for example with `jq . dist/objectstack.json`.
+
 Those counts are from a sample project, named in full under [`os info`](#os-info)
 below — the same fixture backs both output examples. It ships no `src/docs/`
 directory, which is why the docs step reads `0 collected`.

@@ -204,7 +204,7 @@
       "title": "Report drill-through scopes the drilled list to the exact bucket range",
       "since": "v16",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -242,7 +242,7 @@
         {
           "clause": "a matrix cell drill is scoped by BOTH the row and column dimensions",
           "oracle": "network",
-          "verify": "the drill request from a status × priority cell carries both filters; row count matches that cell's value",
+          "verify": "the drill request from a status × priority cell carries both filters; the cell shows a sum of estimate_hours (examples/app-showcase/src/ui/reports/index.ts#StatusPriorityMatrixReport), so the row count equals the number of tasks of that status and priority with an estimate, and the estimate_hours of the drilled rows add up to the cell's value",
           "evidence": "the captured query + count"
         },
         {
@@ -295,6 +295,12 @@
           "revision": 4,
           "date": "2027-01-01",
           "change": "steps[0], steps[4] and acceptance[1]: the drilled list is the records the clicked measure aggregated. Hours by Status sums estimate_hours, so a task with no estimate is in the status but rightly not in the list; the old text compared with the plain status count. Read in packages/services/service-analytics/src/drill-scope.ts. The equality itself is unchanged, and the scope is now exact. Not re-run.",
+          "ref": "#46637"
+        },
+        {
+          "revision": 5,
+          "date": "2027-01-01",
+          "change": "acceptance[2]: the matrix cell is a sum of hours, not a count, so the old text compared two different things. The drilled rows are now counted inside the measure's scope and their hours are added up against the cell. Read in examples/app-showcase/src/ui/reports/index.ts and packages/services/service-analytics/src/drill-scope.ts. Not re-run.",
           "ref": "#46637"
         }
       ]

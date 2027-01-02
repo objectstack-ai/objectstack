@@ -12,7 +12,7 @@ import { DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegat
 import { pausedRunMembership, pausedRunStoreIsDown } from '../paused-run-organization-admission.js';
 import { isMcpServerEnabled, resolveQueryReadPageCap } from '@objectstack/types';
 import { validationFailureDetails, VALIDATION_FAILED_STATUS } from '../validation-failure.js';
-import { MCP_OAUTH_SCOPES, MCP_OAUTH_SCOPE_DATA_READ, deriveAiFaceName } from '@objectstack/spec/ai';
+import { MCP_OAUTH_SCOPES, MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_METADATA_WRITE, deriveAiFaceName } from '@objectstack/spec/ai';
 import type { ErrorCode, MetadataProtocol } from '@objectstack/spec/api';
 import type { ISecurityService } from '@objectstack/spec/contracts';
 // [#32442] The ONE reading of `enable.aiReadable` (ruling A, #32865).
@@ -33,7 +33,6 @@ import {
     FEDERATION_READ_CAPABILITY,
     FEDERATION_WRITE_CAPABILITY,
     federationCapabilityRefusal,
-    metaRequestLocale,
     translateMetaList,
     type FederationCallKind,
     type MetaListTranslationSources,
@@ -42,7 +41,7 @@ import {
 // the environment's metadata asks, read through this transport's one posture read.
 import { packageResolutionClosure, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 import { isPlatformPackage } from '../platform-package.js';
-import { shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, userTextLocalesOf, resolveCallerIdentity, type CallerIdentity } from '@objectstack/core';
+import { carryAdmittedSession, shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, userTextLocalesOf, resolveCallerIdentity, type CallerIdentity } from '@objectstack/core';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { buildApiError } from '../error-envelope.js';
 import * as actionExec from '../action-execution.js';
@@ -57,10 +56,13 @@ import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
 // [#34766] The open MCP draft door: its registry, behind `metadata:write` and the user's own `manage_metadata`.
 import { resolveOpenAuthoringInjection } from './mcp-authoring.js';
+// [#47682] The one language this door answers in, for a client that names none.
+import { createMcpDoorLocale, type McpDoorLocale } from './mcp-door-locale.js';
 // [#35442] The app-docs members (`search_package_docs` / `read_package_doc`), over the `/meta/doc` docs-audience gate.
 import { createPackageDocMembers, packageDocsReadGate, type PackageDocsProtocol } from './mcp-package-docs.js';
 // [#42678] `list_actions`' ask for the edit right a declarative update needs.
 import { createActionEditGate } from './mcp-action-edit-gate.js';
+import { mcpOrganizationCurrency } from '../mcp-organization-currency.js';
 // [#28715] The engine's own reading of "this field declares options" (its
 // `label()` map is built from it), never a second spelling here.
 import { declaresOptions } from '@objectstack/formula';
@@ -297,7 +299,12 @@ export async function handleMcpRequest(deps: DomainHandlerDeps, body: any, conte
     // read for every call. `undefined` for a grant without `metadata:write`
     // (an API key or a session carries none) and for an envelope with no user;
     // a user without the capability gets a registry that lists nothing.
-    const authoring = await resolveOpenAuthoringInjection(deps, context, grantedScopes);
+    // [#47682] Its sentences and labels are written in the language the
+    // bridge's are, which the registry reads off the envelope it is handed.
+    const authoringContext = grantedScopes?.includes(MCP_OAUTH_SCOPE_METADATA_WRITE)
+        ? withSentenceLocale(context, (await bridge.userTextLocales())[0])
+        : context;
+    const authoring = await resolveOpenAuthoringInjection(deps, authoringContext, grantedScopes);
     let webRes: Response;
     try {
         webRes = await mcp.handleHttpRequest(webRequest, {
@@ -1097,6 +1104,8 @@ export function buildMcpBridge(
         actionExec.assertObjectFieldsJudgeableBy(engine, object, operation, ec);
     };
     const { getMeta, getProtocol, readMergedObjects, readServedObjects, readServedActions } = actionDeclarationReads(deps, context);
+    // [#47682] One language for everything this request's tools answer.
+    const doorLocale = createMcpDoorLocale(deps, context, mcpRequestHttp(context));
 
     /**
      * The one object `describe_object` describes and `validate_expression`
@@ -1199,7 +1208,7 @@ export function buildMcpBridge(
         if (served.length === 0) return [...served];
         const translated = await translateMetaList(
             {
-                ...metaTranslationSources(deps, context, getProtocol),
+                ...metaTranslationSources(deps, context, getProtocol, await doorLocale()),
                 // [#35707] Handed back to the tool that says the fault on its answer.
                 ...(reportTranslationFault ? { reportTranslationFault } : {}),
             },
@@ -1477,6 +1486,9 @@ export function buildMcpBridge(
                 (obj: string) => refuseUnjudgeableObject(obj, 'get'));
             return res?.record ?? res ?? null;
         },
+        // [#47750] The organization's default currency, beside the amounts the
+        // two read tools answer.
+        organizationCurrency: () => mcpOrganizationCurrency(deps, context),
         aggregate: async (object: string, o: any) => {
             // NOTE: `driver` (the raw per-env db driver) is deliberately NOT
             // passed — callData's aggregate branch resolves the ObjectQL
@@ -1535,9 +1547,14 @@ export function buildMcpBridge(
             return { rows: res?.rows ?? [], totalGroups: res.totalGroups };
         },
         // [#35138] The caller's locale ladder for a sentence the record tools
-        // compose (`ifNotRecorded`): this request's, as the dataset tools'
-        // `nextStep` reads it on this door (`userTextLocalesOf`).
-        userTextLocales: async (): Promise<readonly string[]> => userTextLocalesOf(ec),
+        // compose (`ifNotRecorded`): [#47682] the language this door's labels
+        // are in, then the envelope's (`userTextLocalesOf`), as the dataset
+        // tools' `nextStep` orders them.
+        userTextLocales: async (): Promise<readonly string[]> => {
+            const answered = await doorLocale();
+            const ladder = userTextLocalesOf(ec);
+            return answered === undefined ? ladder : [answered, ...ladder.filter((l) => l !== answered)];
+        },
         // [#38363] `get_current_user`: the caller's own identity facts, through
         // the one resolver ({@link resolveCallerIdentity}), every read by id
         // AS this request's caller through {@link callData} — the data API's
@@ -1913,7 +1930,7 @@ export function buildMcpBridge(
         // [ADR-0149 D2] The dataset seam (`list_datasets` / `query_dataset`),
         // carried only where the analytics service serves its executor.
         ...(seams.datasetTools
-            ? datasetToolMembers(seams.datasetTools, getProtocol, ec, deps, context, datasetFieldLabelRead)
+            ? datasetToolMembers(seams.datasetTools, getProtocol, ec, deps, context, doorLocale, datasetFieldLabelRead)
             : {}),
         // [#35442] The docs seam (`search_package_docs` / `read_package_doc`),
         // carried only where the protocol serves the `/meta` list read. Every
@@ -1931,12 +1948,12 @@ export function buildMcpBridge(
                     async () => (await deps.getObjectQL(context, envId))
                         ?? (await deps.resolveService(context, 'objectql', envId)),
                 ),
-                locale: metaRequestLocale(mcpRequestHttp(context)),
+                locale: await doorLocale(),
                 // [#36854] A cited manual's name in the page's locale, by the
                 // `/meta/book` door's translation, ⛔ never a second routine.
                 translateBooks: async (books, locale) => {
                     const translated = await translateMetaList(
-                        { ...metaTranslationSources(deps, context, getProtocol), requestLocale: () => locale },
+                        metaTranslationSources(deps, context, getProtocol, locale),
                         'book',
                         [...books],
                     );
@@ -2107,10 +2124,14 @@ export interface McpDatasetToolsService {
     datasetTools(deps: {
         loadDatasets: (context: unknown) => Promise<readonly unknown[] | { items: readonly unknown[]; warning?: string; translationWarning?: string }>;
         translationLocale?: (context: unknown) => Promise<string | undefined>;
+        /** [#47780] The rows' option and no-value labels are in that locale too. */
+        rowsInAnswerLocale?: boolean;
         diagnoseDelegation?: (object: string, context: unknown) => Promise<{ narrowed: boolean; statement?: string } | undefined>;
         /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale, [#45539] with its select options in it. */
         readFieldLabel?: (object: string, field: string, context: unknown) => Promise<{ authored?: unknown; translated?: unknown; options?: ReadonlyArray<{ value?: unknown; label?: unknown }> } | undefined>;
         maxQueryLimit?: number;
+        /** [#47750] The organization's default currency: `null` when none is set, `undefined` when not known. */
+        organizationCurrency?: (context: unknown) => Promise<string | null | undefined>;
     }): {
         readonly definitions: ReadonlyArray<{ name: string; description: string }>;
         listDatasets(input: unknown, context?: unknown): Promise<any>;
@@ -2195,7 +2216,7 @@ export async function resolveMcpPackageDocsProtocol(
  * [#35083] This request's two locale members, as the REST door reads them: its
  * headers, and its query — the host's parsed `query` where the request carries
  * one, else its URL's (a repeated `?locale=` stays an array, which the locale
- * read sends to the i18n default).
+ * read takes as naming no language).
  */
 function mcpRequestHttp(context: HttpProtocolContext): { headers?: unknown; query?: Record<string, unknown> } {
     const request: any = context.request;
@@ -2218,16 +2239,15 @@ function mcpRequestHttp(context: HttpProtocolContext): { headers?: unknown; quer
  * [ADR-0149 D2 · #34872] What the `/meta` translation reads for THIS request:
  * the request's i18n service (a lookup that throws is none, and the text is
  * then served untranslated), its protocol (an object's packaged base and a
- * declared override's pair translations) and its locale — the
- * `Accept-Language` / `?locale=` reading every `/meta` answer takes
- * (`metaRequestLocale`), the i18n service's default last. One reading for the
- * dataset tools and the object tools, so the two answer one caller in one
- * locale.
+ * declared override's pair translations) and the locale the caller of this
+ * function resolved: [#47682] this door's ({@link createMcpDoorLocale}), one
+ * reading for every tool, so they all answer one caller in one locale.
  */
 function metaTranslationSources(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
     getProtocol: () => Promise<unknown>,
+    locale: string | undefined,
 ): MetaListTranslationSources {
     return {
         resolveI18nService: async () => {
@@ -2238,8 +2258,15 @@ function metaTranslationSources(
             }
         },
         resolveProtocol: getProtocol,
-        requestLocale: (i18n?: unknown) => metaRequestLocale(mcpRequestHttp(context), i18n),
+        requestLocale: () => locale,
     };
+}
+
+/** [#47682] `context` with an envelope that carries `locale`, for a reader that words its sentences by the envelope. */
+function withSentenceLocale(context: HttpProtocolContext, locale: string | undefined): HttpProtocolContext {
+    const ec = context.executionContext;
+    if (!ec || locale === undefined || ec.locale === locale) return context;
+    return { ...context, executionContext: carryAdmittedSession(ec, { ...ec, locale }) };
 }
 
 /** A field of an object definition by name: `fields` as a name-keyed record, or a list of named fields. */
@@ -2261,11 +2288,16 @@ function fieldOfObject(def: any, field: string): { label?: unknown; options?: an
  *   the executor answers it as a degraded read (`partial` / 503), never as an
  *   empty catalogue. [#34993] A translation fault is no failed read: the rows
  *   are handed over untranslated, with the fault's sentence as their `translationWarning` (#35707).
- * - [#35083] `translationLocale` is the locale that translation read, so the
- *   executor's labels and its sentences speak one language.
+ * - [#35083] `translationLocale` is the locale that translation reads
+ *   ([#47682] the door's one reading), so the executor's labels and its
+ *   sentences speak one language. [#47780] `rowsInAnswerLocale` has the rows
+ *   speak it too: the envelope names another one for `?locale=`, a person's
+ *   saved language and an app default that is not English.
  * - The narrowing probe is the bridge's own `diagnoseDelegation` read, asked
  *   of this request's security service, so `query_dataset` states a narrowing
  *   exactly where `query_records` does.
+ * - [#47750] `organizationCurrency` is the reading the bridge's own member
+ *   gives the object tools, so both say one thing of an unset currency.
  * - `maxRows` is the tool layer's page cap; the executor holds
  *   `selection.limit` to it.
  * - [ADR-0149 D3, note of 2026-12-01] `readFieldLabel` is the bridge's own
@@ -2279,6 +2311,7 @@ function datasetToolMembers(
     ec: unknown,
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
+    translationLocale: McpDoorLocale,
     readFieldLabel?: NonNullable<Parameters<McpDatasetToolsService['datasetTools']>[0]['readFieldLabel']>,
 ) {
     const envId = context.environmentId;
@@ -2287,16 +2320,12 @@ function datasetToolMembers(
         const items = (await actionExec.readMergedItems(protocol, 'dataset')) ?? [];
         let warning: string | undefined;
         const translated = await translateMetaList(
-            { ...metaTranslationSources(deps, context, async () => protocol), reportTranslationFault: (w) => { warning = w; } },
+            { ...metaTranslationSources(deps, context, async () => protocol, await translationLocale()), reportTranslationFault: (w) => { warning = w; } },
             'dataset',
             items,
         );
         const rows = Array.isArray(translated) ? translated : items;
         return warning === undefined ? rows : { items: rows, translationWarning: warning };
-    };
-    const translationLocale = async () => {
-        const sources = metaTranslationSources(deps, context, getProtocol);
-        return sources.requestLocale(await sources.resolveI18nService());
     };
     const diagnoseDelegation = async (object: string) => {
         try {
@@ -2312,7 +2341,9 @@ function datasetToolMembers(
         service.datasetTools({
             loadDatasets,
             translationLocale,
+            rowsInAnswerLocale: true,
             diagnoseDelegation,
+            organizationCurrency: () => mcpOrganizationCurrency(deps, context),
             ...(readFieldLabel ? { readFieldLabel } : {}),
             ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}),
         });
