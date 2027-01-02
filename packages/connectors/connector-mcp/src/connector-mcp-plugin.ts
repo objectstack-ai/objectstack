@@ -54,6 +54,12 @@ export interface ConnectorMcpPluginOptions extends Partial<McpConnectorOptions> 
      * their command lives in host code, not metadata.
      */
     declarativeStdio?: McpDeclarativeStdioPolicy;
+    /**
+     * The fetch every request of an http transport goes through, for
+     * declarative instances and for the hand-wired one; defaults to the global
+     * `fetch`. A hand-wired `transport.fetch` wins over it.
+     */
+    fetchImpl?: typeof fetch;
 }
 
 /**
@@ -98,6 +104,7 @@ export class ConnectorMcpPlugin implements Plugin {
                 MCP_PROVIDER_KEY,
                 createMcpProviderFactory({
                     clientFactory: this.options.clientFactory,
+                    fetchImpl: this.options.fetchImpl,
                     declarativeStdio: this.options.declarativeStdio,
                 }),
                 // ADR-0143 D4 — an http transport asks the credential handle per request.
@@ -109,7 +116,11 @@ export class ConnectorMcpPlugin implements Plugin {
 
     async start(ctx: PluginContext): Promise<void> {
         // Provider-only usage (no transport) contributes just the factory in init().
-        if (!this.options.transport) return;
+        const { fetchImpl, transport: configured } = this.options;
+        if (!configured) return;
+        const transport = configured.kind === 'http' && fetchImpl && !configured.fetch
+            ? { ...configured, fetch: fetchImpl }
+            : configured;
 
         const automation = this.tryGetAutomation(ctx);
         if (!automation || typeof automation.registerConnector !== 'function') {
@@ -119,7 +130,7 @@ export class ConnectorMcpPlugin implements Plugin {
 
         let bundle;
         try {
-            bundle = await createMcpConnector(this.options as McpConnectorOptions);
+            bundle = await createMcpConnector({ ...this.options, transport });
         } catch (err) {
             // The MCP server is unreachable / failed discovery at boot. Skip the
             // optional connector rather than failing the whole bootstrap.

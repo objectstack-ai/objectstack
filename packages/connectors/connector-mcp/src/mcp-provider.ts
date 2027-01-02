@@ -52,10 +52,17 @@ export const MCP_PROVIDER_KEY = 'mcp';
  */
 export type McpDeclarativeStdioPolicy = boolean | string[];
 
-/** Injectable dependencies for {@link createMcpProviderFactory} (tests). */
+/** What a host (or a test) supplies to {@link createMcpProviderFactory}. */
 export interface McpProviderDeps {
   /** Injected MCP client factory; defaults to the SDK-backed client. */
   clientFactory?: McpConnectorOptions['clientFactory'];
+  /**
+   * The fetch every request of an http transport goes through; defaults to the
+   * global `fetch`. An instance that asks its credential handle applies the
+   * credential first and then sends through it. A supplied `clientFactory`
+   * receives it as `transport.fetch`.
+   */
+  fetchImpl?: typeof fetch;
   /** Policy for declarative stdio transports (#3055). Default: deny. */
   declarativeStdio?: McpDeclarativeStdioPolicy;
 }
@@ -280,13 +287,13 @@ function withBorrowedAuth(
 
 /**
  * The fetch an http transport sends every request through when the instance
- * borrows its credential (ADR-0143 D4): the handle is asked for `request` on
+ * borrows its credential (ADR-0143 D4), sent with `base`: the handle is asked for `request` on
  * each one, a `401` refreshes once and is sent once more, and a second `401`
  * is the seam's `503` naming the instance. A credential a header cannot carry
  * is refused before anything is sent, and no error carries the credential.
  * (The transport itself follows a redirect only within the request's origin.)
  */
-function borrowingFetch(handle: ConnectorCredentialHandle, request: ConnectorCredentialRequest, base: typeof fetch = fetch): typeof fetch {
+function borrowingFetch(handle: ConnectorCredentialHandle, request: ConnectorCredentialRequest, base: typeof fetch): typeof fetch {
   return ((input: string | URL | Request, init?: RequestInit) =>
     callWithBorrowedCredential(
       handle,
@@ -458,6 +465,8 @@ export function createMcpProviderFactory(deps: McpProviderDeps = {}): ConnectorP
       if (ctx.resolvePackagePath) {
         transport = { ...transport, cwd: await ctx.resolvePackagePath('.') };
       }
+    } else if (deps.fetchImpl) {
+      transport = { ...transport, fetch: deps.fetchImpl };
     }
     // `include` keeps the `openapi` provider's meaning (one allowlist, two
     // providers): absent ⇒ every tool; otherwise an array of non-empty tool
@@ -517,7 +526,7 @@ export function createMcpProviderFactory(deps: McpProviderDeps = {}): ConnectorP
           let client = borrowedClients.get(key);
           if (!client) {
             const request: ConnectorCredentialRequest = organizationId === undefined ? {} : { organizationId };
-            client = clientFactory({ ...transport, fetch: borrowingFetch(handle, request) }, DEFAULT_MCP_CLIENT_INFO);
+            client = clientFactory({ ...transport, fetch: borrowingFetch(handle, request, transport.fetch ?? fetch) }, DEFAULT_MCP_CLIENT_INFO);
             // A client that failed to open is not kept: the next dispatch opens another.
             client.catch(() => { if (borrowedClients.get(key) === client) borrowedClients.delete(key); });
             borrowedClients.set(key, client);
@@ -526,7 +535,7 @@ export function createMcpProviderFactory(deps: McpProviderDeps = {}): ConnectorP
         }
       : undefined;
     const discoveryTransport: McpTransport = handle && transport.kind === 'http'
-      ? { ...transport, fetch: borrowingFetch(handle, MCP_DISCOVERY_CREDENTIAL_REQUEST) }
+      ? { ...transport, fetch: borrowingFetch(handle, MCP_DISCOVERY_CREDENTIAL_REQUEST, transport.fetch ?? fetch) }
       : transport;
     const closeBorrowedClients = async () => {
       const open = [...borrowedClients.values()];
