@@ -451,6 +451,98 @@ describe('a skill is offered only where the connection serves the tools it binds
 });
 
 /**
+ * A skill marks the bound tools it can do without in `optionalTools`. A
+ * connection that lacks only those is offered the skill, by both prompt
+ * methods; one that lacks a tool the skill needs is not, and the report names
+ * the needed tools alone. The bridge here carries no `search_knowledge`, as a
+ * connection with no embedder, and no MCP connection serves `cite_records`.
+ */
+describe('a tool the skill marks optional does not decide whether it is offered', () => {
+  const INSTRUCTIONS =
+    'If search_knowledge is in your tool list, search with it. Otherwise find the clause with query_records.';
+  const handbook = (over: Record<string, unknown> = {}) => ({
+    name: 'handbook_qa',
+    instructions: INSTRUCTIONS,
+    tools: ['query_records', 'search_knowledge', 'cite_records'],
+    optionalTools: ['search_knowledge', 'cite_records'],
+    ...over,
+  });
+  const listed = async (row: unknown): Promise<string[]> => {
+    const json = await rpc(withSkills([row]), 'prompts/list');
+    expect(json.error).toBeUndefined();
+    return json.result.prompts.map((p: any) => p.name);
+  };
+  /** One listing through `registerSkillPrompts`, and the lines it reports at `debug`. */
+  const withheldLines = async (row: unknown): Promise<string[]> => {
+    const lines: string[] = [];
+    const logger = { debug: (m: string) => { lines.push(m); }, info() {}, warn() {}, error() {} };
+    const runtime = new MCPServerRuntime({ name: 'skill-prompts', version: '0.0.0', logger: logger as never });
+    const body = { jsonrpc: '2.0', id: 1, method: 'prompts/list' };
+    await (await runtime.handleHttpRequest(
+      new Request('http://localhost/api/v1/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify(body),
+      }),
+      { bridge: withSkills([row]), parsedBody: body },
+    )).json();
+    return lines.filter((l) => l.includes('is not offered on this connection'));
+  };
+
+  it('the connection serves query_records and neither optional tool (the premise)', async () => {
+    const json = await rpc(withSkills([]), 'tools/list');
+    const served = json.result.tools.map((t: any) => t.name);
+    expect(served).toContain('query_records');
+    expect(served).not.toContain('search_knowledge');
+    expect(served).not.toContain('cite_records');
+  });
+
+  it('a connection that lacks only optional tools lists and gets the skill', async () => {
+    expect(await listed(handbook())).toEqual(['handbook_qa']);
+    const got = await rpc(withSkills([handbook()]), 'prompts/get', { name: 'handbook_qa' });
+    expect(got.error).toBeUndefined();
+    expect(got.result.messages[0].content.text).toBe(INSTRUCTIONS);
+    expect(await withheldLines(handbook())).toEqual([]);
+  });
+
+  it('CONTROL: unmarked, the same skill is withheld, as is one with a single mark missing', async () => {
+    for (const row of [handbook({ optionalTools: undefined }), handbook({ optionalTools: ['cite_records'] })]) {
+      expect(await listed(row)).toEqual([]);
+      const got = await rpc(withSkills([row]), 'prompts/get', { name: 'handbook_qa' });
+      expect(got.error.code).toBe(-32602);
+    }
+  });
+
+  it('a missing needed tool still withholds the skill, and the report names needed tools only', async () => {
+    const row = handbook({ tools: ['query_records', 'search_knowledge', 'cite_records', 'send_fax', 'aggregate_data'] });
+    expect(await listed(row)).toEqual([]);
+    const lines = await withheldLines(row);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('it binds "send_fax", "aggregate_data", which this connection does not serve');
+    expect(lines[0]).not.toContain('search_knowledge');
+    expect(lines[0]).not.toContain('cite_records');
+  });
+
+  it('a row stored without passing the parse: a mark that is not sound marks nothing', () => {
+    const served = new Set(['query_records']);
+    // Not in `tools`, not a list, not a string: the unserved tool is still needed.
+    expect(skillBindingServed({ tools: ['send_fax'], optionalTools: ['send_*'] }, served)).toBe(false);
+    expect(skillBindingServed({ tools: ['send_fax'], optionalTools: 'send_fax' }, served)).toBe(false);
+    expect(skillBindingServed({ tools: ['send_fax'], optionalTools: [null, 7] }, served)).toBe(false);
+    // A mark for a tool bound nowhere withholds nothing either.
+    expect(skillBindingServed({ tools: ['query_records'], optionalTools: ['send_fax'] }, served)).toBe(true);
+    // `context` needs get_record_context, whatever the row marks.
+    const context = { tools: ['query_records', 'get_record_context'], optionalTools: ['get_record_context'] };
+    expect(skillBindingServed({ ...context, context: 'policy_document' }, served)).toBe(false);
+    expect(skillBindingServed(context, served)).toBe(true);
+  });
+
+  it('a skill whose every tool is optional is offered as a skill that binds none', () => {
+    expect(skillBindingServed({ tools: ['send_fax', 'action_*'], optionalTools: ['action_*', 'send_fax'] }, new Set())).toBe(true);
+  });
+});
+
+/**
  * [#34167] The binding test above answers whether a connection CAN run a
  * playbook; it cannot answer whether the playbook is written for MCP. A skill
  * can bind tools MCP serves under the same names and still teach the
