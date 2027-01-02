@@ -238,6 +238,7 @@ docker build -t my-app .
 
 # Or the full app + Postgres stack
 cat > .env <<EOF
+OS_BASE_URL=http://localhost:8080
 POSTGRES_PASSWORD=$(openssl rand -hex 16)
 OS_AUTH_SECRET=$(openssl rand -hex 32)
 OS_SECRET_KEY=$(openssl rand -hex 32)
@@ -245,6 +246,11 @@ EOF
 docker compose up -d
 curl -fsS http://localhost:8080/api/v1/health
 ```
+
+On a server, set `OS_BASE_URL` to the address people open, such as
+`http://192.168.1.20:8080` or `https://crm.example.com`: signing in at any other
+address is refused. Uploaded files are kept in the `appdata` volume and the
+database in `pgdata`, so both outlive the containers. Back up both.
 
 Bare Node, Kubernetes, reverse-proxy wiring, and the required secrets are
 covered in [Self-Hosted Deployment](https://objectstack.ai/docs/deployment/self-hosting).
