@@ -4629,6 +4629,8 @@ export interface ObjectFieldLike {
   description?: string;
   /** `FieldSchema.inlineHelpText` — the help line the console draws first; `''` reads as absent. */
   inlineHelpText?: string;
+  /** `FieldSchema.placeholder` — shown in the empty input, and as the example of an import template; `''` reads as absent. */
+  placeholder?: string;
   /** `FieldSchema.nullLabel` — the word an empty value reads; `''` reads as absent. */
   nullLabel?: string;
   options?: Array<{ label?: string; value: string | number | boolean }>;
@@ -4654,7 +4656,7 @@ function lookupObjectFieldAttr(
   bundle: TranslationBundle | undefined,
   objectName: string,
   fieldName: string,
-  attr: 'label' | 'help' | 'description' | 'nullLabel',
+  attr: 'label' | 'help' | 'description' | 'placeholder' | 'nullLabel',
   opts?: ResolveOptions,
 ): string | undefined {
   if (!bundle) return undefined;
@@ -5800,7 +5802,7 @@ function packagedRulesByName(packagedBase: unknown): Map<string, Record<string, 
  * translate its `label`, its authored `inlineHelpText` or else its
  * `description` (from the bundle's field `help` entry — see below, else the
  * built-in one of a platform-injected column), its
- * authored `nullLabel`, and per-option `label`s, walks any
+ * authored `placeholder` and `nullLabel`, and per-option `label`s, walks any
  * inline-declared `actions` through {@link translateAction}, and overlays the
  * copy of each EMBEDDED `listViews` entry from the `_views` keys the i18n
  * extractor writes for it ({@link translateObjectListViews}), and each
@@ -6032,6 +6034,14 @@ export function translateObject<T extends ObjectLike>(
         ? undefined
         : builtinSystemFieldDescription(name, def.description, opts));
       if (translatedHelp) next.description = translatedHelp;
+    }
+    // The text in the empty input. Only an authored one is translated, as
+    // `nullLabel` below.
+    if (typeof def.placeholder === 'string' && def.placeholder.length > 0) {
+      const translatedPlaceholder = lookupObjectFieldAttr(
+        slotCatalog('placeholder', def.placeholder), objectName, name, 'placeholder', opts,
+      );
+      if (translatedPlaceholder) next.placeholder = translatedPlaceholder;
     }
     // The word an empty value reads. Only an authored one is translated: a
     // catalog entry alone never gives a field a word its author did not.
