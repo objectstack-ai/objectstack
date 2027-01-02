@@ -9,6 +9,9 @@ import { ActionResultDialog, ResultField } from '../ActionResultDialog';
 import { AnswerLocale } from '../answerLocale';
 // Imported here so that the dialog's lazy `import()` of it resolves at once.
 import '@object-ui/plugin-report';
+// Loaded at collection, outside a case's time limit (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@object-ui/i18n/namespaces/studio';
 
 /**
  * The display language the dialog resolves an `I18nLabel` against, mutable per
