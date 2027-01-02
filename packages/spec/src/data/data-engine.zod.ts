@@ -129,7 +129,7 @@ const PROJECTION_ACCEPT_SET = 'at least one field name; a value naming no field 
  * ```ts
  * engine.find('account', {
  *   where: { status: 'active' },
- *   fields: ['id', 'name', 'email'],
+ *   fields: ['id', 'name', 'email', 'owner'],
  *   orderBy: [{ field: 'name', order: 'asc' }],
  *   limit: 10,
  *   offset: 20,
@@ -505,8 +505,7 @@ export const EngineAggregateOptionsSchema = lazySchema(() => BaseEngineOptionsSc
    * HAVING — a FilterCondition over the AGGREGATED rows, so its namespace is
    * the aggregated row's own columns: aggregation aliases + groupBy
    * projections. Enforced ENGINE-side after aggregation (#4286 step 3) —
-   * identical semantics on the native-driver and in-memory paths; drivers do
-   * not receive authority over it.
+   * identical semantics on the native-driver and in-memory paths.
    */
   having: FilterConditionSchema.optional().describe('HAVING — filter over the aggregated rows (aggregation aliases + groupBy projections); applied engine-side after aggregation'),
   /**

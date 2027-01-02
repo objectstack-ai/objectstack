@@ -481,13 +481,13 @@ legitimate field-less form and passes. Internal callers reaching
 ```
 
 <Callout type="info">
-`having` is **enforced**: the
-engine applies it itself AFTER aggregation, identically on the native-driver path and the
-in-memory fallback, and the REST `findData()` aggregate branch forwards it. Its namespace is
+`having` is **enforced**: it keeps or drops whole groups after they are aggregated, and the
+data query door takes it too. Its namespace is
 the **aggregated row's own columns** — aggregation aliases (`order_count`) and groupBy
 projections — with the ordinary FilterCondition operators and `$and`/`$or`/`$not`. An
-unknown operator is rejected loudly rather than ignored. Native SQL `HAVING` pushdown can
-come later behind a driver capability flag without changing these semantics.
+unknown operator is rejected loudly rather than ignored. Where it is applied, and how it
+combines with `orderBy`, `offset` and `limit`, is in the
+[query syntax](/docs/protocol/objectql/query-syntax#having-clause).
 </Callout>
 
 ---
@@ -715,8 +715,8 @@ in-memory drivers (driver-level; not called by `ObjectQL.find()`/`.aggregate()`)
 ```
 
 <Callout type="info">
-As noted under [Aggregations](#aggregations) above, `having` filters the aggregated rows
-engine-side — `total_spent` here is the aggregation alias it references.
+As noted under [Aggregations](#aggregations) above, `having` filters the aggregated
+rows — `total_spent` here is the aggregation alias it references.
 </Callout>
 
 ### Date Bucketing in `groupBy`

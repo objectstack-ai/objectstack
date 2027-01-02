@@ -1250,7 +1250,7 @@ const query: QueryAST = {
 ### HAVING Clause
 
 **Enforced.** `having` keeps or drops whole groups, after they are aggregated. Where the
-groups are also ordered or cut, the database applies it in the same statement, before the
+database orders or cuts the groups, it applies `having` in the same statement, before the
 order and the cut. In every other aggregate the engine applies it to the aggregated rows
 (`packages/objectql/src/having-filter.ts`), whether the driver or the engine's in-memory
 fallback computed them. Both keep the same groups.
@@ -1281,9 +1281,10 @@ number) with numbers, or tests any column for a value (`null`, `$null`, `$exists
 
 With or without a `having`, a `limit` alone answers the first groups by the grouped fields,
 ascending, so it agrees with the pages an `offset` reads after it. This needs a driver that
-orders groups in its own statement. A driver that does not refuses `orderBy` and `offset` on
-every grouped read, with `400 INVALID_QUERY`, and so does a read whose groups the engine
-computes in memory. A `limit` alone is then still answered, with the groups in no promised
+orders groups in its own statement: the SQL driver (MySQL from 8.0, MariaDB from 10.2), SQLite
+WASM, and Turso on a local file or a replica. On any other driver, and where the engine computes
+the groups in memory, `orderBy` and `offset` on a grouped read are refused with
+`400 INVALID_QUERY`. A `limit` alone is then still answered, with the groups in no promised
 order. The same holds for a `limit` beside a `having` the database does not apply.
 
 ```json

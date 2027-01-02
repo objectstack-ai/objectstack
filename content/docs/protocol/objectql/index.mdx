@@ -154,7 +154,7 @@ LIMIT 10;
 
 -- …then `expand` is a second, batched read on the related object — driver-agnostic,
 -- not a JOIN the driver renders:
-SELECT id, name FROM "user" WHERE id IN (…the owner_ids of the page above);
+SELECT id, name FROM sys_user WHERE id IN (…the owner_ids of the page above);
 ```
 
 ### 4. Validation: Business Rules as Data

@@ -69,7 +69,7 @@ const dataSource = createObjectStackAdapter({
 });
 
 // The block's props go in its `properties` bag, as `@objectstack/spec` declares them.
-const mySchema: ObjectGridBlockNode = { type: 'object-grid', properties: { objectName: 'user' } };
+const mySchema: ObjectGridBlockNode = { type: 'object-grid', properties: { objectName: 'sys_user' } };
 
 function App() {
   return (
@@ -427,9 +427,9 @@ const dataSource = createObjectStackAdapter({ baseUrl: 'https://api.example.com'
 const startDate = '2024-01-01';
 
 const [users, orders] = await Promise.all([
-  dataSource.find('user', {
-    $filter: { createdAt: { $gte: startDate } },
-    $orderby: 'createdAt desc',
+  dataSource.find('sys_user', {
+    $filter: { created_at: { $gte: startDate } },
+    $orderby: 'created_at desc',
     $top: 20,
   }),
   dataSource.find('order', {
@@ -459,15 +459,15 @@ refuses one of them as unknown, the adapter reads the whole records instead.
 ```typescript
 import { createObjectStackAdapter } from '@object-ui/data-objectstack';
 
-type User = { id: string; name: string; email: string };
+type Contact = { id: string; name: string; email: string };
 
-const dataSource = createObjectStackAdapter<User>({ baseUrl: 'https://api.example.com' });
+const dataSource = createObjectStackAdapter<Contact>({ baseUrl: 'https://api.example.com' });
 
-const user = await dataSource.create('user', { name: 'Ada', email: 'ada@example.com' });
+const contact = await dataSource.create('contact', { name: 'Ada', email: 'ada@example.com' });
 
-const updated = await dataSource.update('user', user.id, { name: 'Ada Lovelace' });
+const updated = await dataSource.update('contact', contact.id, { name: 'Ada Lovelace' });
 
-await dataSource.delete('user', user.id);
+await dataSource.delete('contact', contact.id);
 ```
 
 Batch writes on one object go through `bulk`, and cross-object writes that must
@@ -479,11 +479,11 @@ factory declares the adapter, so the value from Quick Start calls them directly:
 ```typescript
 import { createObjectStackAdapter } from '@object-ui/data-objectstack';
 
-type User = { id: string; name: string; email: string };
+type Contact = { id: string; name: string; email: string };
 
-const adapter = createObjectStackAdapter<User>({ baseUrl: 'https://api.example.com' });
+const adapter = createObjectStackAdapter<Contact>({ baseUrl: 'https://api.example.com' });
 
-await adapter.bulk('user', 'create', [
+await adapter.bulk('contact', 'create', [
   { name: 'Alice', email: 'alice@example.com' },
   { name: 'Bob', email: 'bob@example.com' },
 ]);
@@ -510,7 +510,7 @@ import {
 const dataSource = createObjectStackAdapter({ baseUrl: 'https://api.example.com' });
 
 try {
-  const schema = await dataSource.getObjectSchema('user');
+  const schema = await dataSource.getObjectSchema('sys_user');
 } catch (error) {
   if (error instanceof MetadataNotFoundError) {
     // code 'METADATA_NOT_FOUND', statusCode 404

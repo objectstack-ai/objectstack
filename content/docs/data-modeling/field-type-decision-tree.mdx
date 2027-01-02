@@ -226,7 +226,7 @@ Can't find your use case above? Check this table:
 | User's full name | `text` | Short, single-line, no validation needed |
 | Blog post body | `richtext` | Needs formatting (bold, links, images) |
 | Product price | `currency` | Money needs currency code and decimal handling |
-| Task assignee | `lookup` | References a `user` record |
+| Task assignee | `lookup` | References a `sys_user` record |
 | Invoice line items | `master_detail` | Lines should cascade-delete with the invoice |
 | Department hierarchy | `tree` | Self-referencing parent → child |
 | Feature flags | `json` | Arbitrary key-value configuration |
