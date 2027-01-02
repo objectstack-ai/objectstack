@@ -103,7 +103,10 @@
  *             `unread` says what. ⛔ Never `present`, and nothing to backfill.
  *
  * It sends GETs only, and prints the JSON on stdout and one line for a human
- * on stderr.
+ * on stderr. Each GET has a time limit (`PROBE_READ_TIMEOUT_MS`): one that runs
+ * out is a read that failed, so it answers `unknown`. The first by-tag read to
+ * run out also ends the walk, because a hundred hung reads in a row would
+ * outlast the audit job. The tags not asked for are counted in `unread`.
  *
  * Run:
  *   node scripts/release-github-releases.mjs              # from release.yml
@@ -161,7 +164,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '14. Duplicate releases for one tag are reported, never deleted': 14,
   '15. The Release body is grouped by what the reader must do (ruling A)': 14,
   '16. A list that moves between page reads is one Release per id': 11,
-  '17. The probe: every Release the group owes, three answers': 11,
+  '17. The probe: every Release the group owes, three answers': 16,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -722,8 +725,9 @@ export function isTagAlreadyExists(status, text) {
  * @param {string} opts.repository `owner/repo`
  * @param {string} opts.token
  * @param {typeof fetch} [opts.fetchImpl]
+ * @param {number} [opts.readTimeoutMs] time limit of each GET, its body included; none when absent
  */
-export function createReleasesClient({ apiUrl, repository, token, fetchImpl = fetch }) {
+export function createReleasesClient({ apiUrl, repository, token, fetchImpl = fetch, readTimeoutMs }) {
   const base = `${apiUrl}/repos/${repository}/releases`;
   const headers = {
     accept: 'application/vnd.github+json',
@@ -731,6 +735,10 @@ export function createReleasesClient({ apiUrl, repository, token, fetchImpl = fe
     'content-type': 'application/json',
     'x-github-api-version': '2022-11-28',
   };
+
+  // Built per request: the clock of an `AbortSignal.timeout` starts when it is made.
+  const readInit = () =>
+    readTimeoutMs === undefined ? { headers } : { headers, signal: AbortSignal.timeout(readTimeoutMs) };
 
   const readText = async (res) => {
     try {
@@ -752,7 +760,7 @@ export function createReleasesClient({ apiUrl, repository, token, fetchImpl = fe
      * @returns {Promise<{ id: number } | null>}
      */
     async findByTag(tagName) {
-      const res = await fetchImpl(`${base}/tags/${encodeURIComponent(tagName)}`, { headers });
+      const res = await fetchImpl(`${base}/tags/${encodeURIComponent(tagName)}`, readInit());
       if (res.status === 404) return null;
       if (!res.ok) throw new Error(`GET release by tag ${tagName} failed: ${await readError(res)}`);
       return await res.json();
@@ -794,7 +802,7 @@ export function createReleasesClient({ apiUrl, repository, token, fetchImpl = fe
      * @returns {Promise<{ id: number; tag_name: string; assets?: { name: string }[] }[]>}
      */
     async listPage({ page, perPage }) {
-      const res = await fetchImpl(`${base}?per_page=${perPage}&page=${page}`, { headers });
+      const res = await fetchImpl(`${base}?per_page=${perPage}&page=${page}`, readInit());
       if (!res.ok) throw new Error(`GET releases page ${page} failed: ${await readError(res)}`);
       return await res.json();
     },
@@ -1111,6 +1119,9 @@ export function describeDuplicates(audit) {
 /** The asset ADR-0087 D4 attaches to the spec's Release, and that Release's package. */
 export const D4_ASSET = Object.freeze({ package: '@objectstack/spec', name: 'spec-changes.json' });
 
+/** Time limit of each of the probe's GETs, the one `release-verify-npm.mjs` gives its own. */
+export const PROBE_READ_TIMEOUT_MS = 15 * 1000;
+
 /**
  * Which of `tagNames` have no GitHub Release, and whether the D4 asset is
  * attached (header, `--probe`). Read-only.
@@ -1155,14 +1166,18 @@ export async function probeReleases({ client, tagNames, assetTag, perPage = AUDI
     return { state: 'unknown', checked: tagNames.length, missing, unread: [`the Releases list: ${reason(err)}`] };
   }
 
-  for (const tagName of tagNames) {
-    if (seen.has(tagName)) continue;
+  const unseen = tagNames.filter((tagName) => !seen.has(tagName));
+  for (const [i, tagName] of unseen.entries()) {
     try {
       const rel = await client.findByTag(tagName);
       if (rel && rel.draft !== true) note(tagName, rel);
       else missing.push(tagName);
     } catch (err) {
       unread.push(`${tagName}: ${reason(err)}`);
+      if (err instanceof Error && err.name === 'TimeoutError') {
+        unread.push(...unseen.slice(i + 1).map((rest) => `${rest}: not asked, the read before it ran out of time`));
+        break;
+      }
     }
   }
   if (assetTag && seen.has(assetTag) && !seen.get(assetTag).has(D4_ASSET.name)) {
@@ -1186,6 +1201,7 @@ async function probeMain({ root }) {
     apiUrl: process.env.GITHUB_API_URL || 'https://api.github.com',
     repository,
     token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '',
+    readTimeoutMs: PROBE_READ_TIMEOUT_MS,
   });
   const answer = { version, ...(await probeReleases({ client, tagNames, assetTag: `${D4_ASSET.package}@${version}` })) };
   const rest = [...answer.missing, ...answer.unread];
@@ -2224,6 +2240,57 @@ async function selfTest() {
     assert(tagDown.state === 'unknown' && tagDown.missing.length === 0 && tagDown.unread[0]?.startsWith(`${lost}: `), `the one unseen tag unreadable: unknown, never present and never missing (got ${show(tagDown)})`);
     const both = await probeOver(without(lost).filter((r) => r.tag_name !== '@object-ui/types@19.1.0'), { broken: isTag(lost) });
     assert(both.state === 'missing' && both.missing.join() === '@object-ui/types@19.1.0' && both.unread.length === 1, `one certainly absent beside one unread: missing, and the unread one is not named as absent (got ${show(both)})`);
+
+    // A GET nobody answers. It rejects only when its own signal fires, as `fetch`
+    // does, and a GET sent with no signal fails at once instead of hanging here.
+    const hung = (url, init) =>
+      new Promise((_, reject) => {
+        if (!init?.signal) return reject(new Error(`no time limit on GET ${url}`));
+        init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+      });
+    const hungOver = async (rels, hangs) => {
+      const stub = stubFetch({ seed: [...rels, ...olderVersion] });
+      const urls = [];
+      const impl = (url, init) => {
+        urls.push(String(url));
+        return hangs(String(url)) ? hung(url, init) : stub.impl(url, init);
+      };
+      const client = createReleasesClient({ apiUrl: 'https://api.github.com', repository: CTX.repository, token: 't', fetchImpl: impl, readTimeoutMs: 20 });
+      // The signal's own timer does not keep the process alive; this one does.
+      const keepAlive = setInterval(() => {}, 1000);
+      try {
+        return { ...(await probeReleases({ client, tagNames, assetTag, perPage: PER })), urls };
+      } finally {
+        clearInterval(keepAlive);
+      }
+    };
+    const timedOut = (line) => /timeout/i.test(line ?? '');
+    const listHung = await hungOver(version, isList);
+    assert(
+      listHung.state === 'unknown' && timedOut(listHung.unread[0]) && listHung.urls.length === 1,
+      `the list never answers: unknown once its time is up, and no tag is asked for (got ${show(listHung)})`,
+    );
+    const twoLost = without(lost).filter((r) => r.tag_name !== '@objectstack/runtime@19.1.0');
+    const tagHung = await hungOver(twoLost, (url) => url.includes('/tags/'));
+    assert(
+      tagHung.state === 'unknown' && tagHung.missing.length === 0 && timedOut(tagHung.unread[0]),
+      `a tag read that never answers: unknown, never present and never missing (got ${show(tagHung)})`,
+    );
+    assert(
+      tagHung.urls.filter((url) => url.includes('/tags/')).length === 1 && tagHung.unread.length === 2 && tagHung.unread[1].startsWith('@objectstack/runtime@19.1.0: '),
+      `it ends the walk, and the tag not asked for is counted as unread (got ${show(tagHung)})`,
+    );
+    const knownGone = await hungOver(twoLost, isTag('@objectstack/runtime@19.1.0'));
+    assert(
+      knownGone.state === 'missing' && knownGone.missing.join() === lost && knownGone.unread.length === 1,
+      `a page already known to be absent stays named when a later read runs out of time (got ${show(knownGone)})`,
+    );
+    const unlimited = [];
+    await createReleasesClient({
+      apiUrl: 'https://api.github.com', repository: CTX.repository, token: 't',
+      fetchImpl: (url, init) => (unlimited.push(init), stubFetch().impl(url, init)),
+    }).findByTag(lost);
+    assert(unlimited.length === 1 && unlimited[0].signal === undefined, 'a client made without a limit, the publish lane\'s, sends its GETs as before');
 
     const bare = await probeOver(version.map((r) => ({ ...r, assets: [] })));
     assert(bare.state === 'missing' && bare.missing.join() === `spec-changes.json on ${assetTag}`, `the spec's Release without its D4 asset is missing the asset (got ${show(bare)})`);

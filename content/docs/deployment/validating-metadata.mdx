@@ -495,6 +495,23 @@ the object declares, and the axes — `xAxis.field`, `yAxis[].field`,
 `series[].name` — must name a column the aggregate actually returns (plus
 `<field>__comparison` when a comparison overlay is on).
 
+A `sum`, `avg`, `min` or `max` over an amount whose currency is per record, or a
+quantity whose unit is per record, must also group by the field that holds the
+code. Otherwise it is an error (`measure-record-mode-ungrouped-refused`, as for a
+dataset measure in §6), because the server refuses the query and the chart fails
+when the page is opened:
+
+```jsx
+<ObjectChart objectName="invoice" type="bar"
+  aggregate={{ field: 'total', function: 'sum', groupBy: 'status' }} />
+//             ↑ `total` is in each invoice's own `currency_code` → error
+```
+
+Group by the code field for one bar per currency, or aggregate the amount's home
+field (`currencyConfig.homeAmount.field`) for totals in one currency; an amount
+whose currency follows its parent takes the home field only. A `count` is not
+judged.
+
 Skipped, to keep false positives at zero: any prop whose value is not a static
 literal (it comes from React state or a variable), a usage carrying a `{...spread}`,
 a chart given static `data` (its columns are the author's own), a chart given a
@@ -722,6 +739,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Platform-schedule `create_record` organization | — | — | — | ✓ᶠ |
 | Public-form anonymous intake on this deployment's tenancy posture — advisory only | — | — | — | ✓ᵛ |
 | Public-form file fields — a form open to anonymous intake whose sections declare a `file`, `image`, `avatar`, `video` or `audio` field | ✓ | ✓ | ✓ | ✓ᵛ |
+| Public-form field groups — a form open to anonymous intake with a section that names a field group (`group`) in place of its `fields` (`public-form-section-group`) | ✓ | ✓ | ✓ | ✓ᵛ |
 | Form required fields in a user-gated section — an object-required field with no default inside a form section whose `visibleWhen` reads the acting user (`current_user`, `user`, `ctx`, `os`), or behind its own `{ field, visibleWhen }` member entry whose predicate does; a placement behind such an entry does not count as an ungated one (`form-required-in-gated-section`) | ✓ | ✓ | ✓ | ✓ᵛ |
 | Form thank-you panel fields — a `thank-you` panel may name only a field the engine generates on insert, on a `views[]` form or a page `object-form` (`thank-you-record-field`) | ✓ | ✓ | ✓ | ✓ᵛᵖ |
 | Autonumber `{field}` interpolation | ✓ | ✓ | ✓ | ✓ᵒ |
@@ -738,7 +756,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Connector credential names — a connector's `auth.credentialRef` or `auth.vendorPublicKeyRef` that names a setting of the platform, not a credential of the app (`connector-credential-platform-name`) | ✓ | ✓ | ✓ | ✓ᶜ |
 | Hook secret names — an `api` flow's `config.secretRef` that names a setting of the platform, not a secret of the app (`flow-secret-platform-name`) | ✓ | ✓ | ✓ | ✓ᶠ |
 | `views[]` and page-component conditional-visibility predicates — CEL syntax, parse budget, unregistered functions, a `has()` argument that is not a field, types that never fit together (page components and forms bound to an object), bare identifiers, binding-root layer; schema path refs on `views[]` only (page components at the save door); an app navigation entry's `visible` at the save door, for syntax, parse budget, unregistered functions, a `has()` argument that is not a field and types that never fit together | ✓ | ✓ | ✓ | ✓ᵛᵖᵃ |
-| Conditions inside a page component's `properties` — one tab of a `page:tabs` (`visibility-predicate-*`), and every other one (`page-predicate-never-evaluates`): on a `record:alert`, an `action:*` block, the action parameters of an `element:button`, the conditional formatting and bulk actions of an `object-grid`, `list-view` or `object-kanban`, and the sections, inline fields, options and grid columns of an `object-form` or `object-master-detail-form`: CEL syntax, unregistered functions, a `has()` argument that is not a field, types that never fit together, and the parse budget (`page-predicate-over-budget`). Names are not judged, nor is a text that holds `${` | ✓ | ✓ | ✓ | ✓ᵖ |
+| Conditions inside a page component's `properties` — one tab of a `page:tabs` (`visibility-predicate-*`), and every other one (`page-predicate-never-evaluates`): on a `record:alert`, an `action:*` block, the action parameters of an `element:button`, the conditional formatting of an `object-grid`, `list-view` or `object-kanban`, the bulk actions of an `object-grid` or `list-view`, and the sections, inline fields, options and grid columns of an `object-form` or `object-master-detail-form`: CEL syntax, unregistered functions, a `has()` argument that is not a field, types that never fit together, and the parse budget (`page-predicate-over-budget`). Names are not judged, nor is a text that holds `${` | ✓ | ✓ | ✓ | ✓ᵖ |
 | Gated book claims — a book whose `audience` is `{ permissionSet }` or `{ systemPermission }` claiming docs by `include: '*'`, which also takes every doc bound to no package away from readers outside the audience (`book-gated-catch-all-include`) | ✓ | ✓ | ✓ | ✓ᵇ |
 | Public book claims — a book whose `audience` is `'public'` claiming docs by `include: '*'`: a public book claims its pages by name (`book-public-catch-all-include`) | ✓ | ✓ | ✓ | ✓ᵇ |
 | Advisory: record titles, semantic field pointers, action placement, seed replay/state safety, capability references | ✓ | ✓ | ✓ | — |

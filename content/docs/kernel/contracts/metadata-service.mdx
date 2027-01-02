@@ -256,6 +256,17 @@ type that is stored per package. A file with no `name` is never compared.
 `loadMany` and `loadManyKeyed` let both refusals through as well. A server that
 loads its metadata files at start stops there, and the message names every file.
 
+With `bootstrap: 'lazy'` the metadata service reads no file at start, but the
+engine still reads objects, views, apps, flows, hooks and actions then, so a
+clash in one of those stops the start all the same. A clash in any other type,
+such as a dashboard, is refused at the first read of that type.
+
+A server that is already running does not stop. The hooks and actions in force
+stay in force, and the log names the files at `error`. Until you delete or
+rename one of them, a hook or action saved since then does not take effect, and
+only the log says so, not the save. `list`, `loadMany` and `loadManyKeyed`
+refuse a type with a clash there too, `list` once its short-lived cache runs out.
+
 <Callout type="info">
 Only stems the loader would actually resolve collide: the comparison is
 case-sensitive, it covers just the extensions whose serializers are registered
