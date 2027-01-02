@@ -1212,7 +1212,7 @@ const en = {
         celOptionalRead: "\"{{reference}}\" is an optional read, which may hold no value, so {{operator}} can't be applied to it.",
         celOptionalNullTest: "Write {{nullTest}}.",
         celOptionalGuard: "You can check for a value first: {{guarded}}. Put the original expression in the parentheses, with {{reference}} changed to {{plain}}.",
-        celOptionalDefault: "You can give it a default: {{defaulted}}. The default is used only where there is no value, not where the field holds null.",
+        celOptionalDefault: "You can give it a default: {{defaulted}}. The default is used where there is no value, and also where the field holds null.",
       },
     },
     // The sharing-rule form: the two choices that read the business unit off the record, and what such a rule does.

@@ -120,6 +120,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:day-offset-field-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'permissions', 'flows'],
   '19:defaulted-read-of-a-nullable-field-operand-refused': ['objects', 'objectExtensions', 'hooks', 'flows'],
+  '19:bracket-read-of-a-nullable-field-operand-refused': ['objects', 'objectExtensions', 'hooks', 'flows'],
   '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],
   '19:doc-audience-decided-by-governing-books': ['books'],
   '19:display-condition-never-evaluates-refused': ['apps', 'forms', 'pages'],

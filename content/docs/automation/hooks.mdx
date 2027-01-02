@@ -345,9 +345,9 @@ publish gate refuse a condition that reads one. Read the user in the hook body (
 On `beforeInsert` / `afterInsert` `previous` is `null`, and `os build` and the publish gate
 refuse a hook listing either whose condition reads `previous.<field>` outside a guard
 (`previous != null && …`, `previous == null || …`, `has(previous.<field>)`; never
-`previous.<field> != null`). An optional read with a default is accepted too:
-`previous.?<field>.orValue(<default>)`. Keep the `.orValue(…)`: without it the read is an
-optional, not a value to compare.
+`previous.<field> != null`). A read with a default is accepted too:
+`coalesce(previous.?<field>.orValue(null), <default>)`. Keep the `.orValue(null)`: without it
+the read is an optional, not a value to compare.
 
 **A field that can be `null` needs a `!= null` guard before `<`, `>`, `+` and the
 rest** — CEL has no ordering or arithmetic over `null`, so the condition faults and
