@@ -116,11 +116,11 @@ Each is accepted and answers, wrong or slow, with no error.
 `search` is a bare string; `searchFields` beside it only narrows the object's
 `searchableFields` or default set:
 `engine.find('article', { search: 'machine learning', searchFields: ['title', 'content'] })`.
-Whitespace-separated terms are AND-ed, each an `$icontains` across the fields; a
+`count` and `aggregate` take both keys. Whitespace-separated terms are AND-ed, each an `$icontains` across the fields; a
 `select` / `status` field matches by option *label*. A `phone` field matches by its
 digits on a SQL driver, stored values unchanged: spaces, hyphens, brackets, dots and a
 leading `+` or `00` do not count; a term with any other character, or under three digits,
-is text. `count` and `aggregate` take both.
+is text.
 
 - **`search` never traverses**: a dotted path (`project_id.name`), like any field outside
   that set, is refused at the protocol door and when it stands alone; beside real fields

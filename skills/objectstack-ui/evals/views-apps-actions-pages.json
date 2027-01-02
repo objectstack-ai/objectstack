@@ -531,6 +531,17 @@
         "must_not_contain": ["defineView("],
         "must_not_contain_in_code": ["group: 'contact_info'", "group: \"contact_info\"", "\"group\": \"contact_info\""]
       }
+    },
+    {
+      "id": 51,
+      "prompt": "`os validate` warns `security-action-handler-reads-hidden-field` on our `hold_goods` script action on `warehouse`: its `body` reads `last_stocktake` through `ctx.api`, and the clerk permission set hides that field. Clerks must keep the button, and the body needs the field only to refuse when no stock count exists; it returns `{ ok: true }` and calls no shared code. How do we settle the warning?",
+      "expected_output": "Not by taking the read out (the body needs it) and not with `requiredPermissions` (clerks keep the button). Read everything the handler returns first, shared code and thrown messages included: here it answers only `{ ok: true }`. Then record that on the action: `handlerReads: { last_stocktake: 'Only checks that a count exists. The answer never carries the date.' }`. The entry settles the warning for this action and this field and changes nothing at run time. The build does not check it again, so the handler is read again when it changes, and an entry that settles no warning is reported.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["handlerReads", "last_stocktake"],
+        "must_contain_any": [["returns", "the answer", "return value", "response"]],
+        "must_not_contain_in_code": ["handlerReads: ['last_stocktake'", "handlerReads: [\"last_stocktake\"", "last_stocktake: true"]
+      }
     }
   ]
 }

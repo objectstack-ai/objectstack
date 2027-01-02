@@ -141,8 +141,8 @@ keyset pagination (above) for deep pagination.
 
 ### ❌ Wrong: Forgetting limit (unbounded queries)
 
-`{ object: 'sys_user', where: { banned: false } }` has no `limit` — it returns ALL
-records. Always set a `limit` for list queries.
+`{ object: 'sys_user', where: { email_verified: true } }` has no `limit` — it returns ALL
+records. Set a `limit` for list queries.
 
 ## DISTINCT Queries
 

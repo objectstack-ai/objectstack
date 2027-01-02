@@ -88,8 +88,8 @@ Notes an author has to know:
   must find for the whole organization stays `'organization'`. Not on an
   `autonumber`: its counter runs per organization and rendered prefix. Refused
   at parse unless the object is `ownership: 'user'`, stored by the platform.
-- **A new unique rule over records that already repeat the key is refused**, at the
-  save and again when a draft is published: `409 DESTRUCTIVE_CHANGE`, finding
+- **On a SQL driver a new unique rule over records that already repeat the key is
+  refused**, at the save and again when a draft is published: `409 DESTRUCTIVE_CHANGE`, finding
   `unique_over_duplicates`. `force` does not lift it: correct the records first. It
   also covers a field renamed with `renamedFrom`, and a new field with a constant
   `defaultValue` when two records would then share the key (two of one organization
