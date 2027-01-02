@@ -31,6 +31,7 @@
  * not move.
  */
 
+import type { RuntimeAuthoringIssue } from '@objectstack/spec/api';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { isInstalledOrganizationCustomizationPackage, organizationCustomizationRefusalError } from '@objectstack/metadata-core';
 import { declaredUserMessage, isMissingTableError } from '@objectstack/types';
@@ -40,6 +41,7 @@ import { asPermissionSetAdjustmentWrite } from './protocol-permission-set-adjust
 import { asPositionAdjustmentWrite } from './protocol-position-adjustment-judge.js';
 import { asOwnRowRemoval } from './protocol-environment-row-removal.js';
 import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
+import { OBJECT_STORAGE_LEFT } from './protocol-storage-left-notice.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
 import type { UninstallGuard, DeletePackageRequest, DeletePackageResponse, ObjectStackProtocolImplementation, PackageUninstallRecord } from './protocol.js';
 import { canonicalMetaType, captureUninstallDeclared, metadataReadFailureError, packagePersistFailureError, remainingRowsPhrase } from './protocol.js';
@@ -302,10 +304,14 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
     const sharedSyncs = captureSharedSyncs(this.engine, 'package');
     // Delete drafts before active so an object's table is dropped once (on
     // the active delete), not pre-empted by a draft delete.
-    const ordered = [...rows].sort((a, b) => (a.state === 'draft' ? 0 : 1) - (b.state === 'draft' ? 0 : 1));
+    // [#48252] And the package's datasources last: a table can only be dropped
+    // while the datasource it is in is connected.
+    const turn = (row: any): number => row.state === 'draft' ? 0 : pluralToSingular(canonicalMetaType(String(row.type))) === 'datasource' ? 2 : 1;
+    const ordered = [...rows].sort((a, b) => turn(a) - turn(b));
 
     const deleted: Array<{ type: string; name: string; state: string }> = [];
     const failed: Array<{ type: string; name: string; error: string; code?: string }> = [];
+    const tablesLeft: RuntimeAuthoringIssue[] = [];
 
     for (const row of ordered) {
         const state: 'active' | 'draft' = row.state === 'draft' ? 'draft' : 'active';
@@ -328,7 +334,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
                 // the environment's own row of an item it ships stays.
                 packageId: request.packageId,
                 ...(request.actor ? { actor: request.actor } : {}),
-                ...(dropStorage ? { dropStorage: true } : {}),
+                ...(dropStorage ? { dropStorage: true, userTextLocales: request.userTextLocales } : {}),
                 heldNameExemption: 'uninstall',
             })));
             // [#43339] A delete that found nothing to remove is not itself a
@@ -338,6 +344,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
                 continue;
             }
             deleted.push({ type: row.type, name: row.name, state });
+            tablesLeft.push(...(removal?.advisories ?? []).filter(({ rule }) => rule === OBJECT_STORAGE_LEFT));
         } catch (e: any) {
             // [#8136] NO filter here, deliberately, and this comment is why
             // the absence is a decision rather than an oversight.
@@ -441,7 +448,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
         });
     }
 
-    const advisories = sharedSyncs.notices(request.userTextLocales ?? []).map(({ issue }) => issue);
+    const advisories = [...tablesLeft, ...sharedSyncs.notices(request.userTextLocales ?? []).map(({ issue }) => issue)];
     return {
         success: failed.length === 0 && deleted.length > 0,
         deletedCount: deleted.length,

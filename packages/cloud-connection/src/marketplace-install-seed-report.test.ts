@@ -143,14 +143,27 @@ describe('tallySeedObjects', () => {
             { object: 'crm_lead', mode: 'ignore', inserted: 0, updated: 0, skipped: 2, errored: 0, landedIds: ['l1'] },
         ], new Set(['crm_order', 'crm_lead']));
         expect(tallies).toEqual([
-            { object: 'crm_lead', inPackage: true, inserted: 2, updated: 0, existing: 1, withdrawn: 1, noRowToUpdate: 0, errors: 0 },
-            { object: 'crm_order', inPackage: true, inserted: 1, updated: 0, existing: 0, withdrawn: 0, noRowToUpdate: 1, errors: 0 },
-            { object: 'sys_activity', inPackage: false, inserted: 2, updated: 0, existing: 0, withdrawn: 0, noRowToUpdate: 0, errors: 0 },
+            { object: 'crm_lead', inPackage: true, inserted: 2, updated: 0, existing: 1, withdrawn: 1, heldBack: 0, noRowToUpdate: 0, errors: 0 },
+            { object: 'crm_order', inPackage: true, inserted: 1, updated: 0, existing: 0, withdrawn: 0, heldBack: 0, noRowToUpdate: 1, errors: 0 },
+            { object: 'sys_activity', inPackage: false, inserted: 2, updated: 0, existing: 0, withdrawn: 0, heldBack: 0, noRowToUpdate: 0, errors: 0 },
         ]);
         expect(describeSeedTally(tallies)).toBe(
             'outside the package: sys_activity=2; skipped (already there): crm_lead=1; '
             + 'skipped (removed after an earlier load): crm_lead=1; skipped (no row to update): crm_order=1',
         );
+    });
+
+    it('[#48121] a row a purge holds back is no row a person deleted', () => {
+        const held = { object: 'crm_lead', mode: 'ignore', inserted: 0, updated: 0, skipped: 3, errored: 0, landedIds: ['l1'] };
+        const update = { object: 'crm_order', mode: 'update', inserted: 0, updated: 0, skipped: 1, errored: 0, landedIds: [] };
+        const tallies = tallySeedObjects([held, update], undefined, undefined, () => true);
+        expect(tallies).toEqual([
+            expect.objectContaining({ object: 'crm_lead', existing: 1, withdrawn: 0, heldBack: 2 }),
+            expect.objectContaining({ object: 'crm_order', noRowToUpdate: 1, withdrawn: 0, heldBack: 0 }),
+        ]);
+        const line = describeSeedTally(tallies);
+        expect(line).toContain('the sample data was removed');
+        expect(line).not.toContain('after an earlier load');
     });
 
     it('[#48059] keeps the rows that are no sample data apart, also on an object seeded both ways', () => {

@@ -196,7 +196,7 @@ export interface SaveReceipt {
  * @see DriverConfigSchema for driver configuration validation
  */
 export interface IDataDriver {
-  /** Driver unique name (e.g., 'postgresql', 'mongodb', 'rest_api') */
+  /** Driver unique name (e.g., 'postgresql', 'sqlite', 'rest_api') */
   readonly name: string;
 
   /** Driver version */

@@ -747,7 +747,7 @@ refused wherever an organization can exist. A table the SQL or Turso
 driver creates carries the column `NOT NULL` at `CREATE TABLE`, so the database itself
 refuses a row with no organization, an `upsert` included (changeset
 `tenant-column-not-null-ddl` of `@objectstack/driver-sql` and `@objectstack/driver-turso`).
-The in-memory driver enforces no `NOT NULL`. A table that already existed — created by an
+A table that already existed — created by an
 earlier release, or one the driver adds the column to — keeps a nullable column until
 [`os migrate organization-ownership`](/docs/deployment/cli#os-migrate-organization-ownership)
 tightens it, and that ceremony cannot tighten a rotated shard or a table on the Turso

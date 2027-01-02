@@ -85,7 +85,9 @@ export const OBJECT_REFERENCE_UNKNOWN_EXPLANATION: RuleExplanation = {
       'declared or exists nowhere at all, is refused with the fix the flow and view doors print for ' +
       'the same closure: declare a dependency on the package that defines the object in the ' +
       '`dependencies` of the written package\'s manifest, or point the dataset at an object inside the ' +
-      'closure. A write that names no package, and `os validate`, `os build` and `os lint`, state no ' +
+      'closure. An object of the written package itself that is still a draft is refused too, and the message says so: ' +
+      'publish the object before the item that names it, or together with it. ' +
+      'A write that names no package, and `os validate`, `os build` and `os lint`, state no ' +
       'closure and print the fix above.',
   ],
 };

@@ -93,9 +93,11 @@ const KEYED_LINES = { object: 'pm_line', externalId: ['order', 'name'], records:
 describe('a package whose samples an organization purged', () => {
   it('adds no row, and a detail row is no error', async () => {
     expect(await loader().recordSamplePurge(SAMPLES)).toBe(true);
-    const result = await loader().loadStored({ seeds: [LINES, KEYED_LINES, ORDERS], packageId: SAMPLES });
+    const service = loader();
+    const result = await service.loadStored({ seeds: [LINES, KEYED_LINES, ORDERS], packageId: SAMPLES });
 
     expect(result).toMatchObject({ success: true, errors: [], summary: { totalInserted: 0, totalSkipped: 3 } });
+    expect(result.results.map((r) => service.isHeldBackResult(r))).toEqual([true, true, true]);
     expect([...names('pm_order'), ...names('pm_line')]).toEqual([]);
     expect(logger.info.mock.calls.flat().join('\n')).toContain(`3 seed row(s) of '${SAMPLES}' were not loaded`);
     expect(logger.error).not.toHaveBeenCalled();
@@ -231,6 +233,16 @@ describe('[#48059] a dataset with `sample: false`, in a package whose samples we
     const service = loader();
     const { results } = await service.loadStored({ seeds: [NEEDED, LINES], packageId: SAMPLES });
     expect(results.map((r) => [r.object, service.isNeededResult(r)])).toEqual([['pm_order', true], ['pm_line', false]]);
+    expect(results.map((r) => service.isHeldBackResult(r))).toEqual([false, false]);
+  });
+
+  it('says which results the purge held back: the samples alone, and none in the load that brings them again (#48121)', async () => {
+    await purgeNow();
+    for (const [mode, held] of [['honour', [false, true]], ['reseed', [false, false]]] as const) {
+      const service = loader(mode);
+      const { results } = await service.loadStored({ seeds: [NEEDED, LINES], packageId: SAMPLES });
+      expect(results.map((r) => service.isHeldBackResult(r))).toEqual(held);
+    }
   });
 });
 

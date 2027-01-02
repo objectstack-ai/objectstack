@@ -383,7 +383,7 @@ that delete is stored; send it again.
 
 A link to a deleted record can still be stored in these cases:
 
-- The data is on SQL Server, Oracle, MongoDB, in memory, or on a remote
+- The data is on SQL Server, Oracle, or on a remote
   libSQL server.
 - The data is on MariaDB, TiDB or MySQL before 8.0.1, or on a MySQL server where
   [the driver's lock table](/docs/data-modeling/drivers#a-lock-named-by-an-object) could not be made.
@@ -478,7 +478,7 @@ between two states the `filter` both counts, does not run the parent's hooks,
 flows or audit trail. A summary above that parent is still checked, and written
 only when it is wrong. Logic that must run on every edit of a line belongs on
 the line's own object. On a database that has
-transactions but no row locks, such as MongoDB, and on an external object the
+transactions but no row locks, such as a remote libSQL server, and on an external object the
 parent is still written.
 
 If a stored total is ever wrong, for example after a direct database change,

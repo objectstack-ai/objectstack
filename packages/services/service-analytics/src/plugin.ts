@@ -651,7 +651,7 @@ export class AnalyticsServicePlugin implements Plugin {
         // `object.datasource`, a `datasourceMapping` rule) read `no such table`
         // on the default DB and degraded to a confident `0` over live rows.
         const result = await engine.execute(knexSql, { args: params, object: objectName });
-        // A driver that cannot run SQL (e.g. the in-memory driver) returns
+        // A driver that cannot run SQL (e.g. OData) returns
         // null from execute(). Silently mapping that to [] made EVERY dataset
         // query on such environments report "No rows" while looking healthy
         // (HTTP 200, compiled SQL attached). Throw a TYPED error instead so
