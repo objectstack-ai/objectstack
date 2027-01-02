@@ -51,6 +51,10 @@
  * `readonlyWhen` strip, the closed-state lock, and the header of the parent
  * each row hangs off.
  *
+ * [#47830] An update that may give a record its first company
+ * (`first-owner-company.ts`) takes the same second read on both paths, so a
+ * company that another writer gave it meanwhile is seen and kept.
+ *
  * An `increment` has read its row again already and is never read here. Where
  * it could not lock that row (`incrementGuard`, `compare`), its statement
  * compares the inputs of the expressions it stores as well as the number it
