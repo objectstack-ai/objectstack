@@ -370,6 +370,11 @@ applies to it. When the delete is first, the save is refused with
 waits until the other is done. If the database ends that wait, the request is
 refused with `LOCK_CONFLICT` (409) and can be sent again.
 
+This can happen when a record is deleted while a save changes a record under it
+that holds roll-up totals itself: a region is deleted while one of its orders
+gets a new total. The save locks the order and then the region, and the delete
+goes from the region down to its orders.
+
 When two records that one multi-value link names are deleted at the same moment,
 PostgreSQL can refuse one of the two deletes with `LOCK_CONFLICT` (409). Nothing of
 that delete is stored; send it again.

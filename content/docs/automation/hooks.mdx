@@ -754,6 +754,13 @@ no entry. People who only read the record do not wait.
   deadlock. The answer keeps your order. This covers one call. Two calls that
   hold different records can still deadlock with a body that makes them in the
   other order, so hold all records of one object in one call.
+- **Roll-up totals lock records too.** A save in a transaction locks the records
+  whose totals it moves when its hooks have run: the one nearest the line first
+  (the order, then the region of the order). A body that holds several of them
+  itself should hold them in that order. A transaction that changes an order and
+  then adds a line with an automatic number can still deadlock with another
+  numbered line saved on that order. The one refused answers `LOCK_CONFLICT`
+  (409) and can be sent again.
 - **The query is asked first, then the records are held.** A record that stopped
   matching while the read waited is left out. One that came to match meanwhile
   is not added, so `lockRows` does not stop new records from being created. One

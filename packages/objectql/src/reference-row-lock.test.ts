@@ -252,6 +252,18 @@ describe('[#44795] a save holds the records its links name', () => {
     expect(upToTheWrite().slice(0, 2)).toEqual(['begin', 'change basket ["b1"] in']);
   });
 
+  it('[#48270] a row that moves to another parent holds both, by id; a parent it may not name is not held', async () => {
+    const { engine, driver } = await rig();
+    for (const id of ['b1', 'b2']) driver.of('basket').set(id, { id, total: 1 });
+    driver.of('offer').set('o1', { id: 'o1', basket: 'b2', price: 1, double: 2 });
+    const move = (basket: string) => engine.transaction((context: any) => engine.update('offer', { id: 'o1', basket, price: 4 }, { context: { ...context, userId: 'u1' } } as any));
+    const changes = () => (driver.calls.splice(0) as string[]).filter((call) => call.startsWith('change'));
+    await move('b1');
+    expect(changes()).toEqual(['change basket ["b1","b2"] in']);
+    await expect(move('gone')).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(changes()).toEqual(['change basket ["b1"] in']);
+  });
+
   it('a parent that the open transaction holds already is not asked for again; what a savepoint took is forgotten with it', async () => {
     const { engine, driver } = await rig();
     for (const id of ['b1', 'b2']) driver.of('basket').set(id, { id, total: 1 });
