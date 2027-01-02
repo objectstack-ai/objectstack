@@ -14,6 +14,7 @@ Two different things get deployed here, and they run on **separate clocks**:
 | Whose cadence | ours | yours |
 | The deploy action | move the image tag, restart | compile, then install it or pin it at boot |
 | Rolling back | restore the previous tag or artifact | install the previous version |
+| Where the operator handbook is | [docs.objectos.ai/docs/deploy](https://docs.objectos.ai/docs/deploy): Community and Enterprise, one handbook | not needed: the pages in this section cover it |
 
 The two are genuinely independent: a deployment can move from platform 16 to 17
 without touching its app, and publish twelve app versions without moving the
@@ -78,9 +79,9 @@ are deliberately excluded from it.
 
 | Page | What it answers |
 |:---|:---|
-| [Self-Hosted Deployment](/docs/deployment/self-hosting) | Running the artifact on infrastructure you operate — Docker, Compose with Postgres, Kubernetes, systemd, health checks, reverse proxy and TLS, and the four values every deployment must pin |
+| [Self-Hosted Deployment](/docs/deployment/self-hosting) | The values every deployment must pin, the official image and the artifact it boots, bare Node.js under systemd, health checks, file preview and printing, the first administrator and who may sign up. Compose, Kubernetes and the reverse proxy are in the [ObjectOS docs](https://docs.objectos.ai/docs/deploy) |
 | [Production Readiness](/docs/deployment/production-readiness) | Security headers, rate limiting, observability, and the [go-live checklist](/docs/deployment/production-readiness#go-live-checklist) |
-| [Backup & Restore](/docs/deployment/backup-restore) | What state a deployment actually holds, how to back up each piece per database driver, and the restore drill to rehearse before you need it |
+| [Backup & Restore](/docs/deployment/backup-restore) | What state a deployment actually holds, where each piece lies, and the traps in backing it up. The procedures and the restore drill are in the [ObjectOS docs](https://docs.objectos.ai/docs/operate/backup) |
 | [Move from MongoDB](/docs/deployment/move-from-mongodb) | ObjectStack 19.2 does not run on MongoDB: how to move the records of your apps to PostgreSQL before you upgrade, and what has to be set up again |
 | [Tenancy Postures & Membership](/docs/deployment/tenancy-modes) | Which of the two postures this deployment runs in, how new users join an organization, and the degraded-tenancy boot guard |
 | [Single-Environment Mode](/docs/deployment/single-project-mode) | The one-environment boot shape — what it includes, and what it deliberately does not |

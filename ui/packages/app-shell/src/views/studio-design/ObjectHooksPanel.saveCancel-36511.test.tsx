@@ -23,7 +23,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { MetadataClient } from '@object-ui/data-objectstack';
 
@@ -86,8 +86,13 @@ import { StudioSaveHarness, pressStudioCancel, pressStudioSave } from './__tests
 import { registerBuiltinInspectors } from '../metadata-admin/inspectors';
 // The source reaches a dynamic `import('@objectstack/lint')`: its first load is paid at collection (`check:test-source-alias`).
 import '@objectstack/lint';
+// And the other three that it loads on first use.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { __setCelFormulaLoader } from '../metadata-admin/celAuthoring';
 import { tFormat } from '../metadata-admin/i18n';
+import { emitMetadataRefresh } from '../../assistant/assistantBus';
 
 registerBuiltinInspectors();
 
@@ -235,5 +240,101 @@ describe('Hooks — Save and Cancel in the top bar, live at once (objectstack#36
     expect(toast.error).toHaveBeenCalledWith(tFormat('engine.studio.save.held', 'en', { clause }));
     await waitPastTheOldAutosave();
     expect(writes.map(describeWrite)).toEqual([]);
+  });
+});
+
+describe('Hooks — what is published elsewhere shows on the open tab (objectstack#48074)', () => {
+  const list = client.list as unknown as ReturnType<typeof vi.fn>;
+  const pulse = () => act(async () => emitMetadataRefresh());
+  const serve = (...hooks: unknown[]) => list.mockImplementation(async (type: string) => (type === 'hook' ? hooks : [{ name: 'invoice', label: 'Invoice' }]));
+  afterEach(() => serve(hook));
+
+  it('the list and the open hook follow; an unsaved edit stays until Cancel; a read that fails changes nothing', async () => {
+    mount();
+    fireEvent.click(await screen.findByText('Guard'));
+    await screen.findByTestId('hook-name');
+
+    let land = (): void => {};
+    list.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (land = resolve));
+      return [{ ...hook, label: 'Guard of invoices' }, { ...hook, name: 'second_hook', label: 'Second' }];
+    });
+    await pulse();
+    expect(screen.queryByText(tFormat('engine.studio.loading', 'en', {})), 'the list stays while it is read').toBeNull();
+    await act(async () => land());
+    expect(await screen.findByText('Second')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Guard of invoices')).toBeInTheDocument();
+
+    list.mockRejectedValueOnce(new Error('offline'));
+    await pulse();
+    await waitFor(() => expect(list.mock.results.at(-1)).toBeDefined());
+    expect(screen.queryByText(/offline/)).toBeNull();
+    expect(screen.getByText('Second')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByDisplayValue('Guard of invoices'), { target: { value: 'Mine' } });
+    await screen.findByTestId('studio-save');
+    serve({ ...hook, label: 'Guard again' });
+    await pulse();
+    expect(screen.getByDisplayValue('Mine')).toBeInTheDocument();
+    expect(screen.getByText('Second')).toBeInTheDocument();
+    await pressStudioCancel();
+    expect(await screen.findByDisplayValue('Guard again')).toBeInTheDocument();
+    expect(screen.queryByText('Second')).toBeNull();
+  });
+
+  it('a list that cannot be read at first says so, a signal meanwhile or not, until a read lands', async () => {
+    const reads: Array<() => void> = [];
+    list.mockImplementation((type: string) =>
+      type === 'hook'
+        ? new Promise((_, reject) => void reads.push(() => reject(new Error('offline'))))
+        : Promise.resolve([]),
+    );
+    mount();
+    await waitFor(() => expect(reads).toHaveLength(1));
+    await pulse();
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await act(async () => reads.forEach((fail) => fail()));
+    expect(await screen.findByText(/offline/)).toBeInTheDocument();
+    serve(hook);
+    await pulse();
+    expect(await screen.findByText('Guard')).toBeInTheDocument();
+    expect(screen.queryByText(/offline/)).toBeNull();
+  });
+
+  it('an edit begun while the list is read stays; after Cancel the next Save answers for the hook as it is now', async () => {
+    const live = { label: 'Guard', version: 'v1' };
+    const layered = vi.fn(async () => {
+      const body = { ...hook, label: live.label };
+      return { type: 'hook', name: hook.name, code: null, overlay: body, effective: body, overlayVersion: live.version };
+    });
+    Object.assign(client, { layered });
+    onTestFinished(() => {
+      delete (client as unknown as { layered?: unknown }).layered;
+    });
+    mount();
+    fireEvent.click(await screen.findByText('Guard'));
+    await screen.findByTestId('hook-name');
+
+    Object.assign(live, { label: 'Guard of invoices', version: 'v2' });
+    let land = (): void => {};
+    list.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (land = resolve));
+      return [{ ...hook, label: live.label }];
+    });
+    await pulse();
+    fireEvent.change(screen.getByDisplayValue('Guard'), { target: { value: 'Mine' } });
+    await screen.findByTestId('studio-save');
+    await act(async () => land());
+    await waitFor(() => expect(layered).toHaveBeenCalledTimes(2));
+    expect(screen.getByDisplayValue('Mine')).toBeInTheDocument();
+
+    serve({ ...hook, label: live.label });
+    await pressStudioCancel();
+    await waitFor(() => expect(layered).toHaveBeenCalledTimes(3));
+    fireEvent.change(await screen.findByDisplayValue('Guard of invoices'), { target: { value: 'Guard of new invoices' } });
+    await screen.findByTestId('studio-save');
+    await pressStudioSave();
+    await waitFor(() => expect(writes.at(-1)?.method).toBe('POST'));
+    expect(writes.at(-1)!.headers.get('if-match')).toContain('v2');
   });
 });

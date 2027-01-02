@@ -24,6 +24,8 @@
  * error must never block a legitimate admin operation.
  */
 
+import { isUserBanInForce, USER_BAN_FIELDS } from '@objectstack/core';
+
 /** The slice of better-auth's DB adapter this guard needs. */
 export interface CredentialAccountAdapter {
   findOne(query: {
@@ -80,5 +82,43 @@ export async function isLastLocalCredentialHolder(
   } catch {
     // Fail-open — never block a legitimate op on a lookup error.
     return false;
+  }
+}
+
+/** The engine surface {@link readIsLastLocalPassword} reads through. */
+export interface LocalPasswordReader {
+  find(object: string, query?: unknown, options?: unknown): Promise<unknown>;
+}
+
+const PASSWORD_PAGE = 500;
+
+/**
+ * The question as the directory sync's disable asks it (ADR-0166 D8 rule 10):
+ * is there no other local password that signs someone in? Throws when it cannot
+ * tell, and the door then refuses.
+ */
+export async function readIsLastLocalPassword(engine: LocalPasswordReader, targetId: string): Promise<boolean> {
+  const options = { context: { isSystem: true, positions: [], permissions: [] } };
+  const read = async (object: string, query: Record<string, unknown>): Promise<Array<Record<string, unknown>>> => {
+    const found = await engine.find(object, query, options);
+    if (!Array.isArray(found)) throw new Error(`[auth] ${object} could not be read`);
+    return found as Array<Record<string, unknown>>;
+  };
+  const own = await read('sys_account', { where: { user_id: targetId, provider_id: 'credential' }, fields: ['id'], limit: 1 });
+  if (own.length === 0) return false;
+  for (let offset = 0; ; offset += PASSWORD_PAGE) {
+    const page = await read('sys_account', {
+      where: { provider_id: 'credential', user_id: { $ne: targetId } },
+      fields: ['id', 'user_id'],
+      orderBy: [{ field: 'id', order: 'asc' }],
+      limit: PASSWORD_PAGE,
+      offset,
+    });
+    const holders = [...new Set(page.map((row) => row.user_id).filter((id): id is string => typeof id === 'string' && id !== ''))];
+    if (holders.length > 0) {
+      const users = await read('sys_user', { where: { id: { $in: holders } }, fields: [...USER_BAN_FIELDS], limit: holders.length });
+      if (users.some((user) => !isUserBanInForce(user))) return false;
+    }
+    if (page.length < PASSWORD_PAGE) return true;
   }
 }

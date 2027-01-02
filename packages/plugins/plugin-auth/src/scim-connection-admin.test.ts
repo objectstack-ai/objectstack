@@ -43,6 +43,8 @@ import { SCIM_BEARER_PREFIX, SCIM_CREDENTIAL_OBJECT, digestScimBearerToken } fro
 // The mounts load this module with a dynamic `import()` on first request; paid
 // here at collection instead of inside the first case.
 import './scim-connection-admin.js';
+// The manager reaches this one the same way (`check:test-source-alias`).
+import '@objectstack/core/egress';
 import 'better-auth';
 import 'better-auth/plugins';
 import 'better-auth/plugins/admin';
@@ -216,6 +218,18 @@ async function expectSecretNowhereElse(token: string, credentialId: string): Pro
 // ── The cases ───────────────────────────────────────────────────────────────
 
 describe('[#30958] mint: the platform admin gets a bearer the SCIM plugin accepts, shown once', () => {
+  it('ADR-0166 D8 rule 12: while a directory sync is on, no credential is minted', async () => {
+    let on = true;
+    manager.directoryDoor().declareSync('corp-im', async () => on);
+    const refused = await door('mint-credential', { connectionId: 'beside-a-sync' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe('RESOURCE_CONFLICT');
+    expect(envelopeViolations(refused.body)).toEqual([]);
+    expect(await engine.find(SCIM_CREDENTIAL_OBJECT, { where: { connection_id: 'beside-a-sync' } } as never, SYSTEM as never)).toEqual([]);
+    on = false;
+    expect((await door('mint-credential', { connectionId: 'beside-a-sync' })).status).toBe(200);
+  });
+
   it('an admin mints, and SCIM POST /Users with that bearer answers 201', async () => {
     const minted = await door('mint-credential', { connectionId: 'okta-30958', label: 'first rotation' });
     expect(minted.status, JSON.stringify(minted.body)).toBe(200);

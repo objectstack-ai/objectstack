@@ -696,3 +696,25 @@ describe('set-user-manager — refusal 5: a SCIM directory owns this identity', 
     expect(engine.updates).toEqual([]);
   });
 });
+
+describe('[#47939] set-user-manager: a banned manager is set, and the answer says so', () => {
+  const call = async (managerId: string | null, ban: Row = {}) => {
+    const engine = makeEngine({
+      sys_user: [{ id: 'u_report', manager_id: null }, { id: 'u_boss', manager_id: null, ...ban }],
+      sys_member: [],
+    });
+    const res = await runSetUserManager(
+      { getDataEngine: () => engine }, ACTOR,
+      new Request('http://x/set-user-manager', { method: 'POST', body: JSON.stringify({ userId: 'u_report', managerId }) }),
+    );
+    expect([res.status, engine.updates.length]).toEqual([200, 1]);
+    return res.body.data?.outcome;
+  };
+
+  it('warns only while the ban is in force', async () => {
+    expect(await call('u_boss', { banned: true })).toBe('manager_banned');
+    expect(await call('u_boss', { banned: true, ban_expires: '2020-01-01T00:00:00.000Z' })).toBeUndefined();
+    expect(await call('u_boss')).toBeUndefined();
+    expect(await call(null)).toBeUndefined();
+  });
+});

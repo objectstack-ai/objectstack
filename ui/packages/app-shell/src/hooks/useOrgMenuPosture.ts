@@ -19,8 +19,8 @@
  *   host the cloud does not manage that still contributes its own row (the
  *   cloud control plane). The built-in rows and the switcher yield, as under
  *   `cloudManaged`. Absent reads as off.
- * - `features.tenancyPosture` — how to render organization context (ADR-0105
- *   D1): under `group` the switcher picks the WRITE target, so it says so.
+ * - `features.tenancyPosture` — whether an organization wall stands (ADR-0105
+ *   D1): under one, the menu names the active organization.
  *
  * There is no Setup override: the menu follows the served signals alone (the
  * ruling drops the card's settings key). Single-organization member

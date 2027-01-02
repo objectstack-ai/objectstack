@@ -15,7 +15,7 @@
  */
 import {
   ArrowRight, Bell, Check,
-  FileText, Database, LayoutDashboard, File, List, CircleAlert, Rocket, Lock,
+  FileText, Database, LayoutDashboard, File, List, CircleAlert, Rocket, Lock, MessageCircleQuestion,
 } from 'lucide-react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { useDisplayLocale } from '@object-ui/i18n';
@@ -495,6 +495,53 @@ export function HomeApprovalsColumn({
         t={t}
         testId="home-my-work-approvals-notice"
       />
+    </WorkColumn>
+  );
+}
+
+/**
+ * The person's own approval requests that wait for their answer
+ * (objectstack#47919): an approver asked for more information. Its time is when
+ * the question was asked. Drawn by the caller only when there is one, above
+ * the day's columns: the approval stands still until they reply.
+ */
+export function HomeAnswersColumn({
+  requests,
+  total,
+  onViewAll,
+  onOpen,
+  t,
+}: {
+  requests: PendingApprovalRequest[];
+  total: number;
+  onViewAll: () => void;
+  onOpen: (request: PendingApprovalRequest) => void;
+  t: TFn;
+}) {
+  const displayLocale = useDisplayLocale();
+  return (
+    <WorkColumn
+      title={t('home.myWork.answers', { defaultValue: 'Waiting for your answer' })}
+      count={total}
+      primaryPill
+      onViewAll={onViewAll}
+      t={t}
+      testId="home-my-work-answers"
+    >
+      <ul>
+        {requests.slice(0, MY_WORK_ROWS).map((r) => (
+          <WorkRow
+            key={r.id}
+            icon={MessageCircleQuestion}
+            tileClass="bg-primary/10 text-primary"
+            label={approvalTitle(r)}
+            meta={r.createdAt ? timeAgo(r.createdAt, displayLocale) : undefined}
+            context={t('home.myWork.answersHint', { defaultValue: 'An approver asked for more information' })}
+            onClick={() => onOpen(r)}
+            testId="home-my-work-answer-row"
+          />
+        ))}
+      </ul>
     </WorkColumn>
   );
 }

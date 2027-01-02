@@ -88,6 +88,7 @@ import { t as tStudio, tFormat, useMetadataLocale, type SupportedLocale } from '
 import { servedReportTextOf, type ServedReportText } from './studio-design/servedReportText.js';
 import { reportHeldEdit } from './studio-design/metadataError.js';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
+import { holdsTexts, readHeldTexts, splitStagedHeld, useHeldTextNote, useHeldTexts, writeHeldTexts } from './ownItemTexts.js';
 import { planItemTexts, stagedTextLanguage, storesTextsOnly, useItemTextNote, writeItemTexts } from './itemTextTranslation.js';
 
 /** Where a report's commit would write, as read at the selection (nothing is written to read it). */
@@ -179,10 +180,15 @@ export function reportChangeKey(name: string): string {
 
 /** The client a report's commit writes through. */
 export type ReportEditClient = ReportEditReader & {
+  /** Lists a writable package's translation items, which may hold the names edited here (objectstack#47973). */
+  list: (type: string, options?: { packageId?: string }) => Promise<unknown[]>;
   save: (...args: any[]) => Promise<unknown>;
   publish: (...args: any[]) => Promise<unknown>;
   reset: (...args: any[]) => Promise<unknown>;
 };
+
+const NO_DOC: Record<string, unknown> = {};
+const NO_ITEMS: Pick<ReportEditClient, 'list'> = { list: async () => [] };
 
 /** What the commit says when it cannot write, in the viewer's language. */
 export interface ReportCommitTexts {
@@ -226,9 +232,16 @@ export async function commitStagedReport(
     staged.target.kind === 'customization' && staged.language
       ? await planItemTexts({ opened: staged.authored, edited: staged.draft, language: staged.language })
       : { body: staged.draft, translation: null };
-  const held = reportHeldEdit(plan.body, locale);
+  // objectstack#47973 — a package that can be written may store a translation
+  // of them too, as an app installed as a copy does: it is changed with them.
+  const stored =
+    staged.target.kind === 'package' && staged.language
+      ? await readHeldTexts(ctx.client, { type: 'report', name, packageId: staged.target.packageId, language: staged.language, doc: staged.authored })
+      : null;
+  const own = splitStagedHeld({ opened: staged.authored, edited: plan.body, language: staged.language ?? '' }, stored);
+  const held = reportHeldEdit(own.doc, locale);
   if (held) return { held: tFormat('engine.studio.held.lineExplicit', locale, { clause: held.clause }) };
-  const body = staged.target.kind === 'customization' ? await inPlaceSaveBody(plan.body, staged.target) : plan.body;
+  const body = staged.target.kind === 'customization' ? await inPlaceSaveBody(own.doc, staged.target) : own.doc;
   if (!body) throw new Error(ctx.texts.noVersion(staged.target.kind === 'customization' ? staged.target.base : ''));
   let outcome: Awaited<ReturnType<typeof saveInPlace>>;
   try {
@@ -237,6 +250,11 @@ export async function commitStagedReport(
       await writeItemTexts({ type: 'report', name, ...plan.translation }, target.packageId, ctx.texts, { client: ctx.client });
       emitMetadataRefresh();
       if (storesTextsOnly(plan, staged.authored, target.base)) return;
+    }
+    if (stored && own.pending.size > 0) {
+      await writeHeldTexts(ctx.client, stored.packageId, stored, own.pending, ctx.texts);
+      emitMetadataRefresh();
+      if (JSON.stringify(own.doc) === JSON.stringify(staged.authored)) return;
     }
     outcome = await saveInPlace('report', name, body, target, {
       metadataClient: ctx.client as any,
@@ -356,7 +374,16 @@ export function useReportInPageEdit({
   const current = change.value ?? fromOpened;
   const editing = selected && item !== null && !refusal.checking && refusal.reason === null && current !== null;
 
-  const namesTranslated = editing && current?.target.kind === 'customization';
+  const heldTexts = useHeldTexts({
+    client: client ?? NO_ITEMS,
+    type: 'report',
+    name,
+    packageId: editing && current?.target.kind === 'package' ? current.target.packageId : null,
+    doc: current?.authored ?? NO_DOC,
+    reads: generation,
+  });
+  const customized = editing && current?.target.kind === 'customization';
+  const namesTranslated = customized || (editing && !!current && holdsTexts(current.authored, heldTexts));
   const servedText = React.useMemo(
     () =>
       editing && current
@@ -364,7 +391,9 @@ export function useReportInPageEdit({
         : null,
     [editing, current?.published, served, namesTranslated],
   );
-  const languageNote = useItemTextNote({ active: namesTranslated, published: current?.published, served, locale });
+  const itemNote = useItemTextNote({ active: customized, published: current?.published, served, locale });
+  const heldNote = useHeldTextNote(namesTranslated, heldTexts, locale);
+  const languageNote = itemNote ?? heldNote;
 
   const texts = React.useMemo<ReportCommitTexts>(
     () => ({
