@@ -117,6 +117,11 @@ const fr = {
       versions: "Versions",
       noApprovedVersions: "Aucune version approuvée.",
       prerelease: "Prélancement",
+      notes: {
+        administrators: "Pour les administrateurs",
+        developers: "Pour les développeurs",
+        onlyIn: "Cette note n’existe qu’en : {{languages}}",
+      },
       notInstallableHosted: "Non installable sur les environnements hébergés",
       notInstallableHostedReason: "Un plugin de code : les environnements hébergés n'exécutent pas de plugins de code. Installez-le sur un runtime auto-hébergé ou Enterprise.",
       moreOptions: "Plus d'options d'installation",
