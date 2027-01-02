@@ -46,7 +46,7 @@
 - 认领必答:同区卡过 `execution-duties.md` 折叠五门即默认合一 PR,否则串行;额度墙亦照该文。
 - 留道:修法已清的卡碰任何域路径都在本席开发与 L1/L2,先于 `domains/spec.md` 的移道;交出闭集:他席已认领、cloud 路由、披露纪律卡、ADR。
 - 送审:≤50 行、只改文本或测试、`Clause-②: no` 且无他契约面 PR 由 L1 线程或隔离子代理照 `l1-review-checklist.md` 读 ACCEPT,区落地;余者归 L1 线程,先于 `contract-review.md` 不起第二个 agent;effort 照〈定档〉。
-- 契约记录只欠 `contract-review.md` 四面,head 移动照其例外;同 patch-id 干净合 main 只保 ACCEPT。
+- 契约记录只欠 `contract-review.md` 所定,head 移动照其例外;同 patch-id 干净合 main 只保 ACCEPT。
 - 落地:区先读 `check-governed-merges.mjs --pr N`;非受管 PR 照 `landing-operations.md` 自落。
 - PASS 且全绿的非受管 PR 10 分钟内落地;挂前查已有落地评论,有即 ⛔ 不挂。
 - 受管面与超 3000 行 PR 区 ⛔ 不落,交席位;席照 SKILL.md〈路径分叉〉①–④ 一笔交棒。
