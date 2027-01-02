@@ -185,6 +185,7 @@ const signatures = buildSignatures();
 const surfaceTexts = apiSurfaceShardTexts(surface);
 const sigStr = JSON.stringify(signatures, null, 2) + '\n';
 
+// No `process.exit()` on the green path: in Node 24 it can wait for ever (nodejs/node#64274).
 if (!CHECK) {
   const { written, removed } = writeShards(SURFACE_DIR, surfaceTexts);
   writeFileSync(SIG_SNAPSHOT, sigStr);
@@ -197,7 +198,8 @@ if (!CHECK) {
   // rewrites one shard, so two such PRs cannot conflict (#5837).
   if (written.length > 0) console.log(`  touched: ${written.map((n) => `${n}.json`).join(', ')}`);
   if (removed.length > 0) console.log(`  removed: ${removed.map((n) => `${n}.json`).join(', ')}`);
-  process.exit(0);
+} else {
+  check();
 }
 
 function read(path: string, hint: string): string {
@@ -209,64 +211,66 @@ function read(path: string, hint: string): string {
   }
 }
 
-let breaking = 0;
-let additions = 0;
+function check(): void {
+  let breaking = 0;
+  let additions = 0;
 
-// Breadth check. Reads the whole shard DIRECTORY, never "the shards this run
-// would write" — a deleted shard drops its entry point's exports and must read
-// as a removal, exactly as deleting those lines from the single file did.
-const prevRead = aggregateApiSurfaceShards(SURFACE_DIR);
-if (!prevRead) {
-  console.error(
-    `No snapshot at ${SURFACE_DIR}. Run \`pnpm --filter @objectstack/spec gen:api-surface\` and commit it (breadth).`,
-  );
-  process.exit(1);
-}
-const prevSurface = prevRead.surface;
-const prevTexts = new Map(prevRead.shards.map((s) => [s.name, s.raw]));
-const staleShards = [...surfaceTexts].filter(([name, text]) => prevTexts.get(name) !== text).map(([n]) => n);
-const orphanShards = [...prevTexts.keys()].filter((name) => !surfaceTexts.has(name));
-if (staleShards.length > 0 || orphanShards.length > 0) {
-  for (const sub of new Set([...Object.keys(prevSurface), ...Object.keys(surface)])) {
-    const before = new Set(prevSurface[sub] ?? []);
-    const after = new Set(surface[sub] ?? []);
-    const gone = [...before].filter((x) => !after.has(x));
-    const fresh = [...after].filter((x) => !before.has(x));
-    if (!gone.length && !fresh.length) continue;
-    console.error(`\n  ${sub}`);
-    for (const g of gone) { console.error(`    - ${g}`); breaking++; }
-    for (const f of fresh) { console.error(`    + ${f}`); additions++; }
-  }
-  // Bytes can drift with no name moving at all — a hand-edited description, a
-  // re-indent. That is still a stale artifact and still has to go red, or the
-  // shard stops being generated evidence.
-  if (breaking === 0 && additions === 0) {
-    console.error(`\n  ${API_SURFACE_DIR_NAME}/ does not match its generated form (export names unchanged):`);
-    for (const name of staleShards) console.error(`    ~ ${name}.json`);
-    for (const name of orphanShards) console.error(`    - ${name}.json  (no such entry point)`);
-    console.error('\nRun `pnpm --filter @objectstack/spec gen:api-surface` and commit the updated shards.');
+  // Breadth check. Reads the whole shard DIRECTORY, never "the shards this run
+  // would write" — a deleted shard drops its entry point's exports and must read
+  // as a removal, exactly as deleting those lines from the single file did.
+  const prevRead = aggregateApiSurfaceShards(SURFACE_DIR);
+  if (!prevRead) {
+    console.error(
+      `No snapshot at ${SURFACE_DIR}. Run \`pnpm --filter @objectstack/spec gen:api-surface\` and commit it (breadth).`,
+    );
     process.exit(1);
   }
-}
-
-// Depth check (factory signatures).
-const prevSig: Record<string, string> = JSON.parse(read(SIG_SNAPSHOT, 'depth'));
-if (JSON.stringify(prevSig, null, 2) + '\n' !== sigStr) {
-  for (const name of new Set([...Object.keys(prevSig), ...Object.keys(signatures)])) {
-    if (!(name in signatures)) { console.error(`\n  signature removed: ${name}`); breaking++; }
-    else if (!(name in prevSig)) { console.error(`\n  signature added: ${name}`); additions++; }
-    else if (prevSig[name] !== signatures[name]) { console.error(`\n  signature changed: ${name}  (${prevSig[name]} → ${signatures[name]})`); breaking++; }
+  const prevSurface = prevRead.surface;
+  const prevTexts = new Map(prevRead.shards.map((s) => [s.name, s.raw]));
+  const staleShards = [...surfaceTexts].filter(([name, text]) => prevTexts.get(name) !== text).map(([n]) => n);
+  const orphanShards = [...prevTexts.keys()].filter((name) => !surfaceTexts.has(name));
+  if (staleShards.length > 0 || orphanShards.length > 0) {
+    for (const sub of new Set([...Object.keys(prevSurface), ...Object.keys(surface)])) {
+      const before = new Set(prevSurface[sub] ?? []);
+      const after = new Set(surface[sub] ?? []);
+      const gone = [...before].filter((x) => !after.has(x));
+      const fresh = [...after].filter((x) => !before.has(x));
+      if (!gone.length && !fresh.length) continue;
+      console.error(`\n  ${sub}`);
+      for (const g of gone) { console.error(`    - ${g}`); breaking++; }
+      for (const f of fresh) { console.error(`    + ${f}`); additions++; }
+    }
+    // Bytes can drift with no name moving at all — a hand-edited description, a
+    // re-indent. That is still a stale artifact and still has to go red, or the
+    // shard stops being generated evidence.
+    if (breaking === 0 && additions === 0) {
+      console.error(`\n  ${API_SURFACE_DIR_NAME}/ does not match its generated form (export names unchanged):`);
+      for (const name of staleShards) console.error(`    ~ ${name}.json`);
+      for (const name of orphanShards) console.error(`    - ${name}.json  (no such entry point)`);
+      console.error('\nRun `pnpm --filter @objectstack/spec gen:api-surface` and commit the updated shards.');
+      process.exit(1);
+    }
   }
-}
 
-if (breaking === 0 && additions === 0) {
-  console.log('@objectstack/spec public API surface + factory signatures unchanged ✓');
-  process.exit(0);
-}
+  // Depth check (factory signatures).
+  const prevSig: Record<string, string> = JSON.parse(read(SIG_SNAPSHOT, 'depth'));
+  if (JSON.stringify(prevSig, null, 2) + '\n' !== sigStr) {
+    for (const name of new Set([...Object.keys(prevSig), ...Object.keys(signatures)])) {
+      if (!(name in signatures)) { console.error(`\n  signature removed: ${name}`); breaking++; }
+      else if (!(name in prevSig)) { console.error(`\n  signature added: ${name}`); additions++; }
+      else if (prevSig[name] !== signatures[name]) { console.error(`\n  signature changed: ${name}  (${prevSig[name]} → ${signatures[name]})`); breaking++; }
+    }
+  }
 
-console.error(`\n@objectstack/spec public API changed: ${breaking} breaking (removed/narrowed), ${additions} added.`);
-if (breaking > 0) {
-  console.error('A REMOVED export or a CHANGED factory signature is a BREAKING change for third parties — bump @objectstack/spec to a new major (or restore it).');
+  if (breaking === 0 && additions === 0) {
+    console.log('@objectstack/spec public API surface + factory signatures unchanged ✓');
+    return;
+  }
+
+  console.error(`\n@objectstack/spec public API changed: ${breaking} breaking (removed/narrowed), ${additions} added.`);
+  if (breaking > 0) {
+    console.error('A REMOVED export or a CHANGED factory signature is a BREAKING change for third parties — bump @objectstack/spec to a new major (or restore it).');
+  }
+  console.error('If intentional, run `pnpm --filter @objectstack/spec gen:api-surface` and commit the updated snapshots.');
+  process.exitCode = 1;
 }
-console.error('If intentional, run `pnpm --filter @objectstack/spec gen:api-surface` and commit the updated snapshots.');
-process.exit(1);
