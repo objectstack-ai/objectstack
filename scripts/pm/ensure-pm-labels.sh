@@ -193,13 +193,13 @@ gh() {
 # hoterp enrolled on the same terms when it entered fleet mode (#44180,
 # 2026-12-23): full pm vocabulary, OUT of the domain-lane loop. Its labels were
 # made by hand with the values below before this list named it, so a default run
-# there creates only what was added since. helpdesk joined the same way on
+# there creates only what was added since. hotservice joined the same way on
 # 2026-12-31 (#47482), and hotpsa (#47580) and hothr (#47688) on 2027-01-01.
 #
 # This list is the `slug`s of GOVERNED_REPOS (check-governed-merges.mjs),
 # written by hand: a failed read of that register would leave an empty loop and
 # a clean exit. A repo that joins the register joins here too.
-for R in objectstack-ai/objectstack objectstack-ai/objectui objectstack-ai/cloud objectstack-ai/objectos objectstack-ai/hotcrm objectstack-ai/mobile objectstack-ai/hoterp objectstack-ai/helpdesk objectstack-ai/hotpsa objectstack-ai/hothr; do
+for R in objectstack-ai/objectstack objectstack-ai/objectui objectstack-ai/cloud objectstack-ai/objectos objectstack-ai/hotcrm objectstack-ai/mobile objectstack-ai/hoterp objectstack-ai/hotservice objectstack-ai/hotpsa objectstack-ai/hothr; do
   gh label create pm:queue            -R "$R" -c 0e8a16 -d "Ready for the PM dispatch loop" 2>/dev/null || true
   gh label create pm:dispatched       -R "$R" -c 1d76db -d "Dispatched to a dev agent by /pm-dispatch" 2>/dev/null || true
   # needs-user-decision is the RULING inbox and lives on ISSUES only (SKILL.md 状态模型: 只挂决策卡,
@@ -569,8 +569,8 @@ gh label create repo:hotcrm   -R objectstack-ai/objectstack -c fbca04 -d "Seam c
 # the label is created there too (one invocation per repo, one parsed line —
 # check-label-desc-cap measures distinct descriptions per line); fleet-roster's
 # DEFAULT_REPOS lists mobile. The seat posts of hoterp and
-# helpdesk live in their own repositories the same way.
-for R in objectstack-ai/objectstack objectstack-ai/mobile objectstack-ai/hoterp objectstack-ai/helpdesk objectstack-ai/hotpsa objectstack-ai/hothr; do
+# hotservice live in their own repositories the same way.
+for R in objectstack-ai/objectstack objectstack-ai/mobile objectstack-ai/hoterp objectstack-ai/hotservice objectstack-ai/hotpsa objectstack-ai/hothr; do
   gh label create pm:seat -R "$R" -c 1d76db -d "Seat registry post — protocol carrier, not dispatchable work; the label page is the fleet board" 2>/dev/null || true
 done
 
