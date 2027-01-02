@@ -494,7 +494,6 @@ const ARRANGEMENT = [
   'field-group-shadowed-six-highlights',
   'grid-column-condition-root-refused',
   'grid-column-cell-rule-unknown-field-refused',
-  'page-button-param-condition-unreadable-refused',
   'related-lists-declared-is-tab-list',
   'object-extension-place-and-cross-package-lists',
   'placing-group-entry-and-total-columns-plain-child-field',
