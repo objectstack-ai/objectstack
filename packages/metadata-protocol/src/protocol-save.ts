@@ -2256,6 +2256,7 @@ export class ProtocolSaveFacet {
                 : {}),
             // [#48246] The datasets the same install writes, or a carried body binds already.
             ...(request.plannedDatasetNames !== undefined ? { plannedDatasetNames: request.plannedDatasetNames } : {}),
+            ...(request.carriedDatasetNames !== undefined ? { carriedDatasetNames: request.carriedDatasetNames } : {}),
             // [#20611] The redaction context. The read path withholds a
             // credential from every served definition (a flow's start-node
             // `config.secret`), so a body saved back after a read arrives

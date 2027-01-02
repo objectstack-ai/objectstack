@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { ObjectStackProtocolImplementation, judgeMetaItemSave } from '@objectstack/metadata-protocol';
 import { SysMetadata, SysMetadataHistoryObject, SysMetadataAuditObject } from '@objectstack/platform-objects/metadata';
 
 let home: string;
@@ -155,15 +155,56 @@ describe('[#48246] a dataset its reader is refused is refused when the item goes
 
     it('an override is read as the app it overrides, so it is judged on what that app reaches', async () => {
         const rig = await boot();
-        rig.engine.registry.registerItem('dashboard', board('oth_ds'), 'name' as any, OTHER);
-        const overriding = { ...board('vis_ds'), overrides: { package: OTHER, basedOn: '0.1.0' } };
-        const caught = await caughtFrom(() => rig.p.assertRuntimeAuthoringRules({
-            type: 'dashboard', name: 'vis_board', state: 'active', body: overriding, packageId: PKG,
-        }));
-        expectRefused(caught, 'widget-dataset-unknown', `overrides one of package \\"${OTHER}\\"`, `make a new dashboard in \\"${PKG}\\"`);
-        await rig.p.assertRuntimeAuthoringRules({
-            type: 'dashboard', name: 'vis_board', state: 'active', body: { ...board('oth_ds'), overrides: overriding.overrides }, packageId: PKG,
+        const PAIR = `${OTHER}.custom`;
+        await rig.install(PAIR, 'oth_custom', { [OTHER]: '*' });
+        // Shipped in the other app's code, as an override's base is.
+        rig.engine.registerApp({ id: OTHER, name: 'other', version: '0.1.0', type: 'app', namespace: 'oth', dashboards: [{ ...board('oth_ds'), name: 'oth_board' }] } as any);
+        const overriding = (ds: string): Item => ({ ...board(ds), name: 'oth_board', overrides: { package: OTHER, basedOn: '0.1.0' } });
+        const said = [`overrides one of package \\"${OTHER}\\"`, `make a new dashboard in \\"${PAIR}\\"`];
+        const planned = { type: 'dashboard', name: 'oth_board', item: overriding('oth_custom_ds'), mode: 'publish', packageId: PAIR, plannedDatasetNames: ['oth_custom_ds'] };
+        // Beside the dataset it binds: in an install that writes it next, in a batch, and once it is live.
+        expectRefused(await caughtFrom(() => rig.p.saveMetaItem(planned)), 'widget-dataset-unknown', ...said);
+        await rig.save('dataset', dataset('oth_custom_ds'), 'draft', PAIR);
+        await rig.save('dashboard', overriding('oth_custom_ds'), 'draft', PAIR);
+        const batch = await rig.p.publishPackageDrafts({ packageId: PAIR });
+        expect(batch.failed.filter((f: any) => f.code !== 'BATCH_ABORTED').map((f: any) => f.name), JSON.stringify(batch)).toEqual(['oth_board']);
+        await rig.p.publishMetaItem({ type: 'dataset', name: 'oth_custom_ds', packageId: PAIR });
+        expectRefused(await caughtFrom(() => rig.save('dashboard', overriding('oth_custom_ds'), 'publish', PAIR)), 'widget-dataset-unknown', ...said);
+        await rig.save('dashboard', overriding('oth_ds'), 'publish', PAIR);
+    }, TIMEOUT);
+
+    it('a chart on an object\'s own list view is judged on the object\'s save', async () => {
+        const rig = await boot();
+        const visit = (ds: string): Item => ({
+            ...thing, name: 'vis_visit', label: 'Visit',
+            listViews: { chart: { type: 'chart', label: 'Chart', columns: ['name'], chart: { chartType: 'bar', dataset: ds, dimensions: ['nm'], values: ['cnt'] } } },
         });
+        rig.engine.registry.registerItem('dataset', { ...dataset('str_visits_ds'), object: 'vis_visit' }, 'name' as any, STRANGER);
+        rig.engine.registry.registerItem('dataset', { ...dataset('oth_visits_ds'), object: 'vis_visit' }, 'name' as any, OTHER);
+        expectRefused(await caughtFrom(() => rig.save('object', visit('str_visits_ds'))), 'chart-dataset-unknown', STRANGER);
+        await rig.save('object', visit('oth_visits_ds'));
+    }, TIMEOUT);
+
+    it('CONTROL: a dataset of the platform, and one bound to no package, are not refused here', async () => {
+        const rig = await boot();
+        // The platform's packages load with the runtime, never through the install door.
+        rig.engine.registry.installPackage({ id: 'com.objectstack.plugin-probe', name: 'probe', version: '0.1.0', type: 'plugin', namespace: 'sys' } as any, 'code');
+        rig.engine.registry.registerItem('dataset', dataset('sys_probe_ds'), 'name' as any, 'com.objectstack.plugin-probe');
+        expect(rig.readable('sys_probe_ds')).toBe(true);
+        await rig.save('dashboard', board('sys_probe_ds'));
+        rig.engine.registry.registerItem('dataset', dataset('loose_ds'), 'name' as any);
+        await rig.save('dashboard', board('loose_ds'));
+    }, TIMEOUT);
+
+    it('an install is refused for a dataset its file does not bring, and not for one it does, whoever else holds it', async () => {
+        const rig = await boot();
+        const file = { id: 'com.vendor.trips', name: 'Trips', version: '1.0.0', type: 'app', namespace: 'trp', dashboards: [{ ...board('str_ds'), name: 'trp_board' }] };
+        const caught = await caughtFrom(() => rig.p.importUnmanagedPackage({ manifest: file }));
+        expect({ status: caught?.status, message: caught?.message }).toEqual({ status: 422, message: expect.stringContaining('widget-dataset-unknown') });
+        // The check a customization file is put to before its install writes anything.
+        const check = (more: object) => judgeMetaItemSave(rig.p, { type: 'dashboard', name: 'vis_board', item: board('str_ds'), mode: 'publish', packageId: PKG, ...more } as any, []);
+        expect((await check({})).accepted).toBe(false);
+        expect((await check({ plannedDatasetNames: ['str_ds'] })).accepted).toBe(true);
     }, TIMEOUT);
 
     it('a dataset published in the same batch resolves', async () => {

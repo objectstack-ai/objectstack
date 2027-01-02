@@ -653,7 +653,7 @@ export class ProtocolPackageMoveInFacet {
                     carriesDefinitionOver: true,
                     // [#46730] …and a field whose target is gone moves as it stands.
                     plannedObjectNames: carriedFieldTargets(body),
-                    plannedDatasetNames: boundDatasetNames(body),
+                    carriedDatasetNames: boundDatasetNames(body),
                     ...(request.actor ? { actor: request.actor } : {}),
                 } as Parameters<MoveHost['saveMetaItem']>[0]);
                 if (state === 'active') wrote.set(commitPlanKey({ type: item.type, name: item.name, ...(item.bundleMember ? { member: item.bundleMember } : {}) }), saved.version);

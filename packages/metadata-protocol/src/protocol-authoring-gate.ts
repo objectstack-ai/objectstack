@@ -572,10 +572,11 @@ export async function judgeRuntimeAuthoringRules(
      */
     pending?: RuntimePendingDeclarations;
     /**
-     * [#48246] The datasets this item may bind whatever its package declares
-     * (`plannedDatasetNames`, `protocol-door-requests.ts`).
+     * [#48246] The datasets the same install writes, and those a carried body
+     * binds already (`protocol-door-requests.ts`).
      */
     plannedDatasetNames?: readonly string[];
+    carriedDatasetNames?: readonly string[];
     /**
      * [#20611] How to learn the positions in `body` that this write's
      * carry-forward will fill from the stored row — the credentials the read
@@ -972,6 +973,7 @@ export async function judgeRuntimeAuthoringRules(
         packageId: evt.packageId ?? null,
         batchDatasets: evt.pending?.datasets,
         planned: evt.plannedDatasetNames,
+        carried: evt.carriedDatasetNames,
         liveBody: () => liveServedBody.call(this, { type: singular, name: evt.name, body: evt.body, packageId: replacedPackageId }),
     });
 

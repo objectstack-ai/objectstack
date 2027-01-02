@@ -15,10 +15,10 @@ Skills-docs: none — no published skill says which package's dataset a chart ma
 
 **BREAKING** accept-set narrowing at the metadata doors of a running system (Studio, REST `PUT /api/v1/meta/TYPE/NAME`, MCP).
 
-A package could publish a dashboard or a report on a dataset of an app it does not declare as a dependency. The save and the publish answered `200`, and everybody who opened the item got `409 RESOURCE_CONFLICT`. A live save and a publish now ask the question the read asks. They refuse the item with `422 INVALID_METADATA`, under `widget-dataset-unknown` or `chart-dataset-unknown`, and the message names the package that holds the dataset and the dependency to declare. A name that two declared packages hold is refused too.
+A package could publish a dashboard or a report on a dataset of an app it does not declare as a dependency. The save and the publish answered `200`, and everybody who opened the item got `409 RESOURCE_CONFLICT`. A live save and a publish now ask the question the read asks. They refuse the item with `422 INVALID_METADATA`, under `widget-dataset-unknown` or `chart-dataset-unknown`, and the message names the package that holds the dataset and the dependency to declare. A name that two declared packages hold is refused too: only a user who may query exactly one of the two was ever answered, and everybody else got the `409`.
 
 An override of an installed app's item is read as that app's item, so it is judged on what that app reaches.
 
-A draft still saves. A dataset the live item already binds is not refused, so an item published before this change can still be edited. Copying a package and moving an item into one carry the binding as it is. `os validate`, `os lint` and `os build` answer as before.
+A draft still saves. A dataset the live item already binds is not refused, so an item published before this change can still be edited. A dataset that the same publish or install writes into the package resolves. Copying a package and moving an item into one carry the binding as it is. `os validate`, `os lint` and `os build` answer as before.
 
 FROM a dashboard, report or view on a dataset of an app that its package does not declare, TO the same item with that app under `dependencies` in the package's manifest.

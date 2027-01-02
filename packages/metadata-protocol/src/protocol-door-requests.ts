@@ -113,15 +113,20 @@ type SaveMetaItemRequest = {
      */
     plannedObjectNames?: readonly string[],
     /**
-     * [#48246] The datasets this item may bind whatever its package declares,
-     * stated by the same doors: every dataset the same install writes, and,
-     * where the body is a stored one the door carries to another address, the
-     * datasets it already binds (`boundDatasetNames`). Read by the publish gate
-     * on a `dashboard`, `report`, `view` and `object` write only.
+     * [#48246] Every dataset the same install writes into the package, one item
+     * at a time: a chart that binds one resolves it as it will once the install
+     * ends. Read by the publish gate on a `dashboard`, `report`, `view` and
+     * `object` write only. Set by server code only; no HTTP door forwards it.
+     */
+    plannedDatasetNames?: readonly string[],
+    /**
+     * [#48246] The datasets a stored body already binds (`boundDatasetNames`),
+     * stated by the doors that carry it to another address, the package copy
+     * and the move into a package: none is judged again.
      * Additive only: a name can let a binding through, never refuse one. Set by
      * server code only; no HTTP door forwards it.
      */
-    plannedDatasetNames?: readonly string[],
+    carriedDatasetNames?: readonly string[],
     /**
      * [#32656] The locales the findings' user sentences are composed in, in
      * ladder order: the request's locale, then the workspace default

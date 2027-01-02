@@ -44,8 +44,10 @@ export interface DatasetBindingWrite {
     readonly packageId: string | null;
     /** The datasets the same publish batch writes into that package. */
     readonly batchDatasets: readonly unknown[] | undefined;
-    /** The datasets the door lets through: written by the same install, or bound already by a body carried over. */
+    /** The datasets the same install writes into that package, one at a time: the batch's own, by name. */
     readonly planned: readonly string[] | undefined;
+    /** The datasets a body carried over from another address binds already: never judged again. */
+    readonly carried: readonly string[] | undefined;
     /** The body the write replaces. Read only when a name is refused. */
     readonly liveBody: () => Promise<unknown>;
 }
@@ -61,6 +63,11 @@ export interface DatasetBindingWrite {
  * A name the live item already binds is not judged again, so an item published
  * before this rule stays editable. ⛔ Only the resolution's own refusal counts:
  * a host whose registry cannot answer it refuses nothing here.
+ *
+ * A name two packages in the closure hold is refused for the item, though the
+ * REST query door still answers a user admitted to exactly one of the two
+ * (`analytics-dataset-admission-order.ts`): what an item reads may not turn on
+ * who opens it, and every other user is answered `409`.
  */
 export async function datasetReadRefusals(
     host: Host,
@@ -70,16 +77,16 @@ export async function datasetReadRefusals(
     const overridden = isRec(write.body) && isRec(write.body.overrides) ? write.body.overrides.package : undefined;
     const reader = typeof overridden === 'string' && overridden !== '' ? overridden : write.packageId;
     const overrideIn = reader !== write.packageId ? write.packageId : undefined;
-    const inBatch = new Set((write.batchDatasets ?? []).flatMap((ds) => (isRec(ds) && typeof ds.name === 'string' ? [ds.name] : [])));
-    const planned = new Set(write.planned);
+    const inBatch = new Set((write.batchDatasets ?? []).flatMap((ds) => (isRec(ds) && typeof ds.name === 'string' ? [ds.name] : [])).concat(write.planned ?? []));
+    const carried = new Set(write.carried);
     const registry = host.engine?.registry as (PackageClosureRegistry & {
         packageScopedHoldersOf?(type: string, name: string): readonly string[] | undefined;
     }) | undefined;
 
     const refused = new Map<string, DatasetReadRefusal>();
     for (const name of boundDatasetNames(write.body)) {
-        if (planned.has(name)) continue;
-        // The batch's own dataset is the written package's once it lands.
+        if (carried.has(name)) continue;
+        // The batch's own dataset, or the install's, is the written package's once it lands.
         if (inBatch.has(name) && overrideIn === undefined) continue;
         const refusal = refusalOf(host, name, reader)
             ?? (inBatch.has(name) && !registry?.packageScopedHoldersOf?.('dataset', name)?.length
