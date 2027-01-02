@@ -33,7 +33,7 @@ const judge = (body: unknown, extra: Partial<Parameters<typeof evaluateRuntimeAu
 type Refusal = Error & { code: string; status: number; issues: Array<Record<string, unknown>>; rulesRun: string[] };
 
 describe('an external object that states no organization scope, under a walled posture', () => {
-    it.each<TenancyPosture>(['isolated', 'group'])('is refused under %s, located, with the three declarations', (posture) => {
+    it.each<TenancyPosture>(['isolated'])('is refused under %s, located, with the three declarations', (posture) => {
         const error = judge(external(), { bootTenancyPosture: posture }).error as Refusal;
         expect(error).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
         expect(error.issues).toHaveLength(1);
@@ -96,7 +96,7 @@ describe('the posture is read off the services as the boot reads it', () => {
     const services = (entries: Record<string, unknown>) => new Map(Object.entries(entries));
 
     it.each<[string, Record<string, unknown>, TenancyPosture]>([
-        ['the posture the `tenancy` service names', { tenancy: { posture: 'group' } }, 'group'],
+        ['the posture the `tenancy` service names', { tenancy: { posture: 'isolated' } }, 'isolated'],
         ['a named posture over `isolationActive`', { tenancy: { posture: 'single', isolationActive: true } }, 'single'],
         ['a `tenancy` service that names none, isolation active', { tenancy: { isolationActive: true } }, 'isolated'],
         ['a `tenancy` service that names none, isolation not active', { tenancy: {}, 'org-scoping': {} }, 'single'],

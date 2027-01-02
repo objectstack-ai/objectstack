@@ -54,7 +54,7 @@ const CONSTRUCTED: Array<[string, () => unknown, number]> = [
   ['MultiUpdateHookKeyDivergenceError', () => new MultiUpdateHookKeyDivergenceError('customer', ['a', 'b'], 2), 400],
   ['EmptyCredentialWriteError', () => new EmptyCredentialWriteError('datasource', 'secret_key', 'secret'), 400],
   ['SecretRefWriteError', () => new SecretRefWriteError('datasource', 'secret_key'), 400],
-  ['SystemWriteOrganizationRequiredError', () => new SystemWriteOrganizationRequiredError('sys_job', 'group', 'walled-posture'), 500],
+  ['SystemWriteOrganizationRequiredError', () => new SystemWriteOrganizationRequiredError('sys_job', 'isolated', 'walled-posture'), 500],
   ['NamespaceConflictError', () => new NamespaceConflictError('crm', 'pkg_a', 'pkg_b'), 422],
   ['ArtifactObjectNameConflictError', () => new ArtifactObjectNameConflictError('customer', 'pkg_a', 'pkg_b'), 422],
   ['ObjectOwnershipConflictError', () => new ObjectOwnershipConflictError('customer', 'pkg_a', 'pkg_b'), 422],

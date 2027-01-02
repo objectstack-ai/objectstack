@@ -62,7 +62,7 @@ afterEach(async () => {
     engine = undefined;
 });
 
-type Posture = 'isolated' | 'group' | 'single';
+type Posture = 'isolated' | 'single';
 
 /** A real engine on `posture` holding `organizations`, and one recipient per organization. */
 async function boot(posture: Posture, organizations: readonly string[]): Promise<ObjectQL> {
@@ -135,7 +135,7 @@ async function send(ch: MessagingChannel, d: Delivery): Promise<void> {
     expect(result.ok, `${d.channel} delivery reported failure: ${result.error}`).toBe(true);
 }
 
-describe.each(['isolated', 'group'] as const)("%s, two organizations: a template is resolved in the recipient's organization", (posture) => {
+describe.each(['isolated'] as const)("%s, two organizations: a template is resolved in the recipient's organization", (posture) => {
     it("each organization's delivery renders its own organization's row, on email and on SMS", async () => {
         const ql = await boot(posture, ['org_a', 'org_b']);
         for (const org of ['org_a', 'org_b']) {

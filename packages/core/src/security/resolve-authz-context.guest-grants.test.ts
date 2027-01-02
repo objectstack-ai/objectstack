@@ -161,7 +161,7 @@ describe('ADR-0138 D4 item 2 — the guest entry asks ADR-0131 D9\'s predicate, 
     { name: 'two organizations', organizations: [{ id: 'a' }, { id: 'b' }], posture: 'single' as const },
     { name: 'no organization', organizations: [], posture: 'single' as const },
     { name: 'no organization object', organizations: undefined, posture: 'single' as const },
-    { name: 'a wall', organizations: [{ id: ORG }], posture: 'group' as const },
+    { name: 'a wall', organizations: [{ id: ORG }], posture: 'isolated' as const },
   ];
   for (const f of facts) {
     it(`${f.name}: the same decision the predicate gives the same facts`, async () => {

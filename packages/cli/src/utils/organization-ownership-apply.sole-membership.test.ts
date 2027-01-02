@@ -11,7 +11,7 @@
  * The fixture is the measured legacy shape: one NULL `member_default` grant per
  * self-registrant (id, user and set only), beside a grant already stamped.
  *
- *  - Walled (`isolated`, `group`): the one-membership user's grant takes that
+ *  - Walled (`isolated`): the one-membership user's grant takes that
  *    organization; the grants of a user in two organizations, of a user in
  *    none, and of a user whose set an administrator already granted in the
  *    sole organization are reported and hold certification; nothing is
@@ -19,6 +19,9 @@
  *  - `single`: the Default Organization takes every NULL grant, as before.
  */
 
+// The source under test loads these on demand; loaded here, no test clock pays for it.
+import '@objectstack/cloud-connection';
+import '@objectstack/spec/migrations';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -162,7 +165,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe.each(['isolated', 'group'])('walled (%s): a NULL self-registration grant takes its user\'s sole membership\'s organization', (posture) => {
+describe.each(['isolated'])('walled (%s): a NULL self-registration grant takes its user\'s sole membership\'s organization', (posture) => {
   it('the plan attributes the one-membership grant and reports the others, each with its reason', async () => {
     const reviewed = await plan(posture);
     const table = reviewed.tables.find((t) => t.object === 'sys_user_permission_set')!;

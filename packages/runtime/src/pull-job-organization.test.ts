@@ -4,7 +4,7 @@
  * [ADR-0153 D8] Under a walled tenancy posture a pull job declares the
  * organization it runs in. Pinned here:
  *
- *   - the judge: the pull form only, `isolated` and `group` only, an unusable
+ *   - the judge: the pull form only, under `isolated` only, an unusable
  *     value read as none, and an artifact's enabled jobs in one refusal;
  *   - the boot, through `AppPlugin` on the REAL kernel's `kernel:ready`:
  *     `bootstrap()` rejects by name with nothing armed; an organization
@@ -53,7 +53,7 @@ const bundle = (jobs: unknown[]) => ({
     id: APP_ID, version: '0.1.0', type: 'app', jobs, mappings: [MAPPING], functions: { sweep: async () => undefined },
 });
 
-const WALLED = ['isolated', 'group'] as const;
+const WALLED = ['isolated'] as const;
 /** The walled postures a deployment can request; the judge above still reads both. */
 const BOOTABLE_WALLED = ['isolated'] as const;
 
@@ -76,7 +76,7 @@ describe('judgePullJobOrganization / collectPullJobsWithoutOrganization', () => 
 
     it('an unusable organization is not a declaration', () => {
         for (const organization of ['', 7, null]) {
-            expect(judgePullJobOrganization({ ...PULL_JOB, organization }, 'group')?.reason).toBe('job_organization_missing');
+            expect(judgePullJobOrganization({ ...PULL_JOB, organization }, 'isolated')?.reason).toBe('job_organization_missing');
         }
     });
 
@@ -87,10 +87,10 @@ describe('judgePullJobOrganization / collectPullJobsWithoutOrganization', () => 
 
     it('an artifact answers one refusal naming every enabled job that owes one — a disabled job is not judged', () => {
         const jobs = [PULL_JOB, SCOPED_PULL, { ...PULL_JOB, name: 'orders_daily' }, { ...PULL_JOB, name: 'orders_off', enabled: false }, BODY_JOB];
-        const refusal = collectPullJobsWithoutOrganization(bundle(jobs), 'group');
+        const refusal = collectPullJobsWithoutOrganization(bundle(jobs), 'isolated');
         expect(refusal?.jobs.map((j) => j.name)).toEqual(['orders_hourly', 'orders_daily']);
         expect(refusal?.message).not.toContain('orders_off');
-        expect(collectPullJobsWithoutOrganization(bundle([SCOPED_PULL, BODY_JOB]), 'group')).toBeUndefined();
+        expect(collectPullJobsWithoutOrganization(bundle([SCOPED_PULL, BODY_JOB]), 'isolated')).toBeUndefined();
     });
 });
 

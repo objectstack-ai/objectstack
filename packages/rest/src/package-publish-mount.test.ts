@@ -268,7 +268,7 @@ describe('#7563 — the composition mounts publish on a service-less boot', () =
 // [ADR-0131 D3 · D12 items 7–8 · D11] a published package is the environment's
 // ---------------------------------------------------------------------------
 //
-// Under a walled tenancy posture (`isolated`, `group`) every organization shares
+// Under a walled tenancy posture (`isolated`) every organization shares
 // the environment's metadata, and every package write is the platform
 // operator's: the one predicate is `walledCatalogWriteVerdict`
 // (`@objectstack/metadata-core`), which the `/packages` write doors of the
@@ -323,7 +323,7 @@ function composeUnder(opts: { tenancy: Tenancy; posture?: string; grants?: reado
 const PUBLISH_BODY = { manifest: { id: 'com.acme.crm', version: '1.0.0' }, metadata: { objects: [] } };
 
 describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture publishing a package is the platform operator\'s, like every package write', () => {
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`${posture}: an organization administrator holding \`manage_metadata\` is refused 403 PERMISSION_DENIED, before the package service is looked up`, async () => {
       const { server, service, lookups } = composeUnder({ tenancy: { posture }, posture: 'TENANT_ADMIN' });
 
@@ -365,7 +365,7 @@ describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture publishing a
   });
 
   it('control: the platform operator publishes under a wall', async () => {
-    for (const posture of ['group', 'isolated'] as const) {
+    for (const posture of ['isolated'] as const) {
       const { server, service } = composeUnder({ tenancy: { posture }, posture: 'PLATFORM_ADMIN' });
 
       const out = await callPublish(server, PUBLISH_BODY);

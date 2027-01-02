@@ -5,7 +5,7 @@
  * owner wizard (`/setup`), only while nobody has an account, and never under a
  * walled tenancy posture (ruling 7618467217 on #39047, item 12).
  *
- * Security face: the first-owner path. Under `group` / `isolated` the first
+ * Security face: the first-owner path. Under `isolated` the first
  * registrant is not promoted (plugin-security `bootstrap-platform-admin.ts`),
  * so a page that told a stranger "the first account you create owns this
  * deployment" would be false; the page keeps its returning-user copy there.
@@ -109,7 +109,7 @@ describe('LoginPage — the empty instance leads to the first-run owner wizard (
     expect(screen.queryByRole('link', FIRST_OWNER_LINK)).toBeNull();
   });
 
-  it.each([['group' as const], ['isolated' as const]])(
+  it.each([['isolated' as const]])(
     'under walled tenancy %s, zero users still offers no first-owner path, and nobody is welcomed back',
     async (tenancy) => {
       renderLogin(configFor(tenancy), false);

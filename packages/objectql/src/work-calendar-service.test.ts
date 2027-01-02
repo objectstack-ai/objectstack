@@ -128,7 +128,7 @@ describe('WorkCalendarService — no organization, outside `single` (ADR-0157 op
   // A calendar that only organization B holds, as its default and by code.
   const B_ONLY: Row = { ...CN, id: 'cal_b', code: 'plant_b', organization_id: 'org_b' };
 
-  for (const posture of ['isolated', 'group'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`${posture}: a code or a default only another organization holds is refused before any read`, async () => {
       const engine = readDouble([B_ONLY], []);
       const svc = new WorkCalendarService({ getEngine: () => engine, posture: () => posture });

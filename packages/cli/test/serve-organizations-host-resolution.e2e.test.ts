@@ -9,8 +9,8 @@
  * framework workspace. `@objectstack/organizations` is host-supplied — ADR-0132's
  * entitlement boundary forbids any framework package declaring it — so it only
  * ever lives in the served app's `node_modules` and the import could never
- * succeed: EVERY self-hosted deployment with `OS_TENANCY_POSTURE=group` or
- * `isolated` hit the ADR-0093 D5 fail-fast and exited 1, and the only way past
+ * succeed: EVERY self-hosted deployment with `OS_TENANCY_POSTURE=isolated`
+ * hit the ADR-0093 D5 fail-fast and exited 1, and the only way past
  * it was `OS_ALLOW_DEGRADED_TENANCY=1` — i.e. the unwalled state D5 exists to
  * prevent.
  *
@@ -67,7 +67,7 @@ export class OrganizationsPlugin {
   name = 'com.objectstack.organizations';
   type = 'standard';
   version = '0.0.0-fixture';
-  supportedPostures = ['group', 'isolated'];
+  supportedPostures = ['isolated'];
   async init(ctx) {
     ctx.registerService('org-scoping', this);
   }

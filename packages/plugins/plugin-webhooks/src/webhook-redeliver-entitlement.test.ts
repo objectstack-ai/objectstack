@@ -74,7 +74,7 @@ interface Membership {
 interface FixtureOptions {
     readonly security?: SecurityShape;
     /** The `tenancy` service's posture; omitted, no `tenancy` service is registered. */
-    readonly posture?: 'single' | 'isolated' | 'group';
+    readonly posture?: 'single' | 'isolated';
     /** The `sys_member` rows the permission store holds. */
     readonly memberships?: readonly Membership[];
 }
@@ -362,9 +362,9 @@ describe('the redeliver door vets the organization claim against the tenancy pos
             expect(await statusOf(id)).toBe('dead');
         });
 
-        it(`${face}: group — a claim on an organization the caller left is refused, for its rows and for the organization it still belongs to`, async () => {
+        it(`${face}: isolated — a claim on an organization the caller left is refused, for its rows and for the organization it still belongs to`, async () => {
             const { fixture, faces, attempted, statusOf } = await boot({
-                posture: 'group',
+                posture: 'isolated',
                 memberships: [
                     { user_id: ADMIN, organization_id: ORG_B },
                     { user_id: MEMBER, organization_id: ORG_A },

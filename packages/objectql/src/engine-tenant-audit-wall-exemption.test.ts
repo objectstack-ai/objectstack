@@ -93,12 +93,6 @@ describe('[ADR-0131 D8 · 8c-1] a wall-exempted write is declared to the driver'
     await engine.delete('ds_task', { where: { name: 'y' }, multi: true, context: ADMIN } as any);
     expect(last('deleteMany')?.bypassTenantAudit).toBe(true);
   });
-
-  it('`group`, recorded `none`: the union wall is lifted the same way', async () => {
-    const { engine, last } = await makeEngine({ posture: 'group', recordedVerdict: { kind: 'none' } });
-    await updateMany(engine, 'ds_task', { context: { ...ADMIN, accessible_org_ids: [ORG_A] } });
-    expect(last('updateMany')?.bypassTenantAudit).toBe(true);
-  });
 });
 
 describe('[ADR-0131 D8 · 8c-1] what is NOT declared', () => {

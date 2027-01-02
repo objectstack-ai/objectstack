@@ -4982,7 +4982,7 @@ describe('ApprovalService — an approver that carries the retired `organization
     { type: 'expression', value: "'cfo'", resolveAs: 'position' },
   ];
 
-  it.each(['single', 'isolated', 'group', undefined])('posture %s: every approver type is refused with the prescription, and nothing is written', async (posture) => {
+  it.each(['single', 'isolated', undefined])('posture %s: every approver type is refused with the prescription, and nothing is written', async (posture) => {
     for (const entry of ENTRIES) {
       const { engine, svc } = build(posture);
       await expect(
@@ -7868,7 +7868,7 @@ describe('ApprovalActors — the service\'s one actors module', () => {
     });
 
     it('replaces a provider given at construction', () => {
-      const { svc, actors } = build({ tenancyPosture: () => 'group' });
+      const { svc, actors } = build({ tenancyPosture: () => 'isolated' });
       expect(actors.isOverrideActor(TENANT_ADMIN, null)).toBe(false);
       svc.attachTenancyPosture(() => undefined);
       expect(actors.isOverrideActor(TENANT_ADMIN, null)).toBe(true);

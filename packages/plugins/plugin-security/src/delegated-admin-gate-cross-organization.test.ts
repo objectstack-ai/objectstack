@@ -8,7 +8,7 @@
  *
  * `sys_business_unit.name` carries no uniqueness (the object's only unique
  * index is `(code, organization_id)`), so in a single-database multi-org
- * posture — ADR-0105 D1 `group` / `isolated`, which ADR-0132 ships open — two
+ * posture — ADR-0105 D1 `isolated`, which ADR-0132 ships open — two
  * organizations may each hold a unit called `sales`. The gate looked the
  * anchor up by NAME alone under a bare `{ isSystem: true }` context, which
  * carries no tenant: the engine threads a tenant to the driver only when

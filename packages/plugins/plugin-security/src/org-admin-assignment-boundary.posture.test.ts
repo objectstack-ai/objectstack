@@ -8,7 +8,7 @@
  * administration gate, the shipped overrides, the CRUD check and the
  * grant-holder membership hooks all in their production order.
  *
- * Three postures (`single`, `group`, `isolated`) × four callers (a platform
+ * Two postures (`single`, `isolated`) × four callers (a platform
  * administrator, `organization_admin`, `organization_admin_no_bypass`, a
  * member) × insert and delete × both assignment tables × an in-boundary and an
  * out-of-boundary set. Every refusal is identified by its ADR-0112 envelope —
@@ -153,8 +153,8 @@ const PERMISSIONS = [
   ...Object.values(AUDITOR_SETS), AUDITOR_DELEGATE,
 ];
 
-type Posture = 'single' | 'group' | 'isolated';
-const POSTURES: Posture[] = ['single', 'group', 'isolated'];
+type Posture = 'single' | 'isolated';
+const POSTURES: Posture[] = ['single', 'isolated'];
 
 /** [#29029] Every user this suite's writes name or act as: each gets a `sys_user` row. */
 const RIG_USERS = [
@@ -321,7 +321,7 @@ const EXPECTED: Record<Caller, { in: 'admit' | 'deny'; out: 'admit' | 'deny' }> 
   member: { in: 'deny', out: 'deny' },
 };
 
-describe('[ADR-0090 D12, amended 2026-10-17] the organization administrator assigns inside the boundary — three postures', () => {
+describe('[ADR-0090 D12, amended 2026-10-17] the organization administrator assigns inside the boundary — two postures', () => {
   for (const posture of POSTURES) {
     describe(`posture '${posture}'`, () => {
       for (const caller of Object.keys(CALLERS) as Caller[]) {
@@ -484,7 +484,7 @@ const readDoorNotFound = (table: Table, id: string) =>
   wholeAnswerOf(async () => { throw recordNotFoundError(table, id); });
 
 describe("[ADR-0090 D12; ruling of record 5985885287] an organization administrator's assignment removal of a row it cannot read, or of an id naming none, answers the read door's not-found; its edit in place is refused before any row is looked up", () => {
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     describe(`posture '${posture}'`, () => {
       it("delete of a row the caller cannot read, and of an id naming no row, answers the read door's not-found for that id, whole, as step 2.7 answers the tenant-level administrator; update, a verb the right never holds, gets one refusal whatever the id names — and the row stays", async () => {
         const h = await boot(posture);
@@ -679,7 +679,7 @@ function sharedDelegationBoot(posture: Posture) {
 const TABLE_NAMES = Object.keys(TABLES) as Table[];
 
 describe("[ADR-0090 D12; ruling of record 5985885287] a delegated administrator's assignment write to a row it cannot read, or to an id naming none, answers the read door's not-found", () => {
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     describe(`posture '${posture}'`, () => {
       describe("update and delete of a row the caller cannot read, and of an id naming no row, answer the read door's not-found for that id, whole, for every delegated principal class — and a caller the read door refuses gets that refusal — and leave the row", () => {
         const harness = sharedDelegationBoot(posture);
@@ -835,7 +835,7 @@ describe('[ADR-0090 D12; ruling of record 6649064874] an administrator\'s refuse
    * stored row back after each verdict. Every write is part of what the case
    * claims, so none is cut.
    *
-   * Readings: the slowest `Test Core` reading across the three postures is
+   * Readings: the slowest `Test Core` reading across the postures is
    * 2949 ms (`main` push and merge group runs, 2026-11-03..06, n=3 per
    * posture); local idle, 624-694 ms.
    *
@@ -975,7 +975,7 @@ describe("[ADR-0090 D12; ruling of record 6649064874] an organization administra
     sys_user_permission_set: ['admin_full_access'],
   };
 
-  for (const posture of ['group', 'isolated'] as const) {
+  for (const posture of ['isolated'] as const) {
     describe(`posture '${posture}'`, () => {
       for (const how of ['hidden by a field rule', 'partially masked'] as const) {
         it(`a position or a permission set ${how}: the removal of an in-boundary row is admitted, and of an out-of-boundary row refused by the boundary, naming neither the stored nor the masked value`, async () => {

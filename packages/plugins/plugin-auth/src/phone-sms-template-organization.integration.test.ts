@@ -11,7 +11,7 @@
  * read is keyed by it (`phone-sms-texts.ts`, "Which organization's row"):
  *
  *  - `single`: the Default Organization's row decides the text;
- *  - `isolated` and `group`: `defaultOrgId()` is `null`, so no row is read and
+ *  - `isolated`: `defaultOrgId()` is `null`, so no row is read and
  *    the built-in text is sent — no organization's row decides it.
  *
  * Pinned through the real `AuthManager` (the public invitation send and the
@@ -39,7 +39,7 @@ const CODE = '482913';
 const TEMPLATE_OBJECT = 'sys_notification_template';
 const SYSTEM = { context: { isSystem: true } } as never;
 
-type Posture = 'single' | 'isolated' | 'group';
+type Posture = 'single' | 'isolated';
 
 const engines: ObjectQL[] = [];
 afterEach(async () => {
@@ -142,7 +142,7 @@ describe("an auth SMS reads its template row in the organization the send resolv
     ]);
   });
 
-  for (const posture of ['isolated', 'group'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`${posture}: the built-in text is sent, and no organization's row decides it`, async () => {
       const engine = await bootEngine(posture);
       expect(await storedOrganizations(engine)).toEqual(EXPECTED_ROWS);

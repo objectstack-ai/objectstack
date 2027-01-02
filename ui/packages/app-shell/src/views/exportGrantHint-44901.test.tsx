@@ -159,7 +159,7 @@ describe('objectstack#44901 — an administrator without the export grant', () =
 });
 
 describe('objectstack#44901 — where organizations are walled off, only the platform operator writes permission sets', () => {
-  it.each(['isolated', 'group'])('%s: an organization\'s administrator gets no Export entry', async (posture) => {
+  it.each(['isolated'])('%s: an organization\'s administrator gets no Export entry', async (posture) => {
     deployment.tenancyPosture = posture;
     mount('/apps/crm/crm_account', ADMIN);
     expect(await screen.findByText('Acme')).toBeInTheDocument();

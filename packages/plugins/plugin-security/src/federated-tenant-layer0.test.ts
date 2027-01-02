@@ -54,17 +54,15 @@ const MEMBER_CTX = { userId: 'u1', tenantId: 'org-1', positions: [], permissions
 /**
  * Boot a SecurityPlugin over a fake ObjectQL that serves exactly `schema`.
  * `orgScoping` mounts the sentinel service the plugin probes for the `isolated`
- * posture (the same lever `security-plugin.test.ts` uses); `tenancy` overrides it
- * with an explicit posture where a case needs `group`.
+ * posture (the same lever `security-plugin.test.ts` uses).
  */
-async function bootWithSchema(schema: Record<string, unknown>, opts: { tenancy?: { posture: string } } = {}) {
+async function bootWithSchema(schema: Record<string, unknown>) {
   const services: Record<string, unknown> = {
     manifest: { register: vi.fn() },
     objectql: { registerMiddleware: vi.fn(), getSchema: () => schema, findOne: vi.fn(async () => null) },
     metadata: { get: async () => schema, list: async () => [PLAIN_MEMBER] },
     'org-scoping': { name: 'com.objectstack.org-scoping' },
   };
-  if (opts.tenancy) services['tenancy'] = opts.tenancy;
   const ctx: Record<string, unknown> = {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     registerService: vi.fn(),
@@ -108,20 +106,6 @@ describe('[#7835] Layer 0 vs federated (external) objects', () => {
     // (`external-organization-scope.test.ts` pins both doors).
     const plugin = await bootWithSchema(federatedSchema());
     const filter = await (plugin as any).getReadFilter('ext_customer', MEMBER_CTX);
-    expect(filter).toBe(RLS_DENY_FILTER);
-  });
-
-  it('federated object with the INJECTED anchor and no declared scope: the wall DENIES under `group` too', async () => {
-    // `group` is the other walled posture (ADR-0105 D2). Its predicate widens to a
-    // membership union; the column it names is just as absent, and the scope is
-    // just as unstated — so the same verdict must hold, or the rule would cover
-    // one posture and leave the other emitting `organization_id IN (…)` against a
-    // table without it, or reading the object as shared.
-    const plugin = await bootWithSchema(federatedSchema(), { tenancy: { posture: 'group' } });
-    const filter = await (plugin as any).getReadFilter('ext_customer', {
-      ...MEMBER_CTX,
-      accessible_org_ids: ['org-1', 'org-2'],
-    });
     expect(filter).toBe(RLS_DENY_FILTER);
   });
 

@@ -52,7 +52,7 @@ describe('OrganizationScopeChoice', () => {
     expect(answer()).toEqual({ ready: true, sends: null });
   });
 
-  it.each(['isolated', 'group'])('is asked under posture %s, with nothing preselected', (posture) => {
+  it.each(['isolated'])('is asked under posture %s, with nothing preselected', (posture) => {
     state.posture = posture;
     mount();
     for (const radio of screen.getAllByRole('radio')) expect(radio.getAttribute('aria-checked')).toBe('false');

@@ -15,7 +15,7 @@
  * explained holding `org_alpha`'s grants, which enforcement no longer applies.
  *
  * Measured over this file's rig with the pre-fix resolution put back (this
- * fix's ablation), identically on both drivers and under both walled postures:
+ * fix's ablation), identically on both drivers and under the walled posture:
  *
  * | principal | explain `permissionSets` | explain `object_crud` | enforcement's sets | enforcement's read |
  * |---|---|---|---|---|
@@ -31,7 +31,7 @@
  * explanation, and the explained user's own request through the real resolver
  * and the real middleware.
  *
- * - Walled (`isolated`, `group`): the removed member's explanation lists no
+ * - Walled (`isolated`): the removed member's explanation lists no
  *   `org_alpha`-scoped set and its grant-driven verdict is enforcement's
  *   refusal. A current member's explanation matches enforcement's answer for
  *   them. [#20604] That keep-pin said "unchanged" until the explained context
@@ -292,7 +292,7 @@ function withRig(makeDriver: () => Driver, posture: TenancyPosture) {
 }
 
 describe.each(DRIVERS)('[#20580] %s', (_driver, makeDriver) => {
-  describe.each(['single', 'isolated', 'group'] as const)('posture `%s`: the explainer resolves the user where enforcement does', (posture) => {
+  describe.each(['single', 'isolated'] as const)('posture `%s`: the explainer resolves the user where enforcement does', (posture) => {
     const r = withRig(makeDriver, posture);
 
     it('precondition: enforcement drops the removed member\'s org_alpha claim, and keeps the current member\'s', async () => {

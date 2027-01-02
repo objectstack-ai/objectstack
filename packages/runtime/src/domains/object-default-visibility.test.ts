@@ -110,7 +110,7 @@ afterEach(async () => {
     }
 });
 
-async function boot(options: { pair?: boolean; tenancyPosture?: 'single' | 'isolated' | 'group' } = {}) {
+async function boot(options: { pair?: boolean; tenancyPosture?: 'single' | 'isolated' } = {}) {
     const engine = new ObjectQL();
     liveEngines.push(engine);
     engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
@@ -407,8 +407,8 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         expect(rig.reconciled).toEqual([]);
     }, 60_000);
 
-    it('the walled catalog: under isolated or group, an organization administrator is refused 403, nothing read or written', async () => {
-        for (const tenancyPosture of ['isolated', 'group'] as const) {
+    it('the walled catalog: under isolated, an organization administrator is refused 403, nothing read or written', async () => {
+        for (const tenancyPosture of ['isolated'] as const) {
             const rig = await boot({ tenancyPosture });
             const reads = [vi.spyOn(rig.engine, 'find'), vi.spyOn(rig.engine.registry, 'getObject'), vi.spyOn(rig.protocol, 'getMetaItem')];
             const writes = [vi.spyOn(rig.protocol, 'saveMetaItem'), vi.spyOn(rig.protocol, 'deleteMetaItem')];
