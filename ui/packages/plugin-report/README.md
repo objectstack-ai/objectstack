@@ -457,6 +457,8 @@ stored old-shape document now.
 report drawn live on the left, five settings on the right (report type, data
 source with 「+ Filter」 under it, measure, grouping, chart), and under them the
 filters the report gives its reader, where the host offers dimensions for it.
+On a phone the report is on top, at a height of its own, and the settings scroll
+under it.
 There is no "Generate" button — every pick rewrites the report document and the preview
 draws it again; while a required piece is missing, the preview names it and
 that section's picker opens by itself.

@@ -8,8 +8,7 @@
  *
  * `datasource.pool` is declared, strict, documented, and honoured by exactly
  * the arms that build a pooled client: `postgres` / `mysql` hand
- * `buildSqlPool(spec)` to `SqlDriver`, and `mongo` maps `min`/`max` onto the
- * MongoClient's `minPoolSize`/`maxPoolSize`. The `sqlite` and `sqlite-wasm`
+ * `buildSqlPool(spec)` to `SqlDriver`. The `sqlite` and `sqlite-wasm`
  * arms never received it at all — `resolveSqliteDriver` has no pool option and
  * `SqliteWasmDriver` does not take one — so a datasource that sized its pool
  * got the driver's own single connection and no indication whatsoever.
@@ -54,39 +53,16 @@
  * while `memory`'s is that there is no connection to pool at all. Different
  * reasons, same verdict — hence one set, one message per arm.
  *
- * ## `turso` joined the set, and `mongodb`'s two timeouts became per-KEY (#7243)
+ * ## `turso` joined the set (#7243)
  *
- * #6214's ledger pass read every arm and found the two faces this set did not
- * cover. Measured on `origin/main` before this change:
+ * Whole-arm, with no fork by url mode (maintainer ruling 2026-08-11). Local mode
+ * (`file:` / `:memory:`) is literally the better-sqlite3 engine this set already
+ * rejects for; remote mode (`libsql://`) has no connection pool either, only a
+ * `concurrency` cap on in-flight requests.
  *
- * ```text
- * turso   + pool{min:3,max:9,idleTimeoutMillis:30000}   `spec.pool` never read by the arm at all
- * mongodb + pool{max:20,idleTimeoutMillis:30000,connectionTimeoutMillis:3000}
- *                                driver config {"url":…,"database":"orders","maxPoolSize":20}
- * ```
- *
- * The mongodb line is the harder failure of the two: it is HALF-effective. The
- * author sizing a pool sees `max` take effect and has every reason to believe
- * the timeouts did too, when they were dropped on the floor.
- *
- * Maintainer ruling 2026-08-11, both halves:
- *
- *  1. `turso` joins the set **whole-arm**, with no fork by url mode. Local mode
- *     (`file:` / `:memory:`) is literally the better-sqlite3 engine this set
- *     already rejects for; remote mode (`libsql://`) has no connection pool
- *     either, only a `concurrency` cap on in-flight requests. The fork buys
- *     complexity and serves no measured consumer.
- *  2. mongodb's two unread timeout keys are **rejected loudly, not wired**.
- *     `MongoClient` does have `maxIdleTimeMS` / `connectTimeoutMS`, so this one
- *     *could* have been implemented — and that is exactly why it needed the
- *     ruling. Wiring it is pull-less behaviour-surface expansion with no
- *     measured consumer; rejection keeps declared = enforced and tells the
- *     author immediately. Wire them later iff real demand appears.
- *
- * That second half is a NEW SHAPE for this module: a rejection scoped to
- * individual keys rather than to the whole block, because `min` / `max` on
- * `mongodb` are honoured and must keep working. See
- * {@link POOL_UNREAD_KEYS_BY_DRIVER}.
+ * The same ruling added a second gate, for single keys of a block the driver
+ * otherwise read. MongoDB was the only driver that half-read one, and the gate
+ * left with it: every driver now reads the whole block or none of it.
  *
  * ## Where the boundary is, deliberately
  *
@@ -117,16 +93,13 @@ export const POOL_UNSUPPORTED_DRIVER_IDS = ['memory', 'sqlite', 'sqlite-wasm', '
 export type PoolUnsupportedDriverId = (typeof POOL_UNSUPPORTED_DRIVER_IDS)[number];
 
 /**
- * Does this driver id read a declared `datasource.pool` **at all**?
+ * Does this driver id read a declared `datasource.pool`?
  *
- * `true` for the pooled built-ins (`postgres` / `mysql` / `mongodb`) **and** for
- * every id outside the built-in table — an unknown id is not ours to judge, so
- * it is left alone rather than rejected against a contract we do not ship.
- *
- * ⚠️ "At all" is the whole precision of this predicate, and since #7243 it is
- * load-bearing: `mongodb` answers `true` while reading only `min` / `max`. Use
- * {@link unreadPoolKeys} for the per-key question — a `true` here does NOT mean
- * every declared key lands.
+ * `true` for the pooled built-ins (`postgres` / `mysql`) **and** for every id
+ * outside the built-in table — an unknown id is not ours to judge, so it is left
+ * alone rather than rejected against a contract we do not ship.
+ * `mongodb` answers `true` too, and the answer is never used: that driver is
+ * retired, and the refusal that names its replacement is the one it meets.
  *
  * `turso` answered `true` until #7243, first via the unknown-id branch and,
  * after commit e2798fab7 made it a builtin, via "not in the rejected set" — both wrong the
@@ -226,114 +199,7 @@ export function unsupportedPoolMessage(driver: string, datasourceName?: string):
   return (
     `${subject} declares a \`pool\` block, but the '${driver}' driver does not read it: ${reason} ` +
     `Remove \`pool\` from this datasource declaration; it stays meaningful on the pooled drivers ` +
-    `(postgres / mysql / mongodb).`
-  );
-}
-
-/**
- * Keys of `datasource.pool` that a driver which DOES read the block still never
- * takes out of it — the half-effective case (#7243).
- *
- * One entry today. The `mongodb` arm maps `min` / `max` onto the MongoClient's
- * `minPoolSize` / `maxPoolSize` and reads nothing else, so a declaration of
- * `pool: { max: 20, idleTimeoutMillis: 30000 }` had `max` take effect while the
- * timeout vanished — measured on `origin/main` as driver config
- * `{"url":…,"database":"orders","maxPoolSize":20}`. That is worse than the whole
- * -block silence the set above closes, because the author's evidence that their
- * pool config "works" is real, and only half of it.
- *
- * The whole-block set could not express this: rejecting `mongodb` there would
- * throw away `min` / `max`, which ARE honoured. Hence a second, narrower gate —
- * and deliberately a DATA table rather than a per-arm `if`, so the fix for the
- * next arm that half-reads the block is one line here and inherits all three
- * doors.
- *
- * ⚠️ Every key listed here must be one this driver truly does not read; the
- * pin in `datasource-pool-support.test.ts` re-derives mongodb's list from the
- * factory arm's own source so the table cannot drift away from the code once
- * someone wires a key up.
- */
-export const POOL_UNREAD_KEYS_BY_DRIVER: Readonly<Record<string, readonly string[]>> = {
-  mongodb: ['idleTimeoutMillis', 'connectionTimeoutMillis'],
-};
-
-/**
- * WHY the listed keys reach nothing on that arm — one clause per driver id, for
- * the same reason {@link POOL_UNSUPPORTED_REASONS} is per-arm: a borrowed
- * explanation sends the author looking for a knob that does not exist.
- */
-const POOL_UNREAD_KEY_REASONS: Readonly<Record<string, string>> = {
-  mongodb:
-    `the mongodb arm takes \`min\` / \`max\` out of the block and maps them onto the MongoClient's ` +
-    `\`minPoolSize\` / \`maxPoolSize\` — and nothing else, so the rest of the block reaches no ` +
-    `connection. This rejection is deliberate: the platform refuses a declaration it would ` +
-    `otherwise drop in silence, which is what made this one hard to see (\`max\` took effect, so ` +
-    `the config looked honoured).`,
-};
-
-/**
- * What SURVIVES the edit, per arm — the clause the whole-block message cannot
- * have, because there the whole block goes. Telling a mongo author to "remove
- * `pool`" would delete two keys that are honoured, so the message has to say
- * which part of their declaration is still doing something.
- */
-const POOL_UNREAD_KEY_TAILS: Readonly<Record<string, string>> = {
-  mongodb:
-    '`min` / `max` stay meaningful here, and the timeouts stay meaningful on the knex-pooled '
-    + 'drivers (postgres / mysql).',
-};
-
-/** `` `a` ``, `` `a` and `b` ``, `` `a`, `b` and `c` `` — for a list of key names. */
-function formatKeyList(keys: readonly string[]): string {
-  const quoted = keys.map((k) => `\`${k}\``);
-  if (quoted.length <= 1) return quoted[0] ?? '';
-  return `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`;
-}
-
-/**
- * Which of this datasource's declared `pool` keys does its driver never read?
- *
- * Empty for every driver outside {@link POOL_UNREAD_KEYS_BY_DRIVER} — including
- * the ones rejected whole-block above, whose verdict is not this gate's, and
- * every id the platform ships no contract for. Order follows the table, not the
- * author's key order, so one declaration always produces one message.
- */
-export function unreadPoolKeys(driver: unknown, pool: unknown): readonly string[] {
-  const id = resolveDriverId(driver);
-  if (!id) return [];
-  const unread = POOL_UNREAD_KEYS_BY_DRIVER[id];
-  if (!unread || !isPoolDeclared(pool)) return [];
-  const declared = pool as Record<string, unknown>;
-  return unread.filter((key) => declared[key] !== undefined);
-}
-
-/**
- * The rejection text for `pool` keys the driver reads nothing out of.
- *
- * Same voice as {@link unsupportedPoolMessage}: name the datasource, name the
- * offending keys, say the rejection is deliberate, give the one edit that fixes
- * it, and offer no escape hatch and no "use another driver" advice. It differs
- * in one respect only — it says what STAYS, because on this arm most of the
- * block is honoured and telling the author to delete `pool` would be wrong.
- */
-export function unreadPoolKeysMessage(
-  driver: string,
-  keys: readonly string[],
-  datasourceName?: string,
-): string {
-  const subject = datasourceName ? `Datasource '${datasourceName}'` : 'This datasource';
-  const id = resolveDriverId(driver);
-  const list = formatKeyList(keys);
-  const them = keys.length > 1 ? 'them' : 'it';
-  const reason =
-    (id && POOL_UNREAD_KEY_REASONS[id])
-    ?? `nothing in the arm reads ${them}, so ${them} reaches no connection.`;
-  const tail =
-    (id && POOL_UNREAD_KEY_TAILS[id])
-    ?? `the rest of the block is unaffected.`;
-  return (
-    `${subject} declares ${list} in its \`pool\` block, but the '${driver}' driver does not read ` +
-    `${them}: ${reason} Remove ${list} from this datasource's \`pool\`; ${tail}`
+    `(postgres / mysql).`
   );
 }
 
@@ -341,13 +207,6 @@ export function unreadPoolKeysMessage(
  * The rejection for one datasource declaration, or `undefined` when there is
  * nothing to reject. Never throws — callers that want the throw use
  * {@link assertDatasourcePoolSupported}.
- *
- * Two gates, in this order: the whole block first (the driver reads none of
- * it), then the individual keys (the driver reads the block but not these).
- * They cannot both fire — a driver in {@link POOL_UNSUPPORTED_DRIVER_IDS} has no
- * entry in {@link POOL_UNREAD_KEYS_BY_DRIVER} — and the order says which message
- * an author gets if one ever did: the block-level one, because deleting the
- * block is the larger edit that subsumes the other.
  */
 export function unsupportedPoolIssue(input: {
   driver: string;
@@ -358,8 +217,6 @@ export function unsupportedPoolIssue(input: {
   if (!driverReadsDeclaredPool(input.driver)) {
     return unsupportedPoolMessage(input.driver, input.name);
   }
-  const unread = unreadPoolKeys(input.driver, input.pool);
-  if (unread.length > 0) return unreadPoolKeysMessage(input.driver, unread, input.name);
   return undefined;
 }
 

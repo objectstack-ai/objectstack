@@ -4680,13 +4680,10 @@ export class AnalyticsService implements IAnalyticsService {
       await answerFilterOptionLabels(options.filterOptionLabels, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
     }
     if (labelDeps && options?.notAnOption) {
-      await answerNotAnOption(options.notAnOption, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
+      const columns = { baseObject: dataset.object, dimensions: dataset.dimensions, columnObjectOfField };
+      await answerNotAnOption(options.notAnOption, columns, labelDeps, mayTell, this.logger);
       // [#47764] …and those that are the id of no record the caller can read.
-      await answerReferenceValues(
-        options.notAnOption,
-        { baseObject: dataset.object, dimensions: dataset.dimensions, columnObjectOfField },
-        labelDeps, resolveScope, context, mayTell, this.logger,
-      );
+      await answerReferenceValues(options.notAnOption, columns, labelDeps, resolveScope, context, mayTell, this.logger);
     }
 
     this.enrichResultColumns(result, dataset, selection, context, options?.labelLocale);

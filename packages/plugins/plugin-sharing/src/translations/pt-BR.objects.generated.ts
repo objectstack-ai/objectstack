@@ -66,7 +66,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "Concedido via",
-        help: "Nome da regra / ID da equipe quando source != manual"
+        help: "A regra de compartilhamento ou a equipe de onde vem este acesso. Vazio quando alguém compartilhou o registro manualmente."
       },
       granted_by: {
         label: "Concedido por",
@@ -144,7 +144,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "Tipo de destinatário",
-        help: "Quem recebe o acesso. Escolher uma equipe, unidade de negócios, cargo ou fila dá acesso a todos que estão nela. \"Unidade de negócios e subordinadas\" também cobre todas as unidades abaixo da escolhida. \"Usuário do registro\" compartilha cada registro com o usuário ou usuários guardados em um dos próprios campos dele — informe esse campo como destinatário.",
+        help: "Quem recebe o acesso. \"Usuário\" o dá a uma única pessoa. \"Equipe\", \"Unidade de negócios\", \"Cargo\" e \"Fila\" o dão a todos que estão no item escolhido, e \"Unidade de negócios e subordinadas\" também cobre todas as unidades abaixo dela. \"Usuário do registro\" compartilha cada registro com o usuário ou usuários guardados em um dos próprios campos dele — informe esse campo como destinatário. Quando são oferecidas, \"Unidade de negócios do registro\" compartilha cada registro com todos da unidade de negócios guardada em um dos próprios campos dele, e \"Unidade de negócios do registro e subordinadas\" também cobre todas as unidades abaixo dela.",
         options: {
           user: "Usuário",
           team: "Equipe",
@@ -263,7 +263,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       email_allowlist: {
         label: "Lista de e-mails permitidos",
-        help: "Endereços em minúsculas verificados quando audience=email"
+        help: "Somente para o público \"E-mails específicos\": os endereços para os quais este link funciona."
       },
       password_hash: {
         label: "Hash da senha",

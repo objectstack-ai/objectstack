@@ -46,18 +46,31 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "차단 원인",
-        help: "플랫폼이 이 사용자를 비활성화한 이유입니다(플랫폼이 비활성화한 경우에 기록). AI 서비스 계정 정지됨: 계정이 정지되었으며, 정지할 때 입력한 설명(있는 경우)은 차단 사유에 기록됩니다. 책임자가 조직을 떠남, 책임자가 디렉터리에 의해 비활성화됨, 책임자가 관리자에 의해 차단됨: 책임자 때문에 계정이 정지되었습니다. 디렉터리에 의해 비활성화됨: 조직의 디렉터리(SCIM)가 사용자를 비활성화하거나 삭제했습니다. 관리자가 차단한 경우에는 비어 있으며, 이유는 차단 사유에 있습니다.",
+        help: "플랫폼이 이 사용자를 비활성화한 이유입니다(플랫폼이 비활성화한 경우에 기록). AI 서비스 계정 정지됨: 계정이 정지되었으며, 정지할 때 입력한 설명(있는 경우)은 차단 사유에 기록됩니다. 책임자가 조직을 떠남, 책임자가 디렉터리에 의해 비활성화됨, 책임자가 관리자에 의해 차단됨: 책임자 때문에 계정이 정지되었습니다. 디렉터리에 의해 비활성화됨: 조직의 디렉터리(SCIM)가 사용자를 비활성화하거나 삭제했습니다. 디렉터리 동기화로 비활성화됨: 연결된 조직 디렉터리의 동기화에서 해당 사용자가 떠났거나 그곳에서 비활성화된 것으로 확인되었거나, 하루 동안 찾지 못했습니다. 관리자가 차단한 경우에는 비어 있으며, 이유는 차단 사유에 있습니다.",
         options: {
           service_account_suspended: "AI 서비스 계정 정지됨",
           owner_left: "책임자가 조직을 떠남",
           owner_deactivated: "책임자가 디렉터리에 의해 비활성화됨",
           owner_banned: "책임자가 관리자에 의해 차단됨",
-          scim_deactivated: "디렉터리에 의해 비활성화됨"
+          scim_deactivated: "디렉터리에 의해 비활성화됨",
+          directory_sync_disabled: "디렉터리 동기화로 비활성화됨"
         }
       },
       ban_expires: {
         label: "차단 만료",
         help: "설정하면 이 시각에 차단이 자동으로 해제됩니다."
+      },
+      ban_ended_at: {
+        label: "마지막 차단 종료 시각",
+        help: "이 사용자의 마지막 차단이 끝난 시각 또는 현재 차단이 만료되는 시각입니다. 디렉터리 동기화가 설정한 차단은 포함하지 않습니다."
+      },
+      ban_lifted_at: {
+        label: "차단 수동 해제 시각",
+        help: "마지막 차단을 누군가 직접 해제한 시각입니다. 차단이 저절로 만료된 경우 비어 있으며, 디렉터리 동기화가 아닌 다음 차단 시 지워집니다."
+      },
+      directory_disable_lifted_at: {
+        label: "동기화 비활성화 해제 시각",
+        help: "디렉터리 동기화가 설정한 차단을 누군가 직접 해제한 시각입니다. 동기화가 아닌 다음 차단 시 지워집니다."
       },
       failed_login_count: {
         label: "로그인 실패 횟수",
@@ -378,6 +391,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "상사 설정",
         description: "이 사용자의 상사를 설정합니다. 보고 체계에 따라 이 사용자의 요청을 누가 승인할지 정해지고, 상사는 부하 직원의 레코드를 볼 수 있습니다.",
         successMessage: "상사 업데이트됨",
+        outcomeMessages: {
+          manager_banned: "상사를 업데이트했지만 새 상사는 차단된 상태입니다. 차단되어 있는 동안에는 이 사용자의 요청에 대한 승인을 요청받지 않습니다."
+        },
         params: {
           managerId: {
             label: "상사",
@@ -713,6 +729,22 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       previous_password_hashes: {
         label: "이전 비밀번호 해시",
         help: "이전 비밀번호의 해시(JSON)로, 비밀번호 재사용을 막는 데에만 쓰입니다. 보관하는 개수는 설정 ‘비밀번호 기록(재사용 금지)’에서 정합니다. 시스템이 관리합니다."
+      },
+      held_at: {
+        label: "로그인 보류 시작 시각",
+        help: "조직 디렉터리에 해당 사용자가 더 이상 없을 수 있어 이 로그인 방법을 사용할 수 없게 된 시각입니다. 비어 있으면 보류되지 않은 것입니다."
+      },
+      held_by: {
+        label: "로그인을 보류한 사람",
+        help: "이 로그인 방법을 보류한 플랫폼 관리자의 ID입니다. 디렉터리 동기화가 스스로 보류한 경우 비어 있습니다."
+      },
+      hold_notice_at: {
+        label: "보류 알림 시각",
+        help: "디렉터리 동기화가 이 보류에 대해 플랫폼 관리자에게 마지막으로 알린 시각입니다."
+      },
+      hold_return_from: {
+        label: "복귀 기한 기산일",
+        help: "이 보류 중에 디렉터리 동기화가 계정을 비활성화한 뒤 자동 복귀 30일을 세기 시작하는 날입니다."
       }
     },
     _views: {
@@ -1438,7 +1470,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "사업부 내 기능",
-        help: "`lead`는 일상 업무의 책임자이며, `deputy`는 승인 라우팅에서 리더를 대신할 수 있습니다.",
+        help: "이 사람이 사업부에서 맡은 역할입니다. \"리더\"는 일상 업무를 책임지고, \"대리\"는 그다음 책임자이며, 나머지는 모두 \"구성원\"입니다.",
         options: {
           member: "구성원",
           lead: "리더",
@@ -3659,7 +3691,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "보낸 시각",
-        help: "상태가 \"sent\"로 바뀔 때 설정됩니다"
+        help: "메시지를 보낸 시각입니다. 보내기 전에는 비어 있습니다."
       },
       related_object: {
         label: "관련 객체",
@@ -3745,7 +3777,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "보낸 시각",
-        help: "상태가 \"sent\"로 바뀔 때 설정됩니다"
+        help: "메시지를 보낸 시각입니다. 보내기 전에는 비어 있습니다."
       },
       related_object: {
         label: "관련 객체",
@@ -4513,7 +4545,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "사용자",
-        help: "scope=user일 때의 소유 사용자이며, 그 외에는 null입니다."
+        help: "\"범위\"가 \"사용자\"일 때 이 설정이 속한 사용자입니다. 그 외에는 비어 있습니다."
       },
       value: {
         label: "값",
@@ -4977,7 +5009,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "상태",
-        help: "활성(`active`) 키는 플러그인 서명을 검증합니다. 취소됨(`revoked`) 키는 이름으로 거부되며 다시 활성화되지 않습니다.",
+        help: "\"활성\" 키는 플러그인 서명을 검증합니다. \"취소됨\" 키는 이름으로 거부되며 다시 활성화되지 않습니다.",
         options: {
           active: "활성",
           revoked: "취소됨"
@@ -5098,7 +5130,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "반영 시각",
-        help: "시드 로더가 이 조직에서 이 키를 처음 기록한 시각입니다."
+        help: "초기 데이터 로드가 이 조직에서 이 키의 레코드를 마지막으로 만든 시각 또는 이미 있던 레코드를 처음 찾은 시각입니다."
       }
     }
   },

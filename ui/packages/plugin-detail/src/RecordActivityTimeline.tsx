@@ -38,8 +38,8 @@ import { RichTextCommentInput } from './RichTextCommentInput';
 import { CommentAttachment, type Attachment } from './CommentAttachment';
 import { CommentBody } from './CommentAuthorControls';
 import { CommentMentionLabelsContext, commentLine, knownMentionLabels } from './comments/CommentText';
-import { formatDate, toDisplayDate, toDisplayDay } from '@object-ui/core';
-import { useDisplayLocale, useLocalization } from '@object-ui/i18n';
+import { formatDate, getRecordDisplayName, toDisplayDate, toDisplayDay } from '@object-ui/core';
+import { useDisplayLocale, useLocalization, useObjectLabel } from '@object-ui/i18n';
 import { AgentRunLinkContext, useRecordContext } from '@object-ui/react';
 import { useDetailTranslation } from './useDetailTranslation';
 import { formatCommentTime } from './comments/commentTime';
@@ -63,6 +63,7 @@ import {
   fieldHistoryOf,
   isFieldHistoryEntry,
   isRecordCreationEntry,
+  isRecordRestoreEntry,
   filterTimelineStream,
   isSystemStreamEntry,
   timelineStreamFilters,
@@ -740,9 +741,24 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
   // Each change reads as its line under a row does (objectstack#36290): the
   // same label, the same sides, the same word for empty.
   const changesText = (item: FeedItem): string => (item.fieldChanges ?? []).map((change) => changeLineText(change)).join('; ');
+  // The record's restore from the recycle bin (objectstack#48103), in the
+  // words the restore itself was confirmed with. The ledger row names no
+  // record: it is the page's, named as this reader is served it.
+  const { objectLabel } = useObjectLabel();
+  const restoredText = (): string => {
+    const schema = recordContext?.objectSchema as { label?: string } | undefined;
+    const object = recordContext?.objectName ?? '';
+    const label = objectLabel({ name: object, label: schema?.label ?? object });
+    const record = recordContext?.data as Record<string, unknown> | undefined;
+    const name = record ? getRecordDisplayName(schema, record, { fallback: '' }) : '';
+    return name && name !== `Record #${recordContext?.recordId}`
+      ? t('objectActions.restoredNamed', { label, name, defaultValue: `${label} "${name}" restored` })
+      : t('objectActions.restoreSuccess', { label, defaultValue: `${label} restored` });
+  };
   // An activity row paired with its audit entry (objectstack#30122) reads as
   // its own summary; the before and after values sit on the same row.
   const systemLineText = (item: FeedItem): string => {
+    if (isRecordRestoreEntry(item)) return restoredText();
     const changes = fieldHistoryOf(item) ? '' : changesText(item);
     return changes
       ? changes

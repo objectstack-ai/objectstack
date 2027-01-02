@@ -50,6 +50,17 @@
  * The first two are the fail-open classes: they come first, and
  * {@link AccessAdjustmentFinding.requiresAcknowledgement} marks them.
  *
+ * ## An object of the pair's own (objectstack#47920)
+ *
+ * A permission cell on an object the pair itself created, or on a field of
+ * one, adjusts nothing of the app: a caller that hands
+ * {@link AccessAdjustmentSides.ownedByPair} gets no finding for it while the
+ * app ships the set. Where the set is gone, the row is judged whole, like any
+ * other (the set rename rule below). An object the version judged ships is the
+ * app's, whoever owns it now: installing that version makes the app its owner.
+ * The row still composes and parses whole: a row such a cell makes unreadable
+ * closes the app's set, and is listed.
+ *
  * ## The rename evidence (what tells "renamed" from "deleted")
  *
  *  - A field and a position declare their earlier names (`renamedFrom`). A
@@ -265,6 +276,19 @@ export interface AccessAdjustmentRegistry {
   getObjectContributors?(object: string): ReadonlyArray<{ packageId?: string; ownership: string; definition?: unknown }>;
 }
 
+/** Does the package `pair` itself own `object`? */
+export type ObjectOwnedByPair = (pair: string, object: string) => boolean;
+
+/**
+ * [objectstack#47920, #44913] THE reading of "an object of the pair's own": the
+ * pair holds the object's `own` layer. An object of the app's, or of another
+ * package's, that the pair extends is not one: the pair is then a layer of it.
+ */
+export function objectsOwnedByPair(registry: Pick<AccessAdjustmentRegistry, 'getObjectContributors'>): ObjectOwnedByPair {
+  return (pair, object) =>
+    (registry.getObjectContributors?.(object) ?? []).some((layer) => layer.ownership === 'own' && layer.packageId === pair);
+}
+
 function rowBody(item: Bag): Bag {
   const body: Bag = {};
   for (const [key, value] of Object.entries(item)) if (key !== 'name' && !key.startsWith('_')) body[key] = value;
@@ -348,6 +372,17 @@ function scalarClass(order: number): AccessAdjustmentClass {
   return order > 0 ? 'in_force_wider_than_app' : order < 0 ? 'in_force_narrower_than_app' : 'equal_to_app';
 }
 
+/** `extension` without its cells on the objects `leftOut` names, and on their fields. */
+function withoutObjects(extension: PermissionExtensionParsed, leftOut: (object: string) => boolean): PermissionExtensionParsed {
+  const kept = <T>(cells: Record<string, T> | undefined, objectOf: (key: string) => string): Record<string, T> =>
+    Object.fromEntries(Object.entries(cells ?? {}).filter(([key]) => !leftOut(objectOf(key))));
+  return {
+    ...extension,
+    objects: kept(extension.objects, (key) => key),
+    fields: kept(extension.fields, (key) => key.slice(0, key.indexOf('.'))),
+  };
+}
+
 /** Does a parsed permission extension withhold anything (module doc, the set rename rule)? */
 function withholds(extension: PermissionExtensionParsed): boolean {
   for (const cells of Object.values(extension.objects ?? {})) {
@@ -428,6 +463,8 @@ export interface AccessAdjustmentSides {
   current(base: string): AppAccessSide | undefined;
   /** The plan only: the installed version, for `appValueBefore` and `vendor_added_set`. */
   previous?(base: string): AppAccessSide | undefined;
+  /** {@link objectsOwnedByPair}: no finding for a permission cell on such an object (module doc). Absent: every cell is judged. */
+  readonly ownedByPair?: ObjectOwnedByPair;
 }
 
 const finding = (f: Omit<AccessAdjustmentFinding, 'requiresAcknowledgement'>): AccessAdjustmentFinding => ({
@@ -529,27 +566,30 @@ function parsePermissionRow(row: AccessAdjustmentRow): { ok: true; extension: Pe
   return { ok: true, extension: parsed.data };
 }
 
-function classifyPermissionRow(row: AccessAdjustmentRow, side: AppAccessSide, previous: AppAccessSide | undefined, out: AccessAdjustmentFinding[]): void {
+function classifyPermissionRow(
+  row: AccessAdjustmentRow, side: AppAccessSide, previous: AppAccessSide | undefined, ownedByPair: ObjectOwnedByPair | undefined, out: AccessAdjustmentFinding[],
+): void {
   const base = { type: row.type, name: row.name, package: row.base } as const;
   const read = parsePermissionRow(row);
   if (!read.ok) {
     out.push(finding({ ...base, class: 'unreadable', reason: read.reason }));
     return;
   }
-  const ext = read.extension;
+  const stored = read.extension;
+  const ext = ownedByPair ? withoutObjects(stored, (object) => ownedByPair(row.pair, object) && !side.objects.has(object)) : stored;
   const set = side.permissionSets.get(row.name);
   if (!set) {
-    out.push(finding({ ...base, class: withholds(ext) ? 'orphan_tightening_lost' : 'orphan_harmless', missing: row.name }));
+    out.push(finding({ ...base, class: withholds(stored) ? 'orphan_tightening_lost' : 'orphan_harmless', missing: row.name }));
     return;
   }
   // [D4.7, S35 case 3] A composition the set's own shape refuses closes the whole set.
-  const composed = composePermissionSetDefinition(set, ext);
+  const composed = composePermissionSetDefinition(set, stored);
   if (!composed.ok) {
     out.push(finding({ ...base, class: 'unreadable', reason: composed.reason }));
     return;
   }
   const before = previous?.permissionSets.get(row.name);
-  const composedBefore = before ? composePermissionSetDefinition(before, ext) : undefined;
+  const composedBefore = before ? composePermissionSetDefinition(before, stored) : undefined;
   const setCell = (app: Bag | undefined, inForce: Bag | undefined, section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown): unknown => {
     const own = appPermissionCell(app, section, target, cell, value, inForce);
     if (section !== 'fields' || own !== value || !inForce || (isBag(app?.fields) && isBag(app.fields[target]))) return own;
@@ -627,7 +667,7 @@ export function classifyAccessAdjustments(rows: readonly AccessAdjustmentRow[], 
     const { side, previous } = read.get(row.base)!;
     if (row.type === OBJECT_EXTENSION_TYPE) classifyObjectRow(row, side, previous, out);
     else if (row.type === POSITION_EXTENSION_TYPE) classifyPositionRow(row, side, previous, out);
-    else classifyPermissionRow(row, side, previous, out);
+    else classifyPermissionRow(row, side, previous, sides.ownedByPair, out);
   }
   return out.sort(compareAccessAdjustmentFindings);
 }
@@ -670,6 +710,8 @@ export interface AccessUpgradeSides {
   current(base: string): AppAccessSide | undefined;
   /** The installed version; `undefined` when nothing holds its body. */
   previous(base: string): AppAccessSide | undefined;
+  /** As {@link AccessAdjustmentSides.ownedByPair}. */
+  readonly ownedByPair?: ObjectOwnedByPair;
 }
 
 /**
@@ -681,7 +723,11 @@ export interface AccessUpgradeSides {
 export function classifyAccessUpgradeAdjustments(rows: readonly AccessAdjustmentRow[], sides: AccessUpgradeSides): AccessAdjustmentFinding[] {
   const findings = classifyAccessAdjustments(rows, sides);
   const compared = rows.filter((row) => sides.previous(row.base) !== undefined);
-  const unchanged = unchangedAccessAdjustments(findings, classifyAccessAdjustments(compared, { current: (base) => sides.previous(base) }));
+  // Both versions are judged over the same cells: one on an object the incoming version ships is the app's in both.
+  const baseOf = new Map(compared.map((row) => [row.pair, row.base]));
+  const ownedByPair: ObjectOwnedByPair = (pair, object) =>
+    sides.ownedByPair?.(pair, object) === true && sides.current(baseOf.get(pair)!)?.objects.has(object) !== true;
+  const unchanged = unchangedAccessAdjustments(findings, classifyAccessAdjustments(compared, { current: (base) => sides.previous(base), ownedByPair }));
   return findings.map((f) => (unchanged.has(f) ? { ...f, unchanged: true } : f));
 }
 

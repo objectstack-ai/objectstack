@@ -271,6 +271,14 @@ describe('#9416 — every currently-valid submission still succeeds, unchanged',
         expect((unnamed.spies.resume.mock.calls[0] as unknown[])[1]).not.toHaveProperty('screenVisitId');
     });
 
+    it('says which language the caller reads, off the request, never off the body (#47181)', async () => {
+        const { dispatcher, spies } = makeDispatcher();
+        const caller = { request: {}, executionContext: { userId: 'user_1', locale: 'zh-CN' } } as any;
+        await dispatcher.handleAutomation(RESUME, 'POST', {}, caller);
+        expect(spies.resume).toHaveBeenCalledWith('run_1', { locale: 'zh-CN', ...OPERATOR_CHECK });
+        expect((await refusalFor({ locale: 'en' })).message).toMatch(/`locale`/);
+    });
+
     it('forwards all four accepted keys exactly as before', async () => {
         const { status, spies } = await acceptedFor({
             inputs: { new_assignee: 'ada' },

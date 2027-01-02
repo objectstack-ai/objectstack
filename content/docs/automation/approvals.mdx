@@ -94,7 +94,10 @@ Content-Type: application/json
 `"managerId": null` clears the link. The endpoint refuses a link that would make a user their own
 manager, close a cycle in the reporting chain, run past the chain depth cap, or point at a manager
 who is provably outside every organization the user belongs to — each with the reason in the
-response. It is platform-admin gated, like every other `/api/v1/auth/admin/*` route.
+response. It is platform-admin gated, like every other `/api/v1/auth/admin/*` route. A manager who is
+banned is accepted, and the answer's `data` carries `outcome: 'manager_banned'`, which **Set Manager**
+shows as a warning: while the ban lasts, the rung expands to nobody, or to the out-of-office delegate
+the manager set ([Banned people](#banned-people)).
 
 For many users at once, the admin bulk import (`POST /api/v1/auth/admin/import-users`) reads a
 `manager_id` column holding the manager's email address (or phone number, where phone sign-in is
@@ -570,6 +573,35 @@ A `position` or `queue` name is not checked when the flow is saved: positions an
 queues are runtime data an administrator adds and removes, so a name nobody holds
 yet saves, and it is resolved when the run reaches the node.
 
+#### Banned people [#banned-people]
+
+A person whose [ban](/docs/permissions/administrator-guide) is in force cannot sign in, so no new
+step asks them, whichever entry leads to them:
+
+- **Named one by one** (`user`, `field`, `manager`, an `expression` of ids): the entry adds no slot for
+  them. If they set an [out-of-office delegate](#out-of-office-delegation), the delegate is asked. A
+  banned delegate who set a delegate of their own passes the request on. Where the chain ends on a
+  banned person, the slot goes back to the person the entry named, if they are not banned themselves.
+- **In a group** (`team`, `department`, `position`, `queue`, `org_membership_level`): they are left off and
+  the others are asked. **A step that asks everybody (`unanimous`, or a `quorum` with no number) then asks
+  one person fewer.** A `minApprovals` larger than the number of slots is lowered to that number: a step
+  that asks for two approvals and has one person left finishes on that one approval.
+- **Nobody left**: a slate that names no one goes to the node's `onEmptyApprovers`. The administrators it
+  may open on are read the same way.
+- **Nobody left in one group, beside other approvers**: a `team`, `department`, `position` or
+  `org_membership_level` whose people are all banned keeps its slot, as one nobody is in does. A step
+  that needs that slot then waits until an administrator reassigns it, or the position gets another
+  holder. Name somebody else for that entry before you ban the last person in it.
+- **Handing on**: `reassign` refuses a banned person and says why, and so does a decision output that
+  names one who is a member of the request's organization. An `escalateTo` that leads only to banned people leaves the approvers as they are and
+  tells them the SLA has lapsed.
+
+A ban that has run out is no ban. A ban changes no request that is already open: the **Ban User**
+dialog counts the ones waiting on the person and can hand them over. Two open requests do lose the
+person later: one whose approvers are looked up again because
+[a second company was added](#position-approvers-by-company), and one opened by a version that did not
+yet keep a copy of its approvers, which looks them up at each decision.
+
 #### A position in an organization with several companies [#position-approvers-by-company]
 
 An organization can hold several companies: business units of kind **Company** in
@@ -917,6 +949,11 @@ the email their own account carries, or the `position:<name>` literal of a
 position they hold) and it is the only
 surface that carries the **decision actions**: approve, reject, return, reassign,
 request info, delegate, remind, override.
+
+**Request info** asks the submitter a question while the request stays pending.
+The submitter gets a notification, and their Home lists the request under
+**Waiting for your answer** until they reply or the request ends. The request
+carries when it was asked in `info_requested_at`, which only the service writes.
 
 <Callout type="info">
 **Why the raw `sys_approval_request` table is not that surface.** Every
@@ -1410,7 +1447,7 @@ continuity levers on the same request. All are `POST
 | Verb | Route | Who | Effect |
 |:---|:---|:---|:---|
 | `approve` / `reject` | `/approve` `/reject` | pending approver | Records the decision (finalizes per `behavior`). Accepts `comment` (a reject's reason — required at every human door, see below), `attachments`, and — when the node declares `decisionOutputs` — structured `outputs` handed to the flow as `<nodeId>.<key>` variables. |
-| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. An administrator who holds no slot and names no `from` hands over every pending slot, and the new approver's one approval finishes the step. |
+| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. An administrator who holds no slot and names no `from` hands over every pending slot, and the new approver's one approval finishes the step. A flow does the same with the [`approval_reassign` step](#reassign-step). |
 | `revise` (send back) | `/revise` | pending approver | Ends this round as **`returned`**, unlocks the record for rework. Not through an OAuth-delegated agent: see below. |
 | `request-info` | `/request-info` | pending approver | Asks the submitter for more info; the request **stays pending**. `comment` required. |
 | `remind` | `/remind` | submitter | Nudges the pending approvers (publishes a notification topic). |
@@ -1538,6 +1575,89 @@ refused at runtime. Changing the node's `type` and publishing opens `revise` for
 the requests opened afterwards. A request already waiting keeps the refusal while
 the version its run started on can still be found; otherwise it is judged on the
 registered flow, the changed one. Approve and reject are unaffected.
+
+### Let a flow reassign a waiting approval [#reassign-step]
+
+The approvers of a request are fixed when it opens. If the record names another
+approver afterwards, the request still waits on the first one. To move it, give
+the app a record-change flow with an `approval_reassign` step:
+
+```ts
+{
+  name: 'expense_approver_changed',
+  label: 'Move the approval to the new approver',
+  type: 'record_change',
+  runAs: 'system',
+  nodes: [
+    { id: 'start', type: 'start', label: 'Approver changed',
+      config: {
+        objectName: 'expense_report', triggerType: 'record-after-update',
+        condition: 'record.approver != previous.approver',
+      } },
+    { id: 'hand_over', type: 'approval_reassign', label: 'Hand over the approval',
+      config: {
+        to: { dialect: 'cel', source: 'record.approver' },
+        from: { dialect: 'cel', source: 'previous.approver' },
+        comment: 'The report names another approver',
+      } },
+    { id: 'done', type: 'end', label: 'Done' },
+  ],
+  edges: [
+    { id: 'e1', source: 'start', target: 'hand_over' },
+    { id: 'e2', source: 'hand_over', target: 'done' },
+  ],
+}
+```
+
+The step does what the *Reassign* action does: the previous approver can no
+longer decide, the new one is notified, and the history of the request holds a
+`reassign` row. It does not pause the run. A request that holds one person twice,
+by user id and by email, loses one of the two places per step, and that person
+can still decide in the other.
+
+| Key | |
+| :--- | :--- |
+| `to` | Required. Who takes over: a user id, an email or `position:<name>`. |
+| `from` | Whose place moves. A user id and an email name the same person, whichever of the two the request holds; `position:<name>` names a place held by a position. Left out, it is the one person waiting. With several people waiting the step fails and asks for it. |
+| `objectName`, `recordId` | The record whose approval moves. Left out, the record the flow runs on. `objectName` needs `recordId`. |
+| `comment` | A note for the history. |
+
+Every key but `objectName` takes a text or a CEL value envelope. A key the step
+does not declare is refused when the flow is published.
+
+**What the step gives the flow.** `{ reassigned: true, requestId }`, or
+`{ reassigned: false, reason }` when there was nothing to move. The run goes on
+in both cases. A later step reads `vars.hand_over.reassigned`. The reasons are:
+
+| `reason` | |
+| :--- | :--- |
+| `no_pending_request` | No request on that record waits for a decision, or none that the run can reach. |
+| `from_not_waiting` | `from` has no value, or the person it names is not waiting on the request. Nobody is replaced. |
+| `same_approver` | `to` already holds that place. |
+
+Everything else the *Reassign* action refuses fails the step: a `to` that does
+not exist, one who is already waiting on the request, the submitter where the
+action refuses them, or somebody the approval step
+[excludes](#people-who-may-not-approve). Add a `fault` edge if the flow should go
+on.
+
+**Who may move what.** The step acts as the run does, and moves a request only
+where the run itself can reach it. With `runAs: 'system'` it moves any place on
+such a request. A run started for a person stays within that person's
+organization, as its data steps do. With `runAs: 'user'` it may do what that
+person may do with the *Reassign* action: an approver moves their own place, an
+administrator any place, and anybody else who can read the request is refused.
+
+Before you use it:
+
+- **A pending record is locked by default**, so nobody changes its approver
+  field by hand. Set `lockRecord: false` on the approval step, or let a flow or
+  an action that runs as the system write the field.
+- **`from` names who is waiting now.** When a delegate stands in for an approver
+  who is out of office, or somebody reassigned the request by hand, the field's
+  old value is not waiting, and the step answers `from_not_waiting`.
+- **Writing `pending_approvers` directly does not reassign a request.** Use this
+  step, or the action.
 
 ### Acting on requests in the console
 

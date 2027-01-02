@@ -110,7 +110,6 @@ import {
 } from '../preview/PreviewModeContext.js';
 import { usePreviewListDataSource } from '../preview/unpublishedObjectReads.js';
 import { DesignModeRecords, designModeRecordSource, useDesignModeRecordRefusal, useHeldInDesignMode } from './designModeRecords.js';
-import { useTenancyPosture } from '../hooks/useTenancyPosture.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import { useToolbarFocusAfterReset } from './ListDraftActions.js';
 import { mayManageViews } from './objectViewViewSharing.js';
@@ -374,9 +373,6 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const canAuthorMetadata = useCanAuthorMetadata();
   const canSaveAsView = mayManageViews(isAdmin, canAuthorMetadata);
   const metadataClient = useMetadataClient();
-  // ADR-0105: group posture appends a trailing organization_id attribution
-  // column to the auto-derived columns (reads span all the user's orgs).
-  const orgAttribution = useTenancyPosture() === 'group';
   // ADR-0037: enter draft-preview after "Save as view" so the fresh draft is
   // visible; if already previewing, keep the flag off the suffix (it's sticky).
   const previewDrafts = usePreviewDrafts();
@@ -629,8 +625,8 @@ export function ObjectDataPage({ dataSource, objects }: any) {
 
   // Auto-derived columns + filter bar, both trimmed by field-level security.
   const columns = React.useMemo(
-    () => defaultColumnsFromObject(objectDef, { orgAttribution }).filter((f: string) => canRead(f)),
-    [objectDef, canRead, orgAttribution],
+    () => defaultColumnsFromObject(objectDef).filter((f: string) => canRead(f)),
+    [objectDef, canRead],
   );
   const userFilters = React.useMemo(() => {
     const picks = deriveDataPageUserFilterFields(objectDef?.fields, canRead);

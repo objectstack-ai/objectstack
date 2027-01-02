@@ -35,6 +35,7 @@ import {
 } from './cel-engine';
 import { templateEngine } from './template-engine';
 import { compileCelToFilter } from './cel-to-filter';
+import type { CelFilterFieldTypes } from './cel-to-filter';
 import { findTraversalConflicts, hopMemberOf, readRootMembers, rootMemberOf, traversalsOf, type RootMemberRead } from './relationship-traversal';
 import { MULTI_OPTION_TYPES, NUMERIC_VALUE_TYPES, REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 // #13594 — the one reader of cel-js's `found no matching overload for '…'`
@@ -50,6 +51,7 @@ import {
 } from './unknown-function';
 import { DEFAULT_TRAVERSAL_ROOT, type TraversalConflictKind } from './relationship-traversal';
 import { optionLabelFieldOf, optionlessLabelSentence } from './stdlib';
+import { functionCallOf, isOptionalArgumentFault, readItemsOf } from './optional-argument';
 import { dayOffsetFieldIssue } from './day-offset-call';
 import { firstTemporalOperandMismatch, temporalOperandHead, temporalOperandUse } from './temporal-operands';
 import type {
@@ -495,6 +497,11 @@ const SPEC_TYPE_TO_CEL: Readonly<Record<string, FieldCelType>> = {
   // are runtime-tolerated (see `firstTypeMismatch`).
   date: 'timestamp', datetime: 'timestamp',
 };
+
+/** [#47569] The declared columns as {@link compileCelToFilter} takes them, for a yes/no field that stands alone. */
+function filterFieldsOf(fieldTypes: Readonly<Record<string, string>> | undefined): CelFilterFieldTypes {
+  return new Map(Object.entries(fieldTypes ?? {}).map(([name, type]) => [name, { type }]));
+}
 
 /** Map an object's field-type hints onto the CEL types the soundness check uses. */
 function toCelFieldTypes(fieldTypes: Readonly<Record<string, string>>): Record<string, FieldCelType> {
@@ -997,7 +1004,7 @@ function typeSoundnessIssue(
     // classes. Refused all the same, with that sentence.
     const fault = arm
       ? dateArmFault(arm, ref, 'date')
-      : filterCompiled && !compileCelToFilter(source, { variables: {} }).ok
+      : filterCompiled && !compileCelToFilter(source, { variables: {}, fields: filterFieldsOf(fieldTypes) }).ok
         // [#40705] `timestamp(record.x) > record.amount`, `date(record.d) >
         // record.amount`: a call the filter cannot lower, so no filter exists
         // to say anything about.
@@ -1927,8 +1934,13 @@ function spellingsOf(read: CelAstNode, servedHop: boolean): OptionalReadSpelling
   };
 }
 
-/** An operator node's own symbol and operands; `null` for a node that is no operator. */
-function operatorOf(node: CelAstNode): { symbol: string; operands: unknown[] } | null {
+/** The functions that take null, by what they are for: an optional read handed to one is best given a null default. */
+const TAKES_NULL: ReadonlySet<string> = new Set(['isBlank()', 'isEmpty()', 'coalesce()', 'joinNonEmpty()']);
+
+/** An operator node's own symbol and operands, or a function's name and what it reads (#48015); `null` for any other node. */
+function operatorOf(node: CelAstNode): { symbol: string; operands: readonly unknown[] } | null {
+  const call = functionCallOf(node);
+  if (call) return { symbol: `${call.name}()`, operands: [...call.args, ...readItemsOf(call.name, call.args)] };
   if (node.op === '!_' || node.op === '-_') return { symbol: node.op[0], operands: [node.args] };
   if (!Array.isArray(node.args)) return null;
   if (node.op === '?:') return { symbol: '?:', operands: [node.args[0]] };
@@ -1960,7 +1972,7 @@ function optionalReadHint(
 ): { text: string; operator: string; reads: OptionalReadSpelling[] } | null {
   if (!tree || !pos) return null;
   const filterCompiled = schema?.filterCompiled === true;
-  let hit: { symbol: string; operands: unknown[]; reads: CelAstNode[]; isValue: boolean } | null = null;
+  let hit: { symbol: string; operands: readonly unknown[]; reads: CelAstNode[]; isValue: boolean; node: CelAstNode } | null = null;
   const walk = (node: unknown, isValue: boolean): void => {
     if (hit || !node || typeof node !== 'object') return;
     if (Array.isArray(node)) return node.forEach((child) => walk(child, isValue));
@@ -1971,12 +1983,18 @@ function optionalReadHint(
     const blamed = condition ? condition.pos === pos.start : at.start === pos.start && at.end === pos.end;
     const operator = blamed ? operatorOf(node) : null;
     const reads = operator ? operator.operands.filter(isOptionalReadChain) : [];
-    if (operator && reads.length > 0) hit = { ...operator, reads, isValue };
+    if (operator && reads.length > 0) hit = { ...operator, reads, isValue, node };
     else walk(node.args, isValue || (node.op === 'rcall' && Array.isArray(node.args) && node.args[0] === 'map'));
   };
   walk(tree, role === 'value');
   if (!hit) return null;
-  const { symbol, operands, reads, isValue } = hit as { symbol: string; operands: unknown[]; reads: CelAstNode[]; isValue: boolean };
+  const { symbol, operands, reads, isValue, node } = hit as {
+    symbol: string; operands: readonly unknown[]; reads: CelAstNode[]; isValue: boolean; node: CelAstNode;
+  };
+  // A call that takes the plain reads no better is at fault for more than the optional: it keeps its own words.
+  const call = functionCallOf(node);
+  if (call && !compileCel(printCelAst(plainReads(node)) ?? '').result.ok) return null;
+  const takesNull = TAKES_NULL.has(symbol) && !(symbol === 'joinNonEmpty()' && call?.args.some((arg) => reads.includes(arg as CelAstNode)));
   const nullTest = /^[=!]=$/.test(symbol) && operands.some((o) => isAstNode(o) && o.op === 'value' && (o as { args: unknown }).args === null);
   const seen = new Set<string>();
   const sentences: string[] = [];
@@ -2005,7 +2023,9 @@ function optionalReadHint(
     const defaulted = `\`${withDefault}\``;
     if (filterCompiled) {
       const rewritten = printCelAst(plainReads(tree));
-      const lowers = compileCelToFilter(nullTest ? rewritten ?? '' : `${plain} != null && (${rewritten})`, { variables: {} }).ok;
+      const lowers = compileCelToFilter(nullTest ? rewritten ?? '' : `${plain} != null && (${rewritten})`, {
+        variables: {}, fields: filterFieldsOf(schema?.fieldTypes),
+      }).ok;
       const test = `${plain} ${symbol} null`;
       const guarded = `${plain} != null && (…)`;
       spellings.push({ reference: written, ...(!lowers ? {} : nullTest ? { nullTest: test } : { plain, guarded }) });
@@ -2016,6 +2036,12 @@ function optionalReadHint(
           ? `Test the plain read, \`${test}\`.`
           : `Write the plain read \`${plain}\` behind its guard: \`${guarded}\`, with the condition in the parentheses.`));
       if (!lowers) break;
+    } else if (takesNull) {
+      const nullDefault = `${optional}.orValue(null)`;
+      spellings.push({ reference: written, nullTest: nullDefault });
+      sentences.push(sentences.length > 0
+        ? `The same holds for \`${written}\`: \`${nullDefault}\`.`
+        : `${lead}Give it a null default, \`${nullDefault}\`: \`${symbol}\` takes null itself.`);
     } else if (nullTest) {
       const test = guard && unset ? `(${symbol === '==' ? unset : guard})` : `${optional}.orValue(null) ${symbol} null`;
       spellings.push({ reference: written, nullTest: test });
@@ -2748,11 +2774,11 @@ export function validateExpression(
     const detail = compiled.error.message;
     const lead = `invalid CEL ${role}: ${detail}`;
     const bounds = compiled.error.kind === 'bounds' ? boundsHint(source) : null;
-    const method = !bounds && compiled.error.kind === 'type' ? receiverCallHint(detail, source) : null;
-    const unknownFn = !bounds && !method && compiled.error.kind === 'type' ? unknownFunctionHint(detail) : null;
-    const optionalRead = !bounds && !method && !unknownFn && compiled.error.kind === 'type'
-      ? optionalReadHint(ast(), compiled.error.pos, celRole, schema)
-      : null;
+    // Asked first: it speaks only for a call that stands with the plain read, `can()` too, which the name arm does not know.
+    const optionalRead = !bounds && compiled.error.kind === 'type' ? optionalReadHint(ast(), compiled.error.pos, celRole, schema) : null;
+    const byName = !bounds && !optionalRead && compiled.error.kind === 'type' && !isOptionalArgumentFault(detail);
+    const method = byName ? receiverCallHint(detail, source) : null;
+    const unknownFn = byName && !method ? unknownFunctionHint(detail) : null;
     const braces = !bounds && !method && !unknownFn && !optionalRead ? bracesHint(source) : null;
     if (bounds) {
       const { text, ...budget } = bounds;

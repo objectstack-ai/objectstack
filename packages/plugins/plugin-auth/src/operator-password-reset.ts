@@ -42,6 +42,11 @@
  *   minted credentials are read there too, by their own `user_id`. It sends
  *   the account no notice: it runs with no mail service, and the operator is
  *   told what it ended.
+ * - **Leaves a record of each sign-in account it unlinks**
+ *   (`directory-remembered-ids.ts`), so that a directory sync does not create
+ *   the person again. The auth plugin's own hook is not there, so this one
+ *   stands for the time of the revocation. Nobody here reads which providers a
+ *   sync may serve, so it records every provider's.
  *
  * It asks for no password change at the next sign-in: the operator chose the
  * password.
@@ -50,6 +55,7 @@
 import { SystemObjectName } from '@objectstack/spec/system';
 import { DEV_SEED_CREDENTIAL_FIELD, isDevSeedPassword } from './dev-seed-credential.js';
 import { revokeSessionsAndApiKeys } from './forced-reset-revocation.js';
+import { registerRememberedIds, type RememberedIdHost } from './directory-remembered-ids.js';
 import { endResetTokensOnCredentialWrite } from './credential-change-ends-reset-tokens.js';
 
 /** better-auth's default bounds for a password (`emailAndPassword.minPasswordLength` / `maxPasswordLength`). */
@@ -62,6 +68,29 @@ export interface OperatorPasswordResetEngine {
   findOne(object: string, query?: unknown, opts?: unknown): Promise<unknown>;
   update(object: string, doc: Record<string, unknown>, opts?: unknown): Promise<unknown>;
   delete(object: string, options?: unknown): Promise<unknown>;
+  insert?: RememberedIdHost['insert'];
+  getKeyedDigest?: RememberedIdHost['getKeyedDigest'];
+  /** With these two and `insert`, each unlinked sign-in account leaves its record. */
+  registerHook?: RememberedIdHost['registerHook'];
+  unregisterHooksByPackage?(packageId: string): unknown;
+}
+
+/** Who the hook of {@link recordingUnlinks} belongs to on the engine. */
+const RECORD_HOOK_OWNER = 'com.objectstack.operator-password-reset';
+
+/** Run `work` with a record left of every sign-in account it unlinks. */
+async function recordingUnlinks<T>(
+  engine: OperatorPasswordResetEngine,
+  logger: { warn(message: string): void } | undefined,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (!engine.registerHook || !engine.unregisterHooksByPackage || !engine.insert) return work();
+  registerRememberedIds(engine as RememberedIdHost, { packageId: RECORD_HOOK_OWNER, logger });
+  try {
+    return await work();
+  } finally {
+    engine.unregisterHooksByPackage(RECORD_HOOK_OWNER);
+  }
 }
 
 /** Why a reset was refused. Nothing was written. */
@@ -204,7 +233,8 @@ export async function setOperatorPassword(
     },
     { context: SYSTEM_CTX },
   );
-  const revocation = await revokeSessionsAndApiKeys(engine, user.id, { logger: opts.logger });
+  const revocation = await recordingUnlinks(engine, opts.logger, () =>
+    revokeSessionsAndApiKeys(engine, user.id, { logger: opts.logger }));
   return {
     outcome: 'set',
     userId: user.id,

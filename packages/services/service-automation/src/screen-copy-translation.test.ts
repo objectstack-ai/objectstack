@@ -30,6 +30,9 @@ import type { AutomationContext } from '@objectstack/spec/contracts';
 import { flowScreenCopyKey } from '@objectstack/spec/system';
 
 import { AutomationEngine } from './engine.js';
+import { answeredInLanguageOf } from './answer-language.js';
+import { carryChildEndingDelegation, journalledRunOf } from './run-parent-delegation.js';
+import { resolveRunDataContext } from './runtime-identity.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
 import { installBuiltinNodes } from './builtin/index.js';
 import { i18nServiceReader } from './plugin.js';
@@ -279,5 +282,125 @@ describe('#22507 — the authored template renders whenever no translation is pi
         const warning = lines.find((l) => l.level === 'warn' && l.message.includes('flows.intake.screens.confirm.description'));
         expect(warning?.message).toContain("the 'zh-Hans' translation");
         expect(warning?.message).toContain("flow 'intake' screen 'confirm'");
+    });
+});
+
+// The leg a resume runs answers whoever sent it; what the run stores stays in
+// the language of the person who started it (`./answer-language.ts`).
+describe('#47181 — a resumed leg answers in the language of the resume', () => {
+    const WIZARD_ZH = { flows: { intake: { ...ZH_BUNDLE.flows.intake, successMessage: '完成：{{ record.name }}' } } };
+    const wizard = () => ({ ...intakeFlow(), successMessage: 'Done: {{ record.name }}' });
+    const inEnglish = { nodeId: 'done', title: 'Finished', description: 'All set for Acme Corp.' };
+    const inChinese = { nodeId: 'done', title: '已完成', description: 'Acme Corp 已就绪。' };
+
+    /** An engine whose `probe` node says what each leg hands a node. */
+    function probed() {
+        const seen: Array<{ at: string; context: AutomationContext }> = [];
+        const made = engineWith(i18nWith({ en: {}, 'zh-CN': WIZARD_ZH }));
+        made.engine.registerNodeExecutor({
+            type: 'probe',
+            async execute(node: { id: string }, _variables: unknown, context: AutomationContext) {
+                seen.push({ at: node.id, context });
+                if (node.id === 'fails') throw new Error('stopped');
+                return { success: true };
+            },
+        } as never);
+        return { ...made, seen, heard: () => seen.map(({ at, context }) => `${at}:${context.locale}`) };
+    }
+    const line = (name: string, nodes: Array<Record<string, unknown>>, more: Record<string, unknown> = {}) => ({
+        name, label: name, type: 'autolaunched', ...more,
+        nodes: [{ id: 'start', type: 'start', label: 'Start' }, ...nodes.map((node) => ({ label: node.id, ...node }))],
+        edges: nodes.map((node, i) => ({ id: `e${i}`, source: i === 0 ? 'start' : String(nodes[i - 1]!.id), target: String(node.id) })),
+    });
+    const ask = (id: string) => ({ id, type: 'screen', config: { waitForInput: true, title: id } });
+
+    it('shows the next screen in the sender\'s language, and stores the pause in the starter\'s', async () => {
+        const { engine, store } = engineWith(i18nWith({ en: {}, 'zh-CN': WIZARD_ZH }));
+        engine.registerFlow('intake', wizard() as never);
+        const { runId } = await engine.execute('intake', doorContext('zh-CN'));
+
+        expect((await engine.resume(runId!, { locale: 'en' })).screen).toMatchObject(inEnglish);
+
+        const parked = await store.load(runId!);
+        expect(parked).toMatchObject({ context: { locale: 'zh-CN' }, screen: inChinese });
+        expect(await engine.getSuspendedScreen(runId!)).toMatchObject(inChinese);
+        // The next leg names no language (a timer's): the run's own again.
+        expect((await engine.resume(runId!, {})).successMessage).toBe('完成：Acme Corp');
+    });
+
+    it('answers a person on a run nobody started, and keeps the run without a language', async () => {
+        const { engine, store } = engineWith(i18nWith({ en: {}, 'zh-CN': WIZARD_ZH }));
+        engine.registerFlow('intake', wizard() as never);
+        const { runId } = await engine.execute('intake', doorContext());
+
+        expect((await engine.resume(runId!, { locale: 'zh-CN' })).screen).toMatchObject(inChinese);
+
+        const parked = await store.load(runId!);
+        expect(parked?.screen).toMatchObject(inEnglish);
+        expect(parked?.context).not.toHaveProperty('locale');
+        expect((await engine.resume(runId!, { locale: 'zh-CN' })).successMessage).toBe('完成：Acme Corp');
+    });
+
+    it('moves the language alone: who the leg acts for and what it may read stay', async () => {
+        const { engine, seen } = probed();
+        engine.registerFlow('one', line('one', [ask('wait'), { id: 'after', type: 'probe' }], { runAs: 'user' }) as never);
+        for (const signal of [{}, { locale: 'en' }]) {
+            const { runId } = await engine.execute('one', { ...doorContext('zh-CN'), positions: ['desk'], permissions: ['p'], tenantId: 'org_1' } as never);
+            expect(await engine.resume(runId!, signal)).toMatchObject({ success: true });
+        }
+        const [asStarted, asSent] = seen.map(({ context }) => ({ ...resolveRunDataContext(context), flowRunId: 'run', flowRootRunId: 'run' }));
+        expect(asStarted?.locale).toBe('zh-CN');
+        expect(asSent).toEqual({ ...asStarted, locale: 'en' });
+    });
+
+    it.each(['the run that waits', 'the called run'])('reaches the steps of both runs when %s is resumed', async (resumed) => {
+        const { engine, store, heard } = probed();
+        engine.registerFlow('called', line('called', [ask('wait'), { id: 'in_called', type: 'probe' }]) as never);
+        engine.registerFlow('caller', line('caller', [
+            { id: 'call', type: 'subflow', config: { flowName: 'called' } }, { id: 'in_caller', type: 'probe' }, ask('last'),
+        ]) as never);
+        const { runId } = await engine.execute('caller', doorContext('zh-CN'));
+        const called = (await store.load(runId!))!.correlation!.slice('subflow:'.length);
+
+        expect(await engine.resume(resumed === 'the called run' ? called : runId!, { locale: 'en' })).toMatchObject({ success: true });
+
+        expect(heard()).toEqual(['in_called:en', 'in_caller:en']);
+        expect((await store.load(runId!))?.context?.locale).toBe('zh-CN');
+    });
+
+    it('a run the leg starts is stored in the starter\'s language: the next item of a `map`', async () => {
+        const { engine, store, heard } = probed();
+        engine.registerFlow('item', line('item', [{ id: 'first', type: 'probe' }, ask('wait'), { id: 'rest', type: 'probe' }]) as never);
+        engine.registerFlow('batch', line('batch', [
+            { id: 'each', type: 'map', config: { collection: { dialect: 'cel', source: '[1, 2]' }, iteratorVariable: 'n', flowName: 'item' } },
+        ]) as never);
+        const { runId } = await engine.execute('batch', doorContext('zh-CN'));
+        const itemOf = async () => (await store.load(runId!))!.correlation!.slice('map:'.length);
+
+        expect(await engine.resume(await itemOf(), { locale: 'en' })).toMatchObject({ success: true });
+        expect((await store.load(await itemOf()))?.context?.locale).toBe('zh-CN');
+        expect(await engine.resume(await itemOf(), {})).toMatchObject({ success: true });
+
+        expect(heard()).toEqual(['first:zh-CN', 'rest:en', 'first:en', 'rest:zh-CN']);
+    });
+
+    it('a pause put back after its leg failed is in the starter\'s language', async () => {
+        const { engine, store, heard } = probed();
+        engine.registerFlow('one', line('one', [ask('wait'), { id: 'fails', type: 'probe' }]) as never);
+        const { runId } = await engine.execute('one', doorContext('zh-CN'));
+
+        expect(await engine.resume(runId!, { locale: 'en' })).toMatchObject({ status: 'stranded' });
+        await engine.restoreConsumedSuspension(runId!);
+
+        expect((await store.load(runId!))?.context?.locale).toBe('zh-CN');
+        await engine.resume(runId!, {});
+        expect(heard()).toEqual(['fails:en', 'fails:zh-CN']);
+    });
+
+    it('so is one journalled on the delegation that woke it', () => {
+        const segment = answeredInLanguageOf({ locale: 'en' }, { ...doorContext('zh-CN'), onBehalfOf: { userId: 'usr_2' } } as never);
+        const signal = carryChildEndingDelegation({}, segment);
+        expect(signal.locale).toBe('en');
+        expect(journalledRunOf({ context: doorContext('zh-CN') } as never, signal, segment).context?.locale).toBe('zh-CN');
     });
 });

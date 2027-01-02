@@ -156,6 +156,7 @@
 import {
   APPROVAL_BRANCH_LABELS,
   APPROVAL_NODE_TYPE,
+  APPROVAL_REASSIGN_NODE_TYPE,
   APPROVAL_REVISE_NODE_TYPE,
   collectFlowGraphs,
   FLOW_NODE_TEXT_SLOTS,
@@ -426,10 +427,17 @@ const INERT_CONDITION_NODE_TYPES = new Set([
   // [#28786] read: `save-notice-node.ts` parses `message` only
   // (`SaveNoticeConfigSchema`) and never looks at `condition`.
   'save_notice',
+  // [#47724] read: `approval-reassign-node.ts` parses its own contract only.
+  APPROVAL_REASSIGN_NODE_TYPE,
 ]);
 
 /** Node types that perform a data operation — the ones `flow.runAs` governs (#1888). */
-const DATA_NODE_TYPES = new Set(['get_record', 'create_record', 'update_record', 'delete_record']);
+const DATA_NODE_TYPES = new Set([
+  'get_record', 'create_record', 'update_record', 'delete_record',
+  // [#47724] `approval-reassign-node.ts` resolves the same run identity
+  // (`AutomationEngine.dataContextOf`) and is refused the same way without one.
+  APPROVAL_REASSIGN_NODE_TYPE,
+]);
 
 /**
  * #14394 — node types whose executor can end a run: it returns `success: false`
@@ -469,6 +477,9 @@ const DATA_NODE_TYPES = new Set(['get_record', 'create_record', 'update_record',
  *    channel, or every `{{ }}` hole of the message rendered empty
  *    (`save-notice-node.ts:67, :94, :104`). Which of those a row hits is data,
  *    not authoring.
+ *  - `approval_reassign` (#47724) — `to` came out empty, several people wait and
+ *    no `from` says whose place moves, or the approvals service refused the
+ *    hand-over (`plugin-approvals/src/approval-reassign-node.ts`).
  *
  * Deliberately **absent**, each also by reading the executor:
  *
@@ -492,7 +503,7 @@ const DATA_NODE_TYPES = new Set(['get_record', 'create_record', 'update_record',
 const FALLIBLE_NODE_TYPES: ReadonlySet<string> = new Set([
   'get_record', 'create_record', 'update_record', 'delete_record',
   'http', 'notify', 'connector_action', 'script', 'subflow', 'map',
-  APPROVAL_NODE_TYPE, 'save_notice',
+  APPROVAL_NODE_TYPE, APPROVAL_REASSIGN_NODE_TYPE, 'save_notice',
 ]);
 
 /**

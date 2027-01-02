@@ -96,6 +96,8 @@ describe('the served drift report and the pinned gate, by the door (#45343)', ()
     name: 'test.engine', version: '1.0.0',
     init: async (ctx) => {
       ctx.registerService('objectql', {
+        // [#46638] Every change saved in Studio was read.
+        [Symbol.for('objectstack.objectql.savedMetadata')]: { reading: () => ({ state: 'read', notRead: [] }) },
         registry: {
           getPackage: (id: string) => (id === INST && declared.length > 0 ? { source: 'marketplace' } : undefined),
           getAllObjects: () => [{ name: 'hst_deal', fields: {}, _packageId: 'com.example.hst' }],

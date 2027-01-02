@@ -395,3 +395,37 @@ describe('withUnservedLevels: a grouping saved keeps the levels its reader was n
     expect(kept(stored, chosen)).toBe(expected);
   });
 });
+
+describe('a column the view declares `hidden: true` (objectstack#48000)', () => {
+  const customer = { field: 'customer', label: 'Company', width: 180, hidden: true };
+  const VIEW = { type: 'grid', columns: [{ field: 'name' }, customer, { field: 'amount' }] };
+  const lay = (view: Record<string, unknown>, preference?: { hiddenFields: string[] }, display?: { viewType: string }) => {
+    const result = layListStateOverView(view, { url: {}, preference, display } as never);
+    if (!result.ok) throw new Error(result.reason);
+    return result.view;
+  };
+
+  it('is drawn by the saved view once the reader showed it', () => {
+    const saved = lay(VIEW, { hiddenFields: [] });
+    expect(saved.columns).toEqual([{ field: 'name' }, { field: 'customer', label: 'Company', width: 180 }, { field: 'amount' }]);
+    // And for somebody who opens that view with no choice of their own.
+    expect(lay(saved).columns).toEqual(saved.columns);
+  });
+
+  it('stays hidden, its entry kept, while the reader\'s choice still names it', () => {
+    const saved = lay(VIEW, { hiddenFields: ['customer', 'amount'] });
+    expect(saved.columns).toEqual([{ field: 'name' }, customer]);
+    expect(lay(saved).columns).toEqual(saved.columns);
+  });
+
+  it('with no choice stays as the view declares it', () => {
+    expect(lay(VIEW).columns).toEqual(VIEW.columns);
+  });
+
+  it('is no card field of a layout that takes its fields from the columns', () => {
+    const view = { ...VIEW, gallery: {} };
+    expect(lay(view, undefined, { viewType: 'gallery' }).gallery).toEqual(lay({ ...view, columns: ['name', 'amount'] }, undefined, { viewType: 'gallery' }).gallery);
+    expect(lay(view, { hiddenFields: [] }, { viewType: 'gallery' }).gallery)
+      .toEqual(lay({ ...view, columns: ['name', 'customer', 'amount'] }, undefined, { viewType: 'gallery' }).gallery);
+  });
+});

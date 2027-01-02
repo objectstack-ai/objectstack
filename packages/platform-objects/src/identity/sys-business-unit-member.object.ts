@@ -86,12 +86,16 @@ export const SysBusinessUnitMember = ObjectSchema.create({
     }),
 
     function_in_business_unit: Field.select(
-      ['member', 'lead', 'deputy'],
+      [
+        { value: 'member', label: 'Member' },
+        { value: 'lead', label: 'Lead' },
+        { value: 'deputy', label: 'Deputy' },
+      ],
       {
         label: 'Function in Business Unit',
         required: false,
         defaultValue: 'member',
-        description: '`lead` is the day-to-day head; `deputy` may stand in for the lead in approval routing.',
+        description: 'What this person does in the business unit. “Lead” heads it day to day, “Deputy” is second in charge, and “Member” is everyone else.',
         group: 'Assignment',
       },
     ),
