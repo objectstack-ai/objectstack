@@ -7,7 +7,7 @@ feat(lint)!: a misspelt field in the `readonlyWhen` or `requiredWhen` of a line 
 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: none — no published skill says such a rule is accepted
+Skills-docs: follow-up #47873
 
 <!-- adr-0087: registered grid-column-cell-rule-unknown-field-refused -->
 
