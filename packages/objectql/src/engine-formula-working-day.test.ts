@@ -28,6 +28,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { WorkCalendarService } from './work-calendar-service.js';
 import { setFormulaWorkCalendarService } from './formula-work-calendars.js';
+import { WorkCalendarUnresolvedError } from '@objectstack/formula';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQL } from './engine.js';
 import { ObjectQLPlugin } from './plugin.js';
@@ -412,6 +413,18 @@ describe('ADR-0157 D2 — the calendar code read from a text field of the record
     await daysById(rig);
     // Served from the cache; only the refusal is asked again, as ever.
     expect(calendarReads(rig)).toBe(6);
+  });
+
+  it('a list whose records each name a different unknown code reads the calendar table once', async () => {
+    const rig = await makeRig();
+    for (let i = 0; i < 200; i += 1) put(rig, `r${i}`, `code_${i}`);
+    expect(Object.values(await daysById(rig))).toEqual(Array(200).fill(null));
+    expect(calendarReads(rig)).toBe(1);
+    expect(String(rig.faultLines('days', 'wd_leave')[0]?.meta?.error)).toBe(new WorkCalendarUnresolvedError('not_found', 'code_0').message);
+    // A calendar the list names beside them is still counted with: the codes, then that calendar.
+    put(rig, 'part', 'part_time');
+    expect((await daysById(rig)).part).toBe(3);
+    expect(calendarReads(rig)).toBe(3);
   });
 
   it('a list whose records all name a code does not read the default', async () => {

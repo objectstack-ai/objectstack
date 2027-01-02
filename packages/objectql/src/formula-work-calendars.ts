@@ -18,7 +18,8 @@
  * Read off the row before its formulas run: a row with no value there takes the
  * organization default, and a code no calendar has is that row's refusal, never
  * the default. Calendars are keyed by organization and code, so each distinct
- * one is resolved once per call however many rows name it. A field a formula of
+ * one is resolved once per call however many rows name it, and the codes no
+ * calendar has are found with one read for all of them. A field a formula of
  * the same plan computes is not on the row yet; the lint refuses it as the
  * code, and a stored one that reaches here counts only when its code was loaded
  * and refuses otherwise.
@@ -72,6 +73,8 @@ import {
 /** The slice of the calendar service this module reads. */
 export interface FormulaWorkCalendarResolver {
   resolve(ref: WorkCalendarRef): Promise<WorkCalendar>;
+  /** The refusal of each of `codes` no calendar of the organization has, found with one read (`WorkCalendarService.refusalsOf`). */
+  refusalsOf?(organizationId: string | undefined, codes: Iterable<string>): Promise<ReadonlyMap<string, Error>>;
 }
 
 /** The calendars of one row's organization, or `undefined` when the plan calls no working-day function. */
@@ -162,9 +165,14 @@ export async function resolveFormulaWorkCalendars(
   if (organizations.size === 0) wantedIn(fallback);
   const bindings = new Map<string, EvalWorkCalendars>();
   await Promise.all([...organizations].map(async ([key, { organizationId, default: usesDefault, codes }]) => {
-    const [defaultCalendar, ...named] = await Promise.all([
+    const resolveNamed = async () => {
+      const refusals = await service?.refusalsOf?.(organizationId, codes);
+      return Promise.all([...codes].map(async (calendar) =>
+        [calendar, refusals?.get(calendar) ?? await settle(service, { organizationId, calendar })] as const));
+    };
+    const [defaultCalendar, named] = await Promise.all([
       usesDefault ? settle(service, { organizationId }) : Promise.resolve(undefined),
-      ...[...codes].map(async (calendar) => [calendar, await settle(service, { organizationId, calendar })] as const),
+      resolveNamed(),
     ]);
     // No prototype: a code is data, and `__proto__` is a code no calendar has, like any other.
     const byCode: Record<string, EvalWorkCalendar> = Object.create(null);
