@@ -187,6 +187,7 @@ const en = {
           held: 'Part of the app is already on this system: {{packages}}. The technical details say where it comes from and what to do.',
           copyHeld: 'Its names are already used here by {{base}}, a copy of this app or an app built on this system. Keep using {{base}}, or uninstall it first and install again. Uninstalling it also removes what was built in it.',
           nameTaken: 'Something on this system already uses a name that the app needs. The technical details say which one. Remove it or give it another name, then install again.',
+          noRelease: 'This app has no release yet, only pre-release versions. Reload this page and install again. If that does not help, ask the publisher of the app for a release.',
           mode: 'The app does not allow this install mode. Choose another mode if one is offered here. If not, ask the app\'s publisher.',
           copyShared: 'Several organizations share this system, so an app cannot be installed here as an unmanaged copy.',
           forbidden: 'Your account is not allowed to install this app here. Ask the person who runs this system to install it.',
