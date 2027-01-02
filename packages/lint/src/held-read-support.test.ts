@@ -88,6 +88,9 @@ describe('what a database refuses', () => {
     const [plain, before] = judge({ actions: [action(PLAIN)], hooks: [hook(PLAIN, ['beforeInsert'])] }, 'short');
     expect(plain).toMatchObject({ severity: 'warning', rule: HELD_READ_UNSUPPORTED, where: 'action "add_line" › body', path: 'actions[0].body.source' });
     expect(plain.hint).toContain('into one ctx.api.transaction callback');
+    expect(plain.message).toContain('every time the action reaches it');
+    const [after] = judge({ hooks: [hook(PLAIN, ['afterInsert'])] }, 'short');
+    expect(after.message).toContain('a save of one record opens none');
     expect(before.message).toContain('before its own record is written');
     expect(before.hint).toContain('atomic batch');
     expect(before.hint).toContain('ctx.api.transaction of an action');

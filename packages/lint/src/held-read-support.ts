@@ -33,6 +33,8 @@
  * inside it.
  */
 
+import { platformProvisionsStorage } from '@objectstack/spec/data';
+
 import { recordsOf } from './object-graph.js';
 import { subjectCollection } from './subject-reads.js';
 import {
@@ -159,7 +161,7 @@ export function heldReadSupportIn(
       const driver = host.getDriverForObject?.(object) as { supports?: AnyRec } | undefined;
       if (!driver) return undefined;
       // No transaction reaches a federated object, or one off the default datasource, so nothing holds there.
-      const covered = schema?.external == null && host.canRequireTransaction?.(object) !== false;
+      const covered = platformProvisionsStorage(schema) && host.canRequireTransaction?.(object) !== false;
       if (driver.supports?.lockRows === true) return covered ? 'locks' : 'none';
       return driver.supports?.lockRowsInShortTransaction === true ? 'short' : 'none';
     } catch {
@@ -216,7 +218,9 @@ export function heldReadFindings(
     } else if (!body.opensTransaction) {
       warn(
         `body holds records of ${listed(short)} with lockRows outside ctx.api.transaction. This database holds records `
-        + `only inside one, so the read is refused (501 NOT_IMPLEMENTED) every time the ${body.kind} reaches it.`,
+        + (body.kind === 'hook'
+          ? 'only inside one, and a save of one record opens none, so the read is refused there (501 NOT_IMPLEMENTED).'
+          : `only inside one, so the read is refused (501 NOT_IMPLEMENTED) every time the ${body.kind} reaches it.`),
         "Put the read and the writes that depend on it into one ctx.api.transaction callback, and add 'api.transaction' "
         + "to the body's capabilities.",
       );
@@ -242,7 +246,7 @@ export function validateHeldReads(stack: unknown): HeldReadFinding[] {
       `${bodies.length === 1 ? 'This body holds' : `These ${bodies.length} bodies hold`} records with lockRows, which not every `
       + 'database can do. Where the app runs on one that cannot, the read is refused (501 NOT_IMPLEMENTED).',
     hint:
-      'PostgreSQL, MySQL and SQLite hold records. MongoDB and the in-memory driver do not, and Turso\'s remote transport '
+      'PostgreSQL, MySQL and SQLite hold records. Turso\'s remote transport '
       + 'holds them only inside ctx.api.transaction. Publishing or installing the app says which bodies its database refuses.',
   }];
 }

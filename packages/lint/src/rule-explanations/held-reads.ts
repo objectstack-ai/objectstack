@@ -11,7 +11,7 @@ export const HELD_READ_NEEDS_DATABASE_EXPLANATION: RuleExplanation = {
     'A `find` or `findOne` with `lockRows: true` holds the records it reads: everyone else who changes one of them ' +
       'waits until the transaction ends. Not every database can do that. Where it cannot, the read is refused with ' +
       'NOT_IMPLEMENTED / 501 instead of answering records that nobody holds.',
-    'PostgreSQL, MySQL and SQLite hold records. MongoDB and the in-memory driver do not. Turso\'s remote transport ' +
+    'PostgreSQL, MySQL and SQLite hold records. Turso\'s remote transport ' +
       'holds them only with `shortTransactions: true` on the driver and only inside `ctx.api.transaction`. There a ' +
       '`before*` hook cannot hold a record when one record is saved by itself; it can when the save runs in an ' +
       'action\'s `ctx.api.transaction` or in an atomic batch.',
