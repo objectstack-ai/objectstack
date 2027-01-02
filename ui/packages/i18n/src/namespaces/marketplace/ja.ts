@@ -364,6 +364,13 @@ const ja = {
         reason: "理由：{{reason}}",
         open: "「アップグレード通知」を開く",
       },
+      uniqueRules: {
+        title: '既存のレコードに重複する値があるため、次の「一意」設定はまだ有効になっていません。',
+        together: '{{object}}（複数の項目の組み合わせ）',
+        reinstall: '重複する値はまだ入力できます。重複しているレコードを変更または削除してから、マーケットプレイスのこのアプリのページで「再インストール」を選択してください。',
+        importAgain: '重複する値はまだ入力できます。重複しているレコードを変更または削除してから、同じファイルをもう一度インポートしてください。',
+        saveCopy: '重複する値はまだ入力できます。重複しているレコードを変更または削除してから、App Studio でオブジェクトを開き、説明など任意の箇所を変更して保存してください。',
+      },
       // objectstack#48202 — the services an installed app requires that this server does not run.
       missingServices: {
         title: "このアプリの一部は、このサーバーでは動作しません",

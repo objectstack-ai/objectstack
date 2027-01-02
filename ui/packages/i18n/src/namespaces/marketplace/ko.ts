@@ -364,6 +364,13 @@ const ko = {
         reason: "이유: {{reason}}",
         open: "‘업그레이드 알림’ 열기",
       },
+      uniqueRules: {
+        title: '기존 레코드에 중복된 값이 있어 다음 "고유" 설정이 아직 적용되지 않았습니다.',
+        together: '{{object}}(여러 필드 조합)',
+        reinstall: '중복된 값을 아직 입력할 수 있습니다. 중복된 레코드를 변경하거나 삭제한 다음 마켓플레이스의 이 앱 페이지에서 "재설치"를 선택하세요.',
+        importAgain: '중복된 값을 아직 입력할 수 있습니다. 중복된 레코드를 변경하거나 삭제한 다음 같은 파일을 다시 가져오세요.',
+        saveCopy: '중복된 값을 아직 입력할 수 있습니다. 중복된 레코드를 변경하거나 삭제한 다음 App Studio에서 오브젝트를 열고 설명 등 아무 곳이나 변경한 후 저장하세요.',
+      },
       // objectstack#48202 — the services an installed app requires that this server does not run.
       missingServices: {
         title: "이 앱의 일부가 이 서버에서 작동하지 않습니다",
