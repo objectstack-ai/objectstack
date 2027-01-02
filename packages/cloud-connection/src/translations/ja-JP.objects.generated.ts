@@ -54,6 +54,45 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_package_record: {
+    label: "パッケージ記録",
+    pluralLabel: "パッケージ記録",
+    description: "このデプロイメントの稼働中にインストールされたパッケージと、オフにされたパッケージ。すべてのレプリカが起動時に読み取る場所に保管されます。",
+    fields: {
+      package_id: {
+        label: "パッケージ",
+        help: "この記録の対象となるパッケージの ID。"
+      },
+      install_state: {
+        label: "インストール状態",
+        help: "パッケージがインストール済みか削除済みか。インストールによらないパッケージでは空です。",
+        options: {
+          installed: "インストール済み",
+          removed: "削除済み"
+        }
+      },
+      install_record: {
+        label: "インストール記録",
+        help: "インストールされたパッケージとそのインストール方法（JSON）。パッケージを削除すると空になります。"
+      },
+      install_digest: {
+        label: "インストール記録のダイジェスト",
+        help: "インストール記録の SHA-256。レプリカは記録が変わったときだけ読み直します。"
+      },
+      earlier_digests: {
+        label: "以前の記録のダイジェスト",
+        help: "この行が以前保持していたインストール記録の SHA-256（古い順）。いずれかに一致するファイルは古いコピーです。"
+      },
+      switched: {
+        label: "オン/オフ",
+        help: "このパッケージについて最後に行われた選択。誰も切り替えていない場合は空で、オンとして扱われます。",
+        options: {
+          on: "オン",
+          off: "オフ"
+        }
+      }
+    }
+  },
   sys_unmanaged_copy: {
     label: "アンマネージドコピー",
     pluralLabel: "アンマネージドコピー",

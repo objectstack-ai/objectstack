@@ -281,6 +281,16 @@ describe('capability inference follows the rebound names', () => {
       async (ctx: any) => { await ctx.email.send({ to: 'a@b.test', subject: 's', text: 't' }); await ctx.activity.append({ object: 'o', recordId: 'r', type: 't', summary: 's' }); },
     ],
     [
+      'notification.send through a renamed context',
+      async (h: any) => { await h.notification.send({ recipients: 'position:p', title: 't' }); },
+      async (ctx: any) => { await ctx.notification.send({ recipients: 'position:p', title: 't' }); },
+    ],
+    [
+      'notification.send through a destructured member',
+      async ({ notification }: any) => { await notification.send({ recipients: 'position:p', title: 't' }); },
+      async (ctx: any) => { await ctx.notification.send({ recipients: 'position:p', title: 't' }); },
+    ],
+    [
       'email.send / activity.append through destructured members',
       async ({ email, activity }: any) => { await email.send({ to: 'a@b.test', subject: 's', text: 't' }); await activity.append({ object: 'o', recordId: 'r', type: 't', summary: 's' }); },
       async (ctx: any) => { await ctx.email.send({ to: 'a@b.test', subject: 's', text: 't' }); await ctx.activity.append({ object: 'o', recordId: 'r', type: 't', summary: 's' }); },

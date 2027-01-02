@@ -527,8 +527,8 @@ async function holdRunLease(
     );
 }
 
-/** What a pull stopped by {@link leaseUnavailable} part-way leaves. */
-const PULL_STOPPED = 'so the pull stopped there. What it wrote before stays written, and the next run reads again from the last position stored.';
+/** What a pull stopped by {@link leaseUnavailable} part-way leaves. A purge that ran beside the pull leaves no position held. */
+const PULL_STOPPED = 'so the pull stopped there. What it wrote before stays written, and the next run reads again from the last position stored, or from the start where none is held.';
 
 /** The lock of `./sync-lease.ts` failed the pull. */
 function leaseUnavailable(mapping: string, what: string): ConnectorPullError {
@@ -877,7 +877,7 @@ async function openSyncRun(
             } catch {
                 throw unavailable(
                     `the read position ${String(position)} the pull reached could not be stored, so the pull stopped there`,
-                    'What it wrote before stays written, and the next run reads again from the last position stored.',
+                    'What it wrote before stays written, and the next run reads again from the last position stored, or from the start where none is held.',
                 );
             }
         },

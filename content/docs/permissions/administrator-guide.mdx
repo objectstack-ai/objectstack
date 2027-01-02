@@ -346,8 +346,12 @@ waits on the position, and is not counted. Each request moves by the approvals
 [Reassign](/docs/automation/approvals) action, as you: you need the authority
 to reassign it, the new approver is notified, and the request's history says
 who moved it. A request that may not go to that person, such as one they
-submitted themselves, stays where it is and is reported with the reason. When
-the requests cannot be read, the transfer names `sys_approval_request` in
+submitted themselves, stays where it is and is reported with the reason. An
+administrator who is not one of its approvers can hand it to somebody else with
+Reassign on the request's own page, after the ban too; that replaces everyone
+still waiting on it, not only the banned person. An approver of the request moves
+only their own place there. To move the banned person's place alone, name them in
+`from` when you [call Reassign](/docs/automation/approvals). When the requests cannot be read, the transfer names `sys_approval_request` in
 `unreadable`, and `remaining` leaves them out.
 
 Some holdings are counted but not moved, and the count says why on each row

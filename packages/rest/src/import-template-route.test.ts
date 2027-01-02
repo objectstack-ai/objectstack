@@ -658,6 +658,82 @@ describe('?template=true — the filled template imports through a saved mapping
 });
 
 /**
+ * [#47115] The template shows a field's placeholder as the example exactly when
+ * the import takes it: each field here is asked twice, by the template and
+ * through the real import door, on a row that fills it with its placeholder.
+ */
+const WEEK_RULE = { type: 'format', regex: '^\\d{4}-W\\d{2}$', message: 'A week is written as 2026-W46.' };
+const EXAMPLE_FIELDS: Record<string, { def: Record<string, unknown>; rule?: Record<string, unknown>; shown: boolean }> = {
+  value: { def: { type: 'text', placeholder: '2026-W46' }, shown: true },
+  instruction: { def: { type: 'textarea', placeholder: 'Describe the cargo' }, shown: true },
+  rule_kept: { def: { type: 'text', placeholder: '2026-W46' }, rule: WEEK_RULE, shown: true },
+  rule_broken: { def: { type: 'text', placeholder: 'e.g. 2026-W46' }, rule: WEEK_RULE, shown: false },
+  rule_off: { def: { type: 'text', placeholder: 'Week' }, rule: { ...WEEK_RULE, active: false }, shown: true },
+  rule_warns: { def: { type: 'text', placeholder: 'Week' }, rule: { ...WEEK_RULE, severity: 'warning' }, shown: true },
+  rule_on_update: { def: { type: 'text', placeholder: 'Week' }, rule: { ...WEEK_RULE, events: ['update'] }, shown: true },
+  rule_email: { def: { type: 'text', placeholder: 'Your address' }, rule: { type: 'format', format: 'email', message: 'x' }, shown: false },
+  rule_url: { def: { type: 'text', placeholder: 'acme.com' }, rule: { type: 'format', format: 'url', message: 'x' }, shown: false },
+  rule_phone: { def: { type: 'text', placeholder: '12345' }, rule: { type: 'format', format: 'phone', message: 'x' }, shown: false },
+  rule_bad_pattern: { def: { type: 'text', placeholder: 'Week' }, rule: { type: 'format', regex: '(', format: 'email', message: 'x' }, shown: true },
+  rule_json: { def: { type: 'text', placeholder: '{"a":1}' }, rule: { type: 'format', format: 'json', message: 'x' }, shown: true },
+  too_long: { def: { type: 'text', maxLength: 5, placeholder: '2026-W46' }, shown: false },
+  too_short: { def: { type: 'text', minLength: 9, placeholder: '2026-W46' }, shown: false },
+  country: { def: { type: 'text', valueDomain: 'iso_3166_alpha2', placeholder: 'France' }, shown: false },
+  country_code: { def: { type: 'text', valueDomain: 'iso_3166_alpha2', placeholder: 'FR' }, shown: true },
+  email: { def: { type: 'email', placeholder: 'ada@acme.com' }, shown: true },
+  email_words: { def: { type: 'email', placeholder: 'Your email' }, shown: false },
+  url: { def: { type: 'url', placeholder: 'acme.com' }, shown: true },
+  url_too_long_once_stored: { def: { type: 'url', maxLength: 15, placeholder: 'acme.example' }, shown: false },
+  url_long_enough_once_stored: { def: { type: 'url', minLength: 15, placeholder: 'acme.example' }, shown: true },
+  url_rule: { def: { type: 'url', placeholder: 'acme.com' }, rule: { type: 'format', format: 'url', message: 'x' }, shown: true },
+  url_words: { def: { type: 'url', placeholder: 'Your site' }, shown: false },
+  phone: { def: { type: 'phone', placeholder: '12345' }, shown: true },
+  phone_words: { def: { type: 'phone', placeholder: 'Mobile' }, shown: false },
+};
+
+describe('?template=true — the example the app gives (#47115)', () => {
+  it('is the placeholder of the field exactly when the import takes that value', async () => {
+    const { get, importRoute, engine } = await boot();
+    const entries = Object.entries(EXAMPLE_FIELDS);
+    engine.registry.registerObject({
+      name: 'sampled', label: 'Sampled',
+      fields: Object.fromEntries(entries.map(([name, { def }]) => [name, { name, label: name, ...def }])),
+      validations: entries.flatMap(([field, { rule }]) => (rule ? [{ name: `${field}_rule`, field, ...rule }] : [])),
+    } as any);
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+
+    const sheet = (await readWorkbook((await get({ template: 'true' }, 'sampled')).body())).worksheets[0];
+    const shown = Object.fromEntries(entries.map(([name, { def }], i) => {
+      expect(sheet.getRow(1).getCell(i + 1).value).toBe(name);
+      return [name, sheet.getRow(2).getCell(i + 1).value === def.placeholder];
+    }));
+    const report = await importRows(importRoute, 'sampled', { format: 'json', rows: entries.map(([name, { def }]) => ({ [name]: def.placeholder })) });
+    const taken = Object.fromEntries(entries.map(([name], i) => [name, report.results.find((r: any) => r.row === i + 1)?.ok]));
+    const expected = Object.fromEntries(entries.map(([name, { shown: s }]) => [name, s]));
+    expect(taken).toEqual(expected);
+    expect(shown).toEqual(expected);
+  });
+
+  it('is in the caller\'s language, and stays away for a field the caller may not read', async () => {
+    const bundle: any = { 'zh-CN': { objects: { cargo: { fields: { name: { placeholder: '铁矿石' } } } } } };
+    const example = async (locale: string, security?: Record<string, unknown>) => {
+      const { get, engine, rest } = await boot({ security });
+      engine.registry.registerObject({ name: 'cargo', label: 'Cargo', fields: { name: { name: 'name', type: 'text', label: 'Name', placeholder: 'Iron ore' } } } as any);
+      (rest as any).resolveI18nService = async () => ({
+        getLocales: () => Object.keys(bundle), getTranslations: (l: string) => bundle[l], getDefaultLocale: () => 'en',
+      });
+      return (await readWorkbook((await get({ template: 'true', locale }, 'cargo')).body())).worksheets[0].getCell('A2').value;
+    };
+    expect(await example('en')).toBe('Iron ore');
+    expect(await example('zh-CN')).toBe('铁矿石');
+    const security = (readable: string[]) => ({ explain: MAY_CREATE, getWritableFields: async () => ['name'], getReadableFields: async () => readable });
+    expect(await example('zh-CN', security(['name']))).toBe('铁矿石');
+    expect(await example('zh-CN', security([]))).toBe('示例');
+  });
+});
+
+/**
  * `isTemplateRequired` mirrors the engine's insert-time default
  * (`ObjectQL.applyFieldDefaults` + `resolveOptionDefault`, both private, so
  * the template cannot call them). This battery holds the mirror to the engine:

@@ -55,6 +55,7 @@ import { runInSavepoint, savepointOnceWriting } from './open-transaction.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
 import type { WriteSavepoint } from './write-savepoint.js';
 import type { ObjectQL } from './engine.js';
+import { runAsHookOf } from './short-unit.js';
 import { unitDatasourceOf } from './unit-datasource.js';
 
 /** The events of a write: those a unit around the write surrounds. */
@@ -258,6 +259,9 @@ export function markHookSavepoints(txStore: Pick<UnitHost['txStore'], 'getStore'
  * asked for, and as it is anywhere else. A savepoint's own entry carries the
  * mark on, so a write the body makes has its hooks in savepoints too.
  *
+ * [#48213] The body runs under its own event, so a short unit that a `before*`
+ * hook opens itself is known as one that ends before the save ({@link runAsHookOf}).
+ *
  * A body that threw is thrown on. One that returned after catching a statement
  * the database refused has its savepoint rolled back, the driver says so with
  * its mark, and the write goes on. Any other error ends the write: without the
@@ -266,8 +270,9 @@ export function markHookSavepoints(txStore: Pick<UnitHost['txStore'], 'getStore'
 export async function runHandlerInUnit(
   host: Pick<UnitHost, 'facade' | 'logger' | 'txStore'>,
   hook: { event: string; object: string | undefined; name: string | undefined; packageId: string | undefined },
-  body: () => unknown,
+  handler: () => unknown,
 ): Promise<void> {
+  const body = () => runAsHookOf(hook.event, handler);
   if (!(host.txStore?.getStore() as MarkedUnit | undefined)?.hookSavepoints) {
     await body();
     return;

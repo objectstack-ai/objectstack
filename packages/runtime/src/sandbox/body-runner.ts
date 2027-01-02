@@ -125,7 +125,7 @@ export interface FactoryOptions {
   i18n?: HookRefusalI18nSource;
   /**
    * Kernel service lookup for the platform doors a body reaches
-   * (`ctx.email.send`, `ctx.activity.append`; `body-doors.ts`, and
+   * (`ctx.email.send`, `ctx.activity.append`, `ctx.notification.send`; `body-doors.ts`, and
    * `ctx.workCalendar.workingDays`; `body-work-calendar.ts`), read at call
    * time. Absent, a body that calls a door is told it is unavailable.
    */
@@ -1681,12 +1681,14 @@ function installBodyDoors(
     ql: opts.ql,
     getService: opts.getService,
     packageId: opts.originPackageId ?? opts.appId,
+    ...(opts.originPackageId ? { callerPackageId: opts.originPackageId } : {}),
     origin,
     caller,
     openTransaction,
   });
   sandboxCtx.email = doors.email;
   sandboxCtx.activity = doors.activity;
+  sandboxCtx.notification = doors.notification;
   sandboxCtx.workCalendar = buildWorkCalendarDoor({
     getService: opts.getService,
     organizationId: calendar.organizationId,

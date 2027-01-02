@@ -24,7 +24,10 @@ import { readerLabelsFor, type ReaderLabelI18n } from './reader-locale-labels.js
  *
  * ## What it overlays, and what it borrows
  *
- * Only the columns the read already carries: `step_label` and `comment`. A
+ * Only the columns the read already carries: `step_label` and `comment`, and
+ * the step named inside the record title, `display_title`. The title is a
+ * formula, so a read that selects it carries every stored column here, and the
+ * engine cuts the unselected ones off after this: it borrows nothing. A
  * list projects only its columns, so when a read selects one of them without
  * the columns its text is picked by (`request_id` and `step_name` for the
  * step label; `id`, `request_id`, `action` and `actor_id` for a note), those

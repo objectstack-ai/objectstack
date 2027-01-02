@@ -54,6 +54,45 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_package_record: {
+    label: "Paketeintrag",
+    pluralLabel: "Paketeinträge",
+    description: "Die Pakete, die während des Betriebs dieser Bereitstellung installiert wurden, und die Pakete, die jemand ausgeschaltet hat, abgelegt, wo jedes Replikat sie beim Start liest.",
+    fields: {
+      package_id: {
+        label: "Paket",
+        help: "Die ID des Pakets, um das es in diesem Eintrag geht."
+      },
+      install_state: {
+        label: "Installationsstatus",
+        help: "Ob das Paket installiert ist oder entfernt wurde. Leer bei einem Paket, das nicht aus einer Installation stammt.",
+        options: {
+          installed: "Installiert",
+          removed: "Entfernt"
+        }
+      },
+      install_record: {
+        label: "Installationsdaten",
+        help: "Das installierte Paket und wie es installiert wurde, als JSON. Leer, sobald das Paket entfernt ist."
+      },
+      install_digest: {
+        label: "Prüfsumme der Installationsdaten",
+        help: "SHA-256 der Installationsdaten, damit ein Replikat sie nur nach einer Änderung erneut liest."
+      },
+      earlier_digests: {
+        label: "Prüfsummen früherer Installationsdaten",
+        help: "SHA-256 der Installationsdaten, die diese Zeile früher enthielt, älteste zuerst. Eine Datei mit einer davon ist eine alte Kopie."
+      },
+      switched: {
+        label: "Ein/Aus",
+        help: "Die letzte Wahl, die jemand für das Paket getroffen hat. Leer, wenn es niemand umgeschaltet hat: Dann ist es eingeschaltet.",
+        options: {
+          on: "Ein",
+          off: "Aus"
+        }
+      }
+    }
+  },
   sys_unmanaged_copy: {
     label: "Nicht verwaltete Kopie",
     pluralLabel: "Nicht verwaltete Kopien",

@@ -205,6 +205,16 @@ describe('[#44244] what the driver still says about transactions', () => {
     expect(says({ url: ':memory:', shortTransactions: true })).toEqual([undefined, false, false, false]);
   });
 
+  it('[#48213] says that it holds what is read exactly where it says that it opens one, and never that it locks rows', () => {
+    const says = (config: ConstructorParameters<typeof TursoDriver>[0]) => {
+      const { shortTransactions, lockRowsInShortTransaction, lockRows, skipLockedRows } = new TursoDriver(config).supports as Record<string, unknown>;
+      return [shortTransactions, lockRowsInShortTransaction, lockRows, skipLockedRows];
+    };
+    expect(says({ url: 'libsql://bench.turso.io', client, shortTransactions: true })).toEqual([true, true, false, false]);
+    expect(says({ url: 'libsql://bench.turso.io', client })).toEqual([undefined, undefined, false, false]);
+    expect(says({ url: ':memory:', shortTransactions: true })).toEqual([undefined, undefined, true, true]);
+  });
+
   it('opens a short one on the remote face alone', async () => {
     const local = new TursoDriver({ url: ':memory:' });
     await expect(local.beginShortTransaction()).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED', status: 501 });
@@ -213,6 +223,18 @@ describe('[#44244] what the driver still says about transactions', () => {
 });
 
 describe('[#44244] rows of a short transaction', () => {
+  it('[#48213] a row it has read, and every other one, is changed by nobody else until it ends', async () => {
+    await bench.execute('PRAGMA busy_timeout = 0');
+    await bench.execute(`INSERT INTO plain (id, title) VALUES ('a', 'a'), ('b', 'b')`);
+    const unit = await driver.beginShortTransaction();
+    expect(await driver.find('plain', { where: { id: 'a' } }, { ...inUnit(unit), lockRows: true })).toMatchObject([{ title: 'a' }]);
+    for (const id of ['a', 'b']) {
+      await expect(bench.execute(`UPDATE plain SET title = 'changed' WHERE id = '${id}'`)).rejects.toMatchObject({ code: 'SQLITE_BUSY' });
+    }
+    await driver.commit(unit);
+    await bench.execute(`UPDATE plain SET title = 'changed' WHERE id = 'a'`);
+  });
+
   it('a refused write and a refused read are nothing to a caller that catches them and goes on', async () => {
     await driver.create('plain', { id: 'taken', title: 'taken' }, OUTSIDE);
     const unit = await driver.beginShortTransaction();

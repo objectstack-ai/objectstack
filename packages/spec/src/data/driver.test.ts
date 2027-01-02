@@ -88,6 +88,10 @@ const RETIRED_BITS = [
  * engine's driver-option hop (`buildDriverOptions`) passes the request on to no
  * driver, and reads the bit to say whether the driver could have kept it.
  *
+ * [#48213] `lockRowsInShortTransaction` is read by the engine's gate for a
+ * caller's held read, beside `lockRows`: no method says what an open short
+ * transaction holds.
+ *
  * `phoneDigitsMatch` is read by the engine's `$search` expansion, which writes
  * a `PhoneDigits` comparand only for a driver that declares it.
  */
@@ -99,6 +103,7 @@ const LIVE_BITS = [
   'shortTransactions',
   'aggregationFilter',
   'lockRows',
+  'lockRowsInShortTransaction',
   'skipLockedRows',
   'atomicIncrement',
   'zonedDateBucketing',
@@ -116,6 +121,7 @@ describe('DriverCapabilitiesSchema', () => {
       transactionsUnsupported: true,
       aggregationFilter: true,
       lockRows: true,
+      lockRowsInShortTransaction: true,
       skipLockedRows: true,
       atomicIncrement: true,
       zonedDateBucketing: true,
@@ -141,6 +147,8 @@ describe('DriverCapabilitiesSchema', () => {
     expect(parsed).not.toHaveProperty('aggregationFilter');
     // Absent = the engine sends no lock request with a predicate delete's read.
     expect(parsed).not.toHaveProperty('lockRows');
+    // [#48213] Absent = a held read is refused on a driver without row locks.
+    expect(parsed).not.toHaveProperty('lockRowsInShortTransaction');
     // Absent = a direct caller must not send the request: the driver does not know it.
     expect(parsed).not.toHaveProperty('skipLockedRows');
     // [#33697] Absent = the engine buckets a non-UTC zone in memory, as before the bit.
@@ -165,6 +173,10 @@ describe('DriverCapabilitiesSchema', () => {
 
   it('refuses a non-boolean lockRows', () => {
     expect(DriverCapabilitiesSchema.safeParse({ lockRows: 'yes' }).success).toBe(false);
+  });
+
+  it('refuses a non-boolean lockRowsInShortTransaction', () => {
+    expect(DriverCapabilitiesSchema.safeParse({ lockRowsInShortTransaction: 'yes' }).success).toBe(false);
   });
 
   it('refuses a non-boolean skipLockedRows', () => {

@@ -51,7 +51,7 @@ new StorageServicePlugin({
   local: {
     rootDir: './uploads',
     baseUrl: 'http://localhost:3000',  // for presigned URLs
-    signingSecret: 'dev-secret',       // auto-generated if omitted
+    signingSecret: 'dev-secret',       // omitted: derived from OS_AUTH_SECRET, else random per process
   },
   presignedTtl: 3600,   // 1 hour
   sessionTtl: 86400,    // 24 hours for chunked uploads

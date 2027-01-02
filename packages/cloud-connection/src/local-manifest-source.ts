@@ -21,6 +21,10 @@
  *   | Cloud-managed env | control plane (sys_package_installation → artifact) | env-local artifact cache |
  *   | Self-hosted env   | THIS ledger (LocalManifestSource)    | the same ledger (rehydrated at boot) |
  *
+ * [#48201] On a database several servers share, the owner of that answer is the
+ * database (`package-records.ts`), and this ledger is one server's copy of it,
+ * brought in step at start.
+ *
  * Nothing here talks to a network: reads and writes are synchronous local
  * file operations, so a runtime boots and serves its installed packages
  * with zero cloud dependency ("云崩环境不崩").
@@ -358,6 +362,11 @@ export interface LegacyLedgerAdoption {
     files: string[];
 }
 
+/** The bytes an install record is kept as: in its ledger file, and [#48201] in the shared database. */
+export function installRecordText(entry: InstalledManifestEntry): string {
+    return JSON.stringify(entry, null, 2);
+}
+
 function safeFilename(manifestId: string): string {
     return manifestId.replace(/[^a-zA-Z0-9._-]/g, '_') + '.json';
 }
@@ -527,8 +536,24 @@ export class LocalManifestSource {
 
     /** Create or replace an entry (upsert by manifestId). */
     write(entry: InstalledManifestEntry): void {
+        this.writeText(entry.manifestId, installRecordText(entry));
+    }
+
+    /** [#48201] The bytes of this manifest id's file as they are, or `undefined` when there is none to read. */
+    readText(manifestId: string): string | undefined {
+        try { return readFileSync(this.fileFor(manifestId), 'utf8'); } catch { return undefined; }
+    }
+
+    /** [#48201] Write this manifest id's file with `text` as it is ({@link installRecordText}). */
+    writeText(manifestId: string, text: string): void {
         mkdirSync(this.dir, { recursive: true });
-        writeFileSync(this.fileFor(entry.manifestId), JSON.stringify(entry, null, 2), 'utf8');
+        writeFileSync(this.fileFor(manifestId), text, 'utf8');
+    }
+
+    /** [#48201] Copy one file of this ledger, by its basename, into another ledger's directory. */
+    copyFileTo(file: string, other: LocalManifestSource): void {
+        mkdirSync(other.dir, { recursive: true });
+        copyFileSync(join(this.dir, file), join(other.dir, file));
     }
 
     /** Remove an entry. Returns false when it was not present. */

@@ -46,8 +46,12 @@ export interface LocalStorageAdapterOptions {
    */
   basePath?: string;
   /**
-   * HMAC secret used to sign presigned-upload tokens.
-   * Auto-generated if omitted (suitable for single-process dev usage).
+   * HMAC secret used to sign upload and download link tokens.
+   *
+   * Left out of `StorageServicePlugin`'s `local` options, the plugin derives
+   * it from `OS_AUTH_SECRET`, so every replica sharing that secret accepts the
+   * others' links. An adapter constructed directly without one signs with a
+   * random key only it holds.
    */
   signingSecret?: string;
   /** Optional MetricsRegistry for instrumentation. Defaults to NoopMetricsRegistry. */

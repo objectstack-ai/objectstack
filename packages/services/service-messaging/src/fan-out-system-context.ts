@@ -16,7 +16,10 @@
  * since #32445,
  * `resolveOrganizationMembers` (`sys_member` of the emitting organization,
  * the `org:members` audience), all three through `memberUserIds`, projected
- * to `user_id` — and `resolveOwnerOf` (the
+ * to `user_id` — and `resolvePosition` (`sys_user_position` by position and the
+ * emitting organization, projected to the holder and the validity window;
+ * `sys_member` of that organization, projected to `user_id` and `role`;
+ * `sys_user` by id, projected to the ban columns) — and `resolveOwnerOf` (the
  * named record, projected to `id` plus its owner fields and its organization
  * column — maintainer ruling Q2 — read with the emitting organization as its
  * `tenantId` when the emit has one) and `resolveQueueOf` (the same read,

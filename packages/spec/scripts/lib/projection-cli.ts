@@ -129,9 +129,13 @@ export function runProjectionCli(opts: ProjectionCliOptions): ProjectionCliResul
   return { code: 0, stdout: [`Wrote ${target}`], stderr: [], wrote: target };
 }
 
-/** Print a verdict and exit with its code — the generators' last statement. */
-export function exitWith(result: ProjectionCliResult): never {
+/**
+ * Print a verdict and end with its code — the generators' last statement.
+ *
+ * No `process.exit()`: in Node 24 it can wait for ever (nodejs/node#64274).
+ */
+export function exitWith(result: ProjectionCliResult): void {
   for (const line of result.stdout) console.log(line);
   for (const line of result.stderr) console.error(line);
-  process.exit(result.code);
+  process.exitCode = result.code;
 }

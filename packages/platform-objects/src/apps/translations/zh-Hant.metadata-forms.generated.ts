@@ -599,6 +599,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "可讀父記錄即可寫入",
         helpText: "開啟：凡能讀取父記錄的人，都可以在子物件自身的權限、列層級安全和欄位層級安全允許的範圍內，新增、更新和刪除子記錄。關閉（預設）：子記錄的每一次寫入都需要對其父記錄的編輯權限。不要與「擁有者可編輯」同時開啟，本開關已涵蓋它。"
       },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "限本公司",
+        helpText: "適用於幾家公司共用父記錄的集團。開啟：能讀取父記錄的人當中，只有職位在該子記錄所屬公司給了本物件讀取權限的人，以及子記錄的擁有者，才能讀取這筆子記錄。在本物件上有「檢視全部」或記錄範圍 'org' 的人不受此限。關閉（預設）：能讀取父記錄的人可以讀取它的全部子記錄。組織不足兩家公司時沒有任何影響。"
+      },
       access: {
         label: "存取策略",
         helpText: "通配授權策略（ADR-0066 D2）。不宣告時依 public 處理。它決定權限集的 '*' 物件授權是否覆蓋本物件；使用者之間的記錄可見性由 sharingModel 決定。"
@@ -4233,7 +4237,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "body.capabilities": {
         label: "能力",
-        helpText: "指令碼可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append 或 calendar.read。"
+        helpText: "指令碼可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append、calendar.read 或 notification.send。"
       },
       "body.memoryMb": {
         label: "記憶體上限（MB）",

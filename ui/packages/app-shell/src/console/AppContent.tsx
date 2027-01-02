@@ -15,6 +15,7 @@ import { DesignModeRecordForm } from '../views/designModeRecords.js';
 import { RecordFormOpening } from './RecordFormOpening.js';
 import { ConsoleFormOwnerLine } from '../views/consoleFormOwnerLine.js';
 import { FormCompanyFieldHost } from '../views/consoleFormCompanyField.js';
+import { ConsoleFormSaveQuestion } from '../views/consoleFormSaveQuestion.js';
 import { UnitCompanyChangeHost } from '../views/UnitCompanyChangeHost.js';
 import { Empty, EmptyTitle, EmptyDescription, Button, cn } from '@object-ui/components';
 import { toast } from 'sonner';
@@ -1864,6 +1865,8 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       <FormCompanyFieldHost dataSource={dataSource}>
       {/* objectstack#44086 — a business unit saved with another kind or parent says first whose company changes. */}
       <UnitCompanyChangeHost dataSource={dataSource}>
+      {/* objectstack#48224 — an approval delegation saved with no end date says first whose approvals go to whom. */}
+      <ConsoleFormSaveQuestion dataSource={dataSource} user={user}>
       <ConsoleLayout
         activeAppName={activeAppKey ?? activeApp.name}
         activeApp={activeApp}
@@ -2127,6 +2130,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
             </ConsoleFormOwnerLine>
           )}
       </ConsoleLayout>
+      </ConsoleFormSaveQuestion>
       </UnitCompanyChangeHost>
       </FormCompanyFieldHost>
       </AgentRunLinkHost>

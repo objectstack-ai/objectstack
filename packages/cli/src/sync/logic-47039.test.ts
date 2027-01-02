@@ -139,7 +139,7 @@ describe('a function in `logic/`', () => {
     expect(rest).toEqual({ name: 'check_days', object: 'leave_request', events: ['beforeInsert'], priority: 100, timeoutMs: 2000 });
     expect(hook).toMatchObject({ language: 'js', capabilities: [], timeoutMs: 2000 });
     expect(bundledScriptOrigin(hook.source)).toEqual({ file: RULES, name: 'checkDays' });
-    expect(hook.source).toContain('LEAST = 0.5');
+    expect(hook.source).toContain('LEAST=.5');
     expect(saved('action/approve_leave')).toMatchObject({ type: 'script', body: { capabilities: ['api.write'], timeoutMs: 5000 } });
     expect(saved('action/approve_leave')).not.toHaveProperty('timeoutMs');
 
