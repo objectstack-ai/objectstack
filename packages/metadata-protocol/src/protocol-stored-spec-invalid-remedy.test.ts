@@ -20,11 +20,11 @@ const stored = (row: Record<string, unknown>, body: Record<string, unknown>) => 
     metadata: JSON.stringify({ name: row.name, ...body }),
 });
 
-async function bootLine(row: Record<string, unknown>, shipped: Record<string, unknown>[] = []): Promise<string> {
+async function bootLine(row: Record<string, unknown>): Promise<string> {
     const engine = {
         find: async (table: string) => (table === 'sys_metadata' ? [row] : []),
         count: async () => 0,
-        registry: { registerItem: () => {}, registerObject: () => {}, getItem: () => undefined, listItems: () => shipped, getArtifactItem: (_t: string, name: string) => shipped.find((i) => i.name === name), getPackage: () => ({ manifest: { scope: 'system' } }) },
+        registry: { registerItem: () => {}, registerObject: () => {}, getItem: () => undefined, listItems: () => [] },
     };
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     warn.mockClear();
@@ -45,13 +45,22 @@ describe('the start-up line of a stored item that fails the spec schema', () => 
         expect(line).not.toContain('sys_metadata');
     });
 
-    it('a row of no package whose name a package ships: no delete address, and the corrected copy named', async () => {
-        const row = stored({ type: 'dashboard', name: 'acme_board' }, { label: 'B', widgets: 'broken' });
-        const line = await bootLine(row, [{ name: 'acme_board', widgets: [], _packageId: 'app.acme' }]);
-        expect(line).toContain('Correct it in Studio');
-        expect(line).not.toContain('DELETE /api');
-        expect(line).toContain('the copy is served in place of this item');
-        expect(await bootLine(row, [{ name: 'other_board', widgets: [], _packageId: 'app.acme' }])).toContain('DELETE /api/v1/meta/dashboard/acme_board removes');
+    it('a row of no package: the address, and what to do where the door refuses it', async () => {
+        const line = await bootLine(stored({ type: 'dashboard', name: 'acme_board' }, { label: 'B', widgets: 'broken' }));
+        expect(line).toContain('DELETE /api/v1/meta/dashboard/acme_board removes');
+        expect(line).toContain('Where a package ships an item of this name, that delete can be refused.');
+        expect(line).toContain('Do not send the DELETE again after that: it can take the copy.');
+    });
+
+    it('a type that takes no customizations, and a row in a package: nothing said of a refusal', async () => {
+        const row = (type: string, package_id: string | null) => bootLine(stored({ type, name: 'acme_x', package_id }, { label: 'B', widgets: 'broken' }));
+        expect(await row('permission', null)).not.toContain('can be refused');
+        expect(await row('dashboard', 'app.acme')).not.toContain('can be refused');
+    });
+
+    it.each(['permission', 'position'])('a %s: says that the delete changes who has access', async (type) => {
+        const row = stored({ type, name: 'acme_x', package_id: 'app.acme' }, { label: 5 });
+        expect(await bootLine(row)).toContain('with everything changed in it, and changes who has access.');
     });
 });
 
@@ -65,10 +74,6 @@ describe('storedSpecInvalidRemedy', () => {
     it('a row in a package: says what to do where that package takes no saves', () => {
         expect(storedSpecInvalidRemedy('dashboard', { name: 'd', package_id: 'app.acme' }, true))
             .toMatch(/DELETE \S+\?package=app\.acme removes .* Where 'app\.acme' takes no saves .* correct a copy in a package that accepts saves before you delete anything\.$/);
-    });
-
-    it.each(['permission', 'position'])('a %s: says that the delete changes who has access', (type) => {
-        expect(storedSpecInvalidRemedy(type, { name: 'p', package_id: 'app.acme' })).toContain(', and changes who has access.');
     });
 
     it('an object: says that its records are no longer served', () => {

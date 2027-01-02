@@ -14,13 +14,14 @@
  * you delete anything" are the words the repair of a stored form uses
  * (`protocol-form-reads.ts`).
  *
- * A row in no package is deleted the same way, unless a read-only package ships
- * an item of its name (`packageShipsName`, the `overlayBaseShippers` reading).
- * There the delete that names no package answers `403 NOT_OVERRIDABLE`, and once
- * a corrected copy is in the `.custom` package it takes that copy instead
- * (ADR-0146 D11). So the text gives no address there: it names the corrected
- * copy, which the reads serve in place of the row. The row and this line stay,
- * because `os migrate packageless-overlays` moves no row that fails the schema.
+ * A row in no package is deleted the same way, but on a type that takes
+ * customizations (`takesCustomizations`, the `registryAllowsOverlay` types) the
+ * delete door can refuse it: `403 NOT_OVERRIDABLE` where a package ships an item
+ * of the name and the row could move into that package's pair (ADR-0146 D11).
+ * Once a corrected copy is in the pair, the same address can take the copy. The
+ * row and this line stay, because `os migrate packageless-overlays` moves no row
+ * that fails the schema. The text says this as a condition and reads no
+ * registry: packages installed on a running server register after this load.
  */
 
 import { OVERLAY_MEMBER_COLUMN } from './migrations/overlay-index.js';
@@ -30,25 +31,22 @@ import { boundPackageOf } from './protocol-package-bindings.js';
 export function storedSpecInvalidRemedy(
     type: string,
     row: Readonly<Record<string, unknown>>,
-    packageShipsName = false,
+    takesCustomizations = false,
 ): string {
-    const studio = 'Correct it in Studio, which loses nothing (the read carries the full _diagnostics). ';
     const packageId = boundPackageOf(row.package_id);
     const member = row[OVERLAY_MEMBER_COLUMN];
     const bound = packageId !== undefined;
-    if (!bound && packageShipsName) {
-        return `${studio}An installed package ships an item of this name, so do not send a DELETE that names no package: `
-            + 'it can be refused, or take a corrected copy instead. Where a corrected copy can be saved into the '
-            + 'customization package (<package>.custom) of that package, the copy is served in place of this item, and this line stays.';
-    }
     const query = [
         ...(bound ? [`package=${encodeURIComponent(packageId)}`] : []),
         ...(typeof member === 'string' && member !== '' ? [`${BUNDLE_MEMBER_SELECTOR}=${encodeURIComponent(member)}`] : []),
     ].join('&');
     const address = `/api/v1/meta/${type}/${encodeURIComponent(String(row.name))}${query === '' ? '' : `?${query}`}`;
-    return `${studio}If it is not needed, DELETE ${address} removes this stored item with everything changed in it`
+    return 'Correct it in Studio, which loses nothing (the read carries the full _diagnostics). '
+        + `If it is not needed, DELETE ${address} removes this stored item with everything changed in it`
         + (type === 'object' ? ', and the records of the object are no longer served' : '')
         + (type === 'permission' || type === 'position' ? ', and changes who has access' : '')
         + '.'
-        + (bound ? ` Where '${packageId}' takes no saves (it is read-only, or not installed), correct a copy in a package that accepts saves before you delete anything.` : '');
+        + (bound ? ` Where '${packageId}' takes no saves (it is read-only, or not installed), correct a copy in a package that accepts saves before you delete anything.` : '')
+        + (!bound && takesCustomizations ? ' Where a package ships an item of this name, that delete can be refused. If the refusal names a package for the changes, '
+            + 'a corrected copy saved there is served in place of this item, though this line stays. Do not send the DELETE again after that: it can take the copy.' : '');
 }
