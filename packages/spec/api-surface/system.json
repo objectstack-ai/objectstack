@@ -933,7 +933,7 @@
     "preferredLocaleFromHeader (function)",
     "readItemTranslation (function)",
     "readsOwnLanguageOnly (function)",
-    "refuseUpgradeScriptAbovePackage (function)",
+    "refuseUpgradeScriptUnfitForPackage (function)",
     "registeredItemOwnerPackageId (function)",
     "renderOperationMessage (function)",
     "renderValidationMessage (function)",

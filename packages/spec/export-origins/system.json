@@ -893,7 +893,7 @@
     "preferredLocaleFromHeader": "src/system/i18n-resolver.ts#preferredLocaleFromHeader (function)",
     "readItemTranslation": "src/system/item-translate-options.ts#readItemTranslation (function)",
     "readsOwnLanguageOnly": "src/system/item-translate-options.ts#readsOwnLanguageOnly (function)",
-    "refuseUpgradeScriptAbovePackage": "src/system/upgrade-script.zod.ts#refuseUpgradeScriptAbovePackage (function)",
+    "refuseUpgradeScriptUnfitForPackage": "src/system/upgrade-script.zod.ts#refuseUpgradeScriptUnfitForPackage (function)",
     "registeredItemOwnerPackageId": "src/system/item-translate-options.ts#registeredItemOwnerPackageId (function)",
     "renderOperationMessage": "src/system/operation-message.ts#renderOperationMessage (function)",
     "renderValidationMessage": "src/system/validation-message.ts#renderValidationMessage (function)",
