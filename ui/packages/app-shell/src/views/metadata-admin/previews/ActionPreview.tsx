@@ -54,7 +54,7 @@ import {
 } from '@object-ui/components';
 import type { ActionParam } from '@object-ui/types';
 import { actionRendersAt } from '@object-ui/types';
-import { actionCopySource, isActionCopyEnvelope } from '@object-ui/core';
+import { actionCopySource, isActionCopyEnvelope, isRuntimeDefault } from '@object-ui/core';
 import type { ResultDialogSpec } from '@object-ui/core';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { CONFIGURED_SERVER_ORIGIN } from '../../../console/configuredServerOrigin.js';
@@ -581,7 +581,9 @@ function renderFieldMock(p: ActionParam, fieldLabel: string, locale?: string): R
   }
   const placeholder = p.placeholder || (p.defaultFromRow ? tr('engine.actionPreview.param.fromRow', locale) : '');
   const def = p.defaultValue;
-  const value = def != null ? String(def) : '';
+  // A default worked out when the dialog opens reads as its expression, `today()`.
+  const source = isRuntimeDefault(def) ? (def as { source?: unknown }).source : undefined;
+  const value = typeof source === 'string' ? source : def != null ? String(def) : '';
   const options = Array.isArray(p.options) ? p.options : [];
   const { widget, degraded } = runtimeWidgetFor(p);
 

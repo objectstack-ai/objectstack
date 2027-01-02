@@ -64,7 +64,7 @@ const result = BulkActionDefSchema.parse(data);
 | **help** | `string` | optional | Help text under the field. (An ActionParam spells this `helpText` — known divergence, module header.) |
 | **type** | `Enum<'text' \| 'textarea' \| 'email' \| 'url' \| 'phone' \| 'password' \| 'secret' \| …>` | ✅ | Field widget to render, from the standard field-type vocabulary (text/number/select/lookup/date/…). |
 | **required** | `boolean` | optional | Blocks the Confirm button until a value is present. |
-| **default** | `any` | optional | Value applied when the dialog opens. (An ActionParam spells this `defaultValue`.) |
+| **default** | `any` | optional | Value applied when the dialog opens: a literal, or for a date worked out then, in the organization's time zone, a CEL expression: `{ dialect: 'cel', source: 'today()' }` (also `daysFromNow(n)`, `daysAgo(n)`). No record is bound in it. (An ActionParam spells this `defaultValue`.) |
 | **options** | `({ label: string; value: string \| number \| boolean } & Record<string, any>)[]` | optional | Static options for select-style widgets. Each entry is `{ label, value }` plus any extra widget config — the entry is open (`.passthrough()`) because the renderer forwards unknown option keys to the field widget, which reads `color` / `icon` / `disabled` / `visibleWhen` beyond the declared pair. |
 | **object** | `string` | optional | Target object for a `lookup` widget. (An ActionParam spells this `reference`.) |
 | **labelField** | `string` | optional | Related-object field used as the option label for a `lookup` widget (defaults to name/full_name/email/id). |
@@ -107,7 +107,7 @@ const result = BulkActionDefSchema.parse(data);
 | **help** | `string` | optional | Help text under the field. (An ActionParam spells this `helpText` — known divergence, module header.) |
 | **type** | `Enum<'text' \| 'textarea' \| 'email' \| 'url' \| 'phone' \| 'password' \| 'secret' \| 'markdown' \| 'html' \| 'richtext' \| 'number' \| 'currency' \| 'percent' \| 'date' \| … +35 more>` | ✅ | Field widget to render, from the standard field-type vocabulary (text/number/select/lookup/date/…). |
 | **required** | `boolean` | optional | Blocks the Confirm button until a value is present. |
-| **default** | `any` | optional | Value applied when the dialog opens. (An ActionParam spells this `defaultValue`.) |
+| **default** | `any` | optional | Value applied when the dialog opens: a literal, or for a date worked out then, in the organization's time zone, a CEL expression: `{ dialect: 'cel', source: 'today()' }` (also `daysFromNow(n)`, `daysAgo(n)`). No record is bound in it. (An ActionParam spells this `defaultValue`.) |
 | **options** | `({ label: string; value: string \| number \| boolean } & Record<string, any>)[]` | optional | Static options for select-style widgets. Each entry is `{ label, value }` plus any extra widget config — the entry is open (`.passthrough()`) because the renderer forwards unknown option keys to the field widget, which reads `color` / `icon` / `disabled` / `visibleWhen` beyond the declared pair. |
 | **object** | `string` | optional | Target object for a `lookup` widget. (An ActionParam spells this `reference`.) |
 | **labelField** | `string` | optional | Related-object field used as the option label for a `lookup` widget (defaults to name/full_name/email/id). |

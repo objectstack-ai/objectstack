@@ -671,7 +671,12 @@ dispatch then hands it that row as `ctx.record`.
   field-backed params (`{ field: 'due_date' }`) which inherit the object
   field's label, type, validation, and widget config; inline params
   (`{ name, label, type, required, options }`) cover the rest.
-  `defaultFromRow` prefills from the current record. The console renders each
+  `defaultFromRow` prefills from the current record. `defaultValue` is a literal
+  in the param's own value shape, or, on a `date` param, a CEL expression worked
+  out each time the dialog opens: `{ dialect: 'cel', source: 'today()' }` opens it
+  on today in the organization's time zone (`daysFromNow(7)` a week later). No
+  record is bound in it, and the server fills in no default: a call that leaves
+  the param out sends no value. The console renders each
   param through the **same field widgets as the record form**,
   so any `FieldType` works — a `file` param shows a real upload
   control (`multiple` / `accept` / `maxSize` honored), `lookup` a record

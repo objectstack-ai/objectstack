@@ -30,13 +30,13 @@
  * - **`FieldSchema`** (`./field.zod`, #7127): full discrimination — envelope
  *   accepted structurally, token gated per-token × per-type, literal checked
  *   through {@link checkLiteralDefaultValue}.
- * - **`ActionParamSchema`** (`../ui/action.zod`, #6970): NO discrimination,
- *   by design. An action param's default is a pure LITERAL — objectui's
- *   `ActionParamDialog` seeds dialog state with it verbatim and
- *   `serializeParamValues` resolves nothing — so a token spelling there is
- *   judged as the literal it would be at submit. That consumer calls
- *   {@link checkLiteralDefaultValue} directly and deliberately skips
- *   {@link discriminateDefaultValueShape}.
+ * - **`ActionParamSchema`** (`../ui/action.zod`, #6970): one envelope, no
+ *   token. On a `date` param a CEL envelope is accepted structurally, because
+ *   the dialog works it out when it opens (#48143). Everything else is a
+ *   LITERAL: a token spelling, or an envelope on another type, is judged as the
+ *   literal it would be at submit. That consumer calls
+ *   {@link isExpressionEnvelopeDefault} and {@link checkLiteralDefaultValue}
+ *   directly and skips {@link discriminateDefaultValueShape}.
  *
  * # Presence is the CONSUMER's question — deliberately not answered here
  *
