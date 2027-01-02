@@ -36,7 +36,8 @@ import { FORM_TYPE_SWITCH_MIGRATION_ID } from '@objectstack/spec/system';
  *      next boot is served;
  *   2b. a database the previous major left (the ownership act done, no switch
  *      record, tables this release adds missing, a legacy telemetry file
- *      beside it) is refused by a development boot with NOTHING written to it
+ *      beside it) is refused by a development boot with NOTHING written to it,
+ *      on a stack that declares a second datasource
  *      (no table created, no index reconciled away, no telemetry row merged),
  *      and the printed refusal carries `FORM_TYPE_SWITCH_REQUIRED` on the line
  *      that names the command.
@@ -77,6 +78,8 @@ let root: string;
 let plainDir: string;
 /** The same, the host plugin registered under the guard's name. */
 let impostorDir: string;
+/** The plain stack plus a second declared datasource, as the showcase has one. */
+let twoStoresDir: string;
 
 /** The root of an installed dependency of this package, found through `node_modules`. */
 function packageRoot(specifier: string): string {
@@ -88,13 +91,13 @@ function packageRoot(specifier: string): string {
   return dir;
 }
 
-function writeFixture(dir: string, pluginName: string): void {
+function writeFixture(dir: string, pluginName: string, more = ''): void {
   mkdirSync(join(dir, 'node_modules', '@objectstack'), { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'fx-37112', private: true, type: 'module' }));
   writeFileSync(
     join(dir, 'objectstack.config.ts'),
     `import { defineStack } from '@objectstack/spec';\n`
-      + `export default defineStack({ manifest: ${MANIFEST}, objects: [${OBJECT}], plugins: [${hostPlugin(pluginName)}] });\n`,
+      + `export default defineStack({ manifest: ${MANIFEST}, objects: [${OBJECT}], plugins: [${hostPlugin(pluginName)}]${more} });\n`,
   );
   symlinkSync(packageRoot('@objectstack/spec'), join(dir, 'node_modules', '@objectstack', 'spec'), 'dir');
 }
@@ -219,6 +222,9 @@ beforeAll(() => {
   writeFixture(plainDir, 'com.example.fx37112.host-plugin');
   impostorDir = join(root, 'impostor');
   writeFixture(impostorDir, GUARD_NAME);
+  twoStoresDir = join(root, 'two-stores');
+  writeFixture(twoStoresDir, 'com.example.fx37112.host-plugin',
+    `, datasources: [{ name: 'archive', label: 'Archive', driver: 'sqlite', config: { filename: './archive.db' } }]`);
   born = join(root, 'born.db');
   unswitched = join(root, 'unswitched.db');
 });
@@ -289,7 +295,7 @@ describe('os serve — a database is served only once the protocol-19 switch is 
     }
 
     const before = storeState(database);
-    const outcome = await serve(plainDir, database, ['--dev']);
+    const outcome = await serve(twoStoresDir, database, ['--dev']);
     const seen = `\n--- output ---\n${outcome.output}`;
     expect(outcome.served, `an unswitched database was served${seen}`).toBe(false);
     expect(outcome.code, `the refused boot exited 0${seen}`).not.toBe(0);
