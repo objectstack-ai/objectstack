@@ -185,7 +185,7 @@ record-page `columns` ceiling): the client's screen derives them.
 
 - **Surface.** On a list the record's name opens the **page**, the
   hover icon the **drawer** ([Record Page](./record-page.md) §5–6). Create /
-  edit opens in a **modal**, or the full page when the object declares `editMode: 'page'`.
+  edit opens a **modal**, or the full page when the object declares `editMode: 'page'`.
 - **Field width.** **Omit it** (`auto` sizes by widget type × current columns:
   textarea / rich-text / file take the row). Both keys work: `colSpan`
   (1–4) is clamped to the column count, grid-aligned at every width;
