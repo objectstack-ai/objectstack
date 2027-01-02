@@ -33,8 +33,8 @@ export function plannedDatasetsOf(items: ReadonlyArray<{ type: string; name: str
  * What a write of `type` is judged with (`pending.datasets`).
  *
  * On an `object` write a dataset is stated without its filters and without the
- * columns its measures read: what a chart is judged on is left, and nothing of
- * the dataset itself. A rule that judges the stored datasets against the
+ * columns its measures read: what a chart is judged on is left (the names, and
+ * the object it stands on). A rule that judges the stored datasets against the
  * written object would otherwise refuse the object for a fault of a dataset,
  * which is refused at its own write.
  */

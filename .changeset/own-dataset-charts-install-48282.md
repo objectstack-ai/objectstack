@@ -31,12 +31,23 @@ refused as before. So is one on a dimension or measure its dataset does not
 declare, and the refusal now names that dimension or measure, where it named the
 dataset before.
 
-**Refused now:** a customization package that replaces a dataset is judged by the
-dataset in the file. A list view, or an object's own, that still charts a
-dimension or measure the same file takes away is refused with
-`422 INVALID_METADATA`. Before, the file installed and the chart was broken. A
-dashboard in such a file was refused already. Take the chart off that dimension
-or measure, or keep it in the dataset, and install again.
+**BREAKING** A chart of a list view is judged by the dataset the file or the copy
+brings, also where a dataset of that name is stored already. What the new dataset
+no longer gives is refused: a dimension, a measure, or the object it stands on.
+
+- **A customization package that replaces a dataset** is refused with
+  `422 INVALID_METADATA` when a list view in the same file, or an object's own,
+  still charts a dimension or measure the file takes away, or belongs to the
+  object the file moves the dataset away from. Before, it installed and the chart
+  was broken. A dashboard that reads a dimension or measure the file takes away
+  was refused already.
+- **A duplicate made again over its earlier copy** names an object in `failed[]`
+  when it charts a dimension or measure the source's dataset has lost since, or
+  when that dataset now stands on another object. Before, the object was copied
+  with the broken chart.
+
+Point the chart at what the dataset gives, or keep it in the dataset, and install
+or duplicate again.
 
 A duplicate that cannot copy a dataset takes back the copy of an object that
 charts it, and names both in `failed[]`.

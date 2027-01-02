@@ -261,7 +261,7 @@ function earlierOverrides(
     const asks = <K extends keyof ProtocolHost>(value: ProtocolHost[K]): PropertyDescriptor => ({ value });
     return {
         assertRuntimeAuthoringRules: asks<'assertRuntimeAuthoringRules'>((evt) => gate.assertRuntimeAuthoringRules({
-            // [#46730, #48282] The objects and datasets the request writes later stay stated beside the earlier items.
+            // [#46730, #48282] What the request states that it writes: each list is the whole step's, and stands in place of the earlier items'.
             ...evt, pending: {
                 ...pending,
                 ...(evt.pending?.objectNames !== undefined ? { objectNames: evt.pending.objectNames } : {}),

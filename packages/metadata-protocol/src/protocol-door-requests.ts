@@ -116,8 +116,7 @@ type SaveMetaItemRequest = {
      * [#48282] The datasets the same step writes, whole and under the names it
      * writes them as, stated by a door that writes several items one at a time:
      * an item written before them may chart one. Read by the publish gate on
-     * the types written before `dataset` (`planned-datasets.ts`,
-     * `pending.datasets`). One of a stored dataset's name stands in its place,
+     * `object` and `view` writes (`planned-datasets.ts`, `pending.datasets`). One of a stored dataset's name stands in its place,
      * as it will once the step ends. [#48246] Their names are read on every
      * write that binds a dataset: one of them resolves as it will once the step
      * ends. Set by server code only; no HTTP door forwards it.

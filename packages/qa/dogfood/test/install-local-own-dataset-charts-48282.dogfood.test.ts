@@ -102,6 +102,15 @@ describe('a file that charts its own dataset, at install-local', () => {
       ['object', 'chart-dimension-unknown'], ['view', 'chart-dimension-unknown'],
     ]);
 
+    // So is a dataset the file moves to another object, while a list of the old one still charts it.
+    const other = { name: 'crm_custom_leg', label: 'Leg', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } };
+    const of = items('crm_custom');
+    const moved = await pair({ ...of, objects: [...of.objects, other], datasets: [{ ...of.datasets[0], object: other.name }] });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(422);
+    expect(moved.body.error.details.refused.map((r: Item) => [r.type, r.issues?.[0]?.rule])).toEqual([
+      ['object', 'list-view-chart-dataset-foreign-object'], ['view', 'list-view-chart-dataset-foreign-object'],
+    ]);
+
     const res = await pair(renamed);
     expect(res.status, JSON.stringify(res.body)).toBe(200);
   }, CASE);

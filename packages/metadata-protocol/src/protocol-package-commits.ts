@@ -677,7 +677,7 @@ export class ProtocolPackageCommitsFacet {
             .map((ref) => ({ flow: ref.dataset, via: 'chart', at: ref.at })));
         // The copied items that name a planned flow, with how to take each back.
         const writtenCallers: Array<{
-            name: string; source: { type: string; name: string }; calls: readonly PlannedCall[]; undo: () => Promise<void>;
+            name: string; source: { type: string; name: string }; calls: readonly PlannedCall[]; undo: (calledNoun: string) => Promise<void>;
         }> = [];
 
         // [#44031] The pages go in last, the other rows in stored order. The
@@ -894,13 +894,13 @@ export class ProtocolPackageCommitsFacet {
                     };
                     writtenCallers.push({
                         name: newName, source: { type: row.type, name: row.name }, calls,
-                        undo: async () => {
+                        undo: async (calledNoun) => {
                             let healError: BatchRowHealError | undefined;
                             try {
                                 await undoBatchRowWrite(host, address, {
                                     ...(request.actor ? { actor: request.actor } : {}),
                                     source: 'protocol.duplicatePackage',
-                                    message: `undo the copy of ${row.type}/${row.name}: ${calls.every((c) => c.via === 'set') ? 'a permission set' : 'a flow'} it ${singular === 'flow' ? 'calls' : 'names'} was not copied`,
+                                    message: `undo the copy of ${row.type}/${row.name}: a ${calledNoun} it ${singular === 'flow' ? 'calls' : 'names'} was not copied`,
                                 });
                             } catch (e) {
                                 if (!(e instanceof BatchRowHealError)) throw e;
@@ -1061,7 +1061,7 @@ export class ProtocolPackageCommitsFacet {
                         + `fix that ${calledNoun}, then copy again.`;
                     let undoError: unknown;
                     try {
-                        await w.undo();
+                        await w.undo(calledNoun);
                     } catch (e) {
                         undoError = e;
                     }

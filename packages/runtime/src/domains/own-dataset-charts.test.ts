@@ -65,7 +65,11 @@ async function boot() {
         ((await engine.find('sys_metadata', { where: { package_id: packageId, state: 'active' }, context: SYSTEM })) as Item[])
             .map((row) => [`${row.type}/${row.name}`, typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata]),
     );
-    return { p, install, stored };
+    /** What the history of an object says, oldest first. */
+    const history = async (name: string): Promise<string[]> =>
+        ((await engine.find('sys_metadata_history', { where: { type: 'object', name }, context: SYSTEM })) as Item[])
+            .sort((a, b) => a.event_seq - b.event_seq).map((row) => row.change_note);
+    return { p, install, stored, history };
 }
 
 const refusalOf = async (run: () => Promise<unknown>): Promise<any> => {
@@ -169,7 +173,7 @@ describe('[#48282] a duplicate of a package whose object charts its own dataset'
         await save('com.acme.other', 'dataset', dataset('oth_stops'));
         await save(SOURCE, 'object', charted(over.chart));
         const duplicate = () => rig.p.duplicatePackage({ sourcePackageId: SOURCE, targetPackageId: COPY, targetNamespace: 'tour' });
-        return { ...rig, duplicate };
+        return { ...rig, save, duplicate };
     }
 
     it('copies both, the chart on the renamed dataset', async () => {
@@ -207,5 +211,20 @@ describe('[#48282] a duplicate of a package whose object charts its own dataset'
             + "(the copy of dataset 'trp_stops' is in failed[]), so the copy was withdrawn with it; fix that dataset, then copy again.",
         );
         expect(await rig.stored(COPY)).toEqual({});
+        const history = await rig.history('tour_stop');
+        expect(history.at(-1)).toBe('undo the copy of object/trp_stop: a dataset it names was not copied');
+    }, TIMEOUT);
+
+    it('copied again over its copy, a chart is judged by the dataset the source has now, not by the one copied before', async () => {
+        const rig = await source();
+        // The first copy holds no chart yet, so it was made before this change too.
+        await rig.save(SOURCE, 'object', object('trp_stop'));
+        expect((await rig.duplicate()).failed).toEqual([]);
+        await rig.save(SOURCE, 'object', charted());
+        await rig.save(SOURCE, 'dataset', dataset('trp_stops', { dimensions: [{ name: 'by_title', label: 'Title', field: 'name', type: 'string' }] }));
+        const answer = await rig.duplicate();
+        expect(answer.copied.map((c: Item) => `${c.type}/${c.name}`)).toEqual(['dataset/tour_stops']);
+        expect(answer.failed.map((f: Item) => [f.type, f.name, f.error])).toEqual([['object', 'trp_stop',
+            'object/tour_stop failed author-time validation: 1 issue — objects.tour_stop.listViews.by_name.chart.dimensions[0] [chart-dimension-unknown]']]);
     }, TIMEOUT);
 });
