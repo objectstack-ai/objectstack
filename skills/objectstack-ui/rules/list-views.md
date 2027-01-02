@@ -120,7 +120,7 @@ it read-only.
 
 A rule may name one field of a related record, `{ field: 'account.industry', operator: 'in',
 value: ['technology'] }`, as a dotted column does (§ Columns: one hop, same platform
-version), and the view may be of any kind, a `calendar` too. Refused (`list-view-field-dotted`):
+version), and the view may be a `calendar`, not only a grid. Refused (`list-view-field-dotted`):
 a formula field of the related object; a related object the data API does not list (`enable`);
 a view of `sys_audit_log`; `userFilters`; a view a page names outside a `list-view` block
 (another block's `dataSource`, a `parentDataSource`, the page's `record`).
