@@ -160,5 +160,7 @@ export function bulkConfirmText(
     return `{{ ${BULK_CONFIRM_SUM_ROOT}[${sums.length - 1}] }}`;
   });
   const roots = bulkConfirmTemplateScope(scope);
-  return fillTemplateHoles(withSums, sums.length > 0 ? { ...roots, [BULK_CONFIRM_SUM_ROOT]: sums } : roots, locale, currency);
+  const filled = fillTemplateHoles(withSums, sums.length > 0 ? { ...roots, [BULK_CONFIRM_SUM_ROOT]: sums } : roots, locale, currency);
+  // A sentence the engine refuses comes back as it was given: show the author's own.
+  return filled === withSums ? source : filled;
 }

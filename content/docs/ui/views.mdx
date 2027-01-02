@@ -419,8 +419,11 @@ covers, and is written the way the list writes the field, so it takes no
 formatter. Amounts in different currencies are never added: where each record
 names its own currency or unit, each gets its own total
 (`$100.00 + €50.00`). A field that cannot be totalled (misspelled, not numeric,
-or one the user may not read) prints `—`, and the browser console says why. A
-param named `sum` keeps that name, and its def then has no field totals.
+or one the user may not read) prints `—`, and the browser console says why;
+`os validate` does not refuse such a name yet. Records that are all empty in the
+field print `—` too. With "select all matching", the total covers the records the
+run loads, up to the limit the bulk bar names. A param named `sum` keeps that
+name, and its def then has no field totals.
 
 **Gating a def by capability.** An inline def takes
 `requiredPermissions: string[]` with `action.requiredPermissions` semantics —

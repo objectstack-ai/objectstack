@@ -108,6 +108,12 @@ describe('{{ sum.<field> }} in a bulk confirm sentence', () => {
     expect(fill('{{ sum.hours | currency:EUR }}', [{ hours: 12 }])).toBe('12');
   });
 
+  it('shows the sentence as the author wrote it when the engine refuses another hole', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const source = '{{ sum.hours }} at {{ count | currency }}?';
+    expect(bulkConfirmText(source, { count: 1, sums: { rows: [{ hours: 2 }], objectFields: FIELDS } }, 'en-US')).toBe(source);
+  });
+
   it('leaves the name to a param called `sum`', () => {
     const params: BulkActionParam[] = [{ name: 'sum', type: 'number' }];
     expect(fill('Set it to {{ sum }}? {{ sum.total }}', [{ total: 5 }], { params, values: { sum: 9 } })).toBe('Set it to 9? ');

@@ -761,6 +761,11 @@ export function groupFigureLabel(figure: GroupFigure, { t, tenantCurrency, displ
   ).label;
 }
 
+/** Does `row` hold a number in `field`, as the figures read it? */
+export function holdsNumber(row: SummaryRow, field: string): boolean {
+  return numericValues([row], field).length > 0;
+}
+
 /**
  * The total of one numeric field over `rows`, as the footer writes the same
  * field's `sum` (objectstack#48142, a bulk confirm's `{{ sum.<field> }}`), or

@@ -22,7 +22,7 @@ import {
 import { formatQuantity, recordMeasureUnit, recordMeasureUnitField } from '@object-ui/fields';
 import { recordCurrencyReadField } from '@object-ui/i18n';
 import { isAggregateCompatibleWithFieldType } from '@objectstack/spec/browser-safe';
-import { fieldTotal } from '../useColumnSummary';
+import { fieldTotal, holdsNumber } from '../useColumnSummary';
 
 type Row = Record<string, unknown>;
 type FieldDef = NonNullable<Parameters<typeof fieldTotal>[2]>;
@@ -89,7 +89,7 @@ export function bulkConfirmSumText(
   const isQuantity = declaresQuantityUnit(unitBearing);
   // Only the rows that hold an amount: an empty one adds nothing, and its
   // currency or unit is no part of the total.
-  const filled = rows.filter((row) => fieldTotal([row], field, def, { tenantCurrency, displayLocale }) !== undefined);
+  const filled = rows.filter((row) => holdsNumber(row, field));
   if (filled.length === 0) return NO_TOTAL;
 
   if (recordMeasureUnitField(def) !== undefined) {
