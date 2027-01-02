@@ -436,6 +436,7 @@ const ACTION_BODY = [
   'hook-and-action-bodies-calling-an-ungranted-gate-refused',
   'lowered-hook-and-action-bodies-capabilities-judged',
   'refusal-reasons-list-literal-judged',
+  'undeclared-code-after-regular-expression-refused',
   'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
 ];
 const ACTION_TYPE = ['package-run-resolves-the-whole-artifact', 'ui-action-type-ask-ai-retired', 'lookup-filter-empty-field-refused', 'action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'cel-list-equality-refused', 'cel-decimal-beside-text-refused', 'optional-value-as-function-argument-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused'];
@@ -611,6 +612,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'hook-and-action-bodies-calling-an-ungranted-gate-refused',
       'lowered-hook-and-action-bodies-capabilities-judged',
       'refusal-reasons-list-literal-judged',
+      'undeclared-code-after-regular-expression-refused',
       'hook-action-text-key-optional-call-refused',
       'hook-job-body-does-not-compile-refused',
       'hook-read-event-condition-optional-request-member-unguarded-refused',
