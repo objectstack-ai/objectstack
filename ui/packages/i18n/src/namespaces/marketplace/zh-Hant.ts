@@ -323,6 +323,15 @@ const zhHant = {
           reason: '原因：{{reason}}',
           open: '開啟「應用升級提示」',
         },
+        // objectstack#48202 — the services an installed app requires that this server does not run.
+        missingServices: {
+          title: '這個應用的一部分功能在這臺伺服器上用不了',
+          flows: '它的流程不會執行。',
+          flowStarts: '它的流程不會自動啟動。',
+          approvals: '它的審批不會發起。',
+          turnOn: '伺服器沒有執行這些服務：{{names}}。需要由維護伺服器的人開啟，方法寫在伺服器日誌裡。',
+          notInEdition: '當前版本不包含這些服務：{{names}}。在這臺伺服器上無法開啟。',
+        },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy
       // this environment holds (MarketplacePackagePage).

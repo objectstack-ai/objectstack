@@ -427,6 +427,15 @@ const ar = {
         reason: "السبب: {{reason}}",
         open: "فتح إشعارات الترقية",
       },
+      // objectstack#48202 — the services an installed app requires that this server does not run.
+      missingServices: {
+        title: "أجزاء من هذا التطبيق لا تعمل على هذا الخادم",
+        flows: "تدفقاته لا تعمل.",
+        flowStarts: "تدفقاته لا تبدأ من تلقاء نفسها.",
+        approvals: "موافقاته لا تبدأ.",
+        turnOn: "لا يشغّل الخادم هذه الخدمات: {{names}}. يجب أن يفعّلها من يدير الخادم، وسجل الخادم يوضح الطريقة.",
+        notInEdition: "لا يتضمن هذا الإصدار هذه الخدمات: {{names}}. لا يمكن تفعيلها على هذا الخادم.",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).
