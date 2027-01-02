@@ -336,6 +336,30 @@ function declareBatchCell(cell: DialectCell): void {
       expect(complaints()).toEqual([]);
     });
 
+    it('a column another replica changes after the read ahead is not changed back, though an index is missing', async () => {
+      // `code` holds 20 characters at the read ahead and 300 by the time table 2
+      // is synced, by a start of a newer version: nothing to report or to alter.
+      const narrow = obj(2, { ...FIELDS, code: { ...FIELDS.code, maxLength: 20 } });
+      const wide = obj(2, { ...FIELDS, code: { ...FIELDS.code, maxLength: 300 } });
+      await driver.initObjects([obj(1), narrow]);
+      await knex.schema.alterTable(B(2), (t) => t.dropIndex(['stage'], `idx_${B(2)}_stage`));
+      const other = new SqlDriver(cell.config() as any);
+      drivers.push(other);
+      open({ autoMigrate: 'safe' });
+      const sync = driver.initObjects.bind(driver);
+      vi.spyOn(driver, 'initObjects').mockImplementation(async (objects, reading) => {
+        if (objects[0]!.name === B(1)) {
+          expect(reading?.get(B(2))?.columns?.find((c) => c.name === 'code')?.maxLength).toBe(20);
+          await (other as any).knex.schema.alterTable(B(2), (t: any) => t.string('code', 300).nullable().alter());
+        }
+        return sync(objects, reading);
+      });
+      await driver.syncSchemasBatch(batchOf(obj(1), wide));
+      expect(ddl().filter((s) => !/index/i.test(s))).toEqual([]);
+      expect(await indexesOver(2, 'stage')).toHaveLength(1);
+      expect(complaints()).toEqual([]);
+    });
+
     it('two objects over one table: the second reads the table as the first left it', async () => {
       await driver.initObjects([obj(1)]);
       const wider = obj(1, { ...FIELDS, region: { type: 'text', maxLength: 50 } });

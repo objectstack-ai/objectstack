@@ -801,7 +801,11 @@ export class RotationFacet {
       // index dimension too (a legacy global unique that is now tenant-scoped,
       // a redefined or orphaned index).
       if (exists) {
-        await this.reconcileAndWarnDrift(tableName, obj.fields ?? {}, declaredIndexes, columns, kept?.indexes);
+        // [#48589] Columns a batch read ahead go along only beside the indexes
+        // read with them, which is what makes a finding on them be checked again.
+        // Once an index step dropped those, the table is read here.
+        const columnsNow = kept && !kept.indexes ? undefined : columns;
+        await this.reconcileAndWarnDrift(tableName, obj.fields ?? {}, declaredIndexes, columnsNow, kept?.indexes);
         // [#41874] And, on MySQL, a table still on a folding text collation:
         // the finding `os migrate plan` shows, warned once, never converted.
         await warnTextCollationDriftAtBoot(this.knex, this.logger, tableName);
