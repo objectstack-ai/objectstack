@@ -518,6 +518,46 @@ describe('[#30237] POST {data}/:object/recycle-bin/:entryId/restore', () => {
     expect(res.body).toEqual({ success: true, data: written });
   });
 
+  // [#48178] The shape the sandbox runner throws: `message` is its wrapper, `innerMessage` the hook's sentence.
+  const fromHook = (innerMessage: string, carried: Record<string, unknown> = {}) =>
+    Object.assign(new Error(`hook 'no_way_back' threw: ${innerMessage}`), { name: 'SandboxError', innerMessage, code: 'VALIDATION_FAILED', ...carried });
+  const refusedBy = async (error: Error) => {
+    const engine = mockEngine();
+    engine.restore.mockRejectedValueOnce(error);
+    return call(buildServer(engine).restore, { params: { object: 'account', entryId: 'e1' } });
+  };
+
+  it("[#48178] answers a hook's VALIDATION_FAILED with its sentence, at the 400 a create answers", async () => {
+    const res = await refusedBy(fromHook('This one stays deleted.', { status: 422, userMessage: 'This one stays deleted.' }));
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toEqual({
+      code: 'VALIDATION_FAILED', message: 'This one stays deleted.', userMessage: 'This one stays deleted.', details: { fields: [] },
+    });
+  });
+
+  it("[#48178] keeps the fields of a validation failure that came through a hook's own write", async () => {
+    const fields = [{ field: 'revenue', code: 'invalid_number', message: 'Revenue must be a number' }];
+    const res = await refusedBy(fromHook('Revenue must be a number', { fields }));
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: 'Revenue must be a number', details: { fields } });
+  });
+
+  it('[#48178] answers a hook that crashed as 500 without its words, whatever code it carried', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await refusedBy(fromHook("TypeError: cannot read property 'total' of undefined"));
+    logged.mockRestore();
+    expect(res.statusCode).toBe(500);
+    expect(res.body.error.code).toBe('INTERNAL_ERROR');
+    expect(JSON.stringify(res.body)).not.toMatch(/TypeError|no_way_back/);
+  });
+
+  it('CONTROL a validation failure of the platform is answered as before', async () => {
+    const fields = [{ field: 'name', code: 'required', message: 'Name is required' }];
+    const res = await refusedBy(Object.assign(new Error('Name is required'), { name: 'ValidationError', code: 'VALIDATION_FAILED', fields }));
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_FAILED', message: 'Name is required', details: { fields } });
+  });
+
   it('answers an unexpected fault as 500 without its message', async () => {
     const engine = mockEngine();
     engine.restore.mockRejectedValueOnce(new Error('driver exploded: SELECT * FROM secret'));
