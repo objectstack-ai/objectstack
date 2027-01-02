@@ -3,8 +3,9 @@
 import type { RuleExplanation } from '../rule-explanations.js';
 
 // ── Visibility predicates (`validate-visibility-predicates.ts`) ────────────
-// The console renders an element whose predicate cannot evaluate as if it had
-// none (it falls OPEN); every entry below is a way to reach that outcome.
+// When a predicate cannot evaluate, the console renders a form section or field
+// as if it had none (it falls OPEN) and hides a page component from every viewer
+// (it falls CLOSED); every entry below is a way to reach that outcome.
 
 export const VISIBILITY_ROOT_MISLAYERED_EXPLANATION: RuleExplanation = {
   rule: 'visibility-root-mislayered',
@@ -14,8 +15,8 @@ export const VISIBILITY_ROOT_MISLAYERED_EXPLANATION: RuleExplanation = {
       'record as `record`, plus `current_user` (and page state as `page.VAR` on a page component); a ' +
       'metadata-editing form — a `*.metadata-form.ts` module or a schema-bound form view — binds the row under ' +
       'edit as `data`.',
-    'A predicate rooted at the other layer\'s namespace never matches, and the element renders ' +
-      'unconditionally. The rule is a warning rather than an error because the root is at least a ' +
+    'A predicate rooted at the other layer\'s namespace never matches: a form section or field ' +
+      'then renders unconditionally, and a page component is hidden from every viewer. The rule is a warning rather than an error because the root is at least a ' +
       'namespace some surface binds.',
   ],
 };
@@ -26,8 +27,9 @@ export const VISIBILITY_PREDICATE_OVER_BUDGET_EXPLANATION: RuleExplanation = {
   paragraphs: [
     'The canonical CEL front end enforces the platform\'s parse budgets (`maxAstNodes`, ' +
       '`maxListElements` and the rest). A predicate that is valid CEL but overruns one is refused, so it ' +
-      'can never evaluate, and the console falls OPEN: the element renders unconditionally and looks ' +
-      'exactly like one with no predicate at all. Failing open is the console\'s settled behaviour, so ' +
+      'can never evaluate. On a form section or field the console falls OPEN: the element renders ' +
+      'unconditionally and looks exactly like one with no predicate at all. A page component falls ' +
+      'CLOSED: it is hidden from every viewer. Both are the console\'s settled behaviour, so ' +
       'this error is the only signal.',
     'It is a SIZE fault, not a dialect mistake, so re-spelling the predicate will not fix it. Collapse ' +
       'a long `record.f == \'a\' || record.f == \'b\'` chain into one `record.f in [\'a\', \'b\']`, which is ' +
@@ -50,13 +52,16 @@ export const VISIBILITY_PREDICATE_SYNTAX_EXPLANATION: RuleExplanation = {
   covers: 'why a predicate that does not parse is an error',
   paragraphs: [
     'Visibility predicates are bare CEL. A predicate the canonical front end does not parse can never ' +
-      'evaluate, and the console falls OPEN: the element renders unconditionally and looks exactly like ' +
-      'one with no predicate at all (failing open is the console\'s settled behaviour). Every other ' +
+      'evaluate. On a form section or field the console falls OPEN: the element renders unconditionally ' +
+      'and looks exactly like one with no predicate at all. A page component falls CLOSED: it is hidden ' +
+      'from every viewer. Both are the console\'s settled behaviour. Every other ' +
       'predicate surface already gates a syntax fault (ADR-0032), so this one does too.',
     'An app navigation entry\'s `visible` is judged the same way, and there the cost is the opposite ' +
       'one: the console\'s navigation gate falls CLOSED, so an entry whose predicate does not parse is ' +
-      'hidden from every viewer, its author included. Only whether it parses is judged on a navigation ' +
-      'entry (a size overrun is `visibility-predicate-over-budget`): it binds `current_user`, `user`, ' +
+      'hidden from every viewer, its author included. A size overrun there is ' +
+      '`visibility-predicate-over-budget`, and a condition that parses but can never evaluate is ' +
+      '`visibility-predicate-type-fault`, `visibility-predicate-unknown-function` or ' +
+      '`visibility-predicate-has-argument`. A navigation entry binds `current_user`, `user`, ' +
       '`features` and the rest of the shell\'s roots rather than `record`, so the reference checks a page ' +
       'predicate gets do not apply to it.',
     'Spellings from other languages do not parse: write `==` (not `===`), `!=` (not `!==` or `<>`), ' +
@@ -70,8 +75,9 @@ export const VISIBILITY_PREDICATE_UNKNOWN_FUNCTION_EXPLANATION: RuleExplanation 
   covers: 'what a call to an unregistered function does',
   paragraphs: [
     'The predicate parses, so nothing else reports it, and it faults the moment it is evaluated. On a ' +
-      'view or page surface the console falls OPEN and the element renders unconditionally, exactly ' +
-      'like one carrying no predicate at all. On an action surface — evaluated with ' +
+      'form section or field the console falls OPEN and the element renders unconditionally, exactly ' +
+      'like one carrying no predicate at all. A page component falls CLOSED: it is hidden from every ' +
+      'viewer. On an action surface — evaluated with ' +
       '`throwOnError: true` — it falls CLOSED and the action disappears for EVERY user, including one ' +
       'who holds the grant, leaving one deduped `console.warn` as the only signal.',
     'The finding quotes the engine\'s own wording and offers no "did you mean": the nearest name is ' +
@@ -79,6 +85,8 @@ export const VISIBILITY_PREDICATE_UNKNOWN_FUNCTION_EXPLANATION: RuleExplanation 
       'The callable names advertised for authoring are the `functions` list `introspectScope` returns ' +
       '(`CEL_STDLIB_FUNCTIONS`); pick one of those, or precompute the value into a formula field on the ' +
       'object and test that field.',
+    'An app navigation entry\'s `visible` is judged the same way. Its gate falls CLOSED too: the entry is ' +
+      'hidden from every viewer.',
   ],
 };
 
@@ -90,12 +98,35 @@ export const VISIBILITY_PREDICATE_HAS_ARGUMENT_EXPLANATION: RuleExplanation = {
       'evaluates to, where `f` is a plain field name written after a dot. Any other argument — a name ' +
       'alone (`has(status)`), an index as the last step (`has(record.items[0])`), a call, a literal or ' +
       'an operator — is refused by the engine as `has() invalid argument` on every evaluation, whatever ' +
-      'the record holds. On a view or page surface the console then falls OPEN and the element renders ' +
-      'unconditionally, exactly like one carrying no predicate at all.',
+      'the record holds. On a form section or field the console then falls OPEN and the element ' +
+      'renders unconditionally, exactly like one carrying no predicate at all. A page component falls ' +
+      'CLOSED: it is hidden from every viewer.',
     'Write the test the definition admits: `has(record.status)` or `\'status\' in record` for a field ' +
       '(`data` instead of `record` on a metadata-editing form), and `size(record.items) > 0` to ask whether ' +
       'a list has a first element. `has()` over a selection whose receiver is indexed or called, such as ' +
       '`has(record.items[0].name)`, is accepted.',
+    'An app navigation entry\'s `visible` is judged the same way, and there the entry is hidden from every ' +
+      'viewer. It binds no `record`: `has(data.total)` tests a field of what its `dataSource` reads.',
+  ],
+};
+
+export const VISIBILITY_PREDICATE_TYPE_FAULT_EXPLANATION: RuleExplanation = {
+  rule: 'visibility-predicate-type-fault',
+  covers: 'a display condition whose value types do not fit together',
+  paragraphs: [
+    'The condition parses, but the engine refuses it on every evaluation because two kinds of value in it ' +
+      'do not fit together: a number added to a text (`1 + "x" > 2`), a list with mixed members, two ' +
+      'outcomes of a `? :` of different types, a bare field name that is also a type name ' +
+      '(`type == \'grid\'`), or an optional read used as a value (`record.?total > 1`). No record and no ' +
+      'viewer make it evaluate.',
+    'It is judged on a page component\'s, a form section\'s and a form field\'s `visibleWhen` on a form ' +
+      'bound to an object, and on an app navigation entry\'s `visible`. The console hides a page component or a navigation entry whose ' +
+      'condition cannot be evaluated from everyone, and shows a form section or field to everyone.',
+    'The finding quotes the engine\'s own words. Compare values of one type. For a field that may be missing, ' +
+      'write a plain read behind a guard: `has(record.total) && record.total != null && record.total > 1` ' +
+      '(`data` in place of `record` for what a navigation entry\'s `dataSource` reads).',
+    'Only what is certain from the text is reported. A fault that depends on a value, such as a field that ' +
+      'is null on one record, is not.',
   ],
 };
 
@@ -107,7 +138,7 @@ export const VISIBILITY_PAGE_VARIABLE_UNDECLARED_EXPLANATION: RuleExplanation = 
       'from the page\'s `variables` declarations, and the only things that write it — an element bound ' +
       'by a declaration\'s `source`, and a dashboard\'s filter bar — write declared names. So ' +
       '`page.NAME` for a `NAME` no declaration carries is never there: the predicate cannot evaluate and ' +
-      'the console falls OPEN, rendering the element unconditionally.',
+      'the component is hidden from every viewer.',
     'It is an error on every authoring door — `os validate`, `os build`, `os lint` and the page save ' +
       'door (Studio, REST, MCP), including a draft\'s diagnostics and its publish. Declare the variable ' +
       'in the page\'s `variables`, or correct the name to one the page declares (names are compared ' +
@@ -122,9 +153,10 @@ export const VISIBILITY_BARE_IDENTIFIER_EXPLANATION: RuleExplanation = {
     'On a visibility surface values are bound under a namespace — `record` and `current_user` on a ' +
       'runtime view or page (plus `page.VAR` on a page component), `data` on a metadata-editing form — ' +
       'and never flattened to top level. A bare identifier, or a path through a namespace no binding ' +
-      'provides, resolves to nothing, so the predicate can never evaluate and the console falls OPEN: ' +
-      'the element renders unconditionally and looks exactly like one with no predicate at all ' +
-      '(failing open is the console\'s settled behaviour).',
+      'provides, resolves to nothing, so the predicate can never evaluate. On a form section or field ' +
+      'the console falls OPEN: the element renders unconditionally and looks exactly like one with no predicate at all, ' +
+      'and a page component falls CLOSED: it is hidden from every viewer ' +
+      '(both are the console\'s settled behaviour).',
     'There is no reading of the metadata under which it was going to work, so the rule is an error. ' +
       'One position is exempt: a bare word on the right of `==` or `!=` on a metadata-editing form, ' +
       'which the console parses as a literal (a path there is `predicate-rhs-path-shaped`\'s finding).',

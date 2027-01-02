@@ -211,7 +211,7 @@ function makeEngine() {
  */
 type Wiring =
   /** A `tenancy` service registered on the kernel, answering this posture. */
-  | { kind: 'posture'; posture: 'single' | 'group' | 'isolated' }
+  | { kind: 'posture'; posture: 'single' | 'isolated' }
   /** Kernel present, NOTHING registered ⇒ branded ⇒ quiet `undefined`. */
   | { kind: 'unregistered' }
   /** Registered and unable to build ⇒ unbranded ⇒ the LOUD answer. */
@@ -642,43 +642,10 @@ describe('[#15352] §5b — a `tenancy` service that was REGISTERED and FAILED i
 });
 
 // ---------------------------------------------------------------------------
-// §6 — `group`. MEASURED, not assumed (the card forbids assuming it unaffected).
+// §6 — `single`. The posture that enforces no wall between organizations.
 // ---------------------------------------------------------------------------
 
-describe('[#15352] §6 — the `group` posture, measured on this door', () => {
-  const GROUP: Wiring = { kind: 'posture', posture: 'group' };
-
-  it('the ex-member IS refused under `group` too — `postureEnforcesWall(\'group\')` is true', async () => {
-    const h = await mount(GROUP);
-    const res = await h.call('url', FILE_OPEN, RAW_EXMEMBER_KEY);
-    expect(res.status).toBe(401);
-    expect(h.minted()).toBe(0);
-    expect(refusalLines(h)[0]).toContain('organization_membership_ended');
-  });
-
-  it('the organization-less key is ADMITTED under `group` — union scope, by design', async () => {
-    // `organization_required` is scoped to `postureEnforcesWall &&
-    // !postureUsesUnionScope`, and `group` uses union scope: such a key already
-    // reads the union of its owner's organizations, so refusing it would break
-    // working deployments for no security gain. Pinned so the asymmetry with
-    // §3 is a recorded decision rather than an accident.
-    const h = await mount(GROUP);
-    const res = await h.call('url', FILE_OPEN, RAW_ORGLESS_KEY);
-    expect(res.status).toBe(200);
-    expect(h.minted()).toBe(1);
-  });
-
-  it('the member control is unchanged under `group`', async () => {
-    const h = await mount(GROUP);
-    expect((await h.call('url', FILE_OPEN, RAW_MEMBER_KEY)).status).toBe(200);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// §7 — `single`. The posture that enforces no wall between organizations.
-// ---------------------------------------------------------------------------
-
-describe('[#15352] §7 — under `single`', () => {
+describe('[#15352] §6 — under `single`', () => {
   const SINGLE: Wiring = { kind: 'posture', posture: 'single' };
 
   it('[ADR-0093 D8.1, as amended] a stamped key needs its owner\'s current membership; an organization-less key is admitted', async () => {

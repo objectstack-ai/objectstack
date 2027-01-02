@@ -198,7 +198,7 @@ export const ROLES = {
     groups: ALL_GROUPS,
     sees: {
       'Users & Organization': ['Users', 'Invitations', 'Teams', 'Business Units'],
-      'Company Settings': ['Company Information', 'Branding', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps', 'Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
+      'Company Settings': ['Company Information', 'Branding', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps', 'Exchange Rates', 'Units of Measure'],
       // The access overview, the upgrade notices (objectstack#41804), then the
       // positions and permission-set lists the access directory opens, each
       // behind `studio.access` (`setup-nav.contributions.ts`), then
@@ -208,7 +208,7 @@ export const ROLES = {
       // redirect.
       'Access & Sharing': ['Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Sharing Rules'],
       'Apps & AI': ['Installed Apps', 'AI Model Service', 'Connect an AI Assistant'],
-      'Routing & Approvals': ['Approval Requests', 'Approval History', 'Approval Delegations', 'Assignment Rules', 'Work Queues', 'Queue Members'],
+      'Routing & Approvals': ['Approval Requests', 'Approval History', 'Approval Delegations', 'Assignment Rules', 'Work Queues'],
       'Audit & Data': ['Audit Log', 'Recycle Bin', 'Job Runs', 'Sharing Details', 'Delivery Log', 'Notification Events'],
       Notifications: ['Notification Templates', 'Email Channel', 'SMS Channel', 'Notification Preferences'],
       'Login & Security': ['Sign-in Methods', 'Access policy', 'Sessions'],
@@ -216,8 +216,9 @@ export const ROLES = {
     },
     exact: ['Access & Sharing'],
     // Retired from Setup by the epic: the All Settings hub (the command palette
-    // finds every settings page) and the Approvals Inbox (ruling D2).
-    notShown: ['All Settings', 'Approvals Inbox'],
+    // finds every settings page) and the Approvals Inbox (ruling D2); and the
+    // three pages their lists open (objectstack#47925).
+    notShown: ['All Settings', 'Approvals Inbox', 'Queue Members', 'Failing Jobs', 'Standard Unit Decimals'],
   },
   /**
    * The auditor (`setup.access` + `view_all_audit_log`): the Audit Log, which
@@ -279,7 +280,7 @@ export const ROLES = {
     ],
     sees: {
       'Users & Organization': ['Users', 'Invitations', 'Teams', 'Business Units'],
-      'Company Settings': ['Company Information', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps', 'Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
+      'Company Settings': ['Company Information', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps', 'Exchange Rates', 'Units of Measure'],
       'Audit & Data': ['Recycle Bin', 'Notification Events'],
       Notifications: ['Notification Templates', 'Notification Preferences'],
       'Login & Security': ['Access policy'],
@@ -386,6 +387,51 @@ export const OLD_NAME_SEARCHES = [
 /** An old name only the administrator's entry answers (`manage_platform_settings`). */
 export const ADMIN_ONLY_OLD_NAME = { query: 'Mail Delivery', finds: 'Email Channel', group: 'Notifications' } as const;
 
+/**
+ * The pages that open from the toolbar of a list instead of the menu
+ * (objectstack#47925), and the roles the button is drawn for. An address a
+ * role may not read still shows no button.
+ */
+export const LIST_BUTTONS: ReadonlyArray<{ list: string; button: string; opens: RegExp; roles: readonly string[] }> = [
+  { list: `${SETUP}/sys_queue`, button: 'All Members', opens: /\/sys_queue_member(?:[/?#]|$)/, roles: ['admin'] },
+  { list: `${SETUP}/sys_job_run/view/recent`, button: 'Failing Jobs', opens: /\/settings\/failing_jobs(?:[?#]|$)/, roles: ['admin'] },
+  { list: `${SETUP}/sys_unit`, button: 'Standard Unit Decimals', opens: /\/sys_standard_unit_setting(?:[/?#]|$)/, roles: ['admin', 'auditor', 'deptAdmin'] },
+];
+
+/** A queue an installed app declares: it has no record page, so its members are reached from the members list alone. */
+const DECLARED_QUEUE = { name: 'e2e_declared_queue', label: 'E2E Declared Queue' };
+
+/** Install an app that declares the queue, and give the queue a member, unless an earlier test did. */
+async function installStaffedQueue(admin: APIRequestContext): Promise<void> {
+  const declared = async () => (await admin.get(`${API}/api/v1/meta/queue/${DECLARED_QUEUE.name}`)).ok();
+  if (!(await declared())) {
+    const installed = await admin.post(`${API}/api/v1/marketplace/install-local`, {
+      data: {
+        manifest: {
+          id: 'com.e2e.declaredqueue',
+          namespace: 'e2eq',
+          name: 'E2E Declared Queue',
+          version: '1.0.0',
+          type: 'app',
+          queues: [{ ...DECLARED_QUEUE, members: [{ type: 'position', value: 'org_member' }] }],
+        },
+      },
+    });
+    // A parallel test may have installed it first; the queue being served is all this needs.
+    expect(await declared(), `installing the declared queue: ${await installed.text()}`).toBe(true);
+  }
+  const filter = encodeURIComponent(JSON.stringify({ queue: DECLARED_QUEUE.name }));
+  const held = await (await admin.get(`${API}/api/v1/data/sys_queue_member?$filter=${filter}`)).json();
+  if (held.records?.length) return;
+  const added = await admin.post(`${API}/api/v1/data/sys_queue_member`, {
+    data: { queue: DECLARED_QUEUE.name, recipient_type: 'position', recipient_id: 'org_member' },
+  });
+  expect(added.ok(), `adding a member: ${await added.text()}`).toBe(true);
+}
+
+/** The ⋯ menu that holds a list's buttons on a phone. */
+const listMenu = (page: Page): Locator => page.getByRole('button', { name: 'More actions', exact: true });
+
 /** The two viewports the card names. */
 export type Viewport = 'desktop' | 'phone';
 
@@ -449,6 +495,34 @@ export function defineSetupNavSuite(kind: Viewport): void {
       test('shows the groups and entries its gates allow, and none they withhold', async ({ browser, request }) => {
         const page = await openSetupAs(kind, role, browser, request);
         await expectRoleMenu(setupMenu(page, kind), expected);
+        await page.context().close();
+      });
+
+      test('a page that left the menu opens from its list, for a role that may open it', async ({ browser, request }) => {
+        test.slow(); // Three lists and the pages they open, each a full load.
+        await installStaffedQueue(request);
+        const page = await openSetupAs(kind, role, browser, request);
+        await menuDrawn(setupMenu(page, kind), expected.groups[0]);
+        for (const { list, button, opens, roles } of LIST_BUTTONS) {
+          await page.goto(list);
+          const named = page.getByRole(kind === 'desktop' ? 'button' : 'menuitem', { name: button, exact: true });
+          if (!roles.includes(role)) {
+            // The list has answered this role, so its toolbar is the final one.
+            await expect(page.getByText(/^(?:No queues yet|You don.t have permission to view these records\.)/)).toBeVisible();
+            if (kind === 'phone') {
+              await listMenu(page).tap();
+              await expect(page.getByRole('menuitem').first()).toBeVisible();
+            }
+            await expect(named, `${button} is not offered to the ${role}`).toHaveCount(0);
+            continue;
+          }
+          if (kind === 'phone') await listMenu(page).tap();
+          await named.click();
+          await expect(page).toHaveURL(opens);
+          if (button === 'All Members') {
+            await expect(page.getByText(DECLARED_QUEUE.label, { exact: true }).first()).toBeVisible();
+          }
+        }
         await page.context().close();
       });
 

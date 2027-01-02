@@ -3102,6 +3102,7 @@ const fr = {
       none: 'Cette personne ne détient aucun enregistrement que vous pouvez lire.',
       summary: 'Enregistrements que vous pouvez lire : {{total}}. En propriété : {{owned}}, assignés : {{assigned}}.',
       row: '{{object}} · {{field}}',
+      approvals: 'Demandes d’approbation en attente de cette personne',
       notTransferable: 'Ce champ contient plusieurs personnes et ne peut pas être transféré ici.',
       ownerKept: 'Non transféré : cet objet conserve le propriétaire de chaque enregistrement (« Changer de propriétaire » y est désactivé).',
       truncated: 'Tous les champs utilisateur n’ont pas été comptés ; cette personne peut en détenir davantage.',

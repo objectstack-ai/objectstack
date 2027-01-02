@@ -215,6 +215,7 @@ fault into one `null` — they answer two different kinds of fault differently.
 |:---|:---|
 | A loader cannot be read — a storage outage, an unreachable `sys_metadata`, any other throw | **Degrade** — that loader is reported once and skipped; the read resolves with what the reachable loaders hold |
 | One metadata name is derived from more than one file — `twin.json` beside `twin.yaml` in one type directory | **Refuse** — `AmbiguousMetadataStemError` propagates out of both reads |
+| Two metadata files of one type carry the same `name` inside, in any folders | **Refuse** — the same error, out of `list`, `loadMany` and `loadManyKeyed` |
 
 **Degrade** is the older of the two postures and the one nothing announces to
 the caller: `list` and `listNames` still resolve, the caller still gets an
@@ -242,6 +243,18 @@ does), plus the metadata `type`, the `stem`, and **every** colliding path,
 sorted — never just the precedence winner. Catch it with
 `isAmbiguousMetadataStemError` from `@objectstack/metadata` wherever you need
 to tell it apart from an outage.
+
+Two files with different stems, or in two folders, can also carry one `name` in
+their bodies. Only one of them could be served, so the loader refuses the pair
+with the same error, code and predicate; `stem` then holds that `name`. It
+looks twice, a quarter of a second apart, so a file that is being moved is not
+refused. `listNames` reads file names only and does not see this pair. A name
+that another rule lets repeat is not a pair: one action or field name on two
+objects, one email template in two locales, or one name in two packages for a
+type that is stored per package. A file with no `name` is never compared.
+
+`loadMany` and `loadManyKeyed` let both refusals through as well. A server that
+loads its metadata files at start stops there, and the message names every file.
 
 <Callout type="info">
 Only stems the loader would actually resolve collide: the comparison is

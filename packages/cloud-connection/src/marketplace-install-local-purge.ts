@@ -257,7 +257,7 @@ export async function matchSeedRows(input: SeedRowMatchInput): Promise<SeedRowMa
         const matched = new Map<string, string>();
         matchedIdByKey.set(object, matched);
         // The rows that carry a seed record's key, and the records that name it.
-        const candidates = new Map<string, SampleCandidate>();
+        const candidates = new Map<string, Required<SampleCandidate>>();
 
         for (const ds of byObject.get(object)!) {
             let keyFields: string[];

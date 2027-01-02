@@ -400,14 +400,6 @@ const CONTRIBUTORS = [
     },
   },
   {
-    source: '@objectstack/service-job',
-    apps: ['setup'],
-    async load() {
-      const { JobServicePlugin } = await import('@objectstack/service-job');
-      return { plugin: new JobServicePlugin() };
-    },
-  },
-  {
     source: '@objectstack/service-datasource',
     apps: ['setup'],
     async load() {

@@ -1104,7 +1104,11 @@ export const ShowcaseTranslationBundle = {
       },
       showcase_field_zoo: {
         label: '字段动物园', pluralLabel: '字段动物园',
-        fields: { f_lookups: { label: '查找 → 客户（多值）' } },
+        fields: {
+          f_lookups: { label: '查找 → 客户（多值）' },
+          f_address_country: { label: '地址国家' },
+          f_address_city: { label: '地址城市' },
+        },
         // 三个视图共用一套门控动作，差别只在「被门控的字段是否也作为列显示」——
         // 即客户端是否展开它、投影是否本来就会带上它。见 ui/views/field-zoo.view.ts。
         // `_views.default` —— 容器的默认列表：它声明时不带 `name`，composer 把它
@@ -2006,6 +2010,16 @@ export const ShowcaseTranslationBundle = {
     capabilities: {
       'showcase.export_data': { label: '导出示例数据', description: '把示例记录（客户、发票）批量导出为 CSV/XLSX。' },
       'showcase.restricted_ops': { label: '受限的示例操作', description: '专供权限项拦截示例使用，有意不授予任何权限集。' },
+    },
+    sharingRules: {
+      showcase_share_new_inquiries_with_field_ops: {
+        label: '新询问共享给现场运营（含下级单元）',
+        description: '把新的客户询问共享给现场运营业务单元及其下级单元，供他们分流。',
+      },
+      showcase_share_key_account_qualified_contacts_with_managers: {
+        label: '重点客户的合格联系人共享给经理',
+        description: '把重点客户名下的合格联系人共享给经理。',
+      },
     },
     // The reports, as the report index lists them and each report page is
     // headed. Counted by `check-i18n-coverage` like the groups above.

@@ -40,6 +40,7 @@
  * a date is one.
  */
 
+import { decimalTotal } from '@objectstack/core';
 import type { AnalyticsQuery, AnalyticsResult } from '@objectstack/spec/contracts';
 import { measureFilterKey } from './measure-filter-in-where.js';
 import { projectedDimensions } from './order-key-door.js';
@@ -94,22 +95,6 @@ function recordsKeyOf(query: AnalyticsQuery): string {
 /** `value` when it can be added up without losing a digit of its own. */
 const addable = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value));
-
-/**
- * The sum of `values`, keeping what each addition rounds away (Neumaier), so it
- * adds no error of its own to the lines'. Added from the least to the greatest:
- * the answer does not depend on the order the lines came in.
- */
-function sumOf(values: number[]): number {
-  let sum = 0;
-  let lost = 0;
-  for (const value of values.sort((a, b) => a - b)) {
-    const next = sum + value;
-    lost += Math.abs(sum) >= Math.abs(value) ? sum - next + value : value - next + sum;
-    sum = next;
-  }
-  return sum + lost;
-}
 
 /** The reads of one call's lines, kept to build its totals from. */
 export class KeptLines {
@@ -167,7 +152,8 @@ export class KeptLines {
     const inOrder = [...groups].sort(([a], [b]) => (a < b ? -1 : 1));
     for (const [, { row, values }] of inOrder) {
       for (const [i, measure] of query.measures.entries()) {
-        const value = sumOf(values[i]);
+        // From the least to the greatest: the answer does not depend on the order the lines came in.
+        const value = decimalTotal(values[i].sort((a, b) => a - b)).sum();
         if (!addable(value)) return undefined;
         row[measure] = value;
       }

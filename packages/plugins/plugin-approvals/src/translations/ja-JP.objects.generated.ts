@@ -133,6 +133,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "追加情報の依頼日時",
         help: "承認者が申請者に追加情報を求め、まだ回答がない場合の、その依頼日時。"
       },
+      resubmitting_since: {
+        label: "再提出の開始日時",
+        help: "送信者がこの差し戻された申請を再提出した日時。次のラウンドがまだ開いていない間だけ記録されます。"
+      },
       node_config_json: {
         label: "ノード設定",
         help: "ノード駆動のリクエストで使われた承認ノードの設定（承認者／動作）のスナップショット。"

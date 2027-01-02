@@ -12,12 +12,15 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  dataInUseUnseen,
   engineWithinReach,
   measureInstalledAppsAlone,
+  namedNotRead,
   refuseWithoutAppObjects,
   verifiedRunIncomplete,
   verifiedRunRecordedOver,
   verifiedRunRefusal,
+  withUnexaminedNamed,
   type ObjectOutOfReach,
 } from './installed-packages-reading.js';
 // Pay the first transform of these dist-resolved workspace deps at MODULE LOAD: the
@@ -96,8 +99,11 @@ describe('the answers over tables that nothing declares', () => {
   it('do not refuse it where an object made in Studio is loaded, and never read as a clean pass', () => {
     expect(verifiedRunRefusal(over(true), 'x', null, 'Nothing was written.')).toBeNull();
     const incomplete = verifiedRunIncomplete(over(true), 'No violation found', null);
-    expect(incomplete).toMatchObject({ error: 'tables_not_declared', refused: expect.stringContaining('--apply is not refused') });
-    expect(verifiedRunRecordedOver(over(true), 'The flag was recorded.')).toMatch(/^The flag was recorded\. But 2 table\(s\) .*\(gone_a, gone_b\)\. They were NOT examined/);
+    expect(incomplete).toMatchObject({ error: 'tables_not_declared', refused: expect.stringContaining('record NO verified run') });
+    expect(verifiedRunRecordedOver(over(true), 'The flag was recorded.')).toBeNull();
+    expect(dataInUseUnseen(over(true))).toMatch(/^2 table\(s\) .*\(gone_a, gone_b\)\. They were NOT examined, so this is no verified run\./);
+    // Refused before it writes: the refusal is that run's answer.
+    expect(dataInUseUnseen(over(false))).toBeNull();
   });
 
   it('are absent when every table is declared', () => {
@@ -121,15 +127,123 @@ describe('the answers over an installed app that could not be read, with no proj
   it('do not refuse it where one is, and never read as a clean pass', () => {
     expect(refusal(over(true))).toBeNull();
     expect(verifiedRunIncomplete(over(true), 'No violation found', null)).toMatchObject({
-      error: 'installed_packages_not_read', refused: expect.stringContaining('--apply is not refused'),
+      error: 'installed_packages_not_read', refused: expect.stringContaining('record NO verified run'),
     });
-    expect(verifiedRunRecordedOver(over(true), 'The flag was recorded.'))
-      .toMatch(/^The flag was recorded\. But 1 installed package\(s\) could not be read \(com\.example\.old@2\.0\.0\)\. They were NOT examined/);
+    expect(dataInUseUnseen(over(true))).toMatch(/^1 installed package\(s\) could not be read \(com\.example\.old@2\.0\.0\)\. They were NOT examined/);
   });
 
   it('refuse it there too over a record that cannot be read at all', () => {
     expect(refusal(over(true, [UNREAD.file]))?.error).toBe('installed_packages_not_read');
     expect(verifiedRunIncomplete(over(true, [UNREAD.file]), 'No violation found', null)?.refused).toContain('--apply is refused until');
+  });
+});
+
+describe('the answers of a boot with a project', () => {
+  const FAR = { object: 'crm_far', package: APP.id, datasource: 'far' };
+  const over = (more: object, notRead: unknown[] = []) => ({ ...reading([APP], notRead), installedAppsAlone: { ...ALONE, ...more } }) as never;
+  const refusal = (composition: never) => verifiedRunRefusal(composition, 'x', null, 'Nothing was written.');
+
+  it('over a leftover table: recorded, named, and no claim whose it is', () => {
+    const left = over({ undeclared: ['gone_a'] });
+    expect(refusal(left)).toBeNull();
+    expect(dataInUseUnseen(left)).toBeNull();
+    expect(verifiedRunRecordedOver(left, 'The flag was recorded.'))
+      .toMatch(/^The flag was recorded\. But 1 table\(s\) .*\(gone_a\)\. They were NOT examined\. This run cannot know/);
+    expect(verifiedRunIncomplete(left, 'No violation found', null)).toMatchObject({
+      error: 'tables_not_declared', refused: '--apply is not refused over this, and records the verified run.',
+    });
+  });
+
+  it('over an object whose datasource could not be connected: not refused, and no verified run', () => {
+    const far = over({ outOfReach: [FAR], undeclared: ['gone_a'] });
+    expect(refusal(far)).toBeNull();
+    // The leftover table beside it does not close the gate, so it is not said here.
+    expect(dataInUseUnseen(far)).toMatch(/^1 object\(s\) are kept in a datasource that could not be connected here \(crm_far of com\.example\.crm in 'far'\)\. They were NOT examined/);
+    expect(dataInUseUnseen(far)).not.toContain('gone_a');
+    expect(verifiedRunIncomplete(far, 'No violation found', null)).toMatchObject({
+      error: 'installed_packages_not_read', refused: expect.stringContaining('record NO verified run'),
+    });
+  });
+
+  it('over a datasource made in Setup: no advice to make it reachable', () => {
+    const made = { ...FAR, object: 'crm_made', datasource: 'made' };
+    const setup = "Made in Setup: 'made'. This command does not connect a datasource made in Setup, even when its database is up";
+    const alone = dataInUseUnseen(over({ outOfReach: [made], madeInSetup: ['made'] }));
+    expect(alone).toContain(setup);
+    expect(alone).not.toContain('reachable from where this runs');
+    expect(alone).not.toContain('run this again');
+    const both = dataInUseUnseen(over({ outOfReach: [FAR, made], madeInSetup: ['made'] }));
+    expect(both).toContain(`Make each other datasource named here reachable from where this runs. Then run this again. ${setup}`);
+  });
+
+  it('a narrowed run names both an object that could not be reached and an external one', () => {
+    const both = over({ outOfReach: [FAR, { ...FAR, object: 'crm_remote', datasource: 'remote' }], external: ['crm_remote'] });
+    expect(namedNotRead(both, ['crm_far', 'crm_remote'])).toMatch(/\(crm_far of .*\), and 1 object\(s\) are kept in an external datasource.*\(crm_remote of /);
+    expect(namedNotRead(both, ['crm_lead'])).toBeNull();
+  });
+
+  it('over an app that could not be read: refused, as before', () => {
+    expect(refusal(over({}, [UNREAD]))?.error).toBe('installed_packages_not_read');
+    expect(dataInUseUnseen(over({ outOfReach: [FAR] }, [UNREAD]))).toBeNull();
+    // An object made in Studio keeps the run open without a project alone.
+    const studio = over({ studioObjects: true }, [UNREAD]);
+    expect(refusal(studio)?.error).toBe('installed_packages_not_read');
+    expect(dataInUseUnseen(studio)).toBeNull();
+    expect(verifiedRunIncomplete(studio, 'No violation found', null)?.refused).toContain('--apply is refused until');
+  });
+});
+
+describe('withUnexaminedNamed', () => {
+  const stack = (composition: object, service: object = { registry: { getAllObjects: () => [] } }) => (
+    { composition: composition as never as { installedAppsAlone?: { outOfReach: unknown; unread: unknown } }, driver: {}, kernel: { getService: () => service }, shutdown: async () => {} });
+
+  const all = async () => ['own_near', 'own_far', 'own_bound', 'own_text', 'own_remote'];
+
+  it('measures a boot with a project, and one with neither a project nor an app', async () => {
+    for (const composition of [reading([APP]), { ...NO_PROJECT, ...reading([]) }]) {
+      expect((await withUnexaminedNamed(stack(composition) as never, all) as ReturnType<typeof stack>).composition.installedAppsAlone).toMatchObject({ unread: expect.any(String) });
+    }
+  });
+
+  it('asks nothing where the host config could not be loaded, or where the boot has measured', async () => {
+    const unloadable = stack({ ...reading([APP]), hostConfigPath: '/p/objectstack.config.ts', hostConfigLoaded: false });
+    await withUnexaminedNamed(unloadable as never, all);
+    expect(unloadable.composition.installedAppsAlone).toBeUndefined();
+    const measured = stack({ ...reading([APP]), installedAppsAlone: ALONE });
+    await withUnexaminedNamed(measured as never, all);
+    expect(measured.composition.installedAppsAlone).toBe(ALONE);
+  });
+
+  it('names the project\'s own object too, when no driver serves the datasource it is bound to', async () => {
+    const service = {
+      registry: { getAllObjects: () => [{ name: 'own_near' }, { name: 'own_far' }, { name: 'own_bound' }], getObjectOwner: () => ({ packageId: 'com.example.own' }) },
+      resolveEffectiveDatasource: (name: string) => (name === 'own_near' ? undefined : 'far'),
+      getDriverForObject: (name: string) => (name === 'own_far' ? undefined : {}),
+    };
+    const booted = stack(reading([]), service);
+    await withUnexaminedNamed(booted as never, all);
+    expect(booted.composition.installedAppsAlone?.outOfReach).toEqual([{ object: 'own_far', package: 'com.example.own', datasource: 'far' }]);
+  });
+
+  it('leaves out an object the command checks nothing of, and a federated one, where the run is not refused', async () => {
+    const own = { own_far: {}, own_text: {}, own_remote: { external: { remoteName: 'remote' } } } as Record<string, object>;
+    const service = {
+      registry: {
+        getAllObjects: () => Object.entries(own).map(([name, body]) => ({ name, ...body })),
+        getObject: (name: string) => own[name], getObjectOwner: () => ({ packageId: 'com.example.own' }),
+      },
+      resolveEffectiveDatasource: () => 'far', getDriverForObject: () => undefined,
+    };
+    const named = async (composition: object, covered: string[]) =>
+      ((await withUnexaminedNamed(stack(composition, service) as never, async () => covered) as ReturnType<typeof stack>)
+        .composition.installedAppsAlone?.outOfReach as ObjectOutOfReach[]).map(({ object }) => object);
+    expect(await named(reading([]), ['own_far', 'own_remote'])).toEqual(['own_far']);
+    // Beside an object made in Studio the run is not refused either, and the federated one is named.
+    Object.assign(service.registry, { getObjectContributors: () => [{ ownership: 'own', definition: { _provenance: 'org' } }] });
+    expect(await named({ ...NO_PROJECT, ...reading([APP]) }, ['own_far', 'own_remote'])).toEqual(['own_far', 'own_remote']);
+    Object.assign(service.registry, { getObjectContributors: () => [] });
+    // The installed apps alone: --apply is refused over each, so the dry run names each.
+    expect(await named({ ...NO_PROJECT, ...reading([APP]) }, ['own_far', 'own_remote'])).toEqual(['own_far', 'own_remote', 'own_text']);
   });
 });
 

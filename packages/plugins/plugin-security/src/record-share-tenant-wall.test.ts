@@ -93,7 +93,6 @@ function makeEngine(tables: Record<string, any[]>, posture: TenancyPosture) {
         const layer0 = computeTenantLayer0Filter({
           tenancyPosture: posture,
           organizationId: ctx.tenantId,
-          accessibleOrgIds: ctx.accessible_org_ids,
           objectHasOrgIdField: true,
           tenancyDisabled: false,
           posturePermitsCrossTenant: false,
@@ -186,28 +185,6 @@ describe('[#14484] tenant-scoped reads of sys_record_share under Layer 0 agree w
     expect(await tenant(ORG_B)).toEqual(await bareFor(ORG_B));
     expect(await tenant(ORG_A)).toEqual([a.id, g.id].sort());
     expect(await tenant(ORG_B)).toEqual([b.id]);
-  });
-
-  it('the `group` posture composes the union wall the same way — a member of both plants sees both', async () => {
-    const { sharing, engine } = boot('group');
-    const a = await sharing.grant(
-      { object: OBJECT, recordId: 'deal_a1', recipientId: 'u_x', source: 'rule', sourceId: 'rule_a' },
-      { isSystem: true, tenantId: ORG_A } as never,
-    );
-    const b = await sharing.grant(
-      { object: OBJECT, recordId: 'deal_b1', recipientId: 'u_x', source: 'rule', sourceId: 'rule_b' },
-      { isSystem: true, tenantId: ORG_B } as never,
-    );
-    const both = await engine.find(SHARE, {
-      where: { object_name: OBJECT },
-      context: { userId: 'reader', tenantId: ORG_A, accessible_org_ids: [ORG_A, ORG_B] },
-    });
-    expect((both as any[]).map((r) => r.id).sort()).toEqual([a.id, b.id].sort());
-    const onlyA = await engine.find(SHARE, {
-      where: { object_name: OBJECT },
-      context: { userId: 'reader', tenantId: ORG_A, accessible_org_ids: [ORG_A] },
-    });
-    expect((onlyA as any[]).map((r) => r.id)).toEqual([a.id]);
   });
 
   it('CONTROL — the cliff itself: an organization-less legacy row is on the bare read and on NO tenant read', async () => {

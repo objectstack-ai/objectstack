@@ -113,6 +113,19 @@ describe('PackageServicePlugin boot hydration (ADR-0033 consolidation)', () => {
     expect(refusal).toContain('objectstack migrate meta --from 16');
   });
 
+  it('[#47767] rehydrates a package whose engines.platform is not met, with one line', async () => {
+    const registry = { installPackage: vi.fn(), getPackage: vi.fn(() => undefined) };
+    const { ctx } = makeCtx(registry, { ...SEEDED, engines: { protocol: '*', platform: '>=999.1' } });
+
+    await new PackageServicePlugin().start(ctx);
+
+    expect(registry.installPackage).toHaveBeenCalledTimes(1);
+    const lines = (ctx as any).logger.warn.mock.calls.map((c: unknown[]) => String(c[0])).filter((m: string) => m.includes('[platform]'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('app.seed');
+    expect(lines[0]).toContain('999.1.0 or later');
+  });
+
   it('rehydrates a package with no engines range (grandfathered) with a protocol warning', async () => {
     const registry = {
       installPackage: vi.fn(),

@@ -3464,6 +3464,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "トピック",
         help: "通知トピック（例: task.assigned、collab.mention）"
       },
+      title: {
+        label: "タイトル",
+        help: "通知が送信されたときのタイトルです。タイトルなしで送信された通知はトピックを表示します。"
+      },
       payload: {
         label: "ペイロード",
         help: "チャネルに渡されるテンプレート入力（title/body/url/actor/source など）"
@@ -3995,6 +3999,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "ジョブ失敗の通知"
+      },
       run_again: {
         label: "再実行",
         confirmText: "{{ record.job_name }} を今すぐ再実行しますか？{{ record.started_at | datetime }} の実行では、処理がすべては完了していません。再実行は現在の日時で行われ、その日の分をさかのぼって処理するものではありません。日付でレコードを順に処理するフローは、処理済みのレコードを飛ばします。それ以外のジョブは最初からやり直すため、失敗前に行った処理が重複することがあります。",
@@ -5219,6 +5226,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "標準単位の小数桁数"
+      }
+    },
     _validations: {
       unit_code_organization_namespace: {
         message: "単位コードには大文字の英字・数字・アンダースコアを使い、4 文字以上にするかアンダースコアを含めてください（例：BOX_12、JIN1）。それより短いコードは標準単位用に予約されています。"
@@ -5410,7 +5422,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "ソース",
-        help: "呼び出し側が使うソース名:パッケージのソースは NAMESPACE-NAME、それ以外は名前そのもの。"
+        help: "ソースの名前。検索語など、ナレッジソースの入力を求められる場所ではこの名前を入力します。"
       },
       source_label: {
         label: "ソース名",
@@ -5564,7 +5576,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "ナレッジソース",
-        help: "この語を適用する 1 つのナレッジソース。呼び出し側が使う名前で指定します：パッケージのソースは NAMESPACE-NAME、それ以外は名前のみ。空の場合：デプロイメントのすべてのナレッジソース。"
+        help: "この語を適用する 1 つのナレッジソース。「ナレッジ同期状況」の「ソース」に表示される名前で指定します。空の場合：デプロイメントのすべてのナレッジソース。"
       },
       enabled: {
         label: "有効",
@@ -5594,7 +5606,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "ナレッジソース",
-            helpText: "パッケージのソースは NAMESPACE-NAME、それ以外は名前のみ。指定すると、そのソース独自の検索語が適用され、各語に一致するパッセージ数がそこで数えられます。"
+            helpText: "「ナレッジ同期状況」の「ソース」に表示される名前を入力します。指定すると、そのソース独自の検索語が適用され、各語に一致するパッセージ数がそこで数えられます。"
           }
         },
         resultDialog: {

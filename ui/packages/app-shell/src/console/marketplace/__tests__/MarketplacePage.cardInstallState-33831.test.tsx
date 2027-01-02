@@ -82,6 +82,10 @@ const UNFIT_UPDATE = 'com.example.unfit.update';
 const UNFIT_RUNNING = 'com.example.unfit.running';
 const FITS = 'com.example.fits';
 const REFUSED = { compatible: false, code: 'OS_PROTOCOL_INCOMPATIBLE' };
+/** Rows refused for the release they ask for (objectstack#47767). */
+const AHEAD = 'com.example.ahead';
+const BEHIND = 'com.example.behind';
+const RELEASE_REFUSED = { compatible: false, code: 'OS_PLATFORM_INCOMPATIBLE', platformVersion: '19.1.0' };
 
 /** Public catalog rows, each with its latest listed version. */
 const catalogRow = (manifestId: string, latest: string, verdict?: object) => ({
@@ -100,6 +104,8 @@ const CATALOG = [
   catalogRow(UNFIT_UPDATE, '2.0.0', REFUSED),
   catalogRow(UNFIT_RUNNING, '2.0.0', REFUSED),
   catalogRow(FITS, '2.0.0', { compatible: true }),
+  catalogRow(AHEAD, '2.0.0', { ...RELEASE_REFUSED, requiredRange: '>=19.2.0', minimumVersion: '19.2.0' }),
+  catalogRow(BEHIND, '2.0.0', { ...RELEASE_REFUSED, requiredRange: '<19' }),
 ];
 
 /** An installation row as the control plane's env package listing sends it (objectstack#28521's shape). */
@@ -231,6 +237,23 @@ describe.each([
     expect(within(card).getByTestId('version-unfit-badge')).toHaveTextContent(pack.marketplace.install.refused.unfitBadge);
     expect(within(card).getByText(fill(pack.marketplace.versionBadge, { version: '2.0.0' }))).toBeInTheDocument();
     expect(within(card).getByTestId('marketplace-card-link')).toHaveAttribute('href', `/system/marketplace/pkg_${UNFIT}`);
+  });
+
+  it('a version refused for the ObjectStack release it asks for says which release, and which one runs (objectstack#47767)', async () => {
+    await boot();
+    renderPage(config);
+
+    const refused = pack.marketplace.install.refused;
+    for (const [id, text] of [
+      [AHEAD, fill(refused.platformMinimum, { minimumVersion: '19.2.0', platformVersion: '19.1.0' })],
+      [BEHIND, fill(refused.platformRange, { requiredRange: '<19', platformVersion: '19.1.0' })],
+    ] as const) {
+      const card = await screen.findByTestId(`marketplace-card-${id}`);
+      expect(within(card).getByTestId('version-unfit-badge')).toBeInTheDocument();
+      expect(within(card).getByTestId('marketplace-card-platform')).toHaveTextContent(text);
+    }
+    // Any other refusal keeps the mark alone.
+    expect(within(screen.getByTestId(`marketplace-card-${UNFIT}`)).queryByTestId('marketplace-card-platform')).toBeNull();
   });
 
   it('an update this server refuses is marked, and not offered as available', async () => {

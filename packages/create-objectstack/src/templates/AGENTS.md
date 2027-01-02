@@ -128,13 +128,13 @@ the files and publishes it. Use it for a new app of that kind. Everything else s
 - **When it exits `1`, do what it says and run it again.** A file with git's conflict
   marks holds both versions of a place: write what both sides changed, then delete the
   marks.
-- **Leave to a person what it leaves to a person**, such as `--allow-data-loss`: records
-  would lose data.
-- After a switch to another git branch, run `npx os pull` first and read what it lists:
-  older files would undo what people changed since.
+- **Leave to a person what it leaves to a person**, such as `--allow-data-loss`, where
+  records would lose data, and files that went back to an older version with git, where a
+  change that somebody made in Studio would be undone.
+- **Commit the files after a sync.** A new clone tells from the commits what was synced.
 - `npx os generate package com.example.leave --object request` starts a package, and
   `npx os generate TYPE NAME --package com.example.leave` adds a file to it.
-  `{{PM}} run validate` checks the files. Commit them with git as any others.
+  `{{PM}} run validate` checks the files.
 - `{{PM}} run build` leaves `packages/` out. `npx os push com.example.leave --url URL`
   sends a package to a deployment.
 

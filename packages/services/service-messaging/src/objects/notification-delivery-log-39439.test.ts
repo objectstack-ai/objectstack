@@ -81,6 +81,12 @@ describe('sys_notification_delivery: the recent list names who, by which channel
     expect(def.highlightFields).not.toContain('recipient_id');
   });
 
+  it('declares the faces that name the topic and the channel, over the text each stores (objectstack#47693)', () => {
+    const fields = NotificationDelivery.fields as Record<string, { type?: string; widget?: string }>;
+    expect(fields.topic).toMatchObject({ type: 'text', widget: 'notification-topic' });
+    expect(fields.channel).toMatchObject({ type: 'text', widget: 'notification-channel' });
+  });
+
   it('every column is a field this object declares', () => {
     const fields = Object.keys(def.fields ?? {});
     for (const name of columnNames()) expect(fields, `column ${name}`).toContain(name);

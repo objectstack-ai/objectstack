@@ -133,6 +133,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Información solicitada el",
         help: "Cuándo un aprobador pidió al solicitante más información que aún no se ha respondido."
       },
+      resubmitting_since: {
+        label: "Reenvío en curso desde",
+        help: "Momento en que el solicitante reenvió esta solicitud devuelta para revisión, mientras no se haya abierto la ronda siguiente."
+      },
       node_config_json: {
         label: "Configuración del nodo",
         help: "Instantánea de la configuración del nodo de aprobación (aprobadores/comportamiento) en las solicitudes por nodo."

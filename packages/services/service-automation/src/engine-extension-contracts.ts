@@ -104,6 +104,26 @@ export interface FlowTriggerRunFailure {
 }
 
 /**
+ * What a trigger may hand the callback beside the context: the keys it claimed
+ * for this run ({@link AutomationEngine.claim}). With them, the engine keeps
+ * those claims from the run's first pause until the run ends, and answers a
+ * {@link FlowTriggerRunPause} for a run that paused.
+ */
+export interface FlowTriggerDispatch {
+    readonly claimKeys: readonly string[];
+}
+
+/**
+ * What the callback answers when the run paused and the engine keeps its
+ * claims ({@link FlowTriggerDispatch}): the trigger does not settle them. Never
+ * answered to a trigger that handed over no keys.
+ */
+export interface FlowTriggerRunPause {
+    readonly outcome: 'waiting';
+    readonly runId: string;
+}
+
+/**
  * Trigger interface. Schedule/Event/API triggers are registered via plugins.
  *
  * The engine completes the wiring: when a flow whose start node maps to this
@@ -118,7 +138,10 @@ export interface FlowTriggerRunFailure {
  */
 export interface FlowTrigger {
     readonly type: string;
-    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void;
+    start(
+        binding: FlowTriggerBinding,
+        callback: (ctx: AutomationContext, dispatch?: FlowTriggerDispatch) => Promise<void | FlowTriggerRunFailure | FlowTriggerRunPause>,
+    ): void;
     stop(flowName: string): void;
     /**
      * [#25235] Optional. Called when the engine refuses to arm `flowName` ON

@@ -83,6 +83,7 @@ export async function getMetaDiagnostics(
      * and a package filter in one round-trip. `locked` is the number
      * of items whose read envelope reports `lock` other than `'none'`
      * — the same derivation `getMetaItem` publishes (#21694).
+     * With `packageId`, both cover only the items that package owns (#47802).
      */
     stats: Record<string, { count: number; locked: number; packages: string[] }>;
 }> {
@@ -258,12 +259,20 @@ export async function getMetaDiagnostics(
                 ? listed
                 : [];
         const pkgSet = new Set<string>();
+        let count = 0;
         let lockedCount = 0;
         let shipping: ShippingPackages | undefined;
         for (const item of items) {
             scannedItems += 1;
             const pkg = (item?._packageId ?? null) as string | null;
             if (pkg) pkgSet.add(pkg);
+            // [#47802] A sweep scoped to a package also visits items another
+            // package owns: an object it extends, and the base's item a pair
+            // overrides. They are visited (`scannedItems`), validated and named
+            // in `packages`, but the package's own lists do not show them, so
+            // its numbers leave them out.
+            const counted = request.packageId === undefined || pkg === request.packageId;
+            if (counted) count += 1;
             // [#21694] Counted from the envelope's own derivation
             // ({@link servedLockState}), never from the declared `_lock`
             // alone: a packaged base the write doors refuse reads locked on
@@ -286,7 +295,7 @@ export async function getMetaDiagnostics(
                 overlay: item,
             });
             const served = this.servedLockState(t, itemName, item, this.isArtifactBacked(t, itemName), itemLock);
-            if (served.lock !== 'none') lockedCount += 1;
+            if (counted && served.lock !== 'none') lockedCount += 1;
             const diag: MetadataDiagnostics | undefined =
                 item?._diagnostics ?? withWebhookCompletenessFindings(t, item, computeMetadataDiagnostics(t, item));
             if (!diag) continue;
@@ -298,7 +307,7 @@ export async function getMetaDiagnostics(
                 diagnostics: diag,
             });
         }
-        stats[t] = { count: items.length, locked: lockedCount, packages: [...pkgSet].sort() };
+        stats[t] = { count, locked: lockedCount, packages: [...pkgSet].sort() };
     }
 
     // [#27514] A package that is not installed, and that no swept item is bound

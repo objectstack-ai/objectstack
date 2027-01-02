@@ -67,6 +67,7 @@ function doors(opts: {
       return { basePackageId: base, packageId: `${base}.custom`, namespace: 'crm_custom', created: false, writable: opts.pairWritable ?? true };
     },
     client: {
+      list: async () => [],
       layered: async (...args) => {
         calls.push(['layered', ...args]);
         const code = { name: 'crm', label: 'CRM', navigation: opts.stored ?? [], _packageId: 'com.acme.crm', _diagnostics: [] };
@@ -350,6 +351,7 @@ describe('a name typed outside the source language is that language\'s translati
       },
       readLocales: async () => (opts.locales === undefined ? EN_SOURCE : opts.locales),
       client: {
+        list: async () => [],
         layered: async (...args) => {
           calls.push(['layered', ...args]);
           if (args[0] === 'translation') {

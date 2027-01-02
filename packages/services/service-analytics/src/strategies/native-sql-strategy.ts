@@ -80,13 +80,14 @@ import {
   hasWindow,
   takeGroupCount,
 } from '../dataset-group-count.js';
+import { answerRelatedReach } from '../dataset-row-restriction.js';
 // [#20889] What each aggregate function ANSWERS, and the `'number'` presenter —
 // the rule `driver-sql`'s own `aggregate()` applies, defined once in core.
 import { AGGREGATE_ANSWER_KIND, presentAsNumber, presentRecordKey } from '@objectstack/core';
-// [#21042] What each aggregate's operand accumulates in, the PostgreSQL
-// boolean-aggregand cast, and the one column-class predicate both read — the
-// operand rule `driver-sql`'s own `aggregate()` applies, defined once in core.
-import { aggregandColumnClass, aggregandOperandSql, mssqlWindow, mssqlWindowSql, type AggregandSqlDialect } from '@objectstack/core';
+// [#21042, #47904] The whole aggregate call (exact decimals, the PostgreSQL
+// boolean cast) and the one column-class predicate it reads: the rule
+// `driver-sql`'s own `aggregate()` applies, defined once in core.
+import { aggregandColumnClass, aggregateCallSql, mssqlWindow, mssqlWindowSql, type AggregandSqlDialect } from '@objectstack/core';
 import { emptyGroupValueFor, isVirtualSearchField } from '@objectstack/spec/data';
 import { explicitDateRangeWindow } from '../date-range-array-arm.js';
 import { filterFieldNames } from '../dataset-next-step.js';
@@ -378,6 +379,20 @@ function orderByReached(
     const reached = reachedColumns.get(member);
     return [...(reached ? [[reached, 'asc'] as const] : []), [member, dir] as const];
   }));
+}
+
+/**
+ * [#47904] `sql` with a placeholder of its own for every place a value stands
+ * in, its values from `params[from]` on bound again in that order. An aggregate
+ * that repeats its filter names `$n` twice, and the raw-SQL bridge reads
+ * placeholders by position.
+ */
+function bindOncePerPlace(sql: string, params: unknown[], from: number): string {
+  const values = params.splice(from);
+  return sql.replace(/\$(\d+)/g, (_, n: string) => {
+    params.push(values[Number(n) - 1 - from]);
+    return `$${params.length}`;
+  });
 }
 
 /** A compiled read scope's SQL with its `?` placeholders numbered as `params` binds them. */
@@ -1643,11 +1658,15 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     }
 
     // [#46536] After the presenters: the bucket's name is no value of the column.
+    const unreached = new Set<string>();
     for (const row of Array.isArray(rows) ? rows : []) {
       for (const [dimension, column] of reachedColumns) {
         const reached = Number(row[column]);
         delete row[column];
-        if (reached === REACHED.notReachedFirst || reached === REACHED.notReachedLast) row[dimension] = RESTRICTED_BUCKET;
+        if (reached === REACHED.notReachedFirst || reached === REACHED.notReachedLast) {
+          row[dimension] = RESTRICTED_BUCKET;
+          unreached.add(dimension);
+        }
       }
     }
 
@@ -1666,6 +1685,12 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     } else if (groupCount && !hasWindow(query)) {
       answerWholeGrid(rows, groupCount);
     }
+    // [#47765] A page says nothing about the groups it left out, so the answer
+    // needs them all: no window, or a count that says the page held every one.
+    const whole = Array.isArray(rows) && (!hasWindow(query) || groupCount?.outcome?.groupCount === rows.length);
+    answerRelatedReach((ctx as DatasetScopedStrategyContext).relatedReach, (dimension) => (
+      whole && reachedColumns.has(dimension) && !unreached.has(dimension)
+    ));
     // [#47027] The same proof for a total built from these rows. A duration is
     // no measure of the cube, so it names no aggregate here.
     if (!hasWindow(query)) {
@@ -1805,6 +1830,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
         // dataset scoped under `<name>`, a duration measure or any other.
         const durationKey = durationMeasureKey(datasetScope?.measureDurations, measure, cube.name);
         const measureFilter = scopedMeasureFilter(datasetScope, measure, cube.name);
+        const bound = params.length;
         const predicate = measureFilter
           ? this.compileFilterNode(
               normalizeAnalyticsFilterTree(judgedComparands({ where: measureFilter }, comparandTypeOf), lowering),
@@ -1819,7 +1845,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
         const aggExpr = duration
           ? this.resolveDurationMeasureSql(cube, measure, duration, tableName, joins, predicate, ctx)
           : this.resolveMeasureSql(cube, measure, tableName, joins, predicate, ctx);
-        measures.push([measure, aggExpr]);
+        measures.push([measure, bindOncePerPlace(aggExpr, params, bound)]);
       }
     }
 
@@ -2429,14 +2455,11 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
       ? '*'
       : this.qualifyAndRegisterJoin(measure.sql, parentTable, joins, cube);
 
-    // [#21042] The OPERAND each aggregate wraps, per the engine's own policies
-    // (`aggregandOperandSql`, `@objectstack/core`, the rule `driver-sql`'s
-    // `aggregate()` applies): on PostgreSQL and MySQL `sum` over a fractional
-    // column and `avg` over every numeric or boolean one accumulate in double
-    // (#20387), and on PostgreSQL a boolean aggregand is cast to `int` for
-    // `sum` / `avg` / `min` / `max` (#11635), never for the counts. Without it
-    // this face added exact decimals where the engine adds doubles, and
-    // answered `500` for a boolean `sum` the engine answers. The column's
+    // [#21042, #47904] The call is the engine's own (`aggregateCallSql`,
+    // `@objectstack/core`, which `driver-sql`'s `aggregate()` writes too): `sum`
+    // and `avg` answer the exact result, and on PostgreSQL a boolean aggregand
+    // is cast to `int` for `sum` / `avg` / `min` / `max` (#11635), never for the
+    // counts. The column's
     // class is the one predicate's, over the declaration the host relays for
     // the object the column lives on — the base object, or the object a
     // relationship path's last hop reads ({@link measureColumnOf}, through the
@@ -2444,20 +2467,23 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // that names no dialect gets no class or no policy, and is aggregated as
     // stored.
     const target = measureColumnOf(cube, parentTable, measure.sql, joins.referenceOf);
-    const col = column === '*' || !Object.prototype.hasOwnProperty.call(AGGREGATE_ANSWER_KIND, aggregate)
-      ? column
-      : aggregandOperandSql(
-          aggregate,
-          target
-            ? aggregandColumnClass(declaredValueShapeResolver(ctx, target.object)?.(target.field))
-            : undefined,
-          aggregandDialectOf(sqlDialectFor(ctx, parentTable)),
-          column,
-        );
+    const aggregateSql = (call: (func: string, value: string) => string): string =>
+      column === '*' || !Object.prototype.hasOwnProperty.call(AGGREGATE_ANSWER_KIND, aggregate)
+        ? call(aggregate, column)
+        : aggregateCallSql(
+            aggregate as keyof typeof AGGREGATE_ANSWER_KIND,
+            target
+              ? aggregandColumnClass(declaredValueShapeResolver(ctx, target.object)?.(target.field))
+              : undefined,
+            aggregandDialectOf(sqlDialectFor(ctx, parentTable)),
+            column,
+            call,
+          );
 
     if (predicate !== null) {
-      const wrapConditional = CONDITIONAL_AGGREGATE_SQL[aggregate];
-      if (wrapConditional) return withEmptyGroupIdentity(aggregate, wrapConditional(col, predicate));
+      if (CONDITIONAL_AGGREGATE_SQL[aggregate]) {
+        return withEmptyGroupIdentity(aggregate, aggregateSql((func, value) => CONDITIONAL_AGGREGATE_SQL[func](value, predicate)));
+      }
       // [#10298] Deliberately BARE — an undeclared 500, the tier
       // {@link aggregateOfMeasure} answers in. The conditional table is keyed
       // identically to {@link AGGREGATE_SQL} (`aggregation-lockstep.test.ts`),
@@ -2476,7 +2502,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // {@link aggregateOfMeasure} admitted `aggregate` FROM this table, and
     // refused (bare, undeclared 500, the spec's own words) every type it does
     // not key, before anything was lowered.
-    return withEmptyGroupIdentity(aggregate, AGGREGATE_SQL[aggregate](col));
+    return withEmptyGroupIdentity(aggregate, aggregateSql((func, value) => AGGREGATE_SQL[func](value)));
   }
 
   /**

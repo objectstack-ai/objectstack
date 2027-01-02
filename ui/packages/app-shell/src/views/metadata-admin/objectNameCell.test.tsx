@@ -32,6 +32,7 @@ import { objectCell } from './objectCell';
 import { ObjectValueCell } from './objectNameCell';
 import { resolveResourceConfig } from './registry';
 import { registerBuiltinAnchors } from './anchors';
+import { FORM_LIST_COLUMNS } from '../studio-design/publicForm/formListColumns';
 
 registerBuiltinAnchors();
 beforeEach(() => list.mockClear());
@@ -61,6 +62,10 @@ describe('the action and dataset lists name an object by its label', () => {
     renderCells('en', ['bao_xiu', 'contract']);
     expect(await screen.findByText('Repair ticket')).toBeInTheDocument();
     expect(screen.getByText('Contract')).toBeInTheDocument();
+  });
+
+  it("the form list's Object column draws this cell (objectstack#47693)", () => {
+    expect(FORM_LIST_COLUMNS.find((column) => column.key === 'object')?.render).toBe(objectCell);
   });
 
   it('every row of one list shares one catalog read', async () => {

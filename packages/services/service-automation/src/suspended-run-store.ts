@@ -725,6 +725,18 @@ export class ObjectStoreSuspendedRunStore
     return runs;
   }
 
+  async parkedIds(runIds: readonly string[]): Promise<string[]> {
+    const parked: string[] = [];
+    for (let at = 0; at < runIds.length; at += LOAD_MANY_CHUNK_SIZE) {
+      const ids = runIds.slice(at, at + LOAD_MANY_CHUNK_SIZE);
+      const rows = await this.engine.find(TABLE, {
+        where: { id: { $in: ids } }, fields: ['id', 'status'], limit: ids.length, context: SYSTEM_CTX,
+      });
+      for (const row of Array.isArray(rows) ? rows : []) if (isSuspendedRow(row)) parked.push(String(row.id));
+    }
+    return parked;
+  }
+
   async delete(runId: string): Promise<void> {
     if (typeof this.engine.delete !== 'function') {
       this.logger?.warn?.(

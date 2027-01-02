@@ -103,9 +103,6 @@ export function tenantLayer0InputOf(facts: TenantLayer0Facts): TenantLayer0Input
   return {
     tenancyPosture: facts.tenancyPosture,
     organizationId: context?.tenantId as string | undefined,
-    // [ADR-0105 D2] The `group` wall's predicate. Resolved by
-    // `resolveAuthzContext` and carried on the context — never re-derived here.
-    accessibleOrgIds: context?.accessible_org_ids as readonly string[] | undefined,
     // [ADR-0093 D8.1, as amended] A person's data access requires a current
     // membership in the organization, under every posture. The walled rungs
     // already deny a person with none; under `single` this is the
@@ -151,17 +148,13 @@ export function tenantLayer0InputOf(facts: TenantLayer0Facts): TenantLayer0Input
  *   holds a membership; non-tenant object; or an exempt platform admin). The
  *   caller applies only Layer 1.
  * - `{ organization_id: <id> }` → the `isolated` wall, AND-composed unconditionally.
- * - `{ organization_id: { $in: [...] } }` → the `group` union wall (ADR-0105 D2).
  * - {@link RLS_DENY_FILTER} → a walled posture on a tenant object, but the
- *   context carries no organization scope to enforce with (no active org under
- *   `isolated`, empty access set under `group`); or, under `single`, a person
+ *   context carries no active organization to enforce with; or, under `single`, a person
  *   outside every organization on a tenant object (ADR-0093 D8.1, as amended)
  *   → fail closed (zero rows / write denied).
  *
- * Only the PREDICATE widens between `isolated` and `group`; the composition
- * rules do not. Layer 0 is still computed independently of the RLS compiler,
- * still AND-composed first, and still crossable only by a true `PLATFORM_ADMIN`
- * — so ADR-0095's W1 (business RLS cannot weaken the wall) and W2 (the
+ * Layer 0 is computed independently of the RLS compiler, AND-composed first,
+ * and crossable only by a true `PLATFORM_ADMIN` — so ADR-0095's W1 (business RLS cannot weaken the wall) and W2 (the
  * superuser bypass cannot cross it) hold in every posture (ADR-0105 D2/D4).
  *
  * [#15813] A projection of {@link computeTenantLayer0Verdict} — one predicate,

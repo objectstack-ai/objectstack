@@ -15,8 +15,7 @@
  * context carries (`tenantId`, `accessible_org_ids`, resolved by
  * `resolveAuthzContext`). So the ranking scope an adapter is handed is the
  * same organization set the wall gives the caller's own read of that object
- * (ADR-0105 D1: `isolated` → the active organization; `group` → every
- * organization the caller holds a membership in).
+ * (ADR-0105 D1: `isolated` → the active organization).
  *
  * The filter is a ranking scope only. The access decision stays the service's
  * re-read of every object-source hit as the caller (K8, item 9; ADR-0090 D10).
@@ -43,7 +42,7 @@ export type KnowledgeTenancyPostureResolver = () => Promise<TenancyPosture | und
 
 /**
  * The organization of a document assembled from `record` (K8, item 9): the
- * record's `organization_id` under a walled posture (`group`, `isolated`), and
+ * record's `organization_id` under a walled posture (`isolated`), and
  * `undefined` under `single` (or no posture) and for a record that carries
  * none.
  */
@@ -64,10 +63,9 @@ export function documentOrganizationId(
  * - `undefined` — no filter: the `single` posture (or no posture), and an
  *   object the wall does not scope (tenancy disabled, or no `organization_id`
  *   column), whose documents carry no organization.
- * - the active organization (`isolated`) or the deduplicated membership set
- *   (`group`), as the Layer 0 verdict names them;
- * - `[]` — the wall denies: no active organization under `isolated`, an empty
- *   membership set under `group`. Ranks nothing; never "no filter".
+ * - the active organization (`isolated`), as the Layer 0 verdict names it;
+ * - `[]` — the wall denies: no active organization under `isolated`. Ranks
+ *   nothing; never "no filter".
  *
  * An object whose definition the engine cannot give is read as one the wall
  * scopes (the wall's own fail-toward-isolation default).
@@ -82,7 +80,6 @@ export function searchOrganizationIds(
   const verdict = computeTenantLayer0Verdict({
     tenancyPosture: posture,
     organizationId: ctx.tenantId,
-    accessibleOrgIds: ctx.accessible_org_ids,
     outsideEveryOrganization: isOutsideEveryOrganization(ctx),
     objectHasOrgIdField: fields === undefined ? undefined : fields.some(([name]) => name === 'organization_id'),
     externalOrganizationScopeUndeclared: false,

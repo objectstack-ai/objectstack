@@ -133,6 +133,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Informationen angefordert am",
         help: "Wann eine genehmigende Person vom Einreicher weitere Informationen angefordert hat, die noch nicht beantwortet sind."
       },
+      resubmitting_since: {
+        label: "Wird erneut eingereicht seit",
+        help: "Zeitpunkt, zu dem der Einreicher diese zur Überarbeitung zurückgegebene Anfrage erneut eingereicht hat, solange die nächste Runde noch nicht geöffnet ist."
+      },
       node_config_json: {
         label: "Knotenkonfiguration",
         help: "Momentaufnahme der Konfiguration des Genehmigungsknotens (Genehmiger/Verhalten) bei knotengesteuerten Anfragen."

@@ -37,7 +37,7 @@ import {
   bucketDateKey,
   resolveAnalyticsDateRangeString,
   utcInstantMs,
-  compensatedSum,
+  decimalTotal,
   jsonMembershipCandidates,
   temporalComparandKind,
   temporalStorageForm,
@@ -622,13 +622,10 @@ function aggregate(rows: Row[], metricType: string, field: string): unknown {
     // numeric `default` below, answering a sum of coerced values (or a row
     // count) under the author's `count_distinct` name.
     case 'count_distinct': return new Set(rows.map((r) => r[field]).filter((v) => v != null)).size;
-    // [#20544] `sum` and `avg` add with `@objectstack/core`'s `compensatedSum`,
-    // the fold SQLite and the engine's rows path add with. A naive `reduce`
-    // here answered `0.1 + 0.2 + 0.3` as `0.6000000000000001` over a draft
-    // while the published chart on SQLite read `0.6`. Only the addition moved:
-    // which rows are operands is each arm's own rule, unchanged, and a `0`
-    // operand leaves a compensated sum as it leaves a naive one.
-    case 'sum': return compensatedSum(nums);
+    // [#20544, #47904] `sum` and `avg` add with `@objectstack/core`'s
+    // `decimalTotal`, the exact sum the published chart reads. Which rows are
+    // operands is each arm's own rule, and a `0` operand changes no sum.
+    case 'sum': return decimalTotal(nums).sum();
     // [#16219] Averaging NOTHING has no answer, and this arm used to invent
     // one. The live faces answer SQL NULL over the same rows (`AVG(col)` is
     // defined over non-null values in every dialect), so a drafted chart read
@@ -665,7 +662,7 @@ function aggregate(rows: Row[], metricType: string, field: string): unknown {
     case 'avg': {
       const present = rows.filter((r) => r[field] != null);
       const operands = present.map((r) => Number(r[field])).filter((n) => Number.isFinite(n));
-      if (operands.length) return compensatedSum(operands) / operands.length;
+      if (operands.length) return decimalTotal(operands).average();
       // ⭐ No numeric operand is TWO different situations, and only one of them
       // is "averaging nothing":
       //

@@ -7,11 +7,11 @@
     "$comment": "AREA-LEVEL standing fixtures (README \"Area-level `fixtures`\"; shape copied from qa-scratch-authz in areas/attachments-storage.json). An item opts in with fixtures.provisioning = { use: KEY, why: … }. Recipes are runtime-provisioned: no repo file is touched and nothing is seeded, so the teardown line is the whole cleanup. Every call cites the framework file and symbol that grounds it; replay the calls literally, and if one answers differently re-read the citation before assuming the recipe rotted.",
     "qa-cross-org-request": {
       "title": "A pending approval request in a SECOND organization, decided by a caller narrowed to the first",
-      "why": "approvals.decision-action-matrix acceptance[9] needs a request whose row is invisible inside the deciding caller's organization narrowing. The stock showcase boots under the single posture with one organization, where every request carries that organization and every caller is narrowed to it, so the clause scored blocked(fixture) in both 18.2.0 waves (QA runs #25817 and #26456). The ORG-LESS row the clause first named cannot exist any more: organization_id is NOT NULL on sys_approval_request, sys_approval_approver and sys_approval_action (ADR-0131), and an organization-less system insert is stamped with the install's one organization or refused (ADR-0131 D9). The reachable shape is a request in another organization: under the group posture the platform admin can hold two organizations, and the read-back narrows to the caller's active one.",
-      "provenance": "#26621, measured on main 74db43ef. The card's first candidate was driven and refuted on a single-posture boot with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1: a scratch-package time-relative sweep (type schedule, runAs system, a 60 s interval) over a tenancy-disabled scratch object opened its approval request stamped with the Default Organization, and a node:sqlite UPDATE of that column to NULL answers 'NOT NULL constraint failed'. This recipe was then driven twice on group-posture boots, the second time literally as written below, REST only, on a fresh DB.",
+      "why": "approvals.decision-action-matrix acceptance[9] needs a request whose row is invisible inside the deciding caller's organization narrowing. The stock showcase boots under the single posture with one organization, where every request carries that organization and every caller is narrowed to it, so the clause scored blocked(fixture) in both 18.2.0 waves (QA runs #25817 and #26456). The ORG-LESS row the clause first named cannot exist any more: organization_id is NOT NULL on sys_approval_request, sys_approval_approver and sys_approval_action (ADR-0131), and an organization-less system insert is stamped with the install's one organization or refused (ADR-0131 D9). The reachable shape is a request in another organization: under the isolated posture the platform admin can hold two organizations, and the read-back narrows to the caller's active one.",
+      "provenance": "#26621, measured on main 74db43ef. The card's first candidate was driven and refuted on a single-posture boot with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1: a scratch-package time-relative sweep (type schedule, runAs system, a 60 s interval) over a tenancy-disabled scratch object opened its approval request stamped with the Default Organization, and a node:sqlite UPDATE of that column to NULL answers 'NOT NULL constraint failed'. This recipe was then driven twice on group-posture boots, the second time literally as written below, REST only, on a fresh DB. The group posture is refused at boot since (GROUP_POSTURE_REFUSAL, packages/types/src/env.ts), so the recipe boots isolated; the QA record of 2026-12-31 (#46576) ran the same steps on an isolated boot and read the same answers.",
       "app": "showcase",
       "requires": [
-        "its OWN boot, separate from the item's stock single-posture boot: `OS_TENANCY_POSTURE=group OS_PLATFORM_OWNER_EMAIL=admin@objectos.ai OS_AUTH_MEMBERSHIP_POLICY=invite-only pnpm dev -- --fresh -p PORT`. Each variable answers a measured boot refusal of the group posture: without OS_PLATFORM_OWNER_EMAIL the auth plugin refuses to boot ('tenancy posture group requires OS_PLATFORM_OWNER_EMAIL'), and without a declared membership policy the boot is FATAL ('walled, but this deployment never declared a membership policy'). The owner email is the seeded dev admin's, so that account boots as platform admin",
+        "its OWN boot, separate from the item's stock single-posture boot: `OS_TENANCY_POSTURE=isolated OS_PLATFORM_OWNER_EMAIL=admin@objectos.ai OS_AUTH_MEMBERSHIP_POLICY=invite-only pnpm dev -- --fresh -p PORT`. Each variable answers a boot refusal of a walled posture: without OS_PLATFORM_OWNER_EMAIL the auth plugin refuses to boot ('tenancy posture isolated requires OS_PLATFORM_OWNER_EMAIL'), and without a declared membership policy the boot is FATAL ('walled, but this deployment never declared a membership policy'). The owner email is the seeded dev admin's, so that account boots as platform admin",
         "the seeded dev admin's session (admin@objectos.ai / admin123): organization create and set-active act on that session's own memberships"
       ],
       "sequence": [
@@ -588,7 +588,7 @@
       "title": "Every approval action executes its REST route and produces the expected state transition plus a timeline entry",
       "since": "v16",
       "status": "active",
-      "revision": 13,
+      "revision": 14,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["dev admin (pending approver on the seeded requests; submitter of the invoice request)"],
@@ -603,7 +603,7 @@
           "why": "acceptance[9] needs a request whose row is invisible inside the deciding caller's organization. The stock single-posture boot holds one organization, so without the recipe that clause scores blocked(fixture) (knownGaps[0])"
         },
         "knownGaps": [
-          "CLOSED by the qa-cross-org-request recipe (#26621): acceptance[9] is driven on a group-posture boot, where the dev admin, narrowed to the Default Organization, decides a request opened in a second organization. The ORG-LESS request this clause first named exists nowhere any more: organization_id is NOT NULL on the three approval tables (ADR-0131), and an organization-less system insert is stamped with the install's one organization or refused (ADR-0131 D9). Measured on main 74db43ef: a time-relative sweep (scratch package, OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1) over a tenancy-disabled object opened its request stamped with the Default Organization, and a node:sqlite UPDATE of the column to NULL is refused 'NOT NULL constraint failed' — so the api-trigger candidate of QA run #21784 and the schedule and api-hook candidates of QA run #25817 are closed as unreachable, not as untried. Fall back to blocked(fixture) only when the posture boot cannot be had, and the run records which of the two its verdict rests on. Two pins sit beside the verdict as lower-layer evidence, never its pass (RUNNER rule 6, a pin scores only the layer it drives). packages/plugins/plugin-approvals/src/approval-service.test.ts's 'ApprovalService — org-filtered read-back refuses loudly (#12769)' describe drives the service over a fake engine: the mutation lands, and the read-back throws READ_BACK_FAILED naming the request instead of a success with request:null, on recall, decide and comment alike, with org-less and org-matched controls. packages/rest/src/rest-approvals-wire-codes.test.ts's 'an org-filtered read-back on approve answers 500 READ_BACK_FAILED — named, not the template fallback' drives the approve route handler over a mocked service",
+          "CLOSED by the qa-cross-org-request recipe (#26621): acceptance[9] is driven on an isolated-posture boot (the group posture is refused at boot, GROUP_POSTURE_REFUSAL in packages/types/src/env.ts), where the dev admin, narrowed to the Default Organization, decides a request opened in a second organization. The ORG-LESS request this clause first named exists nowhere any more: organization_id is NOT NULL on the three approval tables (ADR-0131), and an organization-less system insert is stamped with the install's one organization or refused (ADR-0131 D9). Measured on main 74db43ef: a time-relative sweep (scratch package, OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1) over a tenancy-disabled object opened its request stamped with the Default Organization, and a node:sqlite UPDATE of the column to NULL is refused 'NOT NULL constraint failed' — so the api-trigger candidate of QA run #21784 and the schedule and api-hook candidates of QA run #25817 are closed as unreachable, not as untried. Fall back to blocked(fixture) only when the posture boot cannot be had, and the run records which of the two its verdict rests on. Two pins sit beside the verdict as lower-layer evidence, never its pass (RUNNER rule 6, a pin scores only the layer it drives). packages/plugins/plugin-approvals/src/approval-service.test.ts's 'ApprovalService — org-filtered read-back refuses loudly (#12769)' describe drives the service over a fake engine: the mutation lands, and the read-back throws READ_BACK_FAILED naming the request instead of a success with request:null, on recall, decide and comment alike, with org-less and org-matched controls. packages/rest/src/rest-approvals-wire-codes.test.ts's 'an org-filtered read-back on approve answers 500 READ_BACK_FAILED — named, not the template fallback' drives the approve route handler over a mocked service",
           "no pin scores a full clause of this item at its layer (RUNNER rule 6, a pin scores only the layer it drives), so the item carries no automated ref (acceptance[9]: knownGaps[0]). negative[1]'s throttle is pinned below the remind door only. approval-service.test.ts's 'remind: notifies pending approvers, audits, and throttles repeats' and 'remind: cool-down measures from the NEWEST reminder, not the first' assert that ApprovalService.remind throws THROTTLED on the second call, over a fake engine. packages/rest/src/rest-approvals-wire-codes.test.ts's 'remind inside the cool-down answers 429 THROTTLED — the contract-documented rejection' maps a mocked rejection to 429 THROTTLED at the route handler. 'A silent second success' is the remind POST's answer on a booted server, which neither drives, so the negative is driven by hand. automated may return when a pin drives a decision route, or the remind door, on a booted stack"
         ]
       },
@@ -755,6 +755,12 @@
           "date": "2026-12-22",
           "change": "acceptance[0] and [5]: a reject, a recall and the revision-limit auto-reject also leave the engine's own actor-less restore row where the request holds prior values (restorePriorValues, on by default: approval.zod.ts and approval-service/prior-values-restore.ts, ADR-0019 amendment, #40399). It is the restore's record, not the action's, so the one-action-row count excludes it by name. QA record #42765. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 14,
+          "date": "2027-01-01",
+          "change": "fixtures.knownGaps[0] and the area recipe qa-cross-org-request (why, provenance, requires[0]) no longer boot OS_TENANCY_POSTURE=group, which the product refuses; they boot isolated. Read in packages/types/src/env.ts#GROUP_POSTURE_REFUSAL and in the QA record of 2026-12-31 (#46576), which scored acceptance[9] on an isolated boot with the recipe's own steps. No clause changed. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -1328,7 +1334,7 @@
       "title": "Setup → Routing & Approvals lists the approval tables and the routing entries in the ruled order; the Approvals Inbox is not a Setup entry",
       "since": "v17",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P2",
       "surface": "browser",
       "personas": ["platform admin with Setup access"],
@@ -1348,9 +1354,9 @@
       ],
       "acceptance": [
         {
-          "clause": "the group lists the three approval tables first, then the routing entries: Approval Requests, Approval History, Approval Delegations, Assignment Rules, Work Queues, Queue Members",
+          "clause": "the group lists the three approval tables first, then the routing entries: Approval Requests, Approval History, Approval Delegations, Assignment Rules, Work Queues; the members of every queue open from the All Members button on Work Queues",
           "oracle": "api",
-          "verify": "the children of group_routing_approvals in the served Setup app are [nav_approval_requests, nav_approval_actions, nav_approval_delegations] (plugin-approvals, priority 100) followed by [nav_assignment_rules, nav_queues, nav_queue_members] (plugin-sharing, priority 200); the rendered sidebar lists the same labels in the same order",
+          "verify": "the children of group_routing_approvals in the served Setup app are [nav_approval_requests, nav_approval_actions, nav_approval_delegations] (plugin-approvals, priority 100) followed by [nav_assignment_rules, nav_queues] (plugin-sharing, priority 200); the rendered sidebar lists the same labels in the same order and no Queue Members link; All Members in the Work Queues toolbar (in the ⋯ menu on a phone) opens /sys_queue_member",
           "evidence": "meta/apps/setup read + the sidebar screenshot and DOM link order"
         },
         {
@@ -1366,7 +1372,7 @@
           "evidence": "screenshot + landed URL"
         },
         {
-          "clause": "zh-CN: the group reads 分派与审批 and lists 审批请求 / 审批历史 / 审批委派 / 分配规则 / 工作队列 / 队列成员 in that order",
+          "clause": "zh-CN: the group reads 分派与审批 and lists 审批请求 / 审批历史 / 审批委派 / 分配规则 / 工作队列 in that order",
           "oracle": "screenshot",
           "verify": "set the console locale to zh; screenshot the group and read the link order",
           "evidence": "zh sidebar screenshot + link order"
@@ -1392,7 +1398,8 @@
         { "revision": 3, "date": "2026-12-03", "change": "Rewritten for the regrouped Setup (epic #39050): the group is Routing & Approvals (group_routing_approvals, which took the retired Approvals group over), and the Approvals Inbox entry left Setup (ruling D2; #39058 removed nav_approvals_inbox). title, fixtures.requires[1], steps[1..4], every clause, both negatives and source re-written: the inbox-first clauses now read the inbox's absence, Requests opens the organization-wide all_requests view, and the routing entries plugin-sharing contributes follow the approval tables. Read from source and from the live admin sidebar at origin/main dc4a2cdbd6; the e2e run of #39060 pins the admin's order and the auditor's absence", "ref": "#39060" },
         { "revision": 4, "date": "2026-12-22", "change": "acceptance[0] and [3]: the menu names of #40767, pinned by packages/platform-objects/src/apps/setup-platform-items-39057.test.ts: Queues is Work Queues, and 审批委派（外出） is 审批委派 (zh-CN.ts, nav_approval_delegations; 外出 stays a search word). QA record #42765 read both in the served menu. Not re-run", "ref": "#42853" },
         { "revision": 5, "date": "2026-12-31", "change": "acceptance[0]: the entry nav_approval_actions reads Approval History, the page's own title, where the menu said Action History (plugin-approvals src/approval-history-name.test.ts pins the two as one phrase in every language). zh-CN 审批历史 unchanged. Not re-run", "ref": "#47389" },
-        { "revision": 6, "date": "2026-12-31", "change": "fixtures.requires[1], steps[4] and acceptance[0], [2], [3]: two entries read their page's own title. Requests is Approval Requests, Delegations (OOO) is Approval Delegations, and zh-CN 审批申请 is 审批请求; the former words stay search words (plugin-approvals src/approval-history-name.test.ts pins menu and title as one phrase in every language). Not re-run", "ref": "#47384" }
+        { "revision": 6, "date": "2026-12-31", "change": "fixtures.requires[1], steps[4] and acceptance[0], [2], [3]: two entries read their page's own title. Requests is Approval Requests, Delegations (OOO) is Approval Delegations, and zh-CN 审批申请 is 审批请求; the former words stay search words (plugin-approvals src/approval-history-name.test.ts pins menu and title as one phrase in every language). Not re-run", "ref": "#47384" },
+        { "revision": 7, "date": "2027-01-01", "change": "acceptance[0] and [3]: Queue Members (队列成员) left the menu; the page opens from All Members (全部成员) on the Work Queues list, and its former name finds Work Queues in search. Driven on the showcase at 1280 and 390 px with a queue an installed app declares (ui/e2e/live/setup-nav-39060.spec.ts and its phone twin)", "ref": "#47925" }
       ]
     },
     {
@@ -1400,7 +1407,7 @@
       "title": "The home key, the bell badge and Home's action card agree on the pending-approval count and lead to an app the user can open",
       "since": "v17",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P2",
       "surface": "browser",
       "personas": ["a non-admin pending approver", "an admin with >9 combined unread notifications + pending approvals"],
@@ -1411,12 +1418,12 @@
           "enough seeded sys_inbox_message rows plus pending approvals that the combined total exceeds 9, so the CLAMP case is the one exercised (a total of 9 or less never proves the breakdown is unclamped)"
         ],
         "knownGaps": [
-          "[STALE premise corrected — #7344 closed 2026-08-11] a plain member's notification count is NOT structurally 0: a member holding only the baseline sets reads its own notifications (GET /api/v1/notifications?view=mine 200), so the >9 case is reachable for a non-admin. Measured on main c91af8ed6: seed it by routing approvals to the member through a runtime user-routed flow (saved into the showcase's pair: PUT /api/v1/meta/flow/<name>?package=com.example.showcase.custom after ensure-customization, record-triggered on showcase_field_zoo; delete it afterwards). Notifications of one type COALESCE in the list ('Approval requested ×9' counts as one), so drive the total past 9 with pending approvals: at 10 pending + 2 notification groups the button read 9+ and the header 12 total",
+          "[STALE premise corrected — #7344 closed 2026-08-11] a plain member's notification count is NOT structurally 0: a member holding only the baseline sets reads its own notifications (GET /api/v1/notifications?view=mine 200), so the >9 case is reachable for a non-admin. Measured on main c91af8ed6: seed it by routing approvals to the member through a runtime user-routed flow (saved into the showcase's pair: PUT /api/v1/meta/flow/<name>?package=com.example.showcase.custom after ensure-customization, record-triggered on showcase_field_zoo; delete it afterwards). Notifications fold in the list only when topic, title AND linked record or request are the same (ui/packages/app-shell/src/layout/inboxGrouping.ts#groupNotifications), so approvals on different records stay separate groups, each counted, so drive the total past 9 with pending approvals: at 10 pending + 2 notification groups the button read 9+ and the header 12 total, under the older fold by type",
           "the bell's 'View all notifications' and Home's 'View all activity' links are OUT of this item's scope and are known to route into /apps/setup/... for every persona — tracked at objectui#4074 (moved from #7266), browser-confirmed by the #7331 run; do not record them here"
         ]
       },
       "steps": [
-        "boot the showcase on its own port and DB; seed >9 combined notifications + pending approvals for a NON-ADMIN member (knownGaps: a runtime flow routing {type:'user', value:<the member>} on showcase_field_zoo, one create per approval — coalesced notifications count once, so the pending approvals carry the total); sign in as that member through the form",
+        "boot the showcase on its own port and DB; seed >9 combined notifications + pending approvals for a NON-ADMIN member (knownGaps: a runtime flow routing {type:'user', value:<the member>} on showcase_field_zoo, one create per approval — notifications that fold into one group count once, so read the group count off the list and let the pending approvals carry the total past 9); sign in as that member through the form",
         "at desktop width (1024 px or wider) confirm no bell is drawn, and inside an app read the home key's tooltip (data-testid home-key: N unread topics, M pending approvals, with its red dot home-key-dot); press it, then the home menu's Notifications entry, and read the inbox page's Notifications and Approvals tab counts. At 900 px read the bell's badge (sidebar, data-testid inbox-bell-badge), click it and confirm it opens the full-page inbox and no panel. Then at a phone width (390 px) open the bell's panel (data-testid inbox-panel) and screenshot its header line (data-testid inbox-badge-breakdown)",
         "open /_console/home; screenshot the 'Awaiting approval' section",
         "click a pending-approval row there, then the section's View all, and record the URL each navigates to",
@@ -1457,7 +1464,13 @@
         { "revision": 3, "date": "2026-10-20", "change": "steps[0] respelled: 'boot showcase isolated' → 'boot the showcase on its own port and DB'. Round 12's out-of-scope finding (landing record 6287983829 on wave anchor #24579): the phrase 'showcase isolated' named the dogfood §0 own-port boot, and a runner read it as the `isolated` tenancy posture (OS_TENANCY_POSTURE=isolated). The new spelling names that boot by what it is, in RUNNER.md's own words for it (the trap table's counter: own port/DB, skill §0), and names no posture. Read at base e4d604efd3. No clause changed", "ref": "#25003" },
         { "revision": 4, "date": "2026-11-01", "change": "negative[1] moved to fixtures.knownGaps[1]: it was a scope note (the bell's and Home's 'View all' links are out of this item's scope), which no run can decide, so it could only score skipped; it carries the tracked objectui#4074 routing defect, so it lands with the known gaps rather than as a source cross-ref. Its text is unchanged. Ruling 6545938831 item ① on #28345 (scope notes leave negative[], which keeps only decidable entries). No clause changed. Wave anchor #27377", "ref": "#28345" },
         { "revision": 5, "date": "2026-12-22", "change": "steps, acceptance[0], [1], negative[0] and knownGaps[0]: from 768 px up the bell opens the full-page inbox and draws no panel (#36741, pinned by ui/packages/app-shell/src/layout/__tests__/InboxPopover.fullPage-36741.test.tsx), so the breakdown header is the phone's panel; the counted noun is unread topics (en.ts badgeNotifications), and Home's section is Awaiting approval. knownGaps[0]: the seeding flow is saved into the showcase's pair, since POST /api/v1/automation is retired (#38174; FOLLOW-UPS §21). QA record #42765. Not re-run", "ref": "#42853" },
-        { "revision": 6, "date": "2026-12-29", "change": "title, steps[1] and acceptance[0]. From 1024 px up the console draws no bell (#46560): the home key at the top left carries a dot, its tooltip and accessible name both counts, and the inbox page is the home's Notifications entry; from 768 to 1023 px the sidebar's bell stays. Not re-run", "ref": "#46739" }
+        { "revision": 6, "date": "2026-12-29", "change": "title, steps[1] and acceptance[0]. From 1024 px up the console draws no bell (#46560): the home key at the top left carries a dot, its tooltip and accessible name both counts, and the inbox page is the home's Notifications entry; from 768 to 1023 px the sidebar's bell stays. Not re-run", "ref": "#46739" },
+        {
+          "revision": 7,
+          "date": "2027-01-01",
+          "change": "steps[0] and fixtures.knownGaps[0] said that notifications of one type fold into one entry. They fold by topic, title and linked record, so nine approvals on nine records are nine groups. Read in ui/packages/app-shell/src/layout/inboxGrouping.ts#groupNotifications. No clause changed. Not re-run.",
+          "ref": "#46637"
+        }
       ]
     },
     {
@@ -1571,7 +1584,7 @@
       "title": "Every approver type resolves the slate it declares — department includes all descendants, deprecated role warns and resolves, and a slate with no concrete person takes the declared onEmptyApprovers fork, never a fake approval",
       "since": "v16",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "api",
       "personas": ["dev admin (authors the scratch flows; org owner)", "Ada Auditor / Mei Phone (real logins since #9308 — directory rows the graph legs resolve to)"],
@@ -1599,7 +1612,7 @@
         "role leg: author {type:'role', value:'owner'} (it still parses for the deprecation window); read the boot/trigger log for the ADR-0090 D3 deprecation warn naming the canonical spelling, and assert the slate equals what {type:'org_membership_level', value:'owner'} resolves on the same org",
         "queue leg (ADR-0142 D6): provision a queue in the request organization — as the admin, POST /api/v1/data/sys_queue {name, label} and, per member, POST /api/v1/data/sys_queue_member {queue: <name>, recipient_type: 'user', recipient_id: <a non-administrator member's user id>} (both objects are admin-authored config, plugin-sharing) — then a scratch flow whose approver is {type:'queue', value:<name>}; trigger: pending_approvers equals the queue's members and holds no queue:<name> slot. Empty arm: point the approver at a queue with no members (or a name with no sys_queue row) and trigger again — the log carries the \"approver 'queue:<value>' expanded to nobody\" warn and the queue adds NO slot; the slate then names no one, so the default admin_rescue opens the request on the organization's administrators (#22824) — pending_approvers holds the administrators' ids and no queue:<value> entry, and node_config_json.__resolvedFrom['admin_rescue:abandoned'] is [] beside 'admin_rescue:reason' 'no approver on the node resolved to a person' (read node_config_json through GET /api/v1/data/sys_approval_request/ID as the admin — GET /api/v1/approvals/requests/:id projects no node_config_json, packages/plugins/plugin-approvals/src/approval-service.ts rowFromRequest) — and the request stays pending",
         "empty-slate forks, one scratch flow per policy over an UNSTAFFED position: onEmptyApprovers absent/admin_rescue → the request opens on the request organization's ADMINISTRATORS as ordinary approvers (#22824): first read who they are — the organization's sys_member rows whose grants hold organization_admin or organization_admin_no_bypass (on stock showcase, the dev admin as the org owner) — then read the request: pending_approvers equals exactly those ids, the abandoned position:<p> literal and its reason sit in node_config_json.__resolvedFrom ('admin_rescue:abandoned', 'admin_rescue:reason') — on the data door's row (GET /api/v1/data/sys_approval_request/ID as the admin), since the approvals request read omits node_config_json — GET /:id/actions carries one system comment (no actor) 'Routed to this organization's administrators because the approver slate named no one: position '<p>' has no holder.', the request stays pending, and the WARN '… resolved to no concrete approver (…) — opening on this organization's administrators per onEmptyApprovers: 'admin_rescue'' lands; 'fail' → the run fails with NO_APPROVERS and no request row; 'auto_approve' → NO request row, the run continues down the approve edge with output.autoApproved=true and the auto-approve warn lands; 'fallback' (fallbackApprovers naming a STAFFED target, e.g. {type:'user', value: <a non-administrator member's user id>} — not org_membership_level 'owner', which on stock resolves to the dev admin alone, the organization's sole administrator, so a fallback that silently degraded to admin_rescue would open on the same slate and the leg could not tell the two apart) → the request opens on the fallback slate — pending_approvers holds the fallback's resolved ids, no literal slot — and the 'opening on the declared fallbackApprovers' warn lands; a fallback that itself resolves to nobody degrades to admin_rescue with its own 'resolved to nobody either' warn, and so opens on the organization's administrators too",
-        "throughout: read the trigger-time log — every graph expansion to nobody must carry the #3807 'expanded to nobody' warn naming type and value"
+        "throughout: read the trigger-time log — every graph or queue expansion to nobody must carry the #3807 'expanded to nobody' warn naming type and value, and a `manager` approver nobody fills must carry \"approver 'manager' resolved to nobody, so it adds no slot to this request\" (`manager` is a person type, so its warn has its own words)"
       ],
       "acceptance": [
         {
@@ -1640,7 +1653,7 @@
         }
       ],
       "negative": [
-        "a graph approver expanding to nobody with NO warn is a FAIL even though the literal-slot fallback itself is by design — the silence is what let #3807 hide behind a permanently stuck approval",
+        "a graph, queue or `manager` approver expanding to nobody with NO warn is a FAIL (`manager` warns 'resolved to nobody', the others 'expanded to nobody') even though the literal-slot fallback itself is by design — the silence is what let #3807 hide behind a permanently stuck approval",
         "an empty slate that finalizes approved under admin_rescue (or under the absent-key default) is a FAIL — only the opt-in auto_approve policy may wave a record through, and it must say so in the log",
         "an admin_rescue request that opens on the literal slot alone (pending_approvers naming no person) while its organization has an administrator is a FAIL — that is the nameless request #22824 retired: in no one's queue, counted by no bell, told to no one",
         "role refused at parse, or resolving a different slate than org_membership_level, is a FAIL during the deprecation window — the map (DEPRECATED_APPROVER_TYPES) is the contract",
@@ -1712,6 +1725,12 @@
           "date": "2026-12-22",
           "change": "fixtures, knownGaps[0] and steps[1]: the scratch flows are saved through the metadata door into the showcase's writable pair; POST /api/v1/automation, the create door this item named, is retired: 404 ENDPOINT_NOT_FOUND (#38174). Closes this item's row of FOLLOW-UPS §21. QA record #42765 drove it so. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 12,
+          "date": "2027-01-01",
+          "change": "steps[8] and negative[0] name the two warnings the resolver writes: 'expanded to nobody' for a graph type or a queue, 'resolved to nobody' for the person type manager. The old text asked for the first wording only, so a correct manager warning read as missing. Read in packages/plugins/plugin-approvals/src/approval-service/approver-resolver.ts. An empty approver with no warning stays a FAIL. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -1902,7 +1921,7 @@
       "title": "Approval requests on v18: the request record page serves record:approval_decision and a Reply action that lands in its timeline, `enable.approvalsVisibleToReaders` lets a plain record reader see the record's requests read-only (and only then), the generic /data door serves request rows by approvals visibility, and titles shown to a reader use only what that reader may read",
       "since": "v18",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -1914,7 +1933,7 @@
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
           "a pending showcase approval request the member is NOT an approver on",
-          "for the reader leg: a scratch object (or showcase object via the scratch app) with enable.approvalsVisibleToReaders:true. A runtime object must declare sharingModel: a PUT without it is refused 400 INVALID_METADATA by security-owd-unset (packages/lint/src/validate-security-posture.ts). The plain reader also needs an object read grant on it, which no stock member holds on a runtime object: as admin PUT /api/v1/meta/permission/<a fresh name>?package=<the scratch app's writable package> {objects: {<the object>: {allowRead: true}}}, then POST /api/v1/data/sys_user_permission_set {user_id, permission_set: <that name>, organization_id} for the reader (packages/plugins/plugin-security/src/objects/sys-user-permission-set.object.ts)"
+          "for the reader leg: a scratch object (or showcase object via the scratch app) with enable.approvalsVisibleToReaders:true. A runtime object must declare sharingModel: a PUT without it is refused 400 INVALID_METADATA by security-owd-unset (packages/lint/src/validate-security-posture.ts). The plain reader also needs an object read grant on it, which no stock member holds on a runtime object: as admin PUT /api/v1/meta/permission/<a fresh name>?package=<the scratch app's writable package> {objects: {<the object>: {allowRead: true}}}, then POST /api/v1/data/sys_user_permission_set {user_id, permission_set: <that name>, organization_id, valid_until: <a future instant>, reason} for the reader (a direct grant without valid_until or reason answers 400 VALIDATION_FAILED, packages/plugins/plugin-security/src/grant-exception-terms.ts; packages/plugins/plugin-security/src/objects/sys-user-permission-set.object.ts)"
         ],
         "knownGaps": [
           "the console clause (acceptance[4]) needs a bundled console: build it with `pnpm console:build`, which builds ui/apps/console from this checkout, so the console and the spec it renders are one tree by construction (packages/console/build-dist.sh). The blocked(environment) this gap used to record — a console built from a pinned objectui revision instead of this tree, not building against current spec — no longer arises"
@@ -2032,6 +2051,12 @@
           "date": "2026-12-22",
           "change": "acceptance[2].verify's external persona: accepting an invitation needs a verified address on every deployment (packages/plugins/plugin-auth/src/invitation-accept-verified-email.ts), so invite plus sign-up alone no longer binds the member; the admin's create-user and add-member doors do. QA record #42765 scored the 403 leg on a member of role external. fixtures.requires[2] names a writable package for the scratch set (a new name with no package is refused 422 WRITABLE_PACKAGE_REQUIRED, #38174). Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 11,
+          "date": "2027-01-01",
+          "change": "fixtures.requires[2]: the reader's direct grant carries valid_until and reason; without them the door answers 400. Read in packages/plugins/plugin-security/src/grant-exception-terms.ts. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },

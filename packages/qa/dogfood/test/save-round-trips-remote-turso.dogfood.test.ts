@@ -195,7 +195,7 @@ describe('[#46215] the round trips of one save under the write lock', () => {
     // both totals are one question.
     expect(naming(ten.trips, /sys_(platform_)?setting|sys_organization/)).toEqual([]);
     expect(naming(ten.trips, new RegExp(`^INSERT INTO "${LINE}"`))).toHaveLength(1);
-    expect(naming(ten.trips, /^SELECT (sum|max)\(/)).toHaveLength(1);
+    expect(naming(ten.trips, /^SELECT (round\()?(sum|max)\(/)).toHaveLength(1);
 
     // And what they stored is what more round trips would have.
     expect(await stack.rows(QUOTE, { id: ten.quote })).toMatchObject([{ total: 55, top_discount: 45 }]);

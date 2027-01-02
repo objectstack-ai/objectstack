@@ -1559,7 +1559,7 @@ export async function buildObjectSchemaResource(
     contents: [{
       uri,
       mimeType: 'application/json',
-      text: JSON.stringify(describeServedObject(objectDef as ServedObjectDef, declared as ServedObjectDef), null, 2),
+      text: JSON.stringify(describeServedObject(objectDef as ServedObjectDef, declared as ServedObjectDef)),
     }],
   };
 }
@@ -1654,7 +1654,7 @@ export async function buildObjectListResource(
     contents: [{
       uri: 'objectstack://objects',
       mimeType: 'application/json',
-      text: JSON.stringify(body, null, 2),
+      text: JSON.stringify(body),
     }],
   };
 }
@@ -2581,7 +2581,7 @@ export class MCPServerRuntime {
               contents: [{
                 uri: `objectstack://objects/${objectName}/records/${recordId}`,
                 mimeType: 'application/json',
-                text: JSON.stringify(record, null, 2),
+                text: JSON.stringify(record),
               }],
             };
           } catch (err) {
@@ -2671,7 +2671,7 @@ export class MCPServerRuntime {
             contents: [{
               uri: 'objectstack://metadata/types',
               mimeType: 'application/json',
-              text: JSON.stringify({ types, totalCount: types.length }, null, 2),
+              text: JSON.stringify({ types, totalCount: types.length }),
             }],
           };
         },

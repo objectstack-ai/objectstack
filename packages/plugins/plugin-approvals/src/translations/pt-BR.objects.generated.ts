@@ -133,6 +133,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Informações solicitadas em",
         help: "Quando um aprovador pediu ao solicitante mais informações ainda não respondidas."
       },
+      resubmitting_since: {
+        label: "Reenvio em andamento desde",
+        help: "Quando o solicitante reenviou esta solicitação devolvida para revisão, enquanto a próxima rodada ainda não foi aberta."
+      },
       node_config_json: {
         label: "Configuração do nó",
         help: "Instantâneo da configuração do nó de aprovação (aprovadores/comportamento) para solicitações conduzidas por nó."
