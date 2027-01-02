@@ -101,6 +101,8 @@ describe('[#48213] what an install answers about code that holds records', () =>
         const data = await (await start(SHORT))(app());
         expect(where(data)).toEqual([at('action "mini_bare"'), at('hook "mini_guard"')]);
         expect(said(data)[0]).toMatchObject({ severity: 'warning', packageId: APP, path: 'actions[0].body.source' });
+        // `os package install` prints the message and no `where`, so the message says which code.
+        expect(said(data)[0].message).toMatch(/^"com\.example\.mini", action "mini_bare" › body: /);
         expect(logged()).toHaveLength(1);
     });
 
@@ -128,7 +130,7 @@ describe('[#48213] what an install answers about code that holds records', () =>
         await (await start(NONE))(app());
         await start(NONE);
         expect(logged()).toHaveLength(1);
-        expect(logged()[0]).toContain(at('action "mini_bare"'));
+        expect(logged()[0]).toContain(`"${APP}", action "mini_bare" › body: `);
         await start({ supports: { lockRows: true } });
         expect(logged()).toEqual([]);
     });

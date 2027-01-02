@@ -13,7 +13,7 @@
 import type { PluginContext } from '@objectstack/core';
 import { heldReadFindings, heldReadSupportIn, holdingBodies } from '@objectstack/lint/runtime';
 
-/** The advisory shape of `advisories`, `where` naming the package too: several packages may be read in one log. */
+/** The advisory shape of `advisories`. `message` names the package and the body: the CLI and the log print no `where`. */
 export interface HeldReadAdvisory {
     rule: string;
     severity: 'warning';
@@ -34,7 +34,7 @@ export function heldReadAdvisories(ctx: PluginContext, packageId: string, body: 
         severity: 'warning' as const,
         where: `package "${packageId}" · ${where}`,
         path,
-        message,
+        message: `"${packageId}", ${where}: ${message}`,
         hint,
         packageId,
     }));

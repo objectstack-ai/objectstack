@@ -9726,7 +9726,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     ): HeldReadAdvisory[] => {
         try {
             const said = heldReadAdvisories(ctx, manifestId, flattenPackageBody(body as Record<string, any>));
-            if (log && said.length > 0) ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${said.map((a) => `${a.where}: ${a.message} ${a.hint}`).join(' ')}`);
+            if (log && said.length > 0) ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${said.map((a) => `${a.message} ${a.hint}`).join(' ')}`);
             return said;
         } catch (err: any) {
             ctx.logger?.warn?.(
