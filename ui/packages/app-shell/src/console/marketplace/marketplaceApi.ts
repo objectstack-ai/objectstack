@@ -1274,8 +1274,9 @@ export interface LocalInstallSeeded {
  * the timeline's `sys_activity`, whose rows are not the package's records and
  * are not what the sample-data count and the clear count), what it wrote, and
  * why each skipped row was not written: already there and left as it is
- * (`existing`), removed by a person after an earlier load (`withdrawn`), or an
- * update whose record was not found (`noRowToUpdate`).
+ * (`existing`), removed by a person after an earlier load (`withdrawn`), held
+ * back because this app's sample data was removed (`heldBack`), or an update
+ * whose record was not found (`noRowToUpdate`).
  */
 export interface LocalInstallSeededObject {
   object: string;
@@ -1284,6 +1285,8 @@ export interface LocalInstallSeededObject {
   updated: number;
   existing: number;
   withdrawn: number;
+  /** objectstack#48121 — absent from a runtime that predates it, which counts these rows as `withdrawn`. */
+  heldBack?: number;
   noRowToUpdate: number;
   errors: number;
   /**
@@ -1743,6 +1746,8 @@ export interface KeptSampleRows {
   count: number;
   holdingRecords: number;
   needed: number;
+  /** objectstack#48121 — why the `unclear` rows are: the audit log could not be read, or the server keeps none. */
+  auditLogUnread?: boolean;
   /** Absent when there is none, and from a runtime that does not tell. */
   unclear?: number;
 }
