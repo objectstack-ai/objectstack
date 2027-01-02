@@ -77,6 +77,13 @@ describe('「系统信息」: the provenance as the field list’s last group (o
     expect(rowLabels(container)).toEqual(['Created by', 'Created on', 'Owner', 'Record ID']);
   });
 
+  it('an owner declared hidden has no row (objectstack#47950)', () => {
+    const hiddenOwner = { ...contact, fields: { ...contact.fields, owner_id: { type: 'lookup', label: 'Owner', hidden: true } } };
+    const { container } = render(inFieldList(<RecordMetaFooter data={data} objectSchema={hiddenOwner} />));
+    fireEvent.click(screen.getByRole('button', { name: 'System information' }));
+    expect(rowLabels(container)).toEqual(['Created by', 'Created on', 'Updated by', 'Updated on', 'Record ID']);
+  });
+
   it('control: outside the field list the one-line footer is unchanged', () => {
     const { container } = render(
       <DefaultRecordPageContext.Provider value>

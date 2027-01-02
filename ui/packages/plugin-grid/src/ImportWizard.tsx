@@ -71,6 +71,7 @@ import {
   toFileRows, withFixedValues,
   type ImportFixedValue,
 } from './importFixedValues';
+import { useAuthoredOptions, type AuthoredOptions } from './importAuthoredOptions';
 
 /** Default English fallback strings used when no I18nProvider is mounted
  *  (standalone / unit-test usage). Mirrors the keys under `grid.import.*`.
@@ -850,17 +851,17 @@ function optionValueAndLabel(option: ImportTargetOption): { value?: string; labe
 
 /**
  * Whether the server's `matchOption` takes this cell: the trimmed cell equals
- * an option's value exactly, or equals its trimmed label ignoring case. A field
- * with no options takes anything.
+ * an option's value exactly, or its trimmed label ignoring case, or one value
+ * alone ignoring case (two values that differ only by case are not told apart).
+ * A field with no options takes anything.
  */
 function matchesImportOption(cell: string, options: readonly ImportTargetOption[]): boolean {
   if (options.length === 0) return true;
   const s = cell.trim();
   const lower = s.toLowerCase();
-  return options.some((option) => {
-    const { value, label } = optionValueAndLabel(option);
-    return value === s || (label !== undefined && label.trim().toLowerCase() === lower);
-  });
+  const read = options.map(optionValueAndLabel);
+  if (read.some(({ value, label }) => value === s || label?.trim().toLowerCase() === lower)) return true;
+  return new Set(read.flatMap(({ value }) => (value?.toLowerCase() === lower ? [value] : []))).size === 1;
 }
 
 /** A multi-value cell split the way the server's `splitMulti` splits it. */
@@ -871,7 +872,9 @@ function splitImportMultiValue(cell: string): string[] {
 /**
  * The value the server refuses in a select / multiselect cell, or `undefined`
  * when it takes the cell. The option types come from the spec, as the server
- * reads them: a multi-option type is split and each token matched.
+ * reads them: a multi-option type is split and each token matched. `authored`
+ * is the same options with the labels their author wrote, which the server
+ * takes beside the translated ones the field carries (objectstack#48313).
  *
  * One reading is not the server's exactly, and it errs towards taking a cell:
  * a `select` / `radio` flagged `multiple: true` is split by the server as well,
@@ -894,10 +897,11 @@ function refusedOptionValue(
   cell: string,
   field: ImportTargetField,
   keepUnknownOptions: boolean,
+  authored: readonly ImportTargetOption[] = [],
 ): string | undefined {
-  const options = field.options ?? [];
-  if (options.length === 0) return undefined;
+  if (!field.options?.length) return undefined;
   if (keepUnknownOptions) return undefined;
+  const options = [...field.options, ...authored];
   const fits = (token: string) => matchesImportOption(token, options);
   if (MULTI_OPTION_TYPES.has(field.type)) return splitImportMultiValue(cell).find((token) => !fits(token));
   if (!SINGLE_OPTION_TYPES.has(field.type)) return undefined;
@@ -931,6 +935,8 @@ interface CellCheckOptions {
    * leaves a blank cell out.
    */
   requireValues: boolean;
+  /** The options as their author labelled them, by field ({@link useAuthoredOptions}). */
+  authoredOptions?: AuthoredOptions;
 }
 
 /**
@@ -969,7 +975,9 @@ function checkImportCell(
     const takes = field.emailRule === 'identity' ? isIdentityEmail(value) : isRecordEmail(value);
     return takes ? undefined : { code: 'invalid_email', value };
   }
-  const refused = refusedOptionValue(cell, field, opts.keepUnknownOptions);
+  const refused = refusedOptionValue(
+    cell, field, opts.keepUnknownOptions, opts.authoredOptions?.get(field.name),
+  );
   return refused === undefined ? undefined : { code: 'invalid_option', value: refused };
 }
 
@@ -2988,6 +2996,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     objectName, typeof ownSource?.getObjectSchema === 'function' ? dataSource : hostSource,
   );
   const objectFields = objectSchema?.fields;
+  const authoredOptions = useAuthoredOptions(
+    objectName, [dataSource, hostSource], !!open && fields.some((f) => !!f.options?.length),
+  );
   const [mapping, setMapping] = useState<Record<number, string>>({});
   // The automatic mapping last set, and the object's fields it was made with.
   // While `mapping` is still that value nobody has chosen another, so a schema
@@ -3450,19 +3461,19 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   const requireValues = writeMode === 'insert' && !documentLines;
   const uncorrectedFindings = useMemo<ClientFindings>(() => {
     const out: ClientFindings = new Map();
-    const opts = { keepUnknownOptions, requireValues };
+    const opts = { keepUnknownOptions, requireValues, authoredOptions };
     rows.forEach((row, rIdx) => {
       const found = checkImportRow(row, checkedCols, opts);
       if (found.length > 0) out.set(rIdx, found);
     });
     return out;
-  }, [rows, checkedCols, keepUnknownOptions, requireValues]);
+  }, [rows, checkedCols, keepUnknownOptions, requireValues, authoredOptions]);
   // Corrections touch previewed rows only, so only those are checked again.
   const clientFindings = useMemo<ClientFindings>(() => {
     const correctedRows = Object.entries(corrections);
     if (correctedRows.length === 0) return uncorrectedFindings;
     const out: ClientFindings = new Map(uncorrectedFindings);
-    const opts = { keepUnknownOptions, requireValues };
+    const opts = { keepUnknownOptions, requireValues, authoredOptions };
     for (const [key, fixes] of correctedRows) {
       const rIdx = Number(key);
       const effective = [...(rows[rIdx] ?? [])];
@@ -3472,7 +3483,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       else out.delete(rIdx);
     }
     return out;
-  }, [uncorrectedFindings, corrections, rows, checkedCols, keepUnknownOptions, requireValues]);
+  }, [uncorrectedFindings, corrections, rows, checkedCols, keepUnknownOptions, requireValues, authoredOptions]);
   const findings = useMemo(
     () => mergeRowFindings(clientFindings, dryRunResult, csvIdxByField, rows.length),
     [clientFindings, dryRunResult, csvIdxByField, rows.length],

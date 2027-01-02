@@ -103,7 +103,7 @@ import {
   DuplicatePackageForm,
   EditPackageDialog,
   deletePackage,
-  packageNoticesToast,
+  showPackageDeleted,
   isPlatformFixedPackage,
   packageLifecycleOffers,
   readPackageLifecycle,
@@ -306,7 +306,7 @@ export function StudioPackageMenu({
     try {
       const notices = await deletePackage(packageId, mode);
       setDeleteOpen(false);
-      toast.success(tFormat('engine.studio.packageMenu.deleted', locale, { name: packageName }), ...packageNoticesToast(notices));
+      showPackageDeleted(tFormat('engine.studio.packageMenu.deleted', locale, { name: packageName }), notices);
       window.dispatchEvent(new CustomEvent(PACKAGES_CHANGED_EVENT));
       navigate(STUDIO_ROOT_PATH);
     } catch (e) {

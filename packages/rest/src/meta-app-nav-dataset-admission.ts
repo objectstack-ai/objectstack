@@ -47,12 +47,12 @@
  * ## Cost
  *
  * Nothing when no app in the answer carries such an entry. Otherwise the
- * dashboards, reports and datasets are read once per state of the metadata
- * ({@link partsOf}), on the protocol's execution face (no schema diagnostic is
- * computed, and no byte of what is read here is served). Each dataset is judged
- * at most once per request, a dashboard with a part already known to be open
- * asks nothing more, and a caller's verdicts are used again until anything is
- * written ({@link verdictsOf}).
+ * dashboards, reports and datasets are read once per state of the metadata, all
+ * of them at once ({@link partsOf}), on the protocol's execution face (no schema
+ * diagnostic is computed, and no byte of what is read here is served). Each
+ * dataset is judged at most once per request, a dashboard with a part already
+ * known to be open asks nothing more, and a caller's verdicts are used again
+ * until anything is written ({@link verdictsOf}).
  */
 
 import { stripReadDecorations } from '@objectstack/spec/kernel';
@@ -244,17 +244,16 @@ async function partsOf(
         ? held
         : { readings: stamp?.readings ?? [], since: Date.now(), parts: new Map(), datasets: new Map(), verdicts: new Map() };
     const environment = environmentId ?? '';
+    const memoKeyOf = (key: string): string => `${environment}|${key}`;
+    const unread = [...targets].filter(([key]) => !memo.parts.has(memoKeyOf(key)));
+    // All at once: one after another, a database a network hop away costs every
+    // dashboard in the menu its own round trips, on the first request after each bound.
+    await Promise.all(unread.map(async ([key, target]) => {
+        memo.parts.set(memoKeyOf(key), await readParts(protocol, environmentId, target, memo.datasets).catch(() => undefined));
+    }));
     const found = new Map<string, Parts>();
-    let missed = false;
-    for (const [key, target] of targets) {
-        const memoKey = `${environment}|${key}`;
-        if (!memo.parts.has(memoKey)) {
-            missed = true;
-            memo.parts.set(memoKey, await readParts(protocol, environmentId, target, memo.datasets).catch(() => undefined));
-        }
-        found.set(key, memo.parts.get(memoKey));
-    }
-    if (missed) {
+    for (const key of targets.keys()) found.set(key, memo.parts.get(memoKeyOf(key)));
+    if (unread.length > 0) {
         // Kept only when nothing moved while it was read.
         const after = stampOf(protocol);
         if (stamp && after && sameReadings(after.readings, stamp.readings)) PARTS_MEMOS.set(protocol, memo);

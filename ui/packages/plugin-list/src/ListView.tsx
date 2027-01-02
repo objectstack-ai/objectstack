@@ -89,7 +89,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig, QueryParams } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, carriesRelatedFields, definitionsInHand, relatedReadFields, buildExportFileName, resolveAffordance, ownRowDeleteOf, ownRowDeleteField, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, isOptionWithdrawn, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { bulkConfirmSumFields, type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, carriesRelatedFields, definitionsInHand, relatedReadFields, buildExportFileName, resolveAffordance, ownRowDeleteOf, ownRowDeleteField, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, isOptionWithdrawn, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -117,7 +117,7 @@ import {
 } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
 import { keepWithheldEntries } from './withheldEntries';
-import { ReferenceReads } from '@object-ui/fields';
+import { ReferenceReads, countryChoices, isCountryCodeField } from '@object-ui/fields';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
 import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices, type ObjectGridComponentProps, type RelatedColumnFace } from '@object-ui/plugin-grid';
 import { useGroupedGridLoad, type GroupedGridHostedFetch } from './groupedGridLoad';
@@ -2492,6 +2492,7 @@ export interface ConditionCandidateField {
   referenceTo?: string;
   displayField?: string;
   currencyField?: string;
+  valueDomain?: string;
 }
 
 /** The object a field points at; `undefined` when it names none that can be read. */
@@ -2516,6 +2517,8 @@ export function conditionCandidatesOf(
   defs: Record<string, any>,
   label: (field: string, fallback: string) => string,
   options: (field: string, raw: unknown) => any[] | undefined,
+  /** The reader's language, in which a country field's options are named. Absent, it has none. */
+  locale?: string,
 ): ConditionCandidateField[] {
   return Object.entries(defs).map(([key, field]: [string, any]) => ({
     value: key,
@@ -2545,6 +2548,8 @@ export function conditionCandidatesOf(
     // ADR-0144 D6: a `record`-mode amount's row pairs with its code
     // field, so the filter compares within one currency.
     ...(recordCurrencyField(field) ? { currencyField: recordCurrencyField(field) } : {}),
+    // A text field that holds a country code is filtered by the country list.
+    ...(locale && isCountryCodeField(field) ? { valueDomain: field.valueDomain, options: countryChoices(locale) } : {}),
   }));
 }
 
@@ -2600,8 +2605,8 @@ export function filterConditionFieldsOf<T extends { value: string; type: string;
 }
 
 /** A related record's field as the Filter picker lists it: the mapping its own object's fields take. */
-export function relatedConditionFieldOf({ path, label, def }: Pick<RelatedConditionSource, 'path' | 'label' | 'def'>): ConditionCandidateField {
-  return conditionCandidatesOf({ [path]: def }, () => label, (_field, raw) => conditionOptionsOf(raw))[0];
+export function relatedConditionFieldOf({ path, label, def }: Pick<RelatedConditionSource, 'path' | 'label' | 'def'>, locale: string): ConditionCandidateField {
+  return conditionCandidatesOf({ [path]: def }, () => label, (_field, raw) => conditionOptionsOf(raw), locale)[0];
 }
 
 /**
@@ -4290,6 +4295,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // `Cannot access 'perms' before initialization` — not a stale value, a crash.
   const perms = usePermissions();
 
+  // The fields a bulk confirm sentence totals, by content (objectstack#48142).
+  const bulkTotalledKey = bulkConfirmSumFields(schema.bulkActionDefs).join(',');
+
   // Auto-compute $expand fields from objectDef (lookup / master_detail).
   //
   // Important: include not only the user-declared `schema.columns` (table
@@ -4398,6 +4406,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       for (const f of [declaredNameField(objectDef), ...(Array.isArray(highlights) ? highlights : [])]) {
         if (typeof f === 'string' && f) collected.add(f);
       }
+      // objectstack#48142: an amount a bulk confirm sentence totals, the same.
+      for (const read of shownRecordCurrencyReads(bulkTotalledKey.split(','), objectDef?.fields)) {
+        if (read.expand) collected.add(read.field);
+      }
     }
     const augmented = collected.size > 0 ? Array.from(collected) : undefined;
     // objectstack#34807 — a draft-only lookup is not expanded: the data door
@@ -4448,6 +4460,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     schema.timeline,
     schema.gantt,
     schema.map,
+    bulkTotalledKey,
     perms,
     schema.objectName,
     draftOnlyFields,
@@ -5097,7 +5110,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // path's `master_detail` arrives with the expand roots above.
           // The amount a board totals on each lane (`summarizeField`) reads its
           // cards' codes too, whether or not a card shows it (objectstack#44733).
-          const laneTotalled = [schema.kanban?.summarizeField];
+          // So does a bulk confirm sentence its selected rows' (objectstack#48142).
+          const laneTotalled = [schema.kanban?.summarizeField, ...bulkConfirmSumFields(schema.bulkActionDefs)];
           for (const columns of [listColumns, laneTotalled]) {
             for (const read of shownRecordCurrencyReads(columns, objectDef?.fields)) {
               if (!read.expand) addSpeculative(read.field);
@@ -7004,7 +7018,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * The two narrowings now sit downstream of it, one per builder.
    */
   const candidateFields = React.useMemo(() => {
-    let fields: Array<{ value: string; label: string; type: string; multiple?: boolean; options?: any; referenceTo?: string; displayField?: string }>;
+    let fields: Array<{ value: string; label: string; type: string; multiple?: boolean; options?: any; referenceTo?: string; displayField?: string; valueDomain?: string }>;
 
     // Translate select-field option labels through the i18n resolver.
     // fieldDef.options may be an array of { value, label } or a keyed object;
@@ -7040,11 +7054,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // The definition's fields, read by the one shared mapping
         // (`conditionCandidatesOf`, above), so every host of these controls
         // offers the same list.
-        fields = conditionCandidatesOf(objectDef.fields, tFieldLabel, buildOptions);
+        fields = conditionCandidatesOf(objectDef.fields, tFieldLabel, buildOptions, displayLocale);
     }
 
     return fields;
-  }, [objectDef, schema.columns, schema.objectName, tFieldLabel, translateOptions]);
+  }, [objectDef, schema.columns, schema.objectName, tFieldLabel, translateOptions, displayLocale]);
 
   /**
    * The FILTER builder's candidates, in the order its field list draws them.
@@ -7113,7 +7127,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       withRelatedConditionFields(
         ownFilterFields, candidateFields,
         { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel },
-        relatedConditionFieldOf,
+        (source) => relatedConditionFieldOf(source, displayLocale),
       ),
       {
         rows: currentFilters.conditions ?? [],
@@ -7122,10 +7136,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // Not before the definition is read, or could not be.
         isUnread: (name) => !objectDefLoaded || relatedUnread.has(name),
         label: relatedGoneLabel,
-        toField: (path, label) => relatedConditionFieldOf({ path, label, def: { type: 'text' } }),
+        toField: (path, label) => relatedConditionFieldOf({ path, label, def: { type: 'text' } }, displayLocale),
       },
     ),
-    [ownFilterFields, candidateFields, relatedSources, relatedLoading, relatedGoneLabel, currentFilters.conditions, authoredFilter, isConditionClosed, objectDefLoaded, relatedUnread],
+    [ownFilterFields, candidateFields, relatedSources, relatedLoading, relatedGoneLabel, currentFilters.conditions, authoredFilter, isConditionClosed, objectDefLoaded, relatedUnread, displayLocale],
   );
 
   // Sort candidates: ALL fields the view can name, minus the ones the sort

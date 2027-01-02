@@ -415,6 +415,11 @@ const pt = {
     nameHelp: "Aparece nos e-mails de convite e na página do convite. Quando há várias organizações, o console também o exibe.",
     logoHelp: "O logotipo próprio da organização. O logotipo da página de login e do cabeçalho inicial é outra configuração.",
     noLogo: "Sem logotipo",
+    openRecord: "Abrir o registro da organização",
+  },
+  // The Organization role column of Setup → Users (objectstack#48186).
+  usersList: {
+    organizationRole: "Função na organização",
   },
 };
 

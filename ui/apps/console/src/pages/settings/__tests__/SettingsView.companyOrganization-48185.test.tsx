@@ -161,6 +161,16 @@ describe('the Organization section of Company Information', () => {
     expect(sent('/settings/', 'PUT')).toHaveLength(0);
   });
 
+  // objectstack#48186 — what a package adds to the object is on its record.
+  it('⭐ leads to the organization\'s record, to everyone who sees the section', async () => {
+    for (const positions of [['org_owner'], ['org_member']]) {
+      open({ positions });
+      const link = within(await section()).getByRole('link', { name: 'Open organization record' });
+      expect(link).toHaveAttribute('href', '/apps/setup/sys_organization/record/org_1');
+      cleanup();
+    }
+  });
+
   it('a save of the page writes its settings alone', async () => {
     open();
     await section();
@@ -208,7 +218,7 @@ describe('the Organization section of Company Information', () => {
     expect(languages.length).toBeGreaterThan(10);
     for (const language of languages) {
       const words = (builtInLocales[language] as unknown as { companyOrganization: Record<string, string> }).companyOrganization;
-      expect(Object.keys(words), language).toEqual(['title', 'nameHelp', 'logoHelp', 'noLogo']);
+      expect(Object.keys(words), language).toEqual(['title', 'nameHelp', 'logoHelp', 'noLogo', 'openRecord']);
       if (language !== 'en') for (const key of Object.keys(words)) expect(words[key], `${language}.${key}`).not.toBe(english[key]);
     }
     open({ language: 'zh' });

@@ -1048,7 +1048,7 @@ describe('[#35266] the trial package installs unmanaged: `installModes` in the c
   });
 });
 
-describe('exportGallery — the README `objectstack.manifest.json` names as `readmePath` travels with the source', () => {
+describe('exportGallery — the texts `objectstack.manifest.json` names as `readmePath` and `releaseNotesPath` travel with the source', () => {
   /** The crm run with its scratch project's listing manifest replaced by `manifest` (and `files` written beside it). */
   async function withManifest(manifest: string, files: Record<string, string> = {}) {
     const s = await setup();
@@ -1078,13 +1078,27 @@ describe('exportGallery — the README `objectstack.manifest.json` names as `rea
     expect(files).not.toContain('README.md');
   });
 
-  it('refused, with its reason, when the README is missing or outside the project', async () => {
+  it('the release notes are exported byte for byte beside the README, so `os validate` passes on the source', async () => {
+    const notes = '<!-- notes:administrators en -->\nDecide who approves.\n\n<!-- notes:administrators zh-Hans\n请先定好审批人。\n-->\n';
+    const { out, opts } = await withManifest('{ "readmePath": "README.md", "releaseNotesPath": "docs/release-notes.md" }\n', { 'docs/release-notes.md': notes, 'docs/notes.md': 'not exported\n' });
+    const s = await exportGallery(opts());
+    expect(s.refused).toEqual([]);
+    const source = join(out, 'apps', CARD_ID, 'source');
+    expect(readFileSync(join(source, 'docs/release-notes.md'), 'utf8')).toBe(notes);
+    expect(readFileSync(join(source, 'README.md'), 'utf8')).toBe('# scaffold readme\n');
+    expect(JSON.parse(readFileSync(join(source, 'objectstack.manifest.json'), 'utf8')).releaseNotesPath).toBe('docs/release-notes.md');
+    expect(Object.keys(tree(source))).not.toContain('docs/notes.md');
+  });
+
+  it('refused, with its reason, when a named text is missing or outside the project', async () => {
     for (const [manifest, reason] of [
       ['{ "readmePath": "MISSING.md" }', /names `readmePath` MISSING\.md, which the project does not hold/],
       ['{ "readmePath": "../README.md" }', /names `readmePath` \.\.\/README\.md, outside the project/],
       ['{ "readmePath": "/etc/hostname" }', /outside the project/],
       ['{ "readmePath": "node_modules/x/README.md" }', /inside a tree the export never copies/],
       ['{ "readmePath": "dist/README.md" }', /inside a tree the export never copies/],
+      ['{ "releaseNotesPath": "MISSING.md" }', /names `releaseNotesPath` MISSING\.md, which the project does not hold/],
+      ['{ "releaseNotesPath": "../NOTES.md" }', /names `releaseNotesPath` \.\.\/NOTES\.md, outside the project/],
     ] as const) {
       const { opts } = await withManifest(manifest);
       const s = await exportGallery(opts());

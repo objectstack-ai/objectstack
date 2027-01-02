@@ -29,6 +29,10 @@
  * 「系统信息」 (objectstack#36147), folded until opened: the owner the line
  * kept is that group's Owner row, read here with the group opened.
  *
+ * An object that declares `owner_id` with `hidden: true` names the owner in
+ * neither place (objectstack#47950): the ruling was about an owner drawn
+ * twice, and did not speak of a hidden one.
+ *
  * The strip half of the rule (a highlight strip that draws the owner) is
  * pinned in `@object-ui/plugin-detail`'s `RecordMetaFooter.ownerOnce-28868`
  * and `RecordMetaFooter.drawnStrip-28909`, unchanged.
@@ -191,25 +195,6 @@ describe('the body draws owner_id: the meta line leaves the owner out (objectsta
 });
 
 describe('the body does not draw owner_id: the meta line keeps the owner (objectstack#35941)', () => {
-  it('groups that leave owner_id out, and owner_id drawn nowhere else (hidden): the owner is on the meta line', () => {
-    const { container } = renderDefaultPage({
-      name: OBJECT,
-      fieldGroups: [{ key: 'basics', label: 'Basics' }],
-      fields: {
-        name: { ...FIELDS.name, group: 'basics' },
-        email: { ...FIELDS.email, group: 'basics' },
-        phone: { ...FIELDS.phone, group: 'basics' },
-        owner_id: { ...FIELDS.owner_id, hidden: true },
-      },
-    });
-    expect(within(detailsColumn(container)).getByText('grace@example.com')).toBeTruthy();
-    openSystemInfo(container);
-
-    expect(footerOwner(container)).not.toBeNull();
-    expect(footerOwner(container)!.textContent).toContain(OWNER_NAME);
-    expect(ownerCount(container)).toBe(1);
-  });
-
   it('a collapsed group holding owner_id: the owner is on the meta line until the group opens, then in the body', () => {
     const { container } = renderDefaultPage({
       name: OBJECT,
@@ -232,5 +217,28 @@ describe('the body does not draw owner_id: the meta line keeps the owner (object
     fireEvent.click(within(detailsColumn(container)).getByRole('button', { name: /Ownership/ }));
     expect(footerOwner(container)).toBeNull();
     expect(ownerCount(container)).toBe(1);
+  });
+});
+
+describe('the object declares owner_id hidden: neither the body nor the meta line names the owner (objectstack#47950)', () => {
+  it('owner_id declared hidden: the owner is painted nowhere on the page', () => {
+    const { container } = renderDefaultPage({
+      name: OBJECT,
+      fieldGroups: [{ key: 'basics', label: 'Basics' }],
+      fields: {
+        name: { ...FIELDS.name, group: 'basics' },
+        email: { ...FIELDS.email, group: 'basics' },
+        phone: { ...FIELDS.phone, group: 'basics' },
+        owner_id: { ...FIELDS.owner_id, hidden: true },
+      },
+    });
+    expect(within(detailsColumn(container)).getByText('grace@example.com')).toBeTruthy();
+    openSystemInfo(container);
+
+    // Live control: the group is open and drew its other rows.
+    expect(within(footerOf(container)!).getByText('C-35941')).toBeTruthy();
+
+    expect(footerOwner(container)).toBeNull();
+    expect(ownerCount(container)).toBe(0);
   });
 });

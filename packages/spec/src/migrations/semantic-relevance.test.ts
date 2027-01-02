@@ -103,7 +103,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:cel-decimal-beside-text-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:optional-value-as-function-argument-refused':
-    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'assignmentRules', 'flows', 'data'],
+    ['objects', 'objectExtensions', 'actions', 'apps', 'forms', 'pages', 'hooks', 'assignmentRules', 'flows', 'data'],
   '19:cel-equality-ahead-of-a-mismatch-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:cel-list-equality-refused':
@@ -116,6 +116,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:dashboard-global-filter-default-placeholder-refused': ['dashboards'],
   '19:dataset-filter-on-formula-field-refused': ['datasets', 'dashboards', 'reports'],
   '19:dataset-record-mode-measure-ungrouped-refused': ['datasets'],
+  '19:dataset-translation-description-length-judged': ['translations'],
+  '19:dataset-translation-label-synonym-judged': ['translations'],
   '19:default-permission-set-holds-no-recycle-bin-management': ['permissions', 'permissionExtensions'],
   '19:day-offset-field-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'permissions', 'flows'],
@@ -255,6 +257,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:object-extension-rule-stops-sign-up-refused': ['objectExtensions'],
   '19:object-extension-stops-sign-up-refused': ['objectExtensions'],
   '19:option-label-four-more-positions-refused': ['objects', 'pages'],
+  '19:settled-when-unbound-root-and-parent-form-label-refused': ['objects', 'objectExtensions', 'pages'],
   '19:page-block-sort-judged-by-data-object': ['pages'],
   '19:page-tree-tab-and-edit-form-link-unknown-refused': ['pages'],
   '19:page-grid-tab-and-search-field-unknown-refused': ['pages'],

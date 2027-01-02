@@ -12,6 +12,7 @@ import { parseFilterAST } from '@objectstack/spec/browser-safe';
 import type { FilterCondition } from '@objectstack/spec/data';
 import type { useSafeFieldLabel } from '@object-ui/react';
 import { buildCategoryOrder, buildCategoryRank, isExpandableFieldType, referencedRecordTitle } from '@object-ui/core';
+import { countryFieldText } from '@object-ui/fields';
 import { useDisplayLocale, useLocalization } from '@object-ui/i18n';
 import type { GridCellFieldLike } from './cellRendererResolution';
 import { temporalCellFaceOf, type TemporalCellFace } from './temporalCellFace';
@@ -41,6 +42,7 @@ type GroupingFieldDef = GridCellFieldLike & {
   options?: Parameters<ReturnType<typeof useSafeFieldLabel>['translateOptions']>[2];
   reference?: unknown;
   displayField?: unknown;
+  valueDomain?: unknown;
 };
 
 /** The object a grouping field points at, when it is a lookup that names one. */
@@ -167,6 +169,7 @@ export function useObjectGridGrouping({
         return target ? [target] : [];
       }),
   );
+  const displayLocale = useDisplayLocale();
   const groupValueFormatter = React.useMemo(() => {
     // [objectui#7217] ONE normalized entry list, shared with the
     // `useGroupedDataInOptionOrder` call below. Reading `grouping.fields` raw here threw
@@ -236,6 +239,9 @@ export function useObjectGridGrouping({
       if (meta.target && value && typeof value === 'object' && !Array.isArray(value)) {
         return referencedRecordTitle(lookupTargetDefs?.get(meta.target), value, meta.displayField);
       }
+      // A country code: the name its cell shows, in the reader's language.
+      const country = countryFieldText(objectFields?.[field], value, displayLocale);
+      if (country !== undefined) return country;
       // Select / multi-select: resolve from options map first.
       if (meta.options) {
         const label = meta.options.get(String(value));
@@ -252,7 +258,7 @@ export function useObjectGridGrouping({
       }
       return undefined;
     };
-  }, [schema.grouping, schema.columns, schema.objectName, objectFields, translateOptions, t, lookupTargetDefs]);
+  }, [schema.grouping, schema.columns, schema.objectName, objectFields, translateOptions, t, lookupTargetDefs, displayLocale]);
 
   // [objectui#13234] Per grouping field whose cell paints a date-family face,
   // that face; `temporalCellText` draws the field's group headings through
@@ -390,7 +396,6 @@ export function useObjectGridGrouping({
       groupAggregationsByDepth: honestGroupAggregationsByDepth(faceable, objectFields, grouping),
     };
   }, [groupAggregationKey, objectFields]);
-  const displayLocale = useDisplayLocale();
   const temporalAggregates = React.useMemo((): TemporalAggregateFaces | undefined => {
     const { temporal } = JSON.parse(groupAggregationKey) as { temporal: Array<[string, TemporalCellFace]> };
     return temporal.length > 0 ? { faces: new Map(temporal), locale: displayLocale } : undefined;

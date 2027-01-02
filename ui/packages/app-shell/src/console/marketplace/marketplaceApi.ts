@@ -1407,6 +1407,12 @@ export interface OrgPackageSummary {
    */
   translations?: MarketplacePackageTranslations | null;
   latest_version?: string | null;
+  /**
+   * The newest pre-release of an app that has no release yet
+   * (objectstack#48431). Absent for an app with a release, and on a control
+   * plane that does not serve it yet.
+   */
+  latest_prerelease?: Pick<MarketplacePackageVersion, 'id' | 'version' | 'is_prerelease'> | null;
 }
 export interface OrgPackagesResult {
   connected: boolean;

@@ -2,10 +2,14 @@
 
 /** [ADR-0171 D5] An edit put together with what went live since its editor was opened. */
 
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import '@object-ui/i18n/namespaces/studio';
 import '@objectstack/metadata-core';
-import { putTogether, type ClashAnswer, type LiveClash, type LiveDocument } from './liveMerge';
+import { loadLiveMergeDialog, putTogether, type ClashAnswer, type LiveClash, type LiveDocument } from './liveMerge';
+import { t } from './i18n';
+import './LiveClashDialog';
 
 const at = (version: string) => ({ ifMatch: version });
 const FROM: LiveDocument = { body: { label: '请假', description: '旧', fields: { days: { label: '天数' } } }, pin: at('v1') };
@@ -61,5 +65,20 @@ describe('putTogether', () => {
     const failing = () => Promise.reject(down);
     expect(await putTogether(FROM, EDIT, failing, asking('cancel'))).toEqual({ body: EDIT, live: FROM });
     await expect(putTogether({ body: FROM.body, pin: null }, EDIT, failing, asking('cancel'))).rejects.toBe(down);
+  });
+});
+
+describe('what this file loads later', () => {
+  it('names only files beside it', () => {
+    const source = readFileSync(path.resolve(__dirname, 'liveMerge.ts'), 'utf8');
+    const loaded = [...source.matchAll(/import\('([^']+)'\)/g)].map(([, from]) => from);
+    expect(loaded).toEqual(['./mergeRules.js', './LiveClashDialog.js']);
+  });
+
+  it('holds the dialog with its words', async () => {
+    const dialog = await loadLiveMergeDialog('zh');
+    expect(dialog.locale).toBe('zh-CN');
+    expect(dialog.sayWhatCameIn).toBeTypeOf('function');
+    expect(t('engine.liveMerge.nothing', dialog.locale)).not.toBe(t('engine.liveMerge.nothing', 'en'));
   });
 });

@@ -43,7 +43,6 @@ import { metadataText } from '../hooks/useNavTargetLabel.js';
 import { PageHeader } from '../layout/PageHeader.js';
 import { usePreviewListDataSource } from '../preview/unpublishedObjectReads.js';
 import { recordPaneWidth, recordPreviewWidthKey } from './recordDrawerContext.js';
-import { useTenancyPosture } from '../hooks/useTenancyPosture.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
 import { matchAppBySegment, resolveHostAppSegment } from '../utils/index.js';
 import { documentHref } from './documentHref.js';
@@ -121,36 +120,20 @@ function resolveSourceView(objectDef: any, sourceView?: string): any | undefined
  * The lead is applied on BOTH branches, and before the slice on the fallback
  * walk, exactly as in `ObjectView.defaultListColumnsFromObject` — the two are
  * documented as mirrors, so they must not drift on this.
- *
- * `opts.orgAttribution` (ADR-0105 group posture): reads span every
- * organization the member belongs to, so cross-org rows need attribution —
- * append `organization_id` as a TRAILING column when the object carries the
- * field. Render-time only; never persisted into page/view metadata.
  */
-export function defaultColumnsFromObject(
-  objectDef: any,
-  opts?: { orgAttribution?: boolean },
-): string[] {
-  const withOrgAttribution = (cols: string[]): string[] =>
-    opts?.orgAttribution && objectDef?.fields?.organization_id && !cols.includes('organization_id')
-      ? [...cols, 'organization_id']
-      : cols;
+export function defaultColumnsFromObject(objectDef: any): string[] {
   const curated = objectDef?.highlightFields;
   if (Array.isArray(curated) && curated.length > 0) {
-    return withOrgAttribution(
-      leadWithNameField(objectDef, curated.filter((n: string) => objectDef.fields?.[n])),
-    );
+    return leadWithNameField(objectDef, curated.filter((n: string) => objectDef.fields?.[n]));
   }
   const fields = objectDef?.fields;
   if (fields && typeof fields === 'object') {
-    return withOrgAttribution(
-      leadWithNameField(
-        objectDef,
-        Object.entries(fields)
-          .filter(([name, f]: [string, any]) => f && !f.hidden && !isSystemManagedField(name, f))
-          .map(([name]) => name),
-      ).slice(0, 6),
-    );
+    return leadWithNameField(
+      objectDef,
+      Object.entries(fields)
+        .filter(([name, f]: [string, any]) => f && !f.hidden && !isSystemManagedField(name, f))
+        .map(([name]) => name),
+    ).slice(0, 6);
   }
   return [];
 }
@@ -323,9 +306,6 @@ function InterfaceListPageBody({ page, className, onConfigChange, reserveEditAff
   // The router's root href, basename included (`documentHref`).
   const routerRootHref = useHref('/');
   const [searchParams, setSearchParams] = useSearchParams();
-  // ADR-0105: group posture appends a trailing organization_id attribution
-  // column to the object-derived default column set (reads span all orgs).
-  const orgAttribution = useTenancyPosture() === 'group';
 
   // ADR-0047 filter persistence: restore `uf_*` URL params once at mount,
   // mirror every selection change back (replace — no history spam).
@@ -596,7 +576,7 @@ function InterfaceListPageBody({ page, className, onConfigChange, reserveEditAff
       ? (cfg.columns as any)
       : viewComposes
         ? view.columns
-        : defaultColumnsFromObject(objectDef, { orgAttribution });
+        : defaultColumnsFromObject(objectDef);
 
     // Sort: the page's own first, then the legacy view's.
     const sort = Array.isArray(cfg.sort) && cfg.sort.length ? cfg.sort : view.sort;
@@ -721,7 +701,7 @@ function InterfaceListPageBody({ page, className, onConfigChange, reserveEditAff
       allowExport: false,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [objectDefName, viewDefJson, cfg, orgAttribution, editingHeld]);
+  }, [objectDefName, viewDefJson, cfg, editingHeld]);
 
   if (!objectDef || !schema) {
     return (

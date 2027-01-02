@@ -516,8 +516,8 @@ export function useObjectViewRecordNavigation({
         const shownId = shown.get(RECORD_DRAWER_PARAM);
         // No record is shown, or this one is and stays: nothing to lose.
         const leavesNone = !shownId || (shownId === recordId && shown.get(RECORD_DRAWER_OBJECT_PARAM) === foreignObject);
-        if (leavesNone || !hasUnsavedEdits()) open();
-        else if (chipHref) setTimeout(() => confirmUnsavedLeaveTo(chipHref, open), 0);
+        if (leavesNone) open();
+        else if (chipHref && hasUnsavedEdits()) setTimeout(() => confirmUnsavedLeaveTo(chipHref, open, { paneOnly: true }), 0);
         else leaveShownRecord(open);
     }, [leaveShownRecord]);
     const handleOpenRowInPanel = useCallback((recordId: string | number) => {

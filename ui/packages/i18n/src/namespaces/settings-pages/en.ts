@@ -412,6 +412,11 @@ const en = {
     nameHelp: "Shown in invitation emails and on the invitation page. Where there are several organizations, the console shows it too.",
     logoHelp: "The organization's own logo. The logo on the sign-in page and the home header is a separate setting.",
     noLogo: "No logo",
+    openRecord: "Open organization record",
+  },
+  // The Organization role column of Setup → Users (objectstack#48186).
+  usersList: {
+    organizationRole: "Organization role",
   },
 };
 

@@ -445,7 +445,9 @@ service plugins for every preset **except** `--preset minimal`:
 Apps no longer need to list these in `requires: [...]`.
 
 **Opt-out:** run `objectstack serve --preset minimal` to skip the slate
-and only load core + your explicit `requires`.
+and only load core + your explicit `requires`, and `automation`, `triggers`
+and `approvals` (with the `job` and `queue` they need) if an installed app
+requires them.
 
 **Built-in Settings manifests:** `mail`, `storage` and `branding`
 are among those pre-registered. Both `mail` and `storage` expose a

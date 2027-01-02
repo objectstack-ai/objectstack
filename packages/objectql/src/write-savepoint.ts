@@ -40,6 +40,7 @@ import { trioTransactionScopeOf } from './engine-execute-transactions.js';
 import type { SummaryBatchScope } from './engine-summaries-and-expansion.js';
 import type { ObjectQL } from './engine.js';
 import { rolledBackRefusal } from './summary-errors.js';
+import { markRolledBack } from './unit-rollback.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
 import {
   drainAwaitedRuns, moveToOuterQueue, newUnitCommitQueue, settleUnitCommitQueue, trioCommitQueueOf,
@@ -138,7 +139,7 @@ export class WriteSavepoint {
         openedUnits.set(nested, entry);
         if (batch && !batch.closed) rollUps = batch.inSavepoint(open, nested);
         // Emptied when the write settles, as every unit's entry is.
-        return txStore.run(entry, write).finally(() => {
+        return txStore.run(entry, write).catch((error: unknown) => { markRolledBack(nested); throw error; }).finally(() => {
           entry.transaction = entry.scope = entry.within = entry.standsFor = undefined;
         });
       });

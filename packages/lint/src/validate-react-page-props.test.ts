@@ -27,6 +27,7 @@ import { validateWidgetBindings, WIDGET_DATASET_UNKNOWN } from './validate-widge
 import {
   SEARCHABLE_FIELD_UNKNOWN,
   SEARCHABLE_FIELD_UNSEARCHABLE,
+  SEARCHABLE_FIELD_BY_RECORD_ID,
   SEARCHABLE_FIELD_UNPROVISIONED,
 } from './validate-searchable-fields.js';
 import { PAGE_FIELD_UNKNOWN, PAGE_FIELD_UNPROVISIONED } from './validate-page-field-bindings.js';
@@ -777,6 +778,20 @@ describe('validateReactPageProps — <ListView> searchableFields (#4329)', () =>
     // `os explain` entry.
     expect(f[0].message).toContain("injected column with no storage on external object 'ext_account'");
     expect(f[0].message).toContain("the list's toolbar search scans an empty column");
+  });
+
+  it('warns on a field that links to another record, which search matches by its stored id', () => {
+    const ticket = {
+      name: 'crm_ticket',
+      searchableFields: ['subject', 'contact'],
+      fields: { subject: { type: 'text' }, contact: { type: 'lookup', reference: 'crm_contact' } },
+    };
+    const f = pastDeprecation(validateReactPageProps(
+      listPage(list(`data={{ provider: 'object', object: 'crm_ticket' }} searchableFields={['subject', 'contact']}`), [ticket]),
+    ));
+    expect(f.map((x) => [x.severity, x.rule, x.path])).toEqual([
+      ['warning', SEARCHABLE_FIELD_BY_RECORD_ID, 'pages[0].source › searchableFields[1]'],
+    ]);
   });
 
   it('flags a dotted path — search cannot resolve the traversal', () => {

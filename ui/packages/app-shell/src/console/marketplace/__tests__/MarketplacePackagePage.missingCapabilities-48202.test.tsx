@@ -117,6 +117,22 @@ describe('the install result names what the server does not run', () => {
     ]);
   });
 
+  it('what the next start turns on by itself asks for a restart, and for nothing else', async () => {
+    const atRestart = missing('open', 'automation', 'approvals', 'audit');
+    atRestart.capabilities = atRestart.capabilities.map((c) => (c.capability === 'audit' ? c : { ...c, atRestart: true }));
+    await install(succeeded([atRestart]));
+    expect(linesOf(await screen.findByTestId('missing-capabilities'))).toEqual([
+      `«${K}.title»`, `«${K}.flows»`, `«${K}.approvals»`,
+      `«${K}.restart|automation, approvals»`, `«${K}.scheduled»`, `«${K}.turnOn|audit»`,
+    ]);
+  });
+
+  it('only the approvals wait for the restart: nothing is said of scheduled flows', async () => {
+    const approvals = missing('open', 'approvals');
+    await install(succeeded([{ ...approvals, capabilities: [{ ...approvals.capabilities[0], atRestart: true }] }]));
+    expect(linesOf(await screen.findByTestId('missing-capabilities'))).toEqual([`«${K}.title»`, `«${K}.approvals»`, `«${K}.restart|approvals»`]);
+  });
+
   it('where someone else hosts the environment, a service of another edition can be turned on too', async () => {
     await install(succeeded([{ ...missing('cloud', 'ai'), hosted: true }]));
     expect(linesOf(await screen.findByTestId('missing-capabilities'))).toEqual([`«${K}.title»`, `«${K}.turnOn|ai»`]);

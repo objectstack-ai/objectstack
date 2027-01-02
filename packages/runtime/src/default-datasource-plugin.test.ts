@@ -6,7 +6,7 @@
 // connect path, one failure verdict, one escape hatch. These boots exercise
 // the real kernel (init-all → start-all) with the real driver factory.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 // First loads of the packages the source loads lazily, paid at collection
 // (`check:test-source-alias`).
 import '@objectstack/metadata';
@@ -348,4 +348,44 @@ describe('DefaultDatasourcePlugin — the default datasource as a declaration (#
     expect(err.message).toMatch(/reserved for the host's primary datasource/);
     try { await (kernel as any)?.stop?.(); } catch { /* noop */ }
   }, BOOT_TIMEOUT);
+});
+
+describe('readBeforeStart: the default database read before the kernel stands (#48202)', () => {
+  const over = (connect: () => Promise<void>, driver = 'postgres') => {
+    const specs: any[] = [];
+    const disconnect = vi.fn(async () => undefined);
+    const engineDriver = { name: 'com.example.driver', disconnect };
+    const factory = {
+      supports: () => true,
+      create: vi.fn(async (spec: any) => { specs.push(spec); return { connect, driver: engineDriver }; }),
+    };
+    const plugin = new DefaultDatasourcePlugin({ driver, config: { database: 'app' } }, { factory: factory as never });
+    return { plugin, specs, disconnect, engineDriver, factory };
+  };
+
+  it('hands the driver over as a guest, which creates nothing, and closes the connection, also when the read fails', async () => {
+    const { plugin, specs, disconnect, engineDriver } = over(async () => undefined);
+    expect(await plugin.readBeforeStart(async (driver) => driver === engineDriver)).toBe(true);
+    expect(specs[0]).toMatchObject({ driver: 'postgres', schemaMode: 'external', config: { database: 'app' } });
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    await expect(plugin.readBeforeStart(async () => { throw new Error('the read'); })).rejects.toThrow('the read');
+    expect(disconnect).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects with what the driver threw', async () => {
+    const read = vi.fn();
+    await expect(over(async () => { throw new Error('connect ECONNREFUSED'); }).plugin.readBeforeStart(read)).rejects.toThrow(/^connect ECONNREFUSED$/);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it.each(['3D000', 'ER_BAD_DB_ERROR'])('a database that is not there yet (%s) has nothing to read', async (code) => {
+    const { plugin } = over(async () => { throw Object.assign(new Error('no such database'), { code }); });
+    expect(await plugin.readBeforeStart(async () => 'read')).toBeUndefined();
+  });
+
+  it('does not open a SQLite file', async () => {
+    const { plugin, factory } = over(async () => undefined, 'sqlite');
+    expect(await plugin.readBeforeStart(async () => 'read')).toBeUndefined();
+    expect(factory.create).not.toHaveBeenCalled();
+  });
 });
