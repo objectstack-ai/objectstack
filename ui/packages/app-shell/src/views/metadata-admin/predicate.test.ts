@@ -22,6 +22,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
+import { validateVisibilityPredicates } from '@objectstack/lint';
 import { objectForm, fieldForm } from '@objectstack/spec/data';
 import { evaluatePredicate, resetPredicateWarnings } from './predicate';
 
@@ -956,5 +957,63 @@ describe('a parenthesised group is evaluated, not read as a path (objectstack#38
     expect(evaluatePredicate(predicateOf('percentDisplay'), scope(draft))).toBe(percent);
     expect(evaluatePredicate(predicateOf('currencyConfig'), scope(draft))).toBe(currency);
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+/* ── what the save refusal advises on this form, run through this reader ──── */
+
+describe('the lint advice for a metadata-editing form is a spelling this evaluator reads (objectstack#47957)', () => {
+  /** The refusal's fix line for one field condition of a form with `provider: 'schema'`. */
+  const hintFor = (visibleWhen: string): string => {
+    const view = {
+      name: 'f',
+      data: { provider: 'schema', schemaId: 'object' },
+      sections: [{ fields: [{ field: 'label', visibleWhen }] }],
+    };
+    const [finding] = validateVisibilityPredicates({ views: [view] });
+    if (!finding) throw new Error(`nothing is reported for ${visibleWhen}`);
+    return finding.hint;
+  };
+
+  /** The conditions a fix line quotes, its placeholders filled in. */
+  const advised = (hint: string): string[] =>
+    [...hint.matchAll(/`([^`]+)`/g)]
+      .map((m) => m[1].replaceAll('<field>', 'status').replaceAll(', …', ''))
+      .filter((text) => /\b(?:data|record|current_user)\b/.test(text));
+
+  const LONG = Array.from({ length: 400 }, (_, i) => `data.f == 'v${i}'`).join(' || ');
+
+  const CASES: Array<[wrote: string, shown: Record<string, unknown>, hidden: Record<string, unknown>]> = [
+    ['has(status)', { status: 'x' }, {}],
+    ['has(data)', { status: 'x' }, { status: null }],
+    ["has(data.config['kind'])", { config: { kind: 'x' } }, { config: {} }],
+    ['has(data.?status)', { status: 'x' }, {}],
+    ['has(data.fields[0])', { status: 'x' }, {}],
+    ['has(size(data.fields))', { status: 'x' }, {}],
+    ['bogusFn(data.x)', { type: 'grid' }, {}],
+    ["data.country === 'USA'", { country: 'USA' }, { country: 'FR' }],
+    ["data.country <> 'USA'", { country: 'FR' }, { country: 'USA' }],
+    ['data.a == 1 and data.b == 2', { a: 1, b: 2 }, { a: 1, b: 3 }],
+    ['not data.archived', {}, { archived: true }],
+    ['data.type <', { type: 'grid' }, { type: 'list' }],
+    [LONG, { f: 'a' }, { f: 'c' }],
+  ];
+
+  it.each(CASES.map(([wrote, ...drafts]) => [wrote.slice(0, 40), wrote, ...drafts] as const))('%s', (_label, wrote, shown, hidden) => {
+    const conditions = advised(hintFor(wrote));
+    expect(conditions.length, 'the fix line quotes a condition').toBeGreaterThan(0);
+    for (const condition of conditions) {
+      expect(evaluatePredicate(condition, scope(shown)), condition).toBe(true);
+      // Hidden on the other draft: a condition this reader cannot read shows the
+      // element on both.
+      expect(evaluatePredicate(condition, scope(hidden)), condition).toBe(false);
+    }
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('the spellings the engine reads do not work here, which is why the advice differs', () => {
+    for (const condition of ['has(data.status)', "'status' in data", 'size(data.fields) > 0']) {
+      expect(evaluatePredicate(condition, scope({})), condition).toBe(true);
+    }
   });
 });
