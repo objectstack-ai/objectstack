@@ -9,7 +9,7 @@
 - 余部归车道席位 `TIER_DEFAULT` 的 ACCEPT,同单独开 PR 并点名;Tier H 人批与队列守卫仍整张 PR。
 - 面读 PR 已提交树的文件清单(同队列守卫判 governed 路径)与申报行;⛔ 不读席位自述。
 - 已发布面以包的 `exports` 映射为准:从入口类型图不可达且 `exports` 不可寻址的 `.d.ts` 是出货字节,⛔ 不是已发布接受集,改它不触发 `Clause-②: yes`;legacy node10 深引用在契约之外。
-- 四面皆不碰 ⇒ CI 加席位自读 ⛔ 不另起 agent;谁跑 = 派发席,档经子代理或卡线程取;有在开区的席 ⛔ 不自审、不起子代理,只经卡线程或 L1 线程(`area-lease.md` 区内规则)。
+- 四面皆不碰(元数据应用仓另照其节)⇒ CI 加席位自读 ⛔ 不另起 agent;谁跑 = 派发席,档经子代理或卡线程取;有在开区的席 ⛔ 不自审、不起子代理,只经卡线程或 L1 线程(`area-lease.md` 区内规则)。
 - p1 卡线程卡交回且欠 L2 ⇒ L1 线程起隔离 L2 子代理,与其 L1 并行,两份意见同回席。
 - 送审路由只住此处:车道能取 `CONTRACT_REVIEW_TIER` 才自审;取不到(账号够不到、配额拒 429、维护者限配)⇒ ⛔ 不降档 ⛔ 非分诊,落交接行并同笔请 L2 席(`lanes/l2-review.md`);无 L2 席在座改点能取该档的兄弟席,皆无则挂等 L2 标记留欠审表待 (a)(b)(c)。交接行:
 - `Contract-review-handoff: <l2-review@ACCOUNT|repo:NAME@ACCOUNT|epic:#N@ACCOUNT> — CONTRACT_REVIEW_TIER unavailable (<HTTP status / error>, <UTC time>) · head <sha>`
@@ -49,3 +49,11 @@
 - 只作等 L2 标记,⛔ 不是闸门:无 check、workflow 或队列守卫读它与认领/hold 行;单载体 = PR。
 - 挂:ACCEPT 时条款②任一肢命中而现 head 无同形 PASS 在案 ⇒ 派发席同笔挂于 PR。
 - 摘:现 head 同形 PASS 在案 ⇒ 写记录的席同笔摘;PR 合并或关闭 ⇒ 派发席摘;FAIL 不摘。
+
+## 元数据应用仓
+
+- 本节只管以平台发布包写元数据应用的仓(hotcrm、hothr 一类)的派发 PR;cloud、mobile ⛔ 不属。
+- 下列 PR 四面外亦欠 `CONTRACT_REVIEW_TIER` 档 L2,由未写该改动的会话跑,记录同形:改谁能看或做什么、金额怎么算,删或改名既有对象或字段,或跨 `@objectstack/*` 大版本。
+- 卡写明因复杂要此审 ⇒ 同欠;写卡者写在卡上。
+- 只改文档或翻译且 check 全绿 ⇒ L1、L2 皆免;governed 面文件 ⛔ 不算文档。
+- 该仓 `AGENTS.md` 相异处以它为准。
