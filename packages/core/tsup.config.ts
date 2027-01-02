@@ -58,8 +58,8 @@ const shared: Options = {
  * from `@objectstack/spec` resolves exactly as it did when both conditions
  * read the `.d.ts`. ⛔ Not the other way round: with the declarations in the
  * `.d.cts` and the `.d.ts` re-exporting it, core's own imports of spec resolve
- * through spec's `require` condition, and spec's twin declarations then fail
- * `@objectstack/driver-memory`'s build (TS2345, `ComposedReadableIds` against
+ * through spec's `require` condition, and spec's twin declarations then failed
+ * the build of `@objectstack/driver-memory`, deleted since (TS2345, `ComposedReadableIds` against
  * itself). The `.d.cts` → `.d.ts` re-export is TS1479 inside this package's
  * file for a consumer on `module: node16` (or on TypeScript 5.6 under
  * `nodenext`), which `skipLibCheck` silences; the single `types` entry this
