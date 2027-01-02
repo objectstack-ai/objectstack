@@ -700,6 +700,7 @@ const fr = {
           approval: "une approbation le concernant attend {{person}}", queue: "{{person}} est membre de la file où il se trouve",
           parent: "il suit un autre enregistrement, qui décide qui peut le {{op}}",
           readMissing: "{{person}} a le droit de le {{op}}, mais pas de le consulter ; accordez aussi le droit de le consulter",
+          otherCompany: "les enregistrements de ce type restent dans leur propre entreprise, et aucun poste permettant à {{person}} de les consulter ne couvre celle de cet enregistrement",
           others: "par entreprise, {{person}} ne peut {{op}} que des enregistrements de {{companies}}, et rien d’autre ne permet de {{op}} celui-ci",
           noCompany: "aucune entreprise ne compte pour {{person}}, et rien d’autre ne permet de le {{op}}", nothing: "rien ne permet à {{person}} de le {{op}}",
           ruleUnnamed: "une règle de partage l’ouvre à {{person}}", other: "un autre réglage d’accès l’ouvre à {{person}}",

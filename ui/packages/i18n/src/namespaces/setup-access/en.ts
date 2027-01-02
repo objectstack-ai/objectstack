@@ -684,6 +684,7 @@ const en = {
           approval: "an approval of it is waiting for {{person}}", queue: "{{person}} is a member of the queue it waits in",
           parent: "it follows another record, and that record decides who can {{op}} it",
           readMissing: "{{person}} has the right to {{op}} it but not to view it, so give them the right to view it too",
+          otherCompany: "records here stay within their own company, and no position that lets {{person}} view them covers this one's",
           others: "by company, {{person}} may only {{op}} records of {{companies}}, and nothing else lets them {{op}} this one",
           noCompany: "no company counts for {{person}}, and nothing else lets them {{op}} it", nothing: "nothing lets {{person}} {{op}} it",
           ruleUnnamed: "a sharing rule opens it to {{person}}", other: "another access setting opens it to {{person}}",

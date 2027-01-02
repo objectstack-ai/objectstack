@@ -687,6 +687,7 @@ export interface AuthzMiddlewareHost {
   composeWriteTenantWall: SecurityPlugin['composeWriteTenantWall'];
   computeControlledByParentFilter: SecurityPlugin['computeControlledByParentFilter'];
   controlledByParentReadFilter: SecurityPlugin['controlledByParentReadFilter'];
+  detailWithheldFromWriter: SecurityPlugin['detailWithheldFromWriter'];
   computeForbiddenFieldWrites: SecurityPlugin['computeForbiddenFieldWrites'];
   computeLayeredRlsFilter: SecurityPlugin['computeLayeredRlsFilter'];
   computeTenantLayer0Only: SecurityPlugin['computeTenantLayer0Only'];
@@ -752,7 +753,7 @@ function judgedUnderObjectName(opCtx: any, ql: IObjectQLEngine): any {
 
 /** The authorization middleware registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerAuthzMiddleware(
-  this: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'refusalOfUnreadableRow' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'>,
+  this: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'detailWithheldFromWriter' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'refusalOfUnreadableRow' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -1499,6 +1500,9 @@ export function registerAuthzMiddleware(
     //    admitted (`OperationContext.cascadeDelete`). It stands in for this one
     //    check, for the principal the key admitted; every later step judges the
     //    line as it judges any other.
+    //    [#48183] Not for a line held to its own company that the principal does
+    //    not read: that one needs the delete grant. A line asked by a list of
+    //    ids was read as the caller before it was asked.
     const ownDelete = ownDeleteQuestionOf(this.permissionEvaluator, {
       operation: opCtx.operation,
       object: opCtx.object,
@@ -1512,9 +1516,12 @@ export function registerAuthzMiddleware(
       ...(delegatorSets ? { delegator: { userId: delegatorContext?.userId, permissionSets: delegatorSets } } : {}),
     });
     const ownLine = opCtx.operation === 'delete' ? opCtx.cascadeDelete?.line : undefined;
+    const lineId = ownLine ? this.extractSingleId(opCtx) : null;
+    const standsForLine = async (admitted: boolean | undefined, principal: any, sets: PermissionSet[]): Promise<boolean> =>
+      admitted === true && !(lineId != null && await this.detailWithheldFromWriter(opCtx.object, lineId, principal, sets));
     let objectGrantDenied: (() => PermissionDeniedError) | undefined;
     if (!engineReferentialWrite) {
-      const allowed = ownDelete !== null || ownLine?.caller === true || this.permissionEvaluator.checkObjectPermission(
+      const allowed = ownDelete !== null || await standsForLine(ownLine?.caller, opCtx.context, permissionSets) || this.permissionEvaluator.checkObjectPermission(
         opCtx.operation,
         opCtx.object,
         permissionSets,
@@ -1585,7 +1592,7 @@ export function registerAuthzMiddleware(
 
       // [ADR-0090 D10] The delegator must independently grant the same op — an
       // agent may never act beyond the reach of the user it stands in for.
-      if (delegatorSets && ownDelete === null && ownLine?.delegator !== true && !this.permissionEvaluator.checkObjectPermission(
+      if (delegatorSets && ownDelete === null && !(await standsForLine(ownLine?.delegator, delegatorContext, delegatorSets)) && !this.permissionEvaluator.checkObjectPermission(
         opCtx.operation,
         opCtx.object,
         delegatorSets,
@@ -3470,7 +3477,7 @@ export function registerAuthzMiddleware(
         // scope `getReadFilter` answers as the ADR-0090 D10 intersection
         // (ADR-0139 D5.1 as amended), so both halves carry one subquery,
         // and the engine keeps it once (`repeated-scope-conditions.ts`).
-        const delCbp = this.computeControlledByParentFilter(opCtx.object, opCtx.operation, delegatorContext, delegatorSets);
+        const delCbp = await this.computeControlledByParentFilter(opCtx.object, opCtx.operation, delegatorContext, delegatorSets);
         if (delCbp) extra.push(delCbp);
       }
       // [#21829] The write doors' rule on the PREDICATE door: a row the

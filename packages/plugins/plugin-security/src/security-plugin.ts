@@ -20,6 +20,7 @@ import {
   resolveWriteEpochSource,
   type WriteEpochSource,
 } from './write-epoch-source.js';
+import { detailCompanyPart, detailWithheldFromWriter, type DetailCompanyHost } from './detail-company.js';
 import { CompanyDepth, type CompanyDepthHost } from './company-depth.js';
 import { PermissionEvaluator, crudBucketForOperation, type CatalogSetLoader } from './permission-evaluator.js';
 import { composeHumanBaselinePermissionSets, PLATFORM_BASELINE_PERMISSION_SET } from './app-default-permission-set.js';
@@ -931,6 +932,14 @@ interface CbpRelation {
    * empties the reference — so each follows. `false`: the edit legs, as before.
    */
   writeRequiresMasterRead: boolean;
+  /**
+   * [#48183] The object holds its rows to their own company beside their master:
+   * `sharing.controlledByParent.withinRecordCompany: true`, read through the
+   * spec's one reader (`controlledByParentWithinRecordCompany`). What it adds,
+   * and for whom, is `detail-company.ts`'s answer, asked by the read derivation,
+   * the master-write gate and {@link SecurityPlugin.canReadEveryRecord}.
+   */
+  withinRecordCompany: boolean;
   /**
    * [ADR-0055 §1 and §2 as amended · #30905 ruling A] The master is OPTIONAL:
    * the object declares no required `master_detail`, and its only one is
@@ -2532,7 +2541,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readResolveKernelService = () => this.resolveKernelService;
       const readTenancyPosture = () => this.tenancyPosture;
-      const host: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'refusalOfUnreadableRow' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
+      const host: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'detailWithheldFromWriter' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'refusalOfUnreadableRow' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
         companyDepth: this.companyDepth,
         addressedByIdWriteId: (...a) => this.addressedByIdWriteId(...a),
         addressedPredicateWrite: (...a) => this.addressedPredicateWrite(...a),
@@ -2549,6 +2558,7 @@ export class SecurityPlugin implements Plugin {
         computeRlsFilter: (...a) => this.computeRlsFilter(...a),
         computeWriteCheckFilter: (...a) => this.computeWriteCheckFilter(...a),
         controlledByParentReadFilter: (...a) => this.controlledByParentReadFilter(...a),
+        detailWithheldFromWriter: (...a) => this.detailWithheldFromWriter(...a),
         get delegatedAdminGate() { return readDelegatedAdminGate(); },
         delegatorOwnWriteFloorOptions: (...a) => this.delegatorOwnWriteFloorOptions(...a),
         engineOperationScope: this.engineOperationScope,
@@ -3941,6 +3951,7 @@ export class SecurityPlugin implements Plugin {
       computeLayeredRlsFilter: (...a) => this.computeLayeredRlsFilter(...a),
       controlledByParentChainRefusal: (...a) => this.controlledByParentChainRefusal(...a),
       declaresControlledByParent: (...a) => this.declaresControlledByParent(...a),
+      detailCompanyPart: (...a) => this.detailCompanyPart(...a),
       getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
       resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
       resolveDelegatorForContext: (...a) => this.resolveDelegatorForContext(...a),
@@ -5889,19 +5900,46 @@ export class SecurityPlugin implements Plugin {
      * nothing else (ADR-0055 §2 as amended).
      */
     permissionSets: PermissionSet[],
-  ): Record<string, unknown> | null {
+  ): Promise<Record<string, unknown> | null> {
     // [#25223 cut 4] The body moved to `security-plugin-cbp-read-filter.ts` (see `CbpReadFilterHost`).
     const readLogger = () => this.logger;
     const readPermissionEvaluator = () => this.permissionEvaluator;
     const readQl = () => this.ql;
-    const host: Pick<CbpReadFilterHost, 'controlledByParentChainRefusal' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveCbpRelation'> = {
+    const host: Pick<CbpReadFilterHost, 'controlledByParentChainRefusal' | 'detailCompanyPart' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveCbpRelation'> = {
       controlledByParentChainRefusal: (...a) => this.controlledByParentChainRefusal(...a),
+      detailCompanyPart: (...a) => this.detailCompanyPart(...a),
       get logger() { return readLogger(); },
       get permissionEvaluator() { return readPermissionEvaluator(); },
       get ql() { return readQl(); },
       resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
     };
     return computeControlledByParentFilter.call(host, object, operation, context, permissionSets);
+  }
+
+  /** [#48183] What a detail held to its own company asks of a row beside its master (`detail-company.ts`). */
+  private detailCompanyPart(object: string, context: any, permissionSets: PermissionSet[]): Promise<Record<string, unknown> | null> {
+    return detailCompanyPart.call(this.detailCompanyHost(), object, context, permissionSets);
+  }
+
+  /** [#48183] Does that keep the row from this writer (`detail-company.ts`)? */
+  private detailWithheldFromWriter(object: string, id: unknown, context: any, permissionSets: PermissionSet[]): Promise<boolean> {
+    return detailWithheldFromWriter.call({
+      declaresControlledByParent: (...a) => this.declaresControlledByParent(...a),
+      resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
+      detailCompanyPart: (...a) => this.detailCompanyPart(...a),
+      readRowById: (...a) => this.readRowById(...a),
+    }, object, id, context, permissionSets);
+  }
+
+  private detailCompanyHost(): Omit<DetailCompanyHost, 'readRowById'> {
+    return {
+      companyDepth: this.companyDepth,
+      permissionEvaluator: this.permissionEvaluator,
+      ql: this.ql,
+      logger: this.logger,
+      getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
+      resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
+    };
   }
 
   /**
@@ -6310,10 +6348,11 @@ export class SecurityPlugin implements Plugin {
   ): Promise<void> {
     // [#25223 cut 3] The body moved to `security-plugin-cbp-write-gate.ts` (see `CbpWriteGateHost`).
     const readPermissionEvaluator = () => this.permissionEvaluator;
-    const host: Pick<CbpWriteGateHost, 'assertControlledByParentChainEditable' | 'controlledByParentPredicateWriteMasters' | 'declaresControlledByParent' | 'extractSingleId' | 'getReadableFields' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation'> = {
+    const host: Pick<CbpWriteGateHost, 'assertControlledByParentChainEditable' | 'controlledByParentPredicateWriteMasters' | 'declaresControlledByParent' | 'detailWithheldFromWriter' | 'extractSingleId' | 'getReadableFields' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation'> = {
       assertControlledByParentChainEditable: (...a) => this.assertControlledByParentChainEditable(...a),
       controlledByParentPredicateWriteMasters: (...a) => this.controlledByParentPredicateWriteMasters(...a),
       declaresControlledByParent: (...a) => this.declaresControlledByParent(...a),
+      detailWithheldFromWriter: (...a) => this.detailWithheldFromWriter(...a),
       extractSingleId: (...a) => this.extractSingleId(...a),
       getReadableFields: (...a) => this.getReadableFields(...a),
       get permissionEvaluator() { return readPermissionEvaluator(); },
@@ -6365,9 +6404,10 @@ export class SecurityPlugin implements Plugin {
   ): Promise<void> {
     // [#25223 cut 3] The body moved to `security-plugin-cbp-write-gate.ts` (see `CbpWriteGateHost`).
     const readPermissionEvaluator = () => this.permissionEvaluator;
-    const host: Pick<CbpWriteGateHost, 'assertMasterRowEditable' | 'declaresControlledByParent' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation'> = {
+    const host: Pick<CbpWriteGateHost, 'assertMasterRowEditable' | 'declaresControlledByParent' | 'detailWithheldFromWriter' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation'> = {
       assertMasterRowEditable: (...a) => this.assertMasterRowEditable(...a),
       declaresControlledByParent: (...a) => this.declaresControlledByParent(...a),
+      detailWithheldFromWriter: (...a) => this.detailWithheldFromWriter(...a),
       get permissionEvaluator() { return readPermissionEvaluator(); },
       readRowById: (...a) => this.readRowById(...a),
       resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),

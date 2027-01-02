@@ -683,6 +683,7 @@ const zh = {
           approval: "它有一步审批在等{{person}}处理", queue: "{{person}}是它所在队列的成员",
           parent: "它跟随另一条记录，谁能{{op}}由那条记录决定",
           readMissing: "{{person}}有{{op}}它的权限，但没有查看它的权限，请把查看的权限也给这个人",
+          otherCompany: "这类记录只给本公司看，{{person}}的岗位里，能查看这类记录的都不管这家公司",
           others: "按公司，{{person}}只能{{op}}公司{{companies}}的记录，也没有别的途径让这个人{{op}}这条记录",
           noCompany: "没有对{{person}}算数的公司，也没有别的途径让这个人{{op}}它", nothing: "没有任何途径让{{person}}{{op}}它",
           ruleUnnamed: "有一条共享规则把它开放给{{person}}", other: "另有一项访问设置把它开放给{{person}}",

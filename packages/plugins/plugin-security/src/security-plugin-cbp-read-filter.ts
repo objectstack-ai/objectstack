@@ -113,23 +113,24 @@ export interface CbpReadFilterHost {
   readonly permissionEvaluator: SecurityPlugin['permissionEvaluator'];
   readonly ql: SecurityPlugin['ql'];
   controlledByParentChainRefusal: SecurityPlugin['controlledByParentChainRefusal'];
+  detailCompanyPart: SecurityPlugin['detailCompanyPart'];
   resolveCbpRelation: SecurityPlugin['resolveCbpRelation'];
 }
 
 /** The body of `SecurityPlugin#computeControlledByParentFilter`; the method's docblock there is its contract. */
-export function computeControlledByParentFilter(
-  this: Pick<CbpReadFilterHost, 'controlledByParentChainRefusal' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveCbpRelation'>,
+export async function computeControlledByParentFilter(
+  this: Pick<CbpReadFilterHost, 'controlledByParentChainRefusal' | 'detailCompanyPart' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveCbpRelation'>,
   object: string,
   /** The engine verb the answer is composed onto; a write verb answers `null` (ADR-0139 D1). */
   operation: string,
   context: any,
   /**
    * The permission sets resolved for `context`'s principal — read for View
-   * All on the detail, by an optional master's null-master arm and nothing
-   * else (ADR-0055 §2 as amended).
+   * All on the detail by an optional master's null-master arm (ADR-0055 §2 as
+   * amended), and by the company part of a detail that declares one.
    */
   permissionSets: PermissionSet[],
-): Record<string, unknown> | null {
+): Promise<Record<string, unknown> | null> {
   if (!this.ql || !context?.userId) return null;
   const schema = typeof this.ql.getSchema === 'function' ? this.ql.getSchema(object) : null;
   const sharingModel = schema?.sharingModel ?? schema?.security?.sharingModel;
@@ -164,7 +165,14 @@ export function computeControlledByParentFilter(
     );
     return { [rel.fk]: { $in: [] } };
   }
-  const masterArm = { [rel.fk]: { $in: ReadableIds.of(rel.master) } };
+  const masterLeaf = { [rel.fk]: { $in: ReadableIds.of(rel.master) } };
+  // [#48183] The one place a detail held to its own company narrows its rows:
+  // beside the master leaf, never instead of it, and never on a row under no
+  // master (the arm below is narrower already). A detail of this detail is
+  // read through this answer and declares nothing. `null`: nothing to add, and
+  // the leaf stands alone, byte-identical to one without the key.
+  const company = await this.detailCompanyPart(object, context, permissionSets);
+  const masterArm = company === null ? masterLeaf : { $and: [masterLeaf, company] };
   // A required master: its rows are read through it and nothing else, the
   // leaf byte-identical to before ruling A of #30905.
   if (!rel.optional) return masterArm;

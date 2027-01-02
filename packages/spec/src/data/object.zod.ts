@@ -10,7 +10,7 @@ import {
   type BaseFieldDisplayProperty,
   type BaseFieldOptionDisplayProperty,
 } from './field-customization';
-import { refuseCompanyDefaultVisibilityWithoutCompany } from './default-visibility';
+import { refuseCompanyDefaultVisibilityWithoutCompany, refuseDetailCompanyMisplaced } from './default-visibility';
 import { fieldSchemaAliases, SELECT_OPTION_ALIASES } from './field-key-aliases';
 import { ValidationRuleSchema } from './validation.zod';
 import { ActionSchema, type ActionParam } from '../ui/action.zod';
@@ -5571,6 +5571,10 @@ const ObjectSchemaBase = strictObject(
    *   detail declares it — so whoever reads the master writes the detail as
    *   the detail's own object grants, row-level policies and field-level
    *   security admit. Absent or `false`: master edit, as before.
+   *   `withinRecordCompany: true` (#48183) narrows who READS a detail row, and
+   *   so who writes it, to its own company among those who read the master.
+   *   It is refused by `refuseDetailCompanyMisplaced` (`default-visibility.ts`)
+   *   and read through {@link controlledByParentWithinRecordCompany}.
    *
    * The parse refuses either opt-in on an object whose `sharingModel` is not
    * `controlled_by_parent` ({@link refuseControlledByParentOwnerMayEditOffDetail},
@@ -5601,12 +5605,15 @@ const ObjectSchemaBase = strictObject(
       writeRequiresMasterRead:
         '`writeRequiresMasterRead` lives one level down, under `sharing.controlledByParent`, because it is ' +
         "read only on a `sharingModel: 'controlled_by_parent'` detail.",
+      withinRecordCompany:
+        '`withinRecordCompany` lives one level down, under `sharing.controlledByParent`, because it is ' +
+        "read only on a `sharingModel: 'controlled_by_parent'` detail.",
     },
   }, {
     controlledByParent: strictObject({
       surface: "this object's `sharing.controlledByParent` block",
       history:
-        'Closed from its first release: a key here changes who may write a detail row, so an unknown ' +
+        'Closed from its first release: a key here changes who may read or write a detail row, so an unknown ' +
         'spelling is refused with its prescription rather than dropped into the default.',
     }, {
       ownerMayEdit: z.boolean().optional().describe(
@@ -5625,15 +5632,27 @@ const ObjectSchemaBase = strictObject(
         'on an object whose sharingModel is not controlled_by_parent, and beside ownerMayEdit: true, which ' +
         'it already covers.',
       ),
+      withinRecordCompany: z.boolean().optional().describe(
+        "Opt-in on a sharingModel: 'controlled_by_parent' detail: true holds each detail row to its own " +
+        'company. A row is read when its master is readable AND its company (owning_company_id) is one the ' +
+        'posts that give the reader the read of this object cover, or the reader owns the row. A right held ' +
+        'without a post counts at every unit the person belongs to. View All, Modify All or the record scope ' +
+        'org on the detail lifts it; a pending approver still reads the record they decide on. A row that ' +
+        'cannot be read cannot be edited or deleted. It changes nothing while the organization has fewer than ' +
+        'two companies. Absent or false: whoever reads the master reads every detail row. Refused on an object ' +
+        'whose sharingModel is not controlled_by_parent, and on one whose records name no company.',
+      ),
     }).optional().describe(
       "Opt-ins read only under sharingModel: 'controlled_by_parent' (ADR-0055 §3): ownerMayEdit, " +
-      'writeRequiresMasterRead.',
+      'writeRequiresMasterRead, withinRecordCompany.',
     ),
   }).optional().describe(
     'Per-object sharing opt-ins that refine the org-wide default sharingModel declares. ' +
     "controlledByParent.ownerMayEdit: on a controlled_by_parent detail, the row's owner may update it with " +
     'read access to the master (ADR-0055 §3 amendment). controlledByParent.writeRequiresMasterRead: anyone ' +
-    "who reads the master may write the detail under the detail's own permissions.",
+    "who reads the master may write the detail under the detail's own permissions. " +
+    'controlledByParent.withinRecordCompany: in a group of companies, a detail row is read by the people of ' +
+    'its own company and its owner, among those who read the master.',
   ),
 
   /**
@@ -5980,6 +5999,9 @@ const ObjectSchemaBase = strictObject(
   // read only on a `controlled_by_parent` detail, and not beside `ownerMayEdit`.
   // See the helper's docblock.
   refuseControlledByParentWriteRequiresMasterReadMisplaced(object.name, object.sharingModel, object.sharing, ctx);
+  // [#48183] `withinRecordCompany` is read only on such a detail, and only
+  // where the platform writes a company on its records.
+  refuseDetailCompanyMisplaced(object, controlledByParentWithinRecordCompany(object), ctx);
   // [ADR-0015 §4.2 · #25168] An `external` binding is not on the platform's
   // managed primary datasource. See the helper's docblock.
   refuseExternalBindingOnPrimaryDatasource(object.name, object.external, object.datasource, ctx);
@@ -6089,6 +6111,19 @@ export function controlledByParentOwnerMayEdit(schema: unknown): boolean {
 export function controlledByParentWriteRequiresMasterRead(schema: unknown): boolean {
   return (schema as { sharing?: { controlledByParent?: { writeRequiresMasterRead?: unknown } } } | null | undefined)
     ?.sharing?.controlledByParent?.writeRequiresMasterRead === true;
+}
+
+/**
+ * [#48183] Does this object hold its detail rows to their own company beside
+ * their master: `sharing.controlledByParent.withinRecordCompany: true`?
+ *
+ * The ONE reading of the key, for the parse refusal and for
+ * `@objectstack/plugin-security`. Only the boolean `true` declares it. It does
+ * not read `sharingModel`, as its two siblings above do not.
+ */
+export function controlledByParentWithinRecordCompany(schema: unknown): boolean {
+  return (schema as { sharing?: { controlledByParent?: { withinRecordCompany?: unknown } } } | null | undefined)
+    ?.sharing?.controlledByParent?.withinRecordCompany === true;
 }
 
 /**

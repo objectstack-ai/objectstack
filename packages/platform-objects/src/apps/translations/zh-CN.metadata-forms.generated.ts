@@ -595,6 +595,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "可读父记录即可写入",
         helpText: "开启：凡能读取父记录的人，都可以在子对象自身的权限、行级安全和字段级安全允许的范围内，新增、更新和删除子记录。关闭（默认）：子记录的每一次写入都需要对其父记录的编辑权限。不要与“所有者可编辑”同时开启，本开关已涵盖它。"
       },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "限本公司",
+        helpText: "适用于几家公司共用父记录的集团。开启：能读取父记录的人当中，只有岗位在该子记录所属公司给了本对象读取权限的人，以及子记录的所有者，才能读取这条子记录。在本对象上有「查看全部」或记录范围 'org' 的人不受此限。关闭（默认）：能读取父记录的人可以读取它的全部子记录。组织不足两家公司时没有任何影响。"
+      },
       access: {
         label: "访问策略",
         helpText: "通配授权策略（ADR-0066 D2）。不声明时按 public 处理。它决定权限集的 '*' 对象授权是否覆盖本对象；用户之间的记录可见性由 sharingModel 决定。"
