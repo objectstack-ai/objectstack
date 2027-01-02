@@ -176,11 +176,12 @@ export const DISPLAY_RULE_OPTION_LABEL_EXPLANATION: RuleExplanation = {
       'and, against the one object each binds, a `form` item\'s section and field `visibleWhen` (its `object`), a ' +
       'page component\'s `visibleWhen` (the page\'s row: a record page\'s `object`, an app page\'s `record` ' +
       'binding) and an `object-form` block\'s `customFields[]` `visibleWhen`, `readonlyWhen` and `requiredWhen` ' +
-      '(its `dataSource.object`, then its `objectName`), and the same block\'s `sections[]`: a section\'s and a ' +
+      '(its `dataSource.object`, then its `objectName`), and the `sections[]` of the same block or of an ' +
+      '`object-master-detail-form` block (bound the same way): a section\'s and a ' +
       '`{ field }` entry\'s `visibleWhen`, and an inline field\'s three predicates. Only when the label is the comparand of that field: `F == \'L\'`, `F != \'L\'`, `\'L\' == F`, ' +
       '`\'L\' != F`, or a member of `F in [...]`, with `F` read as `record.F` against the object\'s own options ' +
-      '(also `previous.F` in a `uiReadonlyWhen`, in a form\'s section and field `visibleWhen` and in an ' +
-      '`object-form` block\'s predicates; in a line-grid column, against the column\'s own options when ' +
+      '(also `previous.F` in a `uiReadonlyWhen`, in a form\'s section and field `visibleWhen` and in the ' +
+      'predicates of an `object-form` or `object-master-detail-form` block; in a line-grid column, against the column\'s own options when ' +
       'the column declares `type: \'select\'` or `\'multiselect\'` with `options`), or as `parent.F` against the ' +
       'header object\'s options: in a line-grid column, the object whose field group places it; in a ' +
       'field\'s `uiReadonlyWhen`, or the object\'s own, which the line grid evaluates with the header bound, the one object every ' +
@@ -190,10 +191,10 @@ export const DISPLAY_RULE_OPTION_LABEL_EXPLANATION: RuleExplanation = {
       '`conditionalFormatting`, a `userActions.create` or `.import` override (it reads the host record of a ' +
       'related list, another object\'s row), a group\'s `formColumns` over a relationship no group may place ' +
       '(it draws no grid), a ' +
-      '`parent.F` where the line\'s grids name no single header, a `parent.F` in a `settledWhen` (nothing binds ' +
-      '`parent` there), a page with no row (a `home`, `utility` or list page, an app page with no `record` ' +
+      '`parent.F` where the line\'s grids name no single header, a `parent.F` or `previous.F` in a `settledWhen` (neither is ' +
+      'bound there, so `expression-invalid` refuses it whatever it is compared with), a page with no row (a `home`, `utility` or list page, an app page with no `record` ' +
       'binding, a page drawn through `interfaceConfig.source`), a component nested under one that binds a row of ' +
-      'its own, an `object-form` bound to no object, a field the form re-declares (a form field entry\'s own ' +
+      'its own, a form block bound to no object, a field the form re-declares (a form field entry\'s own ' +
       '`options` or `type`, a `customFields` member, an inline field in a section), the `visibleWhen` of a wizard\'s step (the wizard never reads it), a bare form view in `views[]`, a label that ' +
       'is also some option\'s value, a literal that is neither a label nor a value (a stored value may lie ' +
       'outside the options), a readonly field, a field whose options come from a shared picklist or that two ' +

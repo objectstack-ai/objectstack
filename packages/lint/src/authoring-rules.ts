@@ -4339,7 +4339,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   //
   // [#41514] The same two ids also read an object's own `uiReadonlyWhen` as
   // `parent.F`, an `object-form` block's `sections[]` predicates, a grid's own
-  // `data.object` binding, and an object's own `listViews`. No new door.
+  // `data.object` binding, and an object's own `listViews`; and the `sections[]`
+  // predicates of an `object-master-detail-form` block, which the same form
+  // draws. No new door.
   {
     name: 'validateValidationRuleOptionLabels',
     tier: 'gating',
