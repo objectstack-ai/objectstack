@@ -10,7 +10,18 @@
  * This module is where the engine resolves, before a formula plan is
  * evaluated, exactly the calendars the plan's expressions name
  * (`workingDayCalendarNeeds`: the organization default for a call with no
- * code, and each code a call spells as a quoted literal).
+ * code, each code a call spells as a quoted literal, and each code the rows
+ * hold in a field a call names, `record.calendar_code`).
+ *
+ * ## A code from the record
+ *
+ * Read off the row before its formulas run: a row with no value there takes the
+ * organization default, and a code no calendar has is that row's refusal, never
+ * the default. Calendars are keyed by organization and code, so each distinct
+ * one is resolved once per call however many rows name it. A field a formula of
+ * the same plan computes is not on the row yet; the lint refuses it as the
+ * code, and a stored one that reaches here counts only when its code was loaded
+ * and refuses otherwise.
  *
  * ## In which organization (open point 4)
  *
@@ -80,21 +91,22 @@ function sourceOf(expression: unknown): string | undefined {
   return undefined;
 }
 
+/** What a plan's expressions name: the default calendar, codes, and the fields of the row that hold one. */
+interface PlanWorkCalendarNeeds {
+  readonly default: boolean;
+  readonly codes: readonly string[];
+  readonly codeFields: readonly string[];
+}
+
 /** The union of the calendars every entry of `plan` names, or `undefined` when none calls a working-day function. */
-export function planWorkCalendarNeeds(
-  plan: ReadonlyArray<PlannedExpression>,
-): { default: boolean; codes: string[] } | undefined {
-  let any = false;
-  let usesDefault = false;
-  const codes: string[] = [];
-  for (const entry of plan) {
-    const needs = workingDayCalendarNeeds(sourceOf(entry.expression));
-    if (!needs) continue;
-    any = true;
-    if (needs.default) usesDefault = true;
-    for (const code of needs.codes) if (!codes.includes(code)) codes.push(code);
-  }
-  return any ? { default: usesDefault, codes } : undefined;
+export function planWorkCalendarNeeds(plan: ReadonlyArray<PlannedExpression>): PlanWorkCalendarNeeds | undefined {
+  const found = plan.map((entry) => workingDayCalendarNeeds(sourceOf(entry.expression))).filter((needs) => needs !== undefined);
+  if (found.length === 0) return undefined;
+  return {
+    default: found.some((needs) => needs.default),
+    codes: [...new Set(found.flatMap((needs) => needs.codes))],
+    codeFields: [...new Set(found.flatMap((needs) => needs.codeFields.map(({ field }) => field)))],
+  };
 }
 
 function organizationOf(value: unknown): string | undefined {
@@ -131,21 +143,32 @@ export async function resolveFormulaWorkCalendars(
   const orgOf = (row: Record<string, unknown> | null | undefined): string | undefined =>
     organizationOf(row?.organization_id) ?? fallback;
   const keyOf = (org: string | undefined) => org ?? '';
-  const organizations = new Map<string, string | undefined>();
+  const organizations = new Map<string, { organizationId: string | undefined; default: boolean; codes: Set<string> }>();
+  const wantedIn = (organizationId: string | undefined) => {
+    const key = keyOf(organizationId);
+    let wanted = organizations.get(key);
+    if (!wanted) organizations.set(key, wanted = { organizationId, default: needs.default, codes: new Set(needs.codes) });
+    return wanted;
+  };
   for (const row of rows) {
     if (row == null) continue;
-    const org = orgOf(row);
-    organizations.set(keyOf(org), org);
+    const wanted = wantedIn(orgOf(row));
+    for (const field of needs.codeFields) {
+      const code = row[field];
+      if (code === undefined || code === null || (typeof code === 'string' && code.trim() === '')) wanted.default = true;
+      else if (typeof code === 'string') wanted.codes.add(code);
+    }
   }
-  if (organizations.size === 0) organizations.set(keyOf(fallback), fallback);
+  if (organizations.size === 0) wantedIn(fallback);
   const bindings = new Map<string, EvalWorkCalendars>();
-  await Promise.all([...organizations].map(async ([key, organizationId]) => {
+  await Promise.all([...organizations].map(async ([key, { organizationId, default: usesDefault, codes }]) => {
     const [defaultCalendar, ...named] = await Promise.all([
-      needs.default ? settle(service, { organizationId }) : Promise.resolve(undefined),
-      ...needs.codes.map((calendar) => settle(service, { organizationId, calendar })),
+      usesDefault ? settle(service, { organizationId }) : Promise.resolve(undefined),
+      ...[...codes].map(async (calendar) => [calendar, await settle(service, { organizationId, calendar })] as const),
     ]);
-    const byCode: Record<string, EvalWorkCalendar> = {};
-    needs.codes.forEach((code, i) => { byCode[code] = named[i]!; });
+    // No prototype: a code is data, and `__proto__` is a code no calendar has, like any other.
+    const byCode: Record<string, EvalWorkCalendar> = Object.create(null);
+    for (const [code, calendar] of named) byCode[code] = calendar;
     bindings.set(key, defaultCalendar === undefined ? { byCode } : { default: defaultCalendar, byCode });
   }));
   return (row) => bindings.get(keyOf(orgOf(row)));

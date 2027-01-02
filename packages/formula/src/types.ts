@@ -88,11 +88,12 @@ export type EvalWorkCalendar = WorkCalendar | Error;
  * (ADR-0157 D4).
  *
  * `default` is the calendar a call that names no code counts with (D2: the
- * organization's default); `byCode` holds each calendar a call names by a
- * quoted code. The caller resolves both in the record's own organization
+ * organization's default), and one whose code is blank; `byCode` holds each
+ * calendar a call names, by a quoted code or by the code a text field of the
+ * record holds. The caller resolves both in the record's own organization
  * before evaluating, from the calls the expression spells
- * (`workingDayCalendarNeeds`), so a code the expression does not spell as a
- * literal is never loaded.
+ * (`workingDayCalendarNeeds`) and the row, so a code computed in the
+ * expression is never loaded.
  *
  * **A pure DATA map, never a resolver**, for the reason {@link EvalPermissions}
  * gives: the stdlib computes synchronously over pinned data, so the calendar

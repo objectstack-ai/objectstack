@@ -629,6 +629,13 @@ Field.formula({
   expression: "workingDaysBetween(today(), record.deadline, 'cn_mainland')",
 })
 
+// Days of leave, on the calendar this record names: a text field holds its code
+Field.formula({
+  label: 'Days of Leave',
+  returnType: 'number',
+  expression: 'workingDaysBetween(record.last_day_worked, record.last_day_off, record.calendar_code)',
+})
+
 // SLA due time, STORED: computed on each write, so a list view, a report
 // or a flow can filter on it
 Field.datetime({
@@ -637,11 +644,18 @@ Field.datetime({
 })
 ```
 
-- **Which calendar.** With two arguments, the organization's default calendar;
-  the third names a calendar by its code, and it must be a quoted literal: the
-  engine loads the calendars an expression names before it evaluates it. To pick
-  a calendar per record, branch between literal calls:
-  `record.region == 'us' ? addWorkingDays(record.start, 3, 'us') : addWorkingDays(record.start, 3, 'cn_mainland')`.
+- **Which calendar.** With two arguments, the organization's default calendar.
+  The third argument names a calendar by its code: a quoted literal, or a text
+  field stored on the same record, `record.calendar_code`. A record whose field is
+  empty counts with the default calendar; a code no calendar of the organization
+  has never does, and reads `null` as below. Use the field when records of one
+  object count differently (by country, by site, for a part-time week), or when
+  you do not know the codes of the organizations that install your app.
+- **What cannot be the code.** An expression (`'cn_' + record.region`), a field of
+  a related record (`record.site.calendar_code`), and a field that is not plain
+  text or is itself computed: the engine loads the calendars an expression names
+  before it evaluates it, and `os build` refuses these. Store the code in a text
+  field of the record when the record is written, in a flow or a hook for example.
 - **Days and instants.** `addWorkingDays` and `workingDaysBetween` take calendar
   days (a `date` field, `today()`, or `YYYY-MM-DD` text) and the start day itself
   never counts, so `0` answers the start. `addWorkingHours` takes an instant; a
@@ -653,16 +667,19 @@ Field.datetime({
   value. `os build` refuses them there and points at the stored due-time field
   above, which a filter compares with `{now}` and a CEL condition with `now()`.
 - **When the calendar cannot answer.** With no default calendar in the
-  organization, or a count that reaches past the span the calendar is maintained
-  for, the formula reads `null` (a stored field stores blank and the write goes
-  through), and the server logs one line naming the object, the field and the
-  reason. It never falls back to counting the weekly pattern or the wall clock.
-- **After a calendar edit.** A formula field counts again on its next read; a
-  stored due time keeps the value computed on its last write. So a stored due
-  time left blank by a refusal stays blank until that record is written again,
-  and a write made while the calendar refuses blanks a value that was valid
-  before. A filter such as "due before now" never matches a blank, so keep the
-  calendar's maintained span ahead of the records it counts for.
+  organization, a code no calendar has, or a count that reaches past the span the
+  calendar is maintained for, the formula reads `null` (a stored field stores
+  blank and the write goes through), and the server logs one line naming the
+  object, the field and the reason, an unknown code included. It logs the first
+  refusal of a field, not one per record. It never falls back to another
+  calendar, the weekly pattern or the wall clock.
+- **After an edit.** A change of the record's code field counts again, stored
+  fields included. After a change of the calendar itself, a formula field counts
+  again on its next read; a stored due time keeps the value computed on its last
+  write. So a stored due time left blank by a refusal stays blank until that
+  record is written again, and a write made while the calendar refuses blanks a
+  value that was valid before. A filter such as "due before now" never matches a
+  blank, so keep the calendar's maintained span ahead of the records it counts for.
 
 ### Financial Calculations
 
