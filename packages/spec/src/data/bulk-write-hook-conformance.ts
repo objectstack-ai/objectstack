@@ -142,7 +142,8 @@
  *    value;
  *  - when an `after*` hook hears an update, it carries whole rows, and they are
  *    `previous` of the per-row `after*` dispatch, which `result` is composed
- *    from (#47876). It feeds no rule and no stored value;
+ *    from (#47876). It feeds no rule and no stored value. It notes the roll-up
+ *    keys, as the read of ids does;
  *  - when the final payload stores an expression, it carries whole rows and
  *    the rest of the write uses them (#44793): the stored expressions, the
  *    home amounts, the row check, the validation rules, the roll-up keys, the
