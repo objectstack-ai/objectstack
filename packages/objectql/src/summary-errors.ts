@@ -121,6 +121,15 @@ function unlandedWriteRefusal(e: unknown, lead: string, relead = false): unknown
     ? [...new Set((failures as SummaryRecomputeFailure[]).map((f) => `${f?.parentObject}.${f?.field}`))]
     : [];
   const summaries = named.length > 0 ? `the roll-up summary ${named.join(', ')}` : 'a parent roll-up summary';
+  // [#48444] Nothing is wrong with the metadata then. Not "send it again" either:
+  // what was written before a stopped hook or cascade can stay written.
+  if (onlyLostLocks(original)) {
+    return new UnlandedWriteRefusal(
+      `${lead} Another save held the same records at the same moment, so ${summaries} could not be recomputed, and ` +
+      'that stopped it. Check what is stored before you send it again.',
+      original,
+    );
+  }
   return new UnlandedWriteRefusal(
     `${lead} A write inside it was stored, then ${summaries} could not be recomputed after it, and that ` +
     "refusal stopped it. Fix the summary field's `summaryOperations` (the engine's warning names why the " +

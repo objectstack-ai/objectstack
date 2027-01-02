@@ -593,6 +593,13 @@ describe('[#29029] which failures of the reference check fail open, and which fa
     expect([...storeFor(ITEM).values()]).toEqual([]);
   });
 
+  it.each(['duty', 'assignee'] as const)('[#48444] %s: a read that lost to another transaction answers that, not a missing record', async (field) => {
+    const { engine, storeFor } = failingReads('the caller', () => Object.assign(new Error('lost'), { code: 'LOCK_CONFLICT', status: 409 }));
+    const err = await refusalOf(() => engine.insert(ITEM, { title: 'new', [field]: 't_mine' }, { context: ALICE } as any));
+    expect(envelopeOf(err)).toEqual({ status: 409, code: 'LOCK_CONFLICT', fields: [] });
+    expect([...storeFor(ITEM).values()]).toEqual([]);
+  });
+
   it('the fault says nothing about the record: a readable, an unreadable and an absent target answer alike', async () => {
     const { engine } = failingReads('the caller');
     for (const duty of ['t_mine', UNREADABLE, NOWHERE]) {

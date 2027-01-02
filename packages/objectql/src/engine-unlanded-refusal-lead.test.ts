@@ -318,6 +318,12 @@ describe('[#48270] a roll-up that lost its lock to another save', () => {
     for (const e of [cascadeStoppedRefusal(stale(lost()), 'line'), hookStoppedRefusal(stale(lost()), 'afterInsert', 'case', 'h')]) {
       expect(answer(e)).toEqual([500, 'INTERNAL_ERROR']);
       expect(answer(rollbackFailedRefusal(e))).toEqual([500, 'INTERNAL_ERROR']);
+      // [#48444] The metadata is right, and sending it again could write twice.
+      for (const said of [e, rollbackFailedRefusal(e)]) {
+        expect((said as Error).message).not.toContain('summaryOperations');
+        expect((said as Error).message).not.toContain('Send it again');
+        expect((said as Error).message).toContain('bucket.sub_count');
+      }
     }
     const { engine, driver } = await makeEngine();
     driver.supports.transactions = false;

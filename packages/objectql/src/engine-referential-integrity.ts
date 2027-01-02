@@ -85,9 +85,13 @@ export interface ReferentialIntegrityHost {
  * server's? Either the declared envelope (`declaresServerFault`), or the
  * engine's own {@link DatasourceUnavailableError} (503), named by class, which
  * is what a plugin driver's server fault arrives as.
+ *
+ * [#48444] Or a read that lost to another transaction (`LOCK_CONFLICT`), which
+ * every read is once a hook caught the lost lock and carried on: it says nothing
+ * about the record either, and the caller can send the save again.
  */
 export function isDeclaredReadFault(err: unknown): boolean {
-  return declaresServerFault(err) || err instanceof DatasourceUnavailableError;
+  return declaresServerFault(err) || err instanceof DatasourceUnavailableError || (err as { code?: unknown } | null)?.code === 'LOCK_CONFLICT';
 }
 
 /**
