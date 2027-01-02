@@ -165,6 +165,12 @@ describe('a reassign that names an approver who has left the list (#48053)', () 
     expect((await stored(id)).pending).toBe('u_dan');
   });
 
+  it.each(['', '  '])('a blank `from` (%j) counts as none: the whole request is handed over', async (from) => {
+    const { id } = await open(`blank_${from.length}`);
+    await svc.reassign(id, { actorId: 'u_admin_1', from, to: 'u_dan' }, ADMIN_1);
+    expect((await stored(id)).pending).toBe('u_dan');
+  });
+
   it('a request that waits on a position nobody holds is still rescued', async () => {
     const { id } = await open('unstaffed', [{ type: 'position', value: 'sales_manager' }]);
     await svc.reassign(id, { actorId: 'u_admin_1', to: 'u_dan' }, ADMIN_1);
