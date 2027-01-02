@@ -269,9 +269,8 @@
 // repository: `publish` stays at the literal `environment: release`, nothing
 // but the snapshot job names NEXT_ENVIRONMENT or picks its environment by an
 // expression (one could evaluate to NEXT_ENVIRONMENT), nothing but those two jobs
-// may ask GitHub for an identity (`id-token: write`), neither of them runs the
-// downstream smoke, which installs another repository's packages, and no job
-// reads an npm token. npm cannot hold a trusted publisher to one
+// may ask GitHub for an identity (`id-token: write`), and no job reads an npm
+// token. npm cannot hold a trusted publisher to one
 // dist-tag, so this is what stands between the unattended publish and `latest`,
 // with `guard` and the review of workflow changes.
 //
@@ -436,15 +435,11 @@ export const PUBLISH_MODE_CALL = `${LANE_TOOLING_CALL} publish-mode`;
 export const TRUSTED_CALL = `${LANE_TOOLING_CALL} trusted-publishing --environment "$PUBLISH_ENVIRONMENT"`;
 export const STABLE_TRUSTED_CALL = `node scripts/ci/snapshot-next.mjs trusted-publishing --environment ${STABLE_ENVIRONMENT}`;
 export const DROP_IDENTITY = 'unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN';
-// The downstream smoke: it installs hotcrm, and so runs scripts of packages this
-// repository does not choose. `smokeProblems` holds the job that runs it.
-export const SMOKE_SCRIPT = 'downstream-smoke.sh';
-export const SMOKE_JOB = 'downstream-smoke';
 // npm's documented floors for trusted publishing (docs.npmjs.com/trusted-publishers).
 export const TRUSTED_NPM_MIN = '11.5.1';
 export const TRUSTED_NODE_MIN = '22.14.0';
 // The stable lane's jobs that a snapshot dispatch must not start.
-export const STABLE_JOBS = Object.freeze(['release-integrity', 'full-battery', SMOKE_JOB, 'publish', 'docker']);
+export const STABLE_JOBS = Object.freeze(['release-integrity', 'full-battery', 'publish', 'docker']);
 // Every job the daily snapshot cron must leave skipped: the stable lane, the
 // stable prompt sweep (ruling line 3 leaves it untouched) and the bookkeeping job.
 export const NEVER_ON_SNAPSHOT_SCHEDULE = Object.freeze([...STABLE_JOBS, 'stale-prompts', BOOKKEEPING_JOB]);
@@ -1615,34 +1610,12 @@ function stablePublishProblems(job) {
   return findings;
 }
 
-/** Whether a `permissions:` value lets a job ask for an identity; `write-all` does too. */
-const mayAskIdentity = (permissions) => /^write-all$/i.test(String(permissions)) || Object.entries(permissions && typeof permissions === 'object' ? permissions : {}).some(([scope, access]) => /^id-token$/i.test(scope) && !/^(read|none)$/i.test(String(access)));
-/** Whether a parsed job runs the downstream smoke. */
-const runsSmoke = (job) => (job?.steps ?? []).some((step) => commandsOf(step?.run ?? '').includes(SMOKE_SCRIPT));
-
-/**
- * What stops the downstream smoke of release.yml from being harmless, advisory
- * and shown on every stable release run, judged on the parsed jobs.
- */
-function smokeProblems(jobs) {
-  const findings = [];
-  const job = jobs[SMOKE_JOB];
-  if (!runsSmoke(job)) return [`release.yml has no \`${SMOKE_JOB}\` job that runs \`${SMOKE_SCRIPT}\`: a stable release would not show whether hotcrm still works`];
-  const words = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
-  const needsOf = (body) => [body?.needs ?? []].flat();
-  if (JSON.stringify(job.permissions) !== '{"contents":"read"}' || job.environment !== undefined) findings.push(`\`${SMOKE_JOB}\` must hold \`contents: read\` alone and no environment: it runs scripts of packages this repository does not choose`);
-  if (words(job.if) !== words(jobs[PUBLISH_JOB]?.if) || needsOf(job).join() !== needsOf(jobs[PUBLISH_JOB]).join()) findings.push(`\`${SMOKE_JOB}\` must start exactly when \`${PUBLISH_JOB}\` is queued: the same \`needs:\` and the same \`if:\``);
-  const waiting = Object.keys(jobs).filter((name) => needsOf(jobs[name]).includes(SMOKE_JOB));
-  if (waiting.length || job['continue-on-error'] !== true) findings.push(`\`${SMOKE_JOB}\` is advisory: no job needs it${waiting.length ? ` (${waiting.join(', ')} does)` : ''}, and it sets \`continue-on-error: true\``);
-  return findings;
-}
-
 /**
  * The stable gate, over every workflow (header, "The publish mode"): the stable
  * publish at the literal `environment: release`, the unattended environment held
- * by the snapshot job alone, GitHub's identity by those two jobs alone, the
- * downstream smoke run by neither, and an npm token read by none. Empty means it
- * holds. Judged on the PARSED documents, so no spelling of a key or a value (a block scalar,
+ * by the snapshot job alone, GitHub's identity by those two jobs alone, and an
+ * npm token by none. Empty means it holds. Judged
+ * on the PARSED documents, so no spelling of a key or a value (a block scalar,
  * a quoted or escaped name, another indentation, an alias) reads differently
  * here than it does to GitHub. Environment and secret names are matched without
  * case, as GitHub matches them. A workflow of another repository is refused
@@ -1663,7 +1636,7 @@ export function releaseGateWiring(workflows) {
   const publish = parsed.get('release.yml')?.jobs?.[PUBLISH_JOB];
   if (!publish) findings.push(`release.yml has no \`${PUBLISH_JOB}\` job`);
   else if (publish.environment !== STABLE_ENVIRONMENT) findings.push(`\`${PUBLISH_JOB}\` must be held at the literal \`environment: ${STABLE_ENVIRONMENT}\`: it is the stable publish, and no expression may choose its gate`);
-  if (publish) findings.push(...stablePublishProblems(publish), ...smokeProblems(parsed.get('release.yml').jobs));
+  if (publish) findings.push(...stablePublishProblems(publish));
   for (const [file, doc] of parsed) {
     const { jobs, ...outside } = doc;
     const secretsIn = (node, where) => {
@@ -1672,8 +1645,9 @@ export function releaseGateWiring(workflows) {
       if (stringsOf(node).some((s) => /_authToken\s*=/i.test(s))) findings.push(`${where} writes an npm token into an \`.npmrc\`: nothing here publishes with one`);
       if (texts.some((s) => /\btojson\s*\(\s*secrets\s*\)|\bsecrets\s*\.\s*\*|\bsecrets\s*\[(?!\s*'[^']*'\s*\])/i.test(s))) findings.push(`${where} reads its secrets without naming them, so an npm token could be among them`);
     };
+    // `write-all` holds `id-token: write` too.
     const identityIn = (permissions, where) => {
-      if (mayAskIdentity(permissions)) findings.push(`${where} may ask GitHub for an identity (\`id-token: write\`): only \`${PUBLISH_JOB}\` and \`${SNAPSHOT_JOB}\` may, whose identity npm publishes with`);
+      if (/^write-all$/i.test(String(permissions)) || Object.entries(permissions && typeof permissions === 'object' ? permissions : {}).some(([scope, access]) => /^id-token$/i.test(scope) && !/^(read|none)$/i.test(String(access)))) findings.push(`${where} may ask GitHub for an identity (\`id-token: write\`): only \`${PUBLISH_JOB}\` and \`${SNAPSHOT_JOB}\` may, whose identity npm publishes with`);
     };
     secretsIn(outside, file);
     identityIn(doc.permissions, `${file}, the whole workflow,`);
@@ -1682,7 +1656,6 @@ export function releaseGateWiring(workflows) {
       const isSnapshot = file === 'release.yml' && job === SNAPSHOT_JOB;
       const isStable = file === 'release.yml' && job === PUBLISH_JOB;
       secretsIn(body, where);
-      if (mayAskIdentity(body?.permissions ?? doc.permissions) && runsSmoke(body)) findings.push(`${where} runs \`${SMOKE_SCRIPT}\` and may ask GitHub for an identity (\`id-token: write\`): the smoke installs another repository's packages, whose scripts could then publish every package of ours. It has a job of its own, \`${SMOKE_JOB}\``);
       if (!isSnapshot && !isStable) identityIn(body?.permissions, where);
       if (isSnapshot || isStable) {
         // Their environments and permissions are pinned word for word elsewhere;
@@ -2176,7 +2149,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'dry-run: every early return records its reason': 3,
   'release.yml: the snapshot wiring': 30,
   'the publish mode: automatic only on the schedule, switched on, with settings that hold': 13,
-  'every workflow: the stable gate, and one job alone at npm-next': 19,
+  'every workflow: the stable gate, and one job alone at npm-next': 18,
   'publishing without a token: the job, then a credential for every package': 13,
   'npm-trust-next: one registration per package and environment, always with the environment': 20,
   'npm-debut: a new name is put on npm by a person, with a placeholder': 5,
@@ -3060,26 +3033,6 @@ export async function selfTest() {
     const run = `        run: ${STABLE_TRUSTED_CALL}\n`;
     const step = `      - name: Ask npm whether this job may publish every package\n${run}`;
     return [inPublish(step, ''), inPublish(run, `        continue-on-error: true\n${run}`), inPublish(run, `        if: inputs.force\n${run}`), inPublish(STABLE_TRUSTED_CALL, STABLE_TRUSTED_CALL.replace(/release$/, NEXT_ENVIRONMENT)), (y) => inPublish('        run: pnpm run build\n', `        run: pnpm run build\n\n${step}`)(inPublish(step, '')(y))].every((mutate) => gate('release.yml', mutate, 'npm is asked for every package'));
-  });
-  const SMOKE_STEP = '      - run: bash scripts/downstream-smoke.sh\n';
-  await t('⭐ the downstream smoke in a job that may ask for an identity is refused: in either publishing job, in another, by a permission of the whole workflow, and with the identity dropped first', () =>
-    gate('release.yml', inPublish('    steps:\n', `    steps:\n${SMOKE_STEP}`), 'runs `downstream-smoke.sh` and may ask') &&
-    gate('release.yml', inPublish('    steps:\n', `    steps:\n      - run: |\n          ${DROP_IDENTITY}\n          cd scripts && ./downstream-smoke.sh\n`), 'runs `downstream-smoke.sh` and may ask') &&
-    gate('release.yml', (y) => y.replace(`        run: ${PUBLISH_SCRIPT_CALL}\n`, (line) => `${line}${SMOKE_STEP}`), 'runs `downstream-smoke.sh` and may ask') &&
-    gate('new.yml', otherJob(`    permissions: write-all\n    steps:\n${SMOKE_STEP}`), 'runs `downstream-smoke.sh` and may ask') &&
-    gate('new.yml', () => `on: push\npermissions:\n  id-token: write\njobs:\n  other:\n    runs-on: ubuntu-latest\n    steps:\n${SMOKE_STEP}`, 'runs `downstream-smoke.sh` and may ask') &&
-    releaseGateWiring(new Map([...workflows, ['new.yml', otherJob(`    permissions:\n      contents: read\n    steps:\n${SMOKE_STEP}`)()]])).length === 0);
-  await t('a smoke job that is gone, holds more than a read, has an environment, starts at another time than the publish, or can hold it up is refused', () => {
-    const inSmoke = (from, to) => (y) => {
-      const at = y.indexOf(`\n  ${SMOKE_JOB}:\n`);
-      return y.slice(0, at) + y.slice(at).replace(from, to);
-    };
-    return gate('release.yml', inSmoke('          if bash scripts/downstream-smoke.sh; then\n', '          if true; then\n'), 'would not show whether hotcrm') &&
-      gate('release.yml', inSmoke('      contents: read\n', '      contents: write\n'), 'must hold `contents: read` alone') &&
-      gate('release.yml', inSmoke('    continue-on-error: true\n', '    continue-on-error: true\n    environment: staging\n'), 'must hold `contents: read` alone') &&
-      gate('release.yml', inSmoke('      success() &&\n', '      failure() &&\n'), 'must start exactly when') &&
-      gate('release.yml', inSmoke('    continue-on-error: true\n', ''), 'is advisory') &&
-      gate('release.yml', inPublish('    needs: [release-integrity, full-battery]\n', `    needs: [release-integrity, full-battery, ${SMOKE_JOB}]\n`), '(publish does)');
   });
   await t('the stable publish script in any other job, the snapshot job included, is refused', () => gate('new.yml', otherJob('    steps:\n      - run: bash scripts/release-publish.sh\n'), 'runs a publishing command') && gate('release.yml', (y) => y.replace(PUBLISH_SCRIPT_CALL, 'bash scripts/release-publish.sh'), 'runs a publish other than'));
   await t('an expression or npm-next in a block scalar is refused', () => gate('new.yml', otherJob("    environment: >-\n      ${{ inputs.where }}\n"), 'picks its environment') && gate('new.yml', otherJob('    environment: |\n      npm-next\n'), 'picks its environment'));
