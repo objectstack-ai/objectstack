@@ -33,6 +33,8 @@
 // suites that was cut off is as red as a failed one. `CI` run 52266300359 ended so
 // (`Test Core (8/14)`, attempt 1, 2026-12-28) and nobody was told. Jobs that name
 // neither cause turn this step red, unless an older attempt is red to file from.
+// Why a first try was cancelled is read only if a job of the two suites is red or
+// cancelled. If none is, the attempt counts as no answer, and nothing follows.
 //
 // The second reading is the same workflow, started by the `completed` event of
 // attempt 2. ⛔ The re-run must therefore not be asked for with the job's own
@@ -218,7 +220,7 @@ export function renderPushRedBody({ existingBody = '', runId, row, readAt }) {
     '- Start from the OLDEST row: its pull requests are the likely cause, and the later rows usually inherit the break.',
     '- Fix or revert within 2 hours.',
     '- ⛔ Never skip, narrow or delete the failing test to make the push run green.',
-    '- Close this card once every test file its rows name (where a row names none, its job) has passed on `main` after the fix: in a push run that ran the file, or in a green 4-hourly full run. ⛔ A green push run alone is not enough: it tests only what that push affects, so an unrelated push is green over the break.',
+    '- Close this card once every test file its rows name has passed on `main` after the fix: in a push run that ran the file, or in a green 4-hourly full run. A job for which a row names no file closes on a green 4-hourly full run alone. ⛔ A green push run alone is not enough: it tests only what that push affects, so an unrelated push is green over the break.',
     '- A red after the card is closed files a new card.',
     '',
     ROWS_HEADING,
@@ -254,8 +256,11 @@ async function readJobs({ github, owner, repo, runId, attempt = null }) {
 
 /**
  * The red jobs of the two suites on one ended attempt; null when it gave no
- * answer, because a person or a newer run stopped it. Throws when it was
- * cancelled and no job says why (`jobsOverTheirLimit`).
+ * answer. That is an attempt that a person or a newer run stopped; one whose
+ * limit was met by a job outside the two suites while a job of theirs was
+ * stopped and none is red; and a first try on which no job of the two suites is
+ * red or cancelled, whose cause is not read. Throws when a cancelled attempt's
+ * cause is read and no job says why (`jobsOverTheirLimit`).
  */
 async function readReds({ github, owner, repo, run, jobs }) {
   if (run.conclusion !== 'cancelled') return RED_CONCLUSIONS.includes(run.conclusion) ? redTestJobs(jobs) : [];
@@ -269,7 +274,10 @@ async function readReds({ github, owner, repo, run, jobs }) {
   // `Test Core` reds over shards that somebody stopped with no test failed (run
   // 51243131757, attempt 1), so here an aggregate alone is no red if a shard was.
   const stopped = (job) => jobs.some((leg) => leg.conclusion === 'cancelled' && leg.name.startsWith(`${job.name} (`));
-  return redTestJobs(jobs, over).filter((job) => !stopped(job));
+  const reds = redTestJobs(jobs, over).filter((job) => !stopped(job));
+  // "Nothing red" is an answer only if no job of the two suites was stopped.
+  const unanswered = jobs.some((job) => TEST_JOB.test(String(job.name)) && job.conclusion === 'cancelled' && !over.some((cut) => cut.id === job.id));
+  return reds.length === 0 && unanswered ? null : reds;
 }
 
 /**
@@ -1039,13 +1047,22 @@ const SELF_TEST_CASES = {
     expect(b.state.reruns === 1 && b.state.writes.length === 0, `after attempt 1: ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
     await runWorkflow(b);
     expect(b.state.reruns === 1 && b.state.writes.join() === 'create', `${b.state.reruns} re-run(s), writes ${b.state.writes}`);
-    says(cardOf(b), ['attempt 2', `[Test Core (8/14)](https://github.com/o/r/job/8): cut off at its time limit: \`${LIMIT}\`; failed step \`Run tests\``], ['[Test Core](', 'Not re-run']);
+    says(cardOf(b), ['A job for which a row names no file closes on a green 4-hourly full run alone.', 'attempt 2', `[Test Core (8/14)](https://github.com/o/r/job/8): cut off at its time limit: \`${LIMIT}\`; failed step \`Run tests\``], ['[Test Core](', 'Not re-run']);
   },
   'a cut-off first try is the red behind a re-run that was stopped': async () => {
     const b = board({ attempts: [CUT_CORE, STOPPED], attempt: 2, ended: ['cancelled', 'cancelled'], said: { 2: [BY_HAND], 8: [LIMIT] }, logs: {} });
     await runWorkflow(b);
     expect(b.state.writes.join() === 'create', `writes ${b.state.writes}`);
     says(cardOf(b), ['the re-run was cancelled before it answered', '[Test Core (8/14)]', LIMIT]);
+  },
+  '⭐ a suite stopped beside another job at its time limit gives no answer, and never hides an older red': async () => {
+    const both = [...STOPPED, CUT_SHARD];
+    for (const attempts of [[CORE_RED, both], [CORE_RED, both, STOPPED]]) {
+      const b = board({ attempts, attempt: attempts.length, ended: [null, 'cancelled', 'cancelled'], said: { 2: [BY_HAND], 8: [LIMIT] } });
+      await runWorkflow(b);
+      expect(b.state.reruns === 0 && b.state.writes.join() === 'create', `${attempts.length} attempts: ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+      says(cardOf(b), ['the re-run was cancelled before it answered', '[Test Core (3/14)]', '`scripts/pure.test.ts`']);
+    }
   },
   'a failed shard of a run that another job cut off is red, and a suite somebody stopped is not': async () => {
     for (const [suite, reruns] of [[CORE_RED, 1], [STOPPED, 0], [ALL_GREEN, 0]]) {
@@ -1473,7 +1490,7 @@ const SELF_TEST_CASES = {
 };
 
 // A LITERAL floor, so a deleted case is a red and not a shorter pass.
-const SELF_TEST_FLOOR = 50;
+const SELF_TEST_FLOOR = 51;
 
 async function selfTest() {
   const failures = [];
