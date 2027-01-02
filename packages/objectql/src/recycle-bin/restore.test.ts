@@ -757,17 +757,16 @@ describe('a re-link is marked for the hooks of the record that holds the referen
     return { ...made, seen, entryId: entryOf(driver, 'acc1').id as string };
   }
 
-  it.each([
-    ['single-valued', { primary_account: 'acc1' }],
-    ['multi-valued', { accounts: ['acc1', 'acc2'] }],
-  ])('a %s lookup: the clear and the re-link each carry their own key, in both phases', async (_kind, link) => {
-    const { engine, driver, seen, entryId } = await deleteNamedAcme([{ id: 'd1', ...link }]);
+  it('the clear and the re-link each carry their own key, in both phases', async () => {
+    // A `multiple: true` field is pinned on a real store, in runtime's sandbox
+    // suite of this key: this double does not answer a multi-valued probe.
+    const { engine, driver, seen, entryId } = await deleteNamedAcme([{ id: 'd1', primary_account: 'acc1' }]);
     expect(seen.splice(0)).toEqual(both('d1', true, 'absent'));
 
     await expect(engine.restore(entryId, ORG1_USER)).resolves.toMatchObject({ relinked: 1 });
 
     expect(seen).toEqual(both('d1', 'absent', true));
-    expect(driver.rowOf('deal', 'd1')).not.toMatchObject({ primary_account: null, accounts: null });
+    expect(driver.rowOf('deal', 'd1')?.primary_account).toBe('acc1');
   });
 
   it('a freeze that yields to both keys lets the restore through and still refuses the same edit by hand', async () => {

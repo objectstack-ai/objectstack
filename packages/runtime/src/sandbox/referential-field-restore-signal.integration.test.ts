@@ -22,7 +22,11 @@ import { QuickJSScriptRunner } from './quickjs-runner.js';
 const CONTACT = { name: 'probe_rfr_contact', fields: { name: { type: 'text' } } };
 const QUOTE = {
   name: 'probe_rfr_quote',
-  fields: { status: { type: 'text' }, contact: { type: 'lookup', reference: 'probe_rfr_contact' } },
+  fields: {
+    status: { type: 'text' },
+    contact: { type: 'lookup', reference: 'probe_rfr_contact' },
+    readers: { type: 'lookup', reference: 'probe_rfr_contact', multiple: true },
+  },
 };
 /** The bin as `@objectstack/platform-objects` declares it, without the organization column. */
 const BIN = { name: 'sys_recycle_bin', label: 'Recycle Bin Entry', managedBy: 'engine-owned', fields: RECYCLE_BIN_ENTRY_FIELDS };
@@ -47,7 +51,10 @@ describe('#48491 — a shipped body observes ctx.referentialFieldRestore across 
     engine = null;
   });
 
-  it('a freeze that yields to both keys: the restore lands, the same edit by hand is refused', async () => {
+  it.each([
+    { field: 'contact', holds: (id: string) => id as unknown, emptied: null as unknown },
+    { field: 'readers', holds: (id: string) => ['other', id] as unknown, emptied: ['other'] as unknown },
+  ])('a freeze that yields to both keys, `$field`: the restore lands, the same edit by hand is refused', async ({ field, holds, emptied }) => {
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
     await driver.initObjects([CONTACT, QUOTE, BIN] as any);
     engine = new ObjectQL();
@@ -56,7 +63,7 @@ describe('#48491 — a shipped body observes ctx.referentialFieldRestore across 
     for (const object of [CONTACT, QUOTE, BIN]) engine.registry.registerObject(object as any, 'probe');
 
     const seen: any[] = [];
-    const logger = { debug: () => {}, info: (_msg: string, meta?: any) => { seen.push(meta); }, warn: () => {}, error: () => {} };
+    const logger = { debug: () => {}, info: (msg: string, meta?: any) => { if (msg === 'probe') seen.push(meta); }, warn: () => {}, error: () => {} };
     engine.setDefaultBodyRunner(hookBodyRunnerFactory(new QuickJSScriptRunner(), { ql: engine, appId: 'probe', logger }));
     bindHooksToEngine(engine, [{
       name: 'probe_referential_field_restore',
@@ -68,21 +75,22 @@ describe('#48491 — a shipped body observes ctx.referentialFieldRestore across 
     const heard = (clear: string, restore: string) =>
       ['beforeUpdate', 'afterUpdate'].map((event) => ({ event, clear, restore, user: 'u_probe' }));
 
+    await engine.insert('probe_rfr_contact', { id: 'other', name: 'Ben' });
     const contact = (await engine.insert('probe_rfr_contact', { name: 'Ann' })) as any;
-    const quote = (await engine.insert('probe_rfr_quote', { status: 'accepted', contact: contact.id })) as any;
-    const contactOnQuote = async () => ((await engine!.findOne('probe_rfr_quote', { where: { id: quote.id } })) as any).contact;
+    const quote = (await engine.insert('probe_rfr_quote', { status: 'accepted', [field]: holds(contact.id) })) as any;
+    const held = async () => ((await engine!.findOne('probe_rfr_quote', { where: { id: quote.id } })) as any)[field];
 
     await engine.delete('probe_rfr_contact', { where: { id: contact.id }, ...caller });
     expect(seen.splice(0)).toEqual(heard('boolean:true', 'undefined:undefined'));
-    expect(await contactOnQuote()).toBeNull();
+    expect(await held()).toEqual(emptied);
 
     // By hand, the same field under the same identity: neither key, so the guard refuses.
-    await expect(engine.update('probe_rfr_quote', { id: quote.id, contact: contact.id }, caller)).rejects.toThrow();
+    await expect(engine.update('probe_rfr_quote', { id: quote.id, [field]: holds(contact.id) }, caller)).rejects.toThrow();
     expect(seen.splice(0)).toEqual(heard('undefined:undefined', 'undefined:undefined').slice(0, 1));
 
     const [entry] = (await engine.find('sys_recycle_bin', { where: { record_id: contact.id } })) as any[];
     await engine.restore(entry.id, caller);
     expect(seen.splice(0)).toEqual(heard('undefined:undefined', 'boolean:true'));
-    expect(await contactOnQuote()).toBe(contact.id);
+    expect(await held()).toEqual(holds(contact.id));
   }, 30000);
 });
