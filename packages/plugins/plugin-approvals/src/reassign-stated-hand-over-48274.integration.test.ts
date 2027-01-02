@@ -17,9 +17,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { validateActionParams, type ResolvedActionParam } from '@objectstack/spec/ui';
 import { createMemoryI18n } from '@objectstack/core';
 import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
+import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { ApprovalsTranslations } from './translations/index.js';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
@@ -216,5 +218,27 @@ describe('a reassign that states which hand-over it means (#48274)', () => {
     }
     expect(english.userMessage).not.toMatch(/[\u4e00-\u9fff]/);
     expect(chinese.userMessage).toMatch(/[\u4e00-\u9fff]/);
+  });
+});
+
+describe('the declared Reassign action, as the action door judges what it is sent (#48274)', () => {
+  const declared: any[] = (SysApprovalRequest as any).actions.find((a: any) => a.name === 'approval_reassign').params;
+  const params = declared.map((p): ResolvedActionParam => ({
+    name: p.name ?? p.field, type: p.type ?? 'lookup', multiple: false, required: p.required === true,
+  }));
+  const refused = (bag: Record<string, unknown>) => validateActionParams(params, bag).map((issue) => issue.param);
+
+  it('admits the two statements, and still refuses every key it does not declare', () => {
+    expect(refused({ to: 'u_eve', handOver: 'whole_request', seenApprovers: ['u_ann'] })).toEqual([]);
+    expect(refused({ to: 'u_eve', from: 'u_ann', hand_over: 'own_place', onlyWaitingSlot: true }).sort())
+      .toEqual(['from', 'hand_over', 'onlyWaitingSlot']);
+  });
+
+  it('asks a person for neither: the dialog hides both, and neither is required', () => {
+    for (const name of ['handOver', 'seenApprovers']) {
+      const param = declared.find((p) => p.name === name);
+      expect(param.visible?.source ?? param.visible).toBe('false');
+      expect(param.required).not.toBe(true);
+    }
   });
 });
