@@ -8312,7 +8312,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 userId: admission.userId,
                 door: 'reseed',
             });
-            return this.reseedAnswer(c, manifestId, seeded, null, hasSampleData(copy.datasets));
+            return this.reseedAnswer(c, hasSampleData(copy.datasets), manifestId, seeded, null);
         }
         // #5426 — `has()` above already answered "is it installed", so reaching
         // this with no entry means the file is THERE and unreadable. The reason
@@ -8335,7 +8335,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // with its `manifest` untouched.
         const converted = this.convertPackageBodyForward(ctx, entry.manifest);
         const summary = await this.applySideEffects(ctx, converted, { seedNow: true, c, door: 'reseed', userId: admission.userId });
-        return this.reseedAnswer(c, manifestId, summary.seeded, entry, hasSampleData(seedDatasetsOf(converted)));
+        return this.reseedAnswer(c, hasSampleData(seedDatasetsOf(converted)), manifestId, summary.seeded, entry);
     };
 
     /**
@@ -8345,10 +8345,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      */
     private reseedAnswer = (
         c: any,
+        withSampleData: boolean,
         manifestId: string,
         seeded: { mode: string; inserted?: number; updated?: number; skipped?: number; errors?: number; reason?: string; errorSample?: string; objects?: SeedObjectTally[] },
         entry: InstalledEntry | null,
-        withSampleData: boolean,
     ): Response => {
         const summary = { seeded };
         // [ADR-0123 D2 / D4] A walled session with no active organization: the
