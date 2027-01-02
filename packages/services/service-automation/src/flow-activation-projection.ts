@@ -244,8 +244,9 @@ export class FlowActivationProjection {
     replace(rows: ReadonlyArray<{ readonly name: string; readonly packageId?: string; readonly active: boolean }>): void {
         this.rows.clear();
         for (const row of rows) {
-            if (row.active) this.delete(row.name, row.packageId);
-            else this.add(row.name, row.packageId);
+            // An active row naming no package decides nothing, so it is not held.
+            if (row.packageId === undefined && row.active) continue;
+            this.rowsOf(row.name).set(row.packageId ?? '', !row.active);
         }
     }
 
