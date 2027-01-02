@@ -8,7 +8,7 @@
 
 fix(console): an amount is typed with the decimals its field declares, and Studio can declare them
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 Skills-docs: none — no published skill says how many decimals the Console takes for an amount
 
