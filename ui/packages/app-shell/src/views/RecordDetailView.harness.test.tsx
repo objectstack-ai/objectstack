@@ -52,6 +52,7 @@ import { toast } from 'sonner';
 // The view loads these lazily: the first load is paid while the file is
 // collected, never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 // The enlarged related list draws its rows with `object-grid`, which registers
 // on this load. Loaded inside one block, the block's restore would take the
 // registration off for every block after it.

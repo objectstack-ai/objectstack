@@ -11,6 +11,9 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
+// Pay the source's dynamic imports at collection, never inside a case (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@object-ui/i18n/namespaces/studio';
 import { I18nProvider } from '@object-ui/i18n';
 import type { ActionParamDef } from '@object-ui/core';
 import '@object-ui/fields';
