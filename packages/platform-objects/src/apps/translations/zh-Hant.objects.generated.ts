@@ -46,18 +46,31 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "停權起因",
-        help: "平台停用此使用者的原因（由平台停用時記錄）。AI 服務帳號已暫停：此帳號被暫停，暫停時填寫的說明（如有）記在停權原因中。負責人已離開組織、負責人已被目錄停用、負責人已被管理員停權：此帳號因其負責人而被暫停。已被目錄停用：組織的目錄（SCIM）停用或刪除了此使用者。由管理員停權時此項為空，原因見停權原因。",
+        help: "平台停用此使用者的原因（由平台停用時記錄）。AI 服務帳號已暫停：此帳號被暫停，暫停時填寫的說明（如有）記在停權原因中。負責人已離開組織、負責人已被目錄停用、負責人已被管理員停權：此帳號因其負責人而被暫停。已被目錄停用：組織的目錄（SCIM）停用或刪除了此使用者。已被通訊錄同步停用：已連接的組織通訊錄同步發現此人員已離開或已在那裡被停用，或者一天內都沒有找到此人員。由管理員停權時此項為空，原因見停權原因。",
         options: {
           service_account_suspended: "AI 服務帳號已暫停",
           owner_left: "負責人已離開組織",
           owner_deactivated: "負責人已被目錄停用",
           owner_banned: "負責人已被管理員停權",
-          scim_deactivated: "已被目錄停用"
+          scim_deactivated: "已被目錄停用",
+          directory_sync_disabled: "已被通訊錄同步停用"
         }
       },
       ban_expires: {
         label: "停權到期時間",
         help: "設定後，到達該時間會自動解除停權。"
+      },
+      ban_ended_at: {
+        label: "上次停權結束時間",
+        help: "此使用者上次停權的結束時間，或目前停權的到期時間。不計入由通訊錄同步設定的停權。"
+      },
+      ban_lifted_at: {
+        label: "手動解除停權時間",
+        help: "有人手動解除上次停權的時間。如果停權是自行到期的，則為空；下一次不是由通訊錄同步作出的停權時清空。"
+      },
+      directory_disable_lifted_at: {
+        label: "停用手動解除時間",
+        help: "有人手動解除由通訊錄同步設定的停權的時間。下一次出現不是由同步設定的停權時清空。"
       },
       failed_login_count: {
         label: "連續登入失敗次數",
@@ -716,6 +729,22 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       previous_password_hashes: {
         label: "歷史密碼雜湊",
         help: "以往密碼的雜湊值，JSON 格式，只用於防止重複使用舊密碼。保留的數量由設定「密碼歷程（禁止重複使用）」決定。由系統維護。"
+      },
+      held_at: {
+        label: "登入暫停起始時間",
+        help: "從何時起不能用此登入方式登入，因為組織通訊錄中可能已沒有此人員。為空表示未暫停。"
+      },
+      held_by: {
+        label: "登入暫停人",
+        help: "暫停此登入方式的平台管理員的 ID。由通訊錄同步自行暫停時為空。"
+      },
+      hold_notice_at: {
+        label: "暫停通知時間",
+        help: "通訊錄同步上次就此次暫停通知平台管理員的時間。"
+      },
+      hold_return_from: {
+        label: "恢復期限起算時間",
+        help: "通訊錄同步在此次暫停期間停用帳號後，自動恢復的 30 天從這一天開始計算。"
       }
     },
     _views: {

@@ -322,6 +322,45 @@ export const SysAccount = ObjectSchema.create({
         'Hashes of earlier passwords, as JSON. They only serve to stop a password from being reused; the ' +
         'setting “Password history (no reuse)” limits how many are kept. Maintained by the system.',
     }),
+
+    // ADR-0166 D8 rule 10 — the hold a directory sync, or a platform
+    // administrator, puts on this binding while the vendor no longer finds the
+    // person. Kept on the binding, so an unlink, a reset or a deletion takes
+    // the hold with it. Written only by plugin-auth's directory door
+    // (`directory-door.ts`); better-auth is oblivious to all four.
+    held_at: Field.datetime({
+      label: 'Sign-in Held Since',
+      required: false,
+      readonly: true,
+      hidden: true,
+      description: 'Since when this sign-in method signs nobody in, because the organization directory may no longer hold the person. Empty: not held.',
+    }),
+
+    // Text, not a lookup: a lookup would clear it when that administrator is
+    // deleted, and an empty value says that the sync placed the hold.
+    held_by: Field.text({
+      label: 'Sign-in Held By',
+      required: false,
+      readonly: true,
+      hidden: true,
+      description: 'The id of the platform administrator who held this sign-in method. Empty for a hold the directory sync placed by itself.',
+    }),
+
+    hold_notice_at: Field.datetime({
+      label: 'Hold Notice Sent',
+      required: false,
+      readonly: true,
+      hidden: true,
+      description: 'When the directory sync last told the platform administrators about this hold.',
+    }),
+
+    hold_return_from: Field.datetime({
+      label: 'Return Counted From',
+      required: false,
+      readonly: true,
+      hidden: true,
+      description: 'The day the 30 days for an automatic return are counted from, once the directory sync has disabled the account during this hold.',
+    }),
   },
   
   indexes: [

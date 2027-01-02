@@ -3634,6 +3634,7 @@ const pt = {
         ssoAccountNotLinked: "Já existe uma conta com seu e-mail aqui, mas ela não está conectada ao logon único. Entre de outra forma ou peça ao seu administrador para conectá-la.",
         ssoResponseRejected: "O serviço de login da sua organização enviou uma resposta que este sistema não pôde aceitar. Peça ao seu administrador para verificar a configuração do logon único.",
         ssoEmailDomainNotAllowed: "Nenhuma conta foi criada: seu endereço de e-mail não pertence a um domínio do qual este sistema aceita novas contas. Use o e-mail da sua organização ou fale com o seu administrador.",
+        signInMethodHeld: "O login por este meio está suspenso para sua conta. Fale com um administrador deste sistema.",
         ssoEmailNotAnAddress: "Nenhuma conta foi criada: o serviço de login da sua organização não enviou um endereço de e-mail utilizável para você. Peça ao seu administrador para verificar a configuração do logon único.",
         ssoStartFromLoginPage: "O login precisa começar pela página de acesso deste sistema. Informe aqui seu e-mail de trabalho e escolha “Entrar com SSO”.",
         ssoTechnicalDetails: "Detalhes técnicos",

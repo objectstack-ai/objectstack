@@ -3689,6 +3689,7 @@ const zhHant = {
         ssoAccountNotLinked: "本系統中已有使用你郵箱的賬戶，但它尚未關聯單點登入。請改用其他方式登入，或請管理員為你關聯。",
         ssoResponseRejected: "你所在組織的登入服務返回了本系統無法接受的響應。請聯絡管理員檢查單點登入配置。",
         ssoEmailDomainNotAllowed: "未建立賬戶：你的郵箱不屬於本系統接受新賬戶的域名。請使用你的組織郵箱，或聯絡管理員。",
+        signInMethodHeld: "你的賬戶暫時不能用這種方式登入。請聯絡本系統的管理員。",
         ssoEmailNotAnAddress: "未建立賬戶：你所在組織的登入服務沒有提供可用的郵箱地址。請聯絡管理員檢查單點登入配置。",
         ssoStartFromLoginPage: "登入需要從本系統的登入頁發起。請在此輸入你的工作郵箱，然後選擇“使用 SSO 登入”。",
         ssoTechnicalDetails: "技術詳情",

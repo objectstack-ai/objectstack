@@ -68,6 +68,8 @@ function deps(w: World, over: Partial<AdminUnlinkEndpointDeps> = {}) {
   const d: AdminUnlinkEndpointDeps = {
     getAuthContext: async () => w.ctx,
     getDataEngine: () => ({
+      // The person's sign-in methods, none of them held.
+      find: async () => (await w.ctx.internalAdapter.findAccounts('usr_target')).map((a) => ({ id: a.id, held_at: null })),
       findOne: async (_o: string, q: { where: Record<string, unknown> }) =>
         q.where.user_id === 'usr_target' && q.where.role === undefined ? { organization_id: 'org_1' } : null,
     }),
