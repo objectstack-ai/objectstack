@@ -994,6 +994,12 @@ export class UpdateFacet {
           ...(referentialClear && referentialClearOption?.kind === 'clear'
             ? { referentialFieldClear: true as const }
             : {}),
+          // [#48491] Its restore twin, off the same option and by the same
+          // rules: the recycle-bin restore's re-link of that clear, and the
+          // undo of the re-link.
+          ...(referentialClear && referentialClearOption?.kind === 'relink'
+            ? { referentialFieldRestore: true as const }
+            : {}),
           user: this.buildUser(opCtx.context),
           api: this.buildHookApi(opCtx.context),
           transaction: opCtx.context?.transaction,

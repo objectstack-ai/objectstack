@@ -68,7 +68,7 @@ export interface JobRun {
 /** The context members that are plain values. Each crosses as JSON, which is how it enters the VM. */
 const PLAIN_MEMBERS = [
   'input', 'previous', 'user', 'session', 'timezone', 'currency', 'event', 'object', 'recordId', 'record', 'recordLoadDenied', 'result',
-  'dispatch', 'inputOptions', 'provenance', 'referentialFieldClear', 'referentialCascadeDelete',
+  'dispatch', 'inputOptions', 'provenance', 'referentialFieldClear', 'referentialFieldRestore', 'referentialCascadeDelete',
 ] as const satisfies ReadonlyArray<keyof ScriptContext>;
 
 /** Which host seams this run's context has, so the worker answers an absent one as the runner does in process. */

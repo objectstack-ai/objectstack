@@ -729,6 +729,98 @@ describe('re-linking a READ-ONLY reference the delete cleared (ADR-0148 D2)', ()
   });
 });
 
+/**
+ * [#48491] The holder's hooks are told that a write is the restore putting a
+ * reference back, by the declared `HookContext.referentialFieldRestore`: the
+ * re-link runs as the restorer, so nothing else separates it from a hand edit.
+ */
+describe('a re-link is marked for the hooks of the record that holds the reference (`referentialFieldRestore`)', () => {
+  const markOf = (ctx: any) => ({
+    event: ctx.event, id: ctx.input.id, user: ctx.session?.userId,
+    clear: 'referentialFieldClear' in ctx ? ctx.referentialFieldClear : 'absent',
+    restore: 'referentialFieldRestore' in ctx ? ctx.referentialFieldRestore : 'absent',
+  });
+  const both = (id: string, clear: unknown, restore: unknown) =>
+    ['beforeUpdate', 'afterUpdate'].map((event) => ({ event, id, user: 'u_alice', clear, restore }));
+
+  /** Acme deleted while deals name it, and every update dispatch on `deal` recorded from there on. */
+  async function deleteNamedAcme(deals: Row[]) {
+    const made = await makeEngine();
+    const { engine, driver } = made;
+    driver.seed('account', ACME);
+    for (const d of deals) driver.seed('deal', { name: 'Deal', primary_account: null, accounts: null, organization_id: 'org_1', ...d });
+    const seen: ReturnType<typeof markOf>[] = [];
+    for (const event of ['beforeUpdate', 'afterUpdate'] as const) {
+      engine.on(event, 'deal', async (ctx: any) => { seen.push(markOf(ctx)); });
+    }
+    await engine.delete('account', { where: { id: 'acc1' }, ...ORG1_USER });
+    return { ...made, seen, entryId: entryOf(driver, 'acc1').id as string };
+  }
+
+  it.each([
+    ['single-valued', { primary_account: 'acc1' }],
+    ['multi-valued', { accounts: ['acc1', 'acc2'] }],
+  ])('a %s lookup: the clear and the re-link each carry their own key, in both phases', async (_kind, link) => {
+    const { engine, driver, seen, entryId } = await deleteNamedAcme([{ id: 'd1', ...link }]);
+    expect(seen.splice(0)).toEqual(both('d1', true, 'absent'));
+
+    await expect(engine.restore(entryId, ORG1_USER)).resolves.toMatchObject({ relinked: 1 });
+
+    expect(seen).toEqual(both('d1', 'absent', true));
+    expect(driver.rowOf('deal', 'd1')).not.toMatchObject({ primary_account: null, accounts: null });
+  });
+
+  it('a freeze that yields to both keys lets the restore through and still refuses the same edit by hand', async () => {
+    const { engine, driver, entryId } = await deleteNamedAcme([{ id: 'd1', primary_account: 'acc1' }]);
+    engine.on('beforeUpdate', 'deal', async (ctx: any) => {
+      if (ctx.referentialFieldClear === true || ctx.referentialFieldRestore === true) return;
+      throw Object.assign(new Error('The deal is settled.'), { code: 'RECORD_LOCKED', status: 409 });
+    });
+    const byHand = () => engine.update('deal', { id: 'd1', primary_account: 'acc1' }, ORG1_USER);
+
+    await expect(byHand()).rejects.toMatchObject({ code: 'RECORD_LOCKED', status: 409 });
+    await engine.restore(entryId, ORG1_USER);
+
+    expect(driver.rowOf('account', 'acc1')).toBeDefined();
+    expect(driver.rowOf('deal', 'd1')?.primary_account).toBe('acc1');
+    await expect(byHand()).rejects.toMatchObject({ code: 'RECORD_LOCKED', status: 409 });
+  });
+
+  it('the undo of a re-link carries it too', async () => {
+    const { engine, driver, seen, entryId } = await deleteNamedAcme([
+      { id: 'd1', primary_account: 'acc1' }, { id: 'd2', primary_account: 'acc1' },
+    ]);
+    seen.length = 0;
+    engine.on('beforeUpdate', 'deal', async (ctx: any) => {
+      if (ctx.input.id === 'd2') throw Object.assign(new Error('no'), { code: 'RECORD_LOCKED', status: 409 });
+    });
+
+    await expect(engine.restore(entryId, ORG1_USER)).rejects.toMatchObject({ code: 'RECORD_LOCKED', status: 409 });
+
+    expect(seen.filter((s) => s.id === 'd1')).toEqual([...both('d1', 'absent', true), ...both('d1', 'absent', true)]);
+    expect(driver.rowOf('deal', 'd1')?.primary_account).toBeNull();
+  });
+
+  it('neither a write a hook makes through ctx.api during the re-link, nor a caller naming the key, carries it', async () => {
+    const { engine, seen, entryId } = await deleteNamedAcme([{ id: 'd1', primary_account: 'acc1' }, { id: 'd2' }]);
+    seen.length = 0;
+    engine.on('afterUpdate', 'deal', async (ctx: any) => {
+      if (ctx.input.id === 'd1') await ctx.api.object('deal').update({ id: 'd2', name: 'Touched' });
+    });
+
+    await engine.restore(entryId, ORG1_USER);
+    expect(seen.filter((s) => s.id === 'd2')).toEqual(both('d2', 'absent', 'absent'));
+
+    seen.length = 0;
+    const named = { referentialFieldRestore: true, kind: 'relink', object: 'deal', id: 'd2', field: 'primary_account' };
+    await engine.update('deal', { id: 'd2', primary_account: 'acc1' }, {
+      context: { ...ORG1_USER.context, referentialFieldRestore: true },
+      [Symbol.for('objectql.referentialClear')]: named,
+    } as any);
+    expect(seen).toEqual(both('d2', 'absent', 'absent'));
+  });
+});
+
 describe('the refusals (409, ADR-0148 D2): nothing is written and the entry stays', () => {
   it('RESTORE_PACKAGE_UNINSTALLED: an object of the entry is no longer registered', async () => {
     const { engine, driver } = await makeEngine();

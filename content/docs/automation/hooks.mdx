@@ -952,6 +952,47 @@ export default defineHook({
 [`runAs`](#elevation--runas) and `onError: 'log'` work as on the other write
 events: a logged throw lets the restore go on.
 
+### Records that name the restored one
+
+Deleting a record empties each optional reference to it in other records, and a
+restore fills those references again. Both are updates of the **other** record,
+so its `beforeUpdate` and `afterUpdate` hooks run, as the person who deletes or
+restores. A hook tells them from an edit by hand by two keys:
+
+- `ctx.referentialFieldClear` is `true` when the delete empties the reference.
+- `ctx.referentialFieldRestore` is `true` when the restore puts it back. When the
+  restore fails later and the database has no transaction to take the reference
+  back, it is `true` on the update that empties it again too.
+
+On every other write the key is absent, a write that a hook makes through
+`ctx.api` meanwhile included. No request can set either.
+
+A hook that freezes settled records has to let **both** through. If it lets only
+the first through, a contact named by an accepted quote can be deleted and never
+restored: one refusal undoes the whole restore.
+
+```ts
+import { defineHook } from '@objectstack/spec/data';
+
+export default defineHook({
+  name: 'accepted_quote_is_frozen',
+  object: 'quote',
+  events: ['beforeUpdate'],
+  body: {
+    language: 'js',
+    capabilities: [],
+    source: `
+      if (ctx.previous.status !== 'accepted') return;
+      if (ctx.referentialFieldClear === true || ctx.referentialFieldRestore === true) return;
+      throw new Error('An accepted quote cannot be changed.');
+    `,
+  },
+});
+```
+
+A hook that sends a message or sets a stamp when a reference changes can read the
+same keys to leave these two updates out.
+
 ## Refusing in the user's language — `refusals`
 
 A hook that says "no" to a write throws. A sentence written into the throw
@@ -1259,6 +1300,8 @@ ctx = {
   transaction,  // active transaction handle, if any
   ql,           // ObjectQL engine reference
   api,          // scoped cross-object access: ctx.api.object('x')
+  referentialFieldClear,    // true when a delete empties a reference to the deleted record
+  referentialFieldRestore,  // true when a restore puts that reference back
 }
 ```
 

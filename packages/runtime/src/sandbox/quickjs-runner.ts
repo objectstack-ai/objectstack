@@ -1127,6 +1127,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
     if (ctx.referentialFieldClear === true) {
       vm.setProp(ctxObj, 'referentialFieldClear', vm.true);
     }
+    // [#48491] Its restore twin, installed the same way.
+    if (ctx.referentialFieldRestore === true) {
+      vm.setProp(ctxObj, 'referentialFieldRestore', vm.true);
+    }
     // [#23221] Its delete twin, the declared cascade-delete marker — the same
     // true-only installation for the same reasons: a body reads
     // `ctx.referentialCascadeDelete === true`, an absent key means "not a delete
