@@ -239,15 +239,20 @@ async function ruleInList({ sharingRules, askerContext }: ExplainStoryHost, id: 
   return rule?.id === id ? { ...rule } : null;
 }
 
-/** A declared rule's label in the asker's language, as `GET /meta/sharing_rule` serves it; the authored one where nothing translates it. */
-function declaredRuleLabel({ ql, i18n, askerContext }: ExplainStoryHost, name: string, label: string): string {
+/**
+ * A declared rule's label in the asker's language, as `GET /meta/sharing_rule`
+ * serves it; the authored one where nothing translates it. The rule service
+ * answers the name for a rule that declares no label: that is none.
+ */
+function declaredRuleLabel({ ql, i18n, askerContext }: ExplainStoryHost, name: string, answered: string): string | null {
+  const authored = answered === name ? null : answered;
   const translation = labelTranslation(i18n, askerContext?.locale);
-  if (!translation) return label;
+  if (!translation) return authored;
   try {
     const { bundle, options } = translation.forItem(registeredItemOwnerPackageId(ql?.registry, 'sharing_rule', name));
-    return text(translateSharingRule({ name, label }, bundle, options).label) ?? label;
+    return text(translateSharingRule({ name, ...(authored === null ? {} : { label: authored }) }, bundle, options).label) ?? authored;
   } catch {
-    return label; // A misbehaving service costs the label's language, never the answer.
+    return authored; // A misbehaving service costs the label's language, never the answer.
   }
 }
 
@@ -260,9 +265,9 @@ async function ruleOf(host: ExplainStoryHost, { rule = '', ruleId }: OpeningShar
   const stored = ruleId === undefined ? null
     : await Promise.resolve(host.ql.findOne('sys_sharing_rule', { where: { id: ruleId }, context: host.askerContext })).catch(() => null);
   const row: Row | null = stored ?? (ruleId === undefined ? null : await ruleInList(host, ruleId));
-  const authored = text(row?.label);
+  const answered = text(row?.label);
   // An organization's own rule has a minted id, and its label is data.
-  const label = authored !== null && !stored && ruleId !== undefined && ruleId === row?.name ? declaredRuleLabel(host, ruleId, authored) : authored;
+  const label = answered !== null && !stored && ruleId !== undefined && ruleId === row?.name ? declaredRuleLabel(host, ruleId, answered) : answered;
   // As the rule is enforced: for a position alone (`sharesWithinRecordCompany`, plugin-sharing).
   const within = row?.recipient_type === 'position' && (row.within_record_company === true || row.within_record_company === 1);
   return { name: rule, ...(label ? { label } : {}), ...(within ? { withinRecordCompany: true } : {}) };

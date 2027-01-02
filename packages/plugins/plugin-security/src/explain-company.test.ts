@@ -173,6 +173,11 @@ describe('[ADR-0117 D7] the reason of one record', () => {
     expect(await ruleSaid(async () => declared)).toEqual({ name: 'r1', label: 'Managers', withinRecordCompany: true });
     expect(await ruleSaid(async () => declared, { i18n })).toMatchObject({ label: '经理' });
     expect(await ruleSaid(async () => declared, { i18n: { ...i18n, getTranslations: () => { throw new Error('down'); } } })).toMatchObject({ label: 'Managers' });
+    // The rule service answers the name for a rule that declares no label: none, unless a translation gives one.
+    const unlabelled = async () => ({ ...declared, label: 'r1' });
+    expect(await ruleSaid(unlabelled)).toEqual({ name: 'r1', withinRecordCompany: true });
+    expect(await ruleSaid(unlabelled, { i18n: { ...i18n, getTranslations: () => ({}) } })).toEqual({ name: 'r1', withinRecordCompany: true });
+    expect(await ruleSaid(unlabelled, { i18n })).toMatchObject({ label: '经理' });
     // An organization's own rule carries a minted id, and its label is data.
     expect(await ruleSaid(async () => ({ ...declared, id: 'srule_1' }), { i18n }, 'srule_1')).toMatchObject({ label: 'Managers' });
     // The list refuses the asker, has no such rule, or answers another rule of that name.
