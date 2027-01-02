@@ -393,6 +393,53 @@ describe('ActionResultDialog — a `table` field draws its array as rows', () =>
     i18nState.language = 'en';
   });
 
+  // objectstack#48249: jsdom lays nothing out, so these pin the declarations
+  // the phone widths rest on.
+  it('keeps a readable width on a phone for text that may break anywhere', () => {
+    i18nState.language = 'zh';
+    open(tableSpec([
+      { path: 'number', label: 'No.' },
+      { path: 'holder', label: '户名' },
+      { path: 'bank', label: 'Bank' },
+      { path: 'raw', label: 'Raw', format: 'json' },
+      { path: 'pin', label: 'PIN', format: 'secret' },
+      { path: 'at', label: 'At', format: 'datetime' },
+      { path: 'codes', label: 'Codes', format: 'code-list' },
+      { path: 'gone', label: 'Gone' },
+    ]), {
+      rows: [{
+        number: 'A-1', holder: '赵强', bank: '中国工商银行上海市浦东新区陆家嘴支行',
+        raw: { a: 1 }, pin: '1234', at: '2027-01-02T03:04:05Z', codes: ['甲一', '乙二'],
+      }],
+    });
+
+    const phone = (cell: HTMLElement) => Array.from(cell.classList).filter((name) => name.startsWith('max-sm:')).join(' ');
+    const table = within(screen.getByTestId('result-table'));
+    expect(table.getAllByRole('cell').map(phone)).toEqual([
+      '', 'max-sm:whitespace-nowrap', 'max-sm:min-w-40', 'max-sm:whitespace-nowrap',
+      'max-sm:min-w-56', 'max-sm:whitespace-nowrap', 'max-sm:whitespace-nowrap', '',
+    ]);
+    expect(table.getAllByRole('columnheader').map(phone)).toEqual(['', 'max-sm:whitespace-nowrap', '', '', '', '', '', '']);
+  });
+
+  it('gives long Latin text the same least width, and short Latin text none', () => {
+    i18nState.language = 'en';
+    open(tableSpec([{ path: 'a' }, { path: 'b' }]), { rows: [{ a: 'Paid in full', b: 'Industrial and Commercial Bank' }] });
+
+    const [short, long] = within(screen.getByTestId('result-table')).getAllByRole('cell');
+    expect(short!.className).not.toContain('max-sm:');
+    expect(long).toHaveClass('max-sm:min-w-40');
+  });
+
+  it('scrolls in one box, the one that says there is more to the side', () => {
+    i18nState.language = 'en';
+    open(tableSpec(), { rows: [{ row: 1, email: 'a@example.com' }] });
+
+    const box = screen.getByTestId('result-table');
+    expect(box).toHaveClass('group/hscroll', 'overflow-auto');
+    expect(box.querySelector('table')!.parentElement).toHaveClass('overflow-visible');
+  });
+
   it('draws in the preflight panel too: `ResultField` takes the same row', () => {
     i18nState.language = 'en';
     render(
