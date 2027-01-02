@@ -5,8 +5,9 @@
 import { describe, expect, it } from 'vitest';
 import { isNeededSeed, neededSeeds } from './seed-needed-sets.js';
 
-const needed = (object: string, dependsOn?: string[]) => ({ object, sample: false, records: [], ...(dependsOn ? { dependsOn } : {}) });
-const sample = (object: string) => ({ object, records: [] });
+type Dataset = { object: string; sample?: false; records: unknown[]; dependsOn?: string[] };
+const needed = (object: string, dependsOn?: string[]): Dataset => ({ object, sample: false, records: [], ...(dependsOn ? { dependsOn } : {}) });
+const sample = (object: string): Dataset => ({ object, records: [] });
 
 describe('seed datasets that are no sample data', () => {
   it('only `sample: false` says so', () => {
