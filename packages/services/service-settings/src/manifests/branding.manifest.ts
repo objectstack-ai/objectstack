@@ -38,10 +38,10 @@ import type { SettingsManifest } from '@objectstack/spec/system';
  * ## The product's name, not the organization's
  *
  * `workspace_name` names the PRODUCT the deployment shows. The organization's
- * own name is `sys_organization.name`, the Name on the Organization record
- * (#25347). Two names, two homes, and each label says which one it is: the
- * label here is "Product name", never "Organization name", and its help points
- * at the record.
+ * own name is `sys_organization.name`, which the Organization section of
+ * Company Information shows and renames (#25347, #48185). Two names, two homes,
+ * and each label says which one it is: the label here is "Product name", never
+ * "Organization name", and its help points at that section.
  *
  * ## Single posture only
  *
@@ -83,7 +83,7 @@ export const brandingSettingsManifest: SettingsManifest = {
         'The product name in the console, on the sign-in page and in the browser title, ' +
         'and in sign-in emails, the authenticator app and MCP sign-in. ' +
         'Leave empty to use the name this deployment was set up with. ' +
-        'This is not the organization\'s own name, which is the Name on the Organization record.' },
+        'This is not the organization\'s own name, which is changed at the top of Company Settings → Company Information.' },
 
     { type: 'group', id: 'appearance', label: 'Appearance', required: false },
     { type: 'url', key: 'logo_url', label: 'Logo URL', required: false,

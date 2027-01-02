@@ -804,7 +804,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "Nom",
-        help: "Le nom propre de l’organisation. Modifiez-le avec Renommer l’organisation en haut de cet enregistrement. Le nom de produit affiché par la console est un autre paramètre, défini dans Configuration → Paramètres de l’entreprise → Image de marque."
+        help: "Le nom propre de l’organisation. Modifiez-le avec Renommer l’organisation. Le nom de produit affiché par la console est un autre paramètre, défini dans Configuration → Paramètres de l’entreprise → Image de marque."
       },
       slug: {
         label: "Slug",
