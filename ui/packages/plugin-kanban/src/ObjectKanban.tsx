@@ -639,7 +639,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
   // Widened, not cast: the gate-written `sort` is optional, so the declared
   // node is assignable to the read type as it stands (see `GateBoundKanbanSchema`).
   const schema: GateBoundKanbanSchema = boardSchema;
-  const { translateOptions, fieldLabel } = useSafeFieldLabel();
+  const { translateOptions, fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
   const tt = useSafeTranslate();
   // Separate from `tt` because the record-detail heading interpolates a label —
   // see KANBAN_DEFAULT_TRANSLATIONS above.
@@ -1339,8 +1339,8 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     || (objectDefReady && titleTargetReady && nameTargetReady);
   /** What a card is called, and the opened record's panel with it. */
   const resolveTitle = useMemo(
-    () => recordTitleResolver(objectDef, { titleField: explicitTitleField, titleTargetDef, nameTargetDef }),
-    [objectDef, explicitTitleField, titleTargetDef, nameTargetDef],
+    () => recordTitleResolver(objectDef, { titleField: explicitTitleField, titleTargetDef, nameTargetDef, fieldOptionLabel }),
+    [objectDef, explicitTitleField, titleTargetDef, nameTargetDef, fieldOptionLabel],
   );
 
   // Enhance data with title mapping and ensure IDs
