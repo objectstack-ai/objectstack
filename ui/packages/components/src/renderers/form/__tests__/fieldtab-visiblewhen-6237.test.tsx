@@ -58,6 +58,8 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import { ComponentRegistry } from '@object-ui/core';
 import { PredicateScopeProvider } from '@object-ui/react';
 import { toast } from '../../../ui/sonner';
+// The source loads it lazily; paid here, outside any case's clock.
+import '@object-ui/react-runtime';
 // Module-scope import (not `beforeAll`) — objectui#3010/#3021.
 import '../../../renderers';
 
