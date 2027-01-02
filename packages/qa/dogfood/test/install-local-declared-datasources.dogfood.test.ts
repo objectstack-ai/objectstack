@@ -389,6 +389,18 @@ describe('dogfood: an install-local uninstall keeps a datasource that objects of
     expect((await call('GET', '/data/qadsuse_note')).status).toBe(200);
 
     ok(await call('DELETE', `/packages/${uses}`));
+
+    // [#48003] A package made here that follows its `defaultDatasource` names it on no object, and holds it as well.
+    const follows = 'com.example.qadsfollow';
+    ok(await call('POST', '/packages', { manifest: { id: follows, name: follows, namespace: 'qadsfollow', version: '1.0.0', type: 'app', defaultDatasource: 'qadsbring_db' } }));
+    ok(await call('PUT', `/meta/object/qadsfollow_note?package=${follows}`, { name: 'qadsfollow_note', label: 'Note', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } } }));
+    expect((await call('POST', '/data/qadsfollow_note', { title: 'kept' })).status).toBe(201);
+    const held = await call('DELETE', `/packages/${brings}`);
+    expect(held).toMatchObject({ status: 400, body: { success: false, error: { code: 'DATASOURCE_ADMIN_ERROR' } } });
+    expect(held.body.error.message).toContain(`It is the default datasource of package '${follows}'. The objects: 'qadsfollow_note' of package '${follows}'.`);
+    expect((await call('GET', '/data/qadsfollow_note')).body?.records).toMatchObject([{ title: 'kept' }]);
+
+    ok(await call('DELETE', `/packages/${follows}`));
     ok(await call('DELETE', `/packages/${brings}`));
   }, 120_000);
 });
