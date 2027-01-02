@@ -189,8 +189,7 @@ export class CrossDatasourceTransactionWriteError extends Error {
 export const TRANSACTION_ENDED_CODE = 'ERR_TRANSACTION_ENDED' as const;
 
 /**
- * [#48296] A write went on, or was called with the handle, after the transaction
- * it belongs to was rolled back (`unit-rollback.ts`). Usually nobody is left to
+ * [#48296] A write went on after the transaction it belongs to was rolled back (`unit-rollback.ts`). Usually nobody is left to
  * receive it: the hook that made the write was cut off at its time limit.
  */
 export class TransactionRolledBackError extends Error {

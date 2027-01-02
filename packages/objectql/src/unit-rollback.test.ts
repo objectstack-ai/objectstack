@@ -248,12 +248,12 @@ describe('what a rollback does not stop', () => {
     expect([driver.names('rec'), driver.names('note')]).toEqual([[], ['of the whole process']]);
   });
 
-  it('a read with the handle of the unit; a write with it is refused', async () => {
+  it('a later call that names the handle of the unit: it counts as none (#22855)', async () => {
     const { engine, driver } = await makeEngine();
     let context: any;
     await rollBack(engine, (trx) => { context = { ...trx, isSystem: true }; });
     expect(await engine.find('rec', {}, { context } as any)).toEqual([]);
-    expect(await outcomeOf(engine.insert('rec', { name: 'late' }, { context }))).toEqual(STOPPED);
-    expect(driver.names('rec')).toEqual([]);
+    expect(await outcomeOf(engine.insert('rec', { name: 'late' }, { context }))).toBe('stored');
+    expect(driver.names('rec')).toEqual(['late']);
   });
 });
