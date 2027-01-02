@@ -544,8 +544,9 @@ const CASE_SETS = [
 
 // ## UNIQUE_NULL_DISTINCT: a twelfth column that arrived with SIX rows (#29377)
 //
-// Five since `driver-mongodb` was deleted (#47615). The history in this file
-// still names that driver; the matrix no longer has a row or a cell for it.
+// Four since `driver-mongodb` (#47615) and `driver-memory` (#47616) were
+// deleted. The history in this file still names both; the matrix no longer has
+// a row or a cell for either.
 //
 // The FILTER_TEXT shape again, on purpose: the case-set is the CONTRACT half,
 // landed ahead of every driver's suite, because the card that asked for it
@@ -571,13 +572,6 @@ const CASE_SETS = [
 const UNIQUE_NULL_DISTINCT_DEBT_WHY = 'the case-set landed ahead of its suites (#29377); adoption is this '
   + "driver's own lane PR, which adds the suite and deletes this row";
 const LEDGER = [
-  {
-    driver: 'driver-memory',
-    marker: 'UNIQUE_NULL_DISTINCT_CASES',
-    kind: 'DEBT',
-    why: `${UNIQUE_NULL_DISTINCT_DEBT_WHY}. Measured: 10 of 10 cases agree.`,
-    issue: '#29377',
-  },
   {
     driver: 'driver-odata',
     marker: 'UNIQUE_NULL_DISTINCT_CASES',
@@ -1293,8 +1287,8 @@ function consumes(driverDir, marker) {
  * a list that goes stale the day a second driver grows a dialect matrix, and it
  * goes stale SILENTLY (one fewer scored package, still green).
  *
- * A package with no such testkit is single-backend — `driver-memory`,
- * `driver-sqlite-wasm` and `driver-turso` all are — and has no
+ * A package with no such testkit is single-backend —
+ * `driver-sqlite-wasm` and `driver-turso` are — and has no
  * dialect axis to score. That is reported as a count rather than skipped in
  * silence.
  *

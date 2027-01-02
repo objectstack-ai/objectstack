@@ -1051,6 +1051,7 @@
     "data/Seed:mode",
     "data/Seed:object",
     "data/Seed:records",
+    "data/Seed:sample",
     "data/SeedColumn:applyOn",
     "data/SeedFileContent:contentType",
     "data/SeedFileContent:data",

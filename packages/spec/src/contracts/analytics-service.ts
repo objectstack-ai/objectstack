@@ -646,7 +646,7 @@ export interface StrategyContext {
         context?: ExecutionContext;
     }): Promise<Record<string, unknown>[]>;
     /**
-     * Fallback in-memory analytics service (e.g. MemoryAnalyticsService from driver-memory).
+     * Fallback analytics service, asked when no strategy can answer.
      */
     fallbackService?: {
         query(query: AnalyticsQuery): Promise<AnalyticsResult>;

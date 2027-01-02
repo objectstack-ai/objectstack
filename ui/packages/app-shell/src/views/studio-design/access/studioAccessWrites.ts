@@ -46,6 +46,7 @@ import {
   settleDraftRead,
   type DraftPin,
 } from '../../metadata-admin/draftVersionGuard.js';
+import { discardDraftedTexts } from './studioAccessTexts.js';
 import { putTogether, type AskClash, type LiveDocument } from '../../metadata-admin/liveMerge.js';
 
 /** The Access group's two authored types: a permission set (the default) and a position. */
@@ -179,14 +180,18 @@ export async function saveSetDraft(
   }
 }
 
-/** Drop the set's pending draft at `packageId`; the published set, if any, stays. */
+/**
+ * Drop the set's pending draft at `packageId`, and what is drafted of its
+ * translations with it (objectstack#47973); the published set, if any, stays.
+ */
 export async function discardSetDraft(
-  client: Pick<MetadataClient, 'reset'>,
+  client: Parameters<typeof discardDraftedTexts>[0],
   name: string,
   packageId: string,
   type: StudioAccessType = TYPE,
 ): Promise<StudioSetWriteOutcome> {
   try {
+    await discardDraftedTexts(client, type, name, packageId);
     await client.reset(type, name, { state: 'draft', packageId });
     return { kind: 'saved', pin: null };
   } catch (error) {

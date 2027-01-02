@@ -13,8 +13,7 @@
 // This gate enforces that DISJUNCTION. (b) is not a lesser form of (a): a gate
 // that refuses satisfies the convention MORE strongly than one that marks, and
 // this detector must never push a refusing gate onto the marking shape. The
-// precedents are check-test-source-alias.mjs, check-adr-links.mjs and
-// check-driver-memory-census.mjs.
+// precedents are check-test-source-alias.mjs and check-adr-links.mjs.
 //
 // ── The ruled EXCEPTION: an authorised cross-file move (2026-09-03) ─────────
 //
@@ -204,7 +203,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '(8) Stage 2 discriminates. Same offer shape, no testimony → not a ratchet.': 1,
   '(9) Stage 2 reaches a real ratchet, by each limb, so (8) is not vacuous.': 2,
   '(10) NON-CIRCULARITY. The authority token must never be its own anchor: a': 1,
-  '(11) Refusal, BOUND shape — check-adr-links.mjs / check-driver-memory-census.mjs.': 1,
+  '(11) Refusal, BOUND shape — check-adr-links.mjs.': 1,
   '(12) Refusal, PREDICATION shape — check-test-source-alias.mjs.': 1,
   '(13) Refusal DISCRIMINATES. A marking gate\'s closing discouragement is not a': 1,
   '(14) End-to-end: an anchored, unrefused, unmarked offer is a VIOLATION. This': 1,
@@ -1054,16 +1053,6 @@ const CONTROL = {
     expect: 'excluded',
     why: 'Carries shrink-only registries, but its author-facing remedy names a declaration registry instead. Reached only when two unrelated diagnostics are allowed to merge, which is why messages are bounded.',
   },
-  // The third gate #8576 made reader-visible, and the one that did NOT move. Its
-  // testimony is governance, not shrink, and it now states that governance in
-  // author-facing text — yet the verdict is unchanged, for two reasons that are
-  // each about THIS DETECTOR rather than about the gate. Recorded rather than
-  // engineered around: the gate's wording is correct, and bending it to satisfy a
-  // grammar would be the control flattering the detector.
-  'check-driver-memory-census.mjs': {
-    expect: 'excluded',
-    why: 'Named in the #8540 ruling as a refusal precedent, and it does refuse. Since #8576 it states its ledger governance in author-facing text too, yet it still lands here for two independent reasons: stage 1 finds no target inside the offer window of its refusal sentence, and its wording — a maintainer ruling — sits outside the governance vocabulary. Not a violation by any route; recorded so the distinction stays measured rather than assumed.',
-  },
   'regen-artifacts.mjs': {
     expect: 'excluded',
     why: 'Describes a ratchet widening as a hazard to avoid, in a data field, rather than offering it. Reached only without the descriptive-modal guard.',
@@ -1421,10 +1410,10 @@ function selfTest() {
       anchorFor(tokenOnly, tokenOffers[0]) === null);
   }
 
-  // (11) Refusal, BOUND shape — check-adr-links.mjs / check-driver-memory-census.mjs.
-  battery('(11) Refusal, BOUND shape — check-adr-links.mjs / check-driver-memory-census.mjs.');
+  // (11) Refusal, BOUND shape — check-adr-links.mjs.
+  battery('(11) Refusal, BOUND shape — check-adr-links.mjs.');
   expect('refusal — a negation bound to the verb is a refusal ("do not add it to …"), the shape '
-    + 'check-adr-links.mjs and check-driver-memory-census.mjs use',
+    + 'check-adr-links.mjs uses',
     offerIsRefused({ context: 'fix the link; do not add it to KNOWN_DEAD_TARGETS to make this green.' }));
 
   // (12) Refusal, PREDICATION shape — check-test-source-alias.mjs.

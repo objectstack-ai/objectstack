@@ -435,11 +435,11 @@ describe('files-to-references in a project, over what it does not examine', () =
     const title = { name: 'title', label: 'Title', type: 'text' };
     const withFields = (app: ReturnType<typeof inOwnDatasource>, extra: object, more: object = {}) => (
       { ...app, objects: app.objects.map((object) => ({ ...object, fields: { title, ...extra }, ...more })) });
-    /** A datasource whose schema the remote owns, up and reachable: these boots never connect one. */
-    const federated = (extra: object) => {
-      const app = inOwnDatasource('object', true);
-      return withFields({ ...app, datasources: app.datasources.map((ds) => ({ ...ds, schemaMode: 'external', external: {} })) },
-        extra, { external: { remoteName: 'remote_rows' } });
+    /** An app in a datasource of its own with this `schemaMode`. These boots never connect one that declares it external. */
+    const inMode = (schemaMode: string | undefined, connects: boolean, extra: object, block = true) => {
+      const app = inOwnDatasource('object', connects);
+      return withFields({ ...app, datasources: app.datasources.map((ds) => ({ ...ds, ...(schemaMode ? { schemaMode } : {}) })) },
+        extra, block ? { external: { remoteName: 'remote_rows' } } : {});
     };
     const verifiedBefore = async () => {
       await sql(db, 'DELETE FROM fri_doc');
@@ -448,8 +448,6 @@ describe('files-to-references in a project, over what it does not examine', () =
     };
 
     it.each([
-      ['in an external datasource, only text', () => federated({})],
-      ['in an external datasource, with a file field', () => federated({ scan: { name: 'scan', label: 'Scan', type: 'image' } })],
       ['in a datasource that is down, only text', () => withFields(inOwnDatasource('object', false), {})],
       ['in a package default datasource that is down, only text', () => withFields(inOwnDatasource('default', false), {})],
     ])('%s: the run passes, and the flag stays', async (_case, manifest) => {
@@ -464,7 +462,62 @@ describe('files-to-references in a project, over what it does not examine', () =
       expect(applied.exitCode).toBe(0);
       expect(await flagRows()).toEqual(verified);
     }, CASE_TIMEOUT_MS);
+
+    // [#47951] Another system owns the database: not examined by design, named, and it stops nothing.
+    const CHECKED = { scan: { name: 'scan', label: 'Scan', type: 'image' } };
+    it.each([
+      ['up, with a field the command checks', () => inMode('external', true, CHECKED)],
+      ['up, only text', () => inMode('external', true, {})],
+      ['down', () => inMode('external', false, CHECKED)],
+      ['declared validate-only', () => inMode('validate-only', true, CHECKED)],
+      ['whose object has no external block', () => inMode('external', true, CHECKED, false)],
+    ])('an external datasource %s: its object is named, the run passes and the record does not claim it', async (_case, manifest) => {
+      await verifiedBefore();
+      install({ loads: true, manifest: manifest() });
+      const externalObjects = [{ object: 'fri_doc', package: INST, datasource: 'own_ds' }];
+      for (const args of [[], ['--apply', '--yes']]) {
+        const ran = await run(...args, '--json');
+        expect(ran.payload).toMatchObject({ gatePassed: true, incomplete: null, externalObjects });
+        expect(ran.payload).not.toHaveProperty('objectsOutOfReach');
+        expect(ran.exitCode).toBe(0);
+      }
+      expect(await flagRows()).toEqual(verified);
+      expect(JSON.parse((await sql(db, `SELECT details FROM sys_migration WHERE id = '${FLAG}'`))[0].details)).toMatchObject({ external_objects: ['fri_doc'] });
+    }, CASE_TIMEOUT_MS);
+
+    // External is what the datasource declares: neither the object's block nor being down makes it so.
+    it.each([['no schemaMode', undefined], ['a mistyped schemaMode', 'externel']])('a datasource with %s that is down closes the gate, whatever the object says', async (_case, mode) => {
+      await verifiedBefore();
+      install({ loads: true, manifest: inMode(mode, false, CHECKED) });
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({ gatePassed: false, incomplete: 'installed_packages_not_read', objectsOutOfReach: [{ object: 'fri_doc' }] });
+      expect(applied.payload).not.toHaveProperty('externalObjects');
+      expect(applied.exitCode).toBe(1);
+      expect(await flagRows()).toEqual(notVerified);
+    }, CASE_TIMEOUT_MS);
   });
+
+  // [#47951] The stored row is the definition of a datasource made in Setup, and its mode counts as a declared one does.
+  it.each([
+    ['external, with a block on the object', 'external', true, true], ['external, without the block', 'external', false, true],
+    ['validate-only', 'validate-only', true, true], ['no schemaMode, with the block', undefined, true, false],
+  ] as const)('a datasource made in Setup that is %s', async (_case, schemaMode, block, passes) => {
+    await sql(db, 'DELETE FROM fri_doc');
+    const store = async (type: string, name: string, body: object) => sql(db, 'INSERT INTO sys_metadata (id, name, type, state, metadata) '
+      + `VALUES ('${type}_${name}', '${name}', '${type}', 'active', '${JSON.stringify(body)}')`);
+    await store('datasource', 'made_ds', { name: 'made_ds', label: 'Made', driver: 'sqlite', origin: 'runtime', ...(schemaMode ? { schemaMode, external: {} } : {}), config: { filename: join('.objectstack', 'data', `made-${cases}.db`) } });
+    await store('object', 'studio_far', { name: 'studio_far', label: 'Far', datasource: 'made_ds', fields: { scan: { name: 'scan', label: 'Scan', type: 'image' } }, ...(block ? { external: { remoteName: 'far' } } : {}) });
+    const applied = await run('--apply', '--yes', '--json');
+    const named = [{ object: 'studio_far', datasource: 'made_ds' }];
+    expect(applied.payload).toMatchObject(passes
+      ? { gatePassed: true, incomplete: null, externalObjects: named }
+      : { gatePassed: false, incomplete: 'installed_packages_not_read', objectsOutOfReach: named });
+    expect(applied.payload).not.toHaveProperty(passes ? 'objectsOutOfReach' : 'externalObjects');
+    expect(applied.exitCode).toBe(passes ? 0 : 1);
+    expect(await flagRows()).toEqual(passes ? [{ verified_at: expect.any(String), blocking: 0 }] : notVerified);
+    const [{ details }] = await sql(db, `SELECT details FROM sys_migration WHERE id = '${FLAG}'`);
+    expect(JSON.parse(details).external_objects).toEqual(passes ? ['studio_far'] : undefined);
+  }, CASE_TIMEOUT_MS);
 
   // The server connects such a datasource at its start; no `os migrate` boot does.
   it('an object in a datasource made in Setup closes the gate, and the answer says why', async () => {
@@ -480,6 +533,7 @@ describe('files-to-references in a project, over what it does not examine', () =
     const human = await run();
     expect(human.exitCode).toBe(1);
     expect(human.printed).toContain("Made in Setup: 'made_ds'. This command does not connect a datasource made in Setup, even when its database is up");
+    expect(human.printed).toContain("its stored definition has to say so: schemaMode 'external'");
     expect(human.printed).not.toContain('reachable from where this runs');
   }, CASE_TIMEOUT_MS);
 });
@@ -502,32 +556,49 @@ describe('files-to-references in a directory with neither a config nor a compile
       + `VALUES ('md1', 'studio_note', 'object', 'environment', '${studio}', 'active', 1)`);
   };
 
-  // The remote owns an external datasource, and no boot here connects one: its object is left out and named, and the gate opens.
-  it.each(['object', 'default'] as const)('with an object made in Studio, an app\'s external object that is up is named, and the flag of an earlier run stays (bound by the %s)', async (binding) => {
+  // [#47951] Another system owns an external datasource: its object is left out and named, and the flag is recorded.
+  it.each([
+    ['the installed apps alone', 'object', false], ['the installed apps alone', 'default', false],
+    ['beside an object made in Studio', 'object', true], ['beside an object made in Studio', 'default', true],
+  ] as const)('%s, an external object (bound by the %s) is named, and --apply records the flag', async (_case, binding, studio) => {
     const verified = [{ verified_at: expect.any(String), blocking: 0 }];
-    await makeStudioObject();
+    if (studio) await makeStudioObject();
     await sql(db, 'DELETE FROM frh_item');
     await sql(db, 'DELETE FROM fri_doc');
-    expect((await run('--apply', '--yes', '--json')).exitCode).toBe(0);
     const app = inOwnDatasource(binding, true);
     install({ loads: true, manifest: {
       ...app, datasources: app.datasources.map((ds) => ({ ...ds, schemaMode: 'external', external: {} })),
-      objects: app.objects.map((object) => ({ ...object, datasource: 'own_ds', external: { remoteName: 'remote_rows' } })),
+      objects: app.objects.map((object) => ({ ...object, external: { remoteName: 'remote_rows' } })),
     } });
-    const external = `1 object(s) are kept in an external datasource, which this command never connects, and were NOT examined (fri_doc of ${INST} in 'own_ds')`;
+    const said = `Not examined, by design: 1 object(s) are kept in an external datasource, which this command never connects (fri_doc of ${INST} in 'own_ds'). With a file field: fri_doc. `
+      + 'A file of this platform that only such a row names, by an id the other system wrote or in an older form (a URL or inline metadata), is not counted as in use: its bytes can be deleted once the last record of this platform lets it go. Before --apply, keep a copy of such a file. Where this server is allowed to write to that object, you can write the value again as the id of a stored file instead.';
     const dry = await run();
     expect(dry.exitCode).toBe(0);
-    expect(dry.printed).toContain(`but ${external}. --apply is not refused over this, and records the verified run.`);
-    expect(dry.printed).not.toContain('reachable from where this runs');
+    expect(dry.printed.split(said)).toHaveLength(2);
+    expect(dry.printed).not.toMatch(/INCOMPLETE|reachable from where this runs/);
     const applied = await run('--apply', '--yes', '--json');
-    expect(applied.payload).toMatchObject({
-      gatePassed: true, incomplete: 'installed_packages_not_read', objectsOutOfReach: [{ object: 'fri_doc', package: INST, datasource: 'own_ds' }],
-    });
+    expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: null, externalObjects: [{ object: 'fri_doc', package: INST, datasource: 'own_ds' }] });
+    expect(applied.payload).not.toHaveProperty('objectsOutOfReach');
     expect(applied.exitCode).toBe(0);
     expect(await flagRows()).toEqual(verified);
-    const human = await run('--apply', '--yes');
-    expect(human.printed).toContain('Self-check passed over what was examined: deployment flag recorded');
-    expect(human.printed).toContain(`But ${external}.`);
+    expect((await run('--apply', '--yes')).printed.split(said)).toHaveLength(2);
+  }, CASE_TIMEOUT_MS);
+
+  // Neither the object's block nor being down makes a datasource external: only what it declares does.
+  it.each([['no schemaMode', undefined], ['a mistyped schemaMode', 'externel']])('beside an object made in Studio, an external block on a datasource with %s that is down closes the gate', async (_case, mode) => {
+    await makeStudioObject();
+    await sql(db, 'DELETE FROM frh_item');
+    await sql(db, 'DELETE FROM fri_doc');
+    const app = inOwnDatasource('object', false);
+    install({ loads: true, manifest: {
+      ...app, datasources: app.datasources.map((ds) => ({ ...ds, ...(mode ? { schemaMode: mode } : {}) })),
+      objects: app.objects.map((object) => ({ ...object, external: { remoteName: 'remote_rows' } })),
+    } });
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ gatePassed: false, incomplete: 'installed_packages_not_read', objectsOutOfReach: [{ object: 'fri_doc' }] });
+    expect(applied.payload).not.toHaveProperty('externalObjects');
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual(notVerified);
   }, CASE_TIMEOUT_MS);
 
   it('--apply is refused before it converts or moves anything, over a table that nothing here declares', async () => {

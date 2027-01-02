@@ -5049,7 +5049,7 @@ const en = {
       notWritable: 'This app\'s customization package cannot be written, so its menu cannot be saved.',
       storedUnread: 'This app\'s saved menu could not be read, so nothing was saved.',
       publishedMoved: 'Someone published this app\'s menu while you were saving, so nothing was saved. Save again to apply your changes over theirs.',
-      translationPendingDraft: 'This app\'s menu names in this language have unpublished changes in App Studio. Publish or discard them there, then save again.',
+      translationPendingDraft: 'This app\'s names in this language have unpublished changes in App Studio. Publish or discard them there, then save again.',
       refusedNotListed: 'This app\'s package is not listed, so its menu cannot be changed here.',
       refusedPendingDraft: 'This app has unpublished changes in App Studio. Publish or discard them there to change its menu here.',
       refusedWalled: 'This app is installed and you may not customize its package, so its menu cannot be changed here.',

@@ -12,8 +12,8 @@
 // closure built first, `tsc --noEmit --listFiles -p tsconfig.json` puts 899
 // files in the program and **0** of this package's 214 `src/**/*.test.ts` among
 // them — while 79 of its non-test `src/**` files ARE there, so the zero is the
-// `exclude` line and not a probe that sees nothing. The directional control is
-// `packages/drivers/driver-memory`, whose tsconfig carries no test exclusion:
+// `exclude` line and not a probe that sees nothing. The directional control was
+// `packages/drivers/driver-memory` (deleted since, #47616), whose tsconfig carries no test exclusion:
 // the same probe puts **40 of its 40** test files in the program. Under this
 // file the count is **214 of 214** (1148 files total).
 // `pnpm --filter @objectstack/runtime typecheck` exiting 0 was a true sentence

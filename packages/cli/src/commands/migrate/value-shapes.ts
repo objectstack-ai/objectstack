@@ -21,6 +21,7 @@ import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugi
 import {
   dataInUseUnseen,
   engineWithinReach,
+  externalNames,
   installedPackagesOf,
   namedNotRead,
   printInstalledPackages,
@@ -32,6 +33,7 @@ import {
   rewritingBoot,
   skippedSchemaSyncField,
   unexaminedFields,
+  withExternalApart,
   unreachedInProject,
   verifiedRunIncomplete,
   verifiedRunRecordedOver,
@@ -84,9 +86,9 @@ async function confirm(question: string): Promise<boolean> {
  *
  * [#46275] With a project, an object whose datasource cannot be connected closes
  * the gate in the same way, where it has a field this scan covers: it is left out,
- * named, and never read elsewhere. An object of an external datasource is not
- * examined and does not close the gate that way: no `os migrate` boot connects one. A
- * table that holds rows and that nothing declares is named, and the run is
+ * named, and never read elsewhere. [#47951] An object of a datasource declared
+ * external is not examined and stops nothing: no `os migrate` boot connects one, and
+ * the run names it. A table that holds rows and that nothing declares is named, and the run is
  * recorded: an app since uninstalled may have left it.
  *
  * ## No backfill, deliberately
@@ -233,7 +235,7 @@ export default class MigrateValueShapes extends Command {
         composeDeclaredDatasources: true,
       };
       if (apply && !narrowed) {
-        const composition = await compositionBeforeWriting(composed);
+        const composition = withExternalApart(await compositionBeforeWriting(composed));
         const refused = refusal(composition, true);
         if (refused !== null) { await refuse(refused, composition); return; }
       }
@@ -363,6 +365,7 @@ export default class MigrateValueShapes extends Command {
             truncated: report.truncated,
             unreadableObjects: report.unreadableObjects,
             ...(unseen === null ? {} : { notExamined: unseen }),
+            ...(externalNames(stack.composition).length > 0 ? { externalObjects: externalNames(stack.composition) } : {}),
           },
         });
         if (typeof engine.invalidateDataMigrationFlags === 'function') {

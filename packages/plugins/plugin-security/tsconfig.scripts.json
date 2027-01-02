@@ -25,8 +25,8 @@
 // `check:type-check-coverage`'s `isUncheckedSourceCandidate` skips
 // `depth === 0` by construction (the package-root line), so `pnpm --filter
 // @objectstack/plugin-security typecheck` exiting 0 carried no information
-// about it, of the same shape #13284 found and fixed in `packages/drivers/
-// driver-memory` and `packages/plugins/plugin-hono-server`. See
+// about it, of the same shape #13284 found and fixed in the since deleted
+// `packages/drivers/driver-memory` and `packages/plugins/plugin-hono-server`. See
 // `scripts/check-type-check-coverage.mjs`'s `ROOT_SOURCE_FILES` for the
 // declared allowlist this repairs against.
 //

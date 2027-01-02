@@ -248,8 +248,8 @@
  * ── THE PLATFORM SKILL: kernel and plugin examples ────────────────────────
  * `skills/objectstack-platform` teaches plugin authoring: its examples import
  * `@objectstack/core` (`Plugin`, `PluginContext`, the kernels), and the
- * bootstrap and testing ones add `@objectstack/runtime`, `@objectstack/objectql`
- * and `@objectstack/driver-memory`. The spec surface resolves none of those, so
+ * bootstrap and testing ones add `@objectstack/runtime` and
+ * `@objectstack/objectql`. The spec surface resolves none of those, so
  * for as long as the skill sat on it the plugin files could carry no marker,
  * and each said so in a sentence. A hand sweep of those unmarked blocks then
  * found nine wrong examples, one of which did not start.
@@ -336,7 +336,6 @@ const CLIENT_DIR = path.resolve(REPO_ROOT, 'packages/client');
 const CORE_DIR = path.resolve(REPO_ROOT, 'packages/core');
 const RUNTIME_DIR = path.resolve(REPO_ROOT, 'packages/runtime');
 const OBJECTQL_DIR = path.resolve(REPO_ROOT, 'packages/objectql');
-const DRIVER_MEMORY_DIR = path.resolve(REPO_ROOT, 'packages/drivers/driver-memory');
 const METADATA_DIR = path.resolve(REPO_ROOT, 'packages/metadata');
 
 /** A prose/source root: where to look, what to look for, how to read it. */
@@ -444,8 +443,8 @@ const SDK_DOCS_PAGES = ['api/client-sdk.mdx', 'kernel/runtime-services/data-serv
 
 /**
  * The platform skill: the one published skill whose examples are kernel and
- * plugin code, so they import `@objectstack/core`, `@objectstack/runtime`,
- * `@objectstack/objectql` and `@objectstack/driver-memory`, none of which the
+ * plugin code, so they import `@objectstack/core`, `@objectstack/runtime`
+ * and `@objectstack/objectql`, none of which the
  * spec surface resolves. See the header comment's "THE PLATFORM SKILL".
  *
  * ONE constant, read from both sides of the partition, for the reason
@@ -659,10 +658,10 @@ const SURFACES: Surface[] = [
   },
   {
     name:
-      'platform skill (@objectstack/core, @objectstack/runtime, @objectstack/objectql, @objectstack/driver-memory, ' +
+      'platform skill (@objectstack/core, @objectstack/runtime, @objectstack/objectql, ' +
       '@objectstack/metadata)',
     roots: PLATFORM_SKILL_ROOTS,
-    // runtime depends on the other four and carries vitest, so every bare
+    // runtime depends on the other three and carries vitest, so every bare
     // specifier a plugin example or a plugin test example writes resolves from
     // its node_modules.
     resolutionDir: RUNTIME_DIR,
@@ -671,7 +670,7 @@ const SURFACES: Surface[] = [
     // refusal the spec surface has, instead of a read through a symlink that
     // nothing here would have checked. metadata is listed for the same reason:
     // one marked example imports it.
-    selfPackages: [SPEC_DIR, CORE_DIR, RUNTIME_DIR, OBJECTQL_DIR, DRIVER_MEMORY_DIR, METADATA_DIR],
+    selfPackages: [SPEC_DIR, CORE_DIR, RUNTIME_DIR, OBJECTQL_DIR, METADATA_DIR],
     requiresBuiltClosure: true,
   },
 ];
