@@ -2046,6 +2046,34 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
+     * [ADR-0126 §4] Attach a cluster pub/sub transport to the packaged-flow
+     * switch: a switch thrown here then tells the other replicas, and a peer's
+     * switch makes this engine read the shared ledger again and arm or unbind
+     * the flows whose row moved. Called by `MetadataClusterBridgePlugin` in
+     * `@objectstack/service-cluster` at `kernel:ready` (lane 7 of
+     * `content/docs/kernel/cluster.mdx` §6.2), which finds it by name, so
+     * neither package depends on the other.
+     *
+     * While attached the ledger is also read on a timer, because the bus
+     * delivers at most once. See `MetadataActivationClusterSync` in
+     * `@objectstack/core`.
+     *
+     * @returns a disposer that detaches the transport.
+     */
+    attachFlowActivationPubSub(pubsub: IPubSub, nodeId: string): () => void {
+        return this.enablement.attachFlowActivationPubSub(pubsub, nodeId);
+    }
+
+    /**
+     * The `cluster.resync` answer for {@link attachFlowActivationPubSub}: the
+     * connection came back after an outage, so the ledger is read again. A
+     * no-op until a transport is attached.
+     */
+    resyncFlowActivationPubSub(): Promise<void> {
+        return this.enablement.resyncFlowActivationPubSub();
+    }
+
+    /**
      * [ADR-0126 §7.2] Flip a PACKAGED flow's activation — THE sanctioned
      * off-switch for packaged flows. A flow no package ships is refused
      * ({@link EnablementModule.refuseCustomerAuthoredToggle}); its switch is its `status`.

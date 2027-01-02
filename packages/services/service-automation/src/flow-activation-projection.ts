@@ -12,8 +12,9 @@
  * today ({@link FlowActivationProjection.has}).
  *
  * ⛔ It is still a projection, never a source (ADR-0126 §7.2): its only
- * writers are `hydrateFlowActivations` (from the ledger) and `toggleFlow`
- * (after the durable write), exactly as for the set it replaces.
+ * writers are `hydrateFlowActivations` and `refreshFlowActivations` (from the
+ * ledger) and `toggleFlow` (after the durable write), exactly as for the set
+ * it replaces.
  */
 export interface FlowActivationProjectionReaders {
     /**
@@ -232,6 +233,20 @@ export class FlowActivationProjection {
     failBindPackageless(name: string): void {
         this.packagelessBinding.delete(name);
         this.packagelessSharedReported.add(name);
+    }
+
+    /**
+     * Hold exactly `rows`, the whole ledger as just read: a row another
+     * replica wrote is in, and one that is gone from the ledger (a
+     * package-less row a switch took over, a row an operator deleted) is out.
+     * What was reported, and a bind under way, stay as they are.
+     */
+    replace(rows: ReadonlyArray<{ readonly name: string; readonly packageId?: string; readonly active: boolean }>): void {
+        this.rows.clear();
+        for (const row of rows) {
+            if (row.active) this.delete(row.name, row.packageId);
+            else this.add(row.name, row.packageId);
+        }
     }
 
     /** Record a row switching `(packageId, name)` off. */

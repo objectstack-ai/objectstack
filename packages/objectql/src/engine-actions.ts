@@ -144,6 +144,7 @@ export interface ExecuteActionOptions {
  */
 export interface ActionsHost {
   readonly actionActivation: ObjectQL['actionActivation'];
+  readonly actionActivationCluster: ObjectQL['actionActivationCluster'];
   readonly actions: ObjectQL['actions'];
   readonly packageActions: ObjectQL['packageActions'];
   readonly logger: ObjectQL['logger'];
@@ -633,7 +634,8 @@ export class ActionsFacet {
   }
 
   /** The body of `ObjectQL#setActionActive`; the method's docblock there is its contract. */
-  static async setActionActive(this: Pick<ActionsHost, 'actionActivation'>, row: ActionActivationRow, options?: ActionActivationWriteOptions): Promise<void> {
+  static async setActionActive(this: Pick<ActionsHost, 'actionActivation' | 'actionActivationCluster'>, row: ActionActivationRow, options?: ActionActivationWriteOptions): Promise<void> {
     await this.actionActivation.setActive(row, options);
+    this.actionActivationCluster.announce();
   }
 }

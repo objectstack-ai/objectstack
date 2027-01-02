@@ -34,8 +34,9 @@
  */
 
 import type { FlowParsed } from '@objectstack/spec/automation';
-import type { AutomationContext, FlowUnboundCause, Logger } from '@objectstack/spec/contracts';
-import { describeUnboundReason, hydrateFlowActivations, toggleFlow } from './flow-definitions.js';
+import type { AutomationContext, FlowUnboundCause, IPubSub, Logger } from '@objectstack/spec/contracts';
+import { MetadataActivationClusterSync } from '@objectstack/core';
+import { describeUnboundReason, hydrateFlowActivations, refreshFlowActivations, toggleFlow } from './flow-definitions.js';
 import { FlowSwitchOrder } from './flow-switch-order.js';
 import {
     describeDisabledFlow,
@@ -83,7 +84,9 @@ export class EnablementModule {
      * here, and each is load-bearing:
      *
      *   1. **It is a projection, not a source.** The only writers are
-     *      {@link hydrateFlowActivations} (boot, from the ledger) and
+     *      {@link hydrateFlowActivations} (boot, from the ledger),
+     *      {@link refreshFlowActivations} (from the ledger again, when
+     *      another replica may have written it) and
      *      {@link toggleFlow} (which writes the durable row FIRST and updates
      *      this only after that write succeeds). There is no path that changes
      *      this set without the ledger changing, so it cannot drift into being
@@ -165,6 +168,18 @@ export class EnablementModule {
      * interleave, so the row and the running state end on the same one.
      */
     private readonly flowSwitchOrder = new FlowSwitchOrder();
+
+    /**
+     * [ADR-0126 §4] The link from {@link flowLedgerDisabled} to the other
+     * replicas' projections: every write to {@link flowActivationStore} is
+     * announced on it, and a peer's write runs {@link refreshFlowActivations}.
+     * Idle until {@link attachFlowActivationPubSub}.
+     */
+    private readonly flowActivationCluster = new MetadataActivationClusterSync({
+        metadataType: 'flow',
+        refresh: (attached) => this.refreshFlowActivations(attached),
+        logger: () => this.logger,
+    });
 
     /** [#31696] The ledger binds {@link bindPackagelessActivation} has begun and not yet settled. */
     private readonly pendingFlowActivationBinds = new Set<Promise<void>>();
@@ -321,6 +336,34 @@ export class EnablementModule {
             flowSlotKeysOf: (...a) => this.flowSlotKeysOf(...a),
         };
         return hydrateFlowActivations.call(host);
+    }
+
+    /** `AutomationEngine#attachFlowActivationPubSub`; the method's docblock there is its contract. */
+    attachFlowActivationPubSub(pubsub: IPubSub, nodeId: string): () => void {
+        return this.flowActivationCluster.attach(pubsub, nodeId);
+    }
+
+    /** `AutomationEngine#resyncFlowActivationPubSub`; the method's docblock there is its contract. */
+    resyncFlowActivationPubSub(): Promise<void> {
+        return this.flowActivationCluster.resync();
+    }
+
+    /**
+     * Read the ledger again and follow it ({@link flowActivationCluster}). In
+     * turn with this engine's own switches, so rows read before one of them
+     * are never applied after it.
+     */
+    private refreshFlowActivations(attached: () => boolean): Promise<void> {
+        // The body lives in ./flow-definitions.ts (#25222).
+        return this.flowSwitchOrder.run(() => refreshFlowActivations.call({
+            flowActivationStore: this.flowActivationStore,
+            flowLedgerDisabled: this.flowLedgerDisabled,
+            flows: this.flows,
+            activateFlowTrigger: (...a) => this.activateFlowTrigger(...a),
+            deactivateFlowTrigger: (...a) => this.deactivateFlowTrigger(...a),
+            rejudgeSubflowCallers: (...a) => this.rejudgeSubflowCallers(...a),
+            logger: this.logger,
+        }, attached));
     }
 
 
@@ -710,6 +753,7 @@ export class EnablementModule {
             rejudgeSubflowCallers: (...a) => this.rejudgeSubflowCallers(...a),
             flowSlotName: (...a) => this.flowSlotName(...a),
             isSharedFlowKey: (...a) => this.isSharedFlowKey(...a),
+            announceFlowSwitch: () => this.flowActivationCluster.announce(),
         };
         return toggleFlow.call(host, name, enabled, caller);
     }
@@ -1157,6 +1201,7 @@ export class EnablementModule {
                     );
                     return;
                 }
+                this.flowActivationCluster.announce();
                 bound();
             })
             .finally(() => this.pendingFlowActivationBinds.delete(write));
