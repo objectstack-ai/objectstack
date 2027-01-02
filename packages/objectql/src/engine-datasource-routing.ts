@@ -95,6 +95,8 @@ export function getDriver(
   const binding = this.resolveDatasourceBinding(objectName);
 
   if (binding) {
+    // Before the driver is looked at: a connected datasource is as much a guess as the default one.
+    if (binding.refusal) throw binding.refusal();
     const driver = this.drivers.get(binding.datasource);
     if (driver) {
       // Debug lines kept at the DECISION they describe, but emitted here so
