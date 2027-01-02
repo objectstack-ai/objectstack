@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { attachObjectSortability } from '../column-sortability';
-import { defaultListViewSort, documentLineOrder, relatedLineOrder } from '../line-order';
+import { defaultListOrder, defaultListViewSort, documentLineOrder, relatedLineOrder } from '../line-order';
 
 const ID = { field: 'id', order: 'asc' };
 const def = (...names: string[]) => ({
@@ -100,6 +100,19 @@ describe('relatedLineOrder', () => {
     expect(relatedLineOrder({ fields: { ...lines.fields, order: { type: 'lookup', reference: 'sales_order' } } }, 'order', 'sales_order')).toBeUndefined();
     for (const [child, field, parent] of [[undefined, 'order', 'sales_order'], [lines, undefined, 'sales_order'], [lines, 'order', undefined]] as const) {
       expect(relatedLineOrder(child, field, parent)).toBeUndefined();
+    }
+  });
+});
+
+describe('defaultListOrder (objectstack#48156)', () => {
+  const sort = [{ field: 'amount', order: 'desc' }, { field: 'item', order: 'asc' }];
+  it('is the default list view\'s sort, less what the object as read by name does not sort by', () => {
+    expect(defaultListOrder({ ...def('amount', 'item'), list: { sort } })).toEqual(sort);
+    expect(defaultListOrder(def('item'), { ...def('amount', 'item'), list: { sort } })).toEqual([sort[1]]);
+  });
+  it('is none, never a made-up order, where the view declares none or nothing of it is left', () => {
+    for (const none of [def('created_at', 'position'), { ...def('created_at'), list: { sort } }, null, undefined]) {
+      expect(defaultListOrder(none)).toBeUndefined();
     }
   });
 });
