@@ -17,9 +17,9 @@
  * ADR-0021 D-C through `getReadScope`. A job seeker with NO grant of any kind
  * on `ats_employer_member` was answered `200 {"rows":[{"cnt":24}]}` where
  * `GET /api/v1/data/ats_employer_member` answered `403 PERMISSION_DENIED`, on
- * the same deployment, for the same principal. The memory driver refused the
- * identical request, because there the query falls through to the ObjectQL
- * engine and the engine applies all three layers in one place.
+ * the same deployment, for the same principal. Where the query falls through to
+ * the ObjectQL engine the identical request was refused, because the engine
+ * applies all three layers in one place.
  *
  * The exposure is not opt-in and an application cannot decline it: a
  * deployment with 0 datasets and 0 dashboards has the identical surface,
@@ -29,7 +29,7 @@
  * ## Why the fix is one gate at the door, not a layer per strategy
  *
  * Two strategies each enforcing their own copy of three layers is the CAUSE of
- * this defect, not its remedy — `driver-memory` is correct today precisely
+ * this defect, not its remedy — the ObjectQL path is correct precisely
  * because it hands the request to the engine and the engine applies the layers
  * once. So the admission question is asked HERE, at the service door, over the
  * same object set the read scope is resolved for, before any strategy is

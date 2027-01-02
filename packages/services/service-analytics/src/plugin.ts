@@ -119,8 +119,8 @@ type TemporalDriverSurface = Pick<
  * Read STRUCTURALLY rather than through `IDataDriver`, unlike
  * {@link TemporalDriverSurface} above, and the difference is deliberate: a
  * dialect is a property of the SQL driver FAMILY (`SqlDriver` and the three
- * drivers that extend it), not of every driver — the memory and mongo drivers
- * have no dialect to name, and a contract member they can only answer
+ * drivers that extend it), not of every driver — one that runs no SQL (OData)
+ * has no dialect to name, and a contract member it can only answer
  * `undefined` to declares a capability the platform does not have. The runtime
  * `typeof` guard below is what makes the read safe either way, and the value
  * is passed through verbatim: `text-match-sql.ts` normalises an unrecognised
@@ -1566,7 +1566,7 @@ export class AnalyticsServicePlugin implements Plugin {
      * drifting one knex spelling behind the driver's own emission sets.
      *
      * `undefined` on every tier that cannot answer — no data engine, a driver
-     * that names no dialect (memory, mongo), a throw — and `undefined` keeps
+     * that names no dialect (OData), a throw — and `undefined` keeps
      * the plain `LIKE`, which is exactly the pre-#15684 behaviour.
      *
      * [#16206] ⭐ A FIFTH tier that cannot answer, and the reason this is not a
@@ -1601,7 +1601,7 @@ export class AnalyticsServicePlugin implements Plugin {
      * single source of its bucketing and no second table lives here.
      *
      * `undefined` on every tier that cannot answer: no data engine, a driver
-     * without the member (memory, mongo), a granularity the driver leaves to
+     * without the member (OData), a granularity the driver leaves to
      * the engine's in-memory bucketing (it answers `null`), a throw. On
      * `undefined` the echo refuses the bucket (#21647): it prints a bucket in
      * no expression but the one answered here.
