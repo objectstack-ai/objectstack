@@ -20,9 +20,11 @@
  * Until the question has an answer, the object is refused with `503`, whether or
  * not the named database serves. ⛔ It is never served from either database on a
  * guess: a read would list nothing where there are records, and a write would
- * put a record where nobody looks for it. A refused request asks again, at most
- * once in {@link ASK_AGAIN_AFTER_MS}, so a failed read does not last until a
- * restart.
+ * put a record where nobody looks for it. While the question has no answer, a
+ * request asks again, at most once in {@link ASK_AGAIN_AFTER_MS}, so a failed
+ * read does not last until a restart. So does a request that is served: an
+ * object that stays for its records can have some in the named database too, and
+ * where every object stays, no request is refused that could ask ([#48309]).
  *
  * Nothing is stored: the records are the answer, so once somebody has moved
  * them, the next start follows the key. {@link settlePackageDatasource} asks,
@@ -69,7 +71,7 @@ export interface PackageDatasourcePlacement {
 /** The field the package doors answer. */
 type DefaultDatasourceNotFollowed = NonNullable<InstalledPackage['defaultDatasourceNotFollowed']>;
 
-/** How long a refused request waits before it asks again where the records are. */
+/** How long a request waits before it asks again where the records are. */
 const ASK_AGAIN_AFTER_MS = 5_000;
 
 /** A request for an object whose records' place is not known yet. Same code and status as a datasource that is down. */
@@ -107,7 +109,7 @@ interface Placement {
   readonly stays: Set<string>;
   /** Objects in none of the three sets that something asked for: their table may be owed since. */
   readonly refused: Set<string>;
-  /** When a refused request may ask the question again; unset while none was refused. */
+  /** When a request may ask the question again; unset while none was refused and no reading failed. */
   askAgainAt?: number;
   /** The log has said that the question failed, and it has not been answered since. */
   failureSaid?: boolean;
@@ -170,7 +172,10 @@ export function authoredPackageRoute(
   const known = held.packages.get(packageId);
   // An install that names another one is judged again before anything follows it.
   if (known?.datasource === datasource) {
-    if (known.stays.has(object.name)) return undefined;
+    if (known.stays.has(object.name)) {
+      askAgainWhenDue(registry, packageId, known);
+      return undefined;
+    }
     if (known.placed.has(object.name) || known.waiting.has(object.name)) return { datasource };
   }
   // Nobody asks about an external object, whose records are the remote's.
@@ -182,15 +187,18 @@ export function authoredPackageRoute(
 function refuseUnknownPlace(held: Held, registry: SchemaRegistry, packageId: string, datasource: string, object: string): Error {
   const placement = placementOf(held, packageId, datasource);
   placement.refused.add(object);
-  const now = Date.now();
-  if (placement.askAgainAt !== undefined && now >= placement.askAgainAt) {
-    // Not again while this one is under way.
-    placement.askAgainAt = Infinity;
-    void settlePackageDatasource(registry, packageId);
-  }
+  askAgainWhenDue(registry, packageId, placement);
   // The first one waits too: a start asks by itself once every object is registered.
-  placement.askAgainAt ??= now + ASK_AGAIN_AFTER_MS;
+  placement.askAgainAt ??= Date.now() + ASK_AGAIN_AFTER_MS;
   return new RecordsPlaceUnknownError(object);
+}
+
+/** Asks where the records are, beside the request that calls it, when the last question is open and long enough ago. */
+function askAgainWhenDue(registry: SchemaRegistry, packageId: string, placement: Placement): void {
+  if (placement.askAgainAt === undefined || Date.now() < placement.askAgainAt) return;
+  // Not again while this one is under way.
+  placement.askAgainAt = Infinity;
+  void settlePackageDatasource(registry, packageId);
 }
 
 /** Does the log already say why this package's objects are in the default database? */
@@ -351,7 +359,8 @@ function state(engine: PlacementEngine, id: string, placement: Placement, both: 
   const objects = [...stays].sort();
   const message = objects.length > 0
     ? `The records of ${named(objects)} are in the default database, so they stay there and '${datasource}' is not used for them. `
-      + `Move the records to '${datasource}' and restart to change that.`
+      + `To change that, stop every server process, move the records to '${datasource}', remove them from the default `
+      + 'database, and start again.'
     : refusedChange !== undefined
       ? `The package keeps '${datasource}' as its default datasource, because its records are there. To change it, move the `
         + 'records first, then install the package again.'

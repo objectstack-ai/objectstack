@@ -133,6 +133,7 @@ describe('[#48003] the default datasource of a package created at runtime', () =
     await a.create();
     const kept = (view: typeof a) => notFollowed(view.ql);
     expect(kept(a)).toMatchObject({ datasource: 'own_db', objects: ['own_note', 'own_task'], message: expect.stringContaining('stay there') });
+    expect(kept(a)!.message).toContain("stop every server process, move the records to 'own_db', remove them from the default database, and start again.");
     // The record is what every other reader of a package is handed.
     expect(a.ql.registry.getPackage(ID)).not.toHaveProperty('defaultDatasourceNotFollowed');
     await a.add('new');
@@ -355,6 +356,46 @@ describe('[#48003] the default datasource of a package created at runtime', () =
     await expect(a.titles()).rejects.toMatchObject(refused);
     await vi.waitFor(async () => expect(await a.titles()).toEqual([]));
     expect(notFollowed(a.ql)).toMatchObject({ objects: ['own_note', 'own_task'] });
+  }, TIMEOUT);
+
+  it('[#48309] every object has records in the default one, one has them in both, and its own database could not be read once: a request that is served asks again', async () => {
+    const b = await boot();
+    await b.create();
+    await b.install();
+    await b.object();
+    await b.object('own_task');
+    for (const object of ['own_note', 'own_task']) await b.add('left behind', object);
+    await own(b.ql).execute('CREATE TABLE own_note (id TEXT PRIMARY KEY, title TEXT, created_at TEXT, updated_at TEXT, created_by TEXT, updated_by TEXT)');
+    await own(b.ql).execute("INSERT INTO own_note (id, title) VALUES ('1', 'there')");
+    const broken = unreadable(own(b.ql));
+    await b.install('own_db');
+    expect(await b.titles()).toEqual(['left behind']);
+    expect(await b.titles('own_task')).toEqual(['left behind']);
+    expect(b.unread()).toHaveLength(1);
+
+    // Nothing is refused. Asked again after the pause, not with every request.
+    const before = broken.asked();
+    await b.titles();
+    expect(broken.asked()).toBe(before);
+    later();
+    await b.titles();
+    await vi.waitFor(() => expect(broken.asked()).toBeGreaterThan(before));
+    expect(b.unread()).toHaveLength(1);
+
+    broken.heal();
+    vi.mocked(Date.now).mockReturnValue(Date.now() + 6_000);
+    await b.titles();
+    await vi.waitFor(async () => expect(await b.titles()).toEqual(['there']));
+    await b.add('new');
+    expect(await stored(own(b.ql))).toEqual(['there', 'new']);
+    expect(await stored(b.main)).toEqual(['left behind']);
+    expect(await b.titles('own_task')).toEqual(['left behind']);
+
+    // Answered: no request asks any more.
+    const settled = vi.spyOn(own(b.ql), 'listPhysicalColumns');
+    vi.mocked(Date.now).mockReturnValue(Date.now() + 60_000);
+    await b.titles('own_task');
+    expect(settled).not.toHaveBeenCalled();
   }, TIMEOUT);
 
   it('its place is known already, and the default one cannot be read from then on: served as before', async () => {
