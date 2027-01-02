@@ -249,3 +249,17 @@ describe('rls.zod.ts @example — the schema documents only predicates that comp
     expect(matchesFilterCondition({}, filter as FilterCondition)).toBe(false);
   });
 });
+
+describe('[#47569] a yes/no field that stands alone is supported when the declared columns say so', () => {
+  const fields = { active: { type: 'boolean' }, starred: { type: 'toggle' }, title: { type: 'text' } };
+
+  it.each(['active', 'record.active', '!record.starred', "!(active || title = 'x')"])('%s', (predicate) => {
+    expect(isSupportedRlsExpression(predicate, { fields })).toBe(true);
+    expect(isSupportedRlsExpression(predicate, { fields: new Map(Object.entries(fields)) })).toBe(true);
+    expect(isSupportedRlsExpression(predicate), 'no columns at hand').toBe(false);
+  });
+
+  it.each(['title', '!record.title', 'ghost', 'record.account.active', 'active && title'])('%s is not', (predicate) => {
+    expect(isSupportedRlsExpression(predicate, { fields })).toBe(false);
+  });
+});

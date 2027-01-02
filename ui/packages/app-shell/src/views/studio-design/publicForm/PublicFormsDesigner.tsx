@@ -38,7 +38,10 @@ import { emitMetadataRefresh } from '../../../assistant/assistantBus.js';
 import { useDiscardQuestion } from '../../../chrome/DiscardQuestion.js';
 import { useRegisterUnsavedEdits } from '../../../chrome/unsavedEdits.js';
 import { usePublicFormLiveQuestion } from '../../../preview/PublicFormLiveQuestion.js';
-import { t, tFormat, useMetadataLocale } from '../../metadata-admin/i18n.js';
+import { isDraftVersionConflict, loadDraftPinSchemas, publishedPinOf } from '../../metadata-admin/draftVersionGuard.js';
+import { t, tFormat, translateMetadataType, useMetadataLocale } from '../../metadata-admin/i18n.js';
+import { sayWhatCameIn, useLiveClash } from '../../metadata-admin/LiveClashDialog.js';
+import { putTogether, refusedTogether, type LiveDocument } from '../../metadata-admin/liveMerge.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { useMetadataAreaHost } from '../../metadata-admin/metadataAreaHost.js';
 import { declaredOverrideOf, overrideDraftBody } from '../customizeOverride.js';
@@ -100,6 +103,12 @@ interface OpenForm {
   hasDraft: boolean;
   /** Where its draft is read and written: a package id, or `null` before the ensure door names the pair. */
   at: string | null;
+  /**
+   * [ADR-0171 D5] The published form, as the editor would write it, that the
+   * buffer holds everything of: what goes live after it comes in at a save and
+   * at a publish. `null` for a new form, and for an installed app's.
+   */
+  live: LiveDocument | null;
   model: PublicFormModel;
   dirty: boolean;
 }
@@ -133,6 +142,15 @@ export interface FormItemEditorProps {
   objects?: readonly FormEditorObject[];
   /** The address of the anonymous form route (`useHref('/f')`), for the address preview. */
   formRoute?: string;
+}
+
+/** [ADR-0171 D5] The published form of the layered read `layers`, as the editor would write it with nothing edited, and its version. */
+async function liveFormOf(name: string, layers: FormDoc): Promise<LiveDocument> {
+  const doc: FormDoc = isDoc(layers.effective) ? layers.effective : isDoc(layers.code) ? layers.code : {};
+  return {
+    body: publicFormItemOf(publicFormModelOf({ ...doc, name }), doc),
+    pin: publishedPinOf(await loadDraftPinSchemas(), layers),
+  };
 }
 
 /** The address prefix shown before the slug. */
@@ -278,6 +296,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
       const at = addressOf(owner);
       // The form as it stands: read at its own address, else at the package that serves it.
       let layers = await client.layered<FormDoc>(FORM_TYPE, formName, at ? { packageId: at } : owner ? { packageId: owner } : {});
+      const live = readOnly ? null : await liveFormOf(formName, layers);
       if (!isDoc(layers.effective) && !isDoc(layers.code) && !isDoc((layers as FormDoc).draft) && owner) {
         layers = await client.layered<FormDoc>(FORM_TYPE, formName, { packageId: owner });
       }
@@ -290,11 +309,12 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
         owner,
         hasDraft: !!draft,
         at,
+        live,
         model: publicFormModelOf({ ...stored, name: formName }),
         dirty: false,
       };
     },
-    [client, addressOf, locale],
+    [client, addressOf, locale, readOnly],
   );
 
   const openForm = React.useCallback(
@@ -327,7 +347,8 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     if (!from || from.base === null) return;
     void readForm(from.name, from.owner).then(
       (next) => {
-        const same = next.hasDraft === from.hasDraft && JSON.stringify(next.base) === JSON.stringify(from.base);
+        const said = (form: OpenForm) => JSON.stringify([form.hasDraft, form.base, form.live]);
+        const same = said(next) === said(from);
         if (!same) setOpen((now) => (now === from ? next : now));
       },
       () => undefined,
@@ -368,18 +389,19 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
    * it stands at save time, not as it stood when the form was opened: the
    * served item when there is one, else the draft or the shipped document; a
    * form never stored keeps what the editor made. Throws when it cannot be
-   * read, so nothing is written on a guess.
+   * read, so nothing is written on a guess. `live` is what is published now.
    */
-  const storedNow = async (form: OpenForm): Promise<{ enabled: boolean; allowAnonymous: boolean; draft: FormDoc | null }> => {
+  const storedNow = async (form: OpenForm): Promise<{ enabled: boolean; allowAnonymous: boolean; draft: FormDoc | null; live: LiveDocument | null }> => {
     // A form never stored: nothing to read yet.
     if (form.base === null && !form.hasDraft) {
-      return { enabled: form.model.enabled, allowAnonymous: form.model.allowAnonymous, draft: null };
+      return { enabled: form.model.enabled, allowAnonymous: form.model.allowAnonymous, draft: null, live: null };
     }
     const sharingIn = (doc: unknown): FormDoc | undefined => (isDoc(doc) && isDoc(doc.sharing) ? doc.sharing : undefined);
     const read = async (at: string | null) => client.layered<FormDoc>(FORM_TYPE, form.name, at ? { packageId: at } : {});
     const where = form.at ?? form.owner;
     const reads = [(await read(where)) as FormDoc];
     const draft = isDoc(reads[0].draft) ? (reads[0].draft as FormDoc) : null;
+    const live = form.live && (await liveFormOf(form.name, reads[0]));
     // Saved at a customization package: the served item may be read at the package that ships it.
     if (!isDoc(reads[0].effective) && form.owner && form.owner !== where) reads.push((await read(form.owner)) as FormDoc);
     const first = (layer: 'effective' | 'draft' | 'code') => reads.map((r) => sharingIn(r[layer])).find((v) => v !== undefined);
@@ -387,11 +409,22 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     if (sharing === undefined) {
       // A form with no sharing at all (one an action opens) has no switch to keep.
       const anyDoc = reads.some((r) => isDoc(r.effective) || isDoc(r.draft) || isDoc(r.code));
-      if (anyDoc && !form.model.public) return { enabled: form.model.enabled, allowAnonymous: form.model.allowAnonymous, draft };
+      if (anyDoc && !form.model.public) return { enabled: form.model.enabled, allowAnonymous: form.model.allowAnonymous, draft, live };
       throw new Error(tFormat('engine.studio.publicForms.unreadable', locale, { name: form.model.title || form.name }));
     }
-    return { enabled: sharing.enabled === true, allowAnonymous: sharing.allowAnonymous === true, draft };
+    return { enabled: sharing.enabled === true, allowAnonymous: sharing.allowAnonymous === true, draft, live };
   };
+
+  /**
+   * [ADR-0171 D5] `body` with what went live since the editor read the form
+   * put in, or `null` when its author, asked about what both changed, goes on
+   * editing: nothing is written then.
+   */
+  const clash = useLiveClash(locale);
+  const together = async (form: OpenForm, body: FormDoc, live: LiveDocument | null) =>
+    form.live && live
+      ? putTogether(form.live, body, async () => live, (asked) => clash.ask({ ...asked, type: FORM_TYPE, name: form.model.title || form.model.name }))
+      : { body, live: form.live };
 
   /** Where a save lands, and the body it writes. */
   const writeTarget = async (model: PublicFormModel): Promise<{ packageId: string; body: FormDoc }> => {
@@ -410,6 +443,16 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     return { packageId: pair, body: declared };
   };
 
+  /** Sends the form `sent`, which is `edit` and what went live since: refused, what came in is said too. */
+  const sending = async (edit: FormDoc, sent: FormDoc, send: () => Promise<unknown>): Promise<void> => {
+    try {
+      await send();
+    } catch (err) {
+      refusedTogether(err, edit, sent, (mine, both) => sayWhatCameIn(FORM_TYPE, mine, both, locale, true));
+      throw err;
+    }
+  };
+
   /** A refusal of the server, in the editor's words where it has some (a clash, a pending draft). */
   const refusalText = (err: unknown): string => {
     // The address clash the editor's own check missed (another form took the address after it was read).
@@ -425,22 +468,28 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     try {
       const now = await storedNow(open);
       const target = await writeTarget({ ...open.model, enabled: now.enabled, allowAnonymous: now.allowAnonymous });
-      await client.save(FORM_TYPE, open.model.name, target.body, {
-        mode: 'draft',
-        packageId: target.packageId,
-        surface: 'studio',
-        // A form nobody has drafted yet: a draft written meanwhile is never overwritten.
-        ...(open.hasDraft ? {} : { ifNoneMatch: '*' }),
-      } as never);
-      const saved = publicFormModelOf({ ...target.body, name: open.model.name });
+      const put = await together(open, target.body, now.live);
+      if (!put) return;
+      await sending(target.body, put.body, () =>
+        client.save(FORM_TYPE, open.model.name, put.body, {
+          mode: 'draft',
+          packageId: target.packageId,
+          surface: 'studio',
+          // A form nobody has drafted yet: a draft written meanwhile is never overwritten.
+          ...(open.hasDraft ? {} : { ifNoneMatch: '*' }),
+        } as never),
+      );
+      const saved = publicFormModelOf({ ...put.body, name: open.model.name });
       setOpen({
         ...open,
         at: target.packageId,
+        live: put.live,
         hasDraft: true,
         dirty: false,
-        base: target.body,
-        model: { ...open.model, addressOptional: saved.addressOptional, enabled: saved.enabled, allowAnonymous: saved.allowAnonymous },
+        base: put.body,
+        model: put.body === target.body ? { ...open.model, addressOptional: saved.addressOptional, enabled: saved.enabled, allowAnonymous: saved.allowAnonymous } : saved,
       });
+      if (put.body !== target.body) sayWhatCameIn(FORM_TYPE, target.body, put.body, locale);
       onDraftSaved?.({ type: FORM_TYPE, name: open.model.name });
       toast.success(tFormat('engine.studio.publicForms.saved', locale, { name: open.model.title || open.model.name }));
       setListNonce((n) => n + 1);
@@ -476,17 +525,35 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
       const { enabled, allowAnonymous, draft } = now;
       if (!draft) throw new Error(tFormat('engine.studio.publicForms.unreadable', locale, { name: open.model.title || open.model.name }));
       const draftSharing: FormDoc = isDoc(draft.sharing) ? draft.sharing : {};
-      if (open.model.public && ((draftSharing.enabled === true) !== enabled || (draftSharing.allowAnonymous === true) !== allowAnonymous)) {
-        const body: FormDoc = { ...authorableForm(draft), sharing: { ...draftSharing, enabled, allowAnonymous } };
-        await client.save(FORM_TYPE, open.model.name, body, { mode: 'draft', packageId: open.at, surface: 'studio' } as never);
-      }
-      await client.publish(FORM_TYPE, open.model.name, { packageId: open.at });
+      const switched = open.model.public && ((draftSharing.enabled === true) !== enabled || (draftSharing.allowAnonymous === true) !== allowAnonymous);
+      const mine: FormDoc = switched ? { ...authorableForm(draft), sharing: { ...draftSharing, enabled, allowAnonymous } } : authorableForm(draft);
+      // ADR-0171 D5 — nor does it take back what went live since the draft was made.
+      const put = await together(open, mine, now.live);
+      if (!put) return;
+      const { at } = open;
+      await sending(mine, put.body, async () => {
+        if (switched || put.body !== mine) {
+          await client.save(FORM_TYPE, open.model.name, put.body, { mode: 'draft', packageId: at, surface: 'studio' } as never);
+        }
+        await client.publish(FORM_TYPE, open.model.name, { packageId: at, ...(put.live?.pin ?? {}) });
+      });
       toast.success(tFormat('engine.studio.publicForms.published', locale, { name: open.model.title || open.model.name }));
-      setOpen({ ...open, hasDraft: false, owner: open.owner ?? open.at });
+      if (put.body !== mine) sayWhatCameIn(FORM_TYPE, mine, put.body, locale);
+      setOpen({
+        ...open,
+        hasDraft: false,
+        owner: open.owner ?? open.at,
+        base: put.body,
+        // The version it went live as is read at the next save, if the pulse below does not bring it first.
+        live: put.live && { body: put.body, pin: null },
+        model: put.body === mine ? open.model : publicFormModelOf({ ...put.body, name: open.model.name }),
+      });
       emitMetadataRefresh();
       setListNonce((n) => n + 1);
     } catch (err) {
-      setNotice(refusalText(err));
+      // Something went live between the look and the publish: the draft is as it was, and the next one holds it.
+      const moved = isDraftVersionConflict(err) && { type: translateMetadataType(FORM_TYPE, locale), name: open.model.title || open.model.name };
+      setNotice(moved ? tFormat('engine.draftConflict.notSaved', locale, moved) : refusalText(err));
     } finally {
       setBusy(null);
     }
@@ -567,7 +634,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     if (!creating || !creating.object || !creating.title.trim() || createProblem || nameTaken) return;
     const model = newPublicFormModel(creating.object, creating.title.trim(), creating.slug, objectDef);
     setCreating(null);
-    setOpen({ name: model.name, base: null, owner: null, hasDraft: false, at: readOnly ? null : packageId, model, dirty: true });
+    setOpen({ name: model.name, base: null, owner: null, hasDraft: false, at: readOnly ? null : packageId, live: null, model, dirty: true });
   };
 
   // A new form starts with the fields its object requires, once the object is read.
@@ -1134,6 +1201,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
       </div>
       {discardQuestion.dialog}
       {liveQuestion.dialog}
+      {clash.dialog}
     </div>
   );
 }

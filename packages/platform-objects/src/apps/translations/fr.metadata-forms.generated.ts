@@ -176,6 +176,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Champ de montant",
         helpText: "Le champ de l'enfant (numérique ou devise) que le tableau totalise sous ses lignes, dans les formulaires du parent et l'état de modification de la page d'enregistrement. Non défini : aucun total. Autorisé uniquement avec Liste associée."
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "Motif de modification pendant l'approbation",
+        helpText: "Une approbation verrouille l'enregistrement et ses lignes maître-détail, mais pas les lignes d'un tableau lié par un champ de recherche. Si c'est voulu ici, indiquez pourquoi : la vérification affiche alors votre motif sous forme de note au lieu d'un avertissement. Ce champ ne verrouille rien. Toute personne pouvant lire la définition de l'objet peut lire ce texte. Autorisé uniquement avec Liste associée."
+      },
       "fieldGroups.collapse": {
         label: "Réduire",
         helpText: "Indique si la section peut être réduite. Le formulaire de saisie applique le réglage tel quel. Sur la page d’enregistrement par défaut, le lecteur peut réduire chaque groupe titré ; le réglage n’y fixe que l’état initial : Collapsed commence réduit, les autres ouverts. Non défini : non.",
@@ -3302,8 +3306,17 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Reporter",
         helpText: "Envoie la valeur de l'enregistrement telle quelle : affichée en lecture seule, jamais modifiée, toujours envoyée. Nécessite Valeur par défaut issue de la ligne."
       },
+      "params.visibleWhen": {
+        label: "Visible si",
+        helpText: "Demander cette saisie uniquement tant que la condition est vraie pour ce qui est saisi dans la boîte de dialogue, par ex. record.reason == 'duplicate'. Masquée, elle n’est pas obligatoire et sa valeur n’est pas envoyée."
+      },
+      "params.requiredWhen": {
+        label: "Obligatoire si",
+        helpText: "Exiger une valeur tant que la condition est vraie pour ce qui est saisi dans la boîte de dialogue, par ex. record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "Visible si"
+        label: "Qui la voit",
+        helpText: "Proposer cette saisie uniquement si la condition est vraie pour la personne ou la page, par ex. 'admin' in current_user.positions. Elle ne peut pas lire les autres saisies."
       },
       "params.requiresFeature": {
         label: "Fonctionnalité requise",
@@ -4220,7 +4233,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Capacités",
-        helpText: "Ce que le script peut utiliser : api.read, api.write, api.transaction, crypto.uuid, log, email.send ou activity.append."
+        helpText: "Ce que le script peut utiliser : api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append ou calendar.read."
       },
       "body.memoryMb": {
         label: "Limite de mémoire (Mo)",

@@ -430,6 +430,20 @@ describe('a toolbar change writes no view (objectui#12418); what it changes is a
     await waitFor(() => expect(listProps.schema.columnState).toEqual({ order: ['amount', 'id', 'name'], widths: { amount: 120 } }));
   });
 
+  it('a header drag names a column the view declares `hidden: true` too, until the reader shows it (objectstack#39768)', async () => {
+    const columns = [{ field: 'id' }, { field: 'name', hidden: true }, { field: 'amount' }];
+    mount(makeDataSource({ ...SAVED_ROW, columns }), SAVED_ID);
+    await listReady();
+
+    act(() => listProps.onColumnStateChange({ order: ['amount', 'id'] }));
+    await waitFor(() => expect(draftOf(SAVED_ID).columnOrder).toEqual(['amount', 'id', 'name']));
+    // Shown again, it stands where the order put it, and the next drag moves it.
+    act(() => listProps.onHiddenFieldsChange([]));
+    await waitFor(() => expect(listProps.schema.columnState).toEqual({ order: ['amount', 'id', 'name'] }));
+    act(() => listProps.onColumnStateChange({ order: ['name', 'amount', 'id'] }));
+    await waitFor(() => expect(draftOf(SAVED_ID).columnOrder).toEqual(['name', 'amount', 'id']));
+  });
+
   it('the schema-level sort relay is the same draft write', async () => {
     const ds = makeDataSource();
     const layout = makeLayout();
@@ -721,6 +735,18 @@ describe('the density stays the reader\'s; the hidden fields are the draft\'s (o
     expect(layout.writes).toEqual([]);
     expect(draftOf().hiddenFields).toEqual(['name']);
     expect(listProps.schema.hiddenFields).toEqual(['name']);
+  });
+
+  // objectstack#48000 — the list tells a choice from none by this: the view's
+  // own value in both places is no choice, also when a choice names the same.
+  it('the list is handed one and the same hidden fields twice until the reader chose, and another list after', async () => {
+    mount(makeDataSource());
+    await listReady();
+    expect(listProps.schema.hiddenFields).toBe(listProps.viewDefaults.hiddenFields);
+
+    act(() => listProps.onHiddenFieldsChange([...AUTHORED_HIDDEN]));
+    expect(listProps.schema.hiddenFields).toEqual(listProps.viewDefaults.hiddenFields);
+    expect(listProps.schema.hiddenFields).not.toBe(listProps.viewDefaults.hiddenFields);
   });
 
   const STORED = { perView: { [SYSTEM_ID]: { rowHeight: 'compact' } } };

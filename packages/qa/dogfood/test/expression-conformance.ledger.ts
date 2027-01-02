@@ -399,7 +399,17 @@ export const EXPRESSION_SURFACE: ExprSurface[] = [
     // inside the field widgets.
     dialect: 'cel', mode: 'interpret', state: 'enforced', failPolicy: 'fail-soft-log',
     enforcement: 'console (objectui) ActionParamDialog → paramToField → SelectField / MultiSelectField / RadioField / CheckboxesField → useCascadingOptions → resolveCascadingOptions (core/evaluator/optionRules.ts) → evalFieldPredicate → @objectstack/formula celEngine (interpret), evaluated per OPTION against the live param bag + current_user; a value no longer offered is dropped from the param. UI gating only — `enforceActionParams` (ADR-0104 D2) validates the submitted value against the declared option VALUES and does not evaluate this predicate, so access-control gating must also be enforced by the action body / permissions',
-    covers: ['ui/action.zod.ts:ActionParamSchema.visibleWhen'],
+    covers: ['ui/action.zod.ts:actionParamOptionCondition.visibleWhen'],
+  },
+  {
+    id: 'cel-action-param-condition',
+    summary: "action param asked for / required by what is entered in the dialog (params[].visibleWhen, params[].requiredWhen)",
+    dialect: 'cel', mode: 'interpret', state: 'enforced', failPolicy: 'fail-closed',
+    enforcement:
+      'one judge, `judgeActionParamConditions` (@objectstack/formula, `action-param-conditions.ts`), over the submitted values as `record` plus `current_user` (id, positions, isPlatformAdmin, organizationId). Server: `enforceActionParams` (runtime/action-execution.ts) before the action runs, for REST, the console and an agent alike: a value for a param that is not asked for is refused, a required one that is missing is refused. Console: `askedActionParams` (app-shell ActionParamDialog) and `askedBulkParams` (plugin-grid resolveBulkActions) ask the same function. BUILD-TIME GATE: lint/action-param-conditions.ts',
+    covers: ['ui/action.zod.ts:ActionParamSchema.visibleWhen', 'ui/action.zod.ts:ActionParamSchema.requiredWhen'],
+    proof: 'packages/runtime/src/action-param-conditions-47671.test.ts',
+    note: 'The two keys fault in opposite directions (ADR-0137). `visibleWhen` ASKS for the param on a fault (D3), so no value is lost to a broken condition, and a static `required` then holds. `requiredWhen` refuses the submit and names the param (D2), which is the `fail-closed` above.',
   },
   {
     id: 'cel-bulk-action-visible',

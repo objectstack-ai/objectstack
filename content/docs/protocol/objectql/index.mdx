@@ -136,7 +136,7 @@ const query: QueryAST = {
   // `expand`, which resolves THROUGH the foreign key, so `owner_id` has to stay
   // in the projection.
   fields: ['company_name', 'industry', 'owner_id'],
-  expand: { owner_id: { object: 'user', fields: ['name'] } },
+  expand: { owner_id: { object: 'sys_user', fields: ['name'] } },
   orderBy: [{ field: 'created_at', order: 'desc' }],
   limit: 10
 };
@@ -154,7 +154,7 @@ LIMIT 10;
 
 -- …then `expand` is a second, batched read on the related object — driver-agnostic,
 -- not a JOIN the driver renders:
-SELECT id, name FROM "user" WHERE id IN (…the owner_ids of the page above);
+SELECT id, name FROM sys_user WHERE id IN (…the owner_ids of the page above);
 ```
 
 ### 4. Validation: Business Rules as Data

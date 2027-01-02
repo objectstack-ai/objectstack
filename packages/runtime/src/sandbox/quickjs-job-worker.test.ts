@@ -37,7 +37,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => rmSync(workdir, { recursive: true, force: true }));
 
-const ALL = ['api.read', 'api.write', 'api.transaction', 'log', 'crypto.uuid', 'email.send'] as const;
+const ALL = ['api.read', 'api.write', 'api.transaction', 'log', 'crypto.uuid', 'email.send', 'calendar.read'] as const;
 const NOTHING: ScriptContext = { input: undefined };
 
 function job(source: string, ctx: ScriptContext = NOTHING, over: { timeoutMs?: number; capabilities?: string[] } = {}): Promise<ScriptResult> {
@@ -229,6 +229,36 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
       isSandboxError: true, message: "job 'nightly' threw: InternalError: out of memory (its memory limit is 32 MB)", own: { innerMessage: 'InternalError: out of memory' },
     });
     expect(onWorker[1]).toMatchObject({ isSandboxError: true, own: { code: 'VALIDATION_FAILED', status: 400, fields: invalid.fields }, fromHost: true });
+  });
+
+  it('reads the working calendar on the server thread, and the refusal of a span keeps the two days it is maintained for', async () => {
+    const asked: unknown[] = [];
+    const ctx: ScriptContext = {
+      input: undefined,
+      workCalendar: {
+        workingDays: async (input) => {
+          asked.push(input);
+          // adr0112-ok: D6b — a calendar's persisted `code` column, not an error code
+          if (asked.length % 2 === 0) return { code: 'standard', days: ['2027-12-30', '2027-12-31'] };
+          throw Object.assign(new Error('not that far'), {
+            code: 'ERR_WORK_CALENDAR_NOT_MAINTAINED', status: 400, calendar: 'secret', maintained_from: '2027-01-01', maintained_through: '2027-12-31',
+          });
+        },
+      },
+    };
+    const source = `const span = { from: '2027-12-30', through: '2028-01-03' };
+      try { return await ctx.workCalendar.workingDays(span); }
+      catch (e) { return { keys: Object.keys(e).sort(), from: e.maintained_from, ...await ctx.workCalendar.workingDays({ ...span, through: e.maintained_through }) }; }`;
+    const onWorker = await job(source, ctx);
+    expect(jobWorkersStarted()).toBe(1);
+    configureJobWorkerEntry('in-process');
+    const inProcess = await job(source, ctx);
+    expect(onWorker.value).toEqual({
+      // adr0112-ok: D6b — a calendar's persisted `code` column, not an error code
+      keys: ['code', 'maintained_from', 'maintained_through', 'message', 'name', 'status'], from: '2027-01-01', code: 'standard', days: ['2027-12-30', '2027-12-31'],
+    });
+    expect(inProcess.value).toEqual(onWorker.value);
+    expect(asked.slice(0, 2)).toEqual([{ from: '2027-12-30', through: '2028-01-03' }, { from: '2027-12-30', through: '2027-12-31' }]);
   });
 
   it('a transaction stays on the server thread: its own context serves the calls, and its own handle closes it', async () => {

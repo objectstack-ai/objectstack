@@ -99,6 +99,7 @@
 
 import type { AdminActor } from './admin-user-endpoints.js';
 import { emitAuthSessionAuditEvent, type AuthEventAuditSurface, type SignInClientFingerprint } from './auth-session-audit.js';
+import { hasOtherWayIn } from './directory-hold.js';
 import { PLATFORM_IDP_PROVIDER_ID, writeUnlinkTombstone, type LinkingDbAdapter } from './implicit-account-linking.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { sendIdentityUnlinkNotice, type IdentityUnlinkMessagingSurface } from './identity-unlink-notice.js';
@@ -233,7 +234,8 @@ export async function runAdminUnlinkAccount(
       `This is the hosting platform's own sign-in for the person; it is managed by the platform, not removed here. ${NOTHING_CHANGED}`,
     );
   }
-  if (accounts.length <= 1) {
+  // A held binding is no way in (ADR-0166 D8 rule 10).
+  if (accounts.length <= 1 || !(await hasOtherWayIn(deps.getDataEngine() as never, userId, accountId))) {
     return conflict(
       'last_sign_in_method',
       `This is the person's only way to sign in; removing it would leave them unable to sign in. ${NOTHING_CHANGED}`,

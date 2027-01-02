@@ -9,9 +9,10 @@
 // Loaded by the code under test with `import()`: paid here, never inside a test's own clock.
 import '@objectstack/spec/kernel';
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 import { describe, expect, it } from 'vitest';
 import type { TranslationItemClient } from './metadata-admin/translationItemWrite';
-import { editHeld, NO_PENDING_TEXTS, pendingMatches, readHeldTexts, shownHeld, splitStagedHeld, writeHeldTexts } from './ownItemTexts';
+import { editHeld, NO_PENDING_TEXTS, pendingMatches, readHeldTexts, shownHeld, splitStagedHeld, textsAsSaved, writeHeldTexts } from './ownItemTexts';
 
 const COPY = 'com.example.crm-copy';
 type Body = Record<string, any>;
@@ -128,6 +129,17 @@ describe.each(CASES)('the name of $type at $slot in a copied app (objectstack#47
     expect(saved).toEqual(['crm_zh_cn']);
     expect(read(live.get('crm_zh_cn'), path)).toBe('新名');
     expect(live.get('crm_en')).toEqual(items()[0]);
+  });
+
+  it('saved under a name somebody else gave it, its translation in the source language is that one (ADR-0171 D5)', async () => {
+    const theirs = at.rename(at.doc, 'Theirs');
+    for (const [language, tag, stored] of [['en', 'crm_en', 'Theirs'], ['zh-CN', 'crm_zh_cn', 'Mine']] as const) {
+      const { client, live } = server(items());
+      const held = (await readHeldTexts(client, { type: at.type, name: at.name, packageId: COPY, language, doc: at.doc }, LOCALES))!;
+      const { pending } = editHeld({ doc: at.doc, pending: NO_PENDING_TEXTS }, at.rename(at.doc, 'Mine'), held);
+      await writeHeldTexts(client, COPY, held, textsAsSaved(theirs, pending, held), { pendingDraft: 'pending' });
+      expect(read(live.get(tag), path)).toBe(stored);
+    }
   });
 
   it('CONTROL: with no stored translation the name is the item’s own, in either language', async () => {

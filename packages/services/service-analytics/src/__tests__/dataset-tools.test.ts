@@ -1589,7 +1589,7 @@ describe('[#47686] list_datasets no_measure — what is missing may be hidden', 
 
   it('a caller the measure is withheld from and one nothing is withheld from read the same bytes', async () => {
     const notes = new Set<string>();
-    for (const { locale } of FOUR_LOCALES) {
+    for (const { locale = 'en' } of FOUR_LOCALES) {
       // `deal value` names a measure u_rep may not see; 库存周转 names nothing for anybody.
       const withheld = await noteOf('deal value', { ...REP, locale } as ExecutionContext);
       expect(withheld).toBe(await noteOf('库存周转', { ...ADMIN, locale } as ExecutionContext));
@@ -1892,6 +1892,73 @@ describe('[#34919] list_datasets nextStep — an incomplete catalogue says so (N
   });
 });
 
+describe('list_datasets with terms: a dataset the terms lead to nothing in comes back short', () => {
+  async function ask(input: Record<string, unknown>, ctx: ExecutionContext = ADMIN, load: () => Promise<unknown> = loadCrm) {
+    const { service } = await bootWired();
+    const out = await service.datasetTools({ loadDatasets: load as never }).listDatasets(input, ctx);
+    expect(ListDatasetsOutputSchema.parse(out)).toEqual(out);
+    // `shortNote` is there exactly when an entry is short.
+    expect('shortNote' in out).toBe(out.datasets.some((d) => d.short !== undefined));
+    return out;
+  }
+  const shortNames = (out: ListOut) => out.datasets.filter((d) => d.short !== undefined).map((d) => d.name);
+  const SHORT_LINE_ITEMS = {
+    name: 'crm_line_item_metrics',
+    label: 'Line Item Metrics',
+    object: 'crm_opportunity_line_item',
+    short: { measures: ['Line Amount', 'Quantity'] },
+    dimensions: [],
+    measures: [],
+    matches: [],
+  };
+
+  it('the matched dataset is the entry a call without terms lists; the other keeps its object and its measures\' labels', async () => {
+    const whole = await ask({});
+    expect(shortNames(whole)).toEqual([]);
+    const out = await ask({ terms: ['商机数'] });
+    expect(out.datasets).toEqual([{ ...whole.datasets[0], matches: [{ term: '商机数', member: 'measures.opp_count', matchedOn: 'synonym' }] }, SHORT_LINE_ITEMS]);
+  });
+
+  it('a match on a dimension alone keeps its dataset whole: the answer may be grouped by it', async () => {
+    const out = await ask({ terms: ['product'] });
+    expect(shortNames(out)).toEqual(['crm_opportunity_metrics']);
+    expect(out.datasets[1].dimensions.map((d) => d.name)).toEqual(['product']);
+  });
+
+  it('a dataset with a candidate is whole, so the question can list what each reading is', async () => {
+    const out = await ask({ terms: ['明细'] });
+    expect(out.nextStep!.decision).toBe('candidates_only');
+    expect(shortNames(out)).toEqual(['crm_opportunity_metrics']);
+  });
+
+  it('a term that leads nowhere leaves the client the object and the measures of every dataset, for the line the fallback adds', async () => {
+    const out = await ask({ terms: ['库存周转'] });
+    expect(out.nextStep!.decision).toBe('no_measure');
+    expect(out.datasets.map((d) => [d.name, d.object, d.short!.measures])).toEqual([
+      ['crm_opportunity_metrics', 'crm_opportunity', ['Opportunities', 'Total Amount', 'Avg Deal Size']],
+      ['crm_line_item_metrics', 'crm_opportunity_line_item', ['Line Amount', 'Quantity']],
+    ]);
+  });
+
+  it('a short entry says that members are withheld and names none of them', async () => {
+    const [pipeline] = (await ask({ terms: ['库存周转'] }, ME, loadSaved)).datasets;
+    expect(pipeline.membersWithheld).toBe(true);
+    expect(pipeline.short).toEqual({ measures: ['营收', 'Deals'] });
+    expect(JSON.stringify(pipeline)).not.toMatch(/Margin|Secret/);
+  });
+
+  it('an empty list of terms asks for the whole catalogue', async () => {
+    expect(shortNames(await ask({ terms: [] }))).toEqual([]);
+  });
+
+  it('the note names the call that lists every entry whole, in each language the next step is written in', async () => {
+    const notes = [];
+    for (const ctx of FOUR_LOCALES) notes.push((await ask({ terms: ['商机数'] }, ctx)).shortNote!);
+    expect(new Set(notes).size).toBe(FOUR_LOCALES.length);
+    for (const note of notes) for (const word of ['`short`', 'list_datasets', 'terms']) expect(note).toContain(word);
+  });
+});
+
 describe('[#34919] the sentences are in the caller\'s language, by the user-text ladder', () => {
   it('reads the request locale, then the workspace default, through the platform locale table; en below both', () => {
     expect(datasetToolSentenceLocale(['zh-CN'])).toBe('zh-Hans');
@@ -2009,6 +2076,58 @@ describe('[#47750] query_dataset sourceLine — the currency of a measure that i
     const { line } = await ask(async () => null, ADMIN, ['booked', 'size_ratio']);
     expect(line).toMatch(/Booked\W+CNY\W+Size ratio \(dataset/);
   });
+});
+
+/**
+ * [#48112] "None set" is said once for several measures, so it no longer takes
+ * the filter's room, and the closing words stand whole. The words are read out
+ * of a short line of the same language, never pinned.
+ */
+describe('[#48112] query_dataset sourceLine — several amounts with no currency', () => {
+  const LABELS = ['Deal Value', 'Net Amount', 'Booked Amount', 'Discount', 'Tax Amount', 'Shipping', 'Margin', 'Commission'];
+  type Provenance = Parameters<typeof composeDatasetSourceLine>[0];
+  const provenanceOf = (labels: readonly string[], extra: Partial<Provenance> = {}): Provenance => ({
+    dataset: { name: 'deals', label: 'Deals' },
+    measures: labels.map((label) => ({ name: label, label })),
+    scope: 'visible_to_you',
+    ...extra,
+  }) as Provenance;
+  const LONG_FILTER = { stage: { $in: Array.from({ length: 60 }, (_, i) => `stage-${i}`) } };
+
+  for (const { locale = 'en' } of FOUR_LOCALES) {
+    const line = (provenance: Provenance, unset: readonly string[] = []) =>
+      composeDatasetSourceLine(provenance, [locale], new Map<string, string | null>([...unset.map((l) => [l, null] as const), ['Fee', 'USD']]));
+    const open = line(provenanceOf(['#'], { scope: 'all_records' }));
+    const closing = line(provenanceOf(['#'])).slice(open.length);
+    const plain = open.slice(open.indexOf('#') + 1);
+    const notSet = line(provenanceOf(['#'], { scope: 'all_records' }), ['#'])
+      .slice(open.indexOf('#') + 1, -plain.length).replace(/^[\s(（]+|[)）]$/g, '');
+
+    for (const amounts of [4, 5, 8]) {
+      for (const mixed of [false, true]) {
+        it(`${locale}: ${amounts} amounts${mixed ? ', a count and a USD amount' : ''}, grouped and filtered or not`, () => {
+          const unset = LABELS.slice(0, amounts);
+          const labels = [...(mixed ? ['Count', 'Fee'] : []), ...unset];
+          for (const extra of [{}, { dimensions: [{ name: 'stage', label: 'Stage' }] }] as Partial<Provenance>[]) {
+            const whole = line(provenanceOf(labels, extra), unset);
+            const filtered = line(provenanceOf(labels, { ...extra, runtimeFilter: LONG_FILTER }), unset);
+            for (const text of [whole, filtered]) {
+              expect(text.endsWith(closing)).toBe(true);
+              expect(text.split(notSet)).toHaveLength(2);
+              for (const label of labels) expect(text).toContain(label);
+              // Named only where the line has a measure it does not hold for.
+              const said = text.slice(text.indexOf(notSet), -closing.length);
+              for (const label of unset) expect(said.includes(label)).toBe(mixed);
+              expect(said).not.toContain('Fee');
+            }
+            if (!mixed || amounts < 8) expect(Array.from(filtered).length).toBeLessThanOrEqual(280);
+            // The filter has room for what it compares, not for its mark alone.
+            if (!mixed) expect(filtered).toContain('{"stage":{"$in":["stage-0"');
+          }
+        });
+      }
+    }
+  }
 });
 
 /**

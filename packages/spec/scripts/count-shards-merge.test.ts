@@ -20,16 +20,15 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { gitFreeEnv } from '../../../scripts/git-env.mjs';
+import { spawnScript } from './lib/spawn-with-limit';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../../..');
-const TSX = createRequire(import.meta.url).resolve('tsx/cli');
 
 /** Hermetic: no inherited `GIT_*`, no global or system git config. */
 const ENV: NodeJS.ProcessEnv = (() => {
@@ -117,8 +116,8 @@ class FixtureRepo {
     return this.must('rev-parse', 'HEAD');
   }
 
-  private run(cwd: string, ...args: string[]): Ran {
-    const r = spawnSync(process.execPath, [TSX, ...args], { cwd, encoding: 'utf8', env: ENV });
+  private run(cwd: string, script: string, ...args: string[]): Ran {
+    const r = spawnScript(script, args, { cwd, env: ENV });
     if (r.error) throw r.error;
     return { status: r.status, output: `${r.stdout}${r.stderr}` };
   }

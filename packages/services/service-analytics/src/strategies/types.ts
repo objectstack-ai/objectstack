@@ -367,9 +367,9 @@ export interface DatasetScopedStrategyContext extends StrategyContext {
    *
    * `ObjectQLStrategy` reads a top-N through it first. The request is
    * declinable: where the engine cannot serve the cut (a driver that compiles
-   * none, an aggregate it computes in memory, a `having`) it reads nothing and
-   * answers `served: false`, and the strategy reads every group and cuts in
-   * memory, as before. `AnalyticsServicePlugin` wires it only when it bridges
+   * none, an aggregate it computes in memory, a `having` the statement does not
+   * apply) it reads nothing and answers `served: false`, and the strategy reads
+   * every group and cuts in memory, as before. `AnalyticsServicePlugin` wires it only when it bridges
    * `executeAggregate` itself, to the same engine. Declared HERE rather than on
    * the spec's {@link StrategyContext} for the reason `getDatasetScope` is:
    * nothing about it is an authorable surface.

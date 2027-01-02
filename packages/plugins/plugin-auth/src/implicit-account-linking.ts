@@ -176,6 +176,16 @@ export function unlinkTombstoneUserPrefix(userId: string): string {
   return `${UNLINK_TOMBSTONE_PREFIX}:${userId}:`;
 }
 
+/**
+ * The record of an address a directory sync wrote (ADR-0166 D8 rule 8): the
+ * vendor's directory says it is the person's and nobody here has shown that, so
+ * until it is verified no implicit link reaches the account by it, through the
+ * platform identity provider and under the operator's override included. It
+ * shares the user's prefix, so the user's deletion clears it. `*` opens no
+ * provider id, so it is no provider's unlink record.
+ */
+const UNVERIFIED_DIRECTORY_ADDRESS = '*directory-address';
+
 export interface ImplicitLinkInput {
   providerId: string;
   /** The `validateUserInfo` source's `method` (`oauth`, `sso-oidc`, `sso-saml`, …). */
@@ -186,6 +196,8 @@ export interface ImplicitLinkInput {
   requireLocalEmailVerified: boolean;
   /** Whether the user unlinked this provider and has not re-linked it explicitly. */
   unlinkedByUser: boolean;
+  /** Whether a directory sync wrote the account's address (ADR-0166 D8 rule 8). */
+  addressFromDirectory?: boolean;
 }
 
 export type ImplicitLinkVerdict =
@@ -205,6 +217,9 @@ export function isPlatformIdpSource(providerId: string, sourceMethod: string | u
 /** Pure decision for one implicit link. See the module header for the rules. */
 export function decideImplicitLink(input: ImplicitLinkInput): ImplicitLinkVerdict {
   if (input.unlinkedByUser) return { allow: false, reason: 'unlinked-by-user' };
+  if (input.addressFromDirectory && !input.localEmailVerified) {
+    return { allow: false, reason: 'local-email-unverified' };
+  }
   if (
     input.requireLocalEmailVerified &&
     !input.localEmailVerified &&
@@ -372,6 +387,7 @@ export async function refuseImplicitAccountLink(
     localEmailVerified: local.emailVerified === true,
     requireLocalEmailVerified: options.requireLocalEmailVerified,
     unlinkedByUser: unlinked,
+    addressFromDirectory: await hasUnlinkRecord(auth.adapter, userId, UNVERIFIED_DIRECTORY_ADDRESS),
   });
   if (verdict.allow) return undefined;
   options.logInfo?.('[auth] implicit account link refused', { providerId, reason: verdict.reason });
@@ -539,6 +555,11 @@ export async function writeUnlinkTombstone(adapter: LinkingDbAdapter, userId: st
       updatedAt: now,
     },
   });
+}
+
+/** Record that a directory sync wrote this account's address; see {@link UNVERIFIED_DIRECTORY_ADDRESS}. */
+export function writeDirectoryAddressRecord(adapter: LinkingDbAdapter, userId: string): Promise<void> {
+  return writeUnlinkTombstone(adapter, userId, UNVERIFIED_DIRECTORY_ADDRESS);
 }
 
 /**

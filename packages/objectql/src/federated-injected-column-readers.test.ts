@@ -220,6 +220,14 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: "builds the index name of a declared key and leaves the organization out of the key's own fields, after an external object has been let go; it reads no row",
   },
+  'package-datasource-placement.ts#authoredPackageRoute :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: "says which datasource serves an object of a package created at runtime, and lets an external object go; it reads no row",
+  },
+  'package-datasource-placement.ts#objectsByDefault :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: "leaves an external object out of those a package's default datasource places; of the others only the key is read, to see whether there is a record",
+  },
   // [#46908] A roll-up over an external object is recomputed after every line of a hook's loop.
   'summary-hook-scope.ts#mayRefuseToCompute :: isFederatedObject()': {
     disposition: 'not-a-read',

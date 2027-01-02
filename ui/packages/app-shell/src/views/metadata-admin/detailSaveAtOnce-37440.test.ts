@@ -9,6 +9,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import '@objectstack/metadata-core';
 import { publishDetailSave } from './detailSaveAtOnce';
 import { DraftVersionGuard, draftReceiptVersion, isPublishDraftMoved } from './DraftConflictDialog';
 import { draftPublishDoor } from '../__tests__/draftPublishDoor-37440';
@@ -55,6 +56,18 @@ describe("the item page's Save publishes only the draft it wrote (objectstack#37
     expect(ask).not.toHaveBeenCalled();
     expect(door.draftOf(TARGET.type, TARGET.name, PKG)).toEqual({ label: 'theirs' });
     expect(door.calls.some(([c]) => c === 'reset')).toBe(false);
+  });
+
+  it('refused after its guard wrote the draft anew, with what had gone live meanwhile: that draft is taken back (ADR-0171 D5)', async () => {
+    const door = draftPublishDoor();
+    const draftVersion = await savedDraft(door);
+    const outcome = await publishDetailSave(door.metadataClient, { ...TARGET, draftVersion }, false, async (_client, type, name, options, _takeBack, rewritten) => {
+      const anew = { mode: 'draft', packageId: options?.packageId, ifMatch: draftVersion };
+      rewritten?.(draftReceiptVersion(await door.client.save(type, name, { label: 'mine', more: true }, anew)));
+      throw Object.assign(new Error('rule'), { status: 422 });
+    });
+    expect(outcome).toMatchObject({ kind: 'refused', draftDiscarded: true });
+    expect(door.draftOf(TARGET.type, TARGET.name, PKG)).toBeUndefined();
   });
 
   it('CONTROL: with no write in between, the same pinned publish takes the Save live, guarded and not', async () => {

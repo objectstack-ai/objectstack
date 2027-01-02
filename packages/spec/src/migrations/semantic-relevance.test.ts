@@ -76,6 +76,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:action-locations-page-parts-retired': ['actions', 'objects', 'pages'],
   '19:action-param-lookup-filter-ref-unknown-refused': ['actions', 'objects'],
   '19:action-target-browser-time-zone-misspelling-refused': ['actions', 'objects', 'pages'],
+  '19:address-part-read-refused': ['objects', 'objectExtensions', 'actions', 'hooks', 'sharingRules', 'flows'],
   '19:agent-access-permissions-retired': ['agents'],
   '19:agent-model-provider-retired': ['agents'],
   '19:app-automation-append-only-insert-refused': ['flows', 'hooks', 'actions', 'jobs', 'objects'],
@@ -101,6 +102,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:formula-computed-date-subtraction-refused': ['objects', 'objectExtensions'],
   '19:cel-decimal-beside-text-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
+  '19:optional-value-as-function-argument-refused':
+    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'assignmentRules', 'flows', 'data'],
   '19:cel-equality-ahead-of-a-mismatch-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:cel-list-equality-refused':
@@ -251,6 +254,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:option-label-four-more-positions-refused': ['objects', 'pages'],
   '19:page-block-sort-judged-by-data-object': ['pages'],
   '19:page-tree-tab-and-edit-form-link-unknown-refused': ['pages'],
+  '19:page-tab-condition-never-evaluates-refused': ['pages'],
   '19:public-form-section-group-refused': ['forms'],
   '19:react-chart-dataset-binding-unknown-refused': ['pages'],
   '19:private-object-unit-owned-refused': ['objects'],

@@ -44,9 +44,12 @@
  *   mode stays on, and the result list says what it still needs, muted, with
  *   no error toast.
  * - Each item's commit is pinned to the published version read when it was
- *   opened (objectstack#39372, `views/inPlacePublishPin.ts`): when somebody
- *   else published the item since, its commit is refused, nothing is written
- *   over theirs, and it fails with {@link designModeChangedElsewhere}.
+ *   opened (objectstack#39372, `views/inPlacePublishPin.ts`). What somebody
+ *   else published of an app's own item since is saved with the change
+ *   (ADR-0171 D5), and where both changed the same place the commit asks
+ *   which side counts ({@link DesignModeCommit}). Left undecided, and for an
+ *   installed app's item, it is refused: nothing is written over theirs, and
+ *   it fails with {@link designModeChangedElsewhere}.
  * - After a save that stopped, every item it held is listed with its outcome
  *   ({@link DesignModeItemResult}: saved, failed with the reason, or not
  *   sent), under the bar, until the next save, 「Cancel」 or a dismissal.
@@ -143,6 +146,7 @@ import * as React from 'react';
 import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { registerUnsavedEdits } from '../chrome/unsavedEdits.js';
+import { loadLiveMergeDialog, type AskClash, type ClashAnswer } from '../views/metadata-admin/liveMerge.js';
 
 /** What a surface says about a change besides its value and its write. */
 export interface DesignModeChangeOptions {
@@ -181,9 +185,10 @@ export function isDesignModeHeld(answer: unknown): answer is DesignModeHeld {
 /**
  * The write that makes a staged change real: resolves when it landed,
  * answers {@link DesignModeHeld} when it sent nothing because the item is
- * unfinished, and throws the reason it did not land.
+ * unfinished, and throws the reason it did not land. `ask` has the
+ * administrator choose where somebody else changed the same place.
  */
-export type DesignModeCommit<T> = (value: T) => Promise<void | DesignModeHeld>;
+export type DesignModeCommit<T> = (value: T, ask: AskClash) => Promise<void | DesignModeHeld>;
 
 /** One staged change: its value, the write that makes it real, and what it points at. */
 export interface DesignModeChange<T> extends DesignModeChangeOptions {
@@ -358,6 +363,8 @@ export interface DesignModeValue {
   readonly results: readonly DesignModeItemResult[] | null;
   /** Put the result list away. */
   readonly dismissResults: () => void;
+  /** What the save under way asks ({@link DesignModeCommit}), for the bar to draw; `null` while it asks nothing. */
+  readonly question: React.ReactElement | null;
 }
 
 interface DesignModeStore extends DesignModeValue {
@@ -416,9 +423,10 @@ export function useDesignModeController({
   appBasePath: string;
   enabled: boolean;
 }): DesignModeStore {
-  const { t } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
   const [held, setHeld] = React.useState<HeldMode>(OFF);
   const [saving, setSaving] = React.useState(false);
+  const [question, setQuestion] = React.useState<React.ReactElement | null>(null);
   /** How many editors of their own hold the mode out. */
   // Counted in a ref, not state: an editor that opens in the same commit as
   // an arrival asks to enter (objectstack#36907) holds the mode out before
@@ -513,6 +521,19 @@ export function useDesignModeController({
     });
   }, []);
 
+  const ask = React.useCallback<AskClash>(async (clash) => {
+    // Its dialog did not load: nothing is decided for the administrator.
+    const loaded = await loadLiveMergeDialog(language).catch(() => null);
+    if (!loaded) return 'cancel';
+    return new Promise<ClashAnswer>((resolve) => {
+      const answer = (choice: ClashAnswer) => {
+        setQuestion(null);
+        resolve(choice);
+      };
+      setQuestion(<loaded.LiveClashDialog question={clash} onAnswer={answer} locale={loaded.locale} />);
+    });
+  }, [language]);
+
   const savingRef = React.useRef(false);
   const commitAll = React.useCallback(async (extra?: { key: string; change: DesignModeChange<unknown> }): Promise<boolean> => {
     if (savingRef.current) return false;
@@ -527,6 +548,8 @@ export function useDesignModeController({
     let failed: string | null = null;
     // Held items (objectstack#41934): the save goes on past them, but not with an item that points at one.
     const heldKeys = new Set<string>();
+    // Whose author took theirs where both had changed one place (ADR-0171 D5): its `savedNote` names what was not kept.
+    const tookTheirs = new Set<string>();
     try {
       for (const key of designModeCommitOrder(changes)) {
         const change = changes.get(key)!;
@@ -543,7 +566,11 @@ export function useDesignModeController({
         }
         let answer: void | DesignModeHeld;
         try {
-          answer = await change.commit(change.value);
+          answer = await change.commit(change.value, async (clash) => {
+            const side = await ask(clash);
+            if (side === 'theirs') tookTheirs.add(key);
+            return side;
+          });
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
           failed = key;
@@ -571,7 +598,7 @@ export function useDesignModeController({
       }
       const landed = [
         ...start.landed,
-        ...results.flatMap(({ key, outcome }) => (outcome === 'saved' ? changes.get(key)?.savedNote ?? [] : [])),
+        ...results.flatMap(({ key, outcome }) => (outcome === 'saved' && !tookTheirs.has(key) ? changes.get(key)?.savedNote ?? [] : [])),
       ];
       if (failed !== null || heldKeys.size > 0) {
         setHeld((prev) => (prev.app === start.app ? { ...prev, results, landed } : prev));
@@ -584,7 +611,7 @@ export function useDesignModeController({
       savingRef.current = false;
       setSaving(false);
     }
-  }, [t]);
+  }, [t, ask]);
   const dismissResults = React.useCallback(() => {
     setHeld((prev) => (prev.results ? { ...prev, results: null } : prev));
   }, []);
@@ -619,6 +646,7 @@ export function useDesignModeController({
       save,
       results,
       dismissResults,
+      question,
       changes,
       opening,
       takeOpening,
@@ -627,7 +655,7 @@ export function useDesignModeController({
       saveWith,
       holdOut,
     }),
-    [active, enabled, dirty, notes, studioReturn, saving, enter, enterOpening, cancel, save, results, dismissResults, changes, opening, takeOpening, stage, unstage, saveWith, holdOut],
+    [active, enabled, dirty, notes, studioReturn, saving, enter, enterOpening, cancel, save, results, dismissResults, question, changes, opening, takeOpening, stage, unstage, saveWith, holdOut],
   );
 }
 

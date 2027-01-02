@@ -6,7 +6,7 @@
  *
  * ## The rule
  *
- * Under `isolated` and under `group`, an enabled job whose `pull` names a
+ * Under `isolated`, an enabled job whose `pull` names a
  * mapping and that declares no usable `organization` is refused by name. A
  * scheduled pull has no session to inherit an organization from and no record
  * to derive one from, and none is ever chosen for it, so the rows it copies
@@ -14,8 +14,7 @@
  * owed: the install's one organization is resolved beneath each write.
  *
  * Only the pull form is judged here. A `body` or `handler` job keeps the rule
- * scheduled flows bind by (`ScheduledWorkPolicy.requiresActingOrganization`):
- * required under `isolated`, optional under `group`.
+ * scheduled flows bind by (`ScheduledWorkPolicy.requiresActingOrganization`).
  *
  * ## One judge, every door
  *

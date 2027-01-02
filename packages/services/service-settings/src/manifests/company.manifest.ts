@@ -86,7 +86,7 @@ export const companySettingsManifest: SettingsManifest = {
     { type: 'group', id: 'identity', label: 'Identity', required: false },
     {
       type: 'text', key: 'legal_name', label: 'Legal name', required: false,
-      description: 'Registered legal name of the organization, as it appears on contracts and invoices.',
+      description: 'Registered legal name of the organization, for contracts and invoices. Until you save one, it is the same as the organization\'s name.',
       maxLength: 200,
     },
     {

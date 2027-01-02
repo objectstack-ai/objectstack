@@ -176,6 +176,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "금액 필드",
         helpText: "이 표가 행 아래에 합계하는 하위 객체의 필드(숫자 또는 통화 필드)로, 상위 레코드의 양식과 레코드 페이지의 편집 상태에서 사용됩니다. 미설정: 합계 없음. 관련 목록과 함께만 사용할 수 있습니다."
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "승인 대기 중 편집 가능한 이유",
+        helpText: "승인은 레코드와 마스터-디테일 행을 잠그지만, 조회 필드로 연결된 표의 행은 잠그지 않습니다. 의도한 것이라면 여기에 이유를 적으세요. 해당 검사가 경고 대신 그 이유를 인용한 참고 사항을 표시합니다. 이 설정 자체는 아무것도 잠그지 않습니다. 객체 정의를 읽을 수 있는 사람은 누구나 이 글을 볼 수 있습니다. 관련 목록과 함께만 사용할 수 있습니다."
+      },
       "fieldGroups.collapse": {
         label: "접기",
         helpText: "섹션을 접을 수 있는지 여부입니다. 입력 양식은 설정을 그대로 따릅니다. 기본 레코드 페이지에서는 읽는 사람이 제목이 있는 모든 그룹을 접을 수 있으므로, 거기서는 초기 상태만 정합니다. Collapsed는 접힌 상태로, 나머지는 펼친 상태로 시작합니다. 설정하지 않으면 없음입니다.",
@@ -3302,8 +3306,17 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "이어받기",
         helpText: "레코드의 값을 그대로 보냅니다. 읽기 전용으로 표시되고 편집할 수 없으며 항상 전송됩니다. '행에서 기본값 가져오기'가 필요합니다."
       },
+      "params.visibleWhen": {
+        label: "표시 조건",
+        helpText: "대화 상자에 입력된 내용이 조건을 충족하는 동안에만 이 입력을 요청합니다(예: record.reason == 'duplicate'). 숨겨진 동안에는 필수가 아니며 값도 전송되지 않습니다."
+      },
+      "params.requiredWhen": {
+        label: "필수 조건",
+        helpText: "대화 상자에 입력된 내용이 조건을 충족하는 동안 값을 필수로 요구합니다(예: record.reason == 'duplicate')."
+      },
       "params.visible": {
-        label: "표시 조건"
+        label: "표시 대상",
+        helpText: "조건이 사용자 또는 페이지에 대해 성립할 때만 이 입력을 표시합니다(예: 'admin' in current_user.positions). 다른 입력은 읽을 수 없습니다."
       },
       "params.requiresFeature": {
         label: "필요한 기능",
@@ -4220,7 +4233,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "기능",
-        helpText: "스크립트가 쓸 수 있는 기능입니다: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append."
+        helpText: "스크립트가 쓸 수 있는 기능입니다: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read."
       },
       "body.memoryMb": {
         label: "메모리 상한(MB)",

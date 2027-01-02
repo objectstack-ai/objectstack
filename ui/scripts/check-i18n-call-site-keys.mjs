@@ -1478,6 +1478,7 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // the other pages there are not framed. In `console/marketplace/` it is
   // `ConnectorCredentialsStep.tsx`, under a gate of its own.
   'packages/i18n/src/namespaces/settings-pages/': Object.freeze([
+    'apps/console/src/pages/settings/organization/',
     'packages/app-shell/src/console/cloud-connection/',
     'packages/app-shell/src/console/diagnostics/',
     'packages/app-shell/src/console/linked-accounts/',

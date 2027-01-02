@@ -1063,3 +1063,93 @@ describe('a per-record bulk flow that pauses some records at a screen (objectsta
     await waitFor(() => expect(headerChecked()).toBe('unchecked'));
   });
 });
+
+/**
+ * objectstack#48192 — an aggregate bulk `type: 'flow'` action runs ONCE for the
+ * whole selection, and that one run may pause at a screen or end `refused`.
+ * The console's handler answers both as a handed-off success carrying `paused`
+ * or `refusal`, exactly as on one record. Before the fix the grid read only
+ * `success`, so either one said "Succeeded 3 / 3". The run has one outcome:
+ * every selected record waits, or every one was refused with one sentence.
+ */
+describe('an aggregate bulk flow that pauses or refuses (objectstack#48192)', () => {
+  const ASK = { name: 'ask', label: 'Ask first', type: 'flow', target: 'ask_first', successMessage: 'All done.' };
+  const LEADS = [
+    { id: 'l1', name: 'Ann' },
+    { id: 'l2', name: 'Bea' },
+    { id: 'l3', name: 'Cy' },
+  ];
+  const SENTENCE = 'This campaign is closed, so nobody was added.';
+  const PAUSED = { success: true, silent: true, handedOff: true, paused: { runId: 'run-1' } };
+  const REFUSED = { success: true, silent: true, handedOff: true, refusal: { message: SENTENCE } };
+  const headerChecked = () =>
+    (document.querySelector('thead [role="checkbox"]') as HTMLElement)?.getAttribute('data-state');
+
+  async function runAnswering(answer: Record<string, unknown>) {
+    const handler = vi.fn(async (_action: any, _ctx: any) => ({ ...answer }));
+    const ds = renderGrid({
+      objectActions: [ASK],
+      schema: { bulkActionDefs: [{ name: 'ask', operation: 'custom', execution: 'aggregate' }] },
+      handlers: { flow: handler },
+      rows: LEADS,
+    });
+    await waitFor(() => expect(screen.getByText('Ann')).toBeInTheDocument());
+    await waitFor(() => expect(document.querySelector('thead [role="checkbox"]')).toBeTruthy());
+    fireEvent.click(document.querySelector('thead [role="checkbox"]') as HTMLElement);
+    fireEvent.click(await screen.findByTestId('bulk-action-ask'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run' }));
+    await screen.findByRole('button', { name: 'Done' });
+    // ONE call for the three records.
+    expect(handler).toHaveBeenCalledTimes(1);
+    return { handler, ds };
+  }
+
+  it('a paused run counts every record as waiting for input, never as succeeded', async () => {
+    await runAnswering(PAUSED);
+
+    expect(screen.getByText(/Succeeded 0 \/ 3/)).toHaveTextContent('Waiting for input 3');
+    for (const { id, name } of LEADS) expect(screen.getByTestId(`bulk-paused-row-${id}`)).toHaveTextContent(name);
+    // One run has one screen: the per-record sentence about several does not fit.
+    expect(screen.getByTestId('bulk-paused-records')).not.toHaveTextContent(/one after another/);
+    expect(screen.queryByTestId('bulk-succeeded-records')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bulk-aggregate-message')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bulk-aggregate-rejection')).not.toBeInTheDocument();
+  });
+
+  it('closing a paused run clears the selection and re-reads the grid', async () => {
+    const { ds } = await runAnswering(PAUSED);
+    expect(screen.getByText(/Waiting for input 3/)).toBeInTheDocument();
+    const before = ds.find.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    await waitFor(() => expect(ds.find.mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(headerChecked()).toBe('unchecked'));
+  });
+
+  it('a refused run counts every record as refused and shows its sentence once', async () => {
+    const { handler } = await runAnswering(REFUSED);
+
+    // The result panel shows the sentence, so the handler opens no notice of its own.
+    expect(handler.mock.calls[0][1].reportsRefusal).toBe(true);
+    expect(screen.getByText(/Succeeded 0 \/ 3/)).toHaveTextContent('Refused 3');
+    expect(screen.getAllByText(SENTENCE)).toHaveLength(1);
+    for (const { id, name } of LEADS) expect(screen.getByTestId(`bulk-refused-row-${id}`)).toHaveTextContent(name);
+    expect(screen.queryByTestId('bulk-succeeded-records')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bulk-aggregate-rejection')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bulk-error-inspector')).not.toBeInTheDocument();
+  });
+
+  it('closing a refused run keeps the selection, as a refused per-record run does', async () => {
+    await runAnswering(REFUSED);
+    expect(screen.getByText(/Refused 3/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(headerChecked()).toBe('checked');
+  });
+
+  it('CONTROL: a completed run keeps the action\'s own message', async () => {
+    await runAnswering({ success: true, data: { status: 'completed' } });
+    expect(screen.getByTestId('bulk-aggregate-message')).toHaveTextContent('All done.');
+    expect(screen.queryByText(/Waiting for input|Refused/)).not.toBeInTheDocument();
+  });
+});

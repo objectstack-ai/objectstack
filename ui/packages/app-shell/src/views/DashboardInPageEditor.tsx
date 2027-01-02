@@ -94,13 +94,15 @@ import { WIDGET_TYPE_META, newWidgetTitle } from './metadata-admin/previews/widg
 import { appendArray, uniqueId } from './metadata-admin/inspectors/_shared.js';
 import { getDashboardForm } from './metadata-admin/dashboard-schema.js';
 import { tFormat, useMetadataLocale, type SupportedLocale } from './metadata-admin/i18n.js';
+import { sayWhatCameIn } from './metadata-admin/LiveClashDialog.js';
+import type { AskClash } from './metadata-admin/liveMerge.js';
 import { dashboardHeldEdit } from './studio-design/metadataError.js';
 import type { MetadataSelection } from './metadata-admin/preview-registry.js';
 import { ServedWidgetTextContext, servedWidgetTextOf } from './studio-design/servedDashboardText.js';
 import { DatasetPublishAuthoringContext, type DatasetPublishAuthoring } from './studio-design/datasetCreate.js';
 import { studioPackagePath } from './studio-design/studioAddress.js';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
-import { holdsTexts, readHeldTexts, splitStagedHeld, useHeldTextNote, useHeldTexts, writeHeldTexts, type HeldTexts } from './ownItemTexts.js';
+import { holdsTexts, readHeldTexts, splitStagedHeld, textsAsSaved, useHeldTextNote, useHeldTexts, writeHeldTexts, type HeldTexts } from './ownItemTexts.js';
 import { planItemTexts, stagedTextLanguage, storesTextsOnly, useItemTextNote, writeItemTexts } from './itemTextTranslation.js';
 
 /** Where the editor would save, as read at open (nothing is written to open). */
@@ -516,7 +518,8 @@ export interface DashboardCommitTexts {
  * the selection, a body with no version to declare the override at, a
  * publish somebody else landed since the dashboard was opened (the publish
  * is pinned to the row read then, objectstack#39372: nothing is written over
- * theirs).
+ * theirs) that changed what the edit changed too, when `ctx.askClash` leaves it
+ * undecided: anything else of it is saved with the edit (ADR-0171 D5).
  */
 export async function commitStagedDashboard(
   name: string,
@@ -528,6 +531,7 @@ export async function commitStagedDashboard(
     texts: DashboardCommitTexts;
     /** The designer's language, for the held line (`useMetadataLocale`). */
     locale?: SupportedLocale;
+    askClash?: AskClash;
   },
 ): Promise<DesignModeHeld | void> {
   const locale = ctx.locale ?? 'en-US';
@@ -555,15 +559,22 @@ export async function commitStagedDashboard(
     emitMetadataRefresh();
     if (storesTextsOnly(plan, staged.published, target.base)) return;
   }
-  if (stored && own.pending.size > 0) {
-    await writeHeldTexts(ctx.client, stored.packageId, stored, own.pending, ctx.texts);
-    emitMetadataRefresh();
-    if (JSON.stringify(own.doc) === JSON.stringify(staged.published)) return;
-  }
+  const writeTexts =
+    stored && own.pending.size > 0
+      ? async (saved: Record<string, unknown>) => {
+          await writeHeldTexts(ctx.client, stored.packageId, stored, textsAsSaved(saved, own.pending, stored), ctx.texts);
+          emitMetadataRefresh();
+        }
+      : undefined;
+  if (writeTexts && JSON.stringify(own.doc) === JSON.stringify(staged.published)) return writeTexts(own.doc);
   const outcome = await saveDashboardInPlace(name, body, target, {
     metadataClient: ctx.client,
     dataSource: (ctx.dataSource ?? null) as any,
     publishPin: inPlacePinFor(staged.target, target, staged.publishPin),
+    madeOn: staged.published,
+    askClash: ctx.askClash,
+    cameIn: (edit, saved, refused) => sayWhatCameIn('dashboard', edit, saved, locale, refused),
+    beforeWrite: writeTexts,
   });
   if (outcome === 'pending-draft') throw new Error(ctx.texts.pendingDraft);
   if (outcome === 'published-moved') throw new Error(ctx.texts.changedElsewhere);
@@ -754,8 +765,8 @@ export function useDashboardInPageEdit({
   );
   const locale = useMetadataLocale();
   const commit = React.useCallback(
-    async (staged: StagedDashboard): Promise<DesignModeHeld | void> => {
-      const held = await commitStagedDashboard(name, staged, { client, dataSource, doors, texts, locale });
+    async (staged: StagedDashboard, askClash?: AskClash): Promise<DesignModeHeld | void> => {
+      const held = await commitStagedDashboard(name, staged, { client, dataSource, doors, texts, locale, askClash });
       // Held: nothing was written, so there is nothing new to read.
       if (held) return held;
       setGeneration((g) => g + 1);

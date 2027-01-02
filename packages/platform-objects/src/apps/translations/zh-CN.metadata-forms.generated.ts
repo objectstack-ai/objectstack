@@ -176,6 +176,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "金额字段",
         helpText: "这张表在各行下方合计的子对象字段（数字或货币字段），用于父记录的表单和记录页的编辑状态。未设置：不显示合计。只能与「相关列表」一起使用。"
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "审批期间可改的理由",
+        helpText: "审批会锁定记录和它的主从子表行，但不锁定通过查找字段关联的表格行。如果这是有意的，在这里写明理由：相应的检查会把警告改成一条引用该理由的说明。它本身不锁定任何内容。能读取对象定义的人都能看到这段文字。只能与「相关列表」一起使用。"
+      },
       "fieldGroups.collapse": {
         label: "折叠",
         helpText: "该分区能否折叠。录入表单按设置执行；默认记录页上读者可以折叠每个有标题的分组，因此那里只决定初始状态：collapsed 先收起，其余先展开。未设置：none。",
@@ -3302,8 +3306,17 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "沿用行值",
         helpText: "原样发送记录中的值：只读显示、不可编辑、始终发送。需要同时开启“默认取自当前行”。"
       },
+      "params.visibleWhen": {
+        label: "可见条件",
+        helpText: "仅当弹窗中已填的内容满足条件时才询问此输入项，例如 record.reason == 'duplicate'。隐藏时不必填，其值也不会发送。"
+      },
+      "params.requiredWhen": {
+        label: "必填条件",
+        helpText: "当弹窗中已填的内容满足条件时，此输入项必须有值，例如 record.reason == 'duplicate'。"
+      },
       "params.visible": {
-        label: "可见条件"
+        label: "谁能看到",
+        helpText: "仅当条件对当前用户或页面成立时才提供此输入项，例如 'admin' in current_user.positions。它读不到其他输入项。"
       },
       "params.requiresFeature": {
         label: "所需功能",
@@ -4220,7 +4233,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.capabilities": {
         label: "能力",
-        helpText: "脚本可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send 或 activity.append。"
+        helpText: "脚本可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append 或 calendar.read。"
       },
       "body.memoryMb": {
         label: "内存上限（MB）",

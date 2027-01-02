@@ -31,6 +31,7 @@ import { contributeCodeDatasourceNames } from './code-datasource-names.js';
 import { namedDatabaseRefusal, operatorNamedDatabaseNotice, readOperatorNamedDatabase, yieldDefaultRules } from './operator-named-database.js';
 import { connectPackageDatasources, recordBootDatasourceConnect } from './declared-datasources.js';
 import { mergeSeedDatasets, readSeedDatasets, readSeedDatasetsAhead, registerSeedReplayerOnce } from './seed-datasets.js';
+import { hostSkipsSeedData, SKIP_SEED_DATA_ENV } from './seed-skip.js';
 import { checkBootSeedLocale, describeSeedLocale, resolveBootSeedLocale, resolveSeedLocaleForLoad } from './seed-locale.js';
 import { declareSeedSource, recordOrganizationReplay, type SeedLandingReport } from './seed-settlement.js';
 import { loadDisabledPackageIds } from './package-state-store.js';
@@ -2213,7 +2214,20 @@ export class AppPlugin implements Plugin {
         // Under the current naming convention, the object's short name IS
         // the canonical name and the physical table name.
 
-        if (seedDatasets.length > 0) {
+        // The host's `OS_SKIP_SEED_DATA` (`./seed-skip.ts`). `skipSeedData` is
+        // asked first: a planning boot keeps its own, suppressed answer.
+        if (seedDatasets.length > 0 && !this.skipSeedData && hostSkipsSeedData()) {
+             // Kept off the shared `seed-datasets` list, which every replay for
+             // a new organization reads (this plugin's and the install door's):
+             // a later organization must not bring the rows back. Settled, not
+             // suppressed: no row is coming, so nothing may go on waiting.
+             declareSeedSource(ctx).settle();
+             recordSeedOutcome(ctx, {
+                 source: String(appId), inserted: 0, updated: 0, skipped: 0, rejected: 0,
+                 notLoadedBy: SKIP_SEED_DATA_ENV,
+             });
+             ctx.logger.info(`[Seeder] ${SKIP_SEED_DATA_ENV} is set: the seed data of ${String(appId)} is not loaded`);
+        } else if (seedDatasets.length > 0) {
              ctx.logger.info(`[AppPlugin] Found ${seedDatasets.length} seed datasets for ${appId}`);
 
              // [#42071] An additive multi-package artifact's top-level copy of a
@@ -2903,6 +2917,8 @@ export class AppPlugin implements Plugin {
         const hook = (ctx as any).hook;
         if (typeof hook !== 'function') return;
         if (process.env.NODE_ENV !== 'development') return;
+        // A new object's rows are this app's seed data too.
+        if (hostSkipsSeedData()) return;
         // Same judge as the inline seed above, for the same reason — see
         // `organizationWallActive`. Keying this on the demoted boolean installed
         // the hot-reload seeder on posture-only walled dev stacks, where every

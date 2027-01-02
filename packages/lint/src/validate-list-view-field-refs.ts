@@ -648,6 +648,7 @@ import { flatNameAdvisories } from './list-view-flat-names.js';
 import { retiredKeyRemedy } from './validate-retired-permission-residue.js';
 import {
   closureDependencyRemedy,
+  ownDraftObjectWords,
   describeFieldPathVerdict,
   indexObjectGraph,
   isUnjudgeable,
@@ -966,7 +967,12 @@ export interface ListViewFieldRefFinding {
  * when `packageScope` is given.
  */
 export interface ListViewFieldRefOptions {
-  packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
+  packageScope?: {
+    readonly packageId: string;
+    readonly dependencies: readonly string[];
+    /** [#47982] The package's own draft objects: `RuntimePackageScope.ownDraftObjects`. */
+    readonly ownDraftObjects?: readonly string[];
+  };
   wholeCollection?: boolean;
 }
 
@@ -1644,7 +1650,6 @@ const LIST_BLOCK_TAG = /<(?:list-view|ListView|list|List)\b[^>]*>/g;
  * [#43834] Who reads a list view's stored `filter` outside the list, and sends
  * its keys to the server as they are written, in the words of a finding:
  *
- *  - a `calendar` view's subscription feed, which queries it on the server;
  *  - the audit log page, which reads the views of `sys_audit_log`;
  *  - a page whose blocks take the view by name: each block but `list-view`
  *    lays the view's filter on its own query. So do a related list's
@@ -1654,8 +1659,12 @@ const LIST_BLOCK_TAG = /<(?:list-view|ListView|list|List)\b[^>]*>/g;
  *
  * A page is known only where it is in the same stack: a view written on its own
  * (the runtime save door) is judged without the pages that name it.
+ *
+ * [#45440] The subscription link of a `calendar` view is not one of them: it
+ * asks the nested form the list sends (`comparisonReader` in plugin-auth's
+ * `calendar-feed-source.ts`), so a calendar is judged as any other list view.
  */
-function storedFilterReaders(stack: AnyRec): (listView: AnyRec, object: string, name: string | undefined) => string | undefined {
+function storedFilterReaders(stack: AnyRec): (object: string, name: string | undefined) => string | undefined {
   const bare = (object: string, name: string): string => (name.startsWith(`${object}.`) ? name.slice(object.length + 1) : name);
   const named = new Map<string, string>();
   asArray(stack.pages).forEach((page, i) => {
@@ -1679,8 +1688,7 @@ function storedFilterReaders(stack: AnyRec): (listView: AnyRec, object: string, 
       if (isRec(component.properties)) claimBinding(component.properties.parentDataSource);
     }
   });
-  return (listView, object, name) => {
-    if (listView.type === 'calendar') return "a calendar view's subscription feed";
+  return (object, name) => {
     if (object === AUDIT_LOG_OBJECT) return 'the audit log page';
     return name === undefined ? undefined : named.get(`${object}\n${bare(object, name)}`);
   };
@@ -1775,6 +1783,19 @@ export function validateListViewFieldRefs(
     path: string,
   ): void => {
     const pkg = closure.packageId;
+    // [#47982] The package's own object, still a draft: publish it, and no dependency is missing.
+    const draft = ownDraftObjectWords(object, closure, 'view');
+    if (draft) {
+      findings.push({
+        severity: 'error',
+        rule: LIST_VIEW_OBJECT_OUTSIDE_CLOSURE,
+        where,
+        path,
+        message: `binds object "${object}", ${draft.is}, so none of the view's field references are checked.`,
+        hint: draft.hint,
+      });
+      return;
+    }
     findings.push({
       // `error`: the save door refuses it — see the section of that name on
       // this module for why, and for the flow door's matching verdict.
@@ -2447,7 +2468,7 @@ export function validateListViewFieldRefs(
       });
     };
 
-    const sentRawBy = filterSentRawBy(listView, bound, viewName);
+    const sentRawBy = filterSentRawBy(bound, viewName);
     checkFilter(listView.filter, `${where} › filter`, `${path}.filter`, (field) => relatedCondition(graph, bound, field, sentRawBy, enableOf));
 
     const checkTabs = (tabs: unknown, tabsWhere: string, tabsPath: string): void => {

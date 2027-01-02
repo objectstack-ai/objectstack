@@ -46,18 +46,31 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "封禁起因",
-        help: "平台停用该用户的原因（由平台停用时记录）。AI 服务账号已暂停：该账号被暂停，暂停时填写的说明（如有）记在封禁原因中。负责人已离开组织、负责人已被目录停用、负责人已被管理员封禁：该账号因其负责人而被暂停。已被目录停用：组织的目录（SCIM）停用或删除了该用户。由管理员封禁时此项为空，原因见封禁原因。",
+        help: "平台停用该用户的原因（由平台停用时记录）。AI 服务账号已暂停：该账号被暂停，暂停时填写的说明（如有）记在封禁原因中。负责人已离开组织、负责人已被目录停用、负责人已被管理员封禁：该账号因其负责人而被暂停。已被目录停用：组织的目录（SCIM）停用或删除了该用户。已被通讯录同步停用：已连接的组织通讯录同步发现该人员已离开或已在那里被停用，或者一天内都没有找到该人员。由管理员封禁时此项为空，原因见封禁原因。",
         options: {
           service_account_suspended: "AI 服务账号已暂停",
           owner_left: "负责人已离开组织",
           owner_deactivated: "负责人已被目录停用",
           owner_banned: "负责人已被管理员封禁",
-          scim_deactivated: "已被目录停用"
+          scim_deactivated: "已被目录停用",
+          directory_sync_disabled: "已被通讯录同步停用"
         }
       },
       ban_expires: {
         label: "封禁到期时间",
         help: "设置后，到达该时间会自动解除封禁。"
+      },
+      ban_ended_at: {
+        label: "上次封禁结束时间",
+        help: "该用户上次封禁的结束时间，或当前封禁的到期时间。不计入由通讯录同步设置的封禁。"
+      },
+      ban_lifted_at: {
+        label: "手动解除封禁时间",
+        help: "有人手动解除上次封禁的时间。如果封禁是自行到期的，则为空；下一次不是由通讯录同步作出的封禁时清空。"
+      },
+      directory_disable_lifted_at: {
+        label: "停用手动解除时间",
+        help: "有人手动解除由通讯录同步设置的封禁的时间。下一次出现不是由同步设置的封禁时清空。"
       },
       failed_login_count: {
         label: "连续登录失败次数",
@@ -716,6 +729,22 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       previous_password_hashes: {
         label: "历史密码哈希",
         help: "以往密码的哈希值，JSON 格式，只用于防止重复使用旧密码。保留的数量由设置「密码历史（禁止重用）」决定。由系统维护。"
+      },
+      held_at: {
+        label: "登录暂停起始时间",
+        help: "从何时起不能用此登录方式登录，因为组织通讯录中可能已没有该人员。为空表示未暂停。"
+      },
+      held_by: {
+        label: "登录暂停人",
+        help: "暂停此登录方式的平台管理员的 ID。由通讯录同步自行暂停时为空。"
+      },
+      hold_notice_at: {
+        label: "暂停通知时间",
+        help: "通讯录同步上次就此次暂停通知平台管理员的时间。"
+      },
+      hold_return_from: {
+        label: "恢复期限起算时间",
+        help: "通讯录同步在此次暂停期间停用账户后，自动恢复的 30 天从这一天开始计算。"
       }
     },
     _views: {
@@ -775,7 +804,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "名称",
-        help: "组织自身的名称。可在此记录顶部用“重命名组织”修改。控制台显示的产品名称是另一项设置，在 系统设置 → 公司设置 → 品牌外观 中设置。"
+        help: "组织自身的名称。可用“重命名组织”修改。控制台显示的产品名称是另一项设置，在 系统设置 → 公司设置 → 品牌外观 中设置。"
       },
       slug: {
         label: "标识符",

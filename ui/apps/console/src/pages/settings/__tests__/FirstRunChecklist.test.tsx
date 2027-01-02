@@ -237,7 +237,7 @@ function permissionsPayload(systemPermissions: string[] | undefined): MePermissi
   return systemPermissions === undefined ? base : { ...base, systemPermissions };
 }
 
-const ADMIN = ['setup.access', 'setup.write', 'manage_platform_settings'];
+const ADMIN = ['setup.access', 'setup.write', 'manage_platform_settings', 'studio.access'];
 const MEMBER = ['setup.access'];
 
 /** No default for `systemPermissions`: "not reported" must stay apart from the admin set. */
@@ -436,7 +436,7 @@ describe('a session answered "not shown" asks nothing again on this device (obje
   });
 
   it('an owner who holds setup.write where localization asks more (the cloud control plane): one read, then none', async () => {
-    const OWNER = ['manage_org_users', 'setup.access', 'setup.write'];
+    const OWNER = ['manage_org_users', 'setup.access', 'setup.write', 'studio.access'];
     const routed = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
       url === '/api/settings' && (init?.method ?? 'GET') === 'GET'
@@ -693,7 +693,7 @@ describe("the invite row leads to the action the Users page offers, judged by th
 
   it.each([
     ['is no platform administrator', () => (AUTH.user = { ...AUTH.user, isPlatformAdmin: false } as typeof AUTH.user), ADMIN],
-    ['lacks the capability Add User asks for', () => {}, ['setup.access', 'setup.write']],
+    ['lacks the capability Add User asks for', () => {}, ['setup.access', 'setup.write', 'studio.access']],
     ['is served no Add User', () => serve(INVITE), ADMIN],
   ])('managed, and the reader %s: that page has neither button, so no row', async (_who, arrange, held) => {
     features(true);
@@ -1453,7 +1453,7 @@ describe('the built-in AI: the provider the server runs, from live.provider (obj
 
   it('a session that may not write ai never reads it and draws no row', async () => {
     serveAi({ value: null, source: 'none' });
-    renderChecklist(['setup.access', 'setup.write']);
+    renderChecklist(['setup.access', 'setup.write', 'studio.access']);
     await screen.findByTestId('first-run-checklist-row-invite');
     await settle();
     expect(calls('GET', '/api/settings/ai')).toHaveLength(0);

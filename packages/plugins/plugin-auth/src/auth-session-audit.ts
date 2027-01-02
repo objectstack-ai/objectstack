@@ -117,6 +117,7 @@
  * still never recorded, and the password never read.
  */
 
+import { actingDirectorySync } from './directory-sync-actor.js';
 import type { CredentialUseClient } from '@objectstack/core';
 import { getIP } from '@better-auth/core/utils/ip';
 import { canonicalClientAddress } from './client-address-canonical.js';
@@ -468,7 +469,10 @@ interface BetterAuthAccountRow {
  * identity's address or the provider's answer.
  */
 export function identityLinkedEventFor(account: BetterAuthAccountRow | null | undefined, ctx: unknown): AuthSessionAuditEventInput | null {
-  return bindingEventFor('identity_linked', account, ctx);
+  const event = bindingEventFor('identity_linked', account, ctx);
+  // [ADR-0166 D8 rule 9] A binding the directory door creates names the sync.
+  const directorySync = actingDirectorySync();
+  return event && directorySync ? { ...event, actor: directorySync } : event;
 }
 
 /**

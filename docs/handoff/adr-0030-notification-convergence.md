@@ -218,5 +218,9 @@ flipped — the inbox is being populated the whole time.)
     enterprise-tier (ADR-0022). **push** needs `sys_user_device` + APNs/FCM.
     **webhook** should reuse the existing `plugin-webhooks` outbox rather than a
     redundant channel. **MJML** compilation for email (P3a treats `mjml` format
-    as raw HTML). **`defineTopic()`** declarative topic catalog (Studio
-    discoverability for topics/templates/preferences).
+    as raw HTML).
+  - **Superseded: `defineTopic()`** (the declarative topic catalog). The ruling
+    on [#39412](https://github.com/objectstack-ai/objectstack/issues/39412#issuecomment-7409753977)
+    chose a registry in the messaging service instead
+    (`packages/services/service-messaging/src/notification-topic-registry.ts`),
+    and #39653 amended ADR-0030 to match. There is no `defineTopic()` to build.

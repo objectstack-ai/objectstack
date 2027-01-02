@@ -66,7 +66,7 @@ function stubCloud(refusePackage?: { status: number; body: unknown }): Call[] {
  */
 const SENT = [
   'manifestId', 'displayName', 'description', 'tags', 'iconUrl',
-  'homepageUrl', 'license', 'translations', 'readmePath',
+  'homepageUrl', 'license', 'translations', 'readmePath', 'releaseNotesPath',
   'businessFunctions', 'industries', 'solutionType', 'maturity',
 ] as const;
 /**

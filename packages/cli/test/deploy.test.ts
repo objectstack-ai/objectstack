@@ -396,6 +396,20 @@ describe('os deploy — the dev loop with no flags', () => {
     expect(text()).toContain('The build failed');
   });
 
+  it('sends the release notes file the manifest names, and a broken one stops the deploy with nothing written', async () => {
+    await writeFile(join(work, 'objectstack.manifest.json'), JSON.stringify({ releaseNotesPath: 'NOTES.md' }));
+    await writeFile(join(work, 'NOTES.md'), '<!-- notes:developers en -->\nB\n');
+    const good = stubPlane({ served: live });
+    expect(await deploy(['--no-wait']), text()).toBeUndefined();
+    expect(versionPost(good)!.body.release_notes).toBe('<!-- notes:developers en -->\nB\n');
+
+    await writeFile(join(work, 'NOTES.md'), '<!-- notes:developers en -->\n');
+    const broken = stubPlane({ served: live });
+    expect(await deploy(['--no-wait'])).toBe(1);
+    expect(writes(broken)).toEqual([]);
+    expect(text()).toContain('The part "developers en" is empty');
+  });
+
   it('refuses several environments before building, naming --env, with exit 1', async () => {
     const calls = stubPlane({
       environments: [{ id: 'env_a', display_name: 'Alpha', status: 'active' }, { id: 'env_b', display_name: 'Beta', status: 'active' }],

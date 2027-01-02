@@ -41,7 +41,8 @@
  *   package, each cell compared with the INCOMING version of the app, beside
  *   the fields its objects carry from elsewhere (`fieldsBesideApp`), and
  *   classified by the one rule the access upgrade boot report reads after the
- *   upgrade (`classifyAccessAdjustments`, `@objectstack/core`). The installed
+ *   upgrade (`classifyAccessAdjustments`, `@objectstack/core`). A permission
+ *   cell on an object the pair itself created is none of them. The installed
  *   version is the previous side: it gives each cell's value before the
  *   upgrade and the sets the app adds to an adjusted position. The fail-open
  *   classes come first and are marked for acknowledgement. No row is
@@ -74,6 +75,7 @@ import {
   blankAsNullColumns,
   classifyAccessUpgradeAdjustments,
   fieldsBesideApp,
+  objectsOwnedByPair,
   readAccessAdjustmentRows,
   blankStorageForm,
   resolveStackCollection,
@@ -783,6 +785,7 @@ function readAccessAdjustments(
     return classifyAccessUpgradeAdjustments(rows, {
       current: (base) => sideOfBody(`after\u0000${base}`, after.get(base), () => fieldsBesideApp(registry, base, incomingBodies)),
       previous: (base) => sideOfBody(`before\u0000${base}`, before.get(base) ?? registry.getPackage?.(base)?.manifest, () => fieldsBesideApp(registry, base)),
+      ownedByPair: objectsOwnedByPair(registry),
     });
   } catch (error) {
     options.warn?.('[planUpgrade] the access adjustments of an upgraded app could not be read; they are answered null, never none', {

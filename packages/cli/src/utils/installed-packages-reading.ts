@@ -68,7 +68,8 @@ import chalk from 'chalk';
 import { isFederatedObject, resolveStackCollection } from '@objectstack/core';
 import type { InstalledPackageNotRead, InstalledPackagesReading } from '@objectstack/cloud-connection';
 import { customizationBasePackageId } from '@objectstack/spec/kernel';
-import { printInfo, printWarning } from './format.js';
+import { isMissingTableError, operatorFacingErrorText } from '@objectstack/types';
+import { printInfo, printWarning, printWarningToStderr } from './format.js';
 import { refuseUndeclaredObjects } from './migrate-object-scope.js';
 
 export interface InstalledPackagesProbe {
@@ -1174,31 +1175,35 @@ export const bindingOwner = (packageId: string): string => customizationBasePack
 /** Scopes of a package that somebody else delivers (`READ_ONLY_PACKAGE_SCOPES`, `@objectstack/metadata-protocol`). */
 const DELIVERED_SCOPES: readonly unknown[] = ['system', 'cloud'];
 
-/** The rows of a raw select, in each driver's own answer: a list, `[rows, fields]` or `{ rows }`. */
-function rowsOf(answer: unknown): Array<{ id?: unknown; manifest?: unknown }> {
-  const rows = Array.isArray(answer) ? (Array.isArray(answer[0]) ? answer[0] : answer) : (answer as { rows?: unknown } | null)?.rows;
-  return Array.isArray(rows) ? rows : [];
-}
-
 /**
  * Those of `ids` that `sys_packages` holds as written on this environment. A
- * table that is absent or cannot be read names none, so its packages count as
- * not known: that keeps a row, and never loses one.
+ * table that is absent names none. [#47352] Nor does one that cannot be read,
+ * and the run then says why, on stderr: its packages count as not known, which
+ * keeps a row and never loses one.
+ *
+ * Asked through the driver's `execute()`, the seam the table sweep asks
+ * (`resolvePlannedDriverExec`) and every SQL driver answers. ⛔ Never through
+ * `getKnex()`: the Turso REMOTE face has the method and refuses it (#47325).
  */
 async function packagesWrittenHere(driver: unknown, ids: readonly string[]): Promise<Set<string>> {
   const out = new Set<string>();
+  const { resolvePlannedDriverExec } = await import('./unmanaged-tables.js');
+  const { normalizeRows } = await import('@objectstack/metadata-protocol');
   try {
-    const { getKnex, execute } = (driver ?? {}) as { 
-      getKnex?: () => { raw(sql: string, bindings: readonly string[]): Promise<unknown> };
-      execute?: (sql: string, parameters: readonly string[]) => Promise<unknown>;
-    };
+    // Asked first: an `execute()` the database refuses is logged by the driver, and an absent table is no fault.
+    const columns = await (driver as { listPhysicalColumns?: (table: string) => Promise<string[]> } | undefined)?.listPhysicalColumns?.('sys_packages');
+    if (columns?.length === 0) return out;
     const select = `SELECT id, manifest FROM sys_packages WHERE id IN (${ids.map(() => '?').join(', ')})`;
-    const answer = getKnex ? await getKnex.call(driver).raw(select, ids) : await execute?.call(driver, select, ids);
-    for (const { id, manifest } of rowsOf(answer)) {
+    for (const { id, manifest } of normalizeRows(await resolvePlannedDriverExec(driver)?.(select, [...ids]))) {
       const body = (typeof manifest === 'string' ? JSON.parse(manifest) : manifest) as { scope?: unknown } | null;
       if (typeof id === 'string' && !DELIVERED_SCOPES.includes(body?.scope)) out.add(id);
     }
-  } catch { /* as the docblock says */ }
+  } catch (error) {
+    if (!isMissingTableError(error, 'sys_packages')) {
+      printWarningToStderr('The table sys_packages could not be read, so a package made in Studio may count as not known here: '
+        + operatorFacingErrorText(error));
+    }
+  }
   return out;
 }
 

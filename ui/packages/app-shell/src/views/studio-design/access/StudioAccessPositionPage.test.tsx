@@ -21,8 +21,10 @@ import '@objectstack/lint';
 import '@objectstack/spec/kernel';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '@objectstack/metadata-core';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { AskClash } from '../../metadata-admin/liveMerge.js';
 import type { StudioAccessSetsData } from './useStudioAccessSets.js';
 import type { PositionObjectAccessAnswer } from '../../setup/positions/positionWhat.js';
 
@@ -55,7 +57,7 @@ vi.mock('../../metadata-admin/inspectors/objectPickerClosure.js', () => ({
   usePackageObjectClosure: () => ({ admittedNames: () => new Set(['crm_account']) }),
 }));
 vi.mock('../../../chrome/unsavedEdits.js', () => ({ registerUnsavedEdits: () => () => {} }));
-const toasts = vi.hoisted(() => ({ success: vi.fn(), message: vi.fn(), error: vi.fn() }));
+const toasts = vi.hoisted(() => ({ success: vi.fn(), message: vi.fn(), error: vi.fn(), info: vi.fn() }));
 vi.mock('sonner', () => ({ toast: toasts }));
 
 const writes = vi.hoisted(() => ({
@@ -110,7 +112,7 @@ function renderPage(props: Partial<React.ComponentProps<typeof StudioAccessPosit
 
 beforeEach(() => {
   writes.readSetForDraft.mockResolvedValue({ kind: 'read', body: LEAD, pin: { ifMatch: 'v1' }, fromDraft: false });
-  writes.saveSetDraft.mockResolvedValue({ kind: 'saved', pin: { ifMatch: 'v2' } });
+  writes.saveSetDraft.mockImplementation(async (_client: unknown, target: { body: unknown }) => ({ kind: 'saved', pin: { ifMatch: 'v2' }, body: target.body }));
   writes.discardSetDraft.mockResolvedValue({ kind: 'saved', pin: null });
   security.describePositionObjectAccess.mockResolvedValue({
     position: 'crm_lead',
@@ -182,6 +184,30 @@ describe('the position page', () => {
     expect(target.body.permissionSets).toEqual(['crm_rep', 'crm_boss']);
     expect('delegatable' in target.body).toBe(false);
     expect(target.pin).toEqual({ ifMatch: 'v1' });
+  });
+
+  it('puts what went live since into the draft: asks on the page about what both changed, and says what came in (ADR-0171 D5)', async () => {
+    const live = { body: LEAD, pin: { ifMatch: 'p1' } };
+    writes.readSetForDraft.mockResolvedValue({ kind: 'read', body: LEAD, pin: { ifNoneMatch: '*' }, fromDraft: false, live });
+    writes.saveSetDraft.mockImplementation(async (_client: unknown, target: { body: Record<string, unknown>; live: unknown; askClash: AskClash }) => {
+      expect(target.live).toBe(live);
+      const ours = { ...target.body, description: '带团队' };
+      const answer = await target.askClash({ type: 'position', name: 'crm_lead', ours, theirs: { ...ours, delegatable: true } });
+      return answer === 'cancel' ? { kind: 'undecided' } : { kind: 'saved', pin: null, body: ours };
+    });
+    renderPage();
+    fireEvent.click(await screen.findByTestId('studio-access-position-delegatable-switch'));
+    fireEvent.click(await screen.findByTestId('studio-access-position-save'));
+    fireEvent.click(await screen.findByTestId('live-clash-cancel'));
+    await waitFor(() => expect(screen.getByTestId('studio-access-position-save')).toBeEnabled());
+    expect(screen.getByTestId('studio-access-position-delegatable-switch')).not.toBeChecked();
+    expect(writes.readSetForDraft).toHaveBeenCalledTimes(1);
+    expect([toasts.success, toasts.info].map((fn) => fn.mock.calls.length)).toEqual([0, 0]);
+
+    fireEvent.click(screen.getByTestId('studio-access-position-save'));
+    fireEvent.click(await screen.findByTestId('live-clash-ours'));
+    await waitFor(() => expect(writes.readSetForDraft).toHaveBeenCalledTimes(2));
+    expect(toasts.info).toHaveBeenCalledExactlyOnceWith(expect.any(String), { description: '描述' });
   });
 
   it('previews what the position can do from the server, with the member baseline', async () => {

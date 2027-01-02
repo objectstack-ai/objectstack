@@ -219,7 +219,7 @@ export interface DatasourceConnectionServiceConfig {
    * it as much as an object that names it, and no caller's list holds them: the
    * engine routes them here only from that moment on.
    */
-  packageDefaultObjects?: (record: ConnectableDatasource) => readonly string[];
+  packageDefaultObjects?: (record: ConnectableDatasource) => readonly string[] | Promise<readonly string[]>;
   logger?: Logger;
 }
 
@@ -1162,7 +1162,7 @@ export class DatasourceConnectionService {
       const toSync = opts.syncObjects === false ? [] : new Set([
         ...(opts.objects ?? []),
         ...(opts.mappedObjects ?? []),
-        ...(opts.asDefault ? [] : this.cfg.packageDefaultObjects?.(record) ?? []),
+        ...(opts.asDefault ? [] : await this.cfg.packageDefaultObjects?.(record) ?? []),
       ]);
       for (const objectName of toSync) {
         if (slot?.released) break;
