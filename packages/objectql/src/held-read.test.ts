@@ -175,7 +175,7 @@ describe('a read that holds its records', () => {
       await refusedWith(lockOn(ended), 'NOT_IMPLEMENTED', 501);
       const unit = (await engine.createContext(SYS as any).beginTransaction())!;
       await unit.ctx.commitTransaction(unit.handle);
-      await refusedWith(engine.find(ORDER, { transaction: unit.handle } as any, { context: SYS as any, lockRows: true }), 'NOT_IMPLEMENTED', 501);
+      await refusedWith(engine.find(ORDER, { transaction: unit.handle } as unknown as EngineQueryOptions, { context: SYS, lockRows: true }), 'NOT_IMPLEMENTED', 501);
     });
 
     it('is refused for an object on another datasource, whichever bit its driver declares', async () => {
