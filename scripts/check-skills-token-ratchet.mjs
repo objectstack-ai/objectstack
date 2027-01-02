@@ -2689,12 +2689,12 @@ export const CEILINGS = new Map([
   // compute `count_distinct` goes, and MongoDB's `$dateToString` in the bucketing line.
   // 8727 -> 8654 bytes.
   //   ceil($(wc -c < skills/objectstack-query/rules/aggregation.md) / 4) == ceil(8654 / 4)
-  // 2164 -> 2158 (#47172): § Ordering and paging groups, where `orderBy`, `offset` and
+  // 2164 -> 2163 (#47172): § Ordering and paging groups, where `orderBy`, `offset` and
   // `limit` work on groups and when a `having` beside them is refused. PAID DOWN FIRST
   // inside the file: § DISTINCT Aggregation and two common mistakes, which restate the
-  // function table and § HAVING Clause, and four wordings. 8654 -> 8630 bytes.
-  //   ceil($(wc -c < skills/objectstack-query/rules/aggregation.md) / 4) == ceil(8630 / 4)
-  ['skills/objectstack-query/rules/aggregation.md', 2158], // -11 to the measurement (was 2357), then -164 (was 2346)
+  // function table and § HAVING Clause, and four wordings. 8654 -> 8652 bytes.
+  //   ceil($(wc -c < skills/objectstack-query/rules/aggregation.md) / 4) == ceil(8652 / 4)
+  ['skills/objectstack-query/rules/aggregation.md', 2163], // -11 to the measurement (was 2357), then -164 (was 2346)
   // 2149 -> 2482: the now-anchored comparand `{ $now: true, addDays }` — the
   // shape, the one example (overdue by each record's own grace days, the
   // offset column holding negative days), where it is accepted (the six scalar

@@ -131,6 +131,7 @@ const query: QueryInput = {
 
 - An `orderBy` key names a column of the aggregated row; another name is
   `400 INVALID_SORT`. Without `orderBy`, pages follow the group keys, ascending.
+  `total` counts every group.
 - All three work beside a `having` that compares number columns of the row (a
   count, a sum, an average, the smallest or largest number) with numbers, or tests
   any column for a value (`null`, `$null`, `$exists`). The order, the page and
@@ -139,7 +140,7 @@ const query: QueryInput = {
   is `400 INVALID_QUERY`; a `limit` alone still answers. A condition on a grouped
   field belongs in `where`.
 - So it is when the database cannot order the groups: date buckets computed in
-  memory (below), remote Turso, MySQL before 8.0, MariaDB before 10.2.
+  memory, remote Turso, MySQL before 8.0, MariaDB before 10.2.
 
 ## Filtered Aggregation (FILTER WHERE)
 
