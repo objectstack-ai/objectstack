@@ -68,7 +68,7 @@ const zhHant = {
     recordCount_one: '{{count}} 條記錄',
     recordCount_other: '{{count}} 條記錄',
     pageOf: '第 {{current}}/{{total}} 頁',
-    sortRefused: '無法依「{{field}}」排序，順序維持不變。',
+    sortRefused: '無法按“{{field}}”排序，順序保持不變。',
     filters: '篩選',
     clear: '清除',
     yes: '是',
