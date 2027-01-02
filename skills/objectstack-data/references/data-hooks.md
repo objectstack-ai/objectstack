@@ -22,7 +22,7 @@
 | `afterUpdate` | After updating a record | Sync external systems |
 | `beforeDelete` | Before deleting a record (single **or** bulk `multi:true`) | Prevent deletion |
 | `afterDelete` | After deleting a record | Clean up related data |
-| `beforeRestore` | Before a recycle-bin restore writes a record (no insert hook runs), once per record. `ctx.input` is the whole record; no `previous`, as on insert | Refuse a restore that breaks a rule. It cannot change the record: a changed `ctx.input` refuses the restore |
+| `beforeRestore` | Before a recycle-bin restore writes a record (no insert hook runs), once per record. `ctx.input` is the whole record, its optional links already cleared of records now gone; no `previous` | Refuse a restore that breaks a rule. A changed `ctx.input` refuses it too |
 | `afterRestore` | After a restore wrote its records, once per record | Put back what `afterDelete` removed |
 
 > **Why so few?** There is no `beforeFindOne`/`afterFindOne` and no
@@ -661,7 +661,7 @@ export default defineHook({
 ```
 
 Known limits: it is a read-then-write check, so two concurrent saves can both
-pass; a recycle-bin restore runs no insert hook (list `beforeRestore` too); an import with automations off
+pass; a restore runs no insert hook (list `beforeRestore` too); an import with automations off
 skips hooks; rows of one bulk insert or update do not see each other; and a row
 with no start or end is neither checked nor counted.
 

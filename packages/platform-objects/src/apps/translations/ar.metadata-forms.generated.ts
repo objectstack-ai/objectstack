@@ -3302,8 +3302,17 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الترحيل",
         helpText: "يرسل قيمة السجل كما هي: تُعرض للقراءة فقط ولا تُحرَّر وتُرسل دائمًا. يتطلب «القيمة الافتراضية من الصف»."
       },
+      "params.visibleWhen": {
+        label: "مرئي عندما",
+        helpText: "يُطلب هذا الإدخال فقط ما دام الشرط متحققًا على ما أُدخل في مربع الحوار، مثل record.reason == 'duplicate'. عند إخفائه لا يكون مطلوبًا ولا تُرسل قيمته."
+      },
+      "params.requiredWhen": {
+        label: "مطلوب عندما",
+        helpText: "تُطلب قيمة ما دام الشرط متحققًا على ما أُدخل في مربع الحوار، مثل record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "مرئي عندما"
+        label: "من يراه",
+        helpText: "يُعرض هذا الإدخال فقط عندما يتحقق الشرط للشخص أو للصفحة، مثل 'admin' in current_user.positions. لا يمكنه قراءة الإدخالات الأخرى."
       },
       "params.requiresFeature": {
         label: "يتطلب الميزة",
@@ -4220,7 +4229,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "القدرات",
-        helpText: "ما يمكن للنص البرمجي استخدامه: api.read أو api.write أو api.transaction أو crypto.uuid أو log أو email.send أو activity.append."
+        helpText: "ما يمكن للنص البرمجي استخدامه: api.read أو api.write أو api.transaction أو crypto.uuid أو log أو email.send أو activity.append أو calendar.read."
       },
       "body.memoryMb": {
         label: "حد الذاكرة (ميغابايت)",
@@ -5094,6 +5103,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       tools: {
         label: "الأدوات",
         helpText: "أسماء الأدوات، اسم واحد لكل إدخال (إجراء على كائن يُكتب action_<object>__<action>)"
+      },
+      optionalTools: {
+        label: "أدوات اختيارية",
+        helpText: "أدوات من القائمة أعلاه يمكن لهذه المهارة العمل بدونها. يظل اتصال MCP الذي تنقصه إحداها يحصل على المهارة، لذا ينبغي أن توضح التعليمات ما يجب فعله بدونها"
       },
       context: {
         label: "حزمة السياق",

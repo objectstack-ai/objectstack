@@ -105,6 +105,9 @@ export interface SecurityResolversHost {
   uncomposableReadableIdsParent: ObjectQL['uncomposableReadableIdsParent'];
 }
 
+/** What {@link SecurityResolversFacet.serveFormulaFieldOver} reads: an engine's answer to one declared formula field. */
+export type FormulaFieldHost = Pick<SecurityResolversHost, '_registry' | 'formulaFaultSink' | 'formulaOptionLabels' | 'permissionResolution' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'facade'>;
+
 /** The bodies of the "Registration seams, readable-ids security, formula and default permissions" section of `ObjectQL`: a stateless facet, called by the class's stubs. */
 export class SecurityResolversFacet {
   /** The body of `ObjectQL#registerHeldFileResolver`; the method's docblock there is its contract. */
@@ -446,16 +449,28 @@ export class SecurityResolversFacet {
   }
 
   /** The body of `ObjectQL#serveFormulaField`; the method's docblock there is its contract. */
-  static async serveFormulaField(this: Pick<SecurityResolversHost, '_registry' | 'formulaFaultSink' | 'formulaOptionLabels' | 'permissionResolution' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'facade'>, objectName: string, record: Record<string, unknown>, field: string, context?: ExecutionContext): Promise<unknown> {
+  static async serveFormulaField(this: FormulaFieldHost, objectName: string, record: Record<string, unknown>, field: string, context?: ExecutionContext): Promise<unknown> {
+    return (await SecurityResolversFacet.serveFormulaFieldOver.call(this, objectName, [record], field, context))?.[0];
+  }
+
+  /**
+   * [#48102] `ObjectQL#serveFormulaField` over several records of one object,
+   * answered in their order: the same value for each, at one batched read per
+   * reference field the formula reads through, however many records there are.
+   * `undefined` when `field` is not a declared formula field on `objectName`.
+   * Evaluates over shallow copies. Read by the recycle bin's listing
+   * (`recycle-bin/list.ts`), whose records are no longer stored.
+   */
+  static async serveFormulaFieldOver(this: FormulaFieldHost, objectName: string, records: ReadonlyArray<Record<string, unknown>>, field: string, context?: ExecutionContext): Promise<unknown[] | undefined> {
     const schema = this._registry.getObject(objectName);
     const { plan } = planFormulaProjection(schema, [field]);
     if (plan.length === 0) return undefined;
-    const scratch: Record<string, unknown> = { ...record };
-    applyFormulaPlan(plan, [scratch], context, await this.resolveFormulaPermissions(
-      objectName, plan, [scratch], context, this.permissionResolution(context),
-    ), this.formulaFaultSink(objectName), await this.resolveFormulaRelated(schema, plan, [scratch], context),
-    this.formulaOptionLabels(schema, plan, context), await formulaWorkCalendarsFor(this.facade, plan, [scratch], context));
-    return scratch[field];
+    const scratch: Array<Record<string, unknown>> = records.map((record) => ({ ...record }));
+    applyFormulaPlan(plan, scratch, context, await this.resolveFormulaPermissions(
+      objectName, plan, scratch, context, this.permissionResolution(context),
+    ), this.formulaFaultSink(objectName), await this.resolveFormulaRelated(schema, plan, scratch, context),
+    this.formulaOptionLabels(schema, plan, context), await formulaWorkCalendarsFor(this.facade, plan, scratch, context));
+    return scratch.map((row) => row[field]);
   }
 
   /** The body of `ObjectQL#computeStoredExpressionsOver` (#29961); the method's docblock there is its contract. */

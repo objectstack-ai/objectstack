@@ -69,6 +69,10 @@ export interface InstalledManifestEntry {
      *  heals nothing at all, so this field decides something only without a
      *  wall, where the install is one tenant. */
     sampleDataPurged?: boolean;
+    /** [#47863] The purge `sampleDataPurged` tells of is in `sys_seed_landed_key`
+     *  too, which then decides what a later version loads. Absent on a purge
+     *  from before that record, for which this entry is the one trace. */
+    samplePurgeRecorded?: boolean;
     /**
      * [#39798, ruling 7591829901] Set when the package is installed and its
      * sample data was deliberately NOT loaded, so Setup can say so and offer

@@ -884,7 +884,7 @@ function main(): void {
  * scenario is a fixture tree in a fresh tmpdir, run through the same
  * `scanRoots` + `checkBlock` pipeline as production.
  */
-function selfTest(): never {
+function selfTest(): 0 | 1 {
   let failures = 0;
   let n = 0;
   const check = (name: string, ok: boolean, detail?: string) => {
@@ -1315,13 +1315,16 @@ function selfTest(): never {
       some.population.length === 1 && some.tagged.length === 0);
   }
 
+  // No `process.exit()` here: in Node 24 it can wait for ever on its own
+  // threads (nodejs/node#64274). Nothing is left to wait for, so the process
+  // ends by itself with this code.
   if (failures > 0) {
     console.error(`\n✗ self-test: ${failures} of ${n} case(s) failed`);
-    process.exit(1);
+    return 1;
   }
   console.log(`\n✅ self-test: all ${n} case(s) hold`);
-  process.exit(0);
+  return 0;
 }
 
-if (process.argv.includes('--self-test')) selfTest();
-main();
+if (process.argv.includes('--self-test')) process.exitCode = selfTest();
+else main();

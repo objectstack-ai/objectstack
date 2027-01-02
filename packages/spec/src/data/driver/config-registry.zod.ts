@@ -109,7 +109,13 @@ import { getTursoConfigJsonSchema, TursoConfigSchema } from './turso.zod';
  * `memory` was therefore the first id in {@link BUILTIN_DRIVER_IDS} that is not
  * in {@link DATABASE_DRIVER_SELECTION_IDS}.
  *
- * `oracle` is the second, for a different reason: it was never a platform store
+ * `mongodb` followed it off the selection face in 19.2: the platform no longer
+ * supports MongoDB, and every door that would open one refuses it by name. The
+ * row stays on the contract face, with {@link MongoConfigSchema}, because a
+ * datasource stored before that is still listed and read, and the read withholds
+ * its credentials by this id.
+ *
+ * `oracle` differs: it was never a platform store
  * to withdraw. It is a federation-only dialect
  * ({@link DriverVocabularyEntry.federationOnly}) — a datasource reads an Oracle
  * system's own tables in place, and the platform emits no DDL there — so its
@@ -166,7 +172,7 @@ export interface DriverVocabularyEntry {
    * Spellings an operator or author may SELECT this driver by, matched
    * case-insensitively. Includes {@link id} on every row that is selectable at
    * all; a row withdrawn from selection — `memory`, the retired in-memory
-   * engine — has none, and keeps its spellings on
+   * engine, and `mongodb` — has none, and keeps its spellings on
    * {@link contractOnlyAliases}. This is the face both boot hosts accept, and
    * the ruling fixes it as the union of what they accepted before commit
    * e2798fab7 — never widened by accident, and narrowed only by a ruling:
@@ -178,7 +184,7 @@ export interface DriverVocabularyEntry {
    * a selection, because no host accepts them as one — either never did
    * (`sqlite3`, `mariadb`, `inmemory`) or no longer does (`memory`, `mingo`,
    * `in-memory`, withdrawn when the in-memory engine was retired as a boot
-   * store). Dropping them would silently un-validate a stored
+   * store, and `mongodb`, withdrawn in 19.2). Dropping them would silently un-validate a stored
    * `driver: 'sqlite3'` or `driver: 'memory'` datasource's config; promoting
    * them to selections would widen a boot flag on no ruling. So they are kept,
    * and kept apart.
@@ -259,8 +265,10 @@ export interface DriverVocabularyEntry {
 const MONGO_DRIVER_ID_RETIRED =
   "Datasource `driver: 'mongo'` was removed in @objectstack/spec 18 (ADR-0087 D2) — the MongoDB driver's "
   + 'id has been `mongodb` since 17, the spelling both boot hosts, the `@objectstack/driver-mongodb` package '
-  + "and every connection URL scheme use, and the loader rewrote `mongo` to it until this release. Use `driver: 'mongodb'`. "
-  + 'Change the value; the driver it builds and the `config` contract it is judged against are unchanged. '
+  + 'and every connection URL scheme use, and the loader rewrote `mongo` to it until this release. '
+  + "MongoDB itself is no longer supported since 19.2, so `driver: 'mongodb'` is read and not opened: use "
+  + "`driver: 'postgres'` or `driver: 'mysql'`, and move the data first as "
+  + 'https://objectstack.ai/docs/deployment/move-from-mongodb describes. '
   + 'Run `os migrate meta --from 16` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
@@ -275,7 +283,7 @@ const DRIVER_VOCABULARY = [
   { id: 'sqlite-wasm', aliases: ['sqlite-wasm', 'wasm-sqlite', 'wasm'], hasLocalDefault: true },
   { id: 'postgres', aliases: ['postgres', 'postgresql', 'pg'], hasLocalDefault: false },
   { id: 'mysql', aliases: ['mysql', 'mysql2'], contractOnlyAliases: ['mariadb'], hasLocalDefault: false },
-  { id: 'mongodb', aliases: ['mongodb'], retiredAliases: { mongo: MONGO_DRIVER_ID_RETIRED }, hasLocalDefault: false },
+  { id: 'mongodb', aliases: [], contractOnlyAliases: ['mongodb'], retiredAliases: { mongo: MONGO_DRIVER_ID_RETIRED }, hasLocalDefault: false },
   { id: 'turso', aliases: ['turso', 'libsql'], hasLocalDefault: false },
   // Federation only (ADR-0015 §4.6): driver-sql over knex `oracledb`,
   // node-oracledb in Thin mode. Its spellings sit on the contract face alone —
@@ -312,7 +320,8 @@ type VocabularyIds<T extends readonly { readonly id: string }[]> = { -readonly [
 
 /**
  * Canonical driver ids the platform ships a config contract for — and, since
- * commit e2798fab7, exactly the ids both boot hosts dispatch.
+ * commit e2798fab7, a superset of the ids both boot hosts dispatch
+ * ({@link DATABASE_DRIVER_SELECTION_IDS}).
  *
  * Projected through {@link VocabularyIds} rather than a plain `.map()` so the
  * published shape stays the same TUPLE it was before the table existed: a
@@ -337,7 +346,7 @@ export type FederationOnlyDriverId = Extract<(typeof DRIVER_VOCABULARY)[number],
  * The ids a boot flag may select ({@link DATABASE_DRIVER_SELECTION_IDS}), at
  * the type level: never a federation-only one, since the selection tables are
  * built without those rows. It is not exactly as narrow as the value: a
- * builtin with no selection alias of its own (`memory` today) still stays in
+ * builtin with no selection alias of its own (`memory`, `mongodb`) still stays in
  * the type.
  */
 export type DatabaseSelectionDriverId = Exclude<BuiltinDriverId, FederationOnlyDriverId>;

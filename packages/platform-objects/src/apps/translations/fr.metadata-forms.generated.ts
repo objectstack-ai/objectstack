@@ -3302,8 +3302,17 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Reporter",
         helpText: "Envoie la valeur de l'enregistrement telle quelle : affichée en lecture seule, jamais modifiée, toujours envoyée. Nécessite Valeur par défaut issue de la ligne."
       },
+      "params.visibleWhen": {
+        label: "Visible si",
+        helpText: "Demander cette saisie uniquement tant que la condition est vraie pour ce qui est saisi dans la boîte de dialogue, par ex. record.reason == 'duplicate'. Masquée, elle n’est pas obligatoire et sa valeur n’est pas envoyée."
+      },
+      "params.requiredWhen": {
+        label: "Obligatoire si",
+        helpText: "Exiger une valeur tant que la condition est vraie pour ce qui est saisi dans la boîte de dialogue, par ex. record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "Visible si"
+        label: "Qui la voit",
+        helpText: "Proposer cette saisie uniquement si la condition est vraie pour la personne ou la page, par ex. 'admin' in current_user.positions. Elle ne peut pas lire les autres saisies."
       },
       "params.requiresFeature": {
         label: "Fonctionnalité requise",
@@ -4220,7 +4229,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Capacités",
-        helpText: "Ce que le script peut utiliser : api.read, api.write, api.transaction, crypto.uuid, log, email.send ou activity.append."
+        helpText: "Ce que le script peut utiliser : api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append ou calendar.read."
       },
       "body.memoryMb": {
         label: "Limite de mémoire (Mo)",
@@ -5094,6 +5103,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       tools: {
         label: "Outils",
         helpText: "Noms des outils, un par entrée (une action sur un objet s’écrit action_<object>__<action>)"
+      },
+      optionalTools: {
+        label: "Outils facultatifs",
+        helpText: "Outils de la liste ci-dessus dont cette compétence peut se passer. Une connexion MCP à laquelle il en manque un reçoit quand même la compétence : les instructions doivent donc dire quoi faire sans lui"
       },
       context: {
         label: "Pack de contexte",

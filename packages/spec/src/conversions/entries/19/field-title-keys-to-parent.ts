@@ -6,7 +6,7 @@ import { type Dict, isDict } from '../shared.js';
 import { inPackage, packageBodiesOf, readApp, withPackageBodies } from './app-packages.js';
 import { findPlacingGroup, groupAt, groupPath, withGroupAt, type GroupSite } from './field-inline-grid-keys-to-placing-group.js';
 import {
-  crossingSites, moveToPlacement, nameInApp, namingIndex, tabLessGroupOf, withoutKey,
+  crossingSites, listNameOf, moveToPlacement, nameInApp, namingIndex, tabLessGroupOf, withoutKey,
 } from './field-related-list-columns-to-parent.js';
 
 /**
@@ -322,7 +322,7 @@ function moveTitles(
                 ? `${declares}. Left as stored; delete the key: ${auditTitleReason(name, parent)}, and it has no effect.`
                 : `${declares}, so the parent cannot be edited here. Left as stored; delete the key, and write `
                   + (key === 'relatedListTitle'
-                    ? `{ list: '${child}', label } on the relatedLists of '${parent}'`
+                    ? `{ list: '${listNameOf(next, collection, child, name, parent)}', label } on the relatedLists of '${parent}'`
                     : `the label of the field group of '${parent}' whose relatedList names '${child}'`)
                   + `, where '${parent}' is defined.`,
             });
@@ -347,7 +347,7 @@ function moveTitles(
             deleted(key, key === 'relatedListTitle'
               ? (AUDIT_FK_FIELDS.has(name)
                 ? auditTitleReason(name, parent)
-                : `write { list: '${child}', label } on the relatedLists of '${parent}'`)
+                : `write { list: '${listNameOf(next, collection, child, name, parent)}', label } on the relatedLists of '${parent}'`)
               : `write the label of the field group of '${parent}' whose relatedList names '${child}.${name}'`);
           }
           continue;

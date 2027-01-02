@@ -3302,8 +3302,17 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "沿用行值",
         helpText: "原樣傳送記錄中的值：唯讀顯示、不可編輯、一律傳送。需要同時開啟「預設取自目前列」。"
       },
+      "params.visibleWhen": {
+        label: "可見條件",
+        helpText: "僅當對話方塊中已填的內容符合條件時才詢問此輸入項，例如 record.reason == 'duplicate'。隱藏時不必填，其值也不會傳送。"
+      },
+      "params.requiredWhen": {
+        label: "必填條件",
+        helpText: "當對話方塊中已填的內容符合條件時，此輸入項必須有值，例如 record.reason == 'duplicate'。"
+      },
       "params.visible": {
-        label: "可見條件"
+        label: "誰能看到",
+        helpText: "僅當條件對目前使用者或頁面成立時才提供此輸入項，例如 'admin' in current_user.positions。它讀不到其他輸入項。"
       },
       "params.requiresFeature": {
         label: "所需功能",
@@ -4220,7 +4229,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "body.capabilities": {
         label: "能力",
-        helpText: "指令碼可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send 或 activity.append。"
+        helpText: "指令碼可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append 或 calendar.read。"
       },
       "body.memoryMb": {
         label: "記憶體上限（MB）",
@@ -5094,6 +5103,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       tools: {
         label: "工具",
         helpText: "工具名，每項一個（物件上的操作寫作 action_<object>__<action>）"
+      },
+      optionalTools: {
+        label: "選用工具",
+        helpText: "「工具」中此技能沒有也能運作的工具。透過 MCP 連線時，缺少這些工具仍會提供此技能，因此指令中應寫明沒有該工具時怎麼做"
       },
       context: {
         label: "上下文包",

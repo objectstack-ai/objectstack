@@ -1028,6 +1028,8 @@ export interface SeedSourceSummary {
    * seeded object came up empty — the "installed but 0 rows" case (#3430).
    */
   emptyInstall?: boolean;
+  /** The server setting that kept this source's seed from loading (`OS_SKIP_SEED_DATA`). */
+  notLoadedBy?: string;
 }
 
 export interface AutomationReadySummary {
@@ -1841,6 +1843,13 @@ function printAutomationSummary(a: AutomationReadySummary): string[] {
  * DB with zero rows must never pass silently again.
  */
 function printSeedSummary(sources: SeedSourceSummary[]) {
+  // A seed the host switched off is an answer, not a problem: dim, and without
+  // this row the banner would read like an app that declares no seed.
+  const notLoaded = sources.filter((s) => s.notLoadedBy);
+  if (notLoaded.length > 0) {
+    const settings = [...new Set(notLoaded.map((s) => s.notLoadedBy))].join(', ');
+    console.error(chalk.dim(`  Seeds:   not loaded, ${settings} is set (${notLoaded.map((s) => s.source).join(', ')})`));
+  }
   const summary = seedSummaryLine(sources);
   if (!summary) return;
   if (summary.anyProblem) {

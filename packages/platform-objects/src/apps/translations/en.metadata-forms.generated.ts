@@ -3302,8 +3302,17 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Carry Over",
         helpText: "Send the record's value as it is: shown read-only, never edited, always sent. Needs Default From Row."
       },
+      "params.visibleWhen": {
+        label: "Visible When",
+        helpText: "Ask for this input only while the condition holds over what is entered in the dialog, e.g. record.reason == 'duplicate'. While hidden it is not required and its value is not sent."
+      },
+      "params.requiredWhen": {
+        label: "Required When",
+        helpText: "Require a value while the condition holds over what is entered in the dialog, e.g. record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "Visible When"
+        label: "Who Sees It",
+        helpText: "Offer this input only when the condition holds for the person or the page, e.g. 'admin' in current_user.positions. It cannot read the other inputs."
       },
       "params.requiresFeature": {
         label: "Requires Feature",
@@ -4220,7 +4229,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Capabilities",
-        helpText: "What the script may use: api.read, api.write, api.transaction, crypto.uuid, log, email.send or activity.append."
+        helpText: "What the script may use: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append or calendar.read."
       },
       "body.memoryMb": {
         label: "Memory limit (MB)",
@@ -5094,6 +5103,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       tools: {
         label: "Tools",
         helpText: "Tool names, one per entry (an action on an object as action_<object>__<action>)"
+      },
+      optionalTools: {
+        label: "Optional Tools",
+        helpText: "Entries of the list above that this skill can do without. An MCP connection that lacks one is still offered the skill, so the instructions should say what to do without it"
       },
       context: {
         label: "Context",

@@ -150,7 +150,8 @@ import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
 import { FlowOffMark } from '../studio-design/FlowOffMark.js';
 import { isPlatformObjectOfPackage } from '../studio-design/platformObjects.js';
 import { EXTENSION_TARGET_TYPES } from './default-schemas.js';
-import { ExtensionDoorHint, isMadeOnExtendedItem } from './extensionDoor.js';
+import { ExtensionDoorHint } from './extensionDoor.js';
+import { isMadeOnExtendedItem } from './extensionDoorTypes.js';
 import {
   STUDIO_SOURCE_KEY,
   isWritablePackageItem,

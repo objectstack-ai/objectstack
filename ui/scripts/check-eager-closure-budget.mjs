@@ -4787,13 +4787,88 @@ export function evaluateLazyChatChunks({
   chunks = LAZY_CHAT_CHUNKS,
   reportPath = DEFAULT_REPORT_PATH,
 }) {
+  return evaluateLazyChunks({
+    report,
+    membership,
+    chunks,
+    reportPath,
+    subject: 'Chat chunks',
+    content: 'the chat UI',
+    table: 'LAZY_CHAT_CHUNKS',
+    usualCause:
+      `The usual cause is a module \`packages/plugin-chatbot/src/core.ts\` re-exports that the ` +
+      `\`plugin-chatbot-core\` group in \`apps/console/vite.config.ts\` does not list, so it lands in ` +
+      `\`plugin-chatbot\` and the eager core chunk imports that chunk.`,
+  });
+}
+
+/**
+ * The Studio designer's text, which every console first load must leave out,
+ * in the same shape as {@link LAZY_CHAT_CHUNKS}.
+ *
+ * ## Why (objectstack#48101)
+ *
+ * `views/metadata-admin/i18n.ts` imports the `studio` namespace, whose English
+ * catalogue is resident, so any module of the first load that imports `i18n.ts`
+ * brings the whole catalogue with it. One did: `default-schemas.ts`, which
+ * registers at startup, took two type names from a module that also drew a
+ * sentence. Measured on `63a5c22f2`: 100,029 gzipped bytes of text, 114 KB with
+ * what it pulled along, and the aggregate ceiling stayed green until other
+ * changes had used up its headroom. `i18n-ns-studio-zh` is fetched by a dynamic
+ * import and is here so that it stays so.
+ */
+export const LAZY_STUDIO_TEXT_CHUNKS = Object.freeze({
+  'i18n-ns-studio-en': 'i18n',
+  'i18n-ns-studio-zh': 'i18n',
+});
+
+/**
+ * The Studio-text-stays-lazy verdict, judged as {@link evaluateLazyChatChunks} is.
+ *
+ * @param {object} input
+ * @param {unknown} input.report  parsed `eager-closure.json`, or null
+ * @param {unknown} input.membership  parsed `chunk-membership.json`, or null
+ * @param {string} [input.reportPath]
+ * @returns {{ status: 'pass' | 'fail' | 'error', message: string }}
+ */
+export function evaluateLazyStudioText({ report, membership, reportPath = DEFAULT_REPORT_PATH }) {
+  return evaluateLazyChunks({
+    report,
+    membership,
+    chunks: LAZY_STUDIO_TEXT_CHUNKS,
+    reportPath,
+    subject: 'Studio text chunks',
+    content: "Studio's text",
+    table: 'LAZY_STUDIO_TEXT_CHUNKS',
+    usualCause:
+      `The usual cause is a module of the first load that imports ` +
+      `\`packages/app-shell/src/views/metadata-admin/i18n.ts\`, directly or through another module. ` +
+      `Move what the first load needs into a module without designer text, as \`extensionDoorTypes.tsx\` is.`,
+  });
+}
+
+/**
+ * The verdict both of the above share.
+ *
+ * @param {object} input
+ * @param {unknown} input.report
+ * @param {unknown} input.membership
+ * @param {Record<string, string>} input.chunks  chunk name -> package dir
+ * @param {string} input.reportPath
+ * @param {string} input.subject  what the message calls the chunks
+ * @param {string} input.content  what they hold
+ * @param {string} input.table  the constant that lists them
+ * @param {string} input.usualCause
+ * @returns {{ status: 'pass' | 'fail' | 'error', message: string }}
+ */
+function evaluateLazyChunks({ report, membership, chunks, reportPath, subject, content, table, usualCause }) {
   const files = /** @type {{ files?: unknown }} */ (report ?? {}).files;
   if (!Array.isArray(files)) {
     return {
       status: 'error',
       message:
-        `Chat chunks: no eager closure to judge (${reportPath} is missing or has no \`files\`), ` +
-        `so whether the chat UI is in the first load is unknown.`,
+        `${subject}: no eager closure to judge (${reportPath} is missing or has no \`files\`), ` +
+        `so whether ${content} is in the first load is unknown.`,
     };
   }
   const packages = /** @type {{ packages?: unknown }} */ (membership ?? {}).packages;
@@ -4801,8 +4876,8 @@ export function evaluateLazyChatChunks({
     return {
       status: 'error',
       message:
-        `Chat chunks: no membership artifact beside ${reportPath}, so this half cannot show the ` +
-        `chat chunks exist in this build, and their absence from the eager closure proves nothing.`,
+        `${subject}: no membership artifact beside ${reportPath}, so this half cannot show the ` +
+        `chunks exist in this build, and their absence from the eager closure proves nothing.`,
     };
   }
   const blind = Object.entries(chunks).filter(([chunk, pkg]) => {
@@ -4814,10 +4889,10 @@ export function evaluateLazyChatChunks({
     return {
       status: 'error',
       message:
-        `Chat chunks: counter-probe failed. ${blind
+        `${subject}: counter-probe failed. ${blind
           .map(([chunk, pkg]) => `\`packages/${pkg}\` has no module in a chunk named \`${chunk}\``)
           .join('; ')}, so a missing name in the eager closure would say nothing about laziness. ` +
-        `A renamed or removed \`advancedChunks\` group is re-pinned in LAZY_CHAT_CHUNKS deliberately.`,
+        `A renamed or removed \`advancedChunks\` group is re-pinned in ${table} deliberately.`,
     };
   }
   const eager = /** @type {{ name?: unknown, gzipBytes?: unknown }[]} */ (files).filter(
@@ -4827,16 +4902,14 @@ export function evaluateLazyChatChunks({
     return {
       status: 'fail',
       message:
-        `Chat chunks are in the EAGER closure, so every console page downloads the chat UI before ` +
+        `${subject} are in the EAGER closure, so every console page downloads ${content} before ` +
         `it draws: ${eager.map((file) => `\`${String(file.name)}\` ${kb(Number(file.gzipBytes) || 0)} KB`).join(', ')}. ` +
-        `The usual cause is a module \`packages/plugin-chatbot/src/core.ts\` re-exports that the ` +
-        `\`plugin-chatbot-core\` group in \`apps/console/vite.config.ts\` does not list, so it lands in ` +
-        `\`plugin-chatbot\` and the eager core chunk imports that chunk.`,
+        usualCause,
     };
   }
   return {
     status: 'pass',
-    message: `Chat chunks stay lazy: ${Object.keys(chunks)
+    message: `${subject} stay lazy: ${Object.keys(chunks)
       .map((chunk) => `\`${chunk}\``)
       .join(' and ')} hold modules in this build and none of them is in the eager closure.`,
   };
@@ -4985,6 +5058,8 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   // The sixth half names WHAT must stay out of the first load rather than how
   // much may be in it (objectstack#37572), from the same two artifacts.
   const chatLazy = evaluateLazyChatChunks({ report, membership: membershipReport, reportPath });
+  // The same question about Studio's text (objectstack#48101).
+  const studioTextLazy = evaluateLazyStudioText({ report, membership: membershipReport, reportPath });
   // The fourth half asks about the CEILING rather than the payload, so its
   // inputs are source texts and not the report: this file as checked out,
   // and this file at two commits on the base branch. See
@@ -5023,6 +5098,11 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     console.log(`✅ ${chatLazy.message}`);
   } else {
     console.error(`❌ ${chatLazy.message}`);
+  }
+  if (studioTextLazy.status === 'pass') {
+    console.log(`✅ ${studioTextLazy.message}`);
+  } else {
+    console.error(`❌ ${studioTextLazy.message}`);
   }
   // `not-applicable` is printed rather than skipped. A half that says nothing
   // is indistinguishable from a half that was switched off, and this file's
@@ -5081,6 +5161,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     membership: membership.status,
     sensitivity: sensitivity.status,
     'chat-lazy': chatLazy.status,
+    'studio-text-lazy': studioTextLazy.status,
     freshness: freshness.status,
   });
   for (const { half, status } of unrecognised) {

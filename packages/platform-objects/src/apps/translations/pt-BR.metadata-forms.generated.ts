@@ -3302,8 +3302,17 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Transferir",
         helpText: "Envia o valor do registro como está: exibido somente leitura, nunca editado, sempre enviado. Requer Padrão a partir da linha."
       },
+      "params.visibleWhen": {
+        label: "Visível quando",
+        helpText: "Pedir esta entrada apenas enquanto a condição for verdadeira para o que foi preenchido na caixa de diálogo, por exemplo record.reason == 'duplicate'. Oculta, ela não é obrigatória e o valor não é enviado."
+      },
+      "params.requiredWhen": {
+        label: "Obrigatório quando",
+        helpText: "Exigir um valor enquanto a condição for verdadeira para o que foi preenchido na caixa de diálogo, por exemplo record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "Visível quando"
+        label: "Quem vê",
+        helpText: "Oferecer esta entrada apenas quando a condição for verdadeira para a pessoa ou a página, por exemplo 'admin' in current_user.positions. Ela não pode ler as outras entradas."
       },
       "params.requiresFeature": {
         label: "Exige recurso",
@@ -4220,7 +4229,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.capabilities": {
         label: "Recursos",
-        helpText: "O que o script pode usar: api.read, api.write, api.transaction, crypto.uuid, log, email.send ou activity.append."
+        helpText: "O que o script pode usar: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append ou calendar.read."
       },
       "body.memoryMb": {
         label: "Limite de memória (MB)",
@@ -5094,6 +5103,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       tools: {
         label: "Ferramentas",
         helpText: "Nomes das ferramentas, um por entrada (uma ação de um objeto como action_<object>__<action>)"
+      },
+      optionalTools: {
+        label: "Ferramentas opcionais",
+        helpText: "Ferramentas da lista acima que esta habilidade pode dispensar. Uma conexão MCP sem uma delas ainda recebe a habilidade, portanto as instruções devem dizer o que fazer sem ela"
       },
       context: {
         label: "Pacote de contexto",

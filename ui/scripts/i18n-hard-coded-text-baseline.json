@@ -1,7 +1,4 @@
 {
- "apps/console/src/components/MetadataHmrReloader.tsx": {
-  "Metadata changed (${}) — reloading…": 1
- },
  "apps/console/src/pages/developer/IntegrationsPage.tsx": {
   "failed to load objects": 1
  },

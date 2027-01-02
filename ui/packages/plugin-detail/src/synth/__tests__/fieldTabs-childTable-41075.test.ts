@@ -174,6 +174,25 @@ describe('fieldTabs naming a child-placing group (objectstack#41075)', () => {
     expect([...bodyTableIdsOf(draw(def))].sort()).toEqual(['account_competitor.account', 'account_demand.account']);
   });
 
+  it("a placed table names the group whose `visibleWhen` gates it, in the overview and in a field tab; its own tab does not (objectstack#48062)", () => {
+    const visibleWhen = { dialect: 'cel', source: "record.stage == 'won'" };
+    const gated = {
+      ...account,
+      fieldGroups: account.fieldGroups!.map((g) => (g.key === 'demand' ? { ...g, visibleWhen } : g)),
+    } as ObjectDefLike;
+    const rules = (page: any, tab: string) =>
+      Object.fromEntries(
+        item(page, tab).children
+          .filter((n: any) => n.type === 'record:related_list')
+          .map((n: any) => [n.properties.objectName, n.placingGroup]),
+      );
+    const overview = draw(gated);
+    expect(rules(overview, 'details')).toEqual({ account_demand: 'demand', account_competitor: undefined });
+    expect(rules(overview, 'related:account_demand.account')).toEqual({ account_demand: undefined });
+    const tabbed = draw({ ...gated, fieldTabs: [{ key: 'sheet', groups: ['demand', 'rivals'] }] } as ObjectDefLike);
+    expect(rules(tabbed, 'fields:sheet')).toEqual({ account_demand: 'demand', account_competitor: undefined });
+  });
+
   it('fieldTabPlacement without a table reader skips a placing group, as before', () => {
     const def = { ...account, fieldTabs: [{ key: 'sheet', groups: ['demand', 'notes'] }] } as ObjectDefLike;
     const sections = [{ group: 'basic' }, { group: 'notes' }];

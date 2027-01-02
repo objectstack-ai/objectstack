@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// #5714 — `datasource.pool` was honoured by the `postgres` / `mysql` / `mongo`
+// #5714 — `datasource.pool` was honoured by the `postgres` / `mysql`
 // arms and DROPPED IN SILENCE by `sqlite` / `sqlite-wasm`, which take no pool
 // option at all. Measured on `origin/main` before this change:
 //
@@ -24,19 +24,11 @@
 // The pin that used to hold `memory` OUT of the set is flipped below, not
 // deleted — it is the same fact, re-judged.
 
-// #7243 — THE REMAINDER. #6214's ledger pass read every arm and found the two
-// faces the rejected set could not cover, both still silent:
-//
-//   turso   + pool{min:3,max:9,idleTimeoutMillis:30000}  `spec.pool` never read by the arm
-//   mongodb + pool{max:20,idleTimeoutMillis:30000,connectionTimeoutMillis:3000}
-//                          → driver config {"url":…,"database":"orders","maxPoolSize":20}
-//
-// The mongodb line is the half-effective one: `max` landed, the timeouts did
-// not, so the author's evidence that "my pool config works" was real and half
-// wrong. Maintainer ruling 2026-08-11: `turso` joins the set WHOLE-ARM (no fork
-// by url mode), and mongodb's two timeouts are REJECTED, not wired — MongoClient
-// has `maxIdleTimeMS` / `connectTimeoutMS`, and wiring them with no measured
-// consumer would be behaviour-surface expansion.
+// #7243 — THE REMAINDER. `turso` never read `spec.pool` either. Maintainer
+// ruling 2026-08-11: it joins the set WHOLE-ARM (no fork by url mode). The same
+// ruling rejected the two timeout keys the MongoDB arm did not read; that arm,
+// and with it the per-key half of this gate, left with the driver. `memory`
+// stays in the set: a declared datasource on it is judged before it connects.
 //
 // ⚠️ Every case below asserts the message's CONTENT, never merely that
 // something threw. On the turso arm a bare `.toThrow()` is green before the fix
@@ -48,12 +40,9 @@ import { readFileSync } from 'node:fs';
 import { DatasourceSchema } from '@objectstack/spec/data';
 import {
   POOL_UNSUPPORTED_DRIVER_IDS,
-  POOL_UNREAD_KEYS_BY_DRIVER,
   driverReadsDeclaredPool,
-  unreadPoolKeys,
   unsupportedPoolIssue,
   unsupportedPoolMessage,
-  unreadPoolKeysMessage,
   assertDatasourcePoolSupported,
 } from '../datasource-pool-support.js';
 import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
@@ -71,19 +60,15 @@ import type { IDataDriver } from '@objectstack/spec/contracts';
 // `check-test-source-alias`). The factory reaches every driver through a lazy
 // `await import()`, and every driver imports `@objectstack/core`, which this
 // package's vitest config aliases to its SOURCE. So the first `create()` to get
-// past the pool gate (`memory WITHOUT a pool`) used to pay a cold transform of
+// past the pool gate used to pay a cold transform of
 // core's whole module graph: 7-9 s of this file's ~9 s of clocked wall on a
 // 4 vCPU dev container, against milliseconds of construction. `driver-sql`
 // (knex; the `sqlite`, `postgres` and `mysql` arms) is the next 0.5-1.3 s.
 // The module cache hands the drivers these same instances, so nothing a case
-// runs is different. Two drivers are deliberately NOT listed and still load in
-// their first case (0.2-0.5 s each once core is loaded): `driver-memory`,
-// whose every module binding is a ruled census entry
-// (`check:driver-memory-census`), and `driver-mongodb`, which this package's
-// tests resolve through `dist/` only from the factory, so a test-file import
-// would be a new unaliased artifact import (`check:test-source-alias`).
+// runs is different.
 import '@objectstack/core';
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { refusalAccount } from './refusal-account.js';
 import { thrownRefusalText } from '../datasource-refusal.js';
 
@@ -99,7 +84,7 @@ describe('#5714 — which driver arms read a declared `pool`', () => {
   });
 
   it('leaves the pooled built-ins alone', () => {
-    for (const id of ['postgres', 'pg', 'postgresql', 'mysql', 'mysql2', 'mariadb', 'mongo', 'mongodb']) {
+    for (const id of ['postgres', 'pg', 'postgresql', 'mysql', 'mysql2', 'mariadb']) {
       expect(driverReadsDeclaredPool(id), id).toBe(true);
     }
   });
@@ -136,7 +121,7 @@ describe('#5714 — which driver arms read a declared `pool`', () => {
     const msg = unsupportedPoolIssue({ driver: 'sqlite', pool: { min: 1, max: 5 }, name: 'crm_primary' });
     expect(msg).toContain(`Datasource 'crm_primary'`);
     expect(msg).toMatch(/Remove `pool` from this datasource declaration/);
-    expect(msg).toMatch(/postgres \/ mysql \/ mongo/);
+    expect(msg).toMatch(/postgres \/ mysql\)/);
   });
 
   // #5794's lesson: a fix instruction, never an escape-hatch instruction. An
@@ -170,7 +155,7 @@ describe('#5714 — which driver arms read a declared `pool`', () => {
     // The shared frame survives: the one edit that fixes it, and where the key
     // stays meaningful.
     expect(msg).toMatch(/Remove `pool` from this datasource declaration/);
-    expect(msg).toMatch(/postgres \/ mysql \/ mongo/);
+    expect(msg).toMatch(/postgres \/ mysql\)/);
   });
 
   it('quotes the spelling the author actually wrote, with the memory reason behind it', () => {
@@ -182,10 +167,8 @@ describe('#5714 — which driver arms read a declared `pool`', () => {
   // The two sqlite arms' text is UNCHANGED by #5931 — pinned whole, against the
   // literal as it stood on `origin/main` before this change, because "we only
   // added an arm" is a claim about bytes.
-  // Byte-for-byte as #5714 wrote it, with ONE word changed: the closing clause
-  // names the pooled drivers, and commit e2798fab7 renamed the canonical mongo id to
-  // `mongodb`. Naming the retired canon in an instruction the author is meant to
-  // act on would send them to a spelling the catalog no longer publishes.
+  // Byte-for-byte as #5714 wrote it, except the closing clause: it names the
+  // pooled drivers, and MongoDB is not one a datasource can use any more.
   it('leaves the sqlite arms\' message byte-for-byte as #5714 wrote it', () => {
     const expected =
       "Datasource 'crm_primary' declares a `pool` block, but the 'sqlite' driver does not read " +
@@ -194,7 +177,7 @@ describe('#5714 — which driver arms read a declared `pool`', () => {
       "empty database. Sizing it here would therefore split one datasource's data across " +
       'several stores, so the block is rejected instead of dropped. Remove `pool` from this ' +
       'datasource declaration; it stays meaningful on the pooled drivers ' +
-      '(postgres / mysql / mongodb).';
+      '(postgres / mysql).';
     expect(unsupportedPoolMessage('sqlite', 'crm_primary')).toBe(expected);
     expect(unsupportedPoolMessage('sqlite-wasm', 'crm_primary'))
       .toBe(expected.replace("the 'sqlite' driver", "the 'sqlite-wasm' driver"));
@@ -246,43 +229,6 @@ describe('#5714 — the driver factory rejects a pool it cannot honour', () => {
         pool: { max: 9 },
       }),
     )).toMatch(/does not read it/);
-  });
-
-  // #5931 — the arm this file used to pin as deliberately unguarded. Before the
-  // ruling this call RESOLVED, handing back an `InMemoryDriver` built from
-  // `buildMemoryConfig(spec)` alone, with `pool` nowhere in it.
-  it('memory + pool is rejected instead of built with the block dropped (#5931)', async () => {
-    expect(await refusalAccount(
-      factory().create({
-        name: 'scratch',
-        driver: 'memory',
-        config: {},
-        pool: { min: 3, max: 9 },
-      }),
-    )).toMatch(/Datasource 'scratch' declares a `pool` block/);
-  });
-
-  it('rejects the `inmemory` alias too, and says why in memory terms', async () => {
-    const err = await Promise.resolve(
-      factory().create({ name: 'scratch', driver: 'inmemory', config: {}, pool: { max: 9 } }),
-    ).then(() => undefined, (e: Error) => e);
-    expect(err?.message).toMatch(/no pool to size, and no connection to pool/);
-    expect(err?.message).not.toMatch(/SQLite/);
-  });
-
-  it('memory WITHOUT a pool still builds exactly as before', async () => {
-    const handle: any = await factory().create({ name: 'scratch', driver: 'memory', config: {} });
-    const driver = handle.driver ?? handle;
-    expect(driver?.constructor?.name).toMatch(/InMemoryDriver$/);
-    // The #4083 shape is untouched: ephemeral unless the author opts in.
-    expect(driver.config?.persistence).toBe(false);
-    try { await handle.disconnect?.(); } catch { /* never connected */ }
-  });
-
-  it('memory with an EMPTY pool block still builds — nothing was declared', async () => {
-    const handle: any = await factory().create({ name: 'scratch', driver: 'memory', config: {}, pool: {} });
-    expect((handle.driver ?? handle)?.constructor?.name).toMatch(/InMemoryDriver$/);
-    try { await handle.disconnect?.(); } catch { /* never connected */ }
   });
 
   it('sqlite WITHOUT a pool still builds exactly as before', async () => {
@@ -441,16 +387,6 @@ describe('#5714 — boot refuses a declared pool the driver cannot honour', () =
     expect(err?.message).toMatch(/no pool to size, and no connection to pool/);
   });
 
-  it('leaves a memory datasource with no pool block connecting as before', async () => {
-    const { service, engine } = svc();
-    const results = await service.connectDeclared({
-      datasources: [{ name: 'scratch', driver: 'memory', config: {}, autoConnect: true }],
-      objects: [],
-    });
-    expect(results.map((r) => r.status)).toEqual(['connected']);
-    expect(engine.drivers.has('scratch')).toBe(true);
-  });
-
   it('leaves a sqlite datasource with no pool block connecting as before', async () => {
     const { service, engine } = svc();
     const results = await service.connectDeclared({
@@ -540,39 +476,6 @@ describe('#5714 — the Setup wizard rejects it before the record is stored', ()
     expect(records[0]?.pool).toEqual({ min: 3, max: 9 });
   });
 
-  // #5931 — the wizard is the door an author is most likely to come through
-  // with `driver: memory`, since it is the dev/test choice the Setup UI offers.
-  it('create: a memory draft carrying a pool never reaches the store (#5931)', async () => {
-    const { service, records, registered } = adminHarness();
-    expect(await refusalAccount(
-      service.createDatasource({
-        name: 'scratch',
-        driver: 'memory',
-        config: {},
-        pool: { min: 1, max: 5 },
-      }),
-    )).toMatch(/no pool to size, and no connection to pool/);
-    expect(records).toHaveLength(0);
-    expect(registered).toHaveLength(0);
-  });
-
-  it('create: a memory draft with no pool is stored as before', async () => {
-    const { service, records, registered } = adminHarness();
-    await service.createDatasource({ name: 'scratch', driver: 'memory', config: {} });
-    expect(records[0]?.name).toBe('scratch');
-    expect(records[0]?.pool).toBeUndefined();
-    expect(registered).toEqual(['scratch']);
-  });
-
-  it('update: switching a pooled datasource TO memory is rejected on the merged record (#5931)', async () => {
-    const { service } = adminHarness([
-      { name: 'reporting', driver: 'postgres', config: {}, pool: { min: 3, max: 9 }, origin: 'runtime' },
-    ]);
-    expect(await refusalAccount(
-      service.updateDatasource('reporting', { driver: 'memory', config: {} }),
-    )).toMatch(/declares a `pool` block/);
-  });
-
   it('update: patching a pool onto a stored sqlite datasource is rejected', async () => {
     const { service } = adminHarness([
       { name: 'local_cache', driver: 'sqlite', config: { filename: ':memory:' }, origin: 'runtime' },
@@ -628,7 +531,7 @@ async function rejectionOf(outcomeOrPromise: unknown): Promise<Error> {
   );
 }
 
-// ── #7243, half one: `turso` joins the rejected set, whole-arm ───────────────
+// ── #7243: `turso` joins the rejected set, whole-arm ───────────────
 describe('#7243 — a declared `pool` on a turso datasource is rejected, not dropped', () => {
   it('answers `false` for every spelling of the arm, case-insensitively', () => {
     for (const id of ['turso', 'libsql', 'Turso', 'LibSQL', '  TURSO  ']) {
@@ -685,7 +588,7 @@ describe('#7243 — a declared `pool` on a turso datasource is rejected, not dro
   // instead of quietly contradicting the code.
   it('pins that the turso arm reads no `spec.pool` key at all', () => {
     const src = readFileSync(new URL('../default-datasource-driver-factory.ts', import.meta.url), 'utf8');
-    const arm = src.slice(src.indexOf(`if (kind === 'turso')`), src.indexOf(`if (kind === 'memory')`));
+    const arm = src.slice(src.indexOf(`if (kind === 'turso')`), src.indexOf(`return assertEveryBuiltinDriverHasAnArm(kind)`));
     expect(arm.length).toBeGreaterThan(500);
     expect(arm).toContain('new TursoDriver(');
     // Only comment lines may mention it — the constructor call must not.
@@ -694,116 +597,8 @@ describe('#7243 — a declared `pool` on a turso datasource is rejected, not dro
   });
 });
 
-// ── #7243, half two: mongodb's two unread timeout keys ───────────────────────
-describe('#7243 — mongodb reads `min` / `max` and rejects the two timeouts by name', () => {
-  it('still reads the block, so the whole-block gate must not fire for it', () => {
-    for (const id of ['mongo', 'mongodb', 'MongoDB']) {
-      expect(driverReadsDeclaredPool(id), id).toBe(true);
-    }
-    expect(unsupportedPoolIssue({ driver: 'mongodb', pool: { min: 1, max: 20 }, name: 'orders' }))
-      .toBeUndefined();
-  });
-
-  it('names exactly the two keys the arm never takes out of the block', () => {
-    expect([...(POOL_UNREAD_KEYS_BY_DRIVER.mongodb ?? [])])
-      .toEqual(['idleTimeoutMillis', 'connectionTimeoutMillis']);
-  });
-
-  it('reports only the keys actually declared, in table order', () => {
-    expect(unreadPoolKeys('mongodb', { min: 1, max: 20 })).toEqual([]);
-    expect(unreadPoolKeys('mongodb', { max: 20, idleTimeoutMillis: 30_000 }))
-      .toEqual(['idleTimeoutMillis']);
-    expect(unreadPoolKeys('mongodb', { connectionTimeoutMillis: 3000 }))
-      .toEqual(['connectionTimeoutMillis']);
-    // Author order does not change the message: one declaration, one text.
-    expect(unreadPoolKeys('mongodb', { connectionTimeoutMillis: 3000, idleTimeoutMillis: 30_000 }))
-      .toEqual(['idleTimeoutMillis', 'connectionTimeoutMillis']);
-    expect(unreadPoolKeys('mongo', { idleTimeoutMillis: 30_000 })).toEqual(['idleTimeoutMillis']);
-  });
-
-  it('judges no arm but mongodb — the pooled ones read them, the rejected ones are the block gate\'s', () => {
-    for (const driver of ['postgres', 'mysql', 'com.vendor.snowflake']) {
-      expect(unreadPoolKeys(driver, { idleTimeoutMillis: 30_000, connectionTimeoutMillis: 3000 }), driver)
-        .toEqual([]);
-    }
-    for (const driver of ['sqlite', 'memory', 'turso']) {
-      expect(unreadPoolKeys(driver, { idleTimeoutMillis: 30_000 }), driver).toEqual([]);
-    }
-  });
-
-  it('names the datasource, both keys and the edit that fixes it', () => {
-    const msg = unsupportedPoolIssue({
-      driver: 'mongodb',
-      pool: { max: 20, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 3000 },
-      name: 'orders',
-    }) ?? '';
-    expect(msg).toContain(`Datasource 'orders'`);
-    expect(msg).toContain('`idleTimeoutMillis` and `connectionTimeoutMillis`');
-    expect(msg).toContain(`the 'mongodb' driver does not read them`);
-    expect(msg).toMatch(/maps them onto the MongoClient's `minPoolSize` \/ `maxPoolSize`/);
-    expect(msg).toMatch(/This rejection is deliberate/);
-    expect(msg).toMatch(/Remove `idleTimeoutMillis` and `connectionTimeoutMillis` from this datasource's `pool`/);
-    // …and says what SURVIVES, which the whole-block message cannot: deleting
-    // `pool` here would throw away two keys that are honoured.
-    expect(msg).toMatch(/`min` \/ `max` stay meaningful here/);
-    expect(msg).not.toMatch(/Remove `pool` from this datasource declaration/);
-  });
-
-  it('agrees in number for a single key', () => {
-    const msg = unsupportedPoolIssue({ driver: 'mongodb', pool: { idleTimeoutMillis: 30_000 } }) ?? '';
-    expect(msg).toContain('This datasource declares `idleTimeoutMillis` in its `pool` block');
-    expect(msg).toContain(`the 'mongodb' driver does not read it`);
-    expect(msg).not.toContain('and `connectionTimeoutMillis`');
-  });
-
-  it('offers no escape hatch and no "use another driver" advice', () => {
-    const msg = unsupportedPoolIssue({
-      driver: 'mongodb', pool: { idleTimeoutMillis: 1 }, name: 'orders',
-    }) ?? '';
-    expect(msg).not.toMatch(/OS_[A-Z_]*=1/);
-    expect(msg).not.toMatch(/switch|instead use|change the driver/i);
-  });
-
-  it('borrows no arm\'s reasoning for a driver with no entry in the table', () => {
-    const msg = unreadPoolKeysMessage('com.vendor.snowflake', ['idleTimeoutMillis']);
-    expect(msg).toMatch(/nothing in the arm reads it/);
-    expect(msg).toMatch(/the rest of the block is unaffected/);
-    expect(msg).not.toMatch(/MongoClient/);
-    // Not mongodb's "what survives" clause either — an arm with no entry has no
-    // measured `min` / `max` behaviour to promise.
-    expect(msg).not.toMatch(/`min` \/ `max` stay meaningful here/);
-  });
-
-  it('assert throws exactly when the issue is reported', () => {
-    expect(() => assertDatasourcePoolSupported({ driver: 'mongodb', pool: { idleTimeoutMillis: 1 } }))
-      .toThrow(/does not read it/);
-    expect(() => assertDatasourcePoolSupported({ driver: 'mongodb', pool: { min: 1, max: 5 } }))
-      .not.toThrow();
-  });
-
-  // THE ANTI-DRIFT PIN. The table is a claim about the factory arm's source and
-  // about the spec's block, so it is re-derived from both rather than trusted:
-  // every declared `pool` key is either read by the arm or listed as unread, and
-  // never both. Wiring `maxIdleTimeMS` up later (the option the ruling deferred)
-  // fails here until the key leaves the table — which is the point.
-  it('covers the spec\'s pool block exactly: read ∪ rejected, disjoint', () => {
-    const declared = Object.keys((DatasourceSchema.shape.pool as any).unwrap().shape);
-    expect(declared).toEqual(['min', 'max', 'idleTimeoutMillis', 'connectionTimeoutMillis']);
-
-    const src = readFileSync(new URL('../default-datasource-driver-factory.ts', import.meta.url), 'utf8');
-    const arm = src.slice(src.indexOf(`if (kind === 'mongodb')`), src.indexOf(`if (kind === 'turso')`));
-    const ctor = arm.slice(arm.indexOf('new MongoDBDriver('));
-    const read = [...new Set([...ctor.matchAll(/pool\.([A-Za-z]+)/g)].map((m) => m[1]))].sort();
-    expect(read).toEqual(['max', 'min']);
-
-    const rejected = [...(POOL_UNREAD_KEYS_BY_DRIVER.mongodb ?? [])];
-    expect(rejected.filter((k) => read.includes(k))).toEqual([]);
-    expect([...read, ...rejected].sort()).toEqual([...declared].sort());
-  });
-});
-
 // ── #7243 at all three doors ─────────────────────────────────────────────────
-describe('#7243 — the factory rejects both remainders before it builds anything', () => {
+describe('#7243 — the factory rejects a turso pool before it builds anything', () => {
   const factory = () => createDefaultDatasourceDriverFactory({ dev: false });
 
   // ⚠️ The assertion here is the MESSAGE, not the throw. `@objectstack/driver-turso`
@@ -839,36 +634,7 @@ describe('#7243 — the factory rejects both remainders before it builds anythin
     expect(err.message).not.toMatch(/is not installed/);
   });
 
-  it('mongodb + the two timeouts is rejected instead of built with them dropped', async () => {
-    const err = await rejectionOf(
-      factory().create({
-        name: 'orders',
-        driver: 'mongodb',
-        config: { host: 'db.internal', database: 'orders' },
-        pool: { max: 20, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 3000 },
-      }),
-    );
-    expect(err.message).toContain(`Datasource 'orders' declares \`idleTimeoutMillis\` and \`connectionTimeoutMillis\``);
-    expect(err.message).toMatch(/does not read them/);
-  });
-
-  // The half of the contract this change must not disturb — measured on
-  // `origin/main` as `{"url":…,"database":"orders","maxPoolSize":20}`.
-  it('mongodb + min/max still builds and still maps onto minPoolSize / maxPoolSize', async () => {
-    const handle: any = await factory().create({
-      name: 'orders',
-      driver: 'mongodb',
-      config: { host: 'db.internal', database: 'orders' },
-      pool: { min: 2, max: 20 },
-    });
-    const driver = handle.driver ?? handle;
-    expect(driver?.constructor?.name).toMatch(/MongoDBDriver$/);
-    expect(driver.config).toMatchObject({ minPoolSize: 2, maxPoolSize: 20 });
-    expect(driver.config).not.toHaveProperty('idleTimeoutMillis');
-    try { await handle.disconnect?.(); } catch { /* never connected */ }
-  });
-
-  it('postgres keeps receiving both timeouts — this gate is mongodb\'s alone', async () => {
+  it('postgres keeps receiving both timeouts', async () => {
     const handle: any = await factory().create({
       driver: 'postgres',
       config: { host: 'db.internal', database: 'analytics', username: 'app' },
@@ -880,7 +646,7 @@ describe('#7243 — the factory rejects both remainders before it builds anythin
   });
 });
 
-describe('#7243 — boot and the Setup wizard refuse both remainders too', () => {
+describe('#7243 — boot and the Setup wizard refuse it too', () => {
   it('boot: a turso datasource carrying a pool never reaches a connect', async () => {
     const { service, factory, engine } = svc();
     const err = await rejectionOf(
@@ -895,56 +661,6 @@ describe('#7243 — boot and the Setup wizard refuse both remainders too', () =>
     expect(engine.drivers.size).toBe(0);
   });
 
-  it('boot: a mongodb datasource carrying the timeouts never reaches a connect', async () => {
-    const { service, factory, engine } = svc();
-    const err = await rejectionOf(
-      service.connectDeclared({
-        datasources: [{
-          name: 'orders',
-          driver: 'mongodb',
-          config: { host: 'db.internal' },
-          pool: { max: 20, idleTimeoutMillis: 30_000 },
-        }],
-        objects: [],
-      }),
-    );
-    expect(err.message).toContain(`Datasource 'orders' declares \`idleTimeoutMillis\``);
-    expect((factory.create as any).mock.calls.length).toBe(0);
-    expect(engine.drivers.size).toBe(0);
-  });
-
-  it('boot: each offender keeps its own explanation in the aggregate', async () => {
-    const { service } = svc();
-    const err = await rejectionOf(
-      service.connectDeclared({
-        datasources: [
-          { name: 'edge', driver: 'turso', config: { url: 'libsql://x.turso.io' }, pool: { max: 9 } },
-          { name: 'orders', driver: 'mongodb', config: {}, pool: { idleTimeoutMillis: 30_000 } },
-        ],
-        objects: [],
-      }),
-    );
-    expect(err.message).toMatch(/2 declared datasource\(s\)/);
-    expect(err.message).toMatch(/neither libSQL transport has a connection pool to size/);
-    expect(err.message).toMatch(/maps them onto the MongoClient's `minPoolSize` \/ `maxPoolSize`/);
-  });
-
-  it('boot: a mongodb datasource sizing only min/max connects as before', async () => {
-    const { service, engine } = svc();
-    const results = await service.connectDeclared({
-      datasources: [{
-        name: 'orders',
-        driver: 'mongodb',
-        config: { host: 'db.internal' },
-        pool: { min: 2, max: 20 },
-        autoConnect: true,
-      }],
-      objects: [],
-    });
-    expect(results.map((r) => r.status)).toEqual(['connected']);
-    expect(engine.drivers.has('orders')).toBe(true);
-  });
-
   it('wizard: a turso draft carrying a pool never reaches the store', async () => {
     const { service, records, registered } = adminHarness();
     const err = await rejectionOf(
@@ -957,48 +673,6 @@ describe('#7243 — boot and the Setup wizard refuse both remainders too', () =>
     expect(registered).toHaveLength(0);
   });
 
-  it('wizard: a mongodb draft carrying a timeout never reaches the store', async () => {
-    const { service, records, registered } = adminHarness();
-    const err = await rejectionOf(
-      service.createDatasource({
-        name: 'orders',
-        driver: 'mongodb',
-        config: { host: 'db.internal', database: 'orders' },
-        pool: { max: 20, connectionTimeoutMillis: 3000 },
-      }),
-    );
-    expect(thrownRefusalText(err)).toContain('`connectionTimeoutMillis`');
-    expect(thrownRefusalText(err)).toMatch(/does not read it/);
-    expect(records).toHaveLength(0);
-    expect(registered).toHaveLength(0);
-  });
-
-  it('wizard: a mongodb draft sizing only min/max is stored as before', async () => {
-    const { service, records } = adminHarness();
-    await service.createDatasource({
-      name: 'orders',
-      driver: 'mongodb',
-      config: { host: 'db.internal', database: 'orders' },
-      pool: { min: 2, max: 20 },
-    });
-    expect(records[0]?.pool).toEqual({ min: 2, max: 20 });
-  });
-
-  it('wizard: patching a timeout onto a stored mongodb datasource is rejected', async () => {
-    const { service } = adminHarness([
-      {
-        name: 'orders',
-        driver: 'mongodb',
-        config: { host: 'db.internal', database: 'orders' },
-        pool: { max: 20 },
-        origin: 'runtime',
-      },
-    ]);
-    expect(await refusalAccount(
-      service.updateDatasource('orders', { pool: { max: 20, idleTimeoutMillis: 30_000 } }),
-    )).toMatch(/`idleTimeoutMillis`/);
-  });
-
   it('wizard: switching a pooled datasource TO turso is rejected on the merged record', async () => {
     const { service } = adminHarness([
       { name: 'reporting', driver: 'postgres', config: {}, pool: { min: 3, max: 9 }, origin: 'runtime' },
@@ -1007,21 +681,13 @@ describe('#7243 — boot and the Setup wizard refuse both remainders too', () =>
       service.updateDatasource('reporting', { driver: 'turso', config: { url: 'libsql://x.turso.io' } }),
     )).toMatch(/neither libSQL transport has a connection pool to size/);
   });
+});
 
-  // The same carve-out the block gate has: a record written before this gate
-  // must stay editable, including the `active: false` that takes it out of
-  // service. Otherwise the remedy for a bad declaration is itself blocked.
-  it('wizard: a write touching neither pool nor driver is not re-judged', async () => {
-    const { service } = adminHarness([
-      {
-        name: 'orders',
-        driver: 'mongodb',
-        config: { host: 'db.internal', database: 'orders' },
-        pool: { max: 20, idleTimeoutMillis: 30_000 },
-        origin: 'runtime',
-      },
-    ]);
-    const summary = await service.updateDatasource('orders', { active: false });
-    expect(summary.active).toBe(false);
+// `check:pm-dispatch-gates` reads this list to know which change to the block
+// owes this package's tests, so a new `pool` key is judged on every arm.
+describe('the pool block', () => {
+  it('declares exactly these keys', () => {
+    const declared = Object.keys((DatasourceSchema.shape.pool as any).unwrap().shape);
+    expect(declared).toEqual(['min', 'max', 'idleTimeoutMillis', 'connectionTimeoutMillis']);
   });
 });

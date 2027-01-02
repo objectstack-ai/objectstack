@@ -55,7 +55,7 @@ describe('flow-node palette i18n (objectui#5416)', () => {
   it('leaves the approval_revise row shaped like its 21 siblings', () => {
     // A label-only row would put a Chinese name over an English paragraph —
     // half the defect, and the shape a hand-added row most easily lands in.
-    for (const type of ['approval', 'approval_revise', 'wait', 'end']) {
+    for (const type of ['approval', 'approval_revise', 'approval_reassign', 'wait', 'end']) {
       expect(translateNodeLabel(type, 'zh-CN', 'FALLBACK')).not.toBe('FALLBACK');
       expect(translateNodeHint(type, 'zh-CN', 'FALLBACK')).not.toBe('FALLBACK');
     }

@@ -3302,8 +3302,17 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Übernehmen",
         helpText: "Sendet den Wert des Datensatzes unverändert: schreibgeschützt angezeigt, nie bearbeitet, immer gesendet. Erfordert Standard aus Zeile."
       },
+      "params.visibleWhen": {
+        label: "Sichtbar wenn",
+        helpText: "Diese Eingabe nur abfragen, solange die Bedingung für die Eingaben im Dialog zutrifft, z. B. record.reason == 'duplicate'. Ausgeblendet ist sie nicht erforderlich, und ihr Wert wird nicht gesendet."
+      },
+      "params.requiredWhen": {
+        label: "Erforderlich wenn",
+        helpText: "Einen Wert verlangen, solange die Bedingung für die Eingaben im Dialog zutrifft, z. B. record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "Sichtbar wenn"
+        label: "Wer sie sieht",
+        helpText: "Diese Eingabe nur anbieten, wenn die Bedingung für die Person oder die Seite zutrifft, z. B. 'admin' in current_user.positions. Die anderen Eingaben kann sie nicht lesen."
       },
       "params.requiresFeature": {
         label: "Erfordert Funktion",
@@ -4220,7 +4229,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Funktionen",
-        helpText: "Was das Skript verwenden darf: api.read, api.write, api.transaction, crypto.uuid, log, email.send oder activity.append."
+        helpText: "Was das Skript verwenden darf: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append oder calendar.read."
       },
       "body.memoryMb": {
         label: "Speicherlimit (MB)",
@@ -5094,6 +5103,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       tools: {
         label: "Werkzeuge",
         helpText: "Werkzeugnamen, einer pro Eintrag (eine Aktion an einem Objekt als action_<object>__<action>)"
+      },
+      optionalTools: {
+        label: "Optionale Werkzeuge",
+        helpText: "Werkzeuge aus der Liste oben, ohne die diese Fähigkeit auskommt. Eine MCP-Verbindung, der eines fehlt, erhält die Fähigkeit trotzdem, daher sollten die Anweisungen sagen, was ohne das Werkzeug zu tun ist"
       },
       context: {
         label: "Kontextpaket",

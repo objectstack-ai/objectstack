@@ -4436,9 +4436,9 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
   },
   {
     // [#46538] One `formColumns[]` entry: whether the column is in the grid,
-    // and its `name` for the location.
+    // its `name` for the location, and [#46579] its two cell rules.
     receiver: 'gridColumn',
-    expected: ['name', 'visibleWhen'],
+    expected: ['name', 'readonlyWhen', 'requiredWhen', 'visibleWhen'],
     declaredBy: 'InlineGridColumnSchema',
     keys: () => shapeKeysOf(InlineGridColumnSchema),
   },
@@ -4619,6 +4619,8 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // `'./validate-hook-read-event-reads.js'` import specifier, the same
       // artefact as `templates` above. That pass reads its metadata in that module.
       'reads',
+      // [#47671] `./action-param-conditions.js`, an import path.
+      'conditions',
       // [#19939] The spec's value-slot template judge, one refusal at a time.
       // Its keys are that helper's own `{ path, label, message, source }` —
       // never metadata keys — and it is named to stay clear of the `message` /
