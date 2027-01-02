@@ -19,6 +19,7 @@
 import type * as React from 'react';
 import type { MetadataClient, MetadataClientSaveOptions } from '@object-ui/data-objectstack';
 import { errorCodeIs } from '@object-ui/types';
+import { bothOf, putTogether, refusedTogether, type AskClash, type ClashAnswer, type LiveClashQuestion, type LiveDocument, type PutTogether } from './liveMerge.js';
 
 /**
  * objectstack#36726 — what a publish conflict's `beforeReload` left at the
@@ -156,6 +157,33 @@ export function publishedPinOf(schemas: DraftPinSchemas, layered: unknown): Draf
     (layered as { overlayVersion: unknown }).overlayVersion,
   );
   return version.success && version.data !== undefined ? pinOfVersion(version.data) : null;
+}
+
+/** [ADR-0171 D5] The published document that a buffer was built from, and how to read the one that is live now. */
+export interface PublishedBasis {
+  readonly body: Record<string, unknown>;
+  readonly read: () => Promise<LiveDocument>;
+  /** The editor's saves end with the draft, and a person publishes it later: what came in is said at the save. */
+  readonly savesDrafts?: boolean;
+}
+
+/**
+ * The {@link PublishedBasis} of a buffer built from the `/layers` answer
+ * `layers`. `bodyOf` takes out of such an answer what the buffer's Save would
+ * send if nothing had been edited, and `again` makes the same read now.
+ */
+export function publishedBasis<L>(
+  layers: L,
+  bodyOf: (layers: L) => Record<string, unknown>,
+  again: () => Promise<L>,
+): PublishedBasis {
+  return {
+    body: bodyOf(layers),
+    read: async () => {
+      const now = await again();
+      return { body: bodyOf(now), pin: publishedPinOf(await loadDraftPinSchemas(), now) };
+    },
+  };
 }
 
 /**
@@ -339,6 +367,18 @@ function pinned(options: MetadataClientSaveOptions, pin: DraftPin | null): Metad
   return { ...rest, ...pin };
 }
 
+/** A draft save that landed. */
+interface SentDraft {
+  readonly buffer: Record<string, unknown>;
+  /** What was sent for the buffer: itself, or with what had gone live since its document was read. */
+  readonly body: Record<string, unknown>;
+  readonly options: MetadataClientSaveOptions;
+  /** No draft was pending before it: the draft is the published document with the buffer's edits. */
+  readonly overLive: boolean;
+  /** The author has been told what `body` holds that the buffer does not. */
+  readonly told: boolean;
+}
+
 export interface DraftVersionGuardDeps {
   /** The client to save through, read at the moment of the save. */
   client: () => Pick<MetadataClient, 'save'>;
@@ -348,6 +388,10 @@ export interface DraftVersionGuardDeps {
   reload: () => void;
   /** The error a save the author chose not to send ends in. */
   notSaved: (conflict: DraftConflict) => Error;
+  /** [ADR-0171 D5] Ask which side to take where both changed something; absent, the author goes on editing. */
+  askClash?: AskClash;
+  /** [ADR-0171 D5] A Save is live that holds more than the buffer: what went live elsewhere came in. `refused`: the server refused it with that in. */
+  cameIn?: (type: string, buffer: Record<string, unknown>, saved: Record<string, unknown>, refused?: boolean) => void;
 }
 
 /**
@@ -371,6 +415,14 @@ export class DraftVersionGuard {
    * (absent until it has), taken once the item is confirmed.
    */
   private readonly unconfirmed = new Map<string, { pin: DraftPin; fresh?: DraftPin | null }>();
+  /** [ADR-0171 D5] Rule 11: per item, the published document the buffer was built from, at the version `pin` names. */
+  private readonly basis = new Map<string, PublishedBasis & { pin: DraftPin | null }>();
+  /** Per item, the last draft save that landed, until it is live or a load installs another buffer. */
+  private readonly sent = new Map<string, SentDraft>();
+  /** Per item, what the last Save made live, until the next one begins or a load installs another buffer. */
+  private readonly live = new Map<string, Record<string, unknown>>();
+  /** The last clash asked about and its answer, for a save sent again once its refusal was agreed to. */
+  private answered: { clash: string; answer: ClashAnswer } | null = null;
   private tail: Promise<void> | null = null;
   /** Bumped by a reload: a save queued before it carries the replaced buffer. */
   private epoch = 0;
@@ -378,7 +430,7 @@ export class DraftVersionGuard {
   constructor(private deps: DraftVersionGuardDeps) {}
 
   /** Re-bind inputs that change between renders (the client, the reload, the locale's text). */
-  bind(deps: Pick<DraftVersionGuardDeps, 'client' | 'reload' | 'notSaved'>): void {
+  bind(deps: Pick<DraftVersionGuardDeps, 'client' | 'reload' | 'notSaved' | 'cameIn'>): void {
     this.deps = { ...this.deps, ...deps };
   }
 
@@ -393,11 +445,22 @@ export class DraftVersionGuard {
     return this.unconfirmed.get(key)?.pin ?? this.published.get(key) ?? null;
   }
 
+  /**
+   * The document this buffer's Save made live: the buffer with what came in
+   * (rule 11). Null while none is, so after a Save that was refused. A name
+   * that is stored beside the item too is saved as it stands here.
+   */
+  liveBody = (type: string, name: string, packageId?: string | null): Record<string, unknown> | null =>
+    this.live.get(itemKey(type, name, packageId)) ?? null;
+
   /** The buffer was installed with no draft read behind it: nothing describes it. */
   forget = (): void => {
     this.held.clear();
     this.published.clear();
     this.unconfirmed.clear();
+    this.basis.clear();
+    this.sent.clear();
+    this.live.clear();
   };
 
   /**
@@ -415,10 +478,16 @@ export class DraftVersionGuard {
   /**
    * objectstack#36601 — the buffer was installed from a load whose `/layers`
    * read, at the address the buffer's publish writes, served `pin`
-   * ({@link publishedPinOf}). `null` pins nothing.
+   * ({@link publishedPinOf}). `null` pins nothing. `basis` is the document
+   * the buffer was built from ({@link publishedBasis}): with it, a Save holds
+   * what went live since (rule 11); without, the publish is only pinned.
    */
-  recordPublished = (type: string, name: string, packageId: string | null | undefined, pin: DraftPin | null): void => {
+  recordPublished = (type: string, name: string, packageId: string | null | undefined, pin: DraftPin | null, basis?: PublishedBasis): void => {
     const key = itemKey(type, name, packageId);
+    this.sent.delete(key);
+    this.live.delete(key);
+    if (basis) this.basis.set(key, { ...basis, pin });
+    else this.basis.delete(key);
     // objectstack#36726 — a reload that re-read a pending draft is not the
     // author's answer to the conflict: the pin it was raised on stays (rule 9).
     const entry = this.unconfirmed.get(key);
@@ -438,6 +507,8 @@ export class DraftVersionGuard {
    * client's error otherwise, and the guard's "not saved" error when the
    * author kept editing. `beforeReload` answers what it left at the item
    * ({@link BeforeReloadOutcome}); one that answers nothing is `'discarded'`.
+   * `rewritten` is told the version of a draft that rule 11 wrote anew on the
+   * way: a take-back of the Save's draft names that one.
    */
   publish = async (
     client: Pick<MetadataClient, 'publish' | 'getDraft'>,
@@ -446,26 +517,43 @@ export class DraftVersionGuard {
     // objectstack#37440 — `draftVersion`: the draft the caller's own save wrote (rule 10).
     options: { packageId?: string; member?: string; draftVersion?: string } = {},
     beforeReload?: () => Promise<BeforeReloadOutcome | void>,
+    rewritten?: (draftVersion: string | undefined) => void,
   ): Promise<'published' | 'reloaded'> => {
     const key = itemKey(type, name, options.packageId);
     let pin = this.unconfirmed.get(key)?.pin ?? this.published.get(key) ?? null;
+    const { draftVersion: wrote, ...address } = options;
+    let draftVersion = wrote;
     for (;;) {
       try {
-        const receipt = await client.publish(type, name, { ...options, ...(pin ?? {}) });
+        const receipt = await client.publish(type, name, { ...address, ...(draftVersion ? { draftVersion } : {}), ...(pin ?? {}) });
         // The publish the author's buffer was built for landed: rule 9 is over for it.
         this.unconfirmed.delete(key);
         const version = receiptVersion(receipt);
         if (version) this.published.set(key, { ifMatch: version });
         else this.published.delete(key);
+        this.landed(type, key);
         return 'published';
       } catch (err) {
-        if (!isDraftVersionConflict(err)) throw err;
+        if (!isDraftVersionConflict(err)) {
+          const sent = this.sent.get(key);
+          if (sent) this.refused(err, type, sent.buffer, sent.body);
+          throw err;
+        }
         // objectstack#37440 — rule 10: the draft pin refused, not the live row's.
-        if (options.draftVersion && !(await draftStillAt(client, type, name, options, options.draftVersion))) {
+        if (draftVersion && !(await draftStillAt(client, type, name, address, draftVersion))) {
           DRAFT_MOVED.add(err as object);
           throw err;
         }
         const conflict: DraftConflict = { type, name, layer: 'published' };
+        // [ADR-0171 D5] rule 11 — published after the Save looked: put together with that too.
+        const put = await this.togetherAgain(type, name, key, pin);
+        if (put === 'undecided') throw this.keptEditing(conflict);
+        if (put) {
+          draftVersion = put.draftVersion;
+          rewritten?.(draftVersion);
+          pin = put.pin;
+          continue;
+        }
         const choice = await this.deps.ask(conflict);
         if (choice === 'reload') {
           // A `beforeReload` that throws (its draft could not be taken back)
@@ -474,6 +562,8 @@ export class DraftVersionGuard {
           const left = await beforeReload?.();
           this.held.clear();
           this.published.clear();
+          this.basis.clear();
+          this.sent.clear();
           this.epoch += 1;
           // objectstack#36726 — the reload re-reads the pending draft it kept,
           // which carries the page's edits: never pinned to the fresh read's
@@ -482,11 +572,7 @@ export class DraftVersionGuard {
           this.deps.reload();
           return 'reloaded';
         }
-        if (choice !== 'overwrite') {
-          const kept = this.deps.notSaved(conflict);
-          KEPT_EDITING.add(kept);
-          throw kept;
-        }
+        if (choice !== 'overwrite') throw this.keptEditing(conflict);
         // As for a draft: the re-send is pinned to the version the refusal
         // names, so a publish landing in between is asked about again. The
         // author has seen the live row move and chose this buffer over it:
@@ -498,6 +584,73 @@ export class DraftVersionGuard {
       }
     }
   };
+
+  /** The guard's "not saved" error of an author who goes on editing ({@link isPublishConflictKeptEditing}). */
+  private keptEditing(conflict: DraftConflict): Error {
+    const kept = this.deps.notSaved(conflict);
+    KEPT_EDITING.add(kept);
+    return kept;
+  }
+
+  /**
+   * Rule 11 for the publish of a Save that the published row, moved since
+   * `refused`, was refused over: the Save's draft is written again with what
+   * went live, and the publish goes on from there. Null where it does not
+   * hold (a draft that was pending before the Save, an item deleted since, a
+   * read that fails): the author is asked as rule 8 says.
+   */
+  private async togetherAgain(
+    type: string,
+    name: string,
+    key: string,
+    refused: DraftPin | null,
+  ): Promise<{ draftVersion: string | undefined; pin: DraftPin } | 'undecided' | null> {
+    const [basis, sent] = [this.basis.get(key), this.sent.get(key)];
+    if (!basis || !sent?.overLive) return null;
+    const now = await basis.read().catch(() => null);
+    const pin = now?.pin;
+    if (!now || !pin || !('ifMatch' in pin) || JSON.stringify(pin) === JSON.stringify(refused)) return null;
+    const put = await this.together(type, name, basis, sent.buffer, async () => now);
+    if (!put) return 'undecided';
+    const receipt = await this.deps
+      .client()
+      .save(type, name, put.body, pinned(sent.options, this.held.get(key) ?? null))
+      .catch((err: unknown) => {
+        this.refused(err, type, sent.buffer, put.body);
+        throw err;
+      });
+    this.hold(key, receipt);
+    this.sent.set(key, { ...sent, body: put.body, told: false });
+    this.answered = null;
+    this.published.set(key, pin);
+    return { draftVersion: draftReceiptVersion(receipt), pin };
+  }
+
+  /** `buffer`, whose document was `basis`, with what `read` says is live now; null when the author goes on editing. */
+  private together(type: string, name: string, basis: PublishedBasis & LiveDocument, buffer: Record<string, unknown>, read: PublishedBasis['read']): Promise<PutTogether | null> {
+    return putTogether(basis, buffer, read, (clash) => this.answerOf({ ...clash, type, name }));
+  }
+
+  /** Rule 11 for a refusal of the server: what came in is said, if anything did and the content was refused. */
+  private refused(err: unknown, type: string, buffer: Record<string, unknown>, sent: Record<string, unknown>): void {
+    refusedTogether(err, buffer, sent, (edit, held, refused) => this.deps.cameIn?.(type, edit, held, refused));
+  }
+
+  /**
+   * Rule 11 after a publish: the buffer is what the page goes on from. Where
+   * the Save sent more than the buffer holds, the next one puts it together
+   * again, until a load installs what is live.
+   */
+  private landed(type: string, key: string): void {
+    const [basis, sent] = [this.basis.get(key), this.sent.get(key)];
+    this.sent.delete(key);
+    this.basis.delete(key);
+    if (sent) this.live.set(key, sent.body);
+    if (!basis || !sent) return;
+    const more = sent.body !== sent.buffer;
+    this.basis.set(key, { ...basis, body: sent.buffer, pin: more ? null : (this.published.get(key) ?? null) });
+    if (more && !sent.told) this.deps.cameIn?.(type, sent.buffer, sent.body);
+  }
 
   /**
    * The buffer was installed from a load whose draft read, at the address the
@@ -551,20 +704,47 @@ export class DraftVersionGuard {
     // The author chose to reload while this save waited: its buffer is gone.
     if (epoch !== this.epoch) return 'reloaded';
     const key = itemKey(type, name, options.packageId);
+    this.live.delete(key);
     let pin = this.held.get(key) ?? null;
     const client = this.deps.client();
+    const buffer = item as Record<string, unknown>;
+    let body = buffer;
+    const [basis, before] = [this.basis.get(key), this.sent.get(key)];
+    // [ADR-0171 D5] rule 11 — a draft pending when the buffer was read is the
+    // buffer's own document: what it lacks of the live one is for its publish to ask about.
+    const overNone = !!basis && !!pin && 'ifNoneMatch' in pin;
+    if (overNone) {
+      const put = await this.together(type, name, basis, buffer, basis.read);
+      if (!put) throw this.deps.notSaved({ type, name, layer: 'published' });
+      body = put.body;
+      if (put.live.pin) this.published.set(key, put.live.pin);
+    } else if (before && before.body !== before.buffer) {
+      // The draft of an earlier Save, not live yet, holds what came in and the buffer does not: it stays in.
+      const both = await bothOf(before.buffer, buffer, before.body, (clash) => this.answerOf({ ...clash, type, name }));
+      if (!both) throw this.deps.notSaved({ type, name, layer: 'published' });
+      body = both;
+    }
     for (;;) {
       try {
-        const receipt = await client.save(type, name, item, pinned(options, pin));
+        const receipt = await client.save(type, name, body, pinned(options, pin));
         this.hold(key, receipt);
+        const told = overNone ? !!basis.savesDrafts && body !== buffer : !!before?.told;
+        this.sent.set(key, { buffer, body, options, overLive: overNone || !!before?.overLive, told });
+        this.answered = null;
+        if (overNone && told) this.deps.cameIn?.(type, buffer, body);
         return 'saved';
       } catch (err) {
-        if (!isDraftVersionConflict(err)) throw err;
+        if (!isDraftVersionConflict(err)) {
+          this.refused(err, type, buffer, body);
+          throw err;
+        }
         const conflict: DraftConflict = { type, name };
         const choice = await this.deps.ask(conflict);
         if (choice === 'reload') {
           this.held.clear();
           this.published.clear();
+          this.basis.clear();
+          this.sent.clear();
           this.epoch += 1;
           this.deps.reload();
           return 'reloaded';
@@ -580,6 +760,15 @@ export class DraftVersionGuard {
         this.pin(key, pin);
       }
     }
+  }
+
+  /** The author's answer to a clash, asked once for a save that is sent again as it was. */
+  private async answerOf(clash: LiveClashQuestion): Promise<ClashAnswer> {
+    const asked = JSON.stringify(clash);
+    if (this.answered?.clash === asked) return this.answered.answer;
+    const answer = (await this.deps.askClash?.(clash)) ?? 'cancel';
+    this.answered = answer === 'cancel' ? null : { clash: asked, answer };
+    return answer;
   }
 
   private hold(key: string, receipt: unknown): void {
@@ -620,6 +809,8 @@ export interface DraftSaveGuard {
    * version): such a publish goes unpinned.
    */
   heldDraftVersion: (type: string, name: string, packageId?: string | null) => string | undefined;
+  /** What this buffer's Save made live (rule 11), for what is stored beside the item. */
+  liveBody: DraftVersionGuard['liveBody'];
   /** The conflict dialog; render it once, anywhere in the caller's tree. */
   dialog: React.ReactElement;
 }

@@ -11,10 +11,11 @@
  * its own, `OBJECT.KEY`, because that is what the interface edits.
  */
 
+import { ORDERED_MAPS, isOrderedMap, sameValue } from '@objectstack/metadata-core';
 import { expandViewContainer } from '@objectstack/spec/ui';
 import { ITEM_NAME, LOCALE_NAME, documentKey, isItemName, viewSlots, type Document } from './package-source.js';
 import { fileForm, storedForm, storedScript } from './logic.js';
-import { ORDERED, inWordsOf, readAs, sameValue } from './stored-form.js';
+import { inWordsOf, readAs } from './stored-form.js';
 import type { SyncedType } from './synced-types.js';
 
 /** An item's body as it is stored, without what a read adds, and its version. */
@@ -164,7 +165,7 @@ export function sameItem(type: SyncedType, body: Record<string, unknown>, stored
 /** Whether two documents say the same: every value, and the order of fields and of list views. */
 export function sameDocument(a: Record<string, unknown> | undefined, b: Record<string, unknown> | undefined): boolean {
   const order = (doc: Record<string, unknown> | undefined): string =>
-    JSON.stringify(Object.entries(doc ?? {}).filter(([key, v]) => ORDERED.has(key) && isRecord(v)).map(([key, v]) => [key, Object.keys(v as object)]).sort());
+    JSON.stringify(Object.entries(doc ?? {}).filter(([key, v]) => ORDERED_MAPS.has(key) && isRecord(v)).map(([key, v]) => [key, Object.keys(v as object)]).sort());
   return sameValue(a, b) && order(a) === order(b);
 }
 
@@ -174,6 +175,4 @@ export function sameMeaning(a: Pick<Document, 'type' | 'value'> | undefined, b: 
   return sameDocument(a.value, b.value) || sameDocument(readAs(a.type, a.value), readAs(b.type, b.value));
 }
 
-export { sameValue };
-
-export const isOrderedMap = (path: ReadonlyArray<string | number>): boolean => path.length === 1 && ORDERED.has(String(path[0]));
+export { isOrderedMap, sameValue };
