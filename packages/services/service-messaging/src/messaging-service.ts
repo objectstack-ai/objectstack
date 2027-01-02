@@ -525,13 +525,13 @@ export class MessagingService {
     }
 
     /**
-     * Whether `emit()` queues a delivery as a row beside the notification,
-     * which commits or rolls back with the caller's transaction. `false`: each
-     * channel sends at once. Asked by a caller that may still roll back (the
-     * runtime's `ctx.notification.send`).
+     * Whether the deployment lists `topic` in its `mandatoryTopics`, by the
+     * match `emit` filters with (exact, or an entry that ends in `.` as a
+     * prefix). Asked by the runtime's `ctx.notification.send`, which refuses
+     * such a topic.
      */
-    queuesDeliveries(): boolean {
-        return this.outbox !== undefined;
+    isMandatoryTopic(topic: string): boolean {
+        return this.preferences.isMandatory(topic);
     }
 
     /**

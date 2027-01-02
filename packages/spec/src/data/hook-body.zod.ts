@@ -48,7 +48,7 @@ const CRYPTO_HASH_RETIRED =
  *   (`BodyWorkingDaysInputSchema`). The organization is stamped by the
  *   platform. It answers days, not working hours.
  * - `notification.send` — `ctx.notification.send(input)`: send one notification
- *   to people of the organization, by user id or by an audience such as
+ *   to the in-app inbox of people of the organization, by user id or by an audience such as
  *   `position:NAME`. The actor and the organization are stamped, and who an
  *   audience names is decided, by the platform
  *   (`BodyNotificationSendInputSchema`). It commits or rolls back with the

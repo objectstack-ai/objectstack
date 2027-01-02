@@ -210,15 +210,26 @@ export const BODY_NOTIFICATION_RECIPIENT_LIMIT = 100;
 /** One recipient of a notification: a user id, or an audience selector. */
 const BodyNotificationRecipientSchema = z.string().trim().min(1).max(400);
 
+/** What a call that names `channels` is told; any other unknown key keeps the ordinary refusal. */
+function refuseNotificationChannels(issue: { code?: string; keys?: unknown }): string | undefined {
+  if (issue.code !== 'unrecognized_keys' || !Array.isArray(issue.keys) || !issue.keys.includes('channels')) return undefined;
+  const keys = issue.keys.map((key) => `"${String(key)}"`).join(', ');
+  return `Unrecognized key${issue.keys.length > 1 ? 's' : ''}: ${keys}. The door sends to the inbox only; other channels are a later decision.`;
+}
+
 /**
  * `ctx.notification.send(input)` — one notification a body sends through the
- * messaging service, to the audience a flow's `notify` step has: a user id,
+ * messaging service to the in-app inbox, to the audience a flow's `notify` step has: a user id,
  * `position:NAME` (the people who hold that position now), `role:NAME`,
  * `team:ID`, `org:members`, `owner_of:OBJECT:ID`, `queue:NAME` or
  * `queue_of:OBJECT:ID`. The platform decides who each selector names: in the
  * caller's organization only, by current membership, and for a position by the
  * validity window of each assignment and by bans. An address or a phone number
  * is no recipient here: `ctx.email.send` sends to an address.
+ *
+ * The door sends to the inbox only; other channels are a later decision. An
+ * input with a `channels` key is refused and told so, and so is a `topic` the
+ * deployment lists as mandatory.
  *
  * The door stamps the actor (the calling user) and the organization. `related`
  * is the record a click on the notification opens, and must be one the caller
@@ -246,14 +257,11 @@ export const BodyNotificationSendInputSchema = z
       .min(1)
       .max(100)
       .optional()
-      .describe('Topic that preferences and templates pick the notification by; `notify` when absent'),
+      .describe(
+        'Topic that preferences and templates pick the notification by; `notify` when absent. ' +
+          'One the deployment lists as mandatory is refused',
+      ),
     severity: z.enum(['info', 'warning', 'critical']).optional().describe('How urgent it is; `info` when absent'),
-    channels: z
-      .array(z.string().min(1).max(100))
-      .min(1)
-      .max(10)
-      .optional()
-      .describe('Channels to send on, each registered with the messaging service; the in-app inbox when absent'),
     related: BodyDoorRecordRefSchema.optional().describe('The record the notification is about, opened by a click on it'),
     actionUrl: z
       .string()
@@ -261,10 +269,10 @@ export const BodyNotificationSendInputSchema = z
       .regex(/^(?:\/(?!\/)|https?:\/\/)/, 'A path that starts with `/`, or an http(s) address.')
       .optional()
       .describe('Where a click leads instead of the related record: a path that starts with /, or an http(s) address'),
-  })
+  }, { error: refuseNotificationChannels })
   .strict()
   .describe(
-    'ctx.notification.send input: one notification a script body sends to people of its organization; ' +
+    'ctx.notification.send input: one notification a script body sends to the in-app inbox of people of its organization; ' +
       'it commits or rolls back with the write that runs the body.',
   );
 export type BodyNotificationSendInput = z.input<typeof BodyNotificationSendInputSchema>;

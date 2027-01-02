@@ -51,7 +51,7 @@ describe('ctx.notification.send input', () => {
 
   it('takes one recipient or a list, and a link that is a path or an http(s) address', () => {
     expect(ok()).toBe(true);
-    expect(ok({ recipients: ['usr_1', 'team:t1'], message: 'x', severity: 'critical', channels: ['inbox'], related: { object: 'o', id: '1' } })).toBe(true);
+    expect(ok({ recipients: ['usr_1', 'team:t1'], message: 'x', severity: 'critical', topic: 'payout.review', related: { object: 'o', id: '1' } })).toBe(true);
     for (const actionUrl of ['/orders/1', 'https://acme.test/x']) expect(ok({ actionUrl }), actionUrl).toBe(true);
     for (const actionUrl of ['//evil.test', 'javascript:alert(1)', 'orders/1']) expect(ok({ actionUrl }), actionUrl).toBe(false);
   });
@@ -60,9 +60,20 @@ describe('ctx.notification.send input', () => {
     for (const over of [
       { recipients: [] }, { recipients: ' ' }, { recipients: [''] }, { severity: 'high' }, { actorId: 'usr_1' }, { title: '' },
       { recipients: Array(BODY_NOTIFICATION_RECIPIENT_LIMIT + 1).fill('usr_1') }, { recipients: 'r'.repeat(401) },
-      { title: 't'.repeat(256) }, { message: 'm'.repeat(10_001) }, { topic: 't'.repeat(101) }, { channels: [] },
-      { channels: Array(11).fill('inbox') }, { channels: ['c'.repeat(101)] }, { actionUrl: `/${'u'.repeat(2000)}` },
+      { title: 't'.repeat(256) }, { message: 'm'.repeat(10_001) }, { topic: 't'.repeat(101) },
+      { actionUrl: `/${'u'.repeat(2000)}` },
     ]) expect(ok(over), JSON.stringify(Object.keys(over))).toBe(false);
+  });
+
+  it('refuses `channels`, whatever it names, and says that only the inbox is supported', () => {
+    for (const channels of [['inbox'], ['email'], [], 'sms', undefined]) {
+      const issues = BodyNotificationSendInputSchema.safeParse({ ...notice, channels }).error?.issues ?? [];
+      expect(issues.map((i) => [i.code, i.path]), String(channels)).toEqual([['unrecognized_keys', []]]);
+      expect(issues[0].message).toContain('sends to the inbox only');
+    }
+    const other = BodyNotificationSendInputSchema.safeParse({ ...notice, actorId: 'usr_1' }).error?.issues[0].message;
+    expect(other).toContain('actorId');
+    expect(other).not.toContain('inbox');
   });
 });
 

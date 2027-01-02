@@ -51,14 +51,13 @@
  *
  * Notification: sent through the one notification ingress (`emit` on the
  * `messaging` service), which a flow's `notify` step calls too, so an audience
- * such as `position:NAME` reaches the same people from both. Who a recipient
- * names is that service's answer, in the caller's organization; the body gets
- * counts, never the people. An address or a phone number is refused: it would
- * leave by the mail or the text channel past the mail door's bounds. The
- * notification and its queued deliveries are written in the transaction of the
- * write that runs the body, and commit or roll back with it. Where the
- * deployment keeps no delivery queue a channel sends at once, so inside a
- * transaction only the in-app inbox, a row like any other, is accepted.
+ * such as `position:NAME` names the same people in both. The door sends to the
+ * inbox only; other channels are a later decision. A topic the deployment lists
+ * as mandatory is refused. Who a recipient names is that service's answer, in
+ * the caller's organization; the body gets counts, never the people. An address
+ * or a phone number is no recipient. The notification and its deliveries,
+ * queued or written to the inbox at once, are rows written in the transaction
+ * of the write that runs the body, and commit or roll back with it.
  */
 
 import {
@@ -373,7 +372,7 @@ async function refuseOverHourlyLimit(ql: any, caller: BodyDoorCaller): Promise<v
   }
 }
 
-/** The channel a notification goes to when the body names none: a row of the organization's own, written like any other. */
+/** The one channel the door sends on: a row of the organization's own, written like any other. */
 const INBOX_CHANNEL = 'inbox';
 /** The topic a flow's `notify` step sends under when it names none. */
 const DEFAULT_NOTIFICATION_TOPIC = 'notify';
@@ -381,11 +380,11 @@ const DEFAULT_NOTIFICATION_TOPIC = 'notify';
 /** What the door reads off the `messaging` service (`MessagingService`, `@objectstack/service-messaging`), looked up structurally. */
 interface NotificationIngress {
   emit(input: Record<string, unknown>): Promise<{ notificationId?: unknown; delivered?: unknown; enqueued?: unknown; failed?: unknown }>;
-  /** Whether a delivery is a queued row, written with the notification; absent reads as no. */
-  queuesDeliveries?(): boolean;
+  /** Whether the deployment lists `topic` in its `mandatoryTopics`. */
+  isMandatoryTopic(topic: string): boolean;
 }
 
-/** Whether the mail or the text channel would send to `recipient` itself: an address or a phone number, whichever user it may belong to. */
+/** Whether `recipient` is an address or a phone number, whichever user it may belong to. */
 function readsAsContact(recipient: string): boolean {
   const at = recipient.indexOf('@');
   if (at > 0 && at < recipient.length - 1 && !/\s/.test(recipient)) return true;
@@ -508,9 +507,17 @@ export function buildBodyDoors(opts: BodyDoorOptions): BodyDoors {
           input,
           'ctx.notification.send',
         );
-        const messaging = service<NotificationIngress>(getService, 'messaging');
-        if (!messaging || typeof messaging.emit !== 'function') {
+        const messaging = kernelService<NotificationIngress>(getService, 'messaging');
+        if (!messaging || typeof messaging.emit !== 'function' || typeof messaging.isMandatoryTopic !== 'function') {
           throw doorError('NOT_IMPLEMENTED', 'ctx.notification.send: this deployment has no messaging service.');
+        }
+        const topic = notice.topic ?? DEFAULT_NOTIFICATION_TOPIC;
+        if (messaging.isMandatoryTopic(topic)) {
+          throw doorError(
+            'VALIDATION_ERROR',
+            `ctx.notification.send: '${topic}' is a mandatory topic of this deployment, and a script body cannot send under one. ` +
+              'Name another topic.',
+          );
         }
         const tx = transaction();
         // The messaging service takes no handle, so what it writes joins the
@@ -523,15 +530,6 @@ export function buildBodyDoors(opts: BodyDoorOptions): BodyDoors {
               'outside the engine, and a notification sent from it would not be taken back if it rolls back.',
           );
         }
-        const atOnce = (notice.channels ?? []).filter((channel) => channel !== INBOX_CHANNEL);
-        if (tx.kind !== 'none' && atOnce.length > 0 && messaging.queuesDeliveries?.() !== true) {
-          throw doorError(
-            'RESOURCE_CONFLICT',
-            `ctx.notification.send: this deployment keeps no delivery queue, so '${atOnce[0]}' would send at once, and a ` +
-              `message cannot be taken back if the transaction this ${opts.origin.kind} runs in rolls back. ` +
-              'Send to the in-app inbox here, or turn reliable delivery on.',
-          );
-        }
         const recipients = typeof notice.recipients === 'string' ? [notice.recipients] : notice.recipients;
         await checkRecipients(ql, recipients, caller);
         if (notice.related) await requireReadable(ql, notice.related, caller, 'ctx.notification.send');
@@ -539,7 +537,7 @@ export function buildBodyDoors(opts: BodyDoorOptions): BodyDoors {
         // Written in the engine's open transaction when the write that runs the
         // body stands in one, and then commits or rolls back with it.
         const result = await messaging.emit({
-          topic: notice.topic ?? DEFAULT_NOTIFICATION_TOPIC,
+          topic,
           audience: recipients,
           payload: {
             title: notice.title,
@@ -547,7 +545,7 @@ export function buildBodyDoors(opts: BodyDoorOptions): BodyDoors {
             ...(notice.actionUrl !== undefined ? { url: notice.actionUrl } : {}),
           },
           ...(notice.severity ? { severity: notice.severity } : {}),
-          ...(notice.channels ? { channels: notice.channels } : {}),
+          channels: [INBOX_CHANNEL],
           ...(notice.related ? { source: notice.related } : {}),
           ...(caller.userId ? { actorId: caller.userId } : {}),
           ...(caller.organizationId ? { organizationId: caller.organizationId } : {}),

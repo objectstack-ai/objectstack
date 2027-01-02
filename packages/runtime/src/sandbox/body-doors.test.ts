@@ -21,7 +21,7 @@ import { APP_AUTOMATION_ELEVATION, isAskedByAWrite } from '@objectstack/core';
 
 const ANN: BodyDoorCaller = { userId: 'usr_ann', organizationId: 'org_acme', readContext: { userId: 'usr_ann', tenantId: 'org_acme' } };
 
-function world(opts: { readable?: string[]; sentLastHour?: number; from?: unknown; noEmail?: boolean; noAudit?: boolean; noMessaging?: boolean; queue?: boolean } = {}) {
+function world(opts: { readable?: string[]; sentLastHour?: number; from?: unknown; noEmail?: boolean; noAudit?: boolean; noMessaging?: boolean; mandatory?: string[] } = {}) {
   const readable = new Set(opts.readable ?? ['crm_contact/c1', 'sys_email/e1']);
   const reads: Array<{ object: string; context: unknown }> = [];
   const counts: Array<{ where: unknown }> = [];
@@ -55,7 +55,7 @@ function world(opts: { readable?: string[]; sentLastHour?: number; from?: unknow
   };
   const notified: any[] = [];
   const messaging = {
-    queuesDeliveries: () => opts.queue !== false,
+    isMandatoryTopic: (topic: string) => (opts.mandatory ?? []).includes(topic),
     async emit(input: any) {
       notified.push(input);
       return { notificationId: 'ntf_1', deduped: false, deliveries: [{ recipient: 'usr_kim' }], delivered: 0, enqueued: 2, failed: 0, suppressed: [] };
@@ -304,7 +304,7 @@ describe('ctx.notification.send hands one notification to the messaging service,
   it('stamps the actor, the organization and the package, and answers counts without the people reached', async () => {
     const w = world();
     const out = await doors(w).notification.send({
-      ...notice, message: 'Payout 7', severity: 'warning', topic: 'payout.review', channels: ['inbox', 'email'],
+      ...notice, message: 'Payout 7', severity: 'warning', topic: 'payout.review',
       related: { object: 'crm_contact', id: 'c1' }, actionUrl: '/payouts/7',
     });
     expect(out).toEqual({ id: 'ntf_1', delivered: 0, enqueued: 2, failed: 0 });
@@ -313,7 +313,7 @@ describe('ctx.notification.send hands one notification to the messaging service,
       audience: ['position:finance_approver'],
       payload: { title: 'Payout needs approval', body: 'Payout 7', url: '/payouts/7' },
       severity: 'warning',
-      channels: ['inbox', 'email'],
+      channels: ['inbox'],
       source: { object: 'crm_contact', id: 'c1' },
       actorId: 'usr_ann',
       organizationId: 'org_acme',
@@ -363,18 +363,30 @@ describe('ctx.notification.send hands one notification to the messaging service,
     expect(w.notified).toHaveLength(0);
   });
 
-  it('inside a transaction, refuses a channel that would send at once where no delivery queue is kept', async () => {
-    const open = () => ({ kind: 'joined' as const });
-    const w = world({ queue: false });
-    await expect(doors(w, ANN, open, 'hook').notification.send({ ...notice, channels: ['inbox', 'email'] })).rejects.toMatchObject({
-      code: 'RESOURCE_CONFLICT', statusCode: 409,
-    });
+  it('sends to the inbox only: a call that names channels is refused, from every kind of body, and one that names none names the inbox', async () => {
+    for (const kind of ['hook', 'action', 'job'] as const) {
+      const w = world();
+      for (const channels of [['email'], ['sms'], ['inbox', 'email'], ['inbox'], []]) {
+        await expect(doors(w, ANN, undefined, kind).notification.send({ ...notice, channels }), `${kind} ${channels}`).rejects.toMatchObject({
+          code: 'VALIDATION_ERROR', statusCode: 400, message: expect.stringContaining('sends to the inbox only'),
+        });
+      }
+      expect(w.notified).toHaveLength(0);
+      await doors(w, ANN, undefined, kind).notification.send(notice);
+      expect(w.notified.map((n) => n.channels)).toEqual([['inbox']]);
+    }
+  });
+
+  it('refuses a topic the deployment lists as mandatory, the default one included, and sends nothing', async () => {
+    const w = world({ mandatory: ['security.breach', 'notify'] });
+    for (const over of [{ topic: 'security.breach' }, {}]) {
+      await expect(doors(w, ANN, undefined, 'hook').notification.send({ ...notice, ...over })).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR', statusCode: 400, message: expect.stringContaining('mandatory topic'),
+      });
+    }
     expect(w.notified).toHaveLength(0);
-    await doors(w, ANN, open, 'hook').notification.send(notice);
-    await doors(w, ANN, undefined, 'hook').notification.send({ ...notice, channels: ['email'] });
-    const queued = world();
-    await doors(queued, ANN, open, 'hook').notification.send({ ...notice, channels: ['email'] });
-    expect([w.notified.length, queued.notified.length]).toEqual([2, 1]);
+    await doors(w, ANN, undefined, 'hook').notification.send({ ...notice, topic: 'payout.review' });
+    expect(w.notified).toHaveLength(1);
   });
 
   it('refuses inside a transaction the engine\'s own does not hold, and sends nothing', async () => {

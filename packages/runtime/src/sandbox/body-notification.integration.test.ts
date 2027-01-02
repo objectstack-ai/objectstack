@@ -16,7 +16,9 @@ import { join } from 'node:path';
 import { ObjectQL, bindHooksToEngine } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysNotification } from '@objectstack/platform-objects';
-import { DELIVERY_OBJECT, MessagingService, NotificationDelivery, NotificationPreference, SqlNotificationOutbox } from '@objectstack/service-messaging';
+import {
+  createInboxChannel, DELIVERY_OBJECT, InboxMessage, MessagingService, NotificationDelivery, NotificationPreference, NotificationReceipt, SqlNotificationOutbox,
+} from '@objectstack/service-messaging';
 import { hookBodyRunnerFactory, jobBodyRunnerFactory } from './body-runner.js';
 import { QuickJSScriptRunner } from './quickjs-runner.js';
 
@@ -39,7 +41,7 @@ describe('ctx.notification.send from a body, over a real engine and messaging se
     if (dir) { rmSync(dir, { recursive: true, force: true }); dir = null; }
   });
 
-  async function boot() {
+  async function boot(opts: { queue?: boolean } = {}) {
     dir = mkdtempSync(join(tmpdir(), 'os-body-notification-'));
     const people = object('sys_user', ['name', 'email', 'locale'], ['ban_expires']);
     const objects = [
@@ -49,7 +51,7 @@ describe('ctx.notification.send from a body, over a real engine and messaging se
       object('sys_member', ['user_id', 'organization_id', 'role']),
       object('sys_user_position', ['user_id', 'position', 'organization_id'], ['valid_from', 'valid_until']),
     ];
-    const all = [...objects, SysNotification, NotificationDelivery, NotificationPreference] as any[];
+    const all = [...objects, SysNotification, NotificationDelivery, NotificationPreference, InboxMessage, NotificationReceipt] as any[];
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'data.sqlite') }, useNullAsDefault: true });
     const e = new ObjectQL();
     engine = e;
@@ -70,22 +72,26 @@ describe('ctx.notification.send from a body, over a real engine and messaging se
       { id: 'p4', user_id: 'usr_ban', position: 'finance_approver', organization_id: 'org_acme' },
     ].map((row) => ({ valid_until: null, ...row })));
 
-    const service = new MessagingService({ logger: { info() {}, warn() {}, error() {} }, getData: () => e } as any);
-    service.registerChannel({ id: 'inbox', async send() { return { ok: true }; } } as any);
-    service.setOutbox(new SqlNotificationOutbox(e as any, { partitionCount: 1 }));
+    const service = new MessagingService({ logger: { info() {}, warn() {}, error() {} }, getData: () => e, mandatoryTopics: ['security.'] } as any);
+    service.registerChannel(createInboxChannel({ getData: () => e as any }));
+    const mailed: unknown[] = [];
+    service.registerChannel({ id: 'email', async send(_ctx: unknown, delivery: unknown) { mailed.push(delivery); return { ok: true }; } } as any);
+    if (opts.queue !== false) service.setOutbox(new SqlNotificationOutbox(e as any, { partitionCount: 1 }));
     const options = { ql: e, appId: 'ntd', getService: (name: string) => (name === 'messaging' ? service : undefined) };
     const told = async () => ((await e.find(DELIVERY_OBJECT, {}, SYSTEM)) as any[]).map((d) => d.recipient_id).sort();
     const notices = async () => (await e.find('sys_notification', {}, SYSTEM)) as any[];
-    return { e, options, told, notices };
+    const channels = async () => [...new Set(((await e.find(DELIVERY_OBJECT, {}, SYSTEM)) as any[]).map((d) => d.channel))];
+    const inbox = async () => ((await e.find('sys_inbox_message', {}, SYSTEM)) as any[]).map((m) => m.user_id).sort();
+    return { e, options, told, notices, channels, inbox, mailed };
   }
 
   const SOURCE = "return await ctx.notification.send({ recipients: 'position:finance_approver', title: 'Payout needs approval' });";
 
-  async function withHook() {
-    const w = await boot();
+  async function withHook(source = SOURCE, opts: { queue?: boolean } = {}) {
+    const w = await boot(opts);
     const bound = bindHooksToEngine(w.e, [{
       name: 'on_task', object: 'ntd_task', events: ['afterInsert'],
-      body: { language: 'js', source: SOURCE, capabilities: ['notification.send'] },
+      body: { language: 'js', source, capabilities: ['notification.send'] },
     } as any], { packageId: 'ntd', bodyRunner: hookBodyRunnerFactory(new QuickJSScriptRunner(), w.options as any) });
     expect(bound.errors).toEqual([]);
     return w;
@@ -141,5 +147,34 @@ describe('ctx.notification.send from a body, over a real engine and messaging se
     await e.createContext(ann as any).commitTransaction(kept!.handle);
     expect(await told()).toEqual(['usr_kim', 'usr_lee']);
     expect(await e.find('ntd_task', {}, SYSTEM)).toHaveLength(1);
+  }, 30_000);
+
+  it('reaches the inbox and no other channel, from a hook that names none', async () => {
+    const queued = await withHook();
+    await queued.e.insert('ntd_task', { title: 'Queued' }, { context: ann } as any);
+    expect([await queued.told(), await queued.channels(), queued.mailed]).toEqual([['usr_kim', 'usr_lee'], ['inbox'], []]);
+  }, 30_000);
+
+  it('where no delivery queue is kept, writes the inbox in the transaction of the write and drops it with that', async () => {
+    const { e, notices, inbox, mailed } = await withHook(SOURCE, { queue: false });
+    await e.transaction(async (trx: any) => {
+      await e.insert('ntd_task', { title: 'Dropped' }, { context: trx } as any);
+      throw new Error('the caller gives up');
+    }, ann).catch(() => undefined);
+    expect([await inbox(), await notices()]).toEqual([[], []]);
+    await e.transaction(async (trx: any) => { await e.insert('ntd_task', { title: 'Kept' }, { context: trx } as any); }, ann);
+    expect([await inbox(), mailed]).toEqual([['usr_kim', 'usr_lee'], []]);
+  }, 30_000);
+
+  it('refuses another channel and a mandatory topic to a hook, and tells nobody', async () => {
+    for (const [over, says] of [["channels: ['email']", 'sends to the inbox only'], ["topic: 'security.breach'", 'mandatory topic']]) {
+      const { e, notices, mailed } = await withHook(`await ctx.notification.send({ recipients: 'position:finance_approver', title: 'x', ${over} });`);
+      await expect(e.insert('ntd_task', { title: 'Refused' }, { context: ann } as any), over).rejects.toThrow(says);
+      expect([await notices(), mailed]).toEqual([[], []]);
+      await e.destroy();
+      engine = null;
+      rmSync(dir!, { recursive: true, force: true });
+      dir = null;
+    }
   }, 30_000);
 });

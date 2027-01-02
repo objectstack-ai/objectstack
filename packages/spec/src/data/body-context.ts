@@ -41,7 +41,7 @@ export interface BodyContext {
   activity: { append(input: BodyActivityAppendInput): Promise<{ id: string }> };
   /** Read the working days of a span on the organization's working calendar. Needs the `calendar.read` capability. */
   workCalendar: { workingDays(input: BodyWorkingDaysInput): Promise<BodyWorkingDays> };
-  /** Send one notification to people of the organization, for example to `position:NAME`. Needs the `notification.send` capability. */
+  /** Send one notification to the in-app inbox of people of the organization, for example to `position:NAME`. Needs the `notification.send` capability. */
   notification: { send(input: BodyNotificationSendInput): Promise<BodyNotificationSendResult> };
 }
 
