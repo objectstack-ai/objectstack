@@ -1007,6 +1007,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.connector-references-47900.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.container-issue-descent.test.ts",
       "verb": "delete",
       "pinned": 1

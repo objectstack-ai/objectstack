@@ -68,9 +68,6 @@
       "optional": true
     }
   },
-  "optionalDependencies": {
-    "@objectstack/driver-mongodb": "workspace:*"
-  },
   "devDependencies": {
     "@libsql/client": "^0.18.0",
     "@objectstack/mcp": "workspace:*",

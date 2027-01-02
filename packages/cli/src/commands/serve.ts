@@ -3675,14 +3675,6 @@ export default class Serve extends Command {
            // The legacy telemetry file could not be merged back (ADR-0057 §3.6
            // amendment): booting on would stop reading its rows without a word.
            if (e instanceof LegacyTelemetryMergeError) throw e;
-           // Same class of fatal (#3724): a driver that refuses to run in this
-           // deployment's tenancy mode — driver-mongodb has no row-level tenant
-           // isolation and rejects a non-`single` posture. Swallowing it would
-           // boot the server with NO driver at all, burying "your database
-           // cannot isolate tenants" under a later, unrelated failure. Matched
-           // by `code` (duck-typed) so the CLI keeps no dependency on the
-           // driver package and cross-realm `instanceof` can't bite.
-           if (e?.code === 'MONGODB_MULTI_TENANT_UNSUPPORTED') throw e;
            // silent
          }
       } else if (standaloneSqlitePrimary !== undefined) {
@@ -8327,10 +8319,9 @@ export function describeRegisteredDriver(
 ): { label: string; url: string; sqliteFile?: string } | null {
   const candidates = [
     'driver.com.objectstack.driver.sql',
-    'driver.com.objectstack.driver.mongodb',
     'driver.com.objectstack.driver.turso',
     'driver.com.objectstack.driver.memory',
-    'driver.sql', 'driver.mongodb', 'driver.turso', 'driver.memory',
+    'driver.sql', 'driver.turso', 'driver.memory',
   ];
   for (const name of candidates) {
     let driver: any;
@@ -8342,8 +8333,8 @@ export function describeRegisteredDriver(
 
     // Read the address by shape, not by which branch matches first. Every
     // driver here has a `config` property — SqlDriver's is knex-shaped,
-    // MongoDBDriver's holds a top-level `url`, InMemoryDriver's is `{}` — so
-    // returning early on "has a config" meant the mongo and in-memory arms
+    // a remote TursoDriver's holds a top-level `url`, InMemoryDriver's is `{}` — so
+    // returning early on "has a config" meant the arms for the other shapes
     // below never ran and every non-SqlDriver boot banner read `(unknown)`.
     // `driver.url` still covers a driver that keeps its DSN on the instance.
     const url = describeDriverConnection(cfg)

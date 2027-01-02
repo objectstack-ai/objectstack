@@ -77,7 +77,6 @@
     "@objectstack/core": 220.19,
     "@objectstack/downstream-contract": 16.6,
     "@objectstack/driver-memory": 192.56,
-    "@objectstack/driver-mongodb": 93.84,
     "@objectstack/driver-odata": 38.37,
     "@objectstack/driver-sql": 508.37,
     "@objectstack/driver-sqlite-wasm": 93.28,
@@ -170,7 +169,6 @@
     "@objectstack/core": 151.42,
     "@objectstack/downstream-contract": 22.71,
     "@objectstack/driver-memory": 171.63,
-    "@objectstack/driver-mongodb": 158.96,
     "@objectstack/driver-odata": 48.33,
     "@objectstack/driver-sql": 450.76,
     "@objectstack/driver-sqlite-wasm": 123.14,
@@ -275,7 +273,6 @@
       "@objectstack/core": 0.01138,
       "@objectstack/downstream-contract": 0.0008485,
       "@objectstack/driver-memory": 0.009846,
-      "@objectstack/driver-mongodb": 0.004849,
       "@objectstack/driver-odata": 0.001962,
       "@objectstack/driver-sql": 0.02604,
       "@objectstack/driver-sqlite-wasm": 0.00482,
@@ -395,9 +392,6 @@
     },
     "@objectstack/driver-memory": {
       "test": 192.56
-    },
-    "@objectstack/driver-mongodb": {
-      "test": 93.84
     },
     "@objectstack/driver-odata": {
       "test": 38.37
