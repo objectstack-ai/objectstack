@@ -102,7 +102,7 @@ import { resolveThrownHttpError, sendError, sendOk, sendServerFault } from '@obj
 
 import { CALENDAR_FEED_CONTENT_TYPE, renderCalendarFeed } from './calendar-feed-ics.js';
 import type { CalendarFeedRateLimiter } from './calendar-feed-rate-limit.js';
-import { calendarFeedLanguage, calendarFeedOpenLabel, calendarViewName } from './calendar-feed-words.js';
+import { calendarFeedLanguage, calendarFeedObject, calendarFeedOpenLabel, calendarViewName } from './calendar-feed-words.js';
 import { serializePerKey } from './per-key-serial.js';
 import {
   readCalendarFeedEvents,
@@ -635,6 +635,7 @@ export async function readCalendarFeed(
     ownerContext,
   });
   if (!view) return undefined;
+  const language = await languageOf(deps, owners[0].locale, organizationId);
   const base = typeof row.record_url_base === 'string' && row.record_url_base ? row.record_url_base : undefined;
   let events;
   try {
@@ -645,6 +646,7 @@ export async function readCalendarFeed(
       ownerContext,
       now,
       recordUrl: (id) => (base ? `${base.replace(/\/+$/, '')}/${encodeURIComponent(id)}` : recordUrlFallback?.(row, id)),
+      translateObject: (object) => calendarFeedObject(object, language, deps),
     });
   } catch (err) {
     if (isAuthzStoreUnavailableError(err)) throw err;
@@ -654,7 +656,6 @@ export async function readCalendarFeed(
   }
   if (!events) return undefined;
 
-  const language = await languageOf(deps, owners[0].locale, organizationId);
   const label = await calendarViewName(view.naming, language, deps);
 
   await stampLastUsed(engine, row, label, now);

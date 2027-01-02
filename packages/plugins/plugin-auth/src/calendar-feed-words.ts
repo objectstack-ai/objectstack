@@ -62,6 +62,46 @@ export function calendarFeedOpenLabel(language: string | undefined): string {
   return CALENDAR_FEED_OPEN_LABELS[pickSentenceLocale([language], WRITTEN)];
 }
 
+/** Where the translations of a metadata document are read. */
+interface TranslationServices {
+  getI18n(): unknown;
+  getServedRead(): unknown;
+}
+
+/** `document` in `language`, as every `/meta` read translates it (`translateMetaList`). */
+async function translatedDocument(
+  type: 'view' | 'object',
+  document: Record<string, any>,
+  language: string,
+  services: TranslationServices,
+): Promise<Record<string, any>> {
+  const [translated] = await translateMetaList({
+    resolveI18nService: async () => services.getI18n(),
+    resolveProtocol: async () => services.getServedRead(),
+    requestLocale: () => language,
+  }, type, [document]) as [Record<string, any>];
+  return translated;
+}
+
+/**
+ * `object` in `language`, which the option labels of an event's title are read
+ * from: the labels the console shows the owner. With no `language`, or where
+ * the translations cannot be read (which is logged), it is as declared.
+ */
+export async function calendarFeedObject(
+  object: Record<string, any>,
+  language: string | undefined,
+  services: TranslationServices,
+): Promise<Record<string, any>> {
+  if (!language) return object;
+  try {
+    return await translatedDocument('object', object, language, services);
+  } catch (err) {
+    console.warn(`[calendar-feed] the translations of an object's option labels could not be read, so events are titled by them as declared: ${String((err as Error)?.message ?? err)}`);
+    return object;
+  }
+}
+
 /**
  * The view's name in `language`, as the console names the view: the served
  * document's label, translated by the function every `/meta` read translates
@@ -76,17 +116,12 @@ export function calendarFeedOpenLabel(language: string | undefined): string {
 export async function calendarViewName(
   { label, fallback, translatedOn }: CalendarViewNaming,
   language: string | undefined,
-  services: { getI18n(): unknown; getServedRead(): unknown },
+  services: TranslationServices,
 ): Promise<string> {
   let served = label;
   if (translatedOn && language) {
     try {
-      const [document] = await translateMetaList({
-        resolveI18nService: async () => services.getI18n(),
-        resolveProtocol: async () => services.getServedRead(),
-        requestLocale: () => language,
-      }, translatedOn.type, [translatedOn.document]) as [Record<string, any>];
-      served = translatedOn.labelOf(document);
+      served = translatedOn.labelOf(await translatedDocument(translatedOn.type, translatedOn.document, language, services));
     } catch (err) {
       console.warn(`[calendar-feed] the translations of a calendar view's name could not be read, so it is named as written: ${String((err as Error)?.message ?? err)}`);
     }

@@ -43,7 +43,10 @@
  * name, read by the engine's own `expand` as the owner, in one read for the
  * whole feed. The link is read with no sign-in, so a record whose name the
  * owner may not be shown leaves neither its name nor its id in the title
- * ({@link titleReader}).
+ * ({@link titleReader}). Where the field is a single choice, the title is the
+ * label of the option the record holds, translated by the door that reads the
+ * feed (`translateObject`); a value that is none of the options is the title as
+ * stored.
  *
  * The object's field types and name field shape every event, so a read of the
  * object's metadata that FAILED rejects, and the feed door answers its fault;
@@ -57,6 +60,7 @@ import {
   referenceTargetOf,
   REFERENCE_VALUE_TYPES,
   resolveDisplayField,
+  SINGLE_OPTION_TYPES,
   type EnableLike,
   type ValueShapeFieldDef,
 } from '@objectstack/spec/data';
@@ -428,6 +432,39 @@ function titleReader(
   };
 }
 
+/** The options of a field that holds one choice (`select`, `radio`); `undefined` for any other field. */
+function singleChoiceOptions(def: unknown): unknown[] | undefined {
+  const field = asRecord(def);
+  return SINGLE_OPTION_TYPES.has(field?.type) && !holdsSeveral(field) && Array.isArray(field?.options) ? field.options : undefined;
+}
+
+/**
+ * The label of each option of those of `titleFields` that are a single choice,
+ * by field and then by the value a record stores. The labels are the object's
+ * as `translateObject` answers it, which is asked only when there is such a
+ * field. The console titles its calendar by the same rule (`recordTitleResolver`
+ * in `@object-ui/core`, which no server package imports).
+ */
+async function choiceLabels(
+  object: Record<string, any>,
+  titleFields: readonly (string | undefined)[],
+  translateObject: ((object: Record<string, any>) => Promise<Record<string, any>>) | undefined,
+): Promise<ReadonlyMap<string, ReadonlyMap<string, string>>> {
+  const choices = titleFields.filter((field): field is string => field !== undefined && singleChoiceOptions(object.fields[field]) !== undefined);
+  const byField = new Map<string, Map<string, string>>();
+  if (choices.length === 0) return byField;
+  const fields = asRecord((await translateObject?.(object))?.fields) ?? object.fields;
+  for (const field of choices) {
+    const labels = new Map<string, string>();
+    for (const option of singleChoiceOptions(fields[field]) ?? []) {
+      const { value, label } = asRecord(option) ?? {};
+      if (value !== undefined && value !== null && typeof label === 'string' && label.trim()) labels.set(String(value), label.trim());
+    }
+    byField.set(field, labels);
+  }
+  return byField;
+}
+
 /**
  * The name of an expanded record, or `undefined` for one the owner was not
  * given. A record served by name alone (`referenceNameVisible`) has it under
@@ -544,6 +581,8 @@ export async function readCalendarFeedEvents(input: {
   ownerContext: Record<string, any>;
   now: Date;
   recordUrl?: (recordId: string) => string | undefined;
+  /** The object in the feed's language, as the console is served it; absent, a choice is named as it is declared. */
+  translateObject?: (object: Record<string, any>) => Promise<Record<string, any>>;
 }): Promise<CalendarFeedEvent[] | undefined> {
   const { view, engine, metadata, ownerContext, now } = input;
   const object = metadata ? await readObjectDefinition(metadata, view.objectName) : undefined;
@@ -555,7 +594,14 @@ export async function readCalendarFeedEvents(input: {
   const named = object ?? served;
   const n = named?.nameField ?? named?.displayNameField;
   const nameField: string | undefined = typeof n === 'string' ? n : undefined;
-  const titles = titleReader(engine.registry, { ...fields, ...asRecord(served?.fields) }, [view.titleField, nameField ?? 'name']);
+  const titleFields = [view.titleField, nameField ?? 'name'];
+  const allFields = { ...fields, ...asRecord(served?.fields) };
+  const titles = titleReader(engine.registry, allFields, titleFields);
+  const labels = await choiceLabels({ ...object, ...served, name: view.objectName, fields: allFields }, titleFields, input.translateObject);
+  const titleOf = (row: Record<string, any>, field: string): unknown => {
+    const value = titles.valueOf(row, field);
+    return labels.get(field)?.get(String(value)) ?? value;
+  };
   const startType: string | undefined = asRecord(fields[view.startDateField])?.type;
   const from = addMonths(now, -CALENDAR_FEED_WINDOW_MONTHS_BEFORE);
   const to = addMonths(now, CALENDAR_FEED_WINDOW_MONTHS_AFTER);
@@ -598,9 +644,9 @@ export async function readCalendarFeedEvents(input: {
       }
     }
     const titleField = view.titleField ?? nameField;
-    const titleValue = titleField ? titles.valueOf(row, titleField) : undefined;
+    const titleValue = titleField ? titleOf(row, titleField) : undefined;
     const title = titleValue === null || titleValue === undefined || titleValue === ''
-      ? String(titles.valueOf(row, nameField ?? 'name') ?? id)
+      ? String(titleOf(row, nameField ?? 'name') ?? id)
       : typeof titleValue === 'object' ? labelText(titleValue, String(id)) : String(titleValue);
     const updated = row.updated_at ? new Date(row.updated_at) : undefined;
     events.push({

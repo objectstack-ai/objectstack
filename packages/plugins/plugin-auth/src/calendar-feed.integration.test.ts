@@ -131,6 +131,11 @@ function objectsPlugin(): Plugin {
               starts_at: { type: 'datetime', label: 'Starts' },
               ends_at: { type: 'datetime', label: 'Ends' },
               status: { type: 'text', label: 'Status' },
+              stage: {
+                type: 'select',
+                label: 'Stage',
+                options: [{ value: 'in_progress', label: 'In progress' }, { value: 'done', label: 'Done' }],
+              },
             },
           },
         ],
@@ -545,6 +550,102 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
       try {
         expect(await nameOf(raw)).toBe('Team schedule');
         expect((await feed(raw))!.body).toContain('SUMMARY:Standup');
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('translation store down'));
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
+  describe('[#48388] an event titled by a choice has its option\'s label, in the language of the link\'s owner', () => {
+    const LOCALE_SETTING = `${ORG}:localization.locale`;
+    const setLocale = (userId: string, locale: string | null) => ql.update('sys_user', { id: userId, locale }, SYS as never);
+    const ids: string[] = [];
+    /** The titles of the three events below, earliest first, as a calendar app reads them through the door. */
+    const titlesOf = async (raw: string) => {
+      const answer = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } });
+      expect(answer.status).toBe(200);
+      return [...answer.sent!.replace(/\r\n /g, '').matchAll(/^SUMMARY:([^\r\n]*)/gm)].map((m) => m[1]).slice(-3);
+    };
+
+    beforeAll(async () => {
+      const asAlice = { context: { isSystem: true, tenantId: ORG, attributedUserId: ALICE } } as never;
+      for (const [day, stage] of [['20', 'in_progress'], ['21', 'done'], ['22', 'done']]) {
+        const row = await ql.insert(EVENT, {
+          name: `Event ${day}`, stage, starts_at: `2026-12-${day}T01:00:00.000Z`, status: 'open', owner_id: ALICE,
+        }, asAlice) as { id: string };
+        ids.push(String(row.id));
+      }
+      // Stored before its option was removed: written past the engine, which refuses it now.
+      await kernel.getService<SqlDriver>('driver.default').update(EVENT, ids[2]!, { stage: 'retired' });
+    });
+    beforeEach(() => {
+      viewConfig = { ...CALENDAR_VIEW, calendar: { ...CALENDAR_VIEW.calendar, titleField: 'stage' } };
+      translations = {
+        'zh-CN': { objects: { [EVENT]: { fields: { stage: { options: { in_progress: '进行中', done: '已完成' } } } } } },
+        'fr-FR': { objects: { [EVENT]: { fields: { stage: { options: { in_progress: 'En cours' } } } } } },
+      };
+    });
+    afterEach(async () => {
+      await setLocale(ALICE, null);
+      settings.delete(LOCALE_SETTING);
+      viewConfig = CALENDAR_VIEW;
+      translations = {};
+      metadataObjectArm = objectArm;
+      servedRead = undefined;
+    });
+    afterAll(async () => {
+      for (const id of ids) await ql.delete(EVENT, { where: { id }, ...SYS } as never);
+    });
+
+    it('with no language named, the label as declared; a value that is none of the options as stored', async () => {
+      const { raw } = await link(ALICE);
+      expect(await titlesOf(raw)).toEqual(['In progress', 'Done', 'retired']);
+    });
+
+    it('the organization\'s language, then the owner\'s own; an option with no translation as declared', async () => {
+      const { raw } = await link(ALICE);
+      settings.set(LOCALE_SETTING, 'fr-FR');
+      expect(await titlesOf(raw)).toEqual(['En cours', 'Done', 'retired']);
+      await setLocale(ALICE, 'zh-CN');
+      expect(await titlesOf(raw)).toEqual(['进行中', '已完成', 'retired']);
+    });
+
+    it('a record whose own name field is a choice, where the view names no title field', async () => {
+      viewConfig = { ...CALENDAR_VIEW, calendar: { startDateField: 'starts_at' } };
+      metadataObjectArm = { getObject: async (name) => ({ ...(ql.getSchema(name) as object), nameField: 'stage' }) };
+      await setLocale(ALICE, 'zh-CN');
+      const { raw } = await link(ALICE);
+      expect(await titlesOf(raw)).toEqual(['进行中', '已完成', 'retired']);
+    });
+
+    it('a kernel whose metadata service does not hold the object reads the options from the engine', async () => {
+      metadataObjectArm = { getObject: async () => undefined };
+      const { raw } = await link(ALICE);
+      expect(await titlesOf(raw)).toEqual(['In progress', 'Done', 'retired']);
+    });
+
+    it('an option the customer renamed has their words, not the translation of the package\'s', async () => {
+      await setLocale(ALICE, 'zh-CN');
+      const packaged = ql.getSchema(EVENT) as unknown as { fields: Record<string, { options?: Array<{ value: string; label: string }> }> };
+      const shipped = structuredClone(packaged.fields.stage);
+      shipped.options![1]!.label = 'Finished';
+      servedRead = {
+        getMetaItem: async () => ({ item: { config: viewConfig } }),
+        getPackagedObjectBase: () => ({ ...packaged, fields: { ...packaged.fields, stage: shipped } }),
+      } as CalendarFeedServedRead;
+      const { raw } = await link(ALICE);
+      expect(await titlesOf(raw)).toEqual(['进行中', 'Done', 'retired']);
+    });
+
+    it('translations that cannot be read leave the calendar served, its titles as declared', async () => {
+      await setLocale(ALICE, 'zh-CN');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const { raw } = await link(ALICE);
+      const declared = ['In progress', 'Done', 'retired'];
+      try {
+        translations = new Error('translation store down');
+        expect(await titlesOf(raw)).toEqual(declared);
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('translation store down'));
       } finally {
         warn.mockRestore();
