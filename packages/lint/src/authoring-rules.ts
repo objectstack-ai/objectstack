@@ -1793,8 +1793,14 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // permission-set write reaches exactly `validateDeciderWriteUngranted`,
     // which judges the package's live approval flows, carried as subjects,
     // against the written set and never refuses.
+    // [#47977] `form` joins, NARROW by the same mechanism: a form write reaches
+    // exactly `validateFormObjectBindings`, the one member that declares `form`,
+    // so a form on an object that is not published is refused here and not when
+    // somebody opens it. That member declared `form` from the start; this list
+    // did not, so the door never ran it. It resolves against `stack.objects`
+    // alone, which every per-write snapshot carries.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation', 'object_extension', 'permission'],
+    runtimeTypes: ['flow', 'view', 'form', 'object', 'dataset', 'report', 'page', 'action', 'translation', 'object_extension', 'permission'],
     run: (stack, ctx) => validateReferenceIntegrity(stack, ctx),
     members: REFERENCE_INTEGRITY_RULES,
   },

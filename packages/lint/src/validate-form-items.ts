@@ -36,7 +36,7 @@ import {
   publicFormSlug,
 } from '@objectstack/spec/ui';
 import { collectionEntries } from './collection-entries.js';
-import { recordsOf } from './object-graph.js';
+import { closureDependencyRemedy, ownDraftObjectWords, recordsOf } from './object-graph.js';
 import { walkPageComponents } from './page-walk.js';
 
 export const FORM_PUBLIC_ADDRESS_TAKEN = 'form-public-address-taken';
@@ -173,7 +173,12 @@ export function validateFormConsumers(stack: AnyRec): FormItemFinding[] {
 
 /** Options mirroring `validateListViewFieldRefs`': where a binding is judged. */
 export interface FormObjectBindingOptions {
-  packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
+  packageScope?: {
+    readonly packageId: string;
+    readonly dependencies: readonly string[];
+    /** [#47982] The package's own draft objects: `RuntimePackageScope.ownDraftObjects`. */
+    readonly ownDraftObjects?: readonly string[];
+  };
   wholeCollection?: boolean;
 }
 
@@ -188,16 +193,19 @@ export function validateFormObjectBindings(stack: AnyRec, options?: FormObjectBi
   if (!scope && objects.size === 0) return findings;
   for (const form of stackForms(stack)) {
     if (form.definedIn !== 'form' || form.object === undefined || objects.has(form.object)) continue;
+    const draft = scope && ownDraftObjectWords(form.object, scope, 'form');
     findings.push(scope
       ? {
         severity: 'error',
         rule: FORM_OBJECT_OUTSIDE_CLOSURE,
         where: `form "${form.name}"`,
         path: `${form.path}.object`,
-        message:
-          `binds object "${form.object}", which is outside package "${scope.packageId}"'s closure (its own objects, ` +
-          'the objects of the packages its manifest declares in `dependencies`, and platform objects).',
-        hint: `Bind the form to an object inside that closure, or declare a dependency on the package that ships "${form.object}".`,
+        message: draft
+          ? `binds object "${form.object}", ${draft.is}.`
+          : `binds object "${form.object}", which is outside package "${scope.packageId}"'s closure (its own objects, ` +
+            'the objects of the packages its manifest declares in `dependencies`, and platform objects).',
+        hint: draft?.hint
+          ?? `${closureDependencyRemedy(form.object, scope.packageId, 'bind the form to an object inside that closure')}.`,
       }
       : {
         severity: 'error',

@@ -529,6 +529,8 @@ describe('authoring-rule registry wiring (#4409)', () => {
       // dispatch, in registry order, so a rule joining or leaving it goes
       // through this line.
       expect(runtimeAuthoringRulesFor('form').map((r) => r.name)).toEqual([
+        // #47977 — the form's `object` must be a published one.
+        'validateReferenceIntegrity',
         // #29309 — a form section naming an unknown field or field group.
         'validateFormLayout',
         // #25650 — a form open to anonymous intake declaring a file field.

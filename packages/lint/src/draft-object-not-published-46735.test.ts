@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { explainRule } from './rule-explanations.js';
-import { FORM_OBJECT_UNKNOWN, validateFormObjectBindings } from './validate-form-items.js';
+import { FORM_OBJECT_OUTSIDE_CLOSURE, FORM_OBJECT_UNKNOWN, validateFormObjectBindings } from './validate-form-items.js';
 import { LIST_VIEW_OBJECT_OUTSIDE_CLOSURE, LIST_VIEW_OBJECT_UNKNOWN, validateListViewFieldRefs } from './validate-list-view-field-refs.js';
 import { PAGE_OBJECT_OUTSIDE_CLOSURE, PAGE_OBJECT_UNKNOWN, validatePageObjectBindings } from './validate-page-object-bindings.js';
 
@@ -54,6 +54,7 @@ describe('a draft object of the written package itself (#47982)', () => {
   const stack = { objects: objects('crm_account') };
   const CLOSURE_CASES = [
     ['view', LIST_VIEW_OBJECT_OUTSIDE_CLOSURE, (drafts?: string[]) => validateListViewFieldRefs({ ...stack, views: [view] }, scope(drafts))],
+    ['form', FORM_OBJECT_OUTSIDE_CLOSURE, (drafts?: string[]) => validateFormObjectBindings({ ...stack, forms: [form] }, scope(drafts))],
     ['page', PAGE_OBJECT_OUTSIDE_CLOSURE, (drafts?: string[]) => validatePageObjectBindings({ ...stack, pages: [page] }, scope(drafts))],
   ] as const;
 

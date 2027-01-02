@@ -286,13 +286,15 @@ describe('a form naming a field its object lacks reads with the lint warning (#2
         expect(await readDiagnostics(protocol, item.name, 'active')).toEqual({ valid: true });
     });
 
-    it('a form whose object the door cannot resolve gets no warning', async () => {
+    it('a form whose object the door cannot resolve gets no field warning, and its draft says the publish refuses it (#47977)', async () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
         const item = formItem('ghost.form', 'ghost', ['no_such_field']);
 
         await (protocol as any).saveMetaItem({ type: 'form', name: item.name, item, packageId: PKG, mode: 'draft' });
-        expect(await readDiagnostics(protocol, item.name, 'draft')).toEqual({ valid: true });
+        const diagnostics = await readDiagnostics(protocol, item.name, 'draft');
+        expect(diagnostics).toMatchObject({ valid: false, errors: [{ path: expect.stringContaining('object'), message: expect.stringContaining('binds object "ghost"') }] });
+        expect(diagnostics).not.toHaveProperty('warnings');
     });
 });
 

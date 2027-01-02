@@ -3746,7 +3746,7 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
     // `compile` refuses `today() == string` too, and `evaluate` answers it.
     it.each(Object.entries(withCondition))('[#46879] a %s `visibleWhen` the engine can answer saves, and the row lands', async (_site, { type, name, item }) => {
         for (const source of ['today() == string', "record.title == 'a'"]) {
-            const { protocol, rows } = makeProtocol();
+            const { protocol, rows } = makeProtocol([servedObject('qa_note')]);
 
             await expect(protocol.saveMetaItem({ packageId: TEST_PKG, type, name, item: item(source) }), source).resolves.toMatchObject({ success: true });
 

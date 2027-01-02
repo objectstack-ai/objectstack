@@ -377,6 +377,8 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     expect(runtimeGatedTypes()).toContain('form');
     expect(stackKeyForType('form')).toBe('forms');
     expect(runtimeAuthoringRulesFor('form').map((r) => r.name)).toEqual([
+      // #47977 — the form's `object` must be a published one.
+      'validateReferenceIntegrity',
       // #29309 — a form section naming an unknown field or field group;
       // advisory, against the same `objects` context.
       'validateFormLayout',
@@ -630,6 +632,8 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     expect(result.advisories, JSON.stringify(result.advisories)).toEqual([]);
     // "clean" and "nothing ran" must stay distinguishable.
     expect(result.rulesRun).toEqual([
+      // #47977 — the form's `object` must be a published one.
+      'validateReferenceIntegrity',
       'validateFormLayout', // #29309 — a form's field and group references, clean here
       'validatePublicFormFileFields', // #25650 — a public form's file fields, clean here
       'validateRequiredInGatedSections', // #39852 — a required field in a user-gated section, clean here

@@ -47,8 +47,12 @@ export const FORM_OBJECT_OUTSIDE_CLOSURE_EXPLANATION: RuleExplanation = {
       'packages its manifest declares in `dependencies`, and platform objects — the closure a list view\'s ' +
       'object is judged against. A form bound outside it installs into a deployment where the object may ' +
       'not exist, and its public submit has nowhere to write.',
-    'To clear it, bind the form to an object inside the closure, or declare a dependency on the package ' +
-      'that ships the object.',
+    'An object of the form\'s own package that is still a draft is refused under this id too, and the message says so: ' +
+      'publish the object before the form, or together with it.',
+    'To clear it for any other object, bind the form to an object inside the closure, or declare a dependency on the ' +
+      'package that ships the object in the `dependencies` of the written package\'s manifest. A save, a publish and a ' +
+      'restore of the form judge it; `os validate`, `os build` and `os lint` do not, because the object may come from a ' +
+      'package they do not load.',
   ],
 };
 
