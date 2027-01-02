@@ -1619,7 +1619,7 @@ export function buildMcpBridge(
         // MCP runtime projects each skill's `instructions` onto the `prompts`
         // primitive. The tool-binding half binds nothing here, but it is read:
         // `registerSkillPrompts` offers a skill only when this request's
-        // server lists every tool the skill binds.
+        // server lists every tool the skill needs.
         //
         // Resolved through THIS request's per-environment services — the same
         // seam `listObjects` / `describeObject` use — so a multi-tenant host
