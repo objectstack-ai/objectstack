@@ -542,10 +542,44 @@ function refuseSettingsOnUnfitPackageInStack(
     }
   };
   judge(config.manifest, ['manifest']);
+  if (isRecord(config.manifest) && config.manifest.settings !== undefined && !servesSettingsOf(config, config.manifest)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['manifest', 'settings'],
+      message: 'A stack with `packages` registers only those packages, so the `settings` of its own manifest would have no page. '
+        + 'Move them to the manifest of the package whose scripts read them.',
+    });
+  }
   if (!Array.isArray(config.packages)) return;
   config.packages.forEach((entry: unknown, i: number) => {
     if (isRecord(entry)) judge(entry.manifest, ['packages', i, 'manifest']);
   });
+}
+
+/**
+ * Does this artifact give `manifest`'s `settings` a page? An artifact with
+ * `packages[]` registers those bodies alone, so a body of the same id must
+ * carry them; any other artifact registers its one manifest.
+ */
+function servesSettingsOf(artifact: { manifest?: unknown; packages?: unknown }, manifest: Record<string, unknown>): boolean {
+  const registered = Array.isArray(artifact.packages) && artifact.packages.length > 0
+    ? artifact.packages.map((entry: unknown) => (isRecord(entry) ? entry.manifest : undefined))
+    : [artifact.manifest];
+  return registered.some((body) => isRecord(body) && body.id === manifest.id && body.settings !== undefined);
+}
+
+/**
+ * The inputs of a composition whose `manifest.settings` the result gives no
+ * page: a pick-one composition keeps one manifest, so the page of every other
+ * input would be gone without a word, and its scripts would read the kept one.
+ */
+function collectComposedSettingsErrors(stacks: readonly ObjectStackDefinition[], composed: Record<string, unknown>): string[] {
+  return stacks.flatMap((stack, i) => (
+    isRecord(stack.manifest) && stack.manifest.settings !== undefined && !servesSettingsOf(composed, stack.manifest)
+      ? [`${stackLabel(stack, i)} declares \`manifest.settings\`, and the composed stack does not register that package, so its settings would `
+        + "have no page. Compose with { manifest: 'preserve' } to keep each package, or declare the settings in the manifest that is kept."]
+      : []
+  ));
 }
 
 /**
@@ -10335,6 +10369,7 @@ function composeBuiltStacks(
     ...collectComposedResidualDuplicateEntryErrors(stacks, composed.packages, (composed.manifest as { id?: unknown } | undefined)?.id, opts.manifest === 'preserve'),
     ...collectComposedPackageBodyDuplicateEntryErrors(stacks, opts.manifest === 'preserve'),
     ...collectComposedJobNameErrors(stacks, opts.manifest === 'preserve'),
+    ...collectComposedSettingsErrors(stacks, composed),
   ];
   if (artifactCrossRefErrors.length > 0) {
     const count = artifactCrossRefErrors.length;

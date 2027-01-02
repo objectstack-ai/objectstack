@@ -1635,8 +1635,18 @@ export class SettingsService implements IAppSettingsReader {
     this.enterManifest(manifest);
   }
 
-  /** Take a page out of service. Saved values stay, and count again once the page is back. */
+  /**
+   * Take the page of an app out of service. Saved values stay, and count again
+   * once the page is back. The pages of the platform and of plugins stay as
+   * long as the server runs.
+   */
   unregisterManifest(namespace: string): void {
+    if (!namespace.startsWith(APP_SETTINGS_NAMESPACE_PREFIX)) {
+      throw new Error(
+        `SettingsService.unregisterManifest: '${namespace}' is not the page of an app, and only the page of an app `
+          + 'can be taken out while the server runs.',
+      );
+    }
     this.registry.delete(namespace);
   }
 

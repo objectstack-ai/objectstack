@@ -31,9 +31,20 @@ value for each organization, and a hook, an action or a job reads them with
   cannot be installed as an editable copy or duplicated.
 - An action of the app that an administrator customized still reads the app's
   settings.
-- **BREAKING** for a plugin: settings namespaces that start with `app_` are kept for app
-  packages. `SettingsService.registerManifest` refuses one from a plugin.
+- **BREAKING** for a plugin: settings namespaces that start with `app_` are kept
+  for app packages. `SettingsService.registerManifest` refuses one from a plugin,
+  so a server with such a plugin does not start until the plugin is changed.
   FROM `registerManifest({ namespace: 'app_mail', … })`
-  TO `registerManifest({ namespace: 'acme_mail', … })`, and rename the
-  `namespace` of the rows saved in `sys_setting` with it.
+  TO `registerManifest({ namespace: 'acme_mail', … })`. Three things carry the
+  name and change with it: the saved rows
+  (in `sys_setting`, or `sys_platform_setting` for a platform-wide one:
+  `UPDATE sys_setting SET namespace = 'acme_mail' WHERE namespace = 'app_mail'`),
+  the variables an operator set (`OS_APP_MAIL_…` becomes `OS_ACME_MAIL_…`), and
+  every reader that names the namespace.
+- A package body whose `settings` is no valid page is refused where it registers
+  (`422 INVALID_METADATA`), at an install and at a start. Until now the key was
+  taken there and ignored; no build wrote it.
+- A stack with `packages` refuses `settings` in its own manifest, and
+  `composeStacks` refuses to drop the `settings` of an input, because neither
+  would have a page.
 - `SettingsService` gains `unregisterManifest` and `readAppSettings`.

@@ -12,7 +12,7 @@ import {
 } from './app-settings.zod';
 import { SettingsManifestSchema } from './settings-manifest.zod';
 import { PackageInstallManifestSchema } from '../api/package-api.zod';
-import { defineStack } from '../stack.zod';
+import { composeStacks, defineStack } from '../stack.zod';
 
 const toggle = { type: 'toggle', key: 'auto_close', label: 'Auto close', default: false } as const;
 const days = { type: 'number', key: 'auto_close_days', label: 'Days', default: 7, min: 1, max: 90, step: 1 } as const;
@@ -106,6 +106,26 @@ describe('where settings may stand', () => {
     expect(() => defineStack({
       manifest: { id: 'com.example.help', name: 'x', version: '1.0.0', type: 'app', namespace: 'hd', settings },
     })).toThrow('engines.platform');
+  });
+
+  const app = (id: string, more: Record<string, unknown> = {}) =>
+    ({ id, name: 'x', version: '1.0.0', type: 'app' as const, namespace: 'hd', engines: { platform: '>=19.2.0' }, ...more });
+
+  it('refuses them in the manifest of a stack whose packages are what registers', () => {
+    const build = (own: Record<string, unknown>, body: Record<string, unknown>) => () =>
+      defineStack({ manifest: app('com.example.help', own), packages: [{ manifest: app('com.example.help', body) }] } as never);
+    expect(build({ settings }, {})).toThrow('registers only those packages');
+    expect(build({}, { settings })).not.toThrow();
+    expect(build({ settings }, { settings })).not.toThrow();
+  });
+
+  it('refuses a composition that drops the manifest they stand in', () => {
+    const help = defineStack({ manifest: app('com.example.help', { settings }) });
+    const crm = defineStack({ manifest: { ...app('com.example.crm'), namespace: 'crm' } });
+    expect(() => composeStacks([help, crm])).toThrow("'com.example.help' (stack #0) declares `manifest.settings`");
+    expect(composeStacks([crm, help]).manifest?.settings).toMatchObject({ label: 'Help Desk' });
+    expect(composeStacks([help, crm], { manifest: 'first' }).manifest?.settings).toMatchObject({ label: 'Help Desk' });
+    expect(composeStacks([help, crm], { manifest: 'preserve' }).packages).toHaveLength(2);
   });
 
   it('refuses an app that permits an editable copy', () => {

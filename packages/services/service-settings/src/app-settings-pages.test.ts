@@ -7,7 +7,8 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
-import { appSettingsNamespace } from '@objectstack/spec/system';
+import { SysSetting } from '@objectstack/platform-objects/system';
+import { APP_SETTINGS_NAMESPACE_MAX_LENGTH, appSettingsNamespace, isAllowedAppNumber } from '@objectstack/spec/system';
 import { followAppSettingsPages } from './app-settings-pages.js';
 import { SettingsService } from './settings-service.js';
 
@@ -95,6 +96,12 @@ describe('the settings page of an app package', () => {
     }
   });
 
+  it('takes no other page than an app\'s out while the server runs', () => {
+    service.registerManifest({ namespace: 'mail', label: 'Mail', specifiers: [] } as any);
+    expect(() => service.unregisterManifest('mail')).toThrow('only the page of an app');
+    expect(served()).toContain('mail');
+  });
+
   describe('a saved value the declaration no longer admits', () => {
     const update = (setting: unknown) => engine.registerApp(pack(page(toggle, setting), ID, { version: '2.0.0' }) as any);
     beforeEach(async () => {
@@ -138,6 +145,20 @@ describe('the settings page of an app package', () => {
     await expect(service.set(PAGE, 'auto_close_days', '14', ORG)).rejects.toThrow('must be a number');
     await expect(service.set(PAGE, 'auto_close', 1, ORG)).rejects.toThrow('must be on or off');
     await expect(service.set(PAGE, 'auto_close_days', 91, ORG)).rejects.toThrow();
+  });
+
+  it('the save check and the rule for a saved value admit the same numbers', async () => {
+    for (const limits of [{ min: 1, max: 90, step: 4 }, { max: 2, step: 0.1 }, { min: -1, max: 1, step: 0.3 }, { min: 0.5 }]) {
+      engine.registerApp(pack(page({ ...days(), ...{ min: undefined, max: undefined, step: undefined }, ...limits, default: limits.min ?? 0 })) as any);
+      for (const value of [-1, -0.7, -0.4, 0, 0.1, 0.3, 0.5, 0.7, 1, 1.05, 2, 2.1, 5, 7, 89, 90, 91]) {
+        const saved = await service.set(PAGE, 'auto_close_days', value, ORG).then(() => true, () => false);
+        expect([limits, value, saved]).toEqual([limits, value, isAllowedAppNumber(value, limits)]);
+      }
+    }
+  });
+
+  it('the longest namespace is what the column of the saved values holds', () => {
+    expect(SysSetting.fields.namespace.maxLength).toBe(APP_SETTINGS_NAMESPACE_MAX_LENGTH);
   });
 
   it('a variable of the operator pins the value, when it is one the setting admits', async () => {

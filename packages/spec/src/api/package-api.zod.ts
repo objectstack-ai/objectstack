@@ -239,7 +239,7 @@ export const PackageInstallManifestSchema = lazySchema(() => ManifestSchema.exte
    */
   settings: z.never({
     error: '`manifest.settings` is the settings page of an app built with `os build` and installed from its package. '
-      + 'A package created here, or copied from an app, cannot carry it. Remove `settings`.',
+      + 'A package created here, or copied from an app, cannot carry it: only an app that is built and installed can.',
   }).optional().describe('Not accepted here: only an app installed from its built package has a settings page'),
 }).describe('Package manifest installed through POST /api/v1/packages (AUTHORING stage; scope is project)'));
 export type PackageInstallManifest = z.input<typeof PackageInstallManifestSchema>;

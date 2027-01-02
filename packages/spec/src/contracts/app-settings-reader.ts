@@ -7,6 +7,9 @@
  * `system/app-settings.zod.ts`), as one organization set them. The kernel's
  * `settings` service implements it; the script sandbox reads it for
  * `ctx.settings.read()`.
+ *
+ * ⛔ Every value goes to a script as it is. A later setting type that holds a
+ * secret must not be served here: it needs a reader of its own.
  */
 
 /** Whose values a read answers. Both are stamped by the host; neither is ever an input of a script. */

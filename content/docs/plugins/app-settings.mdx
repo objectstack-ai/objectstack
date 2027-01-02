@@ -4,7 +4,7 @@ navTitle: App settings
 description: Let each company switch a behavior of your app on or off, or set a number, and read the value in a script.
 ---
 
-Companies that use the same app often want it to behave a little differently: one closes a solved ticket after 7 days, another after 30, a third never. An app package declares such switches and numbers in its manifest. The platform gives them a page under **Setup → All settings**, keeps one value for each organization, and hands the values to the app's scripts.
+Companies that use the same app often want it to behave a little differently: one closes a solved ticket after 7 days, another after 30, a third never. An app package declares such switches and numbers in its manifest. The platform gives them a page in **Setup**, keeps one value for each organization, and hands the values to the app's scripts.
 
 ## Declare the settings
 
@@ -46,7 +46,9 @@ export default defineStack({
 
 `os validate` and `os build` refuse a declaration that breaks one of these. The install refuses it too, except for a missing `engines.platform`, which only the two commands ask for. Never put a password or a key in a setting: scripts of the app read every value.
 
-Each package has one page. In an app of several packages, put a setting in the package whose script reads it. A customization package (`<app>.custom`) cannot declare settings, and an app that does cannot be installed as an editable copy or duplicated.
+An administrator opens the page from the list of all settings pages at `/apps/setup/system/settings`, under **Apps**.
+
+Each package has one page. In an app of several packages, put a setting in the manifest of the package whose script reads it: a stack with `packages` refuses `settings` in its own manifest, and so does `composeStacks` where it keeps one manifest of several. A customization package (`<app>.custom`) cannot declare settings, and an app that does cannot be installed as an editable copy or duplicated.
 
 ## Read them in a script
 
