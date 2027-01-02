@@ -60,6 +60,7 @@ import {
 } from './savedMapping';
 import { inSheetRows, sheetRowNumber } from './importSheetRows';
 import { DOCUMENT_REFUSED, JUDGED_ON_IMPORT, documentFieldLabel, documentsOfRows, reasonsByDocument, type FileDocument } from './importDocumentModel';
+import { ImportUnsavedColumns, unsavedColumnsOf, type UnsavedColumn } from './ImportUnsavedColumns';
 import { DocumentImportCounts, DocumentImportNote, RefusedDocuments, type DocumentNames } from './ImportDocumentParts';
 import {
   buildSharedMappingDraft, isSharedMappingName, suggestSharedMappingName,
@@ -594,6 +595,9 @@ export interface ImportResult {
    *  completion screen so a silent downgrade never passes for a full import. */
   degraded?: boolean;
 }
+
+/** What the result step draws: the result the host is handed, and the columns the rows were stored without. */
+type ShownImportResult = ImportResult & { unsavedColumns?: UnsavedColumn[] };
 
 /** The counts of an import of documents, as the server answers them; nothing for any other import. */
 function documentCounts(answer: Pick<ImportRecordsResult, 'documents' | 'lines'>): Pick<ImportResult, 'documents' | 'lines'> {
@@ -1352,7 +1356,7 @@ function isImportNotAllowed(err: unknown): boolean {
 /** Map an async import-job's final results payload onto the wizard's
  *  {@link ImportResult} shape — identical to the synchronous mapping so the
  *  completion screen renders the same regardless of which path ran. */
-function jobResultToImportResult(res: ImportJobResultsInfo): ImportResult {
+function jobResultToImportResult(res: ImportJobResultsInfo): ShownImportResult {
   return {
     totalRows: res.total,
     importedRows: res.created + res.updated,
@@ -1367,6 +1371,7 @@ function jobResultToImportResult(res: ImportJobResultsInfo): ImportResult {
         ...firstCellDetail(r),
       })),
     resultsTruncated: res.resultsTruncated,
+    unsavedColumns: unsavedColumnsOf(res.results),
   };
 }
 
@@ -3019,7 +3024,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   }, [mapping, objectFields, headers, rows, autoMap]);
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [result, setResult] = useState<ImportResult | null>(null);
+  const [result, setResult] = useState<ShownImportResult | null>(null);
   const [corrections, setCorrections] = useState<Record<number, Record<number, string>>>({});
   // Import-job history view (swaps the wizard body for a list of prior jobs).
   const [showHistory, setShowHistory] = useState(false);
@@ -3658,7 +3663,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     prog: ImportJobProgressInfo,
   ): Promise<boolean> => {
     const ds = dataSource as Partial<DataSource> | undefined;
-    let importResult: ImportResult;
+    let importResult: ShownImportResult;
     if (prog.status === 'cancelled') {
       importResult = cancelledJobToImportResult(prog);
     } else {
@@ -3798,7 +3803,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     jobRunRef.current += 1;
     setJobId(null); setAsyncCounts(null); setFinishedJob(null); setUndoOutcome(null);
 
-    const toResult = (res: ImportRecordsResult): ImportResult => ({
+    const toResult = (res: ImportRecordsResult): ShownImportResult => ({
       totalRows: res.total,
       importedRows: res.ok,
       skippedRows: res.skipped + res.errors,
@@ -3812,6 +3817,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
           ...firstCellDetail(r),
         })),
       serverResult: res,
+      unsavedColumns: unsavedColumnsOf(res.results),
     });
 
     if (sentRows.length === 0) {
@@ -4403,6 +4409,11 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
             {renderResultExtra && (
               <div className="w-full" data-testid="import-result-extra">{renderResultExtra(result)}</div>
             )}
+            <ImportUnsavedColumns
+              columns={result.unsavedColumns ?? []}
+              partial={result.resultsTruncated}
+              labelOf={(field) => rowFieldLabels.get(field) ?? field}
+            />
             {result.errors.length > 0 && (
               <>
                 <div className="max-h-32 w-full overflow-auto rounded border p-2 text-xs">
