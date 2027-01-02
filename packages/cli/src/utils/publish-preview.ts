@@ -12,8 +12,8 @@ import { printKV, printStep, printSuccess } from './format.js';
 
 export interface PublishRequests {
   baseUrl: string;
-  /** The artifact file as read; its SHA-256 is what `sha256sum` prints for the file. */
-  artifactRaw: string;
+  /** The bytes of the artifact file; their SHA-256 is what `sha256sum` prints for the file. */
+  artifactBytes: Uint8Array;
   /** The body of the package request. */
   packageBody: Record<string, unknown>;
   /** The body of the version request. Its `bundle` is described, not printed. */
@@ -32,8 +32,8 @@ function listingAsked(versionBody: Record<string, unknown>): string {
 }
 
 /** Print every request the publish would send, in order. Sends nothing. */
-export function printPublishRequests({ baseUrl, artifactRaw, packageBody, versionBody, icon }: PublishRequests): void {
-  const checksum = createHash('sha256').update(artifactRaw, 'utf8').digest('hex');
+export function printPublishRequests({ baseUrl, artifactBytes, packageBody, versionBody, icon }: PublishRequests): void {
+  const checksum = createHash('sha256').update(artifactBytes).digest('hex');
   const packagesUrl = `${baseUrl}/api/v1/cloud/packages`;
   const bundleSize = kb(Buffer.byteLength(JSON.stringify(versionBody.bundle) ?? '', 'utf8'));
   const requests: Array<[title: string, body: string]> = [

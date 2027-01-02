@@ -202,6 +202,7 @@ describe('os package publish --dry-run', () => {
       expect(await run([path, '--dry-run', '--icon-file', join(dir, 'icon.png')]), output.join('\n')).toBeUndefined();
       expect(output.join('\n')).toContain('Request 2 of 3: POST http://cloud.test/api/v1/cloud/packages/<package id>/icon');
       expect(await run([path, '--dry-run', '--icon-file', join(dir, 'icon.gif')])).toBe(1);
+      expect(await run([path, '--dry-run', '--icon-file', join(dir, 'missing.png')])).toBe(1);
       process.env.OS_CLOUD_API_KEY = 'tok_123';
       expect(await run([path, '--icon-file', join(dir, 'icon.gif')])).toBe(1);
       expect(calls).toHaveLength(0);

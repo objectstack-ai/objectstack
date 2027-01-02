@@ -240,9 +240,11 @@ describe('os package publish — `visibility` is sent only when asked for', () =
       ['--submit', 'draft', 'was not submitted for review (`--submit`): its listing status is `draft`'],
       ['--auto-approve', 'draft', 'was not approved (`--auto-approve`): its listing status is `draft`'],
       ['--auto-approve', 'pending_review', 'It waits for a platform admin to approve or reject it'],
+      ['--submit --auto-approve', 'pending_review', 'was not approved (`--auto-approve`)'],
       ['--submit', null, 'the control plane reported no listing status'],
-    ])('%s answered %s: says the version is stored, then exits 1', async (flag, listingStatus, sentence) => {
-      const { exit, calls, text } = await publish([flag], { listingStatus });
+      ['--auto-approve', null, 'the control plane reported no listing status'],
+    ])('%s answered %s: says the version is stored, then exits 1', async (flags, listingStatus, sentence) => {
+      const { exit, calls, text } = await publish(flags.split(' '), { listingStatus });
       expect(exit, text).toBe(1);
       expect(calls).toHaveLength(2);
       expect(text).toContain('Version 1.2.0 is stored');

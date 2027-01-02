@@ -723,9 +723,12 @@ export default class PackagePublish extends Command {
         : resolvePath(process.cwd(), 'dist/objectstack.json');
 
       printStep(`Loading artifact from ${artifactPath}...`);
+      let artifactBytes: Uint8Array;
       let artifactRaw: string;
       try {
-        artifactRaw = await readFile(artifactPath, 'utf-8');
+        const read = await readFile(artifactPath);
+        artifactBytes = read;
+        artifactRaw = read.toString('utf-8');
       } catch (err: any) {
         printError(`Cannot read artifact: ${err.message}. Run \`objectstack build\` first.`);
         this.exit(1);
@@ -1131,7 +1134,7 @@ export default class PackagePublish extends Command {
       if (previewOnly) {
         printPublishRequests({
           baseUrl,
-          artifactRaw,
+          artifactBytes,
           packageBody: pkgBody,
           versionBody: versionBody(),
           icon: icon && { bytes: icon.bytes.length, contentType: icon.contentType },

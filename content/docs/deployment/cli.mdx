@@ -5481,7 +5481,9 @@ visibility, the owner, the release notes, the review or approval asked for), and
 the SHA-256 of the artifact file in place of its contents. It needs no key and
 sends nothing, so it cannot say whether your key may publish, whether the
 listing is complete or whether the version number is free: the control plane
-checks those when you publish.
+checks those when you publish. The checksum is the file's own
+(`sha256sum dist/objectstack.json`); the `Checksum` a publish prints is the
+control plane's, over what it stored, and differs.
 
 **A review or approval that did not happen is an error.** With `--submit` or
 `--auto-approve`, the command compares the listing status the control plane
