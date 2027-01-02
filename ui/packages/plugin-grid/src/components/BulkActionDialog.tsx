@@ -42,7 +42,7 @@ import {
 } from './bulkParamToField';
 import { GridRangeStrings } from '../objectGridRangeSave';
 import { useGridRangeTranslation } from '../objectGridTranslations';
-import { unresolvedFieldOf, visibleBulkParams } from '../resolveBulkActions';
+import { askedBulkParams, unresolvedFieldOf, visibleBulkParams } from '../resolveBulkActions';
 import { bulkConfirmText } from './bulkConfirmText';
 import { BulkAggregateMessage } from './BulkAggregateMessage';
 
@@ -183,12 +183,12 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   // renderer and the console's action runners read: the confirm sentence's
   // formatters render in it (objectstack#26307). ⛔ No second resolution.
   const displayLocale = useDisplayLocale();
-  const { currency: tenantCurrency } = useLocalization();
+  const { currency: tenantCurrency, organizationTimezone } = useLocalization();
   // A param its `visible` hides is not asked for, does not hold back the run
   // and is not sent (objectstack#48007): `params` is what this dialog asks.
   const predicateScope = usePredicateScope();
   const declaredParams = def?.params ?? [];
-  const params = useMemo(() => visibleBulkParams(def, predicateScope), [def, predicateScope]);
+  const offeredParams = useMemo(() => visibleBulkParams(def, predicateScope), [def, predicateScope]);
 
   // Effective multi-value semantics for an `update` param: an explicit
   // `param.multiple` wins; when the author omitted it, fall back to the
@@ -210,10 +210,16 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [def?.name]);
 
+  const [entered, setValues] = useState<Record<string, unknown>>(initialParamValues);
+  // Of those, the ones asked for with what is entered now, and whether each is
+  // required now (objectstack#47671).
+  const params = useMemo(
+    () => askedBulkParams(def, offeredParams, entered, predicateScope.current_user, organizationTimezone),
+    [def, offeredParams, entered, predicateScope, organizationTimezone],
+  );
   const [reached, setStep] = useState<Step>('params');
   // Skip params step when nothing to collect.
   const step: Step = open && reached === 'params' && params.length === 0 ? 'confirm' : reached;
-  const [entered, setValues] = useState<Record<string, unknown>>(initialParamValues);
   // What was entered stays in `entered` while a param is hidden; `values`, which
   // everything below reads and the run sends, leaves it out.
   const values = useMemo(() => {

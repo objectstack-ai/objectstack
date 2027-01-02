@@ -51,7 +51,8 @@
  * that base's previous body as the installed version — the classification the
  * upgrade plan reads
  * (`classifyAccessUpgradeAdjustments`, `@objectstack/core`), so the door lists what
- * the plan lists, `vendor_added_set` included. It answers every standing
+ * the plan lists, `vendor_added_set` included, and leaves out what the plan
+ * leaves out: a permission cell on an object the pair itself created. It answers every standing
  * adjustment, not only those this upgrade moved, the fail-open classes
  * (`orphan_tightening_lost`, `in_force_wider_than_app`) first, each with the
  * boot notice's sentence ({@link DoorAccessAdjustment}); `null` when the
@@ -119,6 +120,7 @@ import {
   classifyAccessUpgradeAdjustments,
   createSecurityCatalogReader,
   fieldsBesideApp,
+  objectsOwnedByPair,
   readAccessAdjustmentRows,
   stackPackageBodies,
   type AccessAdjustmentFinding,
@@ -437,7 +439,7 @@ function readDoorAdjustments(
   const rows = readAccessAdjustmentRows(registry, bases);
   // [ruling 7882563871] Each finding the installed version of its base already
   // gave is marked `unchanged`; with no installed version, none is.
-  const findings = classifyAccessUpgradeAdjustments(rows, { current: currentOf, previous: previousOf });
+  const findings = classifyAccessUpgradeAdjustments(rows, { current: currentOf, previous: previousOf, ownedByPair: objectsOwnedByPair(registry) });
   const versionOf = (base: string): string | undefined => {
     const body = (before.get(base) ?? registeredManifest(engine, base)) as { version?: unknown } | undefined;
     return typeof body?.version === 'string' && body.version !== '' ? body.version : undefined;

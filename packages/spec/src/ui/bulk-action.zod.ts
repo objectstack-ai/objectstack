@@ -308,9 +308,16 @@ export const BulkActionParamSchema = lazySchema(() => strictObject(
         + 'where it gates the button and narrows the run; a per-OPTION rule goes on '
         + '`options[].visibleWhen`.',
       visibleWhen:
-        '`visibleWhen` is a per-OPTION key, not a param one: write it inside `options[]`, where '
-        + 'the select/multiselect/radio/checkbox widgets narrow the offered set against the '
-        + 'dialog\'s own in-progress values. To gate the whole button, use the def\'s `visible`.',
+        'An authored `bulkActionDefs[].params` entry has no `visibleWhen`: nothing on this path '
+        + 'asks for one param by what is entered in another. Declare the action on the object, '
+        + 'with `visibleWhen` on its param, and add `\'selection\'` to its `locations`. Inside '
+        + '`options[]` the key is read here too: the select/multiselect/radio/checkbox widgets '
+        + 'narrow the offered set against the dialog\'s own in-progress values. To gate the '
+        + 'whole button, use the def\'s `visible`.',
+      requiredWhen:
+        'An authored `bulkActionDefs[].params` entry has no `requiredWhen`, only `required`. '
+        + 'Declare the action on the object, with `requiredWhen` on its param, and add '
+        + '`\'selection\'` to its `locations`.',
       carryOver:
         '`carryOver` is an ACTION-param contract (seed from the current row, render read-only, '
         + 'submit verbatim). A bulk dialog runs over a SELECTION and holds no single row to seed '

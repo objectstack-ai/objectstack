@@ -47,6 +47,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { RelatedRecordActionsProvider, useRelatedRecordActions } from '@object-ui/react';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import { useRecordQuery } from './useRecordQuery.js';
+import { useCandidateOrder } from './useCandidateOrder.js';
 import { isRecordReference, type LookupFilterEntry } from './lookupRecordReference.js';
 import { filterColumnsFromLimit, isInstantField, wholeDayCondition } from './pickerFilterColumns.js';
 import { objectResolvesSearch } from './searchOffer.js';
@@ -872,6 +873,7 @@ export function RecordPickerDialog({
 
   // Shared query kernel: builds params, fetches, and owns records/loading/error/
   // total plus the page/search/sort controls. Selection state stays local (above).
+  const defaultSort = useCandidateOrder(objectName, open, objectSchema);
   const query = useRecordQuery({
     dataSource,
     objectName,
@@ -880,6 +882,7 @@ export function RecordPickerDialog({
     paginate: true,
     filter: mergedFilter.ok ? mergedFilter.node : undefined,
     expand,
+    defaultSort,
   });
   // Preserve the previous local names so the handlers and render below are
   // unchanged (the migration is a pure refactor). A refused filter is this

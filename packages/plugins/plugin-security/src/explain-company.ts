@@ -19,10 +19,13 @@
  */
 
 import { COMPANY_REACH_FIELD, companyReachAdmits, recordsNameACompany } from '@objectstack/core';
+import type { II18nService, ISharingRuleService } from '@objectstack/spec/contracts';
 import type { ExplainDecision, ExplainMatchedRule, PermissionSet } from '@objectstack/spec/security';
+import { registeredItemOwnerPackageId, translateSharingRule } from '@objectstack/spec/system';
 import type { CompanyDepth } from './company-depth.js';
 import type { PermissionEvaluator } from './permission-evaluator.js';
 import { heldDepths, type HeldDepths, type PostDepth } from './record-depth.js';
+import { labelTranslation } from './security-catalog-labels.js';
 
 export type ExplainCompanies = NonNullable<ExplainDecision['companies']>;
 type Reason = NonNullable<ExplainDecision['reason']>;
@@ -36,7 +39,7 @@ const text = (value: unknown): string | null => (value === null || value === und
 export interface OpeningShare {
   readonly kind: 'share' | 'sharing_rule' | 'approval' | 'queue';
   readonly rule?: string;
-  /** The rule's row, which says its label and whether it stays within the record's company. */
+  /** The rule's id, its row's or a declared rule's name: the rule says its label and whether it stays within the record's company. */
   readonly ruleId?: string;
 }
 
@@ -94,6 +97,10 @@ export interface ExplainStoryHost {
   readonly askerContext: any;
   /** The record as the asker reads it, for the companies. Empty where they explain themselves, or cannot read it: no company is told. */
   readonly askerRow: Row | null | undefined;
+  /** plugin-sharing's rule service, which answers a rule to those its list of rules answers; absent where there is none. */
+  readonly sharingRules?: Partial<Pick<ISharingRuleService, 'getRule'>>;
+  /** What a declared rule's label is translated with, in the asker's language. */
+  readonly i18n?: Partial<II18nService>;
 }
 
 /** The names of `sets` that satisfy `test`, each once, in the order they are held. */
@@ -220,13 +227,47 @@ async function readableNames(host: ExplainStoryHost, ids: readonly string[]): Pr
 }
 
 /**
+ * The rule `id` where the asker may not read a row of it. A rule an app
+ * declares has no row at all: its id is its name, and the rule service reads it
+ * from the registry. The service's own test of who sees a rule in the list of
+ * rules decides, and a refusal answers none. It finds by name too, so an answer
+ * counts only where it is this rule and not another one of that name.
+ */
+async function ruleInList({ sharingRules, askerContext }: ExplainStoryHost, id: string): Promise<Row | null> {
+  if (typeof sharingRules?.getRule !== 'function') return null;
+  const rule = await sharingRules.getRule(id, askerContext).catch(() => null);
+  return rule?.id === id ? { ...rule } : null;
+}
+
+/**
+ * A declared rule's label in the asker's language, as `GET /meta/sharing_rule`
+ * serves it; the authored one where nothing translates it. The rule service
+ * answers the name for a rule that declares no label: that is none.
+ */
+function declaredRuleLabel({ ql, i18n, askerContext }: ExplainStoryHost, name: string, answered: string): string | null {
+  const authored = answered === name ? null : answered;
+  const translation = labelTranslation(i18n, askerContext?.locale);
+  if (!translation) return authored;
+  try {
+    const { bundle, options } = translation.forItem(registeredItemOwnerPackageId(ql?.registry, 'sharing_rule', name));
+    return text(translateSharingRule({ name, ...(authored === null ? {} : { label: authored }) }, bundle, options).label) ?? authored;
+  } catch {
+    return authored; // A misbehaving service costs the label's language, never the answer.
+  }
+}
+
+/**
  * The rule behind a share: the name the report carries already (`rules[].name`
- * of the `sharing` layer), and what the rule's row adds, as the asker may read it.
+ * of the `sharing` layer), and what the rule itself adds, where the asker may
+ * read its row or sees it in the list of rules.
  */
 async function ruleOf(host: ExplainStoryHost, { rule = '', ruleId }: OpeningShare): Promise<NonNullable<Reason['rule']>> {
-  const row = ruleId === undefined ? null
+  const stored = ruleId === undefined ? null
     : await Promise.resolve(host.ql.findOne('sys_sharing_rule', { where: { id: ruleId }, context: host.askerContext })).catch(() => null);
-  const label = text(row?.label);
+  const row: Row | null = stored ?? (ruleId === undefined ? null : await ruleInList(host, ruleId));
+  const answered = text(row?.label);
+  // An organization's own rule has a minted id, and its label is data.
+  const label = answered !== null && !stored && ruleId !== undefined && ruleId === row?.name ? declaredRuleLabel(host, ruleId, answered) : answered;
   // As the rule is enforced: for a position alone (`sharesWithinRecordCompany`, plugin-sharing).
   const within = row?.recipient_type === 'position' && (row.within_record_company === true || row.within_record_company === 1);
   return { name: rule, ...(label ? { label } : {}), ...(within ? { withinRecordCompany: true } : {}) };
