@@ -721,6 +721,7 @@ describe('a regular expression in the source opens no comment and no string (#48
     ['one after a word', `const f = (s) => { return /\\/\\//.test(s); }; ${THROWN}`],
     ['one after a statement head', `if (s) /\\/\\//.exec(s); ${THROWN}`],
     ['one after a block', `if (s) { go(); } /\\/\\//.exec(s); ${THROWN}`],
+    ['one after a comment that ends with a full stop', `const f = (s) => {\n  // No more.\n  return /\\/\\//.test(s); }; ${THROWN}`],
     ['one after a spread', `const a = [.../\\/\\//.exec(s)]; ${THROWN}`],
   ])('reads on after %s', (_, source) => {
     expect(hookRefusalCodesThrownIn(source)).toEqual(['A_B']);

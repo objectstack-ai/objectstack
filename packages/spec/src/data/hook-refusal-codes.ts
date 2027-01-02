@@ -127,6 +127,8 @@ function maskedSource(source: string): string {
   // For each open `(`: whether a statement head opened it, `if (`, whose `)` ends no value.
   const heads: boolean[] = [];
   let headNext = false;
+  // After the `.` of a member access, where a keyword is a name: `a.in / 2`.
+  let member = false;
   for (let i = 0; i < source.length; i++) {
     const ch = source[i];
     if (ch === '"' || ch === "'" || ch === '`') {
@@ -135,6 +137,7 @@ function maskedSource(source: string): string {
       if (!HOOK_REFUSAL_CODE_PATTERN.test(inner) && !HOOK_REFUSAL_REASON_PATTERN.test(inner)) blank(i + 1, close);
       i = close;
       afterValue = true;
+      member = false;
     } else if (ch === '/' && source[i + 1] === '/') {
       const nl = source.indexOf('\n', i);
       const end = nl === -1 ? source.length : nl;
@@ -156,9 +159,9 @@ function maskedSource(source: string): string {
       let end = i + 1;
       while (end < source.length && WORD_CHAR.test(source[end])) end++;
       const word = source.slice(i, end);
-      const member = /(?:^|[^.])\.\s*$/.test(source.slice(Math.max(0, i - 80), i));
       afterValue = member || !BEFORE_OPERAND.has(word);
       headNext = !member && STATEMENT_HEADS.has(word);
+      member = false;
       i = end - 1;
     } else if (!/\s/.test(ch)) {
       if (ch === '(') heads.push(headNext);
@@ -166,6 +169,7 @@ function maskedSource(source: string): string {
       afterValue = ch === ')' ? heads.pop() !== true
         : ch === ']' || ((ch === '+' || ch === '-') && source[i - 1] === ch);
       headNext = false;
+      member = ch === '.' && source[i - 1] !== '.';
     }
   }
   return out.join('');

@@ -124,7 +124,7 @@ describe('os run', () => {
     const { code, report } = await run('hook', 'ro_keep', '--record', '{"qty":0}');
     expect(code).toBe(1);
     expect(report).toMatch(/✗ failed in/);
-    expect(report).toMatch(/at src\/logic\/note\.ts:2:\d+ \(hook 'ro_keep'\)/);
+    expect(report).toMatch(/at src\/logic\/note\.ts:2:40 \(hook 'ro_keep'\)/);
     expect(report).toMatch(/called from src\/logic\/note\.ts:7:\d+/);
   }, TIMEOUT);
 
