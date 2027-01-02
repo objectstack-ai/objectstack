@@ -674,10 +674,19 @@ export class AnalyticsServicePlugin implements Plugin {
         if (Array.isArray(result)) {
           return (Array.isArray(result[0]) ? result[0] : result) as Record<string, unknown>[];
         }
-        if (typeof result === 'object' && 'rows' in (result as Record<string, unknown>)) {
-          return (result as { rows: Record<string, unknown>[] }).rows;
-        }
-        return [];
+        const rows = (result as { rows?: unknown }).rows;
+        if (Array.isArray(rows)) return rows as Record<string, unknown>[];
+        // [#48218] Any other answer is not rows. Read as `[]` it was an empty
+        // report with no error; it is the same capability miss as `null` above,
+        // so it takes the same typed error and the same fallback. The answer's
+        // own text stays out of the message: it is the database's, unread.
+        const err = new Error(
+          '[Analytics] The "data" engine\'s driver answered raw SQL with something other than rows ' +
+          `(${typeof result}): a row array, { rows } or [rows, fields] is read. The query will fall ` +
+          'back to an aggregate-based strategy when one is available.',
+        ) as Error & { code: string };
+        err.code = 'RAW_SQL_UNSUPPORTED';
+        throw err;
       };
       autoBridgedRawSql = true;
     }
