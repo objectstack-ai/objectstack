@@ -55,7 +55,11 @@ export interface AuthContextValue {
    * `null` once the server has answered, and for a visitor with no session.
    */
   sessionReadFailure: SessionReadFailure | null;
-  /** Asks the server again now. It is also asked when the network comes back. No-op without a `sessionReadFailure`. */
+  /**
+   * Asks the server again now; `isLoading` is raised meanwhile. For the frame
+   * that shows the failure: its Retry, and the browser's `online` event. No-op
+   * without a `sessionReadFailure`.
+   */
   retrySessionRead: () => void;
   /** Authentication error */
   error: Error | null;

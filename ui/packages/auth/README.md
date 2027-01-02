@@ -103,7 +103,7 @@ const {
 | `isAuthenticated` | `boolean` | Whether the user is authenticated |
 | `isLoading` | `boolean` | Whether auth state is loading |
 | `sessionReadFailure` | `{ kind: 'offline' } \| { kind: 'notAnswering', seconds } \| null` | Why it is not known yet whether the stored session is live: the page load's read got no answer. The session is kept, and `AuthGuard` keeps showing its `loadingFallback` |
-| `retrySessionRead` | `() => void` | Asks for that session again now. It is also asked when the network comes back |
+| `retrySessionRead` | `() => void` | Asks for that session again now, and raises `isLoading` meanwhile. Call it from the frame that shows the failure: on Retry, and when the browser reports `online` |
 | `isPreviewMode` | `boolean` | Whether the app is running in preview mode |
 | `previewMode` | `PreviewModeOptions \| null` | Preview mode configuration (only set when `isPreviewMode` is true) |
 | `signIn` | `(email, password) => Promise` | Sign in with credentials |

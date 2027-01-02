@@ -308,8 +308,8 @@ describe('a session read nobody answered (objectstack#48244)', () => {
   const unanswered = (sessionReadFailure: unknown) => {
     const retrySessionRead = vi.fn();
     authState.current = { user: null, isLoading: true, isMembershipResolved: true, sessionReadFailure, retrySessionRead };
-    const { container } = render(<LoadingScreen />);
-    return { container, retrySessionRead };
+    const { container, rerender } = render(<LoadingScreen />);
+    return { container, rerender, retrySessionRead };
   };
 
   it('offline: names the missing network and nothing about the server, with Retry', () => {
@@ -320,6 +320,16 @@ describe('a session read nobody answered (objectstack#48244)', () => {
     expect(screen.queryByText(en.console.error.checkServer)).toBeNull();
     expect(bar(container)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: en.console.actions.retry }));
+    expect(retrySessionRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again by itself when the browser is back online, and only while it shows the notice', () => {
+    const { rerender, retrySessionRead } = unanswered({ kind: 'offline' });
+    window.dispatchEvent(new Event('online'));
+    expect(retrySessionRead).toHaveBeenCalledTimes(1);
+    authState.current = { ...authState.current, sessionReadFailure: null };
+    rerender(<LoadingScreen />);
+    window.dispatchEvent(new Event('online'));
     expect(retrySessionRead).toHaveBeenCalledTimes(1);
   });
 

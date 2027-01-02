@@ -300,7 +300,9 @@ export function AuthProvider({
     }
   }, [client]);
 
-  // Only while nobody is signed in: a sign-in answers the question by itself.
+  // A sign-in answers the question by itself, for good: the sign-out after it
+  // is a sign-out. Adjusted during render, as `sessionEndedBySignOut` is above.
+  if (bootReadFailure !== null && user !== null) setBootReadFailure(null);
   const sessionReadFailure = user === null ? bootReadFailure : null;
   const unmounted = useRef(false);
   useEffect(() => {
@@ -308,7 +310,12 @@ export function AuthProvider({
     return () => { unmounted.current = true; };
   }, []);
 
-  /** objectstack#48244 — asks for the page load's session again, now, with a fresh budget. */
+  /**
+   * objectstack#48244 — asks for the page load's session again, now, with a
+   * fresh budget. ⛔ Only for the frame that shows the failure, never from here
+   * by itself: it raises `isLoading`, which disables the form of the sign-in
+   * page under a person who is typing in it.
+   */
   const retrySessionRead = useCallback(() => {
     if (sessionReadFailure === null) return;
     setBootReadFailure(null);
@@ -319,13 +326,6 @@ export function AuthProvider({
     setIsLoading(true);
     void loadSession(() => unmounted.current, true);
   }, [sessionReadFailure, loadSession]);
-
-  // The network is back: nobody has to press Retry.
-  useEffect(() => {
-    if (sessionReadFailure === null) return;
-    window.addEventListener('online', retrySessionRead);
-    return () => window.removeEventListener('online', retrySessionRead);
-  }, [sessionReadFailure, retrySessionRead]);
 
   /**
    * objectui#4467 — re-resolve identity in place. Never raises `isLoading`:
@@ -497,9 +497,10 @@ export function AuthProvider({
       session,
       isAuthenticated,
       isLoading,
+      sessionReadFailure,
       error,
     });
-  }, [user, session, isAuthenticated, isLoading, error, onAuthStateChange]);
+  }, [user, session, isAuthenticated, isLoading, sessionReadFailure, error, onAuthStateChange]);
 
   const signIn = useCallback(
     async (email: string, password: string) => {

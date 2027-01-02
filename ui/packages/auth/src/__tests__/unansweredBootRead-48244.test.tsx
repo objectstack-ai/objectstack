@@ -13,6 +13,7 @@
  * session and a visitor without one go to the sign-in page.
  */
 
+import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AuthProvider } from '../AuthProvider';
@@ -28,9 +29,26 @@ const live = async () =>
 
 let answer: () => Promise<Response>;
 let reads = 0;
+const published = vi.fn();
 
+function SignInPage() {
+  const { isLoading } = useAuth();
+  return <p>{isLoading ? 'Sign-in page, disabled' : 'Sign-in page'}</p>;
+}
+
+function Page() {
+  const { signOut } = useAuth();
+  return <button onClick={() => void signOut()}>The page</button>;
+}
+
+/** Shows the failure, with Retry, and asks again on `online`, as the console's `LoadingScreen` does. */
 function Frame() {
   const { sessionReadFailure, retrySessionRead } = useAuth();
+  useEffect(() => {
+    if (!sessionReadFailure) return;
+    window.addEventListener('online', retrySessionRead);
+    return () => window.removeEventListener('online', retrySessionRead);
+  }, [sessionReadFailure, retrySessionRead]);
   return <button onClick={retrySessionRead}>frame:{sessionReadFailure?.kind ?? 'loading'}</button>;
 }
 
@@ -48,8 +66,8 @@ async function open(withFrame = true) {
     }) as typeof fetch,
   });
   render(
-    <AuthProvider authUrl="http://localhost/api/v1/auth" client={client}>
-      <AuthGuard fallback={<p>Sign-in page</p>} loadingFallback={withFrame ? <Frame /> : undefined}><p>The page</p></AuthGuard>
+    <AuthProvider authUrl="http://localhost/api/v1/auth" client={client} onAuthStateChange={published}>
+      <AuthGuard fallback={<SignInPage />} loadingFallback={withFrame ? <Frame /> : undefined}><Page /></AuthGuard>
     </AuthProvider>,
   );
   await pass();
@@ -63,6 +81,7 @@ beforeEach(() => {
   localStorage.clear();
   TokenStorage.set('tok');
   reads = 0;
+  published.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -145,6 +164,51 @@ describe('a page load whose session read is not answered (objectstack#48244)', (
     answer = async () => json({}, 503);
     await open(false);
     await pass(60_000);
+    shows('Sign-in page');
+  });
+
+  it('back online on the sign-in page: the form stays usable, and nothing is asked', async () => {
+    network(false);
+    answer = noNetwork;
+    await open(false);
+    await pass(60_000);
+    shows('Sign-in page');
+    const before = reads;
+    network(true);
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await pass(30_000);
+    shows('Sign-in page');
+    expect(reads).toBe(before);
+  });
+
+  it('tells a listener that the session had no answer, and that a refused one is a sign-out', async () => {
+    network(false);
+    answer = noNetwork;
+    await open();
+    await pass(120_000);
+    expect(published).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isLoading: false, isAuthenticated: false, sessionReadFailure: { kind: 'offline' } }),
+    );
+    answer = async () => json(null);
+    fireEvent.click(screen.getByRole('button'));
+    await pass();
+    expect(published).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isLoading: false, isAuthenticated: false, sessionReadFailure: null }),
+    );
+  });
+
+  it('a sign-out after the page opened goes to the sign-in page, not back to the notice', async () => {
+    network(false);
+    answer = noNetwork;
+    await open();
+    await pass(120_000);
+    answer = live;
+    fireEvent.click(screen.getByRole('button'));
+    await pass();
+    shows('The page');
+    answer = async () => json(null);
+    fireEvent.click(screen.getByRole('button'));
+    await pass(1_000);
     shows('Sign-in page');
   });
 });

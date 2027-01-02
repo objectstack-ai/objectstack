@@ -298,6 +298,15 @@ export function LoadingScreen({ message, error: ownError, onRetry: ownRetry, ret
   const unanswered = sessionReadFailure?.kind === 'notAnswering' ? sessionReadFailure : connection?.error;
   const error = ownError || (offline ? strings.error.offlineHint : unanswered && bootFailureText(unanswered, strings));
   const onRetry = ownError ? ownRetry : sessionReadFailure ? retrySessionRead : connection?.retry;
+  // The network is back: nobody has to press Retry. Here and not in the auth
+  // provider, because only the screen that shows the notice may start the read
+  // again; the sign-in page goes on with what is being typed.
+  const sessionUnanswered = !!sessionReadFailure;
+  useEffect(() => {
+    if (!sessionUnanswered) return;
+    window.addEventListener('online', retrySessionRead);
+    return () => window.removeEventListener('online', retrySessionRead);
+  }, [sessionUnanswered, retrySessionRead]);
   useBootStepsFromAuth();
   const logoUrl = getLogoUrl();
   const productName = getProductName();
