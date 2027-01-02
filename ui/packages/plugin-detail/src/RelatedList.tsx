@@ -4110,6 +4110,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // key, so a column left out is still counted when the box grows.
   const [bodyTableColumnCap, setBodyTableColumnCap] = React.useState<number | null>(null);
   const bodyTableColumnWidths = React.useRef(new Map<string, number>());
+  // objectstack#47778 — the width the cells that are no column (the row
+  // actions) ask for. A table narrower than its box stretches them too, and
+  // that width would keep a column out of a box it fits.
+  const bodyTableBesideWidth = React.useRef<number | null>(null);
   // objectstack#37212 — how many columns the table last drew as handed: a
   // hand-over it has adopted. `null` until it has drawn one.
   const bodyTableAdoptedCount = React.useRef<number | null>(null);
@@ -4125,6 +4129,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // A different column set is measured afresh, every column drawn.
   React.useLayoutEffect(() => {
     bodyTableColumnWidths.current.clear();
+    bodyTableBesideWidth.current = null;
     bodyTableAdoptedCount.current = null;
     setBodyTableColumnCap(null);
   }, [bodyTableColumnKeysKey]);
@@ -4714,13 +4719,18 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             if (width !== undefined) bodyTableColumnWidths.current.set(key, width);
           }
         }
+        // A table wider than its box stretches nothing, so its cells are as
+        // wide as they ask for; else the narrowest they were drawn stands.
+        const overflows = box.scrollWidth - box.clientWidth > 1;
+        const beside = overflows ? besideColumns : Math.min(besideColumns, bodyTableBesideWidth.current ?? besideColumns);
+        bodyTableBesideWidth.current = beside;
         // A box with no width has not been laid out: it leaves nothing out.
         // Nor does a page with no ⤢ (an authored one): nothing on it opens the
         // columns left out, so the table scrolls to them instead.
         setBodyTableColumnCap(mayOmitColumns && box.clientWidth > 0
-          ? bodyTableColumnsThatFit(keys, bodyTableColumnWidths.current, box.clientWidth - besideColumns)
+          ? bodyTableColumnsThatFit(keys, bodyTableColumnWidths.current, box.clientWidth - beside)
           : null);
-        setBodyTableOverflows(box.scrollWidth - box.clientWidth > 1);
+        setBodyTableOverflows(overflows);
       };
       read();
       // The table settles its columns a render after it is handed others:

@@ -945,6 +945,28 @@ describe('RelatedList — a body table in the record preview drawer settles its 
     stop();
   });
 
+  it('columns left out in a narrow box come back at the width they fit, whatever the row actions stretched to (objectstack#47778)', async () => {
+    boxPx = 1052;
+    renderLines();
+    const keys = Object.keys(lineFields);
+    await waitFor(() => expect(screen.getAllByText('License').length).toBeGreaterThan(0));
+    const heads = Array.from(document.querySelectorAll<HTMLElement>('thead th[data-column-key]'));
+    expect(headerKeys()).toEqual(keys);
+    const fits = heads.reduce((sum, th) => sum + dataCellPx(th), 0) + ACTIONS_PX;
+    const box = document.querySelector('[data-table-scroll-box]') as HTMLElement;
+    // jsdom reports no resize; a change of the box's content asks for a read.
+    const resizeTo = (px: number) => act(() => {
+      boxPx = px;
+      box.appendChild(document.createElement('span'));
+    });
+    resizeTo(326);
+    await waitFor(() => expect(headerKeys().length).toBeLessThan(keys.length));
+    resizeTo(fits);
+    await waitFor(() => expect(headerKeys()).toEqual(keys));
+    resizeTo(fits - 1);
+    await waitFor(() => expect(headerKeys()).toEqual(keys.slice(0, -1)));
+  });
+
   it('a column hidden from the header menu is the table\'s own choice: a later narrowing is still read (cap and overflow cue)', async () => {
     boxPx = 1052;
     renderLines();
