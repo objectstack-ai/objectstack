@@ -115,6 +115,8 @@ describe('where settings may stand', () => {
     const build = (own: Record<string, unknown>, body: Record<string, unknown>) => () =>
       defineStack({ manifest: app('com.example.help', own), packages: [{ manifest: app('com.example.help', body) }] } as never);
     expect(build({ settings }, {})).toThrow('registers only those packages');
+    expect(build({ settings }, { settings: { ...settings, label: 'Another' } })).toThrow('registers only those packages');
+    expect(() => defineStack({ manifest: app('com.example.help', { settings }), packages: [] } as never)).toThrow('registers only those packages');
     expect(build({}, { settings })).not.toThrow();
     expect(build({ settings }, { settings })).not.toThrow();
   });
@@ -123,6 +125,8 @@ describe('where settings may stand', () => {
     const help = defineStack({ manifest: app('com.example.help', { settings }) });
     const crm = defineStack({ manifest: { ...app('com.example.crm'), namespace: 'crm' } });
     expect(() => composeStacks([help, crm])).toThrow("'com.example.help' (stack #0) declares `manifest.settings`");
+    const other = defineStack({ manifest: app('com.example.help', { settings: { ...settings, label: 'Another' } }) });
+    expect(() => composeStacks([help, other])).toThrow('(stack #0) declares `manifest.settings`');
     expect(composeStacks([crm, help]).manifest?.settings).toMatchObject({ label: 'Help Desk' });
     expect(composeStacks([help, crm], { manifest: 'first' }).manifest?.settings).toMatchObject({ label: 'Help Desk' });
     expect(composeStacks([help, crm], { manifest: 'preserve' }).packages).toHaveLength(2);

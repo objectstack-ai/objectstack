@@ -1641,7 +1641,7 @@ export class SettingsService implements IAppSettingsReader {
    * long as the server runs.
    */
   unregisterManifest(namespace: string): void {
-    if (!namespace.startsWith(APP_SETTINGS_NAMESPACE_PREFIX)) {
+    if (!namespace.toLowerCase().startsWith(APP_SETTINGS_NAMESPACE_PREFIX)) {
       throw new Error(
         `SettingsService.unregisterManifest: '${namespace}' is not the page of an app, and only the page of an app `
           + 'can be taken out while the server runs.',

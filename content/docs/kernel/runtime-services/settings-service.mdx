@@ -17,7 +17,7 @@ services.settings.set(namespace: string, key: string, value: unknown, ctx?: Sett
 services.settings.setMany(namespace: string, patch: Record<string, unknown>, ctx?: SettingsContext): Promise<Record<string, ResolvedSettingValue>>
 services.settings.runAction(namespace: string, actionId: string, payload: unknown, ctx?: SettingsContext): Promise<SettingsActionResult>
 services.settings.registerManifest(manifest: SettingsManifest): void
-services.settings.unregisterManifest(namespace: string): void
+services.settings.unregisterManifest(namespace: string): void // the page of an app only
 services.settings.readAppSettings(query: { packageId: string; organizationId?: string }): Promise<Record<string, boolean | number>>
 services.settings.listManifests(ctx?: SettingsContext): SettingsManifest[]
 services.settings.subscribe(namespace: string | undefined, handler: SettingsChangeHandler): SettingsUnsubscribe

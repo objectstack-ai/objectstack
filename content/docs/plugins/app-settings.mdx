@@ -48,7 +48,7 @@ export default defineStack({
 
 An administrator opens the page from the list of all settings pages at `/apps/setup/system/settings`, under **Apps**.
 
-Each package has one page. In an app of several packages, put a setting in the manifest of the package whose script reads it: a stack with `packages` refuses `settings` in its own manifest, and so does `composeStacks` where it keeps one manifest of several. A customization package (`<app>.custom`) cannot declare settings, and an app that does cannot be installed as an editable copy or duplicated.
+Each package has one page. In an app of several packages, put a setting in the manifest of the package whose script reads it: the settings that count are those of a package that registers. A stack with `packages` registers only those, and `composeStacks` keeps one manifest unless you pass `{ manifest: 'preserve' }`; settings that would be lost that way are refused. A customization package (`<app>.custom`) cannot declare settings, and an app that does cannot be installed as an editable copy or duplicated.
 
 ## Read them in a script
 

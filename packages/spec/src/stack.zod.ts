@@ -546,8 +546,8 @@ function refuseSettingsOnUnfitPackageInStack(
     ctx.addIssue({
       code: 'custom',
       path: ['manifest', 'settings'],
-      message: 'A stack with `packages` registers only those packages, so the `settings` of its own manifest would have no page. '
-        + 'Move them to the manifest of the package whose scripts read them.',
+      message: 'A stack with `packages` registers only those packages, and none of this id carries these `settings`, so they would have no page. '
+        + 'Declare them in the manifest of the package whose scripts read them, and put those scripts in that package.',
     });
   }
   if (!Array.isArray(config.packages)) return;
@@ -558,14 +558,14 @@ function refuseSettingsOnUnfitPackageInStack(
 
 /**
  * Does this artifact give `manifest`'s `settings` a page? An artifact with
- * `packages[]` registers those bodies alone, so a body of the same id must
- * carry them; any other artifact registers its one manifest.
+ * `packages`, an empty list too, registers those bodies alone, so a body of the
+ * same id must carry the same settings; any other registers its one manifest.
  */
 function servesSettingsOf(artifact: { manifest?: unknown; packages?: unknown }, manifest: Record<string, unknown>): boolean {
-  const registered = Array.isArray(artifact.packages) && artifact.packages.length > 0
+  const registered = Array.isArray(artifact.packages)
     ? artifact.packages.map((entry: unknown) => (isRecord(entry) ? entry.manifest : undefined))
     : [artifact.manifest];
-  return registered.some((body) => isRecord(body) && body.id === manifest.id && body.settings !== undefined);
+  return registered.some((body) => isRecord(body) && body.id === manifest.id && deepEqualAuthored(body.settings, manifest.settings));
 }
 
 /**
@@ -576,8 +576,8 @@ function servesSettingsOf(artifact: { manifest?: unknown; packages?: unknown }, 
 function collectComposedSettingsErrors(stacks: readonly ObjectStackDefinition[], composed: Record<string, unknown>): string[] {
   return stacks.flatMap((stack, i) => (
     isRecord(stack.manifest) && stack.manifest.settings !== undefined && !servesSettingsOf(composed, stack.manifest)
-      ? [`${stackLabel(stack, i)} declares \`manifest.settings\`, and the composed stack does not register that package, so its settings would `
-        + "have no page. Compose with { manifest: 'preserve' } to keep each package, or declare the settings in the manifest that is kept."]
+      ? [`${stackLabel(stack, i)} declares \`manifest.settings\`, and the composed stack registers no package of that id with these settings, so they would `
+        + "have no page. Compose with { manifest: 'preserve' }, which keeps each package with its own settings."]
       : []
   ));
 }
