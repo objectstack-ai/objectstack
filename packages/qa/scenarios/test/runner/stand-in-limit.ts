@@ -41,8 +41,12 @@ export async function endedByLimit<T>(limitMs: number, upFile: string, start: ()
     const from = performance.now();
     while (!ended && !existsSync(upFile) && performance.now() - from < UP_WITHIN_MS) await new Promise((r) => realSetTimeout(r, 10));
     const up = ended || existsSync(upFile);
-    vi.advanceTimersByTime(limitMs); // also when the child never came up: it is ended, not left behind
+    const pending = vi.getTimerCount();
+    vi.advanceTimersByTime(limitMs - 1);
+    const early = !ended && vi.getTimerCount() !== pending;
+    vi.advanceTimersByTime(1); // also when the child never came up: it is ended, not left behind
     const result = await turn;
+    if (early) throw new Error(`the runner's limit of ${limitMs} ms fired before ${limitMs} ms had passed`);
     if (!up) throw new Error(`waited ${UP_WITHIN_MS / 1000} s for the stand-in to start and write ${upFile}, and it did not; the ${limitMs} ms limit was never put to the test`);
     return result;
   } finally {
