@@ -1,18 +1,19 @@
 ---
 title: Hook Body Doors — Data Protocol reference
 navTitle: Hook Body Doors
-description: "The three platform doors a sandboxed script body (a hook, action or job body) reaches for records it may not write itself: mail goes through the mail service."
+description: "The two platform doors a sandboxed script body (a hook, action or job body) reaches for records it may not write itself: mail goes through the mail service."
 ---
 
 {/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
 
-The three platform doors a sandboxed script body (a hook, action or job body)
+The two platform doors a sandboxed script body (a hook, action or job body)
 reaches for records it may not write itself: mail goes through the mail
-service, a notification through the messaging service, and a timeline entry
-through the activity door. A body asks for each with its own capability token
-(`email.send`, `notification.send`, `activity.append`,
-`HookBodyCapability`), and calls it as `ctx.email.send(input)` /
-`ctx.notification.send(input)` / `ctx.activity.append(input)`.
+service, and a timeline entry goes through the activity door. A third one
+tells people: a notification goes through the messaging service. A body asks
+for each with its own capability token (`email.send`, `activity.append`,
+`notification.send`, `HookBodyCapability`), and calls it as
+`ctx.email.send(input)` / `ctx.activity.append(input)` /
+`ctx.notification.send(input)`.
 
 Each input below is what the BODY may say. What the platform says about the
 message or the entry is stamped by the door and is not an input: the sender,
