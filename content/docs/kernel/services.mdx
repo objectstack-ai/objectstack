@@ -72,7 +72,7 @@ http.get('/hello', (req, res) => res.send('Hello'));
 
 // Async retrieval (for factory- or scope-registered services)
 const db = await ctx.getServiceScoped<IDataEngine>('data', scopeId);
-const users = await db.find('sys_user', { where: { banned: false } });
+const users = await db.find('sys_user', { where: { banned: { $ne: true } } });
 ```
 
 ### Optional Services

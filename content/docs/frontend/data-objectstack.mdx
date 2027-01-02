@@ -434,7 +434,7 @@ const [users, orders] = await Promise.all([
   }),
   dataSource.find('order', {
     $filter: { status: 'completed' },
-    $select: ['id', 'total', 'createdAt'],
+    $select: ['id', 'total', 'created_at'],
   }),
 ]);
 

@@ -1281,11 +1281,14 @@ number) with numbers, or tests any column for a value (`null`, `$null`, `$exists
 
 With or without a `having`, a `limit` alone answers the first groups by the grouped fields,
 ascending, so it agrees with the pages an `offset` reads after it. This needs a driver that
-orders groups in its own statement: the SQL driver (MySQL from 8.0, MariaDB from 10.2), SQLite
-WASM, and Turso on a local file or a replica. On any other driver, and where the engine computes
-the groups in memory, `orderBy` and `offset` on a grouped read are refused with
-`400 INVALID_QUERY`. A `limit` alone is then still answered, with the groups in no promised
-order. The same holds for a `limit` beside a `having` the database does not apply.
+orders groups in its own statement: the SQL driver, on every database it supports (MySQL must be
+8.0 or later, MariaDB 10.2 or later), SQLite WASM, and Turso on a local file or a replica. On any
+other driver, and where the engine computes the groups in memory, `orderBy` and `offset` on a
+grouped read are refused with `400 INVALID_QUERY`. So they are when an alias of the row is
+`__os_total_groups`, the name the group count is answered under. A `limit` alone is then still
+answered, with the groups in no promised order. The same holds for a `limit` beside a `having`
+the database does not apply. A `groupBy` entry that names a related record's column is refused
+on every driver, with `400 INVALID_FIELD`.
 
 ```json
 {
