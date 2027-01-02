@@ -21,7 +21,7 @@ Metadata-protocol: narrowed
 | `round(record.?a)`, `floor`, `ceil`, `abs`, `daysBetween`, `addDays`, `addMonths`, `date`, `datetime`, `rmbUpper`, `addWorkingDays`, `addWorkingHours`, `workingDaysBetween` | no value, or a failure | refused |
 | `upper(record.?a.orValue(''))` | the value | the value |
 
-**BREAKING** for an expression that hands an optional read to a function with no default. `os validate`, `os build` and the metadata publish door refuse it. Most refusals are `cel-optional-read` and name the read and a spelling that works. A call that gets the optional another way (`optional.of(x)`, a name bound by `cel.bind`), or that stands in a `? :` with a `null` branch, is `invalid-cel` with the words "an optional value needs a default".
+**BREAKING** for an expression that hands an optional read to a function with no default. `os validate`, `os build` and the metadata publish door refuse it, in the places that they judge (see below). Most refusals are `cel-optional-read` and name the read and a spelling that works. A call that gets the optional another way (`optional.of(x)`, a name bound by `cel.bind`), or that stands in a `? :` with a `null` branch, is `invalid-cel` with the words "an optional value needs a default".
 
 The fix: give the read a default, or write the plain read.
 
@@ -54,7 +54,7 @@ The last eight give no refusal, so look for them.
 **How to find them.** An older `os validate` does not see them.
 
 - In a project: take this release's packages, and run `os validate` before you deploy.
-- `os validate` does not judge this in the `visibleWhen` of a page block, a tab, or a section or field of a form view, nor in the `visible` of a navigation entry. Search your pages, form views and apps for `.?`.
+- A clean `os validate` is not the whole answer: it does not judge this everywhere. Search the whole project for `.?` too, and give each read that goes to a function its default. Not judged, among others: the criteria of an assignment rule, an expression as a default value or a seed value, `publicSharing.eligibility`, the conditions of the built-in Edit and Delete and of a bulk action, the `visibleWhen` of a page block, a tab, or a section or field of a form view, the `visible` of a navigation entry.
 - Flows saved in the interface: `os migrate meta --stored` of this release names each one as a `registerFlow` TODO. It exits 0 also when it lists one, so read the list.
 - Objects, rules, hooks, buttons, assignment rules, pages, navigation, views and agents saved in the interface: no command names them. For a syncable package, `os pull` brings what it carries into files, and you check those as in a project. Look through the others for `.?` before the upgrade.
 - After the upgrade, the server log of an expression that the server evaluates says `an optional value needs a default`. What only the browser evaluates is not in that log: page blocks, tabs, navigation, buttons, and the `visibleWhen` of a field that is not `required`.
