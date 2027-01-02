@@ -47,7 +47,7 @@ function brokenUniqueRules(answer: DuplicatePackageResponse, locale: string): st
       if (!uniqueRule) return [];
       const object = pickLocalized(label, locale) || name;
       const field = pickLocalized(uniqueRule.label, locale) || uniqueRule.field;
-      return [field ? tFormat('engine.studio.packageMenu.duplicateUniqueField', locale, { object, field }) : object];
+      return [field ? `${object} › ${field}` : object];
     })
     .join(t('engine.studio.packageMenu.duplicateListSeparator', locale));
 }
