@@ -77,6 +77,7 @@ import {
     classifyAccessAdjustments,
     compareAccessAdjustmentFindings,
     fieldsBesideApp,
+    objectsOwnedByPair,
     readAccessAdjustmentRows,
     type AccessAdjustmentFinding,
     type AccessAdjustmentRegistry,
@@ -214,8 +215,8 @@ export function collectPackageAccessCensus(registry: CensusRegistry, id: string)
             const side = appAccessSideOf(appManifest, fieldsBesideApp(registry, base, new Map([[id, undefined]])));
             const findings = classifyAccessAdjustments(rows, { current: () => side }).sort(compareAccessAdjustmentFindings);
             // An object the pair owns (its `own` layer) goes with the pair, and its cells with it.
-            const goesWithPair = (object: string) =>
-                (registry.getObjectContributors?.(object) ?? []).some((layer) => layer.ownership === 'own' && layer.packageId === id);
+            const ownedByPair = objectsOwnedByPair(registry);
+            const goesWithPair = (object: string) => ownedByPair(id, object);
             for (const f of findings) {
                 const [section, target] = f.cell?.split('.') ?? [];
                 const ofObject = (section === 'objects' || section === 'fields') && target ? target : undefined;

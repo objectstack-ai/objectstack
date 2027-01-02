@@ -461,7 +461,7 @@ function rowSecurityGap(f: ArtifactFacts, ctx: TagCheckContext, persona: string,
   if (!def) return `the build has no object ${object}`;
   const set = personaSetName(ctx, persona);
   const policies = readPolicies(f.permissionSets.find((ps) => ps.name === set), object);
-  const dead = policies.find((r) => typeof r.using === 'string' && r.using.trim() !== '' && !rlsPredicateEnforces(r.using));
+  const dead = policies.find((r) => typeof r.using === 'string' && r.using.trim() !== '' && !rlsPredicateEnforces(r.using, def));
   if (dead) return `the read policy ${String(dead.name)} on ${set} does not lower to a filter on ${object}, so it matches no row`;
   if (defaultKeepsReadsToOwner(def)) return undefined;
   if (def.sharingModel === 'controlled_by_parent') {

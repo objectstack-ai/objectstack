@@ -3302,8 +3302,17 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Переносить",
         helpText: "Отправляет значение записи как есть: только для чтения, не редактируется, отправляется всегда. Требует «По умолчанию из строки»."
       },
+      "params.visibleWhen": {
+        label: "Видимо, когда",
+        helpText: "Запрашивать это поле, только пока условие выполняется для введённого в диалоге, например record.reason == 'duplicate'. Пока поле скрыто, оно не обязательно и его значение не отправляется."
+      },
+      "params.requiredWhen": {
+        label: "Обязательно, когда",
+        helpText: "Требовать значение, пока условие выполняется для введённого в диалоге, например record.reason == 'duplicate'."
+      },
       "params.visible": {
-        label: "Видимо, когда"
+        label: "Кто видит",
+        helpText: "Предлагать это поле, только когда условие выполняется для пользователя или страницы, например 'admin' in current_user.positions. Другие поля оно прочитать не может."
       },
       "params.requiresFeature": {
         label: "Требует функцию",
@@ -4220,7 +4229,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Возможности",
-        helpText: "Что может использовать скрипт: api.read, api.write, api.transaction, crypto.uuid, log, email.send или activity.append."
+        helpText: "Что может использовать скрипт: api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append или calendar.read."
       },
       "body.memoryMb": {
         label: "Лимит памяти (МБ)",

@@ -47,7 +47,9 @@
  * over-sharing would be worse than not enforcing (ADR-0049):
  *   - a CEL `condition` the canonical compiler cannot lower (functions,
  *     cross-object traversal) — ADR-0058 D2. Compound predicates (AND/OR,
- *     comparisons, null, in) DO lower and are enforced (ADR-0058 D3).
+ *     comparisons, null, in) DO lower and are enforced (ADR-0058 D3), and so
+ *     does a yes/no field alone (`record.active`), by the type the registry's
+ *     object declares at the read.
  *   - a missing or empty `condition`, or one that lowers to no predicate at
  *     all — it would share every record of the object.
  *   - defensively, any stale pre-built package that still registers an old
@@ -56,7 +58,7 @@
 
 import type { SharingRuleRecipientType, ShareAccessLevel } from '@objectstack/spec/contracts';
 import { compileCelToFilter } from '@objectstack/formula';
-import type { CelFilterFailReason } from '@objectstack/formula';
+import type { CelFilterFailReason, CelFilterFieldTypes } from '@objectstack/formula';
 import { isMatchAllCriteria } from './rule-criteria.js';
 import { FIELD_NAME_GRAMMAR } from './sharing-rule-service.js';
 import {
@@ -108,9 +110,13 @@ function mapRecipientType(t: unknown): SharingRuleRecipientType | null {
  * instead of being skipped as experimental. Anything non-pushdownable (functions,
  * cross-object traversal) still returns null → the caller skips it (logged),
  * never seeding a permissive match-all (ADR-0049).
+ *
+ * `fields` are the declared columns of the object the condition is about. With
+ * them a yes/no field may stand alone (`record.active`); without them, or for a
+ * field of any other type, it is refused.
  */
-export function celToFilter(cel: unknown): Record<string, unknown> | null {
-  return celToFilterOutcome(cel).filter;
+export function celToFilter(cel: unknown, fields?: CelFilterFieldTypes): Record<string, unknown> | null {
+  return celToFilterOutcome(cel, fields).filter;
 }
 
 /**
@@ -150,8 +156,8 @@ type CelToFilterOutcome =
  * `compileExpressionOutcome` shape from `plugin-security/src/rls-compiler.ts`
  * (#13942), one seam over.
  */
-export function celToFilterOutcome(cel: unknown): CelToFilterOutcome {
-  const result = compileCelToFilter(cel as string | { source?: string }, { variables: {} });
+export function celToFilterOutcome(cel: unknown, fields?: CelFilterFieldTypes): CelToFilterOutcome {
+  const result = compileCelToFilter(cel as string | { source?: string }, { variables: {}, fields });
   if (!result.ok) return { filter: null, cause: { reason: result.reason, detail: result.detail } };
   return { filter: result.filter as Record<string, unknown> };
 }
@@ -196,10 +202,12 @@ export type DeclaredSharingRuleSkip =
 /**
  * Translate ONE declaration into the runtime shape, or say why it is not
  * served. Pure: no read, no log — {@link createDeclaredSharingRuleSource} owns
- * the once-per-rule warning.
+ * the once-per-rule warning. `fields` are the declared columns of `r.object`
+ * ({@link celToFilter}).
  */
 export function translateDeclaredSharingRule(
   r: any,
+  fields?: CelFilterFieldTypes,
 ): { rule: DeclaredSharingRule; skip?: undefined } | { rule?: undefined; skip: DeclaredSharingRuleSkip } {
   if (!r?.name || !r?.object) return { skip: { kind: 'unnamed' } };
   const recipientType = mapRecipientType(r.sharedWith?.type);
@@ -230,7 +238,7 @@ export function translateDeclaredSharingRule(
   // that does not lower: the authoring schema requires `condition`, so reaching
   // here means a hand-crafted `{ dialect, source: '' }` envelope or a stale
   // pre-built package, and neither earns a match-all.
-  const outcome = celToFilterOutcome(r.condition);
+  const outcome = celToFilterOutcome(r.condition, fields);
   if (outcome.filter === null) return { skip: { kind: 'condition', cause: outcome.cause } };
   if (isMatchAllCriteria(outcome.filter)) {
     return {
@@ -289,6 +297,8 @@ export interface DeclaredSharingRuleSource {
 /** The registry, as this read uses it — ObjectQL's `SchemaRegistry` (`engine.registry`) satisfies it. */
 interface DeclaredRuleRegistry {
   listItems(type: string): readonly unknown[] | undefined;
+  /** The object as served, for the declared type of a field that stands alone in a condition. */
+  getObject?(name: string): { fields?: unknown } | undefined;
 }
 
 /** Where the declarations were read, and so what can resolve a name among them. */
@@ -326,13 +336,14 @@ const SKIP_WARN: Record<DeclaredSharingRuleSkip['kind'], string> = {
  * The declared-rule read enforcement uses (module doc): the registry first,
  * the metadata service only when the registry holds no rule.
  *
- * Translation is memoised per definition OBJECT, so a registry item is
- * compiled once however often the rule set is read, and a re-registered item
- * (a new object) is compiled again. A rule that is not served says so once
- * per name and cause per process, not on every read.
+ * Translation is memoised per definition OBJECT and the field map of the object
+ * it shares, so a registry item is compiled once however often the rule set is
+ * read, and compiled again when either is re-registered: a yes/no field that
+ * was retired or changed its type is not served from an old answer. A rule that
+ * is not served says so once per name and cause per process, not on every read.
  */
 export function createDeclaredSharingRuleSource(opts: DeclaredSharingRuleSourceOptions): DeclaredSharingRuleSource {
-  const memo = new WeakMap<object, ReturnType<typeof translateDeclaredSharingRule>>();
+  const memo = new WeakMap<object, { fields: CelFilterFieldTypes | undefined; out: ReturnType<typeof translateDeclaredSharingRule> }>();
   const warned = new Set<string>();
 
   const readRegistry = (): unknown[] => {
@@ -348,11 +359,14 @@ export function createDeclaredSharingRuleSource(opts: DeclaredSharingRuleSourceO
   };
   const translate = (def: unknown): ReturnType<typeof translateDeclaredSharingRule> => {
     if (def === null || typeof def !== 'object') return translateDeclaredSharingRule(def);
-    let out = memo.get(def);
-    if (!out) {
-      out = translateDeclaredSharingRule(def);
-      memo.set(def, out);
-    }
+    const object = (def as { object?: unknown }).object;
+    const fields = typeof object === 'string'
+      ? (opts.engine?.registry?.getObject?.(object)?.fields as CelFilterFieldTypes | undefined)
+      : undefined;
+    const known = memo.get(def);
+    if (known && known.fields === fields) return known.out;
+    const out = translateDeclaredSharingRule(def, fields);
+    memo.set(def, { fields, out });
     return out;
   };
   const warnOnce = (def: any, skip: DeclaredSharingRuleSkip): void => {

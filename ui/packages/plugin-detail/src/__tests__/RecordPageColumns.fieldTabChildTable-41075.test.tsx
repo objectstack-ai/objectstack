@@ -85,13 +85,13 @@ const tabIds = () => Array.from(document.querySelectorAll('[role="tab"]')).map((
 const tab = (id: string) => document.querySelector(`[role="tab"][data-record-tab="${id}"]`);
 const tabCount = (id: string) => tab(id)?.querySelector('[data-record-tab-count]')?.textContent ?? null;
 
-function draw(def: ObjectDefLike, { open }: { open?: string } = {}) {
+function draw(def: ObjectDefLike, { open, stage = 'lead' }: { open?: string; stage?: string } = {}) {
   const columns = buildDefaultPageColumns(buildDefaultPageSchema(def, { related, hideDiscussion: true }))!;
   expect(columns, 'the synthesized page lays out').not.toBeNull();
   const find = vi.fn(async (objectName: string) => ({ data: [{ id: 'x' }], total: objectName === 'account_demand' ? 3 : 4 }));
   const dataSource = { find, getObjectSchema: vi.fn(async () => ({ fields: {} })) };
   return render(
-    <RecordContextProvider objectName="account" recordId="a1" data={{ id: 'a1', name: 'Acme' }} objectSchema={def} dataSource={dataSource as any}>
+    <RecordContextProvider objectName="account" recordId="a1" data={{ id: 'a1', name: 'Acme', stage }} objectSchema={def} dataSource={dataSource as any}>
       <RecordPageColumns
         tier="wide"
         columns={columns}
@@ -151,5 +151,31 @@ describe('RecordPageColumns — a child table in a field tab (objectstack#41075)
     draw(withTab, { open: 'account_demand.account' });
     expect(tabIds()).toEqual(['fields:demand', 'contact.account', 'account_demand.account']);
     expect(document.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute('data-record-tab')).toBe('account_demand.account');
+  });
+
+  it("a tab whose only group places a table is drawn when that group's `visibleWhen` admits it, and not otherwise (objectstack#48062)", () => {
+    width = 1600;
+    const ruled = (source: string, groups = ['demand']) =>
+      ({
+        ...account,
+        fields: { ...account.fields, stage: { name: 'stage', label: 'Stage', type: 'text' }, owner: { name: 'owner', label: 'Owner', type: 'lookup', reference: 'sys_user' } },
+        fieldGroups: account.fieldGroups!.map((g) => (g.key === 'demand' ? { ...g, visibleWhen: { dialect: 'cel', source } } : g)),
+        fieldTabs: [{ key: 'demand', groups }],
+      }) as unknown as ObjectDefLike;
+    const drawnFor = (def: ObjectDefLike, stage: string) => {
+      draw(def, { stage });
+      const ids = tabIds();
+      cleanup();
+      return ids.includes('fields:demand');
+    };
+    const won = "record.stage == 'won'";
+    expect(drawnFor(ruled(won), 'lead')).toBe(false);
+    expect(drawnFor(ruled(won), 'won')).toBe(true);
+    // A rule that cannot be evaluated hides the group.
+    expect(drawnFor(ruled('record.not_served == 1'), 'won')).toBe(false);
+    // As a group of fields: a declared field the reader is not served reads as empty.
+    expect(drawnFor(ruled('record.owner == null'), 'won')).toBe(true);
+    // The tab stays for another of its groups.
+    expect(drawnFor(ruled(won, ['basic', 'demand']), 'lead')).toBe(true);
   });
 });
