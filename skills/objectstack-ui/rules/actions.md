@@ -29,14 +29,15 @@ missing its token (`action-body-capability-undeclared`).
 A page `ListView`, grid or related list draws every row's actions; a list page
 only a ticked row's (two: `selection` ones). A button per row there:
 `selection: { type: 'none' }` on the view (no bulk action). A grid row draws
-ONE button, its first visible `variant: 'primary'` action (none: no button),
-the rest in its ⋮ menu; on a phone or a record page's related list, all in ⋮.
+ONE button, its first visible `variant: 'primary'` action, the rest in ⋮;
+on a phone or in a child table among a record's fields, all in ⋮; on a related
+tab the button needs an `icon`.
 
 ## Button Order (`actionLayout`)
 
 The object's `actionLayout` arranges one scope per arm:
 `{ record: { pinned: ['crm_convert_lead'], more: ['crm_print_a3'] } }`. `pinned`
-(required; `[]` pins none) names up to 3 buttons, in order; the rest
+(required; `[]` pins none) names up to 3 buttons in order; the rest
 go to the ⋯ menu, those `more` names first. `record` takes `record` /
 `record_page` actions wherever that header draws (record page, side preview,
 phone bar, a row's ⋮ menu order); `list` takes `list` actions and may
@@ -150,7 +151,7 @@ failure toast shows it unless the action sets `errorMessage`.
 ### Writing in the organization's language (`texts`)
 
 A sentence the body writes into a record is read organization-wide:
-the same actions declare it under `texts` and ask for it by key,
+the same actions declare it under `texts` and ask by key,
 `await ctx.text('email_subject', { subject: input.subject })`, as a hook does (objectstack-data →
 Lifecycle Hooks → Declared texts), translated at the same node's `texts.<key>.message`.
 A sentence that is only shown takes `locale: 'caller'` as there:
@@ -182,7 +183,7 @@ that overrides it names its own);
 pre-fills from the row it runs on (`record` / `record_row`).
 A caller who may not read the borrowed field, or any field the declaration
 names outside its labels, messages and handler code, is not shown the action,
-and a run answers the `404` of an unknown name. Handlers run as the system: gate who may press it with
+and a run answers the `404` of an unknown name. Handlers run as the system: gate who may press with
 `requiredPermissions`, and return nothing of a field some callers may not read.
 
 A reference param (`lookup`, `master_detail`, `user`, `tree`, or one borrowing
@@ -198,7 +199,7 @@ it throws unless `product.currency === ctx.record.currency`.
 **An action that adds a child line sets its price.** `lookupAutofill` fills only
 the form and grid, and a stored `expression` reads only its own row, so an
 insert without `unit_price` stores no `amount`. Read the price from the source
-the build declares, or take it as a `required` param the persona sets:
+the build declares, or take it as a `required` param:
 
 <!-- os:check -->
 ```typescript
