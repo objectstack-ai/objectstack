@@ -156,7 +156,7 @@ export const LIST_DATASETS_MAX_CANDIDATES_PER_TERM = 5;
  * note names none, and the term is asked about as before.
  *
  * The entry is a pointer, `{ term, dataset, member }`, and carries no
- * `matchedOn`: that key states an equality a candidate does not have. It
+ * `matchedOn`: that key states a match, which a candidate is not. It
  * carries no word the term was found near either. D3 rule 1 lets a substring,
  * a stem or an embedding neighbour be offered, an embedding neighbour is near
  * no single word of the member, and the rule that finds candidates is the
@@ -177,7 +177,7 @@ export const DatasetTermCandidateSchema = lazySchema(() => z.object({
   ),
   member: DatasetTermMatchSchema.shape.member.describe(
     'The member offered, as `measures.<name>` or `dimensions.<name>`: a member that dataset\'s entry lists. The '
-    + 'term equals none of its words, in either comparison `matches` describes',
+    + 'term does not match it, as `matches` describes a match',
   ),
 }));
 
@@ -369,8 +369,9 @@ export const DatasetToolCatalogEntrySchema = lazySchema(() => z.object({
     + 'a member when it equals one of its words (name, label or synonym) under the same normalization the dataset\'s '
     + 'own validation uses. A term that equals no word of any listed dataset that way is compared once more with 多少 '
     + 'and 的 left out of both sides, provided at least two characters of the term stay: 欠供应商多少货款 matches the '
-    + 'declared 欠供应商的货款. A term equal to several members then matches them all. No other word is left out, and '
-    + 'a term that only contains a declared word, or is contained in one, is not a match. Absent when no '
+    + 'declared 欠供应商的货款. A term equal to several members then matches them all, but one with 多少 that is '
+    + 'then equal only to dimensions, in every listed dataset, matches none of them: it asks for a number. '
+    + 'No other word is left out, and a term that only contains a declared word, or is contained in one, is not a match. Absent when no '
     + '`terms` were sent',
   ),
 }));

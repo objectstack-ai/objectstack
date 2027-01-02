@@ -3328,4 +3328,58 @@ describe('[#48225] list_datasets nextStep on a phrase with its quantity word', (
       expect(await ask('欠我多少报销款', datasets)).toMatchObject({ decision: 'one_measure', measures: ['measures.paid_back'] });
     }
   });
+
+  /** 多少 asks for a number: a dimension reached only without it is no hit, and the term is read for candidates. */
+  describe('a 多少 term that reaches only a dimension', () => {
+    const customers = (...synonyms: string[]) => ({
+      name: 'customer_metrics',
+      label: 'Customer Metrics',
+      object: 'crm_opp',
+      dimensions: [{ name: 'customer', label: '客户', field: 'stage', type: 'string' }],
+      measures: [{ name: 'customer_count', label: '客户数', aggregate: 'count', ...(synonyms.length > 0 ? { synonyms } : {}) }],
+    });
+
+    it.each([
+      ['with the synonyms 有多少客户 and 客户数量', ['有多少客户', '客户数量']],
+      ['without them', []],
+    ])('多少客户 is asked about, offered the count first: %s', async (_, synonyms) => {
+      const got = await ask('多少客户', [customers(...synonyms)]);
+      expect(got).toMatchObject({
+        decision: 'candidates_only',
+        measures: [],
+        candidates: ['measures.customer_count', 'dimensions.customer'],
+      });
+      expect(got.note).toContain('客户数 (dataset: Customer Metrics)');
+      expect(got.note).not.toContain('equals a grouping');
+    });
+
+    it('的 alone asks for nothing: 开票的状态 is the dimension 开票状态', async () => {
+      const billing = {
+        name: 'billing', label: 'Billing', object: 'crm_opp',
+        dimensions: [{ name: 'billing_status', label: '开票状态', field: 'stage', type: 'string' }],
+        measures: [{ name: 'billed', label: '开票金额', aggregate: 'sum', field: 'amount' }],
+      };
+      const got = await ask('开票的状态', [billing]);
+      expect(got).toMatchObject({ decision: 'no_measure', measures: ['dimensions.billing_status'], candidates: [] });
+      expect(got.note).toContain('equals a grouping');
+    });
+
+    it('a measure reached in another dataset is the match, whichever is listed first', async () => {
+      const other = { ...COMPANY, measures: [{ name: 'active', label: 'Active', aggregate: 'count', synonyms: ['客户'] }] };
+      for (const datasets of [[customers(), other], [other, customers()]]) {
+        const got = await ask('多少客户', datasets);
+        expect(got.decision).toBe('one_measure');
+        expect([...got.measures].sort()).toEqual(['dimensions.customer', 'measures.active']);
+        expect(got.candidates).toEqual([]);
+        expect(got.note).toContain('equals one measure: Active');
+      }
+    });
+
+    it('with no measure near, the dimension is offered as a possible grouping, and the person is asked for the number', async () => {
+      const got = await ask('多少客户', [{ ...customers(), measures: [{ name: 'revenue', label: 'Revenue', aggregate: 'sum', field: 'amount' }] }]);
+      expect(got).toMatchObject({ decision: 'candidates_only', measures: [], candidates: ['dimensions.customer'] });
+      expect(got.note).toContain('it may name a grouping: 客户 (dataset: Customer Metrics)');
+      expect(got.note).toContain('A grouping alone is no answer: ask the user which number they mean.');
+    });
+  });
 });

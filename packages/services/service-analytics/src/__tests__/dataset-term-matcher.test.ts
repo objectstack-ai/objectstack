@@ -714,9 +714,24 @@ describe('[#48225] the second comparison: 多少 and 的 come off both sides', (
   });
 
   it('matchDatasetTerms is the same rule over one dataset', () => {
-    const terms = ['欠我多少报销款', '报销状态', '报销款'];
+    const terms = ['欠我多少报销款', '报销状态', '报销款', '多少报销状态'];
     expect(matchDatasetTerms(terms, REIMBURSEMENT)).toEqual(matchListedDatasetTerms(terms, [REIMBURSEMENT])[0]);
-    expect(matchDatasetTerms(terms, REIMBURSEMENT)).toHaveLength(2);
+    expect(matchDatasetTerms(terms, REIMBURSEMENT).map((m) => m.term)).toEqual(['欠我多少报销款', '报销状态']);
+  });
+
+  it('a term with 多少 that reaches only dimensions is no hit; with a measure anywhere, every one it reaches is', () => {
+    const grouping = { name: 'g', dimensions: [{ name: 'customer', label: '客户' }], measures: [] };
+    expect(hits('多少客户', [grouping])).toEqual([]);
+    expect(matchDatasetTerms(['多少客户'], grouping)).toEqual([]);
+    expect(findDatasetTermCandidates(['多少客户'], [grouping]).map((c) => c.member)).toEqual(['dimensions.customer']);
+    for (const datasets of [[grouping, one('active', '客户')], [one('active', '客户'), grouping]]) {
+      expect(hits('多少客户', datasets).sort()).toEqual(['dimensions.customer label', 'measures.active_m synonym']);
+      expect(findDatasetTermCandidates(['多少客户'], datasets)).toEqual([]);
+    }
+    // Written in the dimension's own word, it is an exact hit, as before.
+    expect(hits('多少客户', [{ ...grouping, dimensions: [{ name: 'd', label: '多少客户' }] }])).toEqual(['dimensions.d label']);
+    // 的 alone asks for no number.
+    expect(hits('报销的状态', [REIMBURSEMENT])).toEqual(['dimensions.claim_status label']);
   });
 
   it('a term reads as the same term without the two words: same hits, same candidates, same named field', () => {

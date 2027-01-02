@@ -18,10 +18,13 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
  * collapse whitespace, `_` and `-` folded to a space) — and EQUALITY is a hit.
  * A term with no such hit in any listed dataset is compared once more, with
  * 多少 and 的 taken off both sides ({@link bareForm}), and equality is again a
- * hit: 欠我多少报销款 is the declared 欠我的报销款. A substring, a stem or a
- * near neighbour is not a hit. The match targets are the member's `name`, its `label` in every locale of an inline map, plus the
- * one translation-bundle label resolved for the caller's locale, and each of
- * its `synonyms`; a word in another language hits only as an authored synonym
+ * hit: 欠我多少报销款 is the declared 欠我的报销款. One case is taken out: a term
+ * with 多少 asks for a number, so when that comparison reaches only dimensions
+ * the term has no hit ({@link hitTest}). A substring, a stem or a near
+ * neighbour is not a hit. The match targets are the member's `name`, its
+ * `label` in every locale of an inline map, plus the one translation-bundle
+ * label resolved for the caller's locale, and each of its `synonyms`; a word
+ * in another language hits only as an authored synonym
  * (ADR-0149 D3 rule 1's amendment note, ruled 「A+C 本语言标签+同义词」).
  *
  * This function never reads the bundle: the transport localizes the catalogue
@@ -84,8 +87,10 @@ const codePoints = (s: string): number => [...s].length;
  * 欠我的报销款 are both 欠我报销款. A closed list of two (ruling record
  * 8300029900): 几 is not in it, because it needs a measure word after it
  * (欠我几笔报销款) and says which ones in 前几名. Both can also sit inside another
- * word (目的地), so the form is only ever compared with the same form of the
- * other side. Repeated until nothing comes off: 多的少 is not left as 多少.
+ * word (目的地), so a hit compares the form with the same form of the other
+ * side, never with a word as written. Only the candidate reading is wider: the
+ * phrase {@link strippedPhrase} cuts from it is put to a target as written too.
+ * Repeated until nothing comes off: 多的少 is not left as 多少.
  */
 function bareForm(normalized: string): string {
   let bare = normalized;
@@ -138,6 +143,13 @@ export interface MatchableMembers {
  * which at least {@link DATASET_TERM_NEAR_MIN_CODE_POINTS} code points stay. A
  * term that carries neither word is compared the second time too, because the
  * declared word may: 欠员工报销款 is the declared 欠员工的报销款.
+ *
+ * A term that carries 多少 asks for a number, and a dimension is none: when the
+ * second comparison reaches no measure in any dataset, such a term has no hit
+ * and goes on to the candidate reading ({@link readDatasetTerms}). 多少客户 is
+ * then offered the measure 客户数 beside the dimension 客户, and is not called a
+ * grouping. When it reaches a measure, every member it reaches is a hit. 的
+ * says nothing of a number: 报销的状态 is the dimension 报销状态.
  */
 function hitTest(
   term: string,
@@ -152,7 +164,8 @@ function hitTest(
   const bare = bareForm(normalized);
   if (codePoints(bare) < DATASET_TERM_NEAR_MIN_CODE_POINTS) return undefined;
   const second = (member: MatchableMember) => matchedOn(bare, member, bareWord);
-  return hitsAny(second) ? second : undefined;
+  const reached = normalized.includes('多少') ? datasets.some((d) => d.measures.some(second)) : hitsAny(second);
+  return reached ? second : undefined;
 }
 
 /**
@@ -442,10 +455,10 @@ function strippedPhrase(normalizedTerm: string): string | undefined {
  * host-side read is narrowed to before {@link readDatasetTerms} runs (a
  * measure near no term sent is never a candidate, so its field is never
  * tested). It answers for the term and for its stripped phrase
- * ({@link strippedPhrase}, of the term without 多少 and 的), because which of the two readings a term takes is
- * decided over every member listed, which one member cannot see: a measure
- * near the stripped phrase only is read and may then go unoffered, and no
- * measure that is offered goes unread.
+ * ({@link strippedPhrase}, of the term without 多少 and 的), because which of
+ * the two readings a term takes is decided over every member listed, which one
+ * member cannot see: a measure near the stripped phrase only is read and may
+ * then go unoffered, and no measure that is offered goes unread.
  */
 export function isNearDatasetTerm(term: string, member: MatchableMember): boolean {
   const normalized = normalizeDatasetTerm(term);
@@ -492,20 +505,21 @@ export interface DatasetTermReading {
  *   lists.
  * - Only for a term with NO hit in any dataset given, judged by the same two
  *   comparisons {@link matchListedDatasetTerms} reports as `matches`
- *   ({@link hitTest}): a candidate is never a hit, and a term with a hit anywhere has no candidate.
+ *   ({@link hitTest}): a candidate is never a hit, and a term with a hit
+ *   anywhere has no candidate.
  * - Near is {@link isNear}: containment either way after normalization, on
  *   whole words, both sides at least two code points, as written or without
- *   多少 and 的. A term near no member of any dataset given is read a second time, as its stripped phrase
- *   ({@link strippedPhrase}): a MEASURE near that phrase is near the term.
- *   The phrase names the thing measured, so the second reading offers no
- *   dimension: a phrase near no measure leaves the term with no candidate
- *   (rule 4). "booking total" is near no target of a `Booked amount` measure;
- *   without its total word it is "booking", inside that measure's synonym
- *   "bookings", so the measure is offered. A phrase from which nothing is
- *   taken off has no second reading: "overdue balance" is not read as
- *   "balance", has no candidate and is rule 4's (the note of 2026-12-03).
- *   The second reading never adds to the first: a term near any member by
- *   itself keeps exactly those members.
+ *   多少 and 的. A term near no member of any dataset given is read a second
+ *   time, as its stripped phrase ({@link strippedPhrase}): a MEASURE near that
+ *   phrase is near the term. The phrase names the thing measured, so the
+ *   second reading offers no dimension: a phrase near no measure leaves the
+ *   term with no candidate (rule 4). "booking total" is near no target of a
+ *   `Booked amount` measure; without its total word it is "booking", inside
+ *   that measure's synonym "bookings", so the measure is offered. A phrase
+ *   from which nothing is taken off has no second reading: "overdue balance"
+ *   is not read as "balance", has no candidate and is rule 4's (the note of
+ *   2026-12-03). The second reading never adds to the first: a term near any
+ *   member by itself keeps exactly those members.
  * - Order is the listing order, never a ranking: terms as sent (a term sent
  *   twice is offered once), then datasets as given, then each dataset's
  *   measures before its dimensions (a dimension alone is no answer, D3 rule
