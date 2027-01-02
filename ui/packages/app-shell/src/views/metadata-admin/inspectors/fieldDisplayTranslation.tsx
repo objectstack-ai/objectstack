@@ -60,6 +60,7 @@ import { showTranslatedNames } from '../../../layout/designModeFieldEdits.js';
 import type { TextPath } from '../../itemTextSlots.js';
 import {
   isRecord,
+  isTranslationDrafted,
   planTranslationItems,
   storedTextAt,
   translationItemName,
@@ -261,6 +262,8 @@ export interface FieldDisplayTranslationBuffer {
   readonly dirty: boolean;
   readonly save: () => Promise<StudioSaveResult>;
   readonly cancel: () => void;
+  /** Whether the object's own save must wait: {@link save} would be refused for a pending draft of a translation its new names go with. */
+  readonly blocked: (client: Parameters<typeof isTranslationDrafted>[0]) => Promise<boolean>;
 }
 
 /**
@@ -434,7 +437,18 @@ export function useFieldDisplayTranslationBuffer(options: {
     }),
     [active, language, pending, savedLabel, stage, ownPackage, ownItems],
   );
-  return { sink, dirty, save, cancel };
+  const blocked = React.useCallback(
+    async (drafts: Parameters<typeof isTranslationDrafted>[0]) => {
+      if (!ownPackage || !language?.source) return false;
+      for (const [objectName, fields] of Object.entries(pendingRef.current)) {
+        const item = { name: fieldTranslationName(objectName, language.locale), locale: language.locale };
+        if (await isTranslationDrafted(drafts, ownPackage, item, fieldTextsOf(objectName, fields))) return true;
+      }
+      return false;
+    },
+    [ownPackage, language],
+  );
+  return { sink, dirty, save, cancel, blocked };
 }
 
 /** A routed input: the text shown in the session language, its commit, and the sentence said under it. */

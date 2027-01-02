@@ -16,6 +16,7 @@ import '@object-ui/components';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import { toast } from 'sonner';
 import { I18nProvider, createI18n } from '@object-ui/i18n';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 
@@ -188,6 +189,37 @@ describe('an object renamed on an app installed as a copy (objectstack#47973)', 
     await pressStudioSave();
     await waitFor(() => expect(saved('translation')).toHaveLength(1), { timeout: 8000 });
     expect(srv.saves.map(({ type }) => type)).toEqual(['object', 'translation']);
+  });
+
+  it.each([
+    ['en', 'Ticket'],
+    ['zh-CN', '工单'],
+  ] as const)('refused for a pending draft of the translation, a rename leaves the name and the translation as they were (%s)', async (language, name) => {
+    // A permission set renamed in this language is not published yet: its draft holds the whole item.
+    const conflict = Object.assign(new Error('moved'), { status: 409, code: 'METADATA_CONFLICT' });
+    const save = mockClient.save.getMockImplementation()!;
+    mockClient.getDraft.mockImplementation((async (type: string) => (type === 'translation' ? { item: {}, version: 'd0' } : null)) as never);
+    mockClient.save.mockImplementation(async (type, ...rest) => {
+      if (type === 'translation') throw conflict;
+      return save(type, ...rest);
+    });
+    const said = vi.spyOn(toast, 'error');
+    try {
+      const input = await openSettings(language);
+      await waitFor(() => expect(input).toHaveValue(name), { timeout: 8000 });
+      rename(input, 'Case');
+      await pressStudioSave();
+      await waitFor(() => expect(JSON.stringify(said.mock.calls)).toContain(t('designer.field.translationPendingDraft', language)), { timeout: 8000 });
+      expect(srv.saves).toEqual([]);
+      expect(srv.object.label).toBe('Ticket');
+      expect(srv.translations).toStrictEqual([itemOf('en'), itemOf('zh-CN')]);
+      // What was typed stays, to be saved once the draft is published.
+      expect(input).toHaveValue('Case');
+    } finally {
+      mockClient.getDraft.mockImplementation(async () => null);
+      mockClient.save.mockImplementation(save);
+      said.mockRestore();
+    }
   });
 
   it.each(['en', 'zh-CN'] as const)('CONTROL: an app with no stored translation is saved as before (%s)', async (language) => {

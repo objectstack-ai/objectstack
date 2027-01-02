@@ -4214,7 +4214,7 @@ const ko = {
       notWritable: '이 앱의 사용자 지정 패키지에 쓸 수 없어 메뉴를 저장할 수 없습니다.',
       storedUnread: '이 앱의 저장된 메뉴를 읽을 수 없어 아무것도 저장하지 않았습니다.',
       publishedMoved: '저장하는 동안 다른 사용자가 이 앱의 메뉴를 게시하여 아무것도 저장하지 않았습니다. 다시 저장하면 그 변경 위에 내 변경이 적용됩니다.',
-      translationPendingDraft: '이 앱의 이 언어 메뉴 이름에 App Studio에 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 뒤 다시 저장하세요.',
+      translationPendingDraft: '이 앱의 이 언어 이름에 App Studio에 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 뒤 다시 저장하세요.',
       refusedNotListed: '이 앱의 패키지가 목록에 없어 여기서 메뉴를 변경할 수 없습니다.',
       refusedPendingDraft: '이 앱에 App Studio에 게시되지 않은 변경 사항이 있습니다. 여기서 메뉴를 변경하려면 그곳에서 게시하거나 취소하세요.',
       refusedWalled: '이 앱은 설치된 앱이며 패키지를 사용자 지정할 수 없어 여기서 메뉴를 변경할 수 없습니다.',

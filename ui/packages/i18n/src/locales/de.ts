@@ -4214,7 +4214,7 @@ const de = {
       notWritable: 'Das Anpassungspaket dieser App ist nicht beschreibbar, daher kann ihr Menü nicht gespeichert werden.',
       storedUnread: 'Das gespeicherte Menü dieser App konnte nicht gelesen werden, daher wurde nichts gespeichert.',
       publishedMoved: 'Jemand hat das Menü dieser App während des Speicherns veröffentlicht, daher wurde nichts gespeichert. Speichern Sie erneut, um Ihre Änderungen darauf anzuwenden.',
-      translationPendingDraft: 'Die Menünamen dieser App in dieser Sprache haben unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort und speichern Sie dann erneut.',
+      translationPendingDraft: 'Die Namen dieser App in dieser Sprache haben unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort und speichern Sie dann erneut.',
       refusedNotListed: 'Das Paket dieser App ist nicht aufgeführt, daher kann ihr Menü hier nicht geändert werden.',
       refusedPendingDraft: 'Diese App hat unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort, um ihr Menü hier zu ändern.',
       refusedWalled: 'Diese App ist installiert und Sie dürfen ihr Paket nicht anpassen, daher kann ihr Menü hier nicht geändert werden.',
