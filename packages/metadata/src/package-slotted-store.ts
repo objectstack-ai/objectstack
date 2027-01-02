@@ -172,6 +172,13 @@ const MEMBER_SEPARATOR = '\u0002';
 const OWNER_KEYED_SLOT_TYPES: ReadonlySet<string> = new Set(['action']);
 
 /**
+ * The types whose name is unique per owning object, never across objects: two
+ * files may each hold one name when each names its own object
+ * (`metadata-file-identity.ts`), so every plural read answers both.
+ */
+export const OBJECT_OWNED_TYPES: ReadonlySet<string> = new Set([...OWNER_KEYED_SLOT_TYPES, 'field']);
+
+/**
  * The spellings of the object-LESS owner an action may carry: objectql's
  * `GLOBAL_ACTION_OBJECT_KEY` and the legacy wildcard (this package cannot
  * import objectql, which depends on it).
@@ -538,6 +545,18 @@ export function namedRowColumnOf(type: string, item: unknown, column?: unknown):
 }
 
 /**
+ * The key a plural read keeps one entry of a type stored by NAME per (every
+ * type outside {@link PACKAGE_SLOTTED_STORE_TYPES}): the name, and for a
+ * `field` bound to an object its object and name. {@link storedNameOf} reads
+ * the name back. The registry itself still holds such a type by name alone,
+ * so a reader keys what it takes from the registry with this too.
+ */
+export function namedEntryKey(type: string, name: string, data: unknown): string {
+  const owner = OBJECT_OWNED_TYPES.has(type) ? boundObjectOf(data) : undefined;
+  return owner === undefined ? name : `${owner}${OWNER_SEPARATOR}${name}`;
+}
+
+/**
  * [#31699 R3-B] The identity an unscoped plural read keeps one entry per, for
  * a bundled type stored per `(package, name)`: `(package, name, member)`, the
  * package being `packageId` else the one the item carries
@@ -554,7 +573,8 @@ export function bundleEntryKey(type: string, name: string, data: unknown, packag
  * `loadManyKeyed`) is kept once per, over every loader's entries in loader
  * order; `undefined` for an entry with no name (always kept).
  *
- *  - a type outside {@link PACKAGE_SLOTTED_STORE_TYPES}: its name, as before;
+ *  - a type outside {@link PACKAGE_SLOTTED_STORE_TYPES}: its name, and for a
+ *    `field` bound to an object its object and name ({@link namedEntryKey});
  *  - a bundled type: `(package, name, member)` ({@link bundleEntryKey}), as
  *    before;
  *  - an unbundled type stored per `(package, name)`: `(package, name)`, so two
@@ -563,11 +583,15 @@ export function bundleEntryKey(type: string, name: string, data: unknown, packag
  *    name exactly one package holds among the entries, is that holder's (D4:
  *    its customization, never a second item), so a one-holder name keeps one
  *    entry — the first, as before. One package's action bound to several
- *    objects is one `(package, name)`: an unscoped plural read answered one
- *    package's name once (the binding saved last) and still does, on the
- *    `MemoryLoader` and on `DatabaseLoader` (whose rows are one per binding
- *    since #32651, its unscoped reads one per name); `list` and the loaders'
- *    `loadManySlots` serve every binding.
+ *    objects is one `(package, name)` in a stored-row loader's own unscoped
+ *    read (the binding saved last), on the `MemoryLoader` and on
+ *    `DatabaseLoader` (whose rows are one per binding since #32651, its
+ *    unscoped reads one per name); `list` and the loaders' `loadManySlots`
+ *    serve every binding. With `perObject`, which the manager's reads over
+ *    the loaders pass, an object-bound action is keyed by its object and name
+ *    instead: two items a loader answers on two objects are two legal items
+ *    (two files, each naming its object), and only an item of the same object
+ *    and name is a duplicate across loaders.
  *
  * [#32681, ADR-0150 D4] For a type whose identity carries its owner
  * (`action`), an entry that carries no package is the name's one holder's
@@ -587,11 +611,12 @@ export function bundleEntryKey(type: string, name: string, data: unknown, packag
 export function pluralEntryKeys(
   type: string,
   entries: ReadonlyArray<{ readonly name: unknown; readonly data: unknown; readonly packageId?: string; readonly member?: string | null }>,
+  options?: { readonly perObject?: boolean },
 ): Array<string | undefined> {
   if (!PACKAGE_SLOTTED_STORE_TYPES.has(type) || isBundledStoreType(type)) {
     return entries.map(({ name, data, packageId }) => (typeof name !== 'string'
       ? undefined
-      : bundleEntryKey(type, name, data, packageId) ?? name));
+      : bundleEntryKey(type, name, data, packageId) ?? namedEntryKey(type, name, data)));
   }
   const packageOf = entries.map(({ data, packageId }) => (isPackageCaller(packageId) ? packageId : storedItemPackageId(data)));
   const holders = new Map<string, Set<string>>();
@@ -605,13 +630,14 @@ export function pluralEntryKeys(
   const identities = OWNER_KEYED_SLOT_TYPES.has(type) ? entryIdentitiesOf(type, entries, packageOf) : undefined;
   return entries.map(({ name }, at) => {
     if (typeof name !== 'string') return undefined;
+    const identity = identities?.of[at] ?? name;
     const held = holders.get(name);
     const sole = held?.size === 1 ? [...held][0] : undefined;
-    const customizes = sole !== undefined && (identities === undefined || identities.holders.get(identities.of[at]!)?.has(sole) === true);
+    const customizes = sole !== undefined && (identities === undefined || identities.holders.get(identity)?.has(sole) === true);
     // [#37013] The platform's record is never a holder's customization: it
     // keeps a key of its own beside the holder's item.
     const holder = packageOf[at] ?? (customizes && !isPlatformOrigin(entries[at]!.data) ? sole : undefined);
-    return JSON.stringify([holder ?? null, name]);
+    return JSON.stringify([holder ?? null, options?.perObject === true ? identity : name]);
   });
 }
 

@@ -26,6 +26,7 @@
 
 import { isAggregatedViewContainer } from '@objectstack/spec';
 import {
+  OBJECT_OWNED_TYPES,
   PACKAGE_SLOTTED_STORE_TYPES,
   boundObjectOf,
   isBundledStoreType,
@@ -33,9 +34,6 @@ import {
   storedItemPackageId,
 } from '../package-slotted-store.js';
 import { deriveViewContainerObject } from '../view-container.js';
-
-/** Types whose name is unique per owning object, never across objects. */
-const OBJECT_OWNED_TYPES: ReadonlySet<string> = new Set(['action', 'field']);
 
 /** One file a walk read: `file` as the type directory spells it, `realPath` with links followed. */
 export interface ReadMetadataFile {
