@@ -621,6 +621,25 @@ const SKIP_SCHEMA_SYNC_ENGINE_KEY = 'skipSchemaSync';
 export const OBJECTQL_DRIVERS_READY_HOOK = 'objectql:drivers-ready';
 
 /**
+ * [ADR-0159 D7] The kernel-bus event {@link ObjectQLPlugin.start} triggers once
+ * per boot, with the live engine as its one argument, when every handler of
+ * {@link OBJECTQL_DRIVERS_READY_HOOK} has settled and nothing has been
+ * schema-synced, hydrated, read or written yet. The `datasourceMapping` rules
+ * are installed and the datasources they route an object to are connected, so
+ * `getDriverForObject` answers with the store the first schema sync is about to
+ * write.
+ *
+ * It exists for a boot check that must read a store and may refuse before this
+ * boot changes it (the protocol-19 boot guard). At `objectql:drivers-ready` such
+ * a check can run ahead of the handler that installs the rules, and then reads
+ * the wrong store or cannot tell. A handler's throw propagates and fails the
+ * boot. ⛔ A handler never changes the routing: that is the earlier event's.
+ *
+ * Not in `IPluginLifecycleEvents`: the bus is open to custom names.
+ */
+export const OBJECTQL_ROUTING_SETTLED_HOOK = 'objectql:routing-settled';
+
+/**
  * [#32164] The kernel-bus event every schema-sync pass of this plugin triggers
  * when its DDL is done, with the live engine as its one argument: each boot
  * phase that syncs (`start()`'s first and third phases, inside the boot's
@@ -2002,6 +2021,10 @@ export class ObjectQLPlugin implements Plugin {
     // spelling; the runtime pin `datasource-mapping-before-schema-sync.test.ts`
     // subscribes through it and goes red if the two ever differ.
     if (this.ql) await ctx.trigger('objectql:drivers-ready', this.ql);
+    // [ADR-0159 D7] Where each object lives is decided, and the sync below is the
+    // first write: see {@link OBJECTQL_ROUTING_SETTLED_HOOK}. A literal for the
+    // same reason as above.
+    if (this.ql) await ctx.trigger('objectql:routing-settled', this.ql);
 
     // Phase 1: Sync built-in schemas so sys_metadata table exists before reading it.
     //
