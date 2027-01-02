@@ -294,6 +294,8 @@ export interface FieldMeta {
    * the row's unit through it. Never an authored column override.
    */
   unitConfig?: unknown;
+  /** The list a text field's value is taken from, from the schema def: a country code reads as its name. */
+  valueDomain?: unknown;
   /**
    * A quantity's declared decimal places, copied beside {@link unitConfig}
    * and only with it: they cap the places its unit is drawn at.
@@ -426,6 +428,7 @@ export function buildFieldMeta(params: BuildFieldMetaParams): FieldMeta {
       scale: meta.scale,
       useGrouping: meta.useGrouping,
     }),
+    ...(meta?.valueDomain !== undefined && { valueDomain: meta.valueDomain }),
     // The storage statement of a `percent` field (objectui#11475), from the
     // schema def only — see `FieldMeta.max`.
     ...(typeof meta?.max === 'number' && { max: meta.max }),

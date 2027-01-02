@@ -407,7 +407,8 @@ export class InsertFacet {
     data = normalizeNumericStringValues(this._registry.getObject(object), data);
     // A check judges the row that is written: reduce each row to its own
     // columns, so every later reader of the write reads one image of the row
-    // (`writeDataOwnKeys`). An ordinary row is kept as it is, the same reference.
+    // (`writeDataOwnKeys`). Each row is copied, so nothing filled in below reaches
+    // the caller's own object.
     data = writeDataOwnKeys(data);
 
     // [#21682] What the CALLER sent, recorded before any write middleware

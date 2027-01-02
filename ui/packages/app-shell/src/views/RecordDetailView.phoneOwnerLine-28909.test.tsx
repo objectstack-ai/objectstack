@@ -26,8 +26,11 @@
  * field. #28909's intent is unchanged: the owner is on the page at every
  * width, exactly once. Both halves are pinned at 390 px and at 1440 px: the
  * body draws the owner (the meta line does not), and an object whose body
- * draws no `owner_id` (the field is `hidden`) keeps the owner on the meta
- * line.
+ * draws no `owner_id` (its field group is collapsed) keeps the owner on the
+ * meta line.
+ *
+ * An object that declares `owner_id` with `hidden: true` is the one exception
+ * (objectstack#47950): its owner is named nowhere on the page, at either width.
  *
  * On the laid-out page the meta line is the details column's last group,
  * 「系统信息」 (objectstack#36147), folded until opened: the owner and the
@@ -40,6 +43,10 @@ import { render, cleanup, waitFor, fireEvent, within } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MetadataCtx } from '@object-ui/react';
 import { RelatedCountStore } from '@object-ui/components';
+// The record page loads these two on demand; paid here, at collection, not
+// inside a case's timeout (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -139,7 +146,24 @@ function metadataFor(objects: unknown[]) {
   } as never;
 }
 
-/** The same lead whose body draws no `owner_id`: the field is hidden. */
+/** The same lead whose body draws no `owner_id`: its group is collapsed. */
+const OBJECTS_OWNER_COLLAPSED = [
+  {
+    ...OBJECTS[0],
+    fieldGroups: [
+      { key: 'basics', label: 'Basics' },
+      { key: 'ownership', label: 'Ownership', collapse: 'collapsed' },
+    ],
+    fields: Object.fromEntries(
+      Object.entries(OBJECTS[0].fields).map(([name, def]) => [
+        name,
+        { ...def, group: name === 'owner_id' ? 'ownership' : 'basics' },
+      ]),
+    ),
+  },
+];
+
+/** The same lead with `owner_id` declared hidden. */
 const OBJECTS_OWNER_HIDDEN = [
   {
     ...OBJECTS[0],
@@ -241,7 +265,7 @@ describe('the owner at every width, once (objectstack#28909)', () => {
     ['a desktop', 1440],
   ])('on %s: a body that draws no owner_id keeps the owner on the meta line', async (_face, width) => {
     setWidth(width);
-    mountPage(OBJECTS_OWNER_HIDDEN);
+    mountPage(OBJECTS_OWNER_COLLAPSED);
     const metaLine = await metaLineLoaded();
     expect(document.querySelector('[data-highlights-face]')).toBeNull();
     openSystemInfo(metaLine);
@@ -255,5 +279,19 @@ describe('the owner at every width, once (objectstack#28909)', () => {
     expect(ownerCount()).toBe(1);
     // The rest of the meta line is still drawn.
     expect(systemRow(metaLine, 'Record ID')!.textContent).toContain('r-1');
+  });
+
+  it.each([
+    ['a phone', 390],
+    ['a desktop', 1440],
+  ])('on %s: an owner declared hidden is named nowhere on the page (objectstack#47950)', async (_face, width) => {
+    setWidth(width);
+    mountPage(OBJECTS_OWNER_HIDDEN);
+    const metaLine = await metaLineLoaded();
+    openSystemInfo(metaLine);
+    // Live control: the group is open and drew its other rows.
+    await waitFor(() => expect(systemRow(metaLine, 'Record ID')?.textContent).toContain('r-1'));
+    expect(ownerEntry(metaLine)).toBeNull();
+    expect(ownerCount()).toBe(0);
   });
 });

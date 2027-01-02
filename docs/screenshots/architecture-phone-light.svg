@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 1002" width="390" height="1002" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" role="img" aria-label="ObjectStack architecture"><defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8b949e"/></marker><marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e5532f"/></marker></defs>
+<rect width="390" height="1002" fill="#ffffff"/>
+<rect x="2" y="2" width="386" height="58" rx="10" fill="#ffffff" stroke="#d5dae1" stroke-width="1.25" />
+<path transform="translate(16 20) scale(0.9166666666666666)" d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16" fill="none" stroke="#e5532f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="50" y="27" font-size="17" font-weight="600" fill="#14161c" text-anchor="start">Your coding agent</text>
+<text x="50" y="48" font-size="14" font-weight="400" fill="#57606a" text-anchor="start">Claude Code, Cursor, others</text>
+<path d="M195 62V88" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="207" y="80" font-size="14" font-weight="400" fill="#57606a" text-anchor="start">writes</text>
+<rect x="2" y="96" width="386" height="232" rx="10" fill="#fff4f0" stroke="#ffb9a6" stroke-width="1.25" />
+<text x="16" y="124" font-size="19" font-weight="700" fill="#e5532f" text-anchor="start">One definition</text>
+<text x="16" y="145" font-size="14" font-weight="400" fill="#57606a" text-anchor="start">TypeScript in your repository</text>
+<rect x="14" y="158" width="178" height="34" rx="7" fill="#ffffff" stroke="#ffb9a6" stroke-width="1.25" />
+<text x="26" y="180" font-size="15" font-weight="500" fill="#14161c" text-anchor="start">Objects, relations</text>
+<rect x="198" y="158" width="178" height="34" rx="7" fill="#ffffff" stroke="#ffb9a6" stroke-width="1.25" />
+<text x="210" y="180" font-size="15" font-weight="500" fill="#14161c" text-anchor="start">Permissions</text>
+<rect x="14" y="199" width="178" height="34" rx="7" fill="#ffffff" stroke="#ffb9a6" stroke-width="1.25" />
+<text x="26" y="221" font-size="15" font-weight="500" fill="#14161c" text-anchor="start">Flows, approvals</text>
+<rect x="198" y="199" width="178" height="34" rx="7" fill="#ffffff" stroke="#ffb9a6" stroke-width="1.25" />
+<text x="210" y="221" font-size="15" font-weight="500" fill="#14161c" text-anchor="start">Actions</text>
+<rect x="14" y="240" width="178" height="34" rx="7" fill="#ffffff" stroke="#ffb9a6" stroke-width="1.25" />
+<text x="26" y="262" font-size="15" font-weight="500" fill="#14161c" text-anchor="start">Screens, dashboards</text>
+<rect x="198" y="240" width="178" height="34" rx="7" fill="#ffffff" stroke="#ffb9a6" stroke-width="1.25" />
+<text x="210" y="262" font-size="15" font-weight="500" fill="#14161c" text-anchor="start">Translations</text>
+<path transform="translate(14 290) scale(0.8333333333333334)" d="M4.500 12.500l5 5L20 7" fill="none" stroke="#e5532f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="40" y="305" font-size="14" font-weight="600" fill="#14161c" text-anchor="start">Validated before it runs</text>
+<path d="M14 330V501H26" fill="none" stroke="#e5532f" stroke-width="2" stroke-linejoin="round" marker-end="url(#b)"/>
+<text x="26" y="352" font-size="14" font-weight="600" fill="#e5532f" text-anchor="start">runs in</text>
+<rect x="34.0" y="366" width="112.66666666666667" height="82" rx="10" fill="#ffffff" stroke="#d5dae1" stroke-width="1.25" />
+<path transform="translate(80.33333333333334 375) scale(0.8333333333333334)" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0" fill="none" stroke="#14161c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="90.33333333333334" y="415" font-size="15" font-weight="600" fill="#14161c" text-anchor="middle">People</text>
+<text x="90.33333333333334" y="435" font-size="14" font-weight="400" fill="#57606a" text-anchor="middle">Console</text>
+<rect x="154.66666666666669" y="366" width="112.66666666666667" height="82" rx="10" fill="#ffffff" stroke="#d5dae1" stroke-width="1.25" />
+<path transform="translate(201.00000000000003 375) scale(0.8333333333333334)" d="M5 9h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1ZM12 9V4M9.5 4h5M9 13.5v2M15 13.5v2" fill="none" stroke="#14161c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="211.00000000000003" y="415" font-size="15" font-weight="600" fill="#14161c" text-anchor="middle">AI agents</text>
+<text x="211.00000000000003" y="435" font-size="14" font-weight="400" fill="#57606a" text-anchor="middle">MCP</text>
+<rect x="275.33333333333337" y="366" width="112.66666666666667" height="82" rx="10" fill="#ffffff" stroke="#d5dae1" stroke-width="1.25" />
+<path transform="translate(321.6666666666667 375) scale(0.8333333333333334)" d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0ZM12 17v4" fill="none" stroke="#14161c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="331.6666666666667" y="415" font-size="15" font-weight="600" fill="#14161c" text-anchor="middle">Systems</text>
+<text x="331.6666666666667" y="435" font-size="14" font-weight="400" fill="#57606a" text-anchor="middle">REST API</text>
+<rect x="34" y="478" width="354" height="368" rx="14" fill="#f6f7f9" stroke="#d5dae1" stroke-width="1.25" />
+<text x="48" y="506" font-size="16" font-weight="700" fill="#14161c" text-anchor="start">ObjectStack runtime</text>
+<text x="374" y="506" font-size="14" font-weight="400" fill="#57606a" text-anchor="end">Open source</text>
+<path d="M90.33333333333334 450V472" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M211.00000000000003 450V472" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M331.6666666666667 450V472" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="46" y="518" width="330" height="78" rx="9" fill="#14161c" />
+<path transform="translate(58 532) scale(0.8333333333333334)" d="M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1ZM8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="#ff8a6e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="88" y="544" font-size="15.5" font-weight="600" fill="#ffffff" text-anchor="start">Every request, the same checks</text>
+<text x="88" y="565" font-size="14" font-weight="400" fill="#c9ced6" text-anchor="start">Sign-in and SSO, permissions by</text>
+<text x="88" y="584" font-size="14" font-weight="400" fill="#c9ced6" text-anchor="start">role, row and field, audit</text>
+<rect x="46.0" y="604" width="161.0" height="72" rx="9" fill="#ffffff" stroke="#d5dae1" stroke-width="1.25" />
+<path transform="translate(56.0 612) scale(0.75)" d="M4 4h16v16H4ZM4 9.5h16M4 15h16M10 4v16" fill="none" stroke="#e5532f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80.0" y="627" font-size="15.5" font-weight="600" fill="#14161c" text-anchor="start">Records</text>
+<text x="56.0" y="648" font-size="13.5" font-weight="400" fill="#57606a" text-anchor="start">Validation, search,</text>
+<text x="56.0" y="666" font-size="13.5" font-weight="400" fill="#57606a" text-anchor="start">formulas, files</text>
+<rect x="215.0" y="604" width="161.0" height="72" rx="9" fill="#ffffff" stroke="#d5dae1" stroke-width="1.25" />
+<path transform="translate(225.0 612) scale(0.75)" d="M4 4h4v16H4ZM10 4h4v11h-4ZM16 4h4v7h-4Z" fill="none" stroke="#e5532f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="249.0" y="627" font-size="15.5" font-weight="600" fill="#14161c" text-anchor="start">Screens</text>
+<text x="225.0" y="648" font-size="13.5" font-weight="400" fill="#57606a" text-anchor="start">Lists, boards, forms,</text>
+<text x="225.0" y="666" font-size="13.5" font-weight="400" fill="#57606a" text-anchor="start">calendars, Gantt</text>
+<rect x="46.0" y="683" width="161.0" height="72" rx="9" fill="#ffffff" stroke="#d5dae1" stroke-width="1.25" />
+<path transform="translate(56.0 691) scale(0.75)" d="M4 4v16h16M8.5 16v-4M13 16V8M17.5 16v-6" fill="none" stroke="#e5532f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80.0" y="706" font-size="15.5" font-weight="600" fill="#14161c" text-anchor="start">Analytics</text>
+<text x="56.0" y="727" font-size="13.5" font-weight="400" fill="#57606a" text-anchor="start">Dashboards, reports,</text>
+<text x="56.0" y="745" font-size="13.5" font-weight="400" fill="#57606a" text-anchor="start">shared metrics</text>
+<rect x="215.0" y="683" width="161.0" height="72" rx="9" fill="#ffffff" stroke="#d5dae1" stroke-width="1.25" />
+<path transform="translate(225.0 691) scale(0.75)" d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM8 12.2l2.8 2.8L16 9.5" fill="none" stroke="#e5532f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="249.0" y="706" font-size="15.5" font-weight="600" fill="#14161c" text-anchor="start">Approvals</text>
+<text x="225.0" y="727" font-size="13.5" font-weight="400" fill="#57606a" text-anchor="start">Multi-step, group</text>
+<text x="225.0" y="745" font-size="13.5" font-weight="400" fill="#57606a" text-anchor="start">sign-off, escalation</text>
+<rect x="46.0" y="762" width="161.0" height="72" rx="9" fill="#ffffff" stroke="#d5dae1" stroke-width="1.25" />
+<path transform="translate(56.0 770) scale(0.75)" d="M4 4h6v6H4ZM14 14h6v6h-6ZM7 10v4a3 3 0 0 0 3 3h4" fill="none" stroke="#e5532f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80.0" y="785" font-size="15.5" font-weight="600" fill="#14161c" text-anchor="start">Automation</text>
+<text x="56.0" y="806" font-size="13.5" font-weight="400" fill="#57606a" text-anchor="start">Triggers, schedules,</text>
+<text x="56.0" y="824" font-size="13.5" font-weight="400" fill="#57606a" text-anchor="start">notifications</text>
+<rect x="215.0" y="762" width="161.0" height="72" rx="9" fill="#ffffff" stroke="#d5dae1" stroke-width="1.25" />
+<path transform="translate(225.0 770) scale(0.75)" d="M10 14a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7L12 6.300M14 10a4 4 0 0 0-5.700 0l-3.100 3.100a4 4 0 0 0 5.700 5.700L12 17.700" fill="none" stroke="#e5532f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="249.0" y="785" font-size="15.5" font-weight="600" fill="#14161c" text-anchor="start">Integrations</text>
+<text x="225.0" y="806" font-size="13.5" font-weight="400" fill="#57606a" text-anchor="start">Webhooks, import,</text>
+<text x="225.0" y="824" font-size="13.5" font-weight="400" fill="#57606a" text-anchor="start">export, connectors</text>
+<path d="M211.0 848V868" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="34" y="876" width="354" height="54" rx="10" fill="#ffffff" stroke="#d5dae1" stroke-width="1.25" />
+<path transform="translate(48 892) scale(0.9166666666666666)" d="M12 9c4.400 0 8-1.300 8-3s-3.600-3-8-3-8 1.300-8 3 3.600 3 8 3ZM4 6v12c0 1.700 3.600 3 8 3s8-1.300 8-3V6M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3" fill="none" stroke="#14161c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="899" font-size="16" font-weight="600" fill="#14161c" text-anchor="start">Your own database</text>
+<text x="80" y="919" font-size="14" font-weight="400" fill="#57606a" text-anchor="start">PostgreSQL, MySQL or SQLite</text>
+<rect x="2" y="946" width="386" height="54" rx="10" fill="none" stroke="#8b949e" stroke-width="1.25" stroke-dasharray="5 5"/>
+<text x="195" y="969" font-size="14" font-weight="600" fill="#14161c" text-anchor="middle">Commercial: ObjectOS Cloud and Enterprise</text>
+<text x="195" y="989" font-size="13.5" font-weight="400" fill="#57606a" text-anchor="middle">hosting, built-in AI assistant, support</text>
+</svg>

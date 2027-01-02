@@ -424,6 +424,11 @@ const ar = {
     nameHelp: "يظهر في رسائل الدعوة وفي صفحة الدعوة. وعند وجود عدة مؤسسات، تعرضه وحدة التحكم أيضًا.",
     logoHelp: "الشعار الخاص بالمؤسسة. أما شعار صفحة تسجيل الدخول وترويسة الصفحة الرئيسية فهو إعداد منفصل.",
     noLogo: "لا يوجد شعار",
+    openRecord: "فتح سجل المؤسسة",
+  },
+  // The Organization role column of Setup → Users (objectstack#48186).
+  usersList: {
+    organizationRole: "الدور في المؤسسة",
   },
 };
 

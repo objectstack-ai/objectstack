@@ -236,6 +236,10 @@ Notes on behaviour:
   **reference** is the whole class of fields whose stored value is another
   record's id, so a `user` person axis sorts by name too. Sorting by a measure
   (the common case) involves no label lookup and is unaffected.
+- A row split by a **reference** whose record the viewer may not read shows the
+  stored id, not the name, and sorts by that id. Declare
+  `referenceNameVisible: true` on the lookup or user field to show the name
+  there, as `$expand` does; the chart, its totals and its sort then all use it.
 - A `funnel` with no declared stage order falls back to sorting by value
   descending.
 

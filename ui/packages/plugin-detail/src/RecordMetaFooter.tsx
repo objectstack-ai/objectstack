@@ -276,7 +276,10 @@ export const RecordMetaFooter: React.FC<RecordMetaFooterProps> = ({
   const stripFields = drawnHighlightFields ?? deriveHighlightFields(objectSchema, null);
   const stripNamesOwner = stripFields.includes(OWNER_FIELD);
   const bodyDrawsOwner = bodyFields?.has(OWNER_FIELD) === true;
-  const owner = v3MetaLine && !stripNamesOwner && !bodyDrawsOwner ? actorOrNone(data[OWNER_FIELD]) : undefined;
+  // An owner the object declares hidden is not drawn by the body because of
+  // that, so the two rules above would name it here: it is left out as well.
+  const ownerHidden = objectSchema?.fields?.[OWNER_FIELD]?.hidden === true;
+  const owner = v3MetaLine && !ownerHidden && !stripNamesOwner && !bodyDrawsOwner ? actorOrNone(data[OWNER_FIELD]) : undefined;
   const recordId = v3MetaLine && hasCellValue(data.id) ? String(data.id) : undefined;
 
   if (!hasCreated && !hasUpdated && !owner && !recordId) return null;

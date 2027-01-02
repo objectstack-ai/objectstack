@@ -75,7 +75,8 @@ as `objectSchema`. A host that draws a highlight strip also passes
 `drawnHighlightFields`, the fields that strip actually draws: the meta line
 leaves the owner out only when that list carries `owner_id`, so a shorter strip
 (a phone's record header) never hides the owner from both places. Without it,
-the footer takes the object's declared `highlightFields` as the strip. A `record:details` node with a `dataSource` binding (below)
+the footer takes the object's declared `highlightFields` as the strip. An object
+that declares `owner_id` with `hidden: true` has no owner in the footer. A `record:details` node with a `dataSource` binding (below)
 shows a record the page does not, so it keeps its own footer.
 
 ### Record blocks without a record page (`dataSource`)

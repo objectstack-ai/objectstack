@@ -6634,8 +6634,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   ): Promise<{ request: ApprovalRequestRow }> {
     const actorId = await this.actors.resolveActor(input?.actorId, context);
     // Replaced by the account's own spelling once the target is admitted; a
-    // refusal names it as the caller wrote it.
-    let to = String(input?.to ?? '').trim();
+    // refusal names it as the caller wrote it (`written`).
+    const written = String(input?.to ?? '').trim();
+    let to = written;
     if (!to) throw new Error('VALIDATION_FAILED: `to` (new approver) is required');
     const raw = await this.loadPendingRow(requestId, context);
 
@@ -6645,7 +6646,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // The people this refuses are served to the picker beforehand, as
     // `viewer.reassign_refused_user_ids` (`reassignRefusedUserIdsOf`).
     const refuseAlreadyPending = async (): Promise<void> => {
-      if (pending.includes(to)) throw await this.alreadyPendingRefusal(to, context);
+      if (pending.includes(to)) throw await this.alreadyPendingRefusal(to, written, context);
     };
     await refuseAlreadyPending();
     const bySystem = context.isSystem === true;
@@ -6715,12 +6716,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // AFTER the authorization branches above, so a caller who may not move
     // this slot learns nothing about the directory from the answer.
     await this.assertReassignTargetResolves(to, raw);
-    await this.assertReassignTargetIsNotSubmitter(raw, to, viaOverride, context);
-    await this.assertReassignTargetIsNotExcluded(raw, to, context);
-    // An email is stored in the spelling of the account it names, which every
-    // reader of the slot compares by exact text, and the slate may hold that
-    // account already.
+    // An email or a user id is stored in the spelling of the account it names,
+    // which every reader of the slot compares by exact text: the two questions
+    // below read it so, and the slate may hold that account already.
     to = await this.holders.storedSlotAddress(to);
+    await this.assertReassignTargetIsNotSubmitter(raw, to, written, viaOverride, context);
+    await this.assertReassignTargetIsNotExcluded(raw, to, written, context);
     await refuseAlreadyPending();
     const next = movesSlot ? pending.map(a => (a === from ? to : a)) : [to];
     const now = this.clock.now().toISOString();
@@ -6805,15 +6806,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * The refusal of a reassign to somebody already on the slate. Beside the
    * English `message`, the administrator's half in their language as the
    * error's `userMessage`: the person by display name, never an id or an
-   * address, a position by its label.
+   * address, a position by its label. `to` is the slot, `written` the spelling
+   * the caller gave, which the message names.
    */
-  private async alreadyPendingRefusal(to: string, context: ExecutionContext): Promise<Error> {
+  private async alreadyPendingRefusal(to: string, written: string, context: ExecutionContext): Promise<Error> {
     const reader = this.display.readerLabels(context);
     const position = addressedPosition(to);
     const target = position !== undefined
       ? { position: (await this.display.notePositionLabels([position], reader)).get(position) ?? position }
       : { person: to.includes(':') ? undefined : (await this.display.resolveUserNames([to])).get(to) };
-    const err = new Error(`VALIDATION_FAILED: '${to}' is already a pending approver`) as Error & { userMessage?: string };
+    const err = new Error(`VALIDATION_FAILED: '${written}' is already a pending approver`) as Error & { userMessage?: string };
     err.userMessage = reassignAlreadyPendingUserMessage(target, reader?.sentence);
     return err;
   }
@@ -6876,6 +6878,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * for a position: there the submitter is one holder among others on a slate
    * someone else chose, which is `excludeSubmitter`'s question.
    *
+   * `to` is the target as the slot would store it, `written` the caller's
+   * spelling, which the messages name.
+   *
    * An email target is compared with the submitter's in any letter case
    * ({@link slotsName}), as `resolveActor` admits a named email
    * ({@link ApprovalActors.callerHasEmail}), so no spelling of the
@@ -6884,6 +6889,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private async assertReassignTargetIsNotSubmitter(
     raw: any,
     to: string,
+    written: string,
     viaOverride: boolean,
     context: ExecutionContext,
   ): Promise<void> {
@@ -6923,7 +6929,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         ? `the only holder of position '${position}' in this request's organization is`
         : 'it names';
       await refuse('excludeSubmitter',
-        `VALIDATION_FAILED: cannot reassign to '${to}' — ${named} the request's submitter, and this approval `
+        `VALIDATION_FAILED: cannot reassign to '${written}' — ${named} the request's submitter, and this approval `
         + `step sets excludeSubmitter, so the submitter cannot approve it. The request and its approvers are `
         + `unchanged. Reassign to someone else.`,
       );
@@ -6940,7 +6946,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         : slotsName(acting, to);
       if (canTake) {
         await refuse('overrideOwnRequest',
-          `VALIDATION_FAILED: cannot reassign to '${to}' — ${position !== undefined
+          `VALIDATION_FAILED: cannot reassign to '${written}' — ${position !== undefined
             ? `the request's submitter holds position '${position}'`
             : "it names the request's submitter"}, and a reassign the submitter makes through the administrator `
           + `override never hands their own request to a slot they can take. The request and its approvers are `
@@ -6953,7 +6959,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       ? `the only holder of position '${position}' in this request's organization is`
       : 'it names';
     await refuse('override',
-      `VALIDATION_FAILED: cannot reassign to '${to}' — ${named} the request's submitter, and a reassign made `
+      `VALIDATION_FAILED: cannot reassign to '${written}' — ${named} the request's submitter, and a reassign made `
       + `through the administrator override never hands a request to the person who submitted it. The request `
       + `and its approvers are unchanged. Reassign to someone else.`,
     );
@@ -6966,7 +6972,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * the step excludes them too. Who may reassign makes no difference: the
    * override hands these people a slot no more than an approver does.
    */
-  private async assertReassignTargetIsNotExcluded(raw: any, to: string, context: ExecutionContext): Promise<void> {
+  private async assertReassignTargetIsNotExcluded(raw: any, to: string, written: string, context: ExecutionContext): Promise<void> {
     const excluded = await slotsOfUsers(this.excludedUsersDeps, excludedUserIdsOf(raw));
     if (!excluded.length) return;
     const position = addressedPosition(to);
@@ -6983,7 +6989,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       ? { position: (await this.display.notePositionLabels([position], reader)).get(position) ?? position }
       : { person: (await this.display.resolveUserNames([to])).get(to) };
     const err = new Error(
-      `VALIDATION_FAILED: cannot reassign to '${to}' — ${position !== undefined
+      `VALIDATION_FAILED: cannot reassign to '${written}' — ${position !== undefined
         ? `everyone who holds position '${position}' in this request's organization is`
         : 'it names'} somebody this approval step keeps from approving (excludeUsersInFields). The request and its `
       + 'approvers are unchanged. Reassign to someone else.',
@@ -9101,9 +9107,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       ? await this.holders.reassignTargetRefusal(escalateTo!, raw.organization_id ?? null, subjectOfRequest(raw))
       : undefined;
     if (unresolved !== undefined) escalatees = [];
-    // An email names its account in any letter case, and the slot stores the
-    // account's own spelling, as a reassign's does.
-    else if (action === 'reassign' && literalTarget) escalatees = [await this.holders.storedSlotAddress(escalateTo!)];
+    // An email or a user id names its account: a slot stores the
+    // account's own spelling, as a reassign's does, and a notice finds the
+    // person by it.
+    else if (literalTarget) escalatees = [await this.holders.storedSlotAddress(escalateTo!)];
     // [#25573] A step that sets `excludeSubmitter: true` is never escalated
     // onto its submitter: they are left off the new slate (a position they
     // hold with others hands the slot to the others), and a target that is

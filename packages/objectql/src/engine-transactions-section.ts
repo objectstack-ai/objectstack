@@ -36,6 +36,7 @@ import { rollbackFailedRefusal, rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
 import { beginUnit } from './begin-unit.js';
 import { warmContextTimezone } from './context-timezone.js';
+import { markOpened, markRolledBack } from './unit-rollback.js';
 import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
 import { drainAwaitedRuns, drainBeforeCommit, isDetachedUnitHandle, isStoodInFor, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
 import { isClosedTrioHandle, trioTransactionScopeOf } from './engine-execute-transactions.js';
@@ -129,6 +130,7 @@ export class TransactionsSectionFacet {
       if (drv.commit) await drv.commit(trx);
       else if (drv.commitTransaction) await drv.commitTransaction(trx);
     } catch (err) {
+      markRolledBack(trx); // [#48296] A commit that failed comes here too.
       let rollbackFailed = false;
       try {
         if (drv.rollback) await drv.rollback(trx);
@@ -195,13 +197,21 @@ export class TransactionsSectionFacet {
    * here once `body` has answered, with the unit still published, so its writes
    * ride the unit like the body's. Its throw is the body's; a body that threw
    * leaves it unrun.
+   *
+   * [#48296] Only a unit that COMMITS leaves such work to go on by itself. Of one
+   * that rolls back, a write still under way is refused (`unit-rollback.ts`).
    */
   static runOpenedUnit<T>(this: Pick<TransactionsSectionHost, 'newTransactionScope' | 'openedUnits' | 'txStore'>, trx: unknown, owner: IDataDriver, body: () => Promise<T>, commitQueue?: UnitCommitQueue): Promise<T> {
     const entry: { transaction: unknown; scope?: TransactionScope; commitQueue?: UnitCommitQueue } =
       { transaction: trx, scope: this.newTransactionScope(owner), ...(commitQueue ? { commitQueue } : {}) };
     if (trx !== null && (typeof trx === 'object' || typeof trx === 'function')) this.openedUnits.set(trx, entry);
+    markOpened(trx);
     const whole = async (): Promise<T> => { const result = await body(); await drainBeforeCommit(commitQueue); return result; };
-    return this.txStore.run(entry, whole).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
+    // [#48296] A body that threw is rolled back. That is known here, where the entry is
+    // emptied: a write still under way must not find the unit closed and not know why.
+    return this.txStore.run(entry, whole)
+      .catch((error: unknown) => { markRolledBack(trx); throw error; })
+      .finally(() => { entry.transaction = undefined; entry.scope = undefined; });
   }
 
   /**

@@ -361,9 +361,11 @@
  * ## The one row that reorders the merge queue — `pr_enqueue_front`
  *
  * `enqueuePullRequest(input: { pullRequestId, jump: true, expectedHeadOid })`
- * puts a pull at the FRONT of its base's merge queue. Whether it also moves a
- * pull that is ALREADY queued is NOT MEASURED until the first live stroke on
- * one; if GitHub refuses that case, the row reads FAILED. Jumping rebuilds every merge group behind it (GitHub's
+ * puts a pull at the FRONT of its base's merge queue. It does not move a pull
+ * that is ALREADY queued: GitHub answers "Pull request is already in the
+ * queue", nothing changes and the row reads FAILED (read on #48385 in relay run
+ * 53286353205, 2027-01-02). So the front is asked for with the enqueue
+ * itself, while the pull is not queued. Jumping rebuilds every merge group behind it (GitHub's
  * own documentation of the option), and it is an ADDITIONAL repository
  * permission above write ("Jump to the front of the queue", a custom-role
  * permission an admin holds by default), so the row is fenced like
@@ -401,8 +403,8 @@
  * and the action LANDS only on `enqueueFrontReadBack` — the pull's entry
  * listed with `jump` true and no entry ahead of it. An entry listed without
  * the jump, or behind another, is a FAILED action whose sentence says the
- * pull IS queued and was not jumped (⛔ never re-sent: a second send meets
- * nothing the fences refuse, and would rebuild the groups again). GraphQL
+ * pull IS queued and was not jumped (⛔ never re-sent: GitHub refuses a pull
+ * that is already queued, above). GraphQL
  * errors — "Resource not accessible by integration" is the grant missing —
  * are a FAILED action with nothing changed. The queue read is a GraphQL
  * query, a read: unpaced, like every GET. WHEN a seat may send the stroke is

@@ -15,14 +15,19 @@
  * `setup.write`) are the declaration's. No other action of the object is
  * offered here.
  *
+ * "Open organization record" leads to the record itself, where the fields and
+ * actions a package adds to the object are (objectstack#48186).
+ *
  * The values are the auth provider's active organization, which follows a
  * rename by itself. `onRenamed` lets the page read its settings again: an
  * unsaved legal name shows the organization's name.
  */
 
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { DeclaredActionsBar, useMetadataItem } from '@object-ui/app-shell';
 import { useAuth } from '@object-ui/auth';
+import { Button } from '@object-ui/components';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
 
@@ -54,20 +59,27 @@ export function CompanyOrganizationSection({ onRenamed }: { onRenamed: () => voi
   if (!activeOrganization || words.status !== 'ready') return null;
 
   const label = (field: string) => fieldLabel(ORGANIZATION_OBJECT, field, definition?.fields?.[field]?.label ?? field);
-  const { name, slug, logo } = activeOrganization;
+  const { id, name, slug, logo } = activeOrganization;
   return (
     <section className="mt-6 divide-y first:mt-0" aria-labelledby="company-organization-title" data-testid="company-organization">
       <div className="flex flex-wrap items-center justify-between gap-2 pt-6 pb-3">
         <h3 id="company-organization-title" className="text-sm font-semibold tracking-tight text-foreground/90">
           {t('companyOrganization.title')}
         </h3>
-        <DeclaredActionsBar
-          objectName={ORGANIZATION_OBJECT}
-          record={activeOrganization}
-          location="record_page"
-          actions={rename as never}
-          onDone={onRenamed}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" size="sm" className="h-11 sm:h-9">
+            <Link to={`/apps/setup/${ORGANIZATION_OBJECT}/record/${encodeURIComponent(id)}`} data-testid="company-organization-record">
+              {t('companyOrganization.openRecord')}
+            </Link>
+          </Button>
+          <DeclaredActionsBar
+            objectName={ORGANIZATION_OBJECT}
+            record={activeOrganization}
+            location="record_page"
+            actions={rename as never}
+            onDone={onRenamed}
+          />
+        </div>
       </div>
       <dl className="divide-y">
         <Row label={label('name')} help={t('companyOrganization.nameHelp')} testId="company-organization-name">
