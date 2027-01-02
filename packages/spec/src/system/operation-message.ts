@@ -33,6 +33,7 @@
  * | Key | The user's situation | What they can do |
  * |---|---|---|
  * | `permission_denied` | their permissions do not cover this action, on this object, at all | ask an administrator |
+ * | `agent_private_object` | they could do this themselves, but asked an assistant connected through a browser sign-in, and the object is marked private, which that connection never reaches | use the app itself |
  * | `cascade_delete_denied` / `cascade_delete_denied_opaque` | they may delete this record, but not the related records its delete removes with it | ask an administrator for access to those records |
  * | `record_access_denied` | they may work with this kind of record, but not with THIS one | ask its owner, or an administrator |
  * | `record_change_not_allowed` | they may edit this record, but not into the state they just asked for | change what they entered |
@@ -575,6 +576,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   en: {
     permission_denied:
       'You do not have permission to perform this action. Contact your administrator if you need access.',
+    agent_private_object:
+      'This app marks these records as private. An assistant connected through a browser sign-in cannot read or change them, even for a person who can. Use the app itself for these records.',
     docs_sign_in_required: 'This documentation requires sign-in',
     docs_permission_set_required: 'This documentation is limited to holders of a permission set you do not have',
     docs_capability_required: 'This documentation is limited to holders of a capability you do not have',
@@ -825,6 +828,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   },
   'zh-CN': {
     permission_denied: '您没有执行此操作的权限，如需访问请联系管理员。',
+    agent_private_object:
+      '此应用将这些记录标记为私有。通过浏览器登录连接的助手无法读取或修改它们，即使您本人可以。请直接在应用中处理这些记录。',
     docs_sign_in_required: '请先登录再阅读这份文档。',
     docs_permission_set_required: '只有拥有指定权限集的人才能阅读这份文档，您没有该权限集。',
     docs_capability_required: '只有拥有指定能力的人才能阅读这份文档，您没有该能力。',
@@ -1012,6 +1017,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   },
   'ja-JP': {
     permission_denied: 'この操作を実行する権限がありません。アクセスが必要な場合は管理者にお問い合わせください。',
+    agent_private_object:
+      'このアプリでは、これらのレコードは非公開に設定されています。ブラウザーのサインインで接続したアシスタントは、ご本人に権限があっても、読み取りも変更もできません。これらのレコードはアプリで直接操作してください。',
     docs_sign_in_required: 'このドキュメントを読むにはサインインしてください。',
     docs_permission_set_required:
       'このドキュメントを読めるのは、指定された権限セットを持つ人のみです。その権限セットが付与されていません。',
@@ -1253,6 +1260,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   'es-ES': {
     permission_denied:
       'No tiene permiso para realizar esta acción. Póngase en contacto con su administrador si necesita acceso.',
+    agent_private_object:
+      'Esta aplicación marca estos registros como privados. Un asistente conectado mediante un inicio de sesión en el navegador no puede leerlos ni modificarlos, aunque la persona sí pueda. Use la propia aplicación para estos registros.',
     docs_sign_in_required: 'Inicie sesión para leer esta documentación.',
     docs_permission_set_required:
       'Solo pueden leer esta documentación quienes tienen un conjunto de permisos determinado, y usted no lo tiene.',
@@ -1508,6 +1517,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   },
   'zh-Hant': {
     permission_denied: '您沒有執行此操作的權限，如需存取請聯絡管理員。',
+    agent_private_object:
+      '此應用程式將這些記錄標記為私人。透過瀏覽器登入連接的助理無法讀取或修改它們，即使您本人可以。請直接在應用程式中處理這些記錄。',
     docs_sign_in_required: '請先登入再閱讀這份文件。',
     docs_permission_set_required: '只有擁有指定權限集的人才能閱讀這份文件，您沒有該權限集。',
     docs_capability_required: '只有擁有指定能力的人才能閱讀這份文件，您沒有該能力。',
@@ -1674,6 +1685,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   },
   ar: {
     permission_denied: 'ليس لديك إذن لتنفيذ هذا الإجراء. تواصل مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    agent_private_object:
+      'يضع هذا التطبيق علامة «خاص» على هذه السجلات. لا يمكن لمساعد متصل عبر تسجيل الدخول من المتصفح قراءتها أو تغييرها، حتى لو كان الشخص نفسه يستطيع ذلك. استخدم التطبيق نفسه للعمل على هذه السجلات.',
     docs_sign_in_required: 'سجّل الدخول لقراءة هذه الوثائق.',
     docs_permission_set_required: 'لا يمكن قراءة هذه الوثائق إلا لمن لديه مجموعة أذونات محددة، وهي ليست لديك.',
     docs_capability_required: 'لا يمكن قراءة هذه الوثائق إلا لمن لديه قدرة محددة، وهي ليست لديك.',
@@ -1901,6 +1914,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   fr: {
     permission_denied:
       'Vous n’avez pas l’autorisation d’effectuer cette action. Contactez votre administrateur si vous avez besoin d’y accéder.',
+    agent_private_object:
+      'Cette application marque ces enregistrements comme privés. Un assistant connecté par une authentification dans le navigateur ne peut ni les lire ni les modifier, même pour une personne qui le peut. Utilisez l’application elle-même pour ces enregistrements.',
     docs_sign_in_required: 'Connectez-vous pour lire cette documentation.',
     docs_permission_set_required:
       'Cette documentation est réservée aux personnes qui ont un ensemble d’autorisations donné, et vous ne l’avez pas.',
@@ -2156,6 +2171,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   'pt-BR': {
     permission_denied:
       'Você não tem permissão para realizar esta ação. Entre em contato com o administrador se precisar de acesso.',
+    agent_private_object:
+      'Este aplicativo marca estes registros como privados. Um assistente conectado por login no navegador não pode lê-los nem alterá-los, mesmo para uma pessoa que pode. Use o próprio aplicativo para estes registros.',
     docs_sign_in_required: 'Entre na sua conta para ler esta documentação.',
     docs_permission_set_required:
       'Somente quem tem um determinado conjunto de permissões pode ler esta documentação, e você não o tem.',
@@ -2410,6 +2427,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   },
   ru: {
     permission_denied: 'У вас нет прав на это действие. Если вам нужен доступ, обратитесь к администратору.',
+    agent_private_object:
+      'Это приложение помечает эти записи как закрытые. Помощник, подключённый через вход в браузере, не может читать или изменять их, даже если это может сам человек. Работайте с этими записями в самом приложении.',
     docs_sign_in_required: 'Войдите, чтобы прочитать эту документацию.',
     docs_permission_set_required:
       'Эту документацию могут читать только те, у кого есть определённый набор разрешений, а у вас его нет.',
@@ -2661,6 +2680,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   de: {
     permission_denied:
       'Sie haben keine Berechtigung, diese Aktion auszuführen. Wenden Sie sich an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    agent_private_object:
+      'Diese App kennzeichnet diese Datensätze als privat. Ein Assistent, der über eine Anmeldung im Browser verbunden ist, kann sie weder lesen noch ändern, auch nicht für eine Person, die es darf. Verwenden Sie für diese Datensätze die App selbst.',
     docs_sign_in_required: 'Melden Sie sich an, um diese Dokumentation zu lesen.',
     docs_permission_set_required:
       'Diese Dokumentation können nur Personen mit einem bestimmten Berechtigungssatz lesen, und Sie haben ihn nicht.',
@@ -2917,6 +2938,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
   },
   ko: {
     permission_denied: '이 작업을 수행할 권한이 없습니다. 액세스가 필요하면 관리자에게 문의하세요.',
+    agent_private_object:
+      '이 앱은 이 레코드를 비공개로 표시합니다. 브라우저 로그인으로 연결된 어시스턴트는 본인에게 권한이 있더라도 이 레코드를 읽거나 변경할 수 없습니다. 이 레코드는 앱에서 직접 처리하세요.',
     docs_sign_in_required: '이 문서를 읽으려면 로그인하세요.',
     docs_permission_set_required: '이 문서는 특정 권한 세트가 있는 사람만 읽을 수 있으며, 귀하에게는 그 권한 세트가 없습니다.',
     docs_capability_required: '이 문서는 특정 시스템 권한이 있는 사람만 읽을 수 있으며, 귀하에게는 그 시스템 권한이 없습니다.',

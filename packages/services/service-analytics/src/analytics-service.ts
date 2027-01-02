@@ -3896,6 +3896,31 @@ export class AnalyticsService implements IAnalyticsService {
   }
 
   /**
+   * The objects behind `dataset` whose read grant refuses the caller in
+   * `context`, for a dataset that is refused for that reason alone: it
+   * compiles, every object behind it is served, and each grant was judged.
+   * Empty in every other state, a dataset refused for every caller among them.
+   * It asks what {@link admitDatasetCatalogEntry} asked, which answers one
+   * "not admitted" for all of them.
+   *
+   * @internal For the dataset tools' "not found" answer (`dataset-tools.ts`).
+   */
+  async readRefusedObjectsOf(dataset: Dataset, context?: ExecutionContext): Promise<string[]> {
+    const mayRead = this.readAdmissionProvider;
+    if (!mayRead) return [];
+    try {
+      this.assertDatasetFieldsJudgeable(dataset, context);
+      const objects = [...this.cubeObjects(this.compile(dataset).cube)];
+      this.assertQueryObjectsExposed(objects);
+      const refused: string[] = [];
+      for (const object of objects) if (!(await mayRead(object, context))) refused.push(object);
+      return refused;
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * [ADR-0149 D2] The author-surface report for a dataset or member the
    * catalogue leaves out for EVERY caller: logged once per name, at `warn`
    * (a functional degradation — the member is missing from the AI's

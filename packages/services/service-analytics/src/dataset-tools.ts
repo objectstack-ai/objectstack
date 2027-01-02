@@ -334,6 +334,12 @@ export interface DatasetToolsDeps {
    * The bridge's ADR-0090 D10 probe for the dataset's base object. Optional:
    * without it the answer carries no narrowing statement, as `query_records`
    * on a bridge that omits it. A throw is read as "cannot say".
+   *
+   * Asked too of each object that refuses this caller behind a dataset it may
+   * not query. A `statement` there is the whole answer in place of "not
+   * found", so a host gives one only where the person an assistant acts for
+   * could read that object, and the assistant's ceiling alone closes it. Any
+   * other answer keeps "not found", the answer of a made-up name.
    */
   readonly diagnoseDelegation?: DatasetToolDelegationProbe;
   /**
@@ -776,6 +782,30 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     };
   }
 
+  /**
+   * The sentence a dataset that exists may be answered with in place of "not
+   * found": the one the host's {@link DatasetToolsDeps.diagnoseDelegation}
+   * gives for EVERY object behind it that refuses this caller. The host gives
+   * one only where the person behind an assistant could read the object and the
+   * assistant's ceiling alone closes it, so a dataset with one object the
+   * person may not read stays "not found", as a made-up name is.
+   */
+  async function closedToAssistant(
+    service: AnalyticsService,
+    hidden: readonly Dataset[],
+    context: ExecutionContext | undefined,
+  ): Promise<string | undefined> {
+    const probe = deps.diagnoseDelegation;
+    if (!probe) return undefined;
+    for (const dataset of hidden) {
+      const refused = await service.readRefusedObjectsOf(dataset, context);
+      const answers = await Promise.all(refused.map((object) => probe(object, context).catch(() => undefined)));
+      const statements = answers.flatMap((answer) => (answer?.narrowed && answer.statement ? [answer.statement] : []));
+      if (statements.length > 0 && statements.length === refused.length) return statements[0];
+    }
+    return undefined;
+  }
+
   async function queryDataset(input: unknown, context?: ExecutionContext): Promise<QueryDatasetOutput> {
     const service = wiredService(deps.analytics);
     const parsed = QueryDatasetInputSchema.safeParse(input);
@@ -814,6 +844,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     // every caller, so it is admitted to none.
     const admitted = new Map<string | null, Dataset>();
     const admissions = new Map<Dataset, Extract<DatasetCatalogAdmission, { admitted: true }>>();
+    const notAdmitted: Dataset[] = [];
     let unresolved = false;
     for (const [holder, candidate] of savedHoldersOf(loaded, datasetName)) {
       if (candidate === undefined) continue;
@@ -822,6 +853,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
         admitted.set(holder, candidate);
         admissions.set(candidate, admission);
       } else if (admission.unresolved) unresolved = true;
+      else notAdmitted.push(candidate);
     }
     // A holder whose admission could not be judged may be one the caller can
     // query: with fewer than two admitted, whether the answer is that holder,
@@ -847,7 +879,10 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
       );
     }
     const dataset = resolveAdmittedDataset(admitted, datasetName);
-    if (!dataset) throw notFound();
+    if (!dataset) {
+      const reason = await closedToAssistant(service, notAdmitted, context);
+      throw reason === undefined ? notFound() : refusal('NOT_FOUND', 404, reason);
+    }
     // [ADR-0149] Judged against the dataset it resolved, before anything is
     // read: a member it does not declare is refused, never minted.
     assertDeclaredMembers(dataset, raw.selection, admissions.get(dataset));

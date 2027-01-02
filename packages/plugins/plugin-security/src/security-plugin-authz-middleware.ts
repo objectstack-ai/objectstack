@@ -165,6 +165,7 @@ import {
   queueOrganizationOf,
   writesQueue,
 } from './ownership-queue-gate.js';
+import { AGENT_PRIVATE_OBJECT_REASON, closedByAgentCeilingAlone } from './agent-private-object.js';
 import { assertEngineOwnedWriteAllowed, fieldsBesideReferentialWrite, isBareReferentialWrite } from './system-write-guard.js';
 import {
   hasEmptyOwner,
@@ -315,8 +316,9 @@ function denialLocaleOf(
 }
 
 /**
- * The catalog keys this middleware renders. The first three are the `message`
- * of the gates #7414 / #7451 localized; the rest are the `userMessage` of the
+ * The catalog keys this middleware renders. The first four are the `message`
+ * of the gates #7414 / #7451 localized (`agent_private_object` is the object
+ * grant's second sentence, `agent-private-object.ts`); the rest are the `userMessage` of the
  * owner-anchor, queue, company-move, field-write and master-detail write refusals, the
  * unreadable-field refusals and the delegated-administration scope
  * refusal ({@link withUserMessage}); the last two are the list rules `field_edit_denied`'s `{{fields}}` is spelled by
@@ -324,6 +326,7 @@ function denialLocaleOf(
  */
 type UserFacingDenialKey =
   | 'permission_denied'
+  | 'agent_private_object'
   | 'record_access_denied'
   | 'record_change_not_allowed'
   | 'record_owner_change_denied'
@@ -1575,9 +1578,26 @@ export function registerAuthzMiddleware(
           positions,
           userId: opCtx.context?.userId ?? 'unknown',
         });
+        // An assistant is told why where its ceiling alone is what closes the
+        // object, and only there (`agent-private-object.ts`): the sentence
+        // changes and `details.reason` marks it, the code and the status stay.
+        const agentCeilingAlone = closedByAgentCeilingAlone(this.permissionEvaluator, {
+          operation: opCtx.operation,
+          object: opCtx.object,
+          isPrivate: secMeta.isPrivate,
+          readCapabilities: requiredCapsForOperation(secMeta.requiredPermissions, 'find'),
+          permissionSets,
+          delegatorSets,
+        });
         return new PermissionDeniedError(
-          userFacingDenialMessage(ctx, 'permission_denied', denialLocalesOf(opCtx.context)),
-          { operation: opCtx.operation, object: opCtx.object, positions, permissionSets: explicitPermissionSets },
+          userFacingDenialMessage(ctx, agentCeilingAlone ? 'agent_private_object' : 'permission_denied', denialLocalesOf(opCtx.context)),
+          {
+            operation: opCtx.operation,
+            object: opCtx.object,
+            positions,
+            permissionSets: explicitPermissionSets,
+            ...(agentCeilingAlone ? { reason: AGENT_PRIVATE_OBJECT_REASON } : {}),
+          },
           developerMessage,
         );
       };
