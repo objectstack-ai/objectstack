@@ -131,7 +131,7 @@ const en = {
         purgeErrors_other: '{{count}} sample records are left, because they could not be deleted.',
         purgeConfirmHosted: 'Delete this app\'s sample data? Records people added, and sample records somebody changed, are kept. The sample data cannot be loaded again from this page.',
         purgeDenied: 'You may not purge sample data here, or you have no active organization. Nothing was deleted.',
-        purgeNotReady: 'This environment cannot purge the sample data right now. Nothing was deleted.',
+        purgeNotReady: 'This system cannot purge the sample data right now. Nothing was deleted.',
         purgeUnfinished: 'The purge did not finish, and some sample records may be deleted. Reload this page to see what is left.',
         sampleDataBannerTitle: '"{{name}}" has sample data.',
         sampleDataBannerMessage: 'It is there so you can see the app working. Clear it when you start using the app for real.',

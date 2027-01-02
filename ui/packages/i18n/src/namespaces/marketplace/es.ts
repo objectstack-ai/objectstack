@@ -184,7 +184,7 @@ const es = {
       purgeErrors_other: 'Quedan {{count}} registros de ejemplo, porque no se pudieron eliminar.',
       purgeConfirmHosted: '¿Eliminar los datos de ejemplo de esta aplicación? Se conservan los registros añadidos por los usuarios y los registros de ejemplo que alguien modificó. Los datos de ejemplo no se pueden volver a cargar desde esta página.',
       purgeDenied: 'No tiene permiso para eliminar datos de ejemplo aquí, o no tiene una organización activa. No se eliminó nada.',
-      purgeNotReady: 'Este entorno no puede eliminar los datos de ejemplo en este momento. No se eliminó nada.',
+      purgeNotReady: 'Este sistema no puede eliminar los datos de ejemplo en este momento. No se eliminó nada.',
       purgeUnfinished: 'La eliminación no terminó y es posible que algunos registros de ejemplo ya no estén. Vuelva a cargar esta página para ver lo que queda.',
       sampleDataBannerTitle: '"{{name}}" tiene datos de ejemplo.',
       sampleDataBannerMessage: 'Están ahí para que vea la aplicación en funcionamiento. Elimínelos cuando empiece a usarla de verdad.',

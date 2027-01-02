@@ -1685,7 +1685,8 @@ function MarketplacePackagePageBody() {
     purgeConfirm?.target === 'cloud'
       ? t('marketplace.detail.purgeConfirmCloud')
       : purgeConfirm?.target === 'hosted'
-        ? t('marketplace.detail.purgeConfirmHosted')
+        // With nothing to delete the button is off, so nothing is asked.
+        ? (purgeConfirmHosted?.count ?? 0) > 0 && t('marketplace.detail.purgeConfirmHosted')
         : t('marketplace.detail.purgeConfirm'),
   ].filter((line): line is string => typeof line === 'string');
   // objectstack#39798 — sample data deliberately not loaded, with the one-click load.

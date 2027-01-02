@@ -184,7 +184,7 @@ const pt = {
       purgeErrors_other: 'Restam {{count}} registros de exemplo, porque não foi possível excluí-los.',
       purgeConfirmHosted: 'Excluir os dados de exemplo deste aplicativo? Os registros adicionados por usuários e os registros de exemplo que alguém alterou são mantidos. Os dados de exemplo não podem ser carregados novamente a partir desta página.',
       purgeDenied: 'Você não tem permissão para excluir dados de exemplo aqui ou não tem uma organização ativa. Nada foi excluído.',
-      purgeNotReady: 'Este ambiente não pode excluir os dados de exemplo no momento. Nada foi excluído.',
+      purgeNotReady: 'Este sistema não pode excluir os dados de exemplo no momento. Nada foi excluído.',
       purgeUnfinished: 'A exclusão não foi concluída, e alguns registros de exemplo podem ter sido excluídos. Recarregue esta página para ver o que resta.',
       sampleDataBannerTitle: '"{{name}}" tem dados de exemplo.',
       sampleDataBannerMessage: 'Eles estão lá para você ver o aplicativo funcionando. Remova-os quando começar a usá-lo de verdade.',

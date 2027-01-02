@@ -133,7 +133,7 @@ const zh = {
         purgeErrors_other: '{{count}} 条示例记录未能删除，仍留在这里。',
         purgeConfirmHosted: '删除此应用的示例数据？用户添加的记录，以及有人修改过的示例记录，都会保留。删除后无法在此页面重新加载示例数据。',
         purgeDenied: '您没有在此清除示例数据的权限，或者没有选择组织。没有删除任何记录。',
-        purgeNotReady: '此环境目前无法清除示例数据。没有删除任何记录。',
+        purgeNotReady: '系统目前无法清除示例数据。没有删除任何记录。',
         purgeUnfinished: '清除没有完成，可能已删除部分示例记录。请重新加载此页面，查看还剩多少。',
         sampleDataBannerTitle: '"{{name}}" 中有示例数据。',
         sampleDataBannerMessage: '这些数据用于查看应用效果，正式使用前可以清除。',

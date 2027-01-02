@@ -42,6 +42,7 @@ const getMarketplacePackage = vi.fn();
 const getCloudInstallationInfo = vi.fn();
 
 vi.mock('../marketplaceApi', () => ({
+  countHostedSampleData: async () => null,
   getMarketplacePackage: (...a: unknown[]) => getMarketplacePackage(...a),
   getCloudInstallationInfo: (...a: unknown[]) => getCloudInstallationInfo(...a),
   listLocalInstalls: async () => [],

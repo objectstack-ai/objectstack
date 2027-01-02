@@ -96,6 +96,7 @@ const server = {
 const serving = () => server.installedAt !== null && clock.now - server.installedAt >= server.rebuildMs;
 
 vi.mock('../marketplaceApi', () => ({
+  countHostedSampleData: async () => null,
   getMarketplacePackage: async () => PACKAGE,
   // The environment holds 1.0.0 before the install, so the page offers the update.
   getCloudInstallationInfo: async () => ({ installationId: 'inst_1', version: '1.0.0', withSampleData: false }),

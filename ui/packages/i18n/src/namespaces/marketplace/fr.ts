@@ -184,7 +184,7 @@ const fr = {
       purgeErrors_other: 'Il reste {{count}} enregistrements d\'exemple, car la suppression a échoué.',
       purgeConfirmHosted: 'Supprimer les données d\'exemple de cette application ? Les enregistrements ajoutés par les utilisateurs et les enregistrements d\'exemple modifiés sont conservés. Les données d\'exemple ne peuvent pas être rechargées depuis cette page.',
       purgeDenied: 'Vous n\'êtes pas autorisé à supprimer les données d\'exemple ici, ou vous n\'avez pas d\'organisation active. Rien n\'a été supprimé.',
-      purgeNotReady: 'Cet environnement ne peut pas supprimer les données d\'exemple pour l\'instant. Rien n\'a été supprimé.',
+      purgeNotReady: 'Ce système ne peut pas supprimer les données d\'exemple pour l\'instant. Rien n\'a été supprimé.',
       purgeUnfinished: 'La suppression ne s\'est pas terminée, et certains enregistrements d\'exemple ont peut-être été supprimés. Rechargez cette page pour voir ce qui reste.',
       sampleDataBannerTitle: '« {{name}} » contient des données d\'exemple.',
       sampleDataBannerMessage: 'Elles sont là pour que vous voyiez l\'application fonctionner. Supprimez-les quand vous commencez à l\'utiliser pour de bon.',

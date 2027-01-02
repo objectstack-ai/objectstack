@@ -152,6 +152,7 @@ describe('the menu on a hosted environment', () => {
     const { dialog } = await openDialog();
     expect(dialog).toHaveTextContent(`«${D}.purgeConfirmNone»`);
     expect(dialog).toHaveTextContent(`«${D}.purgeEdited|count=3»`);
+    expect(dialog).not.toHaveTextContent('purgeConfirmHosted');
     expect(screen.getByTestId('purge-sample-data-confirm')).toBeDisabled();
   });
 

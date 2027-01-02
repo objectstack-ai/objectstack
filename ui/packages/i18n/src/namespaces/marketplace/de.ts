@@ -169,7 +169,7 @@ const de = {
       purgeErrors_other: '{{count}} Beispieldatensätze sind noch da, weil sie nicht gelöscht werden konnten.',
       purgeConfirmHosted: 'Die Beispieldaten dieser App löschen? Von Benutzern hinzugefügte Datensätze und geänderte Beispieldatensätze bleiben erhalten. Die Beispieldaten können von dieser Seite aus nicht erneut geladen werden.',
       purgeDenied: 'Sie dürfen hier keine Beispieldaten löschen, oder Sie haben keine aktive Organisation. Es wurde nichts gelöscht.',
-      purgeNotReady: 'Diese Umgebung kann die Beispieldaten zurzeit nicht löschen. Es wurde nichts gelöscht.',
+      purgeNotReady: 'Dieses System kann die Beispieldaten zurzeit nicht löschen. Es wurde nichts gelöscht.',
       purgeUnfinished: 'Das Löschen wurde nicht abgeschlossen, und einige Beispieldatensätze sind möglicherweise gelöscht. Laden Sie diese Seite neu, um zu sehen, was noch da ist.',
       sampleDataBannerTitle: '„{{name}}“ enthält Beispieldaten.',
       sampleDataBannerMessage: 'Sie zeigen, wie die App arbeitet. Löschen Sie sie, sobald Sie die App wirklich nutzen.',
