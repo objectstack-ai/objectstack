@@ -64,8 +64,7 @@ export const de: TranslationData = {
         group_apps_ai: { label: 'Apps & KI', keywords: ['Apps'] },
         group_routing_approvals: { label: 'Zuweisung & Genehmigungen', keywords: ['Genehmigungen'] },
         group_audit_data: { label: 'Audit & Daten', keywords: ['Diagnose'] },
-        group_company: { label: 'Unternehmenseinstellungen', keywords: ['Konfiguration'] },
-        group_currency_units: { label: 'Währungen & Einheiten' },
+        group_company: { label: 'Unternehmenseinstellungen', keywords: ['Konfiguration', 'Währungen & Einheiten'] },
         group_notifications: { label: 'Benachrichtigungen' },
         group_login_security: { label: 'Anmeldung & Sicherheit' },
         group_integrations_dev: { label: 'Integrationen & Entwicklung', keywords: ['Integrationen', 'Erweitert'] },
@@ -85,8 +84,7 @@ export const de: TranslationData = {
 
         nav_sharing_rules: { label: 'Freigaberegeln' },
         nav_record_shares: { label: 'Freigabedetails', keywords: ['Datensatzfreigaben'] },
-        nav_queues: { label: 'Arbeitswarteschlangen', keywords: ['Warteschlangen'] },
-        nav_queue_members: { label: 'Warteschlangenmitglieder' },
+        nav_queues: { label: 'Arbeitswarteschlangen', keywords: ['Warteschlangen', 'Warteschlangenmitglieder'] },
         nav_assignment_rules: { label: 'Zuweisungsregeln' },
         // Conditionally contributed by `@objectstack/plugin-auth` (only when an
         // external IdP is wired), so `check:app-nav-i18n` cannot see it — see
@@ -119,8 +117,7 @@ export const de: TranslationData = {
         // as sys_http_delivery's de object label.
         nav_settings_localization: { label: 'Sprache und Region', keywords: ['Lokalisierung'] },
         nav_exchange_rates: { label: 'Wechselkurse' },
-        nav_units_of_measure: { label: 'Maßeinheiten' },
-        nav_standard_unit_settings: { label: 'Dezimalstellen der Standardeinheiten', keywords: ['Standardeinheiten-Einstellungen'] },
+        nav_units_of_measure: { label: 'Maßeinheiten', keywords: ['Dezimalstellen der Standardeinheiten', 'Standardeinheiten-Einstellungen'] },
         nav_work_calendars: { label: 'Arbeitskalender' },
         nav_work_calendar_exceptions: { label: 'Feiertage und verschobene Arbeitstage', keywords: ['Kalenderausnahmen'] },
         nav_settings_company: { label: 'Unternehmensinformationen', keywords: ['Unternehmen'] },
@@ -137,8 +134,7 @@ export const de: TranslationData = {
         nav_search_terms: { label: 'Suchbegriffe' },
         nav_settings_lifecycle: { label: 'Datenaufbewahrung', keywords: ['Datenlebenszyklus'] },
         nav_recycle_bin: { label: 'Papierkorb' },
-        nav_job_runs: { label: 'Jobausführungen' },
-        nav_settings_failing_jobs: { label: 'Fehlschlagende Jobs' },
+        nav_job_runs: { label: 'Jobausführungen', keywords: ['Fehlschlagende Jobs'] },
         nav_public_forms: { label: 'Öffentliche Formulare' },
         nav_notification_preferences: { label: 'Benachrichtigungseinstellungen' },
         nav_notification_templates: { label: 'Benachrichtigungsvorlagen' },
@@ -315,5 +311,12 @@ export const de: TranslationData = {
     sys_user_detail: { label: 'Benutzer' },
     sys_organization_detail: { label: 'Organisation' },
     workbench_home: { label: 'Startseite' },
+  },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: 'Zuständige Person der Aufgabe',
+      description: 'Gibt jede Aufgabe für die zuständige Person frei, die sie lesen und bearbeiten kann.',
+    },
   },
 };

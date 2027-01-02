@@ -529,3 +529,143 @@ describe('query_records / aggregate_records — option labels and the source lin
     expect(payload.records.find((r: Record<string, unknown>) => r.id === 'c1')).toMatchObject({ type__label: 'Customer' });
   });
 });
+
+/**
+ * [#47750] The currency of an amount that has none of its own is the
+ * organization's default one. Both read tools name it in `currencies` (by the
+ * aggregate's alias, by the record's field) and in `source.line`, so a client
+ * that quotes nothing but the line names it too. `null` says that the
+ * organization has set none. A default that could not be read is neither.
+ */
+describe('query_records / aggregate_records — the organization\'s currency (#47750)', () => {
+  const PAY = 'src_payment';
+  const PAY_DEF = {
+    name: PAY,
+    label: 'Payment',
+    fields: {
+      title: { type: 'text', label: 'Title' },
+      amount: { type: 'currency', label: 'Amount' },
+      fee: { type: 'currency', label: 'Fee', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'USD' } },
+      billed: { type: 'currency', label: 'Billed', currencyConfig: { currencyMode: 'record', currencyField: 'code' } },
+      net: { type: 'formula', returnType: 'currency', label: 'Net' },
+      lines: {
+        type: 'summary', label: 'Lines', currencyConfig: { currencyMode: 'dynamic' },
+        summaryOperations: { object: 'src_line', field: 'amount', function: 'sum' },
+      },
+      undeclared: { type: 'summary', label: 'Undeclared', summaryOperations: { object: 'src_line', field: 'amount', function: 'sum' } },
+      rate: { type: 'percent', label: 'Rate' },
+      seats: { type: 'number', label: 'Seats' },
+      code: { type: 'text', label: 'Code' },
+      payer: { type: 'lookup', reference: 'src_payer', label: 'Payer' },
+    },
+  };
+  type Organization = () => Promise<string | null | undefined>;
+  const rowsOf = (row: Record<string, unknown>) => [{ id: 'p1', ...row }];
+
+  /** Each door over one payment; `organization` is the door's own reading of the setting. */
+  const PAY_DOORS = {
+    HTTP: (row: Record<string, unknown>, organization?: Organization, locale?: string): McpDataBridge => ({
+      ...httpDoor(locale ? [locale] : []).bridge,
+      async listObjects() { return [{ name: PAY, label: 'Payment' }]; },
+      async servedObjectDefinitionOf() { return PAY_DEF; },
+      async query(object: string) { return { object, records: rowsOf(row), total: 1, hasMore: false }; },
+      async aggregate() { return [row]; },
+      async aggregateGroups() { return { rows: [row], totalGroups: 1 }; },
+      ...(organization ? { organizationCurrency: organization } : {}),
+    } as unknown as McpDataBridge),
+    stdio: (row: Record<string, unknown>, organization?: Organization, locale?: string): McpDataBridge => createStdioDataBridge({
+      engine: { find: async () => rowsOf(row), count: async () => 1, aggregate: async () => [row] } as unknown as IDataEngine,
+      metadataService: { getObject: async (name: string) => (name === PAY ? PAY_DEF : undefined) } as unknown as IMetadataService,
+      resolvePrincipal: async () => ({ userId: 'u1', isSystem: false, ...(locale ? { locale } : {}) }) as unknown as ExecutionContext,
+      ...(organization ? { organizationCurrency: organization } : {}),
+    }),
+  };
+  type Make = (typeof PAY_DOORS)['HTTP'];
+
+  const SUMS = { objectName: PAY, aggregations: [{ function: 'sum', field: 'amount', alias: 'total' }, { function: 'count', alias: 'n' }] };
+  const sums = async (make: Make, organization?: Organization, locale?: string) =>
+    (await callTool(make({ total: 30, n: 2 }, organization, locale), 'aggregate_records', SUMS)).payload;
+  const page = async (make: Make, row: Record<string, unknown>, organization?: Organization, args: Record<string, unknown> = {}) =>
+    (await callTool(make(row, organization), 'query_records', { objectName: PAY, ...args })).payload;
+
+  for (const [door, make] of Object.entries(PAY_DOORS)) {
+    it(`${door} door: both tools name the organization's currency, in the answer and in the line`, async () => {
+      const read = vi.fn(async () => 'EUR');
+      const aggregate = await sums(make, read);
+      expect(aggregate.currencies).toEqual({ total: 'EUR' });
+      expect(aggregate.source.line).toContain('EUR');
+      const records = await page(make, { title: 'one', amount: 30 }, read);
+      expect(records.currencies).toEqual({ amount: 'EUR' });
+      expect(records.source.line).toContain('EUR');
+      for (const { source } of [aggregate, records]) expect(ObjectQuerySourceSchema.safeParse(source).success).toBe(true);
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+
+    it(`${door} door: none set is \`null\` and said in the line; a default that could not be read says nothing`, async () => {
+      const silent = { aggregate: await sums(make), records: await page(make, { amount: 30 }) };
+      const unset = { aggregate: await sums(make, async () => null), records: await page(make, { amount: 30 }, async () => null) };
+      expect(unset.aggregate.currencies).toEqual({ total: null });
+      expect(unset.records.currencies).toEqual({ amount: null });
+      for (const tool of ['aggregate', 'records'] as const) {
+        expect(silent[tool]).not.toHaveProperty('currencies');
+        expect(unset[tool].source.line.length).toBeGreaterThan(silent[tool].source.line.length);
+      }
+      for (const organization of [async () => undefined, async () => { throw new Error('settings down'); }]) {
+        expect(await sums(make, organization)).toEqual(silent.aggregate);
+        expect(await page(make, { amount: 30 }, organization)).toEqual(silent.records);
+      }
+    });
+  }
+
+  it('every language of the line names the code, and says none is set in its own words', async () => {
+    const unset = new Set<string>();
+    for (const locale of ['en', 'zh-CN', 'zh-TW', 'ja-JP']) {
+      expect((await sums(PAY_DOORS.HTTP, async () => 'EUR', locale)).source.line, locale).toContain('EUR');
+      unset.add((await sums(PAY_DOORS.HTTP, async () => null, locale)).source.line);
+      const silent = (await sums(PAY_DOORS.HTTP, undefined, locale)).source.line;
+      expect(unset, locale).not.toContain(silent);
+    }
+    expect(unset.size).toBe(4);
+  });
+
+  it('CONTROL — a count, a percentage, a number, a record-mode amount and an undeclared summary carry none, and the setting is not read', async () => {
+    const read = vi.fn(async () => 'EUR');
+    const { payload } = await callTool(PAY_DOORS.HTTP({ n: 1, k: 1, r: 5, s: 3, b: 7, u: 9, code: 'GBP' }, read), 'aggregate_records', {
+      objectName: PAY,
+      groupBy: ['code'],
+      aggregations: [
+        { function: 'count', alias: 'n' }, { function: 'count_distinct', field: 'amount', alias: 'k' },
+        { function: 'avg', field: 'rate', alias: 'r' }, { function: 'sum', field: 'seats', alias: 's' },
+        { function: 'sum', field: 'billed', alias: 'b' }, { function: 'sum', field: 'undeclared', alias: 'u' },
+      ],
+    });
+    expect(payload).not.toHaveProperty('currencies');
+    const records = await page(PAY_DOORS.HTTP, { title: 'one', rate: 5, seats: 3, billed: 7, code: 'GBP', undeclared: 9, amount: null }, read);
+    expect(records).not.toHaveProperty('currencies');
+    for (const { source } of [payload, records]) expect(source.line).not.toContain('EUR');
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('an amount with a fixed currency keeps its own, and the line says which amount is in which', async () => {
+    const { payload } = await callTool(PAY_DOORS.HTTP({ total: 30, fees: 2 }, async () => 'EUR'), 'aggregate_records', {
+      objectName: PAY,
+      aggregations: [{ function: 'sum', field: 'amount', alias: 'total' }, { function: 'max', field: 'fee', alias: 'fees' }],
+      orderBy: [{ field: 'total', order: 'desc' }],
+    });
+    expect(payload.currencies).toEqual({ total: 'EUR', fees: 'USD' });
+    expect(payload.source.line).toMatch(/Amount\W+EUR\W.*Fee\W+USD\W/);
+    const records = await page(PAY_DOORS.HTTP, { amount: 30, fee: 2, net: 28, lines: 30 }, async () => 'EUR');
+    expect(records.currencies).toEqual({ amount: 'EUR', fee: 'USD', net: 'EUR', lines: 'EUR' });
+    expect(records.source.line).toMatch(/EUR\W+Amount, Net, Lines\W.*USD\W+Fee\W/);
+  });
+
+  it('a page names its amounts where one statement would not hold for all of them', async () => {
+    const alone = await page(PAY_DOORS.HTTP, { amount: 30 }, async () => 'EUR');
+    expect(alone.source.line).not.toContain('Amount');
+    // Beside an amount in each record's own currency.
+    const mixed = await page(PAY_DOORS.HTTP, { amount: 30, billed: 7 }, async () => 'EUR');
+    expect(mixed.currencies).toEqual({ amount: 'EUR' });
+    expect(mixed.source.line).toMatch(/EUR\W+Amount\W/);
+    expect(mixed.source.line).not.toContain('Billed');
+  });
+});

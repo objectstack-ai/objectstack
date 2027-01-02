@@ -5095,6 +5095,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "工具",
         helpText: "工具名，每项一个（对象上的操作写作 action_<object>__<action>）"
       },
+      optionalTools: {
+        label: "可选工具",
+        helpText: "“工具”中此技能没有也能工作的工具。通过 MCP 连接时，缺少这些工具仍会提供此技能，因此指令中应写明没有该工具时怎么做"
+      },
       context: {
         label: "上下文包",
         helpText: "此技能使用的上下文包（填名称）。工具中须包含 get_record_context。通过 MCP 调用时，提示词可额外接收一个可选的记录 ID"

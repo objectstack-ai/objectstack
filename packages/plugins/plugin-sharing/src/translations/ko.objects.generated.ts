@@ -66,7 +66,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "부여 경로",
-        help: "source != manual일 때의 규칙 이름/팀 ID"
+        help: "이 접근 권한이 비롯된 공유 규칙 또는 팀입니다. 누군가 직접 공유한 경우에는 비어 있습니다."
       },
       granted_by: {
         label: "부여자",
@@ -144,7 +144,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "수신자 유형",
-        help: "누가 접근 권한을 받는지 정합니다. 팀, 사업부, 직위, 대기열을 고르면 그 안의 모든 사람이 접근 권한을 받습니다. \"사업부 및 하위 사업부\"는 고른 사업부 아래의 모든 사업부도 포함합니다. \"레코드의 사용자\"는 각 레코드를 그 레코드 자체의 한 필드에 담긴 사용자에게 공유하므로, 그 필드를 수신자로 지정하세요.",
+        help: "누가 접근 권한을 받는지 정합니다. \"사용자\"는 한 사람에게 줍니다. \"팀\", \"사업부\", \"직위\", \"대기열\"은 고른 대상에 속한 모든 사람에게 주며, \"사업부 및 하위 사업부\"는 그 아래의 모든 사업부도 포함합니다. \"레코드의 사용자\"는 각 레코드를 그 레코드 자체의 한 필드에 담긴 사용자에게 공유하므로, 그 필드를 수신자로 지정하세요. 선택지에 나오는 경우, \"레코드의 사업부\"는 각 레코드를 그 레코드 자체의 한 필드에 담긴 사업부의 모든 사람에게 공유하고, \"레코드의 사업부 및 하위 사업부\"는 그 아래의 모든 사업부도 포함합니다.",
         options: {
           user: "사용자",
           team: "팀",
@@ -259,11 +259,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "만료 일시",
-        help: "설정하면 이 시각 이후 resolveToken이 null을 반환합니다"
+        help: "이 시각부터 링크가 더 이상 작동하지 않습니다. 비어 있으면 만료되지 않습니다."
       },
       email_allowlist: {
         label: "이메일 허용 목록",
-        help: "audience=email일 때 확인하는 소문자 주소"
+        help: "대상이 \"지정한 이메일\"일 때만 해당합니다. 이 링크를 쓸 수 있는 이메일 주소입니다."
       },
       password_hash: {
         label: "비밀번호 해시",
@@ -290,11 +290,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "마지막 사용 일시",
-        help: "resolveToken이 기록하며, 대시보드가 활성 링크를 강조할 때 사용합니다"
+        help: "이 링크로 공유 내용을 마지막으로 본 시각입니다. 한 번도 쓰지 않았으면 비어 있습니다."
       },
       use_count: {
         label: "사용 횟수",
-        help: "성공적으로 해석될 때마다 resolveToken이 증가시킵니다"
+        help: "이 링크로 공유 내용을 본 횟수입니다."
       }
     },
     _views: {
@@ -335,6 +335,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           title: "아직 대기열이 없습니다",
           message: "대기열은 들어오는 업무를 함께 처리하는 사람들의 그룹입니다. 레코드는 그중 한 명이 가져갈 때까지 대기열에서 기다립니다. 대기열을 만든 뒤 구성원을 추가하세요."
         }
+      }
+    },
+    _actions: {
+      open_all_members: {
+        label: "모든 구성원"
       }
     },
     _validations: {

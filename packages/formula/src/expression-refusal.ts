@@ -35,9 +35,9 @@
  *    this package does not own its wording.
  *  - A LOCATOR param is the one exception to "params are the interpolated
  *    values": a structured reading of the fault `detail` renders, taken off
- *    the engine's error object rather than out of the text. `invalid-cel`'s
- *    `celCode` (what `detail` names in prose) and `pos` (where its `^` points)
- *    are the two (#27904). Like every optional param they are present exactly
+ *    the engine's error object rather than out of the text. `celCode` (what
+ *    `detail` names in prose) and `pos` (where its `^` points), on
+ *    `invalid-cel` and `cel-optional-read`, are the two (#27904). Like every optional param they are present exactly
  *    when the engine reported them, and never guessed.
  *
  * ⛔ Not an ADR-0112 error code. These are authoring diagnostics delivered as a
@@ -92,6 +92,28 @@ interface DateTextCallParams {
   readonly shift?: string;
 }
 
+/**
+ * [#46898] How one optional read is spelled so that its operator applies, each
+ * spelling word for word as the message quotes it. Every key but `reference`
+ * belongs to an optional clause: present exactly when the message carries it.
+ */
+export interface OptionalReadSpelling {
+  /** The read as written: `record.?a`. */
+  readonly reference: string;
+  /** The plain read, `record.a`. Present with `guarded`. */
+  readonly plain?: string;
+  /**
+   * The guard on the plain read: `has(record.a) && record.a != null && (…)`,
+   * or for a value `… ? (…) : <default>`. The `…` in the parentheses is the
+   * author's own expression with `plain` in it.
+   */
+  readonly guarded?: string;
+  /** The read with a default, `record.?a.orValue(<default>)`, which a stored null passes through. */
+  readonly defaulted?: string;
+  /** The whole null test that replaces the author's, where the operator compares with `null`. */
+  readonly nullTest?: string;
+}
+
 /** Code → the params its message interpolates. The keys ARE the closed set. */
 export interface ExpressionRefusalParams {
   /** An envelope whose `source` is present but is not text. */
@@ -131,6 +153,22 @@ export interface ExpressionRefusalParams {
      * or read a source the platform rewrote before parsing (a range into that
      * text would point at characters the author never wrote).
      */
+    readonly pos?: { readonly start: number; readonly end: number };
+  };
+  /**
+   * [#46898] An `operator` applied to an optional read (`record.?a > 1`), which
+   * no operator takes. `reads` are the optional reads among its operands, each
+   * once, with the spellings that work (#46194). A read for which the site
+   * takes none carries its `reference` alone, and the message says why. Served
+   * as `invalid-cel` until this code gave the sentence its own name; `celCode`
+   * and `pos` are the same LOCATOR params as there.
+   */
+  'cel-optional-read': {
+    readonly role: CelFieldRole;
+    readonly detail: string;
+    readonly operator: string;
+    readonly reads: readonly OptionalReadSpelling[];
+    readonly celCode?: string;
     readonly pos?: { readonly start: number; readonly end: number };
   };
   /**
@@ -521,6 +559,7 @@ const CODE_TABLE = {
   'template-single-brace': true,
   'cel-dialect-mismatch': true,
   'invalid-cel': true,
+  'cel-optional-read': true,
   'cel-too-large': true,
   'cel-method-call': true,
   'cel-unknown-function': true,

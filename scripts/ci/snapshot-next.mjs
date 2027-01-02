@@ -15,7 +15,8 @@
 //       no version on npm (the debut rule), and -- with `--commit` -- when SHA
 //       is the commit the current `next` was published from (a snapshot's is
 //       read back from npm as its `gitHead`, a stable version's from git; the
-//       same-commit check). `--record`
+//       same-commit check) or is from before the version commit of the stable
+//       version `next` names. `--record`
 //       writes every member's dist-tags as read, which `verify` compares
 //       against after the publish. `--quiet-skip` is the schedule's verdict
 //       (header, "The quiet skip"): an EXPECTED refusal exits 0.
@@ -122,7 +123,10 @@
 //      the version commit, and the candidate is compared with that one
 //      (`stableCommitFor`). It has no changeset left, so a version step there
 //      would only fail. A git read that fails is NOT MEASURED, never a skip,
-//      and a LATER candidate passes the check, with or without a changeset. An
+//      and a LATER candidate passes the check, with or without a changeset.
+//      A candidate from BEFORE that version commit still carries an older stable
+//      version, so its snapshot would sort below `next` and move it backwards:
+//      refused as `behind-stable`, which is not one of the expected kinds. An
 //      RC cycle's `X.Y.Z-next.N` passes through; a `next` snapshot that
 //      records NO commit was not cut by this lane and is refused as the
 //      incident it is -- not one of the expected kinds.
@@ -378,7 +382,7 @@ export const QUIET_SKIP_FLAG = '--quiet-skip';
 export const QUIET_SKIP_EXPRESSION = "${{ github.event_name == 'schedule' && ' --quiet-skip' || '' }}";
 // The refusal kinds this script records that are NOT expected of a daily
 // proposal (header, check 5): refused on either start, and the card files.
-export const UNEXPECTED_REFUSALS = Object.freeze(['group', 'same-commit-unrecorded']);
+export const UNEXPECTED_REFUSALS = Object.freeze(['group', 'same-commit-unrecorded', 'behind-stable']);
 // The bookkeeping job the OTHER cron starts (#11233), which the snapshot cron never starts.
 export const BOOKKEEPING_JOB = 'version-pr';
 // One daily tick, `M H * * *` -- the ruling binds once a day, never a repeat.
@@ -568,6 +572,24 @@ export function sameCommitRefusal({ commit, nextVersion, publishedCommit }) {
     };
   }
   return null;
+}
+
+/**
+ * A candidate from before the version commit of the stable version `next` names
+ * (header, check 5) -- pure. `carries` is the version the candidate's own
+ * tree is at: only the version commit moves it, and the lane cuts from main
+ * alone, so an older one means the candidate comes before that commit. Its
+ * snapshot (19.1.0-next.20261231.1) would sort below `next` (19.1.0). Refused,
+ * and not one of the expected kinds. Any other `next` has no version commit to
+ * be behind, and passes through.
+ */
+export function behindStableRefusal({ commit, nextVersion, carries }) {
+  if (!commit || !STABLE_VERSION.test(String(nextVersion))) return null;
+  if (!semver.lt(carries, nextVersion)) return null;
+  return {
+    kind: 'behind-stable',
+    text: `the candidate ${commit} is at ${carries}, from before the version commit of the stable ${nextVersion} that \`next\` names: its snapshot would sort below ${nextVersion} and move \`next\` backwards. It clears when a commit from that version commit on has the full battery green.`,
+  };
 }
 
 /**
@@ -836,12 +858,13 @@ export async function readPublishedCommit(name, version, { registry = DEFAULT_RE
  * The commit the stable VERSION was published from, as far as the candidate
  * COMMIT can be it (header, check 5): the version commit on the candidate's
  * first-parent history, found by the function that picks what the publish job
- * checks out. `null` when the candidate carries another version. Throws on a
- * shallow clone or a history git cannot read.
+ * checks out. `commit` is null when the candidate carries another version, and
+ * `carries` is the version it does carry. Throws on a shallow clone or a history
+ * git cannot read.
  */
 export function stableCommitFor({ root = REPO_ROOT, commit, version }) {
   const found = findVersionCommit({ cwd: root, head: commit });
-  return found.version === version ? found.versionCommit : null;
+  return { carries: found.version, commit: found.version === version ? found.versionCommit : null };
 }
 
 /** Every member's registry state, eight at a time; unreadable ones are listed, never guessed. */
@@ -902,9 +925,9 @@ function workspaceState(root) {
 /**
  * The refusals that hold before any deployment is queued, each `{ kind, text }`
  * (the kinds: `rc-cycle`, `group`, `debut`, `same-commit`,
- * `same-commit-unrecorded`). With `commit`, the same-commit check reads the
- * anchor's `next` version document, or for a stable `next` the candidate's
- * history (header, check 5). Returns the report.
+ * `same-commit-unrecorded`, `behind-stable`). With `commit`, the same-commit
+ * check reads the anchor's `next` version document, or for a stable `next` the
+ * candidate's history (header, check 5). Returns the report.
  */
 export async function preflight({
   root = REPO_ROOT,
@@ -929,9 +952,16 @@ export async function preflight({
   const stable = STABLE_VERSION.test(String(nextVersion));
   if (commit && (stable || SNAPSHOT_VERSION.test(String(nextVersion)))) {
     try {
-      publishedCommit = stable ? await readStableCommit({ root, commit, version: nextVersion }) : await readCommit(anchor, nextVersion);
-      const same = sameCommitRefusal({ commit, nextVersion, publishedCommit });
-      if (same) refusals.push(same);
+      let behind = null;
+      if (stable) {
+        const read = await readStableCommit({ root, commit, version: nextVersion });
+        publishedCommit = read.commit;
+        behind = behindStableRefusal({ commit, nextVersion, carries: read.carries });
+      } else {
+        publishedCommit = await readCommit(anchor, nextVersion);
+      }
+      const refusal = sameCommitRefusal({ commit, nextVersion, publishedCommit }) ?? behind;
+      if (refusal) refusals.push(refusal);
     } catch (err) {
       unread.push(`${anchor}@${nextVersion} (the commit the current \`next\` was published from): ${err.message}`);
     }
@@ -2074,7 +2104,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the packed manifests: no workspace range, every intra-group range satisfied': 7,
   'the registry read: 404 is never published, anything unread is never guessed': 8,
   'verify: next names the snapshot, latest never moves to it': 4,
-  'the same-commit check: next records the commit it was cut from, read back from npm': 17,
+  'the same-commit check: next records the commit it was cut from, read back from npm': 20,
   'the stable lane: a waiting stable prompt or a running stable publish refuses, read as the sweep reads': 16,
   'the quiet skip: each expected kind skips on the schedule and refuses loudly on a dispatch; the unexpected stay red': 13,
   'record-commit: gitHead into every manifest, read back by the guard': 4,
@@ -2439,7 +2469,7 @@ export async function selfTest() {
     };
     const newer = await preflight({ read: nextAt(V), readCommit: counting, readPre: quietPre, commit: C2 });
     const noCommit = await preflight({ read: nextAt(V), readCommit: counting, readPre: quietPre });
-    const stable = await preflight({ read: nextAt('18.3.0'), readCommit: counting, readStableCommit: () => C2, readPre: quietPre, commit: C1 });
+    const stable = await preflight({ read: nextAt('18.3.0'), readCommit: counting, readStableCommit: () => ({ carries: '18.3.0', commit: C2 }), readPre: quietPre, commit: C1 });
     return newer.ok && reads === 1 && noCommit.ok && stable.ok && reads === 1;
   });
   await t('a version document the registry would not answer is UNREAD (NOT MEASURED), never a pass and never a refusal', async () => {
@@ -2478,13 +2508,30 @@ export async function selfTest() {
     const later = land('a', '1\n');
     // The group is this repository's; only the history is the scratch one's.
     const onDay = (commit, root = repo) => preflight({ read: nextAt('18.3.0'), readCommit: async () => C1, readStableCommit: (q) => stableCommitFor({ ...q, root }), readPre: quietPre, commit });
-    await t('the version commit is read from the candidate\'s history; a candidate carrying another version answers null', () => stableCommitFor({ root: repo, commit: released, version: '18.3.0' }) === released && stableCommitFor({ root: repo, commit: later, version: '18.3.0' }) === released && stableCommitFor({ root: repo, commit: before, version: '18.3.0' }) === null);
+    await t('the version commit is read from the candidate\'s history; a candidate carrying another version answers null and the version it carries', () => {
+      const read = (commit) => JSON.stringify(stableCommitFor({ root: repo, commit, version: '18.3.0' }));
+      const same = JSON.stringify({ carries: '18.3.0', commit: released });
+      return read(released) === same && read(later) === same && read(before) === JSON.stringify({ carries: '18.2.0', commit: null });
+    });
     await t('⭐ preflight on the day of a stable release: a quiet skip on the schedule, loud on a dispatch', async () => {
       const r = await onDay(released);
       const verdict = (quietSkip) => proposalVerdict({ refusals: r.refusals, unread: r.unread, quietSkip });
       return !r.ok && r.refusals.length === 1 && r.refusals[0].kind === 'same-commit' && r.unread.length === 0 && r.next.commit === released && verdict(true).exit === 0 && verdict(true).outputs.refusal === 'same-commit' && verdict(false).exit === EXIT_FINDINGS;
     });
-    await t('⛔ a later commit, or one from before the release, is not the published one: no skip, the dry run judges it', async () => (await onDay(later)).ok && (await onDay(before)).ok);
+    await t('a later commit is not the published one: no skip, the dry run judges it', async () => (await onDay(later)).ok);
+    await t('⛔ a commit from before the release would move `next` backwards: refused as `behind-stable`, red on either start, no refusal output, so the card files', async () => {
+      const r = await onDay(before);
+      const red = [true, false].every((quietSkip) => {
+        const v = proposalVerdict({ refusals: r.refusals, unread: r.unread, quietSkip });
+        return v.verdict === 'refused' && v.exit === EXIT_FINDINGS && !('refusal' in v.outputs) && v.outputs.reason.includes('18.2.0') && v.outputs.reason.includes('18.3.0');
+      });
+      return !r.ok && r.refusals.length === 1 && r.refusals[0].kind === 'behind-stable' && UNEXPECTED_REFUSALS.includes('behind-stable') && !SNAPSHOT_EXPECTED_REFUSALS.includes('behind-stable') && r.unread.length === 0 && red;
+    });
+    await t('a snapshot on `next` is judged by its recorded commit alone: the same older commit passes, and git is not read', async () => {
+      const r = await preflight({ read: nextAt(V), readCommit: async () => C1, readStableCommit: () => { throw new Error('read'); }, readPre: quietPre, commit: before });
+      return r.ok && r.next.commit === C1;
+    });
+    await t('behind is by version order, not by text: 18.9.0 is behind 18.10.0, and 18.10.0 is not behind 18.9.0', () => behindStableRefusal({ commit: C1, nextVersion: '18.10.0', carries: '18.9.0' })?.kind === 'behind-stable' && behindStableRefusal({ commit: C1, nextVersion: '18.9.0', carries: '18.10.0' }) === null);
     await t('⛔ a shallow clone answers no version commit: NOT MEASURED on the schedule, never a quiet skip', async () => {
       const shallow = join(history, 'shallow');
       if (git('clone', '-q', '--depth', '1', `file://${repo}`, shallow).status !== 0) return false;
@@ -2692,7 +2739,7 @@ export async function selfTest() {
     const v = proposalVerdict({ refusals: [], unread: [] });
     return v.verdict === 'pass' && v.exit === 0 && Object.keys(v.outputs).length === 0;
   });
-  await t('⛔ an unexpected kind (the group, an unrecorded snapshot, a guard problem) is red on either start, with `reason` and NO `refusal`', () => ['group', 'same-commit-unrecorded', 'guard'].every((kind) => [true, false].every((quietSkip) => {
+  await t('⛔ an unexpected kind (the group, an unrecorded snapshot, a candidate behind the stable `next`, a guard problem) is red on either start, with `reason` and NO `refusal`', () => [...UNEXPECTED_REFUSALS, 'guard'].every((kind) => [true, false].every((quietSkip) => {
     const v = proposalVerdict({ refusals: [{ kind, text: 'x' }], quietSkip });
     return v.verdict === 'refused' && v.exit === EXIT_FINDINGS && !('refusal' in v.outputs) && v.outputs.reason === 'x';
   })));

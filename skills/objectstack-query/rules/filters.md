@@ -29,11 +29,11 @@ An example of each operator:
 What each does: the contract, `data/filter.zod.ts`; case sensitivity: SKILL.md, trap 2. `$like`/`$ilike` match the
 WHOLE value, so a pattern with no wildcard is an exact comparison, not
 a substring search. Their reach is narrower than the other operators': the SQL
-family, `driver-memory` and `@objectstack/formula` answer them, while
-`driver-mongodb`, objectql `having` and service-analytics each keep an operator
-allowlist that omits them and refuse — `Unsupported filter operator`,
-`INVALID_FILTER` / 400 — rather than approximating. A pattern ending in a lone
-unpaired backslash is refused by every face.
+family and `@objectstack/formula` answer them, while objectql `having` and
+service-analytics each keep an operator allowlist that omits them and refuse —
+`Unsupported filter operator`, `INVALID_FILTER` / 400 — rather than
+approximating. A pattern ending in a lone unpaired backslash is refused by
+every face.
 
 ## Field References
 
@@ -81,9 +81,8 @@ A condition on a related record's fields beneath a relation field (`lookup`,
 `findOne` / `count` / `aggregate` a single-valued relation is matched with one
 in-database subquery per relationship — no id list, no cap — on drivers
 declaring `DriverCapabilities.readableIdsLeaf` (every `driver-sql` dialect,
-Turso; `driver-memory` evaluates it in process); a driver without it
-(MongoDB, OData) refuses the condition before anything is read,
-`INVALID_FILTER` / 400.
+Turso); a driver without it (OData) refuses the condition before anything is
+read, `INVALID_FILTER` / 400.
 
 ```typescript
 // ✅ Orders whose customer is in the US

@@ -22,8 +22,8 @@
  *
  * The rows claimed before the change, inside the ledger's retention, are
  * re-keyed at boot: each bare-shape row whose flow one package holds gains a
- * copy under the scoped key, with the same `dispatched_at`, `outcome` and
- * `settled_at`. The bare row is left where it is: the ledger never deletes
+ * copy under the scoped key, with the same `dispatched_at`, `outcome`,
+ * `settled_at` and `paused_run_id`. The bare row is left where it is: the ledger never deletes
  * (the platform Reaper owns deletion, by the object's retention), and the
  * triggers' transition read treats it as the same window's claim until it
  * ages out. A second run finds every copy present and writes nothing.
@@ -149,7 +149,7 @@ export async function rekeyFlowDispatchesByPackage(
         async (query) => {
             const page = await engine.find(TABLE, {
                 ...query,
-                fields: ['id', 'dispatched_at', 'outcome', 'settled_at', 'created_at'],
+                fields: ['id', 'dispatched_at', 'outcome', 'settled_at', 'paused_run_id', 'created_at'],
                 context: SYSTEM_CTX,
             });
             return Array.isArray(page) ? (page as Row[]) : [];
@@ -194,6 +194,7 @@ export async function rekeyFlowDispatchesByPackage(
                         created_at: row.created_at ?? null,
                         ...(row.outcome != null ? { outcome: row.outcome } : {}),
                         ...(row.settled_at != null ? { settled_at: row.settled_at } : {}),
+                        ...(row.paused_run_id != null ? { paused_run_id: row.paused_run_id } : {}),
                     },
                     { context: SYSTEM_CTX },
                 );

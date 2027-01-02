@@ -625,7 +625,8 @@ const en = {
       notAllowed: "Opening the access overview needs the {{capability}} capability.",
       explain: {
         title: "Check if someone can access",
-        person: "Choose a person…", object: "Choose an object…", operation: "Operation", record: "Record (optional)",
+        person: "Choose a person…", object: "Choose an object…", operation: "Operation", record: "Record ID (optional)",
+        pickRecord: "Choose a record", recordId: "Record ID", enterRecord: "Press Enter to check this record.", clearRecord: "Clear the record",
         op: { read: "View", create: "Create", update: "Edit", delete: "Delete", export: "Export" },
         verb: { read: "view", create: "create", update: "edit", delete: "delete", export: "export" },
         pick: "Choose a person and an object to see whether they can.",
@@ -1073,6 +1074,9 @@ const en = {
       deleteBody: "The connection {{name}} is removed. This cannot be undone.", delete: "Delete",
       deleteBoundBody: "These objects still use {{name}}, so it cannot be deleted yet. Delete each object or move it to another datasource first:",
       deleteBoundRefused: "{{name}} was not deleted: {{objects}} still use it. Delete these objects or move them to another datasource, then delete {{name}} again.",
+      deleteBoundPackages: "It is the default datasource of these packages: {{packages}}. Uninstall an app first. The platform's own packages let go of it once it is switched off. Delete any other object or move it to another datasource.",
+      deleteHeldBody: "These objects still use {{name}}, so it cannot be deleted yet:",
+      deleteHeldRefused: "{{name}} was not deleted: {{objects}} still use it.",
       boundObjectSeparator: ", ", title: "Datasources",
       subtitle: "Connect external databases and sync their tables in as objects.", refresh: "Refresh",
       new: "New datasource", loading: "Loading…",
@@ -1190,6 +1194,10 @@ const en = {
         celBraces: "This expression can't be worked out. If the braces are meant to refer to a field, take them away and write {{ref}}. The reason: {{detail}}",
         celListCompare: "\"{{reference}}\" holds several values, so comparing it with one value by {{operator}} always gives {{answer}}. Write {{rewrite}}.",
         celInvalid: "This expression can't be worked out: something is missing, extra, out of place, or doesn't fit the values beside it. The reason: {{detail}}",
+        celOptionalRead: "\"{{reference}}\" is an optional read, which may hold no value, so {{operator}} can't be applied to it.",
+        celOptionalNullTest: "Write {{nullTest}}.",
+        celOptionalGuard: "You can check for a value first: {{guarded}}. Put the original expression in the parentheses, with {{reference}} changed to {{plain}}.",
+        celOptionalDefault: "You can give it a default: {{defaulted}}. The default is used only where there is no value, not where the field holds null.",
       },
     },
     // The sharing-rule form: the two choices that read the business unit off the record, and what such a rule does.
@@ -1222,6 +1230,16 @@ const en = {
     studioCounterpart: {
       approvals: "Approval flows are designed in App Studio.",
       assignmentRule: "Assignment rules that come with apps are designed in App Studio.",
+    },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "an unknown person",
+      unknownTarget: "an unknown person or position",
+      handOver: "Hand over to {{to}}",
+      notify: "Notify the approvers",
+      notifyWith: "Notify the approvers and {{to}}",
+      autoApprove: "Approve automatically",
+      autoReject: "Reject automatically",
     },
   },
 };

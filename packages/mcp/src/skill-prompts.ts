@@ -61,6 +61,12 @@
  * before, and a withheld skill is unknown to `prompts/get`, exactly like a
  * name no skill derives.
  *
+ * A tool the skill marks in `optionalTools` is one its instructions say how to
+ * do without (`optionalSkillTools`, `@objectstack/spec/ai`), so it does not
+ * decide the offer: a connection that lacks only such tools is offered the
+ * skill. A withheld skill is reported with the tools it needs, never with one
+ * it marks.
+ *
  * ## A skill with `context` takes a record (ADR-0160 D8)
  *
  * A skill that names a context pack (`SkillSchema.context`) lists one optional
@@ -98,6 +104,7 @@ import {
   AiContextSchema,
   GET_RECORD_CONTEXT_TOOL_NAME,
   deriveAiFaceName,
+  optionalSkillTools,
   type AiContext,
 } from '@objectstack/spec/ai';
 import { stripReadDecorations } from '@objectstack/spec/kernel';
@@ -435,26 +442,33 @@ function bindingEntryServed(entry: string, served: ReadonlySet<string>): boolean
 
 /**
  * [#32767] Whether a connection serving `served` serves every tool a raw
- * skill row binds (`SkillSchema.tools`). A row that binds no tool binds
- * nothing this connection could lack, so it is served.
+ * skill row needs: each entry of its `tools` that its `optionalTools` does not
+ * mark ({@link optionalSkillTools}, which judges the raw row, so a mark the
+ * parse would refuse marks nothing). A row that needs no tool needs nothing
+ * this connection could lack, so it is served.
  */
 export function skillBindingServed(raw: unknown, served: ReadonlySet<string>): boolean {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true;
-  const binding = (raw as Record<string, unknown>).tools;
-  if (!Array.isArray(binding)) return true;
-  return binding.every((entry) => typeof entry !== 'string' || bindingEntryServed(entry, served));
-}
-
-/** The entries of a raw skill row's `tools` binding that `served` does not serve, in binding order. */
-function unservedBindingEntries(raw: unknown, served: ReadonlySet<string>): string[] {
-  const binding = (raw as Record<string, unknown>).tools;
-  if (!Array.isArray(binding)) return [];
-  return binding.filter((entry): entry is string => typeof entry === 'string' && !bindingEntryServed(entry, served));
+  return unservedBindingEntries(raw, served).length === 0;
 }
 
 /**
- * The line a withheld skill is reported with: the skill, and each tool its
- * binding names that this connection does not serve.
+ * The entries of a raw skill row's `tools` binding the skill needs and
+ * `served` does not serve, in binding order. An entry the row marks in
+ * `optionalTools` is never among them.
+ */
+function unservedBindingEntries(raw: unknown, served: ReadonlySet<string>): string[] {
+  const binding = (raw as Record<string, unknown>).tools;
+  if (!Array.isArray(binding)) return [];
+  const optional = optionalSkillTools(raw);
+  return binding.filter(
+    (entry): entry is string => typeof entry === 'string' && !optional.has(entry) && !bindingEntryServed(entry, served),
+  );
+}
+
+/**
+ * The line a withheld skill is reported with: the skill, and each tool it
+ * needs that this connection does not serve.
  */
 export function withheldSkillPromptMessage(prompt: SkillPrompt, unserved: readonly string[]): string {
   return `[MCP] Skill "${prompt.name}" (prompt "${prompt.face}") is not offered on this connection: it binds `

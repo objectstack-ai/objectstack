@@ -46,6 +46,13 @@
  * this module in a consumer's dependency graph, where `instanceof` does not.
  * Same shape, and for the same reason, as `@objectstack/core`'s
  * `isAuthzStoreUnavailableError`.
+ *
+ * ## The second way to name one item twice
+ *
+ * Two files with different stems, or in two folders, whose bodies carry one
+ * `name` (`metadata-file-identity.ts` says which pairs are one item). The same
+ * authoring error with the same fix, so it is the same refusal: one class, one
+ * code, one predicate, and its own sentence (`collision: 'name'`).
  */
 
 /** ADR-0112 wire code for the refusal. */
@@ -66,7 +73,7 @@ const AMBIGUOUS_METADATA_STEM_BRAND = Symbol.for('objectstack.metadata.ambiguous
 
 /**
  * Thrown when one metadata name is derived from more than one file among a
- * loader's REGISTERED extensions.
+ * loader's REGISTERED extensions, or carried by the bodies of two files.
  *
  * The message names every colliding path and the metadata type, because those
  * are exactly the two things an author needs and neither is recoverable from
@@ -82,15 +89,19 @@ export class AmbiguousMetadataStemError extends Error {
   readonly status = AMBIGUOUS_METADATA_STEM_STATUS;
   /** The metadata type whose directory holds the collision (e.g. `object`). */
   readonly type: string;
-  /** The one name both files derive to. */
+  /** The one name both files derive to, or both carry as their `name`. */
   readonly stem: string;
   /** Every colliding file, absolute, sorted — never just the winner. */
   readonly paths: readonly string[];
 
-  constructor(type: string, stem: string, paths: readonly string[]) {
+  constructor(type: string, stem: string, paths: readonly string[], collision: 'stem' | 'name' = 'stem') {
     const sorted = [...paths].sort();
     super(
-      `Ambiguous metadata name \`${stem}\` for type \`${type}\`: ${sorted.length} files ` +
+      collision === 'name'
+        ? `Ambiguous metadata name \`${stem}\` for type \`${type}\`: ${sorted.length} files ` +
+          `carry the same \`name\`: ${sorted.map(p => `\`${p}\``).join(', ')}. ` +
+          `Only one of them could be served. Delete all but one, or give each its own \`name\`.`
+        : `Ambiguous metadata name \`${stem}\` for type \`${type}\`: ${sorted.length} files ` +
         `resolve to the same name — ${sorted.map(p => `\`${p}\``).join(', ')}. ` +
         `Only the first would ever be served (extension precedence: .json, .yaml, .yml, .ts, .js), ` +
         `so the others are listed and unreachable. Delete or rename all but one.`,

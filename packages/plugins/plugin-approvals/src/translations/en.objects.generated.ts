@@ -33,7 +33,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "Source",
-        help: "Origin of the request — `flow:<flowName|nodeId>` for node-driven approvals"
+        help: "Where the request comes from: `flow:` followed by the name of the flow or, when that is not known, the ID of the node."
       },
       process_package: {
         label: "Source Package",
@@ -128,6 +128,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       unjudged_since: {
         label: "Unjudged Since",
         help: "When this request was decided, while what follows the decision has not been judged yet."
+      },
+      resubmitting_since: {
+        label: "Resubmitting Since",
+        help: "When the submitter sent this returned request back into review, while the next round has not opened yet."
       },
       node_config_json: {
         label: "Node Config",

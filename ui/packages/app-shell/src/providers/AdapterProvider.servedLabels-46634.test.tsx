@@ -94,6 +94,7 @@ describe('AdapterProvider hands served definitions to the label lookups (objects
   ])('shows a name Studio saved as a translation at once: %s', async (_case, language, source, own, typed) => {
     let served = own;
     const client = {
+      list: vi.fn().mockResolvedValue([]),
       layered: vi.fn().mockResolvedValue({ effective: null, code: null, overlay: null }),
       save: vi.fn().mockResolvedValue({ draftVersion: 'd1' }),
       // What the server serves in this language once the pair's translation is live.

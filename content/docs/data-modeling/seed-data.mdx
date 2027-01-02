@@ -194,11 +194,12 @@ Rebuild the package (and reinstall it where it was installed with
 ### A Deleted Seed Row Stays Deleted
 
 Each organization records which seed rows landed in it, by `externalId`, in the
-platform object `sys_seed_landed_key`. When a person deletes a seeded row, the
+platform object `sys_seed_landed_key`, with the id of each row the load created. When a person deletes a seeded row, the
 next boot or organization replay does not insert it again: an `ignore` or
 `upsert` dataset inserts a missing row only if its key never landed in that
 organization. A row an upgrade adds to the seed has never landed, so it
-is still inserted. A reference to the deleted row from another seed row is left
+is still inserted, unless the organization [purged](#a-purge-also-holds-for-a-later-version)
+the package's sample data. A reference to the deleted row from another seed row is left
 unwritten rather than reported as an error.
 
 The record is kept and honoured where a load seeds a known organization: the
@@ -238,13 +239,44 @@ its seed loads when the server starts, and those three addresses answer
 seed again, start the server on an empty database (`os dev --fresh` starts on a
 throwaway one), or call the `seed-replayer` service from host code as above.
 
+### A Purge Also Holds for a Later Version
+
+Purging the sample data of an installed package is remembered for the
+organization and the package, in `sys_seed_landed_key`. From then on an install
+of any version and an organization replay insert no seed row of that package: no
+new one, and none for another language. The install answers the rows it holds
+back as skipped, and the log says how many there were. Seed rows that are still
+there are treated as before.
+
+To get the sample data back, load it again: the sample-data reseed,
+`seed-replayer` with `{ reseed: true }`, or an unmanaged install that asks for
+sample data (`seedSampleData: true`). That loads the set of the organization's
+language and ends the purge. If it loads nothing because every record fails, the
+purge still holds. Deleting the sample records one by one is not a purge.
+
+- **All seed data of a package counts as sample data here**, as it does for the
+  purge itself: settings and other rows every installation needs too. After a
+  purge, a new row of that kind waits until the sample data is loaded again.
+- **A purge from before this version** is known only on a server without an
+  organization wall, and only if the package was not upgraded, reinstalled or
+  uninstalled since. The next upgrade or reinstall then records it, and it holds
+  from there on. In every other case the next upgrade loads what it adds once.
+  Purge again to remove it: that purge is remembered.
+- **A server without an organization wall that has no organization, or several,**
+  remembers no purge and no loaded row.
+
 ### What a Purge Keeps
 
 A sample-data purge
 (`POST /api/v1/marketplace/install-local/:manifestId/purge-sample-data`) never
-deletes a record the seed did not create. Users work in sample data: they add a
-line item to a sample order, or a contact to a sample account. What happens to
-the sample record then depends on how the added record points at it:
+deletes a record the seed did not create. A record somebody entered under a
+sample's name, after the sample was deleted or before an upgrade shipped it, is
+not sample data: the purge leaves it, and neither the count nor the listing's
+`withSampleData` sees it. A sample record somebody edited is still one.
+
+Users work in sample data: they add a line item to a sample order, or a contact
+to a sample account. What happens to the sample record then depends on how the
+added record points at it:
 
 | The added record points at the sample record by | What the purge does |
 |:---|:---|
@@ -273,6 +305,36 @@ before anything is deleted. Its `count` is the number the purge would delete:
 `holdingRecords` are the sample records an added record depends on, and `needed`
 are the ones those require. `kept` is absent when nothing stays. Once the added
 records are gone, purge again to delete the rest.
+
+`kept` also carries `unclear` when there are records that have a sample's name
+and nothing shows who created them. They stay, and count as sample data until
+somebody deletes them by hand. Two things tell:
+
+- **The audit log.** A record a person or an automation created is theirs, also
+  when it carries the id of a deleted sample.
+- **The id of each record a load creates**, in `sys_seed_landed_key`. A record
+  with that id is a sample if nobody else is named as its creator. When the audit
+  log no longer has the entry, the record must also be no younger than its key.
+
+Without that id, a record created with the values the installed version's seed
+declares is a sample. That is so for sample data loaded before this version, and
+in a database with no organization, where no load records anything. The rest is
+unclear:
+
+- the audit log could not be read, has no entry of the record's creation, or
+  there is no audit log;
+- the seed gives the record no value to compare besides its `externalId`: none at
+  all, only defaults, or only computed ones;
+- the values are others, as when an upgrade changed the sample since;
+- the key has another record's id, and the audit log names nobody as the creator:
+  a seed publish, which records nothing, brought the sample back, or the load that
+  did could not write the new id.
+
+`kept.auditLogUnread` is `true` when the audit log could not be read, or there is
+none. If it could not be read, ask again once it can: nothing unclear was deleted.
+
+To settle them, delete the unclear sample records by hand and load the sample
+data again: the records loaded then are known, as long as the audit log has them.
 
 Two things do not keep a sample record:
 
@@ -852,11 +914,12 @@ Available in the seed CEL context:
 - **Functions:** `now()`, `today()`, `daysFromNow(n)`, `daysAgo(n)`,
   `isBlank(v)`, `coalesce(v, fallback)`. `today()`, `daysFromNow(n)` and
   `daysAgo(n)` count from the day a field default of the same row names: the day
-  in the time zone of the organization the load writes for, else the one set for
-  the whole deployment, else UTC. A new organization has no time zone of its own
-  when its seed loads, and a load that names no organization where there are
-  several (a publish is one) uses none of theirs, even for a record that names
-  its organization, so set the deployment's time zone where they are away from UTC.
+  in the time zone of the organization the record is written for, else the one set
+  for the whole deployment, else UTC. That organization is the one the record
+  names, else the one the load writes for. So a load that names no organization
+  where there are several (a publish is one) uses, for a record that names its
+  organization, that one's time zone. A new organization has no time zone of its
+  own when its seed loads, so set the deployment's time zone where it is away from UTC.
 - **Scope:** `os.user`, `os.org`, `os.env`
 
 ### Owner-style fields (`owner_id`, `created_by`, `assigned_to`)
@@ -904,7 +967,8 @@ same way. A row someone already owns is never touched.
   the same as for a row written through the API (a row that supplies its own
   `organization_id` is written as that organization). Under a walled tenancy
   posture its `ctx.api` reads, and every engine read the write triggers, are
-  scoped to that organization. A load with no organization gives hooks none.
+  scoped to that organization. On a load with no organization, a hook sees one
+  only on a row that supplies its own.
 
 ### Failure is loud, not silent
 

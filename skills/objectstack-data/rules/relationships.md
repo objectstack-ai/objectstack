@@ -148,6 +148,11 @@ its `updated_at` stays, and its `afterUpdate` hooks, record-triggered flows and
 audit entry do not run. Logic that must run on every line edit goes on the
 line's own object.
 
+The total is the engine's: what a `beforeUpdate` hook of the parent sets on the
+roll-up, or a hook or flow update under any `runAs`, is not stored. A total with
+tax added or a cap is a field of its own that reads it:
+`{ type: 'number', expression: 'record.total * 1.1' }`.
+
 ```json
 {
   "type": "summary",
@@ -165,8 +170,7 @@ child has neither, or naming no child field
 Empty collections roll up to `0` for `count`/`sum`, `null` for `min`/`max`/`avg`.
 
 **Pick the function from the request's own words, and put every qualifier in
-`filter`.** "how many" / "number of" → `count`; "total" / "sum" → `sum`;
-"average" → `avg`. A qualified roll-up — any "done / overdue / STATE" count
+`filter`.** "how many" / "number of" → `count`. A qualified roll-up — any "done / overdue / STATE" count
 or sum — carries that condition in `filter` (a query `where` FilterCondition,
 ANDed with the parent-FK match). Dropped, the field counts EVERY child. Several
 totals over one child are several `summary` fields, each with its own `filter`. A

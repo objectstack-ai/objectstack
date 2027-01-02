@@ -164,3 +164,25 @@ describe('shared record — a quantity and its unit (objectstack#45179)', () => 
     expect(find).not.toHaveBeenCalled();
   });
 });
+
+/* objectstack#46047 — an empty amount reads the word the answer serves for its field. */
+describe('shared record — a null with a word of its own', () => {
+  it('draws the word for null, whatever cell the type takes, and the dash otherwise', async () => {
+    shareServer(
+      { id: 'deal_1', name: 'Deal', amount: null, seats: null, rate: null, quota: '' },
+      {
+        name: FIELDS.name,
+        amount: { label: 'Amount', type: 'currency', nullLabel: 'Unlimited' },
+        seats: { label: 'Seats', type: 'number', nullLabel: 'Any number' },
+        rate: { label: 'Rate', type: 'percent' },
+        quota: { label: 'Quota', type: 'number', nullLabel: 'Open' },
+      },
+    );
+    renderLink();
+    await screen.findByText('Amount', { selector: 'dt' });
+    expect(cellOf('Amount').textContent).toBe('Unlimited');
+    expect(cellOf('Seats').textContent).toBe('Any number');
+    expect(cellOf('Rate').textContent).toBe('—');
+    expect(cellOf('Quota').textContent).toBe('—');
+  });
+});

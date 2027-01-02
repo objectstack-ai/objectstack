@@ -33,7 +33,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "來源",
-        help: "請求的來源——由節點驅動的核准為 `flow:<flowName|nodeId>`"
+        help: "請求從哪裡來：`flow:` 後面是流程的名稱；不知道流程名稱時，是節點的 ID。"
       },
       process_package: {
         label: "來源套件",
@@ -128,6 +128,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       unjudged_since: {
         label: "待判定起始時間",
         help: "此請求被決定的時間；在此決定之後的流程尚未判定時記錄。"
+      },
+      resubmitting_since: {
+        label: "重新提交開始時間",
+        help: "提交人將此退回的請求重新提交的時間；在下一輪尚未開啟時記錄。"
       },
       node_config_json: {
         label: "節點設定",

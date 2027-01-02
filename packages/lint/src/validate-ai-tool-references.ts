@@ -51,7 +51,9 @@
  * ({@link ASK_TOOLS_THE_MCP_DOOR_LACKS}) are served by no MCP connection. A
  * skill offered over MCP that binds one is therefore withheld from every
  * connection's `prompts/list` without a word at runtime, so this rule says so
- * at authoring time, by a verdict that names the tool.
+ * at authoring time, by a verdict that names the tool. An entry the skill marks
+ * in `optionalTools` withholds nothing, so it gets no such verdict; a name that
+ * resolves nowhere is reported whether the skill marks it or not.
  *
  * Severity of an unresolved name is **warning** (ADR-0078 advisory-first ratchet), not error,
  * because the universe has a known blind spot: a runtime plugin outside the
@@ -69,6 +71,7 @@ import {
   GET_RECORD_CONTEXT_TOOL_NAME,
   actionToolName,
   legacyActionToolName,
+  optionalSkillTools,
   skillBindsRecordContextTool,
 } from '@objectstack/spec/ai';
 import {
@@ -728,6 +731,7 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
     const overMcp = offeredOverMcp(skill);
     const universe = overMcp ? withMcpDoorTools : shared;
     const projected = projectedOverMcp(skill);
+    const optional = optionalSkillTools(skill);
 
     for (let ti = 0; ti < refs.length; ti++) {
       const ref = strName(refs[ti]);
@@ -756,8 +760,9 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
       }
       if (universe.has(ref)) {
         // A name the in-product agents serve and no MCP connection does: the
-        // skill resolves, and is withheld from every MCP `prompts/list`.
-        if (projected && ASK_TOOLS_THE_MCP_DOOR_LACKS.has(ref)) {
+        // skill resolves, and is withheld from every MCP `prompts/list`,
+        // unless it marks the tool as one it can do without.
+        if (projected && !optional.has(ref) && ASK_TOOLS_THE_MCP_DOOR_LACKS.has(ref)) {
           findings.push({
             severity: 'warning',
             rule: AI_SKILL_TOOL_UNRESOLVED,
@@ -767,8 +772,8 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
               `Tool "${ref}" is served by the in-product agents but by no MCP connection, so MCP withholds ` +
               'this skill from `prompts/list` and its instructions never reach an MCP client',
             hint:
-              'Set `mcpPrompt: false` if the skill is for the in-product agents only, or bind a tool the MCP door ' +
-              `serves in place of "${ref}"`,
+              'Set `mcpPrompt: false` if the skill is for the in-product agents only, add ' +
+              `"${ref}" to \`optionalTools\` if it can do without it, or bind a tool the MCP door serves`,
           });
         }
         continue;

@@ -93,7 +93,7 @@ Three optional target fields refine where the entry lands. They are **mutually e
 
 - `viewName` — anchor the entry to a named list view.
 - `recordId` — deep-link straight to one record ("My Profile"); supports `{current_user_id}` / `{current_org_id}` template variables, and `{data}` for a record only the server can name — see [Open a record the server names](#open-a-record-the-server-names).
-- `filters` — a one-off parameterized slice: the entry lands on the **bare data surface** (`/:objectName/data`) with each condition serialized as a removable `filter[<field>]=<value>` URL chip, not anchored to any saved view. Use it for drill-throughs and "assigned to me"-style links instead of authoring a view; values support `{current_user_id}` / `{current_org_id}` too, not `{data}`. The surface shows what row-level permissions allow — it is not a security feature.
+- `filters` — a one-off parameterized slice: the entry lands on the **bare data surface** (`/:objectName/data`) with each condition serialized as a removable `filter[<field>]=<value>` URL chip, not anchored to any saved view. Use it for drill-throughs and "assigned to me"-style links instead of authoring a view; values support `{current_user_id}` / `{current_org_id}` too. `{data}` is refused there: nothing fills it. The surface shows what row-level permissions allow — it is not a security feature.
 
 ```typescript
 { id: 'nav_my_open', type: 'object', label: 'My Open Deals', objectName: 'opportunity',
@@ -767,7 +767,7 @@ still produces well-formed links.
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `id` | `string` | ✅ | Selector id (`snake_case`) — **also the template-variable name**: `id: 'active_package'` is referenced as `{active_package}`. `data` is refused: `{data}` is the value a navigation entry's own `dataSource` selects |
+| `id` | `string` | ✅ | Selector id (`snake_case`) — **also the template-variable name**: `id: 'active_package'` is referenced as `{active_package}`. `data` is refused: `{data}` is the value a navigation entry's own `dataSource` selects. `current_user_id` and `current_org_id` are refused too: they are the signed-in user and the active organization |
 | `label` | `string` | ✅ | Dropdown label |
 | `icon` | `string` | optional | Icon name (Lucide) |
 | `optionsSource` | `object` | ✅ | Where the dropdown's options come from — see below |
@@ -1016,7 +1016,8 @@ Approvals among them, and Home shows the product apps itself, ending in an
   into an app.
   `workbench:recent` draws beside `workbench:activity` on a desktop, in its own
   place on a phone, and not at all in between, where the menu lists the recent
-  items. One more block, `workbench:tasks`, is not in the default page: add it
+  items. It lists records, dashboards and pages, not objects or their list
+  views, which an app's menu opens in one click. One more block, `workbench:tasks`, is not in the default page: add it
   and Home lists the open tasks assigned to the person, and counts them in the
   greeting. Leaving out `workbench:start` hides the start wizard for everyone; removing the override brings back the default home, wizard
   included.
@@ -1203,7 +1204,7 @@ navigationContributions: [
     group: 'group_integrations_dev',
     priority: 100,
     items: [
-      { id: 'nav_webhooks', type: 'object', label: 'Webhooks', objectName: 'sys_webhook', requiresObject: 'sys_webhook', order: 30 },
+      { id: 'nav_webhooks', type: 'object', label: 'Webhooks', objectName: 'sys_webhook', requiresObject: 'sys_webhook', requiredPermissions: ['manage_platform_settings'], order: 30 },
     ],
   },
 ]
@@ -1266,22 +1267,24 @@ then these anchors, in this order:
 | Group id | Holds | Took over |
 | :--- | :--- | :--- |
 | `group_users_org` | Users, organizations, business units, teams, invitations | `group_people_org` |
-| `group_access_sharing` | Positions, permission sets, sharing rules, API keys | `group_access_control` |
+| `group_company` | Company information, branding, language and region, working calendars, exchange rates, units of measure | `group_configuration`, `group_currency_units` |
+| `group_access_sharing` | Access overview, positions, permission sets, sharing rules | `group_access_control` |
 | `group_apps_ai` | Packages and the marketplace | `group_apps` |
 | `group_routing_approvals` | Approvals inbox, requests, history, delegations | `group_approvals` |
-| `group_audit_data` | Sessions, notification events, audit log | `group_diagnostics` |
-| `group_company` | Settings, localization, exchange rates, working calendars, authentication, email, AI, branding | `group_configuration` |
-| `group_currency_units` | Currency and unit settings | |
-| `group_notifications` | Notification settings | |
+| `group_audit_data` | Audit log, recycle bin, job runs, sharing details, delivery log, notification events | `group_diagnostics` |
+| `group_notifications` | Notification templates, channels, preferences | |
 | `group_login_security` | Login and security settings | |
-| `group_integrations_dev` | Webhooks, cloud connection, OAuth applications, search terms, knowledge sync status, data retention, file storage | `group_integrations`, `group_advanced` |
+| `group_integrations_dev` | API keys, OAuth applications, calendar subscriptions, webhooks, cloud connection, search terms, knowledge sync status, data retention, file storage | `group_integrations`, `group_advanced` |
 
-The first five start expanded and the last five collapsed. The retired
+Company Settings and the last three groups start collapsed; the others start expanded.
+Only `group_routing_approvals` carries a `requiredPermissions` of its own, so an entry
+contributed to any other group declares its own gate: one without it is shown to
+everyone who can open Setup. The retired
 `group_overview` has no successor: the dashboard it held is pinned at the top,
 and a contribution still naming it is appended at the top level with the
 `nav_contribution_group_missing` warning.
 
-**Exchange Rates** (`sys_exchange_rate`, under Setup → Currency & Units) holds an organization's dated rates, editable by
+**Exchange Rates** (`sys_exchange_rate`, under Setup → Company Settings) holds an organization's dated rates, editable by
 its administrators. One row means 1 unit of the home currency
 (Setup → Company Settings → Language & Region → Default currency) = `rate` units of the row's currency, from its effective date until a later row for that currency. To record a month's rates,
 add one row per currency with the first day of the month as the effective date; a correction is an edit to that

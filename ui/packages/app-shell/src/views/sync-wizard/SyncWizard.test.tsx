@@ -15,6 +15,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 const doors = vi.hoisted(() => ({
   driver: 'postgres',
+  unread: undefined as string | undefined,
+  /** The sources beside the database, which a plugin's driver serves. */
+  systems: true,
   scheduled: true as boolean | undefined,
   hostOff: undefined as string | undefined,
   start: { status: 202, body: { data: { runId: 'run_1', scheduled: true } } } as { status: number; body: unknown },
@@ -44,6 +47,21 @@ const DRAFTS: Record<string, unknown> = {
     } },
     primaryKey: ['ticket_no'], digits: { ticket_no: { scale: 0 }, voided: { scale: 0 } },
   },
+  // As the server drafts them from an SAP-style OData service; the same invoice is pulled in `sync-wizard-tables.dogfood.test.ts`.
+  A_BillingDocument: {
+    definition: {
+      label: 'A_BillingDocument', external: { remoteName: 'A_BillingDocument', columnMap: { BillingDocument: 'billing_document', TotalNetAmount: 'total_net_amount', LastChangeDateTime: 'last_change_date_time' } },
+      fields: { billing_document: { type: 'text', label: 'Billing Document' }, total_net_amount: { type: 'number', label: 'Total Net Amount' }, last_change_date_time: { type: 'datetime', label: 'Last Change Date Time' } },
+    },
+    primaryKey: ['billing_document'],
+  },
+  A_SalesItem: {
+    definition: {
+      label: 'A_SalesItem', external: { remoteName: 'A_SalesItem', columnMap: { SalesOrder: 'sales_order', SalesOrderItem: 'sales_order_item', LastChangeDateTime: 'last_change_date_time' } },
+      fields: { sales_order: { type: 'text', label: 'Sales Order' }, sales_order_item: { type: 'text', label: 'Sales Order Item' }, last_change_date_time: { type: 'datetime', label: 'Last Change Date Time' } },
+    },
+    primaryKey: ['sales_order', 'sales_order_item'],
+  },
   codes: { definition: { label: 'Codes', external: { remoteName: 'codes' }, fields: { code: { type: 'text', label: 'Code' } } }, primaryKey: ['code'] },
   // As the server drafts it, table and columns named by the same rule (`external-column-names-45293.test.ts` of service-datasource).
   '订单表': {
@@ -69,7 +87,8 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
     const body = init.body ? JSON.parse(init.body) : undefined;
     if (body) doors.sent.push({ path, body });
     const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
-    if (path === '/datasources') return json({ data: { datasources: [{ name: 'default', schemaMode: 'managed' }, { name: 'erp', label: 'ERP', driver: doors.driver, schemaMode: 'external' }, { name: 'sap', label: 'SAP', driver: 'odata', schemaMode: 'external' }, { name: 'erp_api', label: 'ERP API', driver: 'erp', schemaMode: 'external' }] } });
+    if (path === '/datasources') return json({ data: { datasources: [{ name: 'default', schemaMode: 'managed' }, { name: 'erp', label: 'ERP', driver: doors.driver, schemaMode: 'external' }, ...(doors.systems ? [{ name: 'sap', label: 'SAP', driver: 'odata', schemaMode: 'external' }, { name: 'erp_api', label: 'ERP API', driver: 'erp', schemaMode: 'external' }] : [])] } });
+    if (path.endsWith('/remote-tables') && doors.unread) return json({ error: { code: 'EXTERNAL_DATASOURCE_ERROR', message: doors.unread } }, 400);
     if (path.endsWith('/remote-tables')) return json({ data: { tables: Object.keys(DRAFTS).map((id) => { const [name, schema] = id.split('.').reverse(); return { name, schema, columnCount: 3 }; }) } });
     if (path.endsWith('/object-draft')) return json({ data: { draft: DRAFTS[[body.remoteSchema, body.table].filter(Boolean).join('.')] } });
     if (path === '/automation/connectors') return json({ data: { connectors: doors.connectors } });
@@ -102,6 +121,8 @@ vi.mock('../metadata-admin/useMetadata.js', async (importOriginal) => ({
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, Toaster: () => null }));
 
+// The wizard loads this on demand; loaded here, no case pays for it.
+import '@objectstack/metadata-core';
 import { suggestFieldTypeForSqlType } from '@objectstack/spec/data';
 import { toast } from 'sonner';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
@@ -117,12 +138,12 @@ const s = (key: string) => t(`engine.studio.sync.${key}`, L);
 const click = (key: string) => fireEvent.click(screen.getByRole('button', { name: s(key) }));
 
 beforeEach(() => {
-  Object.assign(doors, { driver: 'postgres', scheduled: true, hostOff: undefined, start: { status: 202, body: { data: { runId: 'run_1' } } }, sent: [], capabilities: true, connectors: [], packages: undefined, trials: [] });
+  Object.assign(doors, { driver: 'postgres', unread: undefined, systems: true, scheduled: true, hostOff: undefined, start: { status: 202, body: { data: { runId: 'run_1' } } }, sent: [], capabilities: true, connectors: [], packages: undefined, trials: [] });
   posture = 'single';
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-async function open(table: string, locale: 'en-US' | 'zh-CN' = L) {
+async function open(table: string, locale: 'en-US' | 'zh-CN' = L, source = 'ERP') {
   const onCreated = vi.fn();
   render(
     <SyncWizard
@@ -130,6 +151,10 @@ async function open(table: string, locale: 'en-US' | 'zh-CN' = L) {
       target={async () => ({ packageId: 'com.acme.crm', namespace: 'crm' })} locale={locale} onCreated={onCreated}
     />,
   );
+  await screen.findByText(t('engine.studio.sync.sourceHint', locale));
+  fireEvent.click(screen.getByLabelText(t('engine.studio.sync.source', locale)));
+  fireEvent.click(await screen.findByRole('option', { name: source }));
+  if (!table) return onCreated;
   fireEvent.click(await screen.findByRole('radio', { name: new RegExp(table) }));
   await waitFor(() => expect(screen.queryByText(t('engine.studio.sync.reading', locale))).toBeNull());
   return onCreated;
@@ -325,10 +350,56 @@ describe('the sync wizard', () => {
     expect(screen.getByRole('button', { name: s('create') })).toBeEnabled();
   });
 
-  it('offers a database only, not an OData source under whatever driver name', async () => {
-    await open('orders');
+  it('offers the sources of a plugin driver, under whatever driver name, apart from the databases', async () => {
+    await open('');
     fireEvent.click(screen.getByLabelText(s('source')));
-    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['ERP']));
+    await waitFor(() => expect(screen.getAllByRole('group').map((g) => g.textContent)).toEqual([`${s('databases')}ERP`, `${s('systems')}SAPERP API`]));
+  });
+
+  it('chooses the only source there is by itself', async () => {
+    doors.systems = false;
+    render(<SyncWizard open onOpenChange={() => {}} onBack={() => {}} onConnect={() => {}} packageId="com.acme.crm" namespace="crm" target={vi.fn()} locale={L} onCreated={() => {}} />);
+    expect(await screen.findByRole('radio', { name: /orders/ })).toBeInTheDocument();
+    expect(screen.getByLabelText(s('source'))).toHaveTextContent('ERP');
+  });
+
+  it('goes from a table of a plugin driver\'s source to a created sync, its one key column kept as the record\'s id', async () => {
+    const onCreated = await open('A_BillingDocument', L, 'SAP');
+    expect(doors.sent.at(-1)).toEqual({ path: '/datasources/sap/object-draft', body: { table: 'A_BillingDocument' } });
+    expect(screen.getByText(s('pickNext'))).toBeInTheDocument();
+    click('next');
+    expect(screen.getByLabelText(s('key'))).toHaveTextContent('Billing Document');
+    await pick('change', 'Last Change Date Time');
+    click('next');
+    expect(screen.getByText(/changed records are copied from A_BillingDocument in SAP/)).toBeInTheDocument();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    const [source, , mapping] = saved().map((i) => i.item);
+    expect(source).toMatchObject({ datasource: 'sap', external: { remoteName: 'A_BillingDocument', columnMap: { BillingDocument: 'id' } } });
+    expect(mapping).toMatchObject({ upsertKey: ['billing_document'], datasourceSource: { watermark: { field: 'last_change_date_time' } } });
+    expect(doors.sent.at(-1)?.path).toBe('/automation/_sync-run');
+  });
+
+  it('refuses a plugin driver\'s table with a key of several columns before anything is written', async () => {
+    await open('A_SalesItem', L, 'SAP');
+    expect(screen.getByText(tFormat('engine.studio.sync.jointKey', L, { columns: 'Sales Order, Sales Order Item' }))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: s('next') })).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: /A_BillingDocument/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: s('next') })).toBeEnabled());
+  });
+
+  it('a database\'s table with such a key still lets the person choose the column', async () => {
+    await open('A_SalesItem');
+    expect(screen.getByText(s('pickNext'))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: s('next') })).toBeEnabled();
+  });
+
+  it('a source whose tables cannot be read says so with the server\'s reason, and offers no table', async () => {
+    doors.unread = 'Driver does not list tables.';
+    await open('', L, 'ERP API');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(tFormat('engine.studio.sync.unread', L, { label: 'ERP API', message: doors.unread! })));
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.getByRole('button', { name: s('next') })).toBeDisabled();
   });
 
   it('goes no further where the deployment\'s posture cannot be read', async () => {
@@ -394,6 +465,25 @@ describe('the sync wizard', () => {
     expect(screen.getByRole('button', { name: s('next') })).toBeEnabled();
   });
 
+  it('a deletion flag that is not brought in is marked where it is picked, when a field has its name', async () => {
+    await open('tickets');
+    click('next');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'is_deleted' }));
+    fireEvent.change(screen.getByLabelText(`${s('colName')}: voided`), { target: { value: 'Is Deleted' } });
+    // The flag is not read yet, so nothing clashes here.
+    click('next');
+    const create = () => screen.getByRole('button', { name: s('create') });
+    expect(create()).toBeEnabled();
+    fireEvent.click(screen.getByLabelText(s('deleted')));
+    fireEvent.click(await screen.findByRole('option', { name: s('mark') }));
+    expect(screen.getByRole('alert')).toHaveTextContent(tFormat('engine.studio.sync.nameTwice', L, { label: 'Is Deleted' }));
+    expect(create()).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(s('flag')));
+    fireEvent.click(await screen.findByRole('option', { name: s('flagNone') }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(create()).toBeEnabled();
+  });
+
   it('a refused mapping goes back to its step, and creates nothing', async () => {
     client.publishPackageDrafts.mockResolvedValueOnce({ failed: [{ type: 'mapping', name: 'crm_orders_sync', error: 'refused', issues: [{ path: 'upsertKey', message: 'The key is not usable.' }] }] });
     const onCreated = await open('orders');
@@ -456,7 +546,7 @@ describe('the sync wizard on a web service', () => {
     doors.connectors = [SERVICE, { ...SERVICE, name: 'chat', label: 'Chat', provider: 'mcp' }];
     await openService();
     fireEvent.click(screen.getByLabelText(s('source')));
-    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['ERP', 'Orders service']));
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['ERP', 'SAP', 'ERP API', 'Orders service']));
     expect(screen.getByText(s('databases'))).toBeInTheDocument();
     expect(screen.getByText(s('services'))).toBeInTheDocument();
   });
@@ -700,7 +790,17 @@ describe('the sync wizard on a web service', () => {
     render(<SyncWizard open onOpenChange={() => {}} onBack={() => {}} onConnect={() => {}} packageId="com.acme.crm.custom" namespace="crm_custom" target={vi.fn()} locale={L} onCreated={() => {}} />);
     await waitFor(() => expect(screen.queryByText(s('sourceHint'))).toBeInTheDocument());
     fireEvent.click(screen.getByLabelText(s('source')));
-    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['ERP', 'Stock service']));
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['ERP', 'SAP', 'ERP API', 'Stock service']));
+  });
+
+  it('an App\'s customization package is offered the services of the packages the App brings, and no other package\'s', async () => {
+    const pkg = (id: string, type: string, ...on: string[]) => ({ manifest: { id, name: id, version: '1.0.0', type, dependencies: Object.fromEntries(on.map((dep) => [dep, '*'])) } });
+    doors.packages = [pkg('com.acme.crm', 'app'), pkg('com.acme.crm.custom', 'module', 'com.acme.crm'), pkg('com.acme.stock', 'module', 'com.acme.crm'), pkg('com.acme.other', 'app')];
+    doors.connectors = [{ ...SERVICE, name: 'stock_api', label: 'Stock service', packageId: 'com.acme.stock' }, { ...SERVICE, name: 'other_api', label: 'Other service', packageId: 'com.acme.other' }];
+    render(<SyncWizard open onOpenChange={() => {}} onBack={() => {}} onConnect={() => {}} packageId="com.acme.crm.custom" namespace="crm_custom" target={vi.fn()} locale={L} onCreated={() => {}} />);
+    await waitFor(() => expect(screen.queryByText(s('sourceHint'))).toBeInTheDocument());
+    fireEvent.click(screen.getByLabelText(s('source')));
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['ERP', 'SAP', 'ERP API', 'Stock service']));
   });
 
   it('another address is tried afresh, without the paging of the one before', async () => {

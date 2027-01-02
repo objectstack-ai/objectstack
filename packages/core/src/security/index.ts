@@ -914,6 +914,7 @@ export {
   countUserAssignedWork,
   transferUserAssignedWork,
   UserWorkTransferRefusal,
+  type UserApprovalsProvider,
   type UserAssignedWorkField,
   type UserWorkEngine,
   type UserAssignedWorkCount,
@@ -925,6 +926,7 @@ export {
   type UserWorkTransferReport,
   assertAssignableUser,
 } from './user-assigned-work.js';
+export { PENDING_APPROVAL_OBJECT, type UserApprovalsSource } from './user-pending-approvals.js';
 
 // #35402 — the Change Owner action's server half (rulings 7000556646 and
 // 7000907189 on #35315): one record or a list of them handed to a person or an
@@ -1120,3 +1122,8 @@ export { readAccountRow, readPrincipalRowsTogether } from './resolve-authz-conte
 // nothing. Here because its readers (`@objectstack/plugin-security` and
 // `@objectstack/plugin-sharing`) cannot import each other.
 export { askedByAWrite, isAskedByAWrite } from './asked-by-a-write.js';
+
+// Which title names a record to one reader, in a text written for that reader.
+// Here because its callers (`@objectstack/plugin-approvals` and
+// `@objectstack/plugin-audit`) cannot import each other.
+export { recordTitleAsServed } from './record-title-as-served.js';

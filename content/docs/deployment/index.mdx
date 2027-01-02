@@ -82,7 +82,7 @@ are deliberately excluded from it.
 | [Production Readiness](/docs/deployment/production-readiness) | Security headers, rate limiting, observability, and the [go-live checklist](/docs/deployment/production-readiness#go-live-checklist) |
 | [Backup & Restore](/docs/deployment/backup-restore) | What state a deployment actually holds, how to back up each piece per database driver, and the restore drill to rehearse before you need it |
 | [Move from MongoDB](/docs/deployment/move-from-mongodb) | ObjectStack 19.2 does not run on MongoDB: how to move the records of your apps to PostgreSQL before you upgrade, and what has to be set up again |
-| [Tenancy Postures & Membership](/docs/deployment/tenancy-modes) | Which of the three postures this deployment runs in, how new users join an organization, and the degraded-tenancy boot guard |
+| [Tenancy Postures & Membership](/docs/deployment/tenancy-modes) | Which of the two postures this deployment runs in, how new users join an organization, and the degraded-tenancy boot guard |
 | [Single-Environment Mode](/docs/deployment/single-project-mode) | The one-environment boot shape — what it includes, and what it deliberately does not |
 
 ### Upgrading the platform
@@ -153,7 +153,7 @@ login`](/docs/deployment/cli#os-cloud-login)).
 |:---|:---|
 | [Publish, Versioning & Preview](/docs/deployment/publish-and-preview) | Compile the artifact, publish a version, install it, and the preview patterns — including how to rehearse a pinned rollout locally |
 | [Validating Metadata](/docs/deployment/validating-metadata) | The mistakes a type-checker cannot see, and the one gate that rejects them before you ship |
-| [Syncable Packages](/docs/deployment/syncable-packages) | A small package kept as files and adjusted in Studio: what the files may hold, and how `os push` and `os pull` carry changes each way |
+| [Syncable Packages](/docs/deployment/syncable-packages) | A small package kept as files and adjusted in Studio: what the files may hold, and how `os sync` keeps the two in step |
 
 ### Upgrading the app
 
@@ -170,8 +170,10 @@ Three places, and each is where treating the two as one thing goes wrong:
 
 1. **The `engines.protocol` handshake.** The artifact declares which platform
    majors it can run on, and a runtime outside that range **refuses** the app
-   rather than half-loading it. Everything else about the two version numbers is
-   independent.
+   rather than half-loading it. An app can also state the release it needs, in
+   `engines.platform`, and an install on an older one is refused: see [State the
+   release your app needs](/docs/deployment/marketplace-handbook#platform-release).
+   Everything else about the two version numbers is independent.
 2. **The artifact source is an operator's input.** Whoever runs the platform
    sets it, and it selects which version of the app boots. The sources have a
    fixed precedence, so a container that presets one variable cannot shadow a

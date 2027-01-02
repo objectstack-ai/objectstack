@@ -49,6 +49,7 @@
  * | `objects[].fieldGroups`               | `ObjectSchema`                    |
  * | `fieldGroups[].key` / `.visibleWhen` / `.formColumns` | `ObjectFieldGroupSchema` |
  * | `formColumns[].name` / `.visibleWhen`  | `InlineGridColumnSchema`          |
+ * | `formColumns[].readonlyWhen` / `.requiredWhen` | `InlineGridColumnSchema`  |
  * | `actions[].objectName`                 | the action schema                 |
  * | `sharingRules[].condition` / `.object` | `SharingRuleSchema`               |
  *
@@ -132,7 +133,7 @@ import {
   ruleMessageTranslationIssues,
   VALIDATION_MESSAGE_SLOT,
 } from './validate-rule-message-templates.js';
-import { gridColumnVisibleWhenIssue } from './grid-column-condition-reads.js';
+import { gridColumnCellWhenIssue, gridColumnVisibleWhenIssue, type GridColumnHeader } from './grid-column-condition-reads.js';
 import { workingDayElsewhereMessage, workingDayValueSiteIssues } from './validate-working-day-sites.js';
 // [#15137] The `value`-role half. Same two published primitives the engine
 // composes at `registerFlow` (`FlowEvaluation.valueEnvelopeRefusals`), in the
@@ -561,6 +562,18 @@ function buildFieldTypeIndex(objects: AnyRec[], servedObjects: AnyRec[] = []): M
     }
   }
   return idx;
+}
+
+/**
+ * [#46579] Object name to {@link GridColumnHeader} over the objects as served,
+ * injected columns included: the header a line grid on a page hands its
+ * columns. An object the stack does not declare has a name and no fields.
+ */
+export function gridColumnHeadersOf(stack: AnyRec): (name: string | undefined) => GridColumnHeader {
+  const { objects: servedObjects, tied } = objectsAsServed(stack);
+  const fieldIndex = buildFieldIndex(servedObjects);
+  const fieldTypeIndex = buildFieldTypeIndex(objectsWithoutTiedFields({ objects: servedObjects, tied }), servedObjects);
+  return (name) => ({ name, fields: name ? fieldIndex.get(name) : undefined, types: name ? fieldTypeIndex.get(name) : undefined });
 }
 
 /**
@@ -1036,7 +1049,7 @@ function masterDetailCount(obj: AnyRec): number {
 }
 
 /** The raw CEL source behind a predicate slot (string or `{ dialect, source }`). */
-function celSourceOf(raw: unknown): string | undefined {
+export function celSourceOf(raw: unknown): string | undefined {
   if (typeof raw === 'string') return raw;
   if (raw && typeof raw === 'object') {
     const rec = raw as AnyRec;
@@ -3430,15 +3443,16 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   };
 
   /**
-   * [#46538] The `visibleWhen` of each line grid column a field group declares
+   * [#46538] The conditions of each line grid column a field group declares
    * (`formColumns`). The group sits on the header, so `headerName` is the
    * object the predicate reads as `parent`; what it may read is
    * {@link gridColumnVisibleWhenIssue}'s. Syntax and functions stay with
    * {@link check}, which gets no object: it would judge `record.FIELD` reads,
-   * and this slot binds no `record`.
+   * and this slot binds no `record`. [#46579] The two cell rules take
+   * {@link gridColumnCellWhenIssue}, which needs no header.
    *
-   * `gridColumn.visibleWhen` is read LITERALLY so #5017's source scan checks it
-   * against `InlineGridColumnSchema`.
+   * The keys of `gridColumn` are read LITERALLY so #5017's source scan checks
+   * them against `InlineGridColumnSchema`.
    */
   const judgeGridColumns = (fieldGroup: AnyRec, headerName: string | undefined, locus: string): void => {
     const groupKey = typeof fieldGroup.key === 'string' ? fieldGroup.key : '?';
@@ -3454,6 +3468,16 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       });
       if (message) issues.push({ where, message, source, severity: 'error' });
       else check(where, raw, undefined, 'record');
+      for (const [slot, cellRule] of [
+        ['readonlyWhen', gridColumn.readonlyWhen],
+        ['requiredWhen', gridColumn.requiredWhen],
+      ] as const) {
+        const cellWhere = `${locus} · field group '${groupKey}' · column '${columnName}' ${slot}`;
+        const cellSource = celSourceOf(cellRule);
+        const cellMessage = cellSource && gridColumnCellWhenIssue(slot, cellSource);
+        if (cellMessage) issues.push({ where: cellWhere, message: cellMessage, source: cellSource, severity: 'error' });
+        else check(cellWhere, cellRule, undefined, 'record');
+      }
     }
   };
 

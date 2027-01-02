@@ -593,6 +593,8 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                                     // never replaced (ADR-0146 D10), so it never
                                     // answers `servedOverrideBaseOf` and this call
                                     // passes no `pairBundle` (the form call below does).
+                                    // [#46993] A translation the tenant stored does
+                                    // stand above it: the options below carry it.
                                     const patchBundles = await patchTranslationBundlesOf(p, 'object', objectSchema?.name);
                                     const packagedObject = this.packagedObjectBase(p, 'object', objectSchema?.name);
                                     objectSchema = translateMetadataDocument('object', objectSchema, bundle, {
@@ -654,13 +656,17 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                     // `isPublicFormServedField`, which Studio's form editor
                     // reads too (#39422).
                     const allow = (name: string): boolean => isPublicFormServedField(name, objectSchema?.fields?.[name]);
-                    const sections = servedForm.sections.map((sec: any) => {
-                        const fields = (sec?.fields ?? []).filter((f: any) => {
+                    // [#47752] A section this strip leaves without a field goes
+                    // with it: the page would draw an empty tab or step. One
+                    // its author left empty is served as authored.
+                    const sections = servedForm.sections.flatMap((sec: any) => {
+                        const declared = sec?.fields ?? [];
+                        const fields = declared.filter((f: any) => {
                             const name = typeof f === 'string' ? f : f?.field;
                             if (!name) return false;
                             return allow(name);
                         });
-                        return { ...sec, fields };
+                        return declared.length > 0 && fields.length === 0 ? [] : [{ ...sec, fields }];
                     });
                     return { ...servedForm, sections };
                 })();

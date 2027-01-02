@@ -2574,7 +2574,7 @@ async function runPackageGeneration(
 
   for (const { file } of await orRefuse(fillPackage(local, added))) printSuccess(`Created ${file}`);
   reportObjectPermissionNote(objectNameFor(first, namespace), undefined, id);
-  printInfo(`\`os push ${id}\` sends it to the server. \`${CLI_ALIAS} g TYPE NAME --package ${id}\` adds to it.`);
+  printInfo(`\`os sync\` sends it to the server and brings back what people change there. \`${CLI_ALIAS} g TYPE NAME --package ${id}\` adds to it.`);
 }
 
 /** What a step on a syncable package resolves; its stop is a refusal of this command. */
@@ -2591,7 +2591,7 @@ async function orRefuse<T>(step: Promise<T>): Promise<T> {
 function reportFilledPackage({ local, project }: PackageToFill, item: { type: string; itemName: string; navEntry?: string }): void {
   if (item.navEntry) reportNavEntry(item.navEntry, item.type, project.config);
   if (item.type === 'object') reportObjectPermissionNote(item.itemName, project.config, local.id);
-  printInfo(`\`os push ${local.id}\` sends it to the server.`);
+  printInfo('`os sync` sends it to the server.');
 }
 
 /**

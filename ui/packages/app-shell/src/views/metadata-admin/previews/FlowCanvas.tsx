@@ -184,6 +184,8 @@ export interface FlowCanvasProps {
    * inserts its outcome ends with it — objectstack#34818 item 4).
    */
   mintNodeId?: (alsoTaken?: readonly string[]) => string;
+  /** The flow's own name, which a `notify` step added here takes its topic from. Absent or empty while the flow has none. */
+  flowName?: string;
   /**
    * The object catalog's labels by object name: a node card names the object
    * it works on by its label, not its API name. Absent, the name shows.
@@ -213,6 +215,7 @@ export function FlowCanvas({
   onSelectNested,
   onPatch,
   mintNodeId,
+  flowName,
   objectLabels,
 }: FlowCanvasProps) {
   // objectui#3172 — the ONE geometry boundary: nodes enter the canvas with the
@@ -426,7 +429,7 @@ export function FlowCanvas({
         id,
         type,
         label,
-        ...defaultNodeExtras(type, nodes),
+        ...defaultNodeExtras(type, nodes, flowName),
         ...(at ? { position: { x: at.x, y: at.y } } : {}),
       };
       const inEdges = opts?.from ? [outEdge(opts.from, id, nodes, edges)] : [];
@@ -442,7 +445,7 @@ export function FlowCanvas({
       onSelect(newNode);
       setPaletteAt(null);
     },
-    [edges, nodes, onPatch, onSelect, positionOf, locale, newNodeId],
+    [edges, nodes, onPatch, onSelect, positionOf, locale, newNodeId, flowName],
   );
 
   /**
@@ -462,7 +465,7 @@ export function FlowCanvas({
         id,
         type,
         label: defaultNodeLabel(type, locale),
-        ...defaultNodeExtras(type, nodes),
+        ...defaultNodeExtras(type, nodes, flowName),
       };
       // A→N inherits the original edge's branch semantics; N→B is plain —
       // except out of an approval, whose N→B is its `approve` outcome and
@@ -486,7 +489,7 @@ export function FlowCanvas({
       onSelect(newNode);
       setPaletteAt(null);
     },
-    [edges, nodes, onPatch, onSelect, locale, newNodeId],
+    [edges, nodes, onPatch, onSelect, locale, newNodeId, flowName],
   );
 
   /**

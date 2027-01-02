@@ -12,7 +12,7 @@ import { AuditPlugin, type AuditPluginOptions } from './audit-plugin.js';
  * `AuditPluginOptions.getLocale` — the host locale resolver, driven through the
  * PLUGIN (init → start → kernel:ready), not through `installAuditWriters`
  * directly: the option is only worth anything if the plugin really hands it to
- * the writers ahead of the settings-derived locale it builds itself.
+ * the writers ahead of the organization's language it reads itself.
  *
  * The settings service answers `ja-JP` throughout, so every outcome is
  * distinguishable: the host's locale (zh-CN), the settings fallback (ja-JP),
@@ -26,6 +26,8 @@ import { AuditPlugin, type AuditPluginOptions } from './audit-plugin.js';
  * plugin's own.
  */
 const mentionTitles = vi.hoisted(() => [] as string[]);
+/** Each of those emits' `keyedText`: what messaging renders in the recipient's language. */
+const mentionKeys = vi.hoisted(() => [] as unknown[]);
 vi.mock('./audit-writers.js', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./audit-writers.js')>();
   return {
@@ -35,7 +37,10 @@ vi.mock('./audit-writers.js', async (importOriginal) => {
         ...opts,
         getMessaging: () => ({
           emit: async (e: any) => {
-            if ((e.topic === 'collab.mention' && !e.channels)) mentionTitles.push(String(e.payload?.title));
+            if ((e.topic === 'collab.mention' && !e.channels)) {
+              mentionTitles.push(String(e.payload?.title));
+              mentionKeys.push(e.keyedText);
+            }
             return {};
           },
         }),
@@ -117,13 +122,19 @@ function makeSettings(locale = 'ja-JP') {
   };
 }
 
-async function boot(options?: AuditPluginOptions, services: { settings?: unknown } = { settings: makeSettings() }) {
+async function boot(
+  options?: AuditPluginOptions,
+  services: { settings?: unknown; defaultLocale?: string } = { settings: makeSettings() },
+) {
   mentionTitles.length = 0;
+  mentionKeys.length = 0;
   const { engine, fire, created } = makeEngine();
   const i18n = createMemoryI18n();
   for (const [locale, data] of Object.entries(AuditTranslations)) {
     i18n.loadTranslations(locale, data as Record<string, unknown>);
   }
+  // The app's declared `i18n.defaultLocale`; an app that declares none leaves the service's own.
+  if (services.defaultLocale !== undefined) i18n.setDefaultLocale?.(services.defaultLocale);
   const registry = new Map<string, unknown>([
     ['objectql', engine],
     ['manifest', { register() {} }],
@@ -185,7 +196,7 @@ async function boot(options?: AuditPluginOptions, services: { settings?: unknown
   const titles = () => [...mentionTitles];
   const summaries = () => created.filter((c) => c.object === 'sys_activity').map((c) => c.row.summary);
   const localeWarns = () => warns.filter((w) => w.msg.includes('getLocale'));
-  return { insert, mention, titles, summaries, created, localeWarns };
+  return { insert, mention, titles, summaries, created, warns, localeWarns };
 }
 
 const ZH = 'Alice 提到了你';
@@ -213,13 +224,29 @@ describe('AuditPlugin — host locale resolver (AuditPluginOptions.getLocale)', 
     expect(localeWarns()).toEqual([]);
   });
 
+  it('[#47999] the host\'s answer wins over the recipient\'s own language: no catalog key goes with the title', async () => {
+    const answered = await boot({ getLocale: () => 'zh-CN' });
+    await answered.mention();
+    expect(answered.titles()).toEqual([ZH]);
+    expect(mentionKeys).toEqual([undefined]);
+
+    // No usable answer, or no resolver: the key goes along, for messaging to render per recipient.
+    const KEYS = { titleKey: 'messages.mentionedYou', params: { actor: 'Alice' } };
+    for (const options of [undefined, { getLocale: () => undefined }, { getLocale: () => 'zh_CN' }] as const) {
+      const { mention, titles } = await boot(options);
+      await mention();
+      expect(titles()).toEqual([JA]);
+      expect(mentionKeys).toEqual([KEYS]);
+    }
+  });
+
   it('a synchronous answer counts, and is used in its canonical form', async () => {
     const { mention, titles } = await boot({ getLocale: () => ' zh-cn ' });
     await mention();
     expect(titles()).toEqual([ZH]);
   });
 
-  it('fallback: a resolver answering undefined gives today\'s settings-derived locale', async () => {
+  it('fallback: a resolver answering undefined gives the organization\'s language', async () => {
     const { mention, titles, localeWarns } = await boot({ getLocale: async () => undefined });
     await mention();
     expect(titles()).toEqual([JA]);
@@ -238,7 +265,7 @@ describe('AuditPlugin — host locale resolver (AuditPluginOptions.getLocale)', 
     expect(blank.localeWarns()).toEqual([]);
   });
 
-  it('absent: with no option the title is the settings-derived one (the existing-behaviour control)', async () => {
+  it('absent: with no option the title is in the organization\'s language (the existing-behaviour control)', async () => {
     const withSettings = await boot();
     await withSettings.mention();
     expect(withSettings.titles()).toEqual([JA]);
@@ -248,13 +275,13 @@ describe('AuditPlugin — host locale resolver (AuditPluginOptions.getLocale)', 
     await emptyBag.mention();
     expect(emptyBag.titles()).toEqual([JA]);
 
-    // And no settings service either: the built-in en-US default — English.
+    // And no settings service either, in an app that declares no default: English.
     const bare = await boot(undefined, {});
     await bare.mention();
     expect(bare.titles()).toEqual([EN]);
   });
 
-  it('throw: falls through to the settings-derived locale, logged once at warn with the error, and the write lands', async () => {
+  it('throw: falls through to the organization\'s language, logged once at warn with the error, and the write lands', async () => {
     let calls = 0;
     const { mention, titles, localeWarns } = await boot({
       getLocale: () => {
@@ -293,5 +320,59 @@ describe('AuditPlugin — host locale resolver (AuditPluginOptions.getLocale)', 
     expect(warned).toHaveLength(1);
     expect(warned[0].msg).toContain('"zh_CN"');
     expect(warned[0].msg).toMatch(/not a well-formed BCP-47 locale tag/);
+  });
+});
+
+/**
+ * [#47934] With no host answer the title is in the ORGANIZATION's language:
+ * the setting somebody set, else the app's declared `i18n.defaultLocale`. The
+ * settings service answers an unset language with its `en-US` placeholder
+ * (`source: 'default'`), which is nobody's choice.
+ */
+describe('AuditPlugin — the organization\'s language with no host resolver (#47934)', () => {
+  /** A settings occupant answering `localization.locale` as the service does, source included. */
+  const settingsAnswering = (answer: { value: string; source: string }) => ({
+    async get(_ns: string, key: string) {
+      return key === 'locale' ? answer : undefined;
+    },
+    async getMany(_ns: string, keys: string[]) {
+      return Object.fromEntries(keys.map((k) => [k, k === 'locale' ? answer : undefined]));
+    },
+  });
+  const UNSET = { value: 'en-US', source: 'default' };
+
+  it('pin: nobody set a language — the title is in the app\'s declared default', async () => {
+    const { mention, titles } = await boot(undefined, { settings: settingsAnswering(UNSET), defaultLocale: 'zh-CN' });
+    await mention();
+    expect(titles()).toEqual([ZH]);
+  });
+
+  it('a saved setting wins over the app\'s default, a saved en-US included', async () => {
+    const ja = await boot(undefined, { settings: settingsAnswering({ value: 'ja-JP', source: 'tenant' }), defaultLocale: 'zh-CN' });
+    await ja.mention();
+    expect(ja.titles()).toEqual([JA]);
+
+    const en = await boot(undefined, { settings: settingsAnswering({ value: 'en-US', source: 'tenant' }), defaultLocale: 'zh-CN' });
+    await en.mention();
+    expect(en.titles()).toEqual([EN]);
+  });
+
+  it('an app that declares no default is titled in English, as before', async () => {
+    const { mention, titles } = await boot(undefined, { settings: settingsAnswering(UNSET) });
+    await mention();
+    expect(titles()).toEqual([EN]);
+  });
+
+  it('a settings read that fails costs no notification: it is said at warn, and the app\'s default answers', async () => {
+    const failing = async () => {
+      throw new Error('settings store unreachable');
+    };
+    const { mention, titles, warns } = await boot(undefined, {
+      settings: { get: failing, getMany: failing },
+      defaultLocale: 'zh-CN',
+    });
+    await mention();
+    expect(titles()).toEqual([ZH]);
+    expect(warns.filter((w) => w.meta?.err === 'settings store unreachable')).toHaveLength(1);
   });
 });

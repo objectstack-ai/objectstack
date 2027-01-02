@@ -18,13 +18,16 @@
  * | #11635, the boolean-aggregand cast (PostgreSQL) | `sum` / `avg` / `min` / `max` over a boolean: `500` (`function sum(boolean) does not exist`) | numbers, per #11152's ruling |
  * | #15546, the empty-sum fold (every dialect) | a group whose aggregand is NULL in every row, and a measure-scoped `sum` with no admitted row, answer `sum` `null` at the cube door | `0` (the dataset door's `DatasetExecutor` fill also answered `0`) |
  *
+ * [#47904] Every face has answered the exact `0.3` / `0.15` since: the engine
+ * moved to what PostgreSQL's own decimals said, not the other way round.
+ *
  * `avg` / `min` / `max` over nothing stay `null` on every face, as ruled.
  *
  * ## What the fix does, and what these pins hold
  *
  * The policies live once, in `@objectstack/core` (`utils/aggregate-answer.ts`),
  * and both faces read them: the native compile wraps each measure's column with
- * the operand the policy names for its aggregate, its column's declared class
+ * the call the policy names for its aggregate, its column's declared class
  * and the dialect, and the native shaping point folds a `null` answer to
  * `emptyGroupValueFor` (`@objectstack/spec`) for every measure, measure-scoped
  * ones included, before the number presenter.
@@ -56,6 +59,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { decimalTotal } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { AnalyticsService } from '../analytics-service.js';
@@ -72,7 +76,7 @@ const LEDGER = {
     tag: { name: 'tag', type: 'text' as const },
     // An exact-decimal column (`numeric(65,30)` on PostgreSQL): a FRACTIONAL class.
     frac: { name: 'frac', type: 'number' as const },
-    // An integer column: `sum` keeps the exact total, `avg` accumulates in double.
+    // An integer column: `sum` is the exact total, `avg` the double nearest to the quotient.
     stars: { name: 'stars', type: 'rating' as const },
     flag: { name: 'flag', type: 'boolean' as const },
   },
@@ -90,7 +94,7 @@ interface Row {
 const NINE_STARS = [1, 1, 1, 1, 1, 1, 1, 2, 2];
 
 const ROWS: readonly Row[] = [
-  // `f`: `0.1 + 0.2` — two addends, so no summation order can move the last place.
+  // `f`: the doubles add up to 0.30000000000000004, the numbers to 0.3.
   { id: 'f1', grp: 'f', tag: 'x', frac: 0.1, stars: 1, flag: true },
   { id: 'f2', grp: 'f', tag: 'x', frac: 0.2, stars: 2, flag: false },
   // `i`: 11 / 9 over an integer column; 7 / 9 over a boolean; no `x` tag.
@@ -130,25 +134,25 @@ const DATASET = {
 const MEASURES = DATASET.measures.map((m) => m.name);
 type Measure = (typeof MEASURES)[number];
 
-/** The rows path's own arithmetic: JS doubles, added in row order (two addends at most differ nowhere). */
+/** The rows path's own arithmetic ({@link LITERALS} hold it to the card). */
 function engineAnswer(measure: Measure, g: Group): number | null {
   const all = ROWS.filter((r) => r.grp === g);
   const admitted = measure.startsWith('x_') ? all.filter((r) => r.tag === 'x') : all;
   const column = measure.endsWith('frac') ? 'frac' : measure.endsWith('stars') ? 'stars' : 'flag';
   const values = admitted.map((r) => r[column]).filter((v) => v !== null).map(Number);
-  const sum = values.reduce((a, b) => a + b, 0);
+  const total = decimalTotal(values);
   if (measure === 'cnt' || measure === 'x_cnt') return admitted.length;
-  if (measure.startsWith('sum') || measure === 'x_sum_frac') return sum;
+  if (measure.startsWith('sum') || measure === 'x_sum_frac') return total.sum();
   if (values.length === 0) return null;
-  if (measure.startsWith('avg') || measure === 'x_avg_frac') return sum / values.length;
+  if (measure.startsWith('avg') || measure === 'x_avg_frac') return total.average();
   if (measure === 'min_flag') return Math.min(...values);
   return Math.max(...values);
 }
 
 /** The card's literals, so the oracle above cannot drift with them. */
 const LITERALS: ReadonlyArray<readonly [Measure, Group, number | null]> = [
-  ['sum_frac', 'f', 0.30000000000000004],
-  ['avg_frac', 'f', 0.15000000000000002],
+  ['sum_frac', 'f', 0.3],
+  ['avg_frac', 'f', 0.15],
   ['avg_stars', 'i', 1.2222222222222223],
   ['avg_flag', 'i', 0.7777777777777778],
   ['sum_flag', 'i', 7],

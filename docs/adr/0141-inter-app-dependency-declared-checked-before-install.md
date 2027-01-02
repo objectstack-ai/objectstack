@@ -62,7 +62,9 @@ HotCRM's module split.
 (the tree outside `docs/adr/` is identical at the record's head). `objectstack-ai/hotcrm` and `objectstack-ai/cloud` are
 not readable from the drafting session; their facts are cited as the rulings and the HotCRM seat cite them and marked
 **not re-verified**. The sentences on where a cross-app reference is judged — TL;DR item 2, D1, D7, the Consequences
-and Execution plan items 4 and 5 — were re-read at `f5dd057587` and corrected on 2026-10-30 (#27616).
+and Execution plan items 4 and 5 — were re-read at `f5dd057587` and corrected on 2026-10-30 (#27616). TL;DR item 2,
+D1 and the Consequences bullet on an undeclared reference were rewritten on 2027-01-01 (#46872) to the rule the
+maintainer's ruling on #46731 set, and their clauses and D1's new anchor were read at `15ebac5f2d`.
 
 ---
 
@@ -74,9 +76,15 @@ added; one gate learns a second source of co-owners:
 1. **Declaration** is the `dependencies` key every manifest already has — `{ "PACKAGE_ID": "SEMVER_RANGE" }`.
 2. **Reference** is what the runtime save door already admits: a package's own objects, the objects of the packages its
    `dependencies` declare (transitively), platform objects, and tenant objects that belong to no package. An undeclared
-   cross-app reference that door judges — a flow's trigger, a dataset's base, a list view's object — is refused there
-   today, `422`, with "declare a dependency" as the fix. A lookup is judged only at build, which refuses one into
-   another artifact whatever the manifest declares (D1).
+   cross-app reference that door judges — such as a flow's trigger, a dataset's base, a list view's object — is refused
+   there today, `422`, with "declare a dependency" as the fix. Since the maintainer's ruling on
+   [#46731](https://github.com/objectstack-ai/objectstack/issues/46731) (record
+   [`8173965370`](https://github.com/objectstack-ai/objectstack/issues/46731#issuecomment-8173965370), option B)
+   that door also judges the object a `lookup`, `master_detail` or `summary` field points at, when the field goes live:
+   a target in an installed package the written package does not declare is refused, `422`, naming the package to
+   declare. The organization customization package, which can declare no dependency, and a draft save are not judged.
+   A build judges a lookup on its own terms, and still refuses one into another artifact whatever the manifest
+   declares (D1).
 3. **The one new gate is a pre-install check.** Installing a package judges every declared dependency — installed in the
    target environment at a version inside the declared range, or delivered by the same artifact (presence only: the
    artifact is one tested unit) — and otherwise refuses the whole install, before anything registers, with a message
@@ -210,8 +218,26 @@ refused where it is refused today — at the save door, `422` — and the fix it
 `os build` and `os lint` cannot see the objects of a dependency the artifact does not carry: a stack there resolves
 against its own objects, its artifact's `packages[]` and the platform's names, so a lookup to such an object is refused
 (`object-reference-unknown`) and a flow triggered on one warns (`flow-trigger-unknown-object`). Only the save door
-honours the declaration, for a flow's trigger, a dataset's base and a list view's object; it does not judge a lookup.
-Closing that gap at build is deferred by the ruling on #25805.
+honours the declaration: for the bindings it judges, a flow's trigger, a dataset's base and a list view's object among
+them, and for the target of a field. Closing that gap at build is deferred by the ruling on #25805.
+
+**A field's target is judged against the closure where the field goes live.** By the maintainer's ruling on
+[#46731](https://github.com/objectstack-ai/objectstack/issues/46731) (record
+[`8173965370`](https://github.com/objectstack-ai/objectstack/issues/46731#issuecomment-8173965370),
+option B: 「关联字段的规则 同意」, 2026-12-29T04:13:44Z), shipped as the rule `field-target-outside-closure`
+(`packages/lint/src/runtime-gate.ts#fieldTargetsOutsideClosure`), the save door judges the `reference` of a `lookup` or
+`master_detail` field and the `summaryOperations.object` of a `summary` field, on a package's own `object` and on a
+field an `object_extension` adds alike, at every write that makes the item live in a package: a live save, the publish
+of one item or of a package, a restore, and an install that writes through the save door.
+
+- **Refused**, `422`: a target that is an object of an installed package the written package does not declare in
+  `dependencies`. The refusal names the package that defines the target, and its fix is the declaration.
+- **Accepted**: the package's own objects, the objects of the packages it declares (transitively, so a `<base>.custom`
+  package reaches what its app reaches), platform objects, and objects saved at run time that carry no package.
+- **Not judged**: the organization customization package, whose manifest the platform keeps fixed, so it can declare
+  no dependency; a draft save; a field that is already live with the same target, so its object can still be changed;
+  a copy of a package and a move into one, which carry each field as it is; an object the same install writes; and a
+  write that names no package. A target that exists nowhere is refused as `object-reference-unknown`, not by this rule.
 
 ### D2 — The pre-install check: installed and in range, or a clear refusal — and only that gate
 
@@ -580,9 +606,10 @@ one way to declare a dependency.
 - One rule replaces several special cases. Inside an artifact (ADR-0130), at the save door (the closure), and across apps
   (this record), a cross-package reference is legal exactly when it is declared — save the build's refusal of a lookup
   into another artifact, the gap D1 names.
-- An AI author's undeclared reference stays a loud `422` at the save door for the bindings that door judges — a lookup
-  is refused at build instead (D1) — and a missing dependency becomes a loud refusal at install, instead of copied
-  objects that drift silently.
+- An AI author's undeclared reference stays a loud `422` at the save door for the bindings that door judges, a field's
+  target among them since the ruling on [#46731](https://github.com/objectstack-ai/objectstack/issues/46731) (D1) — a
+  build refuses a lookup into another artifact on its own terms — and a missing dependency becomes a loud refusal at
+  install, instead of copied objects that drift silently.
 - The work is small and stays small — one runtime card of size S and two smaller ones: no new authorable key, no schema
   change, one predicate at three doors, one more source for one co-owner set (read two ways: a declared parent, a shared
   declared parent), one author-side lint rule, and the one sorter applied inside two hydrate loops.
@@ -608,8 +635,9 @@ one way to declare a dependency.
 
 **Unchanged** — the consumer model (ADR-0019 D1–D4: one app installs, opens, uninstalls — a standalone module is itself
 an App), the artifact as a control-plane noun that installs whole (ADR-0130 D2), the one sorter (ADR-0130 D5), one
-version per artifact (ADR-0130 D6), permission sets (ADR-0086 D4), the save door's closure rules, the snapshot shape
-(D8, until its own card), and the compile-time boundary (`os validate` refuses a lookup into another artifact, D1).
+version per artifact (ADR-0130 D6), permission sets (ADR-0086 D4), the save door's closure (what it reaches; D1 records
+what is judged against it), the snapshot shape (D8, until its own card), and the compile-time boundary (`os validate`
+refuses a lookup into another artifact, D1).
 
 > ⚠️ **Pointer (2026-11-14): ADR-0019 D3 was amended on 2026-11-12**
 > ([#32585](https://github.com/objectstack-ai/objectstack/issues/32585), merged as `958734cbac`). The consumer-model

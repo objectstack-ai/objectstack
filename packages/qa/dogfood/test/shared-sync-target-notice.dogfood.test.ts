@@ -180,8 +180,6 @@ describe('two pull jobs that fill one object by one key', () => {
     const { copied } = await ok('POST', `/packages/${OWN}/duplicate`, { targetPackageId: OWN_COPY }) as { copied: Array<{ type: string; name: string }> };
     const copiedConnector = copied.find(({ type }) => type === 'connector')!.name;
     const names = await jobAndMappingOf(OWN_COPY);
-    // The copy's pull goes through the copy's own connector.
-    await ok('PUT', `/meta/mapping/${names.mapping}?package=${OWN_COPY}`, invoices(names.mapping, copiedConnector));
     const switchTo = async (enabled: boolean) =>
       said(await ok('PUT', `/meta/job/${names.job}?package=${OWN_COPY}`, job(names.job, names.mapping, { enabled }))).map(({ rule }) => rule);
     expect(await switchTo(true)).toEqual(['sync-records-shared']);

@@ -82,6 +82,22 @@ export const SysQueue = ObjectSchema.create({
     },
   },
 
+  actions: [
+    // The members of every queue, by queue name (#47925). A queue a package
+    // declares has no row here and so no record page (ADR-0131 D6): this is
+    // where an organization's members of such a queue are reached, and on a
+    // phone those of any queue, whose standard record page lists no members.
+    {
+      name: 'open_all_members',
+      label: 'All Members',
+      icon: 'users',
+      locations: ['list'],
+      type: 'url',
+      target: '/apps/setup/sys_queue_member',
+      requiredPermissions: ['manage_platform_settings'],
+    },
+  ],
+
   fields: {
     label: Field.text({
       label: 'Display Label',

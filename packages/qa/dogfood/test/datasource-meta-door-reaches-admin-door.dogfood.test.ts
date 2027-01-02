@@ -239,6 +239,17 @@ describe('[#21923] the metadata door and the admin door agree on a runtime datas
     expect(connectVerdict(META_CODE)).toBeUndefined();
   });
 
+  it('a `file:` path in a SQLite `filename` is refused by both doors with one sentence, and nothing is stored', async () => {
+    const name = 'dogfood_file_url_47269';
+    const body = { name, label: 'File url', driver: 'sqlite', config: { filename: 'file:data/x.db' } };
+    const post = refusal(await call('POST', '/datasources', { ...body, package: PAIR_PKG }));
+    const answer = await call('PUT', `/meta/datasource/${name}?package=${PAIR_PKG}`, body);
+    expect(refusal(answer), JSON.stringify(answer.json)).toEqual(post);
+    expect({ status: post.status, code: post.code }).toEqual({ status: 400, code: 'DATASOURCE_ADMIN_ERROR' });
+    expect(JSON.stringify(answer.json)).toContain('"path":"config.filename"');
+    expect(await storedRows(name)).toEqual([]);
+  });
+
   it('a code-defined datasource stays refused at the admin door', async () => {
     const patch = refusal(await call('PATCH', `/datasources/${EXTERNAL}`, { label: 'Admin edit 21923' }));
     expect({ status: patch.status, code: patch.code }).toEqual({ status: 400, code: 'DATASOURCE_ADMIN_ERROR' });

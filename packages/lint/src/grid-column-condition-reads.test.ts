@@ -63,7 +63,22 @@ describe('#46538 — formColumns[].visibleWhen', () => {
     expect(found.map((f) => [f.where, f.severity, f.source])).toEqual([[WHERE, 'error', source]]);
     expect(found[0]!.message).toContain(names);
     expect(found[0]!.message).toContain(remedy);
-    expect(found[0]!.message).toContain('the column would always show');
+    expect(found[0]!.message).toContain('it never hides the column');
+  });
+
+  it('does not read a name the condition binds itself', () => {
+    expect(onObject("[true].exists(item, item == parent.has_shelves)")).toEqual([]);
+    expect(onObject('cel.bind(record, parent.has_shelves, record == true)')).toEqual([]);
+    expect(onObject('[{"qty": 1}].exists(parent, parent.qty == 1)')).toEqual([]);
+    // The header's fields are then not judged at all, so a wrong one passes.
+    expect(onObject('[{"qty": 1}].exists(parent, parent.qty == 1) && parent.no_such_field')).toEqual([]);
+    expect(onObject("['a'].exists(user, user == 'a') && user.id == 'u1'").map((f) => f.message))
+      .toEqual([expect.stringContaining('reads `user`')]);
+  });
+
+  it('refuses an unbound read beside one the grid answers', () => {
+    expect(onObject("parent.has_shelves == true && current_user.id == 'u1'").map((f) => f.message))
+      .toEqual([expect.stringContaining('reads `current_user`')]);
   });
 
   it('leaves a source that does not parse to the syntax check, reported once', () => {
@@ -91,5 +106,47 @@ describe('#46538 — formColumns[].visibleWhen', () => {
         .errors.filter((f) => f.rule === EXPRESSION_INVALID).map((f) => f.where);
     expect(saved("record.item != ''")).toEqual([WHERE]);
     expect(saved('parent.has_shelves == true')).toEqual([]);
+  });
+});
+
+describe('#46579 — formColumns[].readonlyWhen and .requiredWhen', () => {
+  const withRule = (slot: string, source: string) => validateStackExpressions({
+    objects: [{
+      ...RECEIPT,
+      fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'wms_receipt_line', formColumns: [{ name: 'shelf', [slot]: source }] }],
+    }, LINE],
+  });
+
+  it.each([
+    ['readonlyWhen', "data.shelf != ''", 'reads `data`', 'it never locks the cell'],
+    ['readonlyWhen', "previous.shelf != ''", 'reads `previous`', 'it never locks the cell'],
+    ['requiredWhen', "current_user.id != ''", 'reads `current_user`', 'it never marks the cell as required'],
+    ['requiredWhen', "shelf != ''", 'the bare name `shelf`', 'it never marks the cell as required'],
+  ])('refuses %s: %s, and names both roots to write', (slot, source, names, consequence) => {
+    const found = withRule(slot, source);
+    expect(found.map((f) => [f.where, f.severity, f.source]))
+      .toEqual([[`object 'wms_receipt' · field group 'lines' · column 'shelf' ${slot}`, 'error', source]]);
+    for (const part of [names, consequence, '`record.<field>`', '`parent.<field>`']) expect(found[0]!.message).toContain(part);
+  });
+
+  it.each(['readonlyWhen', 'requiredWhen'])('%s reads the line and the header', (slot) => {
+    expect(withRule(slot, "record.shelf != '' && parent.has_shelves == true")).toEqual([]);
+  });
+
+  it.each(['readonlyWhen', 'requiredWhen'])('%s: a name the condition binds itself is not a read', (slot) => {
+    expect(withRule(slot, "record.flags.exists(item, item == 'fragile')")).toEqual([]);
+    expect(withRule(slot, "cel.bind(data, record.shelf, data == 'A' || data == 'B')")).toEqual([]);
+    // Outside the part that binds it, the same name is a read again.
+    expect(withRule(slot, "record.flags.exists(user, user == 'a') && user.id == 'u1'").map((f) => f.message))
+      .toEqual([expect.stringContaining('reads `user`')]);
+  });
+
+  it.each(['readonlyWhen', 'requiredWhen'])('%s: refuses an unbound read beside one the grid answers', (slot) => {
+    expect(withRule(slot, "record.locked == true || current_user.id == 'u1'").map((f) => f.message))
+      .toEqual([expect.stringContaining('reads `current_user`')]);
+  });
+
+  it.each(['readonlyWhen', 'requiredWhen'])('leaves a %s that does not parse to the syntax check, reported once', (slot) => {
+    expect(withRule(slot, 'record.shelf ==')).toHaveLength(1);
   });
 });

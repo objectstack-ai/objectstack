@@ -33,7 +33,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "Origen",
-        help: "Origen de la solicitud — `flow:<flowName|nodeId>` para aprobaciones por nodo"
+        help: "De dónde viene la solicitud: `flow:` seguido del nombre del flujo o, si no se conoce, del ID del nodo."
       },
       process_package: {
         label: "Aplicación de origen",
@@ -128,6 +128,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       unjudged_since: {
         label: "Sin evaluar desde",
         help: "Cuándo se decidió esta solicitud, mientras aún no se ha evaluado lo que sigue a la decisión."
+      },
+      resubmitting_since: {
+        label: "Reenvío en curso desde",
+        help: "Momento en que el solicitante reenvió esta solicitud devuelta para revisión, mientras no se haya abierto la ronda siguiente."
       },
       node_config_json: {
         label: "Configuración del nodo",

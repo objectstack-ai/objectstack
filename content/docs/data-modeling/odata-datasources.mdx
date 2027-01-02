@@ -146,7 +146,7 @@ What each piece does on this driver:
   and **Import selected** saves several, referenced entity sets first. An MCP client
   whose token carries `metadata:write` reaches the same import through
   `list_remote_tables` and `import_object`. An import saves an object into the
-  environment's metadata, so under the `group` and `isolated` tenancy postures only
+  environment's metadata, so under the `isolated` tenancy posture only
   the platform operator imports, as only the platform operator saves any other
   metadata there ([tenancy modes](/docs/deployment/tenancy-modes)). A refresh of the
   datasource's catalog saves its snapshot there too, so the same holds for it. The draft maps each EDM type to a field
@@ -386,6 +386,24 @@ The driver then speaks the public v2 protocol. Everything above holds, spelled t
   mechanics stay out: SAP Gateway's CSRF token handshake, the `sap-client` parameter and
   the `sap:*` annotations, for example. A service that needs one is served by a vendor
   plugin.
+
+## Copy the records with a sync
+
+Reports, search and indexes work better on a copy. Once the datasource is declared,
+nobody has to write the copy by hand: in Studio choose **New Object**, then
+**Sync external data**. The datasource is listed under **Other systems**, its entity sets
+are the tables, and the wizard creates the synced object, the mapping and the
+[scheduled pull](/docs/automation/jobs#pulling-a-mapping).
+
+- **One property has to tell the records apart.** It is kept as the source object's `id`. An entity
+  set whose key is several properties, such as the items of an order, is refused in the
+  wizard's first step. Bind an object to it and read it live instead.
+- **You choose the property that says when a record changed**, such as SAP's
+  `LastChangeDateTime`. Each sync then reads only what changed. Without such a property
+  the wizard reads the whole entity set each time, which needs a whole number or a date
+  that never changes in every record. An entity set with neither cannot be synced.
+- **Records deleted at the service** can be kept or marked. Marking them without a property that
+  flags a deletion reads the whole entity set each time.
 
 ## When the service fails
 

@@ -259,6 +259,8 @@ export default class MigrateApply extends Command {
         databaseUrl: flags['database-url'],
         // Composes the config itself, says when it does not load, and creates the tables an empty database lacks.
         unbuiltProject: 'caller-asks',
+        // [#47541] `sys_packages` in the local file is one of the tables it creates.
+        createsLocalFile: true,
         deferSchemaDdl: true,
         // [#23848] Where the primary's transport cannot defer DDL, skip schema
         // sync rather than refuse — the posture `os migrate plan` passes too.

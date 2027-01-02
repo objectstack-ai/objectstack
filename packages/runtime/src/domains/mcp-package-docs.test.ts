@@ -231,7 +231,8 @@ describe('[#35442] the maintainer\'s two questions reach the right manual pages'
             matchedOn: 'title',
             matchedTerms: ['回款'],
         });
-        const page = await bridge.readPackageDoc({ name: 'crm_order_payment' });
+        // [#47682] Asked for in Chinese: a request naming no language reads the app's default, `en` here.
+        const page = await bridge.readPackageDoc({ name: 'crm_order_payment', locale: 'zh-CN' });
         expect(page.content).toContain('回款是客户按合同约定支付的款项');
         expect(page.url).toBe(`/_console/apps/${CRM}/docs/sales/crm_order_payment`);
     });
@@ -503,7 +504,8 @@ describe('[#38445] a search that finds nothing lists the pages the caller may re
     const names = (answer: any) => answer.contents.map((c: any) => c.name);
 
     it('contents are exactly the readable pages, in manual order, each as the address a hit carries', async () => {
-        const bridge = await bridgeFor('u1');
+        // In the language the pages are authored in, so a hit's title and an entry's are one text.
+        const bridge = (await servedFor('u1', undefined, { 'accept-language': 'zh-CN' })).bridge;
         const answer = await bridge.searchPackageDocs({ terms: MISS }, MAX);
         expect(answer).toMatchObject({ terms: MISS, results: [], truncated: false, contentsTruncated: false });
         // The sales manual (order 1) in its groups' order, then HR's implicit

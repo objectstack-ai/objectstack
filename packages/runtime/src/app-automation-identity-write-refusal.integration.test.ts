@@ -51,7 +51,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 // Paid at collection: the action path reaches a dynamic import of this package inside a clocked case.
 import '@objectstack/metadata';
-import { ObjectQL, bindHooksToEngine, wrapDeclarativeHook } from '@objectstack/objectql';
+import { ObjectQL, bindHooksToEngine, platformSystemApi, wrapDeclarativeHook } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { APP_AUTOMATION_ELEVATIONS, appAutomationElevationOf, runImport, type AppAutomationElevation } from '@objectstack/core';
@@ -649,10 +649,13 @@ describe('app-automation elevation does not change or delete an append-only obje
     expect(await stored(engine, 'qa_note', 'note_3')).toBe(null);
   }, 30000);
 
-  it("CONTROL: a hook registered in code writes a ledger row under an app-authored hook's write, and a platform writer updates and deletes both ledgers", async () => {
+  it("CONTROL: a platform service's hook writes its ledger row under an app-authored hook's write, its sudo() is refused one, and a platform writer updates and deletes both ledgers", async () => {
     const engine = await boot();
+    let throughSudo: any = null;
     engine.registerHook('afterInsert', async (hctx: any) => {
-      if (noteId(hctx) === 'note_by_hook') await hctx.api.sudo().object('sys_audit_log').create({ id: 'platform_row', action: 'create' });
+      if (noteId(hctx) !== 'note_by_hook') return;
+      await platformSystemApi(hctx.api)!.object('sys_audit_log').create({ id: 'platform_row', action: 'create' });
+      throughSudo = await refusal(() => hctx.api.sudo().object('sys_audit_log').create({ id: 'sudo_row', action: 'create' }));
     }, { object: 'qa_note', packageId: 'sys:qa' });
     const err = await fireInheritingHook(engine, {
       runAs: 'system',
@@ -660,6 +663,8 @@ describe('app-automation elevation does not change or delete an append-only obje
     }, PLAIN);
     expect(err).toBe(null);
     expect(await stored(engine, 'sys_audit_log', 'platform_row')).toMatchObject({ id: 'platform_row' });
+    expectLedgerRefused(throughSudo, 'sys_audit_log', 'insert', 'hook');
+    expect(await stored(engine, 'sys_audit_log', 'sudo_row')).toBe(null);
 
     for (const object of LEDGER_NAMES) {
       await seedLedger(engine, object);

@@ -179,7 +179,7 @@ import { usePickerLoad, type LoadState } from '../loadState.js';
 import { fieldNameTakenRefusal } from '../../studio-design/AddFieldPopover.js';
 import { BaseFieldDisplayPatchContext } from '../../studio-design/StudioCustomizeControls.js';
 import { GroupTranslationHint } from '../../studio-design/translatedLabel.js';
-import { useRoutedFieldLabel, useRoutedOptionLabels } from './fieldDisplayTranslation.js';
+import { FieldDisplayTranslationContext, useRoutedFieldLabel, useRoutedOptionLabels } from './fieldDisplayTranslation.js';
 
 
 /**
@@ -1044,15 +1044,18 @@ export function ObjectFieldInspector({
   );
   // objectstack#39470 — a base field's label and option labels typed outside
   // the source language are that language's translation, in the pair.
+  // objectstack#47973 — so is a field of a package that can be written, where
+  // a translation stored in that package covers its text.
+  const storedTexts = React.useContext(FieldDisplayTranslationContext)?.storedText !== undefined;
   const routedLabel = useRoutedFieldLabel({
-    active: displayPatchOnly && !readOnly,
+    active: (displayPatchOnly || storedTexts) && !readOnly,
     objectName,
     fieldName: entry?.name ?? '',
     sourceLabel: typeof entry?.def.label === 'string' ? entry.def.label : '',
     locale,
   });
   const routedOptions = useRoutedOptionLabels({
-    active: displayPatchOnly && !readOnly,
+    active: (displayPatchOnly || storedTexts) && !readOnly,
     objectName,
     fieldName: entry?.name ?? '',
     rows: entry ? readOptions(entry.def) : [],
@@ -1687,7 +1690,8 @@ export function ObjectFieldInspector({
           label={tr('designer.field.label')}
           value={routedLabel ? routedLabel.value : typeof def.label === 'string' ? (def.label as string) : ''}
           onCommit={(v) => {
-            if (routedLabel) return routedLabel.commit(v);
+            routedLabel?.commit(v);
+            if (routedLabel && !routedLabel.writesOwn) return;
             const derivedName = deriveNameFor(v);
             const nextEntries = [...view.entries];
             nextEntries[idx] = {
@@ -1711,11 +1715,12 @@ export function ObjectFieldInspector({
           disabled={displayLocked('label')}
           testId="field-label-input"
         />
-        {routedLabel ? (
+        {routedLabel?.note ? (
           <p className="-mt-1 text-[11px] leading-4 text-muted-foreground" data-testid="field-label-translated-in">
             {routedLabel.note}
           </p>
-        ) : (
+        ) : routedLabel?.staged ? null : (
+          // Said of a name saved before its translation was written with it, too.
           <LabelTranslationHint
             objectName={objectName}
             fieldName={entry.name}
@@ -1846,9 +1851,15 @@ export function ObjectFieldInspector({
           )}
           {isPicklist(type) && def.picklist === undefined && (
             <OptionsEditor
-              key={entry.name}
+              // The editor takes its rows once: it starts again where a stored
+              // translation, read after it opened, changes the names it shows.
+              key={routedOptions?.toOwn ? `${entry.name}:stored` : entry.name}
               rows={routedOptions ? routedOptions.rows : optionRows}
-              onChange={routedOptions ? routedOptions.onChange : patchOptions}
+              onChange={(next) => {
+                routedOptions?.onChange(next);
+                if (!routedOptions) patchOptions(next);
+                else if (routedOptions.toOwn) patchOptions(routedOptions.toOwn(next));
+              }}
               kindAllowed={kindAllowed}
               drivesPath={drivesPath}
               disabled={locked}

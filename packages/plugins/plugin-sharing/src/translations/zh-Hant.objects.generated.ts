@@ -66,7 +66,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "授予來源",
-        help: "當 source != manual 時，為規則名稱／團隊 ID"
+        help: "這項存取權來自哪條共用規則或哪個團隊。由他人手動共用時為空。"
       },
       granted_by: {
         label: "授權人",
@@ -144,7 +144,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "接收方類型",
-        help: "誰會取得存取權。選擇團隊、業務單位、職位或佇列時，其中每個人都會取得存取權。「業務單位及下級」還涵蓋所選單位以下的每個單位。「記錄上的使用者」會把每筆記錄共用給該記錄自身某個欄位中保存的使用者——請將該欄位填為接收方。",
+        help: "誰會取得存取權。「使用者」只給一個人；「團隊」「業務單位」「職位」「佇列」給其中的每個人，「業務單位及下級」還涵蓋該單位以下的每個單位。「記錄上的使用者」會把每筆記錄共用給該記錄自身某個欄位中保存的使用者——請將該欄位填為接收方。在提供以下選項時，「記錄上的業務單位」會把每筆記錄共用給該記錄自身某個欄位中保存的業務單位裡的每個人，「記錄上的業務單位及下級」還涵蓋該單位以下的每個單位。",
         options: {
           user: "使用者",
           team: "團隊",
@@ -259,11 +259,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "到期時間",
-        help: "設定後，超過此時間點 resolveToken 會傳回 null"
+        help: "到了這個時間，連結不再可用。為空表示不會到期。"
       },
       email_allowlist: {
         label: "電子郵件允許清單",
-        help: "當 audience=email 時檢查的小寫電子郵件地址"
+        help: "僅用於「指定電子郵件」這一對象：可以使用此連結的電子郵件地址。"
       },
       password_hash: {
         label: "密碼雜湊",
@@ -290,11 +290,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "最近使用時間",
-        help: "由 resolveToken 記錄；儀表板據此醒目標示使用中的連結"
+        help: "最近一次透過此連結檢視共用內容的時間。從未使用過則為空。"
       },
       use_count: {
         label: "使用次數",
-        help: "每次成功解析時由 resolveToken 遞增"
+        help: "透過此連結檢視共用內容的次數。"
       }
     },
     _views: {
@@ -335,6 +335,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           title: "還沒有佇列",
           message: "佇列是一組共同處理新工作的人：記錄在佇列中等待，直到其中一人接手。先建立佇列，再新增佇列成員。"
         }
+      }
+    },
+    _actions: {
+      open_all_members: {
+        label: "全部成員"
       }
     },
     _validations: {

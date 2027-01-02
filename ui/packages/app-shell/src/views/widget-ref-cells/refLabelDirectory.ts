@@ -50,14 +50,19 @@
  *     the package that schedules the job. A job without one is a flow's or an
  *     app's (objectstack#46018), and is named by the metadata store's `flow`
  *     or `job` list; a flow's wait timer names a run, whose row names the flow;
+ *   - `notification-topic` (the topic a notification was sent under) → the
+ *     messaging service's preference options, the list the edit widget offers,
+ *     read once per language: the sender's own name for the topic, served in
+ *     the language asked for;
  *   - `sharing-rule-ref` (a sharing grant's `source_id`, objectstack#39706) →
  *     the metadata store's `ensureType('sharing_rule')` by NAME (a declared
  *     rule, which has no row), and otherwise `sys_sharing_rule` by exact row
  *     id (an organization's rule), batched like a record kind.
  *
  * Nothing is read per cell: a catalog (the objects, a registry type, one
- * object's user columns) is read the first time any cell asks it, and record
- * ids are batched per kind, once per data source.
+ * object's user columns) is read the first time any cell asks it, and again
+ * only for a name it lacks; record ids are batched per kind, once per data
+ * source.
  *
  * ## The answers a face gets
  *
@@ -73,7 +78,10 @@
  *
  * ## Cache lifetime
  *
- * Answers live for the data source's lifetime, which is the page session: a
+ * A catalog name that was not found is asked again by the next cell that
+ * mounts with it, since it may have been created meanwhile. Every other answer
+ * (a sharing rule called deleted, too: {@link LabelBook.askSharingRule} asks
+ * once) lives for the data source's lifetime, which is the page session: a
  * display label, not a decision input, so an item renamed mid-session reading
  * its old label until reload is the right trade (the same one
  * `useApproverDirectory` makes). Keyed by the data source object, so two hosts,
@@ -172,12 +180,19 @@ interface CatalogItem {
 /** A catalog's members by name, or `null` when its read failed. */
 type Catalog = ReadonlyMap<string, CatalogItem> | null;
 type CatalogLoad = () => Promise<ReadonlyMap<string, CatalogItem>>;
+/** One read of a catalog: its answer, and the same answer held once it arrived (`undefined` until then). */
+interface CatalogRead {
+  readonly answer: Promise<Catalog>;
+  held?: Catalog;
+}
 
 /** Every answer one data source has given, and the reads still in flight. */
 class LabelBook {
   private readonly entries = new Map<string, Entry>();
   private readonly listeners = new Set<() => void>();
-  private readonly catalogs = new Map<string, Promise<Catalog>>();
+  private readonly catalogs = new Map<string, CatalogRead>();
+  /** Keys drawn `unresolved` whose name is being asked once more. */
+  private readonly askedAgain = new Set<string>();
   /** Record kind → id → the ask it fills, waiting for the next flush. */
   private recordQueue = new Map<string, Map<string, RecordAsk>>();
   private flushScheduled = false;
@@ -203,27 +218,41 @@ class LabelBook {
    * Ask catalog `catalogId` for `name`, loading it with `load` the first time
    * any cell asks it. The answer is published from a promise callback, so a
    * subscriber registering right now always hears it.
+   *
+   * An answer that named the value is kept. `unresolved` is not final: a cell
+   * that subscribes later asks again, and draws the raw value meanwhile.
    */
   ask(catalogId: string, name: string, key: string, load: CatalogLoad, onFail: RefLabel = UNRESOLVED): void {
-    if (this.entries.has(key)) return;
-    this.entries.set(key, PENDING);
-    void this.catalog(catalogId, load).then((map) => {
+    const known = this.entries.get(key);
+    if (known && known.state !== 'unresolved') return;
+    if (this.askedAgain.has(key)) return;
+    if (known) this.askedAgain.add(key);
+    else this.entries.set(key, PENDING);
+    void this.catalog(catalogId, name, load).then((map) => {
+      this.askedAgain.delete(key);
       const item = map?.get(name);
       this.entries.set(key, item ? Object.freeze({ state: 'resolved', ...item }) : map ? UNRESOLVED : onFail);
       this.publish();
     });
   }
 
-  /** Catalog `catalogId`, loaded with `load` the first time anyone asks it; `null` when that read failed. */
-  private catalog(catalogId: string, load: CatalogLoad): Promise<Catalog> {
-    let catalog = this.catalogs.get(catalogId);
-    if (!catalog) {
-      catalog = Promise.resolve()
+  /**
+   * Catalog `catalogId` as far as `name` needs it; `null` when its read failed.
+   * A list that arrived earlier is no proof that `name` does not exist: a
+   * position created since is not on it (objectstack#47928). So a name it lacks
+   * reads the list again, once for every cell that asks while that read is out.
+   */
+  private catalog(catalogId: string, name: string, load: CatalogLoad): Promise<Catalog> {
+    const last = this.catalogs.get(catalogId);
+    if (last && (last.held === undefined || last.held?.has(name))) return last.answer;
+    const read: CatalogRead = {
+      answer: Promise.resolve()
         .then(load)
-        .catch(() => null);
-      this.catalogs.set(catalogId, catalog);
-    }
-    return catalog;
+        .catch(() => null)
+        .then((map) => (read.held = map)),
+    };
+    this.catalogs.set(catalogId, read);
+    return read.answer;
   }
 
   /** Ask for one record of a record kind by its stored id; batched per kind. */
@@ -249,7 +278,7 @@ class LabelBook {
   askSharingRule(id: string, key: string, loadDeclared: CatalogLoad): void {
     if (this.entries.has(key)) return;
     this.entries.set(key, PENDING);
-    void this.catalog(`registry:${DECLARED_SHARING_RULE_TYPE}`, loadDeclared).then((declared) => {
+    void this.catalog(`registry:${DECLARED_SHARING_RULE_TYPE}`, id, loadDeclared).then((declared) => {
       const item = declared?.get(id);
       if (item) {
         this.entries.set(key, Object.freeze({ state: 'resolved', ...item }));
@@ -542,8 +571,9 @@ export function useSharingRuleLabel(
 
 /** The settings manifest list the `setting-ref` face names keys from. */
 const SETTINGS_CATALOG = 'settings';
-const settingsListUrl = (): string =>
-  `${String((import.meta as { env?: { VITE_SERVER_URL?: string } }).env?.VITE_SERVER_URL || '').replace(/\/$/, '')}/api/settings`;
+const serverBase = (): string =>
+  String((import.meta as { env?: { VITE_SERVER_URL?: string } }).env?.VITE_SERVER_URL || '').replace(/\/$/, '');
+const settingsListUrl = (): string => `${serverBase()}/api/settings`;
 
 /** A specifier's authored label: a string, or an i18n label's default text. */
 function specifierLabel(label: unknown): string {
@@ -606,6 +636,41 @@ export function useSettingRefLabel(
   // Translated at render, so a language switch relabels the cell.
   const label = resolveSettingsText(i18n, t, namespace, `keys.${settingKey}.label`, entry.label || settingKey);
   return { state: 'resolved', label: label || settingKey };
+}
+
+/** The topics a feature registered, by stored topic, each under the name its sender gives it in `language`. */
+async function loadTopicCatalog(language: string): Promise<ReadonlyMap<string, CatalogItem>> {
+  const res = await createAuthenticatedFetch()(`${serverBase()}/api/v1/messaging/preference-options`, {
+    credentials: 'include',
+    headers: { Accept: 'application/json', 'Accept-Language': language },
+  });
+  if (!res.ok) throw new Error(`GET /api/v1/messaging/preference-options answered ${res.status}`);
+  const body = (await res.json()) as { data?: { topics?: unknown } } | null;
+  const topics = body?.data?.topics;
+  if (!Array.isArray(topics)) throw new Error('GET /api/v1/messaging/preference-options answered no topics list');
+  const map = new Map<string, CatalogItem>();
+  for (const topic of topics as Array<{ value?: unknown; label?: unknown } | null>) {
+    if (typeof topic?.value === 'string' && typeof topic.label === 'string' && topic.label) {
+      map.set(topic.value, { label: topic.label });
+    }
+  }
+  return map;
+}
+
+/**
+ * The topic a stored `notification-topic` value names, in the reader's
+ * language. `unresolved` for a topic no feature gives a name; `unasked` where
+ * the list could not be read, so a live topic is never called unknown.
+ */
+export function useNotificationTopicLabel(value: unknown): RefLabel {
+  const dataSource = React.useContext(SchemaRendererContext)?.dataSource ?? null;
+  const { language } = useObjectTranslation();
+  const topic = typeof value === 'string' ? value : '';
+  const catalog = `notification-topic:${language}`;
+  const key = topic ? JSON.stringify([catalog, topic]) : '';
+  return useBookEntry(dataSource, key, (book) =>
+    book.ask(catalog, topic, key, () => loadTopicCatalog(language), UNASKED),
+  ) as RefLabel;
 }
 
 /** Job names hold `:` (`mailbox:imap-sync`), which i18next would take for a namespace. */

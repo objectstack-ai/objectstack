@@ -188,6 +188,11 @@ const SHARED_NON_REGISTRY_GATES: readonly string[] = [
   // cross-package by construction, and the per-package stack a rule is handed
   // sees one side only. Both doors refuse the same errors at the same step.
   'checkDependencyRanges',
+  // Every `engines.platform` range an install could not read, told by the
+  // install's own reader (`checkPlatformRelease`, @objectstack/metadata-core).
+  // It reads the whole artifact: a composed stack carries one package's manifest
+  // at the top too, and that range is said once. Both doors warn, neither refuses.
+  'checkPlatformRanges',
   // [#27259] Seed record VALUES, judged by the insert write's value verdict
   // (`validateInsertValues`, @objectstack/objectql) — the judge the seed load
   // runs. Not a registry rule: the verdict needs the runtime registry's field
@@ -513,6 +518,12 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
   // anything behind.
   'An advisory about the local dev database, not the stack — says what the artifact leaves behind; judges no metadata and refuses nothing':
     ['readLocalCustomizations', 'localCustomizationNotice'],
+  // [#47976] `os build`'s size notice (`utils/package-body-size.ts`): it weighs
+  // the bodies `os package install` and `os package publish` would send of the
+  // artifact just written. It refuses nothing and the exit status never depends
+  // on it; `os validate` writes no artifact to weigh.
+  'An advisory about the size of the artifact written — says when a server may refuse it; judges no metadata and refuses nothing':
+    ['builtSizeNotices'],
   // `os build`'s next-step line (`utils/next-steps.ts`): a constant string
   // printed after a successful build, naming `os deploy`. It reads nothing and
   // refuses nothing; `os validate` writes no artifact, so it has no next step
@@ -568,6 +579,7 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
       'formatZodErrors',
       'formatPermissionSetNameCollisions',
       'formatDependencyRangeDiagnostic',
+      'formatPlatformRangeDiagnostic',
       'formatUnknownAuthoringKey',
       'JSON_FULL_LIST_REMEDY',
       'renderCapabilityMessage',

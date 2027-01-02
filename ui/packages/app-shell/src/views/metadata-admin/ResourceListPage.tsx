@@ -150,7 +150,8 @@ import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
 import { FlowOffMark } from '../studio-design/FlowOffMark.js';
 import { isPlatformObjectOfPackage } from '../studio-design/platformObjects.js';
 import { EXTENSION_TARGET_TYPES } from './default-schemas.js';
-import { ExtensionDoorHint, isMadeOnExtendedItem } from './extensionDoor.js';
+import { ExtensionDoorHint } from './extensionDoor.js';
+import { isMadeOnExtendedItem } from './extensionDoorTypes.js';
 import {
   STUDIO_SOURCE_KEY,
   isWritablePackageItem,
@@ -1111,7 +1112,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             ? t('engine.list.dashboardNewWiderScreen', locale)
             : dashboardNew === 'pending'
               ? null
-              : t('engine.list.readOnlyHint', locale)));
+              // Only a type with no runtime write channel is the apps' alone: a
+              // read-only package, or a reader who may not author, says just that.
+              : t(typeWritable ? 'engine.list.readOnlyHint' : 'engine.list.comesWithAppsHint', locale)));
   // objectstack#37918 (decision 8 of epic objectstack#37424) — on a read-only
   // base, New is offered because the item goes to the base's `.custom` pair
   // (ADR-0146 D3), and its tooltip says so: the package is read-only, the new

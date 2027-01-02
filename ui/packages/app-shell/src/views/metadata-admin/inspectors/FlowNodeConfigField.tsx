@@ -51,12 +51,13 @@ import {
 } from './flow-value-envelope.js';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { FlowStringListField } from './FlowStringListField.js';
+import { FlowReferenceListField, listsPeopleFields } from './FlowReferenceListField.js';
 import { FlowRecipientsField } from './FlowRecipientsField.js';
 import { FlowScriptBodyField } from './FlowScriptBodyField.js';
 import { decisionEdgeBranches, FlowObjectListField } from './FlowObjectListField.js';
 import { unpairedDecisionEdges } from './flow-decision-edges.js';
 import type { FlowDesignerEdge } from '../previews/flow-canvas-layout.js';
-import { FlowReferenceField, type FlowReferenceContext } from './FlowReferenceField.js';
+import { configString, FlowReferenceField, resolveRefKind, type FlowReferenceContext } from './FlowReferenceField.js';
 import { validateExpressionClient } from './expression-validate.js';
 import { VariableTextInput } from './VariableTextInput.js';
 import type { ScopeGroup } from './useFlowScope.js';
@@ -775,6 +776,12 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
   const conditionVerdictPath = startIndex >= 0 ? `nodes.${startIndex}.${field.path.join('.')}` : undefined;
   const conditionHeld = useServerHoldAt(conditionVerdictPath, conditionVerdictPath ? expressionSource(value) : '');
   const conditionRefusals = asConditionBuilder ? [] : conditionHeld;
+  // As on a connection: a refusal that already quotes the check is not drawn twice.
+  const exprIssueShown =
+    exprIssue && !conditionHeld.some((e) => e.message.includes(exprIssue.served ?? exprIssue.message)) ? exprIssue.message : undefined;
+  // The condition builder draws it in its own place, and not at all beside its
+  // expression editor, which reports the same text itself.
+  const builderDrawsIssue = asConditionBuilder && (value == null || typeof value === 'string');
 
   const { t: tPack } = useObjectTranslation();
   const channelText = (channel: string) => tPack(`notificationChannels.${channel}`, { defaultValue: channel });
@@ -816,6 +823,7 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           // objectstack#43487 — the start condition the publish refused: the
           // builder shows the server's sentence in place of "Valid CEL".
           verdictPath={conditionVerdictPath}
+          rowsIssue={builderDrawsIssue ? exprIssueShown : undefined}
           // A subject reads by its field label, its CEL spelling beside it
           // (`ux-conventions.labels-over-machine-names`).
           labelSubjects
@@ -908,17 +916,30 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
       }
       case 'stringList': {
         const isChannels = context?.node?.type === 'notify' && field.path.join('.') === 'config.channels';
+        const list = {
+          label: field.label,
+          value,
+          onCommit: (v: string[] | undefined) => onCommit(v),
+          disabled,
+          required,
+          addLabel: t('engine.inspector.flowNode.list.add', locale),
+          itemLabel: t('engine.inspector.flowNode.list.item', locale),
+          removeLabel: t('engine.inspector.flowNode.list.remove', locale),
+          emptyLabel: t('engine.inspector.flowNode.list.empty', locale),
+        };
+        const entryRef = resolveRefKind(field.ref, (key) => configString(context?.node, key));
+        if (entryRef) {
+          return (
+            <FlowReferenceListField
+              {...list}
+              resolved={{ ...entryRef, peopleFirst: listsPeopleFields(context?.node?.type, field.path) }}
+              context={context}
+            />
+          );
+        }
         return (
           <FlowStringListField
-            label={field.label}
-            value={value}
-            onCommit={(v) => onCommit(v)}
-            disabled={disabled}
-            required={required}
-            addLabel={t('engine.inspector.flowNode.list.add', locale)}
-            itemLabel={t('engine.inspector.flowNode.list.item', locale)}
-            removeLabel={t('engine.inspector.flowNode.list.remove', locale)}
-            emptyLabel={t('engine.inspector.flowNode.list.empty', locale)}
+            {...list}
             // objectstack#47367 — a channel reads by its name in the console's
             // language, the words the notification settings page uses.
             itemText={isChannels ? channelText : undefined}
@@ -1283,10 +1304,9 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           {field.unsetNotice}
         </p>
       )}
-      {/* As on a connection: a refusal that already quotes the check is not drawn twice. */}
-      {exprIssue && !conditionHeld.some((e) => e.message.includes(exprIssue.served ?? exprIssue.message)) && (
+      {exprIssueShown && !builderDrawsIssue && (
         <p className="text-[11px] leading-snug text-destructive" role="alert">
-          {exprIssue.message}
+          {exprIssueShown}
         </p>
       )}
       {conditionRefusals.map((e, i) => (

@@ -388,6 +388,7 @@ export function CurrencyConfigField({
   rateFromFor,
   onCommit,
   onCreateCodeField,
+  labelFor = (pointer) => pointer,
   disabled,
   tr,
 }: {
@@ -411,6 +412,8 @@ export function CurrencyConfigField({
   onCommit: (next: CurrencyConfigDraft) => void;
   /** Append a record-currency code field and point this amount at it, in one write. */
   onCreateCodeField: () => void;
+  /** What a pointer a picker offers is called; absent, its API name. */
+  labelFor?: (pointer: string) => string;
   disabled?: boolean;
   tr: (key: string) => string;
 }) {
@@ -469,7 +472,7 @@ export function CurrencyConfigField({
             value={pointer ?? ''}
             options={[
               { value: '', label: tr('designer.field.currency.currencyFieldNone') },
-              ...candidates.map((name) => ({ value: name, label: name })),
+              ...candidates.map((name) => ({ value: name, label: labelFor(name) })),
             ]}
             // Unpicking DELETES the pointer: the spec refuses a `record` config
             // without one on save, which is the honest answer, rather than a
@@ -514,7 +517,7 @@ export function CurrencyConfigField({
                   value={home?.[key] ?? ''}
                   options={[
                     { value: '', label: tr(`designer.field.currency.${none}`) },
-                    ...offered[key].map((name) => ({ value: name, label: name })),
+                    ...offered[key].map((name) => ({ value: name, label: labelFor(name) })),
                   ]}
                   onCommit={(v) => pickHomePointer(key, v)}
                   disabled={disabled}
@@ -536,7 +539,7 @@ export function CurrencyConfigField({
                     value={home.rateFrom ?? ''}
                     options={[
                       { value: '', label: tr('designer.field.currency.rateFromNone') },
-                      ...rateFromFor(home).map((path) => ({ value: path, label: path })),
+                      ...rateFromFor(home).map((path) => ({ value: path, label: labelFor(path) })),
                     ]}
                     onCommit={(v) => pickHomePointer('rateFrom', v)}
                     disabled={disabled}
@@ -550,6 +553,15 @@ export function CurrencyConfigField({
       )}
     </div>
   );
+}
+
+/**
+ * objectstack#46635 — what the pickers call a pointer: the label of the field it
+ * names, or starts at (`<relation>.<field>`), with the pointer itself beside it.
+ */
+function pointerLabel(entries: readonly FieldEntry[], pointer: string): string {
+  const label = entries.find((e) => e.name === (relationOf(pointer) ?? pointer))?.def.label;
+  return typeof label === 'string' && label && label !== pointer ? `${label} (${pointer})` : pointer;
 }
 
 /**
@@ -574,5 +586,5 @@ export function ObjectCurrencyConfigField({
   const rateFromFor = useRateFromCandidates(rest.homeCandidates && rest.config?.currencyMode === 'record' ? entries : [], self, objectName);
   // Keyed by the field: a held partial `homeAmount` belongs to the field it was
   // picked on, never to the next field the inspector shows.
-  return <CurrencyConfigField key={self} homeCandidatesFor={homeCandidatesFor} rateFromFor={rateFromFor} {...rest} candidates={candidates} />;
+  return <CurrencyConfigField key={self} homeCandidatesFor={homeCandidatesFor} rateFromFor={rateFromFor} labelFor={(pointer) => pointerLabel(entries, pointer)} {...rest} candidates={candidates} />;
 }

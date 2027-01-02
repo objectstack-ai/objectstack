@@ -257,10 +257,10 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired after the boot'
     expect(rendered('en')).toEqual(literal);
     expect(literal.title).toBe('An upgrade changed what your access settings cover');
     const SETUP: Record<string, string> = {
-      en: 'Setup › Notifications › Notification Events',
-      'zh-CN': '系统设置 › 消息通知 › 通知事件',
-      'ja-JP': 'セットアップ › 通知 › 通知イベント',
-      'es-ES': 'Configuración › Notificaciones › Eventos de notificación',
+      en: 'Setup › Audit & Data › Notification Events',
+      'zh-CN': '系统设置 › 审计与数据 › 通知事件',
+      'ja-JP': 'セットアップ › 監査とデータ › 通知イベント',
+      'es-ES': 'Configuración › Auditoría y datos › Eventos de notificación',
     };
     for (const locale of Object.keys(SETUP)) {
       const { title, body } = rendered(locale);
@@ -280,7 +280,7 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired after the boot'
     expect(zh.title).toBe('升级改变了你的访问设置所覆盖的范围');
     expect(zh.body.split('\n')[1]).toBe('• 权限集「u1_sales_rep」：你已停用它，而软件包 com.acme.u1 不再提供这个名称，改为提供 '
       + 'u1_sales_representative，这些都没有停用记录；其中之一可能就是同一项，以新名称重新生效了。请逐一查看，并停用改名后的那一项。');
-    expect(zh.body.split('\n')[2]).toBe('完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。');
+    expect(zh.body.split('\n')[2]).toBe('完整的发现见“系统设置 › 审计与数据 › 通知事件”中的这条通知事件。');
     // The data a template or the Setup page reads is unchanged.
     expect(input.payload.counts).toEqual({
       reEnablements: 1, orphans: 1, collisions: 0, brokenReferences: 0, uncoveredDenies: 0, agentCeilingClamps: 0,

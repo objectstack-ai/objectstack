@@ -49,6 +49,7 @@
     "@objectstack/cli": "workspace:*",
     "@objectstack/cloud-connection": "workspace:*",
     "@objectstack/core": "workspace:*",
+    "@objectstack/driver-odata": "workspace:*",
     "@objectstack/driver-sql": "workspace:*",
     "@objectstack/driver-sqlite-wasm": "workspace:*",
     "@objectstack/driver-turso": "workspace:*",

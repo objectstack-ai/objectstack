@@ -168,6 +168,16 @@ interface BoundObject {
 /** An object's label and name, the label first when it says something the name does not. */
 const objectText = (o: BoundObject) => (o.label && o.label !== o.name ? `${o.label} (${o.name})` : o.name);
 
+/** What keeps a datasource from being deleted. */
+interface Holding {
+  objects: BoundObject[];
+  packages: string[];
+}
+const NOTHING_HELD: Holding = { objects: [], packages: [] };
+
+const texts = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+
 /** The objects one Sync run created, and the datasource they came from. */
 interface SyncResult {
   datasource: string;
@@ -513,7 +523,7 @@ function DatasourcesPage(): React.ReactElement {
    * The objects bound to the datasource whose delete is being confirmed, keyed
    * by its name so an answer for an earlier row is never drawn under a later one.
    */
-  const [bound, setBound] = React.useState<{ datasource: string; objects: BoundObject[] } | null>(null);
+  const [bound, setBound] = React.useState<({ datasource: string } & Holding) | null>(null);
 
   /**
    * Fetch + unwrap the declared response envelope.
@@ -590,24 +600,42 @@ function DatasourcesPage(): React.ReactElement {
   };
 
   /**
-   * The objects whose metadata names `datasource` as theirs: the same test the
-   * server's delete guard counts by (`object.datasource === name`).
+   * What the server would refuse the delete of `name` for: the objects on it
+   * and the packages whose default datasource it is (objectstack#47784). The
+   * server names them, the metadata list gives their labels. Where the server
+   * names none, an object that names the datasource itself still counts.
    */
-  const readBoundObjects = async (datasource: string): Promise<BoundObject[]> => {
-    const objects = await metaClient.list<{ name?: unknown; label?: unknown; datasource?: unknown }>('object');
-    return objects
-      .filter((o) => o?.datasource === datasource && typeof o.name === 'string')
-      .map((o) => ({ name: o.name as string, ...(typeof o.label === 'string' && o.label ? { label: o.label } : {}) }));
+  const readHolding = async (name: string): Promise<Holding> => {
+    const [detail, listed] = await Promise.all([
+      api(`/api/v1/datasources/${encodeURIComponent(name)}`).catch(() => null),
+      (async () => metaClient.list<{ name?: unknown; label?: unknown; datasource?: unknown }>('object'))().catch(() => []),
+    ]);
+    const held = texts(detail?.datasource?.boundObjects);
+    const labels = new Map(listed.map((o) => [o?.name, o?.label]));
+    const names = held.length
+      ? held
+      : listed.filter((o) => o?.datasource === name && typeof o.name === 'string').map((o) => o.name as string);
+    return {
+      objects: names.map((object) => {
+        const label = labels.get(object);
+        return { name: object, ...(typeof label === 'string' && label ? { label } : {}) };
+      }),
+      packages: texts(detail?.datasource?.boundPackages),
+    };
   };
+
+  /**
+   * What to do about the packages whose default datasource it is, if any. An app
+   * is uninstalled; the platform's own packages let go once it is switched off.
+   */
+  const packagesText = (packages: string[]) =>
+    packages.length ? say('deleteBoundPackages', { packages: joinNames(packages, say('boundObjectSeparator')) }) : '';
 
   const openDeleteConfirm = (row: DatasourceRow) => {
     setConfirmDelete(row);
     setBound(null);
     // A failed read leaves the confirm as it was: the server still judges the delete.
-    readBoundObjects(row.name).then(
-      (objects) => setBound({ datasource: row.name, objects }),
-      () => undefined,
-    );
+    void readHolding(row.name).then((holding) => setBound({ datasource: row.name, ...holding }));
   };
 
   const remove = async (name: string) => {
@@ -623,10 +651,12 @@ function DatasourcesPage(): React.ReactElement {
       // their labels and named in the console's language. Any other failure,
       // and a bound-object refusal the read names no object for, keeps the
       // server's own line and hint.
-      const objects = refusalReason(err) === 'objects_bound' ? await readBoundObjects(name).catch(() => []) : [];
+      const { objects, packages: defaultOf } = refusalReason(err) === 'objects_bound' ? await readHolding(name) : NOTHING_HELD;
       if (objects.length) {
         const list = joinNames(objects.map(objectText), say('boundObjectSeparator'));
-        toast.error(say('deleteBoundRefused', { name, objects: list }));
+        toast.error(defaultOf.length
+          ? `${say('deleteHeldRefused', { name, objects: list })} ${packagesText(defaultOf)}`
+          : say('deleteBoundRefused', { name, objects: list }));
       } else {
         refusalToast(say('deleteFailed', { name, error: (err as Error).message }), err);
       }
@@ -1001,7 +1031,8 @@ function DatasourcesPage(): React.ReactElement {
     );
   };
 
-  const confirmBound = confirmDelete && bound?.datasource === confirmDelete.name ? bound.objects : [];
+  const { objects: confirmBound, packages: confirmPackages } =
+    confirmDelete && bound?.datasource === confirmDelete.name ? bound : NOTHING_HELD;
 
   return (
     // ADR-0167 D1 (objectstack#41436): a settings page is a column page, its
@@ -1263,7 +1294,7 @@ function DatasourcesPage(): React.ReactElement {
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirmDelete && (confirmBound.length
-                ? say('deleteBoundBody', { name: confirmDelete.name })
+                ? say(confirmPackages.length ? 'deleteHeldBody' : 'deleteBoundBody', { name: confirmDelete.name })
                 : say('deleteBody', { name: confirmDelete.name }))}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1271,6 +1302,9 @@ function DatasourcesPage(): React.ReactElement {
             <ul data-testid="datasource-delete-bound" className="max-h-48 list-disc space-y-0.5 overflow-y-auto ps-5 text-sm">
               {confirmBound.map((o) => <li key={o.name}>{objectText(o)}</li>)}
             </ul>
+          )}
+          {confirmPackages.length > 0 && (
+            <p data-testid="datasource-delete-packages" className="text-sm text-muted-foreground">{packagesText(confirmPackages)}</p>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="datasource-delete-cancel">{say('cancel')}</AlertDialogCancel>

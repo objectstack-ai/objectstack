@@ -47,7 +47,8 @@ and runs only where the in-product runtime is.
 Plan details are the pricing page's; where this table and the pricing page
 differ, the pricing page is right. A skill is served as an MCP prompt when it
 is active, has non-blank `instructions`, does not set `mcpPrompt: false`, and
-every tool it binds is one the connection serves
+the connection serves every tool it binds, apart from those it marks in
+`optionalTools`
 ([Prompts: your skills, served to the client](/docs/ai/connect-mcp#prompts-your-skills-served-to-the-client)).
 To start on the Community edition, see
 [Use AI on the Community edition](/docs/ai/community-edition).
@@ -418,11 +419,12 @@ and to a flow.
 | Half | Keys | Where it runs |
 |---|---|---|
 | **Judgment** | `instructions`, `mcpPrompt` | **Both editions.** On the open framework `@objectstack/mcp` serves it as an MCP **prompt** — a connected client can `prompts/list` it by name and `prompts/get` the text ([Connect an MCP client](/docs/ai/connect-mcp#prompts-your-skills-served-to-the-client)), on a server that serves the tools the skill binds (below), unless the skill sets `mcpPrompt: false`. On **ObjectOS Cloud and Enterprise** it is injected into the active agent's system prompt. |
-| **Wiring** | `tools`, `surface`, `triggerConditions` | **Bound on ObjectOS Cloud and Enterprise only.** Composing an agent's tool set and deciding when a skill activates are properties of an in-product agent loop. Over MCP the model lives in the client and drives one flat tool list, and your AI-exposed Actions already reach it through `list_actions` / `run_action`. `surface` and `triggerConditions` are inert there; `tools` is read, and decides whether the skill is offered. |
+| **Wiring** | `tools`, `optionalTools`, `surface`, `triggerConditions` | **Bound on ObjectOS Cloud and Enterprise only.** Composing an agent's tool set and deciding when a skill activates are properties of an in-product agent loop. Over MCP the model lives in the client and drives one flat tool list, and your AI-exposed Actions already reach it through `list_actions` / `run_action`. `surface` and `triggerConditions` are inert there; `tools` and `optionalTools` are read, and decide whether the skill is offered. |
 
 **Over MCP, `tools` decides whether the skill is offered.** The prompt surface
 `registerSkillPrompts` (`@objectstack/mcp`) installs lists and gets a skill only
-when the server it is installed on lists every tool the skill binds, read from
+when the server it is installed on lists every tool the skill binds and does not
+mark in `optionalTools` (next), read from
 that server's own tool list when the prompt request is answered. A plain name is
 served by a tool of that name, and any entry that starts with `action_` also
 by `run_action`. A trailing wildcard is a platform-skill pattern (`os validate`
@@ -436,6 +438,41 @@ server, which projects skills through `MCPServerRuntime.bridgePrompts` instead,
 applies no such filter. So bind a skill only to tools its intended connections
 serve: one that names a tool no MCP tool family serves is offered on no such
 connection unless a host registers that tool.
+
+**A tool the skill only prefers goes in `optionalTools` as well.** Some tools
+exist on one door or in one configuration: `search_knowledge` is listed over MCP
+only where an embedder is configured, and a tool of the in-product chat is on no
+MCP connection. Keep such a tool in `tools`, which stays the skill's whole
+binding, and name it again in `optionalTools`. An MCP connection that lacks only
+marked tools is still offered the skill; one that lacks any other bound tool is
+not. The in-product agents bind from `tools` and do not read the mark, so a
+marked tool is there wherever it is registered.
+
+```typescript
+export const HandbookSkill = defineSkill({
+  name: 'handbook_qa',
+  label: 'Handbook',
+  instructions: `Answer from the articles of the handbook, and name the article.
+To find an article: if search_knowledge is in your tool list, search with it.
+Otherwise call query_records on help_article with words from the question.`,
+  tools: ['query_records', 'get_record', 'search_knowledge'],
+  optionalTools: ['search_knowledge'],
+});
+```
+
+Write every step that uses an optional tool in that form: **if the tool is in
+your tool list, use it; otherwise do this instead**. The model is not told which
+tools a connection lacks, so a step that only says "search with
+`search_knowledge`" sends it to a tool it may not have. If there is nothing to do
+instead, say so ("otherwise leave the citations out"), or leave the tool out of
+`optionalTools`: a playbook that fails without a tool needs that tool.
+
+An entry of `optionalTools` that is not in `tools` is refused when the skill is
+parsed, and so is `get_record_context` on a skill that sets `context`, whose
+prompt tells the model to call it. A skill may mark every tool it binds: it is
+then offered on every connection, like a skill that binds none. `os validate`
+does not warn that no MCP connection serves a marked tool; a name that resolves
+nowhere is reported, marked or not.
 
 **A skill written only for the in-product agents opts out of MCP with
 `mcpPrompt: false`.** Its instructions may assume the in-product tool set or
@@ -703,7 +740,7 @@ reads the switch already: a switched-off agent's trigger hands nothing over.
 </Callout>
 
 - **Who may switch it.** A caller holding `manage_metadata`. Where one install serves
-  several organizations (the `group` and `isolated` postures), only the platform
+  several organizations (the `isolated` posture), only the platform
   operator may, because the row covers the whole deployment.
 - **The platform's own agents have no switch.** `ask` and `build` (and their retired
   spellings `data_chat` and `metadata_assistant`) are refused with

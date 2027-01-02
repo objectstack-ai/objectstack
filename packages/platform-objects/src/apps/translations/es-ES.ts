@@ -64,8 +64,7 @@ export const esES: TranslationData = {
         group_apps_ai: { label: 'Aplicaciones e IA', keywords: ['Aplicaciones'] },
         group_routing_approvals: { label: 'Asignación y aprobaciones', keywords: ['Aprobaciones'] },
         group_audit_data: { label: 'Auditoría y datos', keywords: ['Diagnóstico'] },
-        group_company: { label: 'Configuración de la empresa', keywords: ['Configuración'] },
-        group_currency_units: { label: 'Monedas y unidades' },
+        group_company: { label: 'Configuración de la empresa', keywords: ['Configuración', 'Monedas y unidades'] },
         group_notifications: { label: 'Notificaciones' },
         group_login_security: { label: 'Inicio de sesión y seguridad' },
         group_integrations_dev: { label: 'Integraciones y desarrollo', keywords: ['Integraciones', 'Avanzado'] },
@@ -85,8 +84,7 @@ export const esES: TranslationData = {
 
         nav_sharing_rules: { label: 'Reglas de compartición' },
         nav_record_shares: { label: 'Detalle de uso compartido', keywords: ['Registros Compartidos'] },
-        nav_queues: { label: 'Colas de trabajo', keywords: ['Colas'] },
-        nav_queue_members: { label: 'Miembros de cola' },
+        nav_queues: { label: 'Colas de trabajo', keywords: ['Colas', 'Miembros de cola'] },
         nav_assignment_rules: { label: 'Reglas de asignación' },
         // Conditionally contributed by `@objectstack/plugin-auth` (only when an
         // external IdP is wired), so `check:app-nav-i18n` cannot see it — see
@@ -110,8 +108,7 @@ export const esES: TranslationData = {
         nav_approval_delegations: { label: 'Delegaciones de aprobaciones', keywords: ['Delegaciones (ausencia)'] },
         nav_settings_localization: { label: 'Idioma y región', keywords: ['Localización'] },
         nav_exchange_rates: { label: 'Tipos de cambio' },
-        nav_units_of_measure: { label: 'Unidades de medida' },
-        nav_standard_unit_settings: { label: 'Decimales de unidades estándar', keywords: ['Ajustes de unidades estándar'] },
+        nav_units_of_measure: { label: 'Unidades de medida', keywords: ['Decimales de unidades estándar', 'Ajustes de unidades estándar'] },
         nav_work_calendars: { label: 'Calendarios laborales' },
         nav_work_calendar_exceptions: { label: 'Festivos y días laborables trasladados', keywords: ['Excepciones de calendario'] },
         nav_settings_company: { label: 'Información de la empresa', keywords: ['Empresa'] },
@@ -128,8 +125,7 @@ export const esES: TranslationData = {
         nav_search_terms: { label: 'Términos de búsqueda' },
         nav_settings_lifecycle: { label: 'Retención de datos', keywords: ['Ciclo de vida de los datos'] },
         nav_recycle_bin: { label: 'Papelera' },
-        nav_job_runs: { label: 'Ejecuciones de tarea' },
-        nav_settings_failing_jobs: { label: 'Tareas que fallan' },
+        nav_job_runs: { label: 'Ejecuciones de tarea', keywords: ['Tareas que fallan'] },
         nav_public_forms: { label: 'Formularios públicos' },
         nav_notification_preferences: { label: 'Preferencias de notificación' },
         nav_notification_templates: { label: 'Plantillas de notificación' },
@@ -305,5 +301,12 @@ export const esES: TranslationData = {
     sys_user_detail: { label: 'Usuario' },
     sys_organization_detail: { label: 'Organización' },
     workbench_home: { label: 'Inicio' },
+  },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: 'Responsable de la tarea',
+      description: 'Comparte cada tarea con su responsable, que puede leerla y editarla.',
+    },
   },
 };

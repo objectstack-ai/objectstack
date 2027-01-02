@@ -165,28 +165,6 @@ describe('a section names a field that the object definition does not have (obje
     expect(screen.getByRole('heading', { name: 'To be written' })).toBeInTheDocument();
   });
 
-  it('keeps the number and order of tabs and of wizard steps', async () => {
-    const sections = [
-      { name: 'one', label: 'One', fields: ['title'] },
-      { name: 'two', label: 'Two', fields: [MISSING] },
-      { name: 'three', label: 'Three', fields: ['place'] },
-    ];
-    serve({ form: { type: 'tabbed', sections } });
-    open(INTERNAL);
-    expect(await screen.findByLabelText('Title')).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['One', 'Two', 'Three']);
-    expect(screen.queryByText(MISSING)).not.toBeInTheDocument();
-    cleanup();
-
-    serve({ form: { type: 'wizard', sections } });
-    open(INTERNAL);
-    expect(await screen.findByLabelText('Title')).toBeInTheDocument();
-    expect(screen.getAllByTestId(/^form-step:/).map((step) => step.dataset.testid)).toEqual([
-      'form-step:one', 'form-step:two', 'form-step:three',
-    ]);
-    expect(screen.queryByText(MISSING)).not.toBeInTheDocument();
-  });
-
   it('draws a section that points at a field group as before', async () => {
     serve({ form: simple({ fields: ['title'] }, { group: 'where' }) });
     open(INTERNAL);

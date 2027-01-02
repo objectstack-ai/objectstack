@@ -168,3 +168,29 @@ describe('i18n extract and check — the `capabilities` group', () => {
     expect(zhIssues[0]).toMatchObject({ severity: 'warning', source: 'capability' });
   });
 });
+
+describe('i18n extract and check — the `sharingRules` group', () => {
+  const stack = () => ({
+    sharingRules: [
+      { name: 'crm_hot_leads', label: 'Hot leads', description: 'Shares hot leads with managers' },
+      { name: 'crm_open_quotes', label: 'Open quotes' },
+    ],
+  });
+
+  it('extract writes the slot, and the schema accepts what it writes', () => {
+    const zh = extractTranslations(stack(), { locales: ['zh-CN'] }).bundles['zh-CN'] as any;
+    expect(Object.keys(zh?.sharingRules ?? {}).sort()).toEqual(['crm_hot_leads', 'crm_open_quotes']);
+    expect(TranslationDataSchema.safeParse({ sharingRules: zh.sharingRules }).success).toBe(true);
+  });
+
+  it('check reports a declared rule without a translation, and nothing nobody wrote', () => {
+    const report = computeI18nCoverage({
+      ...stack(),
+      i18n: { supportedLocales: ['en', 'zh-CN'] },
+      translations: [{ 'zh-CN': { sharingRules: { crm_hot_leads: { label: '热门线索', description: '把热门线索共享给经理' } } } }],
+    });
+    const zhIssues = report.issues.filter((i) => i.locale === 'zh-CN' && i.key.startsWith('sharingRules.'));
+    expect(zhIssues.map((i) => i.key)).toEqual(['sharingRules.crm_open_quotes.label']);
+    expect(zhIssues[0]).toMatchObject({ severity: 'warning', source: 'sharingRule' });
+  });
+});

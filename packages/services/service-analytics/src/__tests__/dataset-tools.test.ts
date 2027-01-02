@@ -1241,15 +1241,17 @@ describe('[#34763] list_datasets candidates — only what this caller may read, 
     expect(ListDatasetsOutputSchema.safeParse(out).success).toBe(true);
   }
 
-  const TERMS = ['rev', '营收', 'secret', 'rate', 'tot', 'marg'];
+  // Near is on whole words (#47687), so each near form holds a member's words whole beside another word.
+  const TERMS = ['revenue earned', '营收', 'secret', 'rate', 'margin total sum', 'margin rate change'];
 
   it('offers the readable near member for a term that matched nothing, and nothing for a term that matched', async () => {
     const { service } = await bootWired();
     const out = await service.datasetTools({ loadDatasets: loadSaved }).listDatasets({ terms: TERMS }, ME);
-    // `secret` (an internal-field member), `rate` and `marg` (members over the
-    // unreadable `margin`) and `tot` (a measure of locked_ds, which u_me may
-    // not query, and of closed_ds, which is not API-exposed) offer nothing.
-    expect(out.candidates).toEqual([{ term: 'rev', dataset: 'pipeline', member: 'measures.revenue' }]);
+    // `secret` (an internal-field member), `rate` and `margin rate change` (members
+    // over the unreadable `margin`) and `margin total sum` (near one of them and
+    // a measure of locked_ds, which u_me may not query, and of closed_ds, which
+    // is not API-exposed) offer nothing.
+    expect(out.candidates).toEqual([{ term: 'revenue earned', dataset: 'pipeline', member: 'measures.revenue' }]);
     expect(out.datasets[0].matches).toEqual([{ term: '营收', member: 'measures.revenue', matchedOn: 'label' }]);
     expectResolvable(out);
   });
@@ -1258,13 +1260,13 @@ describe('[#34763] list_datasets candidates — only what this caller may read, 
     const { service } = await bootWired();
     const out = await service.datasetTools({ loadDatasets: loadSaved }).listDatasets({ terms: TERMS }, ADMIN);
     expect(out.candidates).toEqual([
-      { term: 'rev', dataset: 'pipeline', member: 'measures.revenue' },
+      { term: 'revenue earned', dataset: 'pipeline', member: 'measures.revenue' },
       { term: 'rate', dataset: 'pipeline', member: 'measures.margin_rate' },
-      // `margin_total` folds to "margin total", which contains `tot`; datasets in listing order.
-      { term: 'tot', dataset: 'pipeline', member: 'measures.margin_total' },
-      { term: 'tot', dataset: 'locked_ds', member: 'measures.total' },
-      { term: 'marg', dataset: 'pipeline', member: 'measures.margin_total' },
-      { term: 'marg', dataset: 'pipeline', member: 'measures.margin_rate' },
+      // It contains "margin total" (`margin_total`, folded) and "total"; datasets in listing order.
+      { term: 'margin total sum', dataset: 'pipeline', member: 'measures.margin_total' },
+      { term: 'margin total sum', dataset: 'locked_ds', member: 'measures.total' },
+      { term: 'margin rate change', dataset: 'pipeline', member: 'measures.margin_total' },
+      { term: 'margin rate change', dataset: 'pipeline', member: 'measures.margin_rate' },
     ]);
     expect(out.candidates!.some((c) => c.dataset === 'closed_ds' || c.member === 'measures.secret_sum')).toBe(false);
     expectResolvable(out);
@@ -1277,15 +1279,15 @@ describe('[#34763] list_datasets candidates — only what this caller may read, 
     const matched = await tools.listDatasets({ terms: ['margin'] }, ADMIN);
     expect(matched.datasets[0].matches).toEqual([{ term: 'margin', member: 'measures.margin_total', matchedOn: 'label' }]);
     expect('candidates' in matched).toBe(false);
-    // The control: the near form alone is offered both members.
-    const near = await tools.listDatasets({ terms: ['marg'] }, ADMIN);
+    // The control: a near form with no match is offered both members.
+    const near = await tools.listDatasets({ terms: ['margin rate change'] }, ADMIN);
     expect(near.candidates?.map((c) => c.member)).toEqual(['measures.margin_total', 'measures.margin_rate']);
   });
 
   it('omits the key when nothing is offered: no terms, every term matched, or nothing readable is near', async () => {
     const { service } = await bootWired();
     const tools = service.datasetTools({ loadDatasets: loadSaved });
-    for (const input of [{}, { terms: ['营收', 'phase'] }, { terms: ['secret', 'rate', 'tot', 'qa_no_word'] }]) {
+    for (const input of [{}, { terms: ['营收', 'phase'] }, { terms: ['secret', 'rate', 'margin total sum', 'qa_no_word'] }]) {
       const out = await tools.listDatasets(input, ME);
       expect('candidates' in out, JSON.stringify(input)).toBe(false);
     }
@@ -1568,6 +1570,44 @@ describe('[#34919] list_datasets nextStep on examples/app-crm — the decision e
     expect((await ask(['金额'], REP)).nextStep).toMatchObject({ decision: 'no_measure', terms: ['金额'] });
     // The control: the same words name those members for a caller who reads `amount`.
     expect((await ask(['deal value'])).nextStep!.note).toContain('Total Amount');
+  });
+});
+
+/**
+ * [#47686] A word that equals nothing here may name something hidden from the
+ * caller, and the note says so in one fixed sentence: the same for a word whose
+ * measure is withheld and for one nothing records, in each language, so it is
+ * no sign that something is hidden (ruling record 6977609191).
+ */
+describe('[#47686] list_datasets no_measure — what is missing may be hidden', () => {
+  const noteOf = async (term: string, ctx: ExecutionContext) => {
+    const { service } = await bootWired();
+    const out = await service.datasetTools({ loadDatasets: loadCrm }).listDatasets({ terms: [term] }, ctx);
+    expect(out.nextStep!.decision).toBe('no_measure');
+    return out.nextStep!.note.split(term).join('TERM');
+  };
+
+  it('a caller the measure is withheld from and one nothing is withheld from read the same bytes', async () => {
+    const notes = new Set<string>();
+    for (const { locale } of FOUR_LOCALES) {
+      // `deal value` names a measure u_rep may not see; 库存周转 names nothing for anybody.
+      const withheld = await noteOf('deal value', { ...REP, locale } as ExecutionContext);
+      expect(withheld).toBe(await noteOf('库存周转', { ...ADMIN, locale } as ExecutionContext));
+      expect(withheld).toBe(await noteOf('库存周转', { ...REP, locale } as ExecutionContext));
+      notes.add(withheld);
+    }
+    expect(notes.size).toBe(FOUR_LOCALES.length);
+    const [en, hans, hant, ja] = [...notes];
+    expect(en).toMatch(/may be hidden from you, never that it is not recorded\.$/);
+    expect(hans).toMatch(/可能对你隐藏，不要说它没有记录。$/);
+    expect(hant).toMatch(/可能對你隱藏，不要說它沒有記錄。$/);
+    expect(ja).toMatch(/非表示の可能性がある.*記録されていないとは言わないでください。$/);
+  });
+
+  it('CONTROL: a grouping alone asks which number is meant, and nothing is missing', async () => {
+    const { service } = await bootWired();
+    const out = await service.datasetTools({ loadDatasets: loadCrm }).listDatasets({ terms: ['销售阶段'] }, ADMIN);
+    expect(out.nextStep!.note).not.toContain('not recorded');
   });
 });
 
@@ -1910,6 +1950,64 @@ describe('[#34919] query_dataset sourceLine — the provenance as one finished l
     for (const word of WITHHELD_WORDS) expect(out.sourceLine).not.toContain(word);
     await expect(tools.queryDataset({ datasetName: 'crm_opportunity_metrics', selection: { measures: ['total_amount'] } }, REP))
       .rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+  });
+});
+
+/**
+ * [#47750] A measure that is an amount is written with its currency in the line:
+ * the code its result column carries, or that the organization has set none,
+ * which the column has no way to say. What is pinned is the code and what it
+ * stands beside, never the words for "not set".
+ */
+describe('[#47750] query_dataset sourceLine — the currency of a measure that is an amount', () => {
+  const MEASURES = ['total_amount', 'opp_count'];
+  const CNY_METRICS = {
+    ...CRM_OPPORTUNITY_METRICS,
+    measures: [
+      ...CRM_OPPORTUNITY_METRICS.measures,
+      { name: 'booked', label: 'Booked', aggregate: 'sum', field: 'amount', currency: 'CNY' },
+      { name: 'size_ratio', label: 'Size ratio', derived: { op: 'ratio', of: ['total_amount', 'avg_amount'] } },
+    ],
+  };
+  async function ask(
+    organizationCurrency: DatasetToolsDeps['organizationCurrency'],
+    context: ExecutionContext = ADMIN,
+    measures: string[] = MEASURES,
+  ) {
+    const { service } = await bootWired([{ total_amount: 30, avg_amount: 15, opp_count: 2, booked: 30 }]);
+    const tools = service.datasetTools({ loadDatasets: async () => [CNY_METRICS], ...(organizationCurrency ? { organizationCurrency } : {}) });
+    const out = await tools.queryDataset({ datasetName: 'crm_opportunity_metrics', selection: { measures } }, context);
+    expect(QueryDatasetOutputSchema.safeParse(out).success).toBe(true);
+    return { line: out.sourceLine!, currencies: (out.fields ?? []).map((f) => f.currency) };
+  }
+
+  it('names the organization\'s currency beside the amount and nothing beside the count, as the columns do', async () => {
+    const read = vi.fn(async () => 'USD');
+    const { line, currencies } = await ask(read, { ...ADMIN, currency: 'EUR' } as ExecutionContext);
+    expect(currencies).toEqual(['EUR', undefined]);
+    expect(line).toMatch(/Total Amount\W+EUR\W+Opportunities \(dataset/);
+    // The column already has it, so the setting is not asked for.
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('says that none is set, in every language, and only when that is known', async () => {
+    const unset = new Set<string>();
+    for (const context of FOUR_LOCALES) {
+      const silent = (await ask(undefined, context)).line;
+      const { line, currencies } = await ask(async () => null, context);
+      expect(currencies).toEqual([undefined, undefined]);
+      expect(line.length).toBeGreaterThan(silent.length);
+      unset.add(line.replace(/^.*Total Amount/, ''));
+      for (const unknown of [async () => undefined, async () => { throw new Error('settings down'); }]) {
+        expect((await ask(unknown, context)).line).toBe(silent);
+      }
+    }
+    expect(unset.size).toBe(4);
+  });
+
+  it('a measure keeps the currency it declares, and a ratio of amounts has none', async () => {
+    const { line } = await ask(async () => null, ADMIN, ['booked', 'size_ratio']);
+    expect(line).toMatch(/Booked\W+CNY\W+Size ratio \(dataset/);
   });
 });
 
@@ -2633,6 +2731,29 @@ describe('[#42678] query_dataset — the row restriction and the date window beh
       return caveat(ctx);
     }));
     expect(new Set(caveats).size).toBe(FOUR_LOCALES.length);
+  });
+
+  /**
+   * [#47771] A manager reads their own orders and those of the people they
+   * approve for, and asks for their own: unfiltered, the figure is everybody's
+   * they can see, and the line says it can be; with the caller in the filter,
+   * on the field that holds the person, it is theirs.
+   */
+  it('a manager who sees other people\'s records gets their own figure only with {current_user_id} in the filter', async () => {
+    const MANAGER = { userId: 'u_mgr', tenantId: 'org_a' } as ExecutionContext;
+    const team = vi.spyOn(rowSecurity, 'getReadFilter').mockImplementation(async (object, ctx) =>
+      (object === ORDER && ctx?.userId === 'u_mgr' ? { owner: { $in: ['u_mgr', 'u_rep'] } } : undefined) as never);
+    try {
+      const visible = await ask({}, MANAGER);
+      expect([visible.total, visible.provenance.scope]).toEqual([65, 'visible_to_you']);
+      expect(visible.line).toContain('other people\'s');
+      // u_mgr owns no order: nothing is theirs, and 65 is somebody else's.
+      const mine = await ask({ runtimeFilter: { owner: '{current_user_id}' } }, MANAGER);
+      expect(mine.total).toBe(0);
+      expect((await ask({ runtimeFilter: { owner: '{current_user_id}' } }, REP)).total).toBe(65);
+    } finally {
+      team.mockRestore();
+    }
   });
 
   it('a restriction on a related object counts when the selection reads that object, and not when it is only declared', async () => {

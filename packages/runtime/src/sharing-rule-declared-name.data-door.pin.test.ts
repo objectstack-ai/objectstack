@@ -96,6 +96,16 @@ const PIN_APP: any = {
     },
   ],
   sharingRules: [declaredRule(DECLARED_CREATE, 'red'), declaredRule(DECLARED_RENAME, 'amber')],
+  // [#47968] One declared rule's name in Chinese, and a key under the name of a
+  // rule the administrator writes, which must reach nothing.
+  translations: [{
+    'zh-CN': {
+      sharingRules: {
+        [DECLARED_CREATE]: { label: '红色项目' },
+        [OWN]: { label: '不应出现' },
+      },
+    },
+  }],
 };
 
 /**
@@ -124,10 +134,14 @@ let adminToken: string;
 let prevNodeEnv: string | undefined;
 
 const req = (path: string, init?: RequestInit) => app.request(`${ORIGIN}${API}${path}`, init);
-const as = (token: string, method: string, path: string, payload?: unknown) =>
+const as = (token: string, method: string, path: string, payload?: unknown, locale?: string) =>
   req(path, {
     method,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(locale ? { 'Accept-Language': locale } : {}),
+    },
     ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
   });
 
@@ -229,6 +243,36 @@ describe('[ADR-0131 D6 regime C] POST / PATCH /data/sys_sharing_rule onto a decl
     expect(HttpStatusErrorCodeMap[409]).toBe(payload?.code);
     expect(await rowsNamed(DECLARED_RENAME)).toEqual([]);
     expect((await rowsNamed(OWN)).map((r) => r.id)).toEqual([own.id]);
+  });
+});
+
+describe('[#47968] a rule\'s translated name, for the two kinds of rule', () => {
+  const META = `/meta/sharing_rule/${DECLARED_CREATE}`;
+  const declared = async (locale: string): Promise<any> => {
+    const body = await readJson(await as(adminToken, 'GET', META, undefined, locale));
+    return body?.data?.item ?? body?.item ?? body?.data ?? body;
+  };
+
+  it('the declared rule reads its translation; one with none keeps its declared label', async () => {
+    expect((await declared('zh-CN')).label).toBe('红色项目');
+    expect((await declared('en')).label).toBe('red projects (declared)');
+    const list = await readJson(await as(adminToken, 'GET', '/meta/sharing_rule', undefined, 'zh-CN'));
+    const items: any[] = list?.data?.items ?? list?.items ?? [];
+    expect(items.find((r) => r.name === DECLARED_RENAME)?.label).toBe('amber projects (declared)');
+    expect(items.map((r) => r.name)).not.toContain(OWN);
+  });
+
+  it('a rule the administrator wrote keeps the name they typed, though a translation holds its key', async () => {
+    const [own] = await rowsNamed(OWN);
+    const body = await readJson(await as(adminToken, 'GET', `${RULES}/${own.id}`, undefined, 'zh-CN'));
+    expect((body?.data?.record ?? body?.record ?? body?.data)?.label).toBe('Red projects (ours)');
+  });
+
+  it('a save that sends the translated name back is refused, and the declared label stands', async () => {
+    const res = await as(adminToken, 'PUT', META, await declared('zh-CN'), 'zh-CN');
+    expect(res.status).toBe(403);
+    expect(await engine.find('sys_metadata', { where: { type: 'sharing_rule' }, context: { isSystem: true } })).toEqual([]);
+    expect((await declared('en')).label).toBe('red projects (declared)');
   });
 });
 

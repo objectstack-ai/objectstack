@@ -13,8 +13,8 @@ Instead, the framework defines a thin **Knowledge Protocol** — a
 spec-level contract for knowledge sources, documents, hits, and the
 service that orchestrates them — and ships individual adapters as
 **plugins**. This mirrors the same pattern already proven by
-`IDataEngine` / driver plugins (`driver-sql`, `driver-mongodb`,
-`driver-memory`) and `IStorageService` / S3 + local FS adapters.
+`IDataEngine` / driver plugins (`driver-sql`, `driver-sqlite-wasm`,
+`driver-turso`) and `IStorageService` / S3 + local FS adapters.
 
 <Callout type="info">
 The Knowledge Protocol contract and the `service-knowledge` orchestrator are open
@@ -387,8 +387,8 @@ Canonical shapes shared by every adapter:
   `sourceRecordId?`, `content`, `metadata`, `permissions?`,
   `organizationId?`, `docHash?`). `organizationId` is the organization of
   the record the document was assembled from: the service sets it from the
-  record's `organization_id` under a walled tenancy posture (`group` or
-  `isolated`), and leaves it absent under `single` and for a record with no
+  record's `organization_id` under the `isolated` tenancy
+  posture, and leaves it absent under `single` and for a record with no
   organization — see
   [Organization scope](#organization-scope). `docHash` is a hash of the
   assembled document — content, title and metadata, and the organization
@@ -611,9 +611,10 @@ register later — an adapter that resolves its embedder late serves it from a
 getter.
 
 Every member past `upsert` / `search` / `delete` is optional: an adapter that lacks one keeps working, and the service does what it
-did before that member existed. `AdapterSearchOptions.organizationIds` is the
-caller's organizations; an adapter that reads it ranks only those
-organizations' documents, filtering before it ranks — see
+did before that member existed. Under the
+`isolated` tenancy posture, `AdapterSearchOptions.organizationIds` holds the
+caller's active organization, or nothing where the caller has none; an adapter
+that reads it ranks only that organization's documents, filtering before it ranks — see
 [Organization scope](#organization-scope). `AdapterSearchOptions.scope` holds a
 search to chosen records the same way — see [Record scope](#record-scope).
 `capabilities.retrieval` reports the retrieval modes an adapter runs
@@ -707,7 +708,7 @@ runKnowledgeAdapterContract({
 It covers upsert / search / delete, `listDocuments` page boundaries and
 `docHash` round-trips, the organization filter, and — through a real
 `KnowledgeService` — the skip and the purge below, a search from one
-organization under `isolated` and `group`, and the chunk channel: an adapter
+organization under `isolated`, and the chunk channel: an adapter
 that takes chunks receives the service's passages and indexes them unchanged,
 one that does not keeps receiving whole documents, and a `whole` document over
 the embedder's budget is removed and reported; and the index fingerprint of
@@ -1087,20 +1088,19 @@ sees a chunk extracted from a record they can't read.
 
 ### Organization scope
 
-In a deployment with more than one organization, the adapter ranks only the
-caller's organizations' documents. Without that, the
+In a deployment with more than one organization, the adapter ranks only
+the documents of the caller's active organization. Without that, the
 best-ranked passages could all belong to another organization, and the
 re-read above would empty those places. The filter decides what is ranked;
 the re-read still decides what is returned.
 
-- **At assembly.** Under the `group` and `isolated` tenancy postures, a
+- **At assembly.** Under the `isolated` tenancy posture, a
   document built from a record carries the record's `organization_id` as
   `organizationId`. Under `single`, and for a record with no organization,
   it carries none.
 - **At search.** For each source, the service hands the adapter
   `organizationIds`, the organizations the tenancy wall gives the caller for
-  that object: under `isolated` the caller's active organization, under
-  `group` every organization the caller holds a membership in. The service
+  that object: under `isolated` the caller's active organization. The service
   computes the set from the caller's execution context and the deployment's
   posture. No tool argument or search option supplies it, and
   `search_knowledge` refuses an `organizationIds` argument.

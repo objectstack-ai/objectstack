@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { lintDuplicateFieldLabels } from '@objectstack/lint';
 import { defineStack } from '@objectstack/spec';
 import { injectedSystemColumnDefs, MappingSchema, ObjectSchema } from '@objectstack/spec/data';
 import { BUILTIN_SYSTEM_FIELD_LABEL_LOCALES, JobSchema, translateObject } from '@objectstack/spec/system';
@@ -17,7 +18,7 @@ import {
   canSync,
   deletedChoices,
   deletedColumnOf,
-  PLATFORM_LABELS,
+  PLATFORM_COLUMN_LABELS,
   nameClashes,
   draftColumns,
   proposeSource,
@@ -140,6 +141,18 @@ const SHAPES = {
       { name: 'syncwiz_regions_sync_job', label: 'regions', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, pull: { mapping: 'syncwiz_regions_sync' } },
     ],
   },
+  invoices: {
+    draft: {
+      primaryKey: ['billing_document'], external: { remoteName: 'A_BillingDocument', columnMap: { BillingDocument: 'billing_document', TotalNetAmount: 'total_net_amount', LastChangeDateTime: 'last_change_date_time' } },
+      fields: { billing_document: { type: 'text', label: 'Billing Document' }, total_net_amount: { type: 'number', label: 'Total Net Amount' }, last_change_date_time: { type: 'datetime', label: 'Last Change Date Time' } },
+    },
+    items: [
+      { name: 'syncwiz_invoices_source', label: 'A_BillingDocument (ERP)', datasource: 'sap', external: { remoteName: 'A_BillingDocument', columnMap: { BillingDocument: 'id', TotalNetAmount: 'total_net_amount', LastChangeDateTime: 'last_change_date_time' } }, sharingModel: 'private', fields: { id: { type: 'text', label: 'Billing Document' }, total_net_amount: { type: 'number', label: 'Total Net Amount' }, last_change_date_time: { type: 'datetime', label: 'Last Change Date Time' } } },
+      { name: 'syncwiz_invoices', label: 'A_BillingDocument', managedBy: 'synced', sharingModel: 'public_read', fields: { billing_document: { type: 'text', label: 'Billing Document' }, total_net_amount: { type: 'number', label: 'Total Net Amount' }, last_change_date_time: { type: 'datetime', label: 'Last Change Date Time' } } },
+      { name: 'syncwiz_invoices_sync', label: 'A_BillingDocument', targetObject: 'syncwiz_invoices', mode: 'upsert', upsertKey: ['billing_document'], fieldMapping: [{ source: 'id', target: 'billing_document' }, { source: 'total_net_amount', target: 'total_net_amount' }, { source: 'last_change_date_time', target: 'last_change_date_time' }], datasourceSource: { object: 'syncwiz_invoices_source', watermark: { field: 'last_change_date_time', start: '1900-01-01T00:00:00.000Z' }, deletePolicy: 'ignore' } },
+      { name: 'syncwiz_invoices_sync_job', label: 'A_BillingDocument', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, pull: { mapping: 'syncwiz_invoices_sync' } },
+    ],
+  },
 };
 
 function choices(columns: typeof ORDERS, key: string[], over: Partial<SyncChoices> = {}): SyncChoices {
@@ -177,6 +190,13 @@ describe('what the wizard proposes', () => {
   it('no key from a composite one, and none from an amount', () => {
     expect(proposeSource(ORDERS, ['order_no', 'customer']).keyColumn).toBeNull();
     expect(proposeSource(ORDERS, ['amount']).keyColumn).toBeNull();
+  });
+
+  it('refuses a key of several columns only where it is told to, and never a key of one', () => {
+    const open = (key: string[], refuse?: boolean) => { const p = proposeSource(ORDERS, key, refuse); return [canSync(p), p.jointKey]; };
+    expect(open(['order_no', 'customer'])).toEqual([true, undefined]);
+    expect(open(['order_no', 'customer'], true)).toEqual([false, ['order_no', 'customer']]);
+    expect(open(['order_no'], true)).toEqual([true, undefined]);
   });
 
   it('asks which date it is when several fit and none has a usual name', () => {
@@ -269,8 +289,40 @@ describe('what the wizard proposes', () => {
       a: { type: 'text', label: ' 更新时间 ' }, b: { type: 'text', label: 'Owner' }, c: { type: 'text', label: 'Code' },
       d: { type: 'text', label: 'Code ' }, e: { type: 'text', label: 'Title' }, f: { type: 'text', label: '' }, g: { type: 'text', label: '' },
     }), []);
-    expect([...nameClashes(fields)]).toEqual([['a', 'platform'], ['b', 'platform'], ['c', 'column'], ['d', 'column']]);
-    expect(nameClashes(tellApart({ ...proposeSource([], []), fields: fields.slice(0, 5) }, (label) => `${label} (source)`).fields).size).toBe(0);
+    expect([...nameClashes(fields, { keyColumn: null })]).toEqual([['a', 'platform'], ['c', 'column'], ['d', 'column'], ['b', 'platform']]);
+    expect(nameClashes(tellApart({ ...proposeSource([], []), fields: fields.slice(0, 5) }, (label) => `${label} (source)`).fields, { keyColumn: null }).size).toBe(0);
+  });
+
+  it('a name is refused exactly where a publish refuses an item of the sync', () => {
+    const marked = (label: Partial<Record<'code' | 'title' | 'owner_id' | 'created_at' | 'removed', string>>, brought: string[], deleted: 'mark' | 'keep' = 'mark') => {
+      const typeOf = { code: 'text', title: 'text', owner_id: 'text', created_at: 'datetime', removed: 'boolean' };
+      const { fields: all } = proposeSource(columnsOf(Object.fromEntries(Object.entries(typeOf).map(([name, type]) => [name, { type, label: label[name as keyof typeof label] ?? `My ${name}` }]))), ['code']);
+      const fields = all.map((f) => ({ ...f, include: brought.includes(f.column) }));
+      const used = fields.filter((f) => f.include || f.column === 'code');
+      const flag = deleted === 'mark' ? fields.find((f) => f.column === 'removed') : undefined;
+      const clashes = nameClashes(used, { keyColumn: 'code', flag });
+      const objects = syncItems(choices(ORDERS, ['order_no'], { fields, keyColumn: 'code', watermarkColumn: 'code', full: true, deletedColumn: 'removed', deleted })).filter((i) => i.type === 'object').map((i) => i.item);
+      expect(lintDuplicateFieldLabels({ objects }).length > 0).toBe(clashes.size > 0);
+      return [...clashes];
+    };
+    // The flag is on the source object alone, where it is not brought in.
+    expect(marked({ title: 'Gone', removed: 'Gone' }, ['title'])).toEqual([['title', 'column'], ['removed', 'column']]);
+    expect(marked({ title: 'Gone', removed: 'Gone' }, ['title'], 'keep')).toEqual([]);
+    expect(marked({ title: 'Gone', removed: 'Gone' }, [])).toEqual([]);
+    expect(marked({ removed: '负责人' }, [])).toEqual([['removed', 'platform']]);
+    expect(marked({ removed: '创建时间' }, [])).toEqual([['removed', 'platform']]);
+    // The source's own `created_at` stands in the place of the platform's there, and is read in every language while it keeps that one's name.
+    expect(marked({ created_at: 'Made', removed: '创建时间' }, ['created_at'])).toEqual([]);
+    expect(marked({ created_at: 'Created At', removed: '创建时间' }, ['created_at']).map(([column]) => column)).toEqual(['created_at', 'removed']);
+    // The synced object has no owner, so the source's own owner may be called so.
+    expect(marked({ owner_id: 'Owner' }, ['owner_id'])).toEqual([]);
+    expect(marked({ title: 'Owner' }, ['title'])).toEqual([['title', 'platform']]);
+  });
+
+  it('a web service has no source object, so only the synced object takes a name', () => {
+    const { fields } = proposeSource(columnsOf({ a: { type: 'text', label: 'Owner' }, b: { type: 'text', label: 'Created By' } }), []);
+    expect([...nameClashes(fields)]).toEqual([['b', 'platform']]);
+    expect(lintDuplicateFieldLabels({ objects: [{ name: 'crm_a', managedBy: 'synced', fields: { a: { type: 'text', label: 'Owner' } } }] })).toEqual([]);
   });
 
   it('the platform\'s labels are those a reader is served, in each language', () => {
@@ -278,11 +330,15 @@ describe('what the wizard proposes', () => {
     const name = 'crm_orders';
     const visible = [{ name, managedBy: 'synced', fields: {} }, { name, datasource: 'erp', external: { remoteName: 'orders' }, fields: {} }]
       .flatMap((object) => Object.entries(injectedSystemColumnDefs(object)).filter(([, def]) => !def.hidden));
-    const served = BUILTIN_SYSTEM_FIELD_LABEL_LOCALES.flatMap((locale) => {
+    const served: Record<string, Set<string>> = {};
+    for (const [column, def] of visible) served[column] = new Set([def.label as string]);
+    for (const locale of BUILTIN_SYSTEM_FIELD_LABEL_LOCALES) {
       const { fields } = translateObject<{ name: string; fields: Record<string, { label?: string }> }>({ name, fields: Object.fromEntries(visible) }, {}, { locale });
-      return Object.values(fields).map((f) => f.label);
-    });
-    expect(new Set(served)).toEqual(PLATFORM_LABELS);
+      for (const [column, f] of Object.entries(fields)) served[column].add(f.label!);
+    }
+    expect(Object.fromEntries(Object.entries(PLATFORM_COLUMN_LABELS).map(([column, labels]) => [column, new Set(labels)]))).toEqual(served);
+    for (const [column, def] of visible) expect(PLATFORM_COLUMN_LABELS[column][0]).toBe(def.label);
+    expect(visible.slice(0, 4).map(([column]) => column).sort()).toEqual(['created_at', 'created_by', 'updated_at', 'updated_by']);
   });
 
   it('a field of its own for each column, where the platform writes the column\'s name itself', () => {
@@ -392,14 +448,14 @@ it('a refusal opens the step its choice was made on', () => {
 describe('the items for the tables the dogfood run pulls', () => {
   const MADE: Record<keyof typeof SHAPES, { over?: Partial<SyncChoices>; leftOut?: string }> = {
     customers: {}, orders: {}, parts: { over: { keyColumn: 'code' } }, partcodes: { over: { keyColumn: 'code' }, leftOut: 'id' },
-    users: { over: { deleted: 'mark' } }, regions: {},
+    users: { over: { deleted: 'mark' } }, regions: {}, invoices: { over: { datasource: 'sap', watermarkColumn: 'last_change_date_time' } },
   };
 
   it.each(Object.keys(SHAPES) as Array<keyof typeof SHAPES>)('%s', (shape) => {
     const { draft, items } = SHAPES[shape];
     const { over, leftOut } = MADE[shape];
     const external: RemoteBinding = draft.external;
-    const c = choices(draftColumns(draft.fields, external.columnMap, draft), draft.primaryKey, {
+    const c = choices(draftColumns(draft.fields, external.columnMap, 'digits' in draft ? draft : {}), draft.primaryKey, {
       external, label: external.remoteName, sourceLabel: `${external.remoteName} (ERP)`, name: `syncwiz_${shape}`, timezone: 'UTC', ...over,
     });
     const made = syncItems({ ...c, fields: c.fields.map((f) => ({ ...f, include: f.include && f.column !== leftOut })) });

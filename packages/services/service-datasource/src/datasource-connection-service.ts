@@ -295,6 +295,9 @@ export function availabilityOf(status: ConnectStatus): DatasourceAvailability {
  */
 export const DEFAULT_DATASOURCE_NAME = 'default';
 
+/** What a request is told about a datasource that is switched off. */
+const SWITCHED_OFF_REASON = 'This datasource is switched off. Switch it on in Setup → Datasources to use it.';
+
 /**
  * The name the engine's driver registry holds `datasource`'s driver under —
  * this package's ONE spelling of ADR-0062's default-driver rule.
@@ -1258,8 +1261,12 @@ export class DatasourceConnectionService {
    *  - A `'host'`-owned (adopted) instance is never closed here: its pool
    *    outlives this kernel (shared proxy base / cross-kernel registry cache),
    *    so only the retained verdict is cleared and the host keeps the pool.
+   *
+   * `switchedOff`: the record stays and an administrator switched it off. The
+   * engine is told so in the same step that takes the driver out, so no request
+   * in between is routed past the name ({@link markSwitchedOff}).
    */
-  async disconnect(name: string, opts: { asDefault?: boolean } = {}): Promise<void> {
+  async disconnect(name: string, opts: { asDefault?: boolean; switchedOff?: boolean } = {}): Promise<void> {
     const ownership = this.ownershipOf(name);
     this.background.release(name);
     const engine = this.cfg.engine();
@@ -1288,7 +1295,8 @@ export class DatasourceConnectionService {
     for (const [variable, owner] of this.envCredentialOwners) {
       if (owner === name) this.envCredentialOwners.delete(variable);
     }
-    engine?.clearDatasourceUnavailable?.(name);
+    if (opts.switchedOff) this.markSwitchedOff(name);
+    else engine?.clearDatasourceUnavailable?.(name);
 
     // #13578 — the eviction this method never did. Closing the pool above only
     // ends the CONNECTION; the driver instance stayed in the engine registry,
@@ -1305,6 +1313,17 @@ export class DatasourceConnectionService {
     // and evicting by it would silently remove nothing — the same
     // exit-0-and-did-nothing shape this fix exists to remove.
     if (driverName) engine?.unregisterDriver?.(driverName);
+  }
+
+  /**
+   * Tell the engine that datasource `name` is there and switched off: what is
+   * placed on it is refused as after a failed connect, a package's
+   * `defaultDatasource` included, which the default database would serve
+   * otherwise. A driver registered under the name still serves. The mark ends
+   * with the next connect of the name, or with its {@link disconnect}.
+   */
+  markSwitchedOff(name: string): void {
+    this.cfg.engine()?.markDatasourceUnavailable?.({ name, kind: 'failed', publicDetail: SWITCHED_OFF_REASON });
   }
 
   /**

@@ -79,6 +79,8 @@ import { resolve as resolvePath } from 'node:path';
 import { Args, Command, Flags } from '@oclif/core';
 import { INSTALL_MODES, customizationBasePackageId, type InstallMode } from '@objectstack/spec/kernel';
 import { printHeader, printKV, printSuccess, printWarning, printError, printInfo, printStep, isExitSignal } from '../../utils/format.js';
+import { takesActionsOnce, withoutRepeatedActions } from '../../utils/artifact-actions.js';
+import { describePackageBody, installSizeNotice } from '../../utils/package-body-size.js';
 import { DEFAULT_RUNTIME_INSTALL_URL, runtimeInstallTarget } from '../../utils/runtime-target.js';
 import {
   readSchemaUpgradeRefusal,
@@ -455,6 +457,14 @@ export default class PackageInstall extends Command {
       const installMode = flags['install-mode'] as InstallMode | undefined;
       if (installMode !== undefined) body.installMode = installMode;
       if (flags['dry-run']) body.dryRun = true;
+      // [#47976] Each bound action once, to a server that says it is 19.1.0 or
+      // newer. Any other still gets the file as before.
+      const smaller = body.manifest ? withoutRepeatedActions(body.manifest) : undefined;
+      const repeats = smaller !== undefined && JSON.stringify(smaller).length < JSON.stringify(body.manifest).length;
+      const sendsOnce = repeats && takesActionsOnce(await this.serverVersion(runtime, flags.timeout));
+      if (sendsOnce) body.manifest = smaller;
+      const sizeNotice = body.manifest ? installSizeNotice(body.manifest) : undefined;
+      if (sizeNotice) printWarning(sizeNotice);
       const res = await this.request(`${runtime}/api/v1/marketplace/install-local`, {
         method: 'POST',
         headers: {
@@ -553,6 +563,14 @@ export default class PackageInstall extends Command {
           // has never heard of renders the same way.
           const code = typeof res.body?.error?.code === 'string' ? ` ${res.body.error.code}` : '';
           printError(`Install failed (${res.status}${code}): ${res.error}`);
+          if (res.status === 413 && repeats && !sendsOnce) {
+            console.log('  A server of 19.1.0 or newer is sent this package without its repeated actions, which is smaller: upgrade the server.');
+          }
+          // [#47976] The server, or a proxy in front of it, refused the size.
+          if (res.status === 413 && body.manifest) {
+            console.log(`  The package sent is ${describePackageBody(body.manifest)}.`);
+            console.log('  A proxy in front of the server has a limit of its own: raise that one too.');
+          }
         }
         this.exit(1);
         return;
@@ -791,6 +809,12 @@ export default class PackageInstall extends Command {
       printError((error as Error).message);
       this.exit(1);
     }
+  }
+
+  /** What the server at `runtime` says its version is, in its public discovery answer; `undefined` when it cannot be read. */
+  private async serverVersion(runtime: string, timeoutMs: number): Promise<unknown> {
+    const answer = await this.request(`${runtime}/api/v1/discovery`, { method: 'GET' }, timeoutMs);
+    return answer.ok ? (answer.body?.version ?? answer.body?.data?.version) : undefined;
   }
 
   /** Fetch wrapper: normalised envelope + captured Set-Cookie + timeout. */

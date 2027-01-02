@@ -31,7 +31,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       two_factor_enabled: {
         label: "二要素認証 有効",
-        help: "このユーザーの二要素認証が有効かどうか。better-auth の `twoFactor` プラグインが管理します。"
+        help: "このユーザーが二要素認証を設定済みかどうか。システムが管理します。"
       },
       role: {
         label: "プラットフォームロール",
@@ -73,7 +73,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       phone_number: {
         label: "電話番号",
-        help: "サインイン用の電話番号（E.164 形式を推奨）。ユーザーごとに一意。phoneNumber プラグイン有効時は better-auth が管理します。"
+        help: "電話番号でのサインインが有効なときに、ユーザーがサインインに使う電話番号。+819012345678 のように国番号を付けてください。同じ番号を複数のユーザーで使うことはできません。"
       },
       phone_number_verified: {
         label: "電話番号確認済み",
@@ -1083,7 +1083,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       positions: {
         label: "配属先ポジション",
-        help: "承認時に割り当てられるポジション名。各ポジションの権限セットは、発行者の adminScope で許可されている必要があります。"
+        help: "招待を承認したときに割り当てられるポジション。招待する人は、自分が割り当てられるポジションだけを選べます。委任管理者の場合は、権限セットがすべて自分の「委任管理スコープ」に含まれるポジションです。"
       }
     },
     _views: {
@@ -1438,7 +1438,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "ビジネスユニット内の職能",
-        help: "`lead` は日常の責任者、`deputy` は承認ルーティングでリードの代理を務める場合があります。",
+        help: "このビジネスユニットでの役割です。「リード」は日常の責任者、「代理担当」はそれに次ぐ責任者、それ以外の人は「メンバー」です。",
         options: {
           member: "メンバー",
           lead: "リード",
@@ -1942,7 +1942,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       client_secret: {
         label: "クライアントシークレット",
-        help: "OAuth クライアントシークレット（保存時にハッシュ/暗号化済み）"
+        help: "アプリケーションが身元を証明するためのシークレット。保存されるのはハッシュだけなので、アプリケーションの登録時かシークレットの更新時に一度だけ表示されます。"
       },
       redirect_uris: {
         label: "リダイレクト URI",
@@ -2480,11 +2480,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       oidc_config: {
         label: "OIDC 設定",
-        help: "JSON: clientId、clientSecret、エンドポイント、scopes、マッピング、pkce（better-auth が管理）"
+        help: "OIDC の接続設定（JSON）。クライアント ID、各エンドポイント、スコープ、属性の対応付けが入ります。シークレットは「OIDC クライアントシークレット」に保存されます。システムが管理します。"
       },
       saml_config: {
         label: "SAML 設定",
-        help: "JSON: entryPoint、cert、identifierFormat、マッピング（better-auth が管理）"
+        help: "SAML の接続設定（JSON）。サインイン先のアドレス、証明書、名前 ID の形式、属性の対応付けが入ります。システムが管理します。"
       },
       allow_idp_initiated: {
         label: "IdP 起点のサインインを許可",
@@ -3040,19 +3040,19 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       display_name: {
         label: "表示名",
-        help: "IdP から送信された SCIM displayName"
+        help: "ID プロバイダーが送信するグループ名。"
       },
       display_name_key: {
         label: "表示名キー",
-        help: "@better-auth/scim が管理する、大文字小文字を正規化した派生 displayName 一意性キー。直接書き込まないでください。"
+        help: "大文字と小文字を区別しない形のグループ名。グループ名の重複を防ぐためにシステムが使います。変更しないでください。"
       },
       external_id: {
         label: "外部 ID",
-        help: "IdP が割り当てた externalId（IdP が送信した場合）"
+        help: "ID プロバイダーがこのグループに付けた ID。送信されない場合は空です。"
       },
       external_id_key: {
         label: "外部 ID キー",
-        help: "@better-auth/scim が管理する派生 externalId 一意性キー。直接書き込まないでください。"
+        help: "外部 ID から作られる値。外部 ID の重複を防ぐためにシステムが使います。変更しないでください。"
       },
       order_key: {
         label: "並び順キー",
@@ -3122,11 +3122,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "外部 ID",
-        help: "削除された ID の、IdP が割り当てた externalId"
+        help: "削除された ID 情報に ID プロバイダーが付けていた ID。"
       },
       external_id_key: {
         label: "外部 ID キー",
-        help: "@better-auth/scim が管理する派生 externalId 一意性キー。直接書き込まないでください。"
+        help: "外部 ID から作られる値。外部 ID の重複を防ぐためにシステムが使います。変更しないでください。"
       },
       user_id: {
         label: "ユーザー",
@@ -3263,11 +3263,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       user_name: {
         label: "ユーザー名",
-        help: "IdP から送信された SCIM userName"
+        help: "ID プロバイダーが送信するユーザー名。"
       },
       user_name_key: {
         label: "ユーザー名キー",
-        help: "@better-auth/scim が管理する、大文字小文字を正規化した派生 userName 一意性キー。直接書き込まないでください。"
+        help: "大文字と小文字を区別しない形のユーザー名。ユーザー名の重複を防ぐためにシステムが使います。変更しないでください。"
       },
       primary_email: {
         label: "プライマリメールアドレス"
@@ -3302,11 +3302,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "外部 ID",
-        help: "IdP が割り当てた externalId（IdP が送信した場合）"
+        help: "ID プロバイダーがこのユーザーに付けた ID。送信されない場合は空です。"
       },
       external_id_key: {
         label: "外部 ID キー",
-        help: "@better-auth/scim が管理する派生 externalId 一意性キー。直接書き込まないでください。"
+        help: "外部 ID から作られる値。外部 ID の重複を防ぐためにシステムが使います。変更しないでください。"
       },
       active: {
         label: "有効",
@@ -3351,11 +3351,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       group_external_id: {
         label: "グループ外部 ID",
-        help: "ID プロバイダーが送信するグループの externalId。表示名とどちらか一方を設定し、両方は設定しません。"
+        help: "ID プロバイダーが送信するグループの ID。これと「グループ表示名」のどちらか一方だけを入力します。"
       },
       group_display_name: {
         label: "グループ表示名",
-        help: "グループの displayName（完全一致）。マッピングに外部 ID がない場合に使用します。"
+        help: "ID プロバイダーが送信するグループ名（完全一致）。「グループ外部 ID」が空の場合に使用します。"
       },
       permission_set: {
         label: "権限セット",
@@ -3464,6 +3464,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "トピック",
         help: "通知トピック（例: task.assigned、collab.mention）"
       },
+      title: {
+        label: "タイトル",
+        help: "通知が送信されたときのタイトルです。タイトルなしで送信された通知はトピックを表示します。"
+      },
       payload: {
         label: "ペイロード",
         help: "チャネルに渡されるテンプレート入力（title/body/url/actor/source など）"
@@ -3545,7 +3549,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_attachment: {
     label: "添付ファイル",
     pluralLabel: "添付ファイル",
-    description: "sys_file と他のレコードを結ぶポリモーフィックリンク",
+    description: "ファイルと、それが添付されているレコードを結び付けます。",
     fields: {
       id: {
         label: "添付ファイル ID"
@@ -3647,7 +3651,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "エラー",
-        help: "status=failed 時のトランスポートエラーメッセージ"
+        help: "メールが失敗した理由。送信時のエラー、または配信前に拒否した検証です。"
       },
       attempt_count: {
         label: "試行回数",
@@ -3655,7 +3659,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "送信日時",
-        help: "ステータスが \"sent\" に遷移したときに設定されます"
+        help: "メールが送信された日時。送信されるまでは空です。"
       },
       related_object: {
         label: "関連オブジェクト",
@@ -3733,7 +3737,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "エラー",
-        help: "status=failed 時のトランスポートエラーメッセージ"
+        help: "メールが失敗した理由。送信時のエラー、または配信前に拒否した検証です。"
       },
       attempt_count: {
         label: "試行回数",
@@ -3741,7 +3745,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "送信日時",
-        help: "ステータスが \"sent\" に遷移したときに設定されます"
+        help: "メールが送信された日時。送信されるまでは空です。"
       },
       related_object: {
         label: "関連オブジェクト",
@@ -3995,6 +3999,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "ジョブ失敗の通知"
+      },
       run_again: {
         label: "再実行",
         confirmText: "{{ record.job_name }} を今すぐ再実行しますか？{{ record.started_at | datetime }} の実行では、処理がすべては完了していません。再実行は現在の日時で行われ、その日の分をさかのぼって処理するものではありません。日付でレコードを順に処理するフローは、処理済みのレコードを飛ばします。それ以外のジョブは最初からやり直すため、失敗前に行った処理が重複することがあります。",
@@ -4506,7 +4513,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "ユーザー",
-        help: "scope=user の場合のオーナーユーザー。それ以外は null。"
+        help: "「スコープ」が「ユーザー」の場合に、この設定が属するユーザー。それ以外は空です。"
       },
       value: {
         label: "値",
@@ -4599,7 +4606,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_secret: {
     label: "シークレット",
     pluralLabel: "シークレット",
-    description: "3 つの特権的な書き込み経路が書き込む暗号ストア（managedBy を参照）。ハンドルはそれぞれの経路が自身の列で保持します。平文は保持しません。",
+    description: "設定、レコード、データソース、監査ログが使う秘密の値を暗号化して保存します。使う側は参照だけを持ちます。平文がここに保存されることはありません。",
     fields: {
       id: {
         label: "ID",
@@ -4615,7 +4622,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       namespace: {
         label: "名前空間",
-        help: "書き込み経路ごとに意味が決まるラベルであり、一般に設定名前空間とは限りません：`SettingsService` は設定名前空間を、エンジンの `secret` フィールド暗号化はオブジェクト名を、データソースバインダーは呼び出し側が指定したスコープ（既定は `datasource`）を書き込みます。managedBy を参照。"
+        help: "シークレットがどこで使われるかを示します。設定の場合はその名前空間、暗号化された項目や監査ログの封印の場合はそのオブジェクト、データソースの場合は書き込み時に指定された名前（通常は「datasource」）です。「キー」と合わせてシークレットを探すために使いますが、何が使っているかを確実に示すものではありません。"
       },
       key: {
         label: "キー",
@@ -4631,7 +4638,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       version: {
         label: "バージョン",
-        help: "rotateKey() でこの行が再ラップされるたびに増加。"
+        help: "シークレットが再び暗号化されるたびに増えます。"
       },
       ciphertext: {
         label: "暗号文",
@@ -4792,7 +4799,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "リクエスト ID",
-        help: "sys_audit_log / トレーシングとの相関用。"
+        help: "変更を行ったリクエストの ID。記録されていない場合は空です。"
       }
     },
     _views: {
@@ -4970,7 +4977,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "ステータス",
-        help: "有効（`active`）なキーはプラグインの署名を検証します。失効済み（`revoked`）のキーは名指しで拒否され、再び有効になることはありません。",
+        help: "「有効」のキーはプラグインの署名を検証します。「失効済み」のキーは名指しで拒否され、再び有効になることはありません。",
         options: {
           active: "有効",
           revoked: "失効済み"
@@ -5079,7 +5086,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_key: {
         label: "シードキー",
-        help: "シード行の自然キー。データセットの externalId 項目名と、行の照合に使った値を JSON で表します（`[[\"name\",\"Acme\"]]`）。"
+        help: "初期データの 1 行を識別する値。照合に使った項目とその値を JSON で示します。例：`[[\"name\",\"Acme\"]]`。"
+      },
+      record_id: {
+        label: "レコード ID",
+        help: "シードデータが作成したレコード。同じキーのレコードがすでにあった場合と、この情報を記録する前に投入された場合は空です。"
       },
       organization_id: {
         label: "組織",
@@ -5087,7 +5098,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "投入日時",
-        help: "シードローダーがこの組織でこのキーを最初に記録した日時。"
+        help: "初期データの読み込みが、この組織でこのキーのレコードを最後に作成した日時、または既にあったレコードを最初に見つけた日時。"
       }
     }
   },
@@ -5213,6 +5224,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           title: "計量単位はまだありません",
           message: "キログラム（KGM）や個（H87）などの標準単位はすでに使えます。標準単位にない単位が組織で必要な場合にのみ、ここに追加してください。"
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "標準単位の小数桁数"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "ソース",
-        help: "呼び出し側が使うソース名:パッケージのソースは NAMESPACE-NAME、それ以外は名前そのもの。"
+        help: "ソースの名前。検索語など、ナレッジソースの入力を求められる場所ではこの名前を入力します。"
       },
       source_label: {
         label: "ソース名",
@@ -5560,7 +5576,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "ナレッジソース",
-        help: "この語を適用する 1 つのナレッジソース。呼び出し側が使う名前で指定します：パッケージのソースは NAMESPACE-NAME、それ以外は名前のみ。空の場合：デプロイメントのすべてのナレッジソース。"
+        help: "この語を適用する 1 つのナレッジソース。「ナレッジ同期状況」の「ソース」に表示される名前で指定します。空の場合：デプロイメントのすべてのナレッジソース。"
       },
       enabled: {
         label: "有効",
@@ -5590,7 +5606,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "ナレッジソース",
-            helpText: "パッケージのソースは NAMESPACE-NAME、それ以外は名前のみ。指定すると、そのソース独自の検索語が適用され、各語に一致するパッセージ数がそこで数えられます。"
+            helpText: "「ナレッジ同期状況」の「ソース」に表示される名前を入力します。指定すると、そのソース独自の検索語が適用され、各語に一致するパッセージ数がそこで数えられます。"
           }
         },
         resultDialog: {

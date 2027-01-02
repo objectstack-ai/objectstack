@@ -27,25 +27,13 @@
  * exists: the split is now MEASURED, and it is measured for all ten packs at
  * once so a future reading cannot re-name a subset.
  *
- * ## The negative control
+ * ## The plural family
  *
- * `en` / `zh` / `ja` / `ko` were already correct and must still render EXACTLY
- * what they rendered before the fix — `zh`/`ja`/`ko` because their grammar does
- * not mark plural at all, `en` because its value already dodged the problem
- * with the `(s)` marker. Those four cases are green before and after; they are
- * here to fail if a later "consistency" pass drags them into the colon form and
- * changes copy that was never broken.
- *
- * ## Why not a plural family
- *
- * `all-locales-key-parity.test.ts` requires identical key sets across the ten
- * packs, so a family can only ever be base + `_one` + `_other`: `ru` cannot have
- * `_few`, `ar` cannot have `_two` / `_many`. Measured against a real i18next
- * instance, that shape leaves `ru` reading `2 элементов` and `ar` `11 عناصر` —
- * wrong at exactly the counts a build history shows most often. The fix that is
- * correct at EVERY count is one interpolated value per pack, each written in an
- * idiom whose grammar does not bend on the number; that is the same repair
- * `fields.textarea.charactersRemaining` already carries, for the same reason.
+ * The first fix wrote one count-neutral value per pack, because no pack could
+ * then hold more forms than `en`, and `en` read `1 item(s)`. The packs carry
+ * every CLDR form since objectui#11445, so the row reads the shared
+ * `common.itemCount` family (objectstack#46635). The counts below are the ones
+ * a `_one`/`_other` pair alone gets wrong: Russian's and Arabic's `few`.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -61,38 +49,33 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 const LANGS = ['en', 'zh', 'ja', 'ko', 'de', 'fr', 'es', 'pt', 'ru', 'ar'] as const;
 type Lang = (typeof LANGS)[number];
 
-/** Packs whose rendered output this fix must leave byte-identical. */
-const UNCHANGED: readonly Lang[] = ['en', 'zh', 'ja', 'ko'];
-
-/**
- * What the row reads at one item. The six non-control packs are the ones that
- * used to read `1 Elemente` / `1 éléments` / `1 elementos` / `1 itens` /
- * `1 элементов` / `1 عناصر`.
- */
+/** What the row reads at one item. */
 const AT_ONE: Record<Lang, string> = {
-  en: '1 item(s)',
+  en: '1 item',
   zh: '1 项',
   ja: '1 件',
-  ko: '1 항목',
-  de: 'Elemente: 1',
-  fr: 'Éléments : 1',
-  es: 'Elementos: 1',
-  pt: 'Itens: 1',
-  ru: 'Элементов: 1',
-  ar: 'العناصر: 1',
+  ko: '1개 항목',
+  de: '1 Element',
+  fr: '1 élément',
+  es: '1 elemento',
+  pt: '1 item',
+  ru: '1 элемент',
+  ar: '1 عنصر',
 };
 
-/**
- * The same row at a count in the range Russian's `few` and Arabic's `few` cover
- * — the counts a `_one`/`_other` family could not have served. Nothing about
- * the wording may change with the number; only the digit moves.
- */
-const AT_THREE: Record<Lang, string> = Object.fromEntries(
-  (Object.entries(AT_ONE) as [Lang, string][]).map(([lang, text]) => [
-    lang,
-    text.replace('1', '3'),
-  ]),
-) as Record<Lang, string>;
+/** The same row at three, which Russian and Arabic spell with `few`. */
+const AT_THREE: Record<Lang, string> = {
+  en: '3 items',
+  zh: '3 项',
+  ja: '3 件',
+  ko: '3개 항목',
+  de: '3 Elemente',
+  fr: '3 éléments',
+  es: '3 elementos',
+  pt: '3 itens',
+  ru: '3 элемента',
+  ar: '3 عناصر',
+};
 
 function mockCommits(itemCount: number) {
   global.fetch = vi.fn(async () => ({
@@ -138,7 +121,6 @@ describe('objectui#9266 — the commit row agrees with its own item count', () =
   it('the table covers every pack — not an empty walk', () => {
     expect(LANGS).toHaveLength(10);
     expect(Object.keys(AT_ONE).sort()).toEqual([...LANGS].sort());
-    expect(new Set(Object.values(AT_ONE)).size).toBe(10);
     // Every pack states the count; none of them dropped the number. This is the
     // line that fails if someone "fixes" the grammar by deleting the digit —
     // the ruling objectui#9170 took for `kanban.columns`, where the lanes are
@@ -152,19 +134,7 @@ describe('objectui#9266 — the commit row agrees with its own item count', () =
     expect(await metaLineIn(lang, 1)).toBe(AT_ONE[lang]);
   });
 
-  it.each(LANGS)('%s says the same words at three items', async (lang) => {
+  it.each(LANGS)('%s reads correctly at three items', async (lang) => {
     expect(await metaLineIn(lang, 3)).toBe(AT_THREE[lang]);
-  });
-
-  it.each(UNCHANGED)('%s renders exactly what it rendered before the fix', async (lang) => {
-    // Green before and after — that is the point. These four packs were already
-    // grammatical and this change must not have touched what they say.
-    const BEFORE: Record<string, string> = {
-      en: '1 item(s)',
-      zh: '1 项',
-      ja: '1 件',
-      ko: '1 항목',
-    };
-    expect(await metaLineIn(lang, 1)).toBe(BEFORE[lang]);
   });
 });
