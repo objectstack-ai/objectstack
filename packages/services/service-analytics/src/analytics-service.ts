@@ -3905,11 +3905,10 @@ export class AnalyticsService implements IAnalyticsService {
    * dataset tools report a saved dataset that fails its parse through the
    * same line (`dataset-tools.ts`).
    *
-   * `locale` is the language the refused dataset was read in, its translations
-   * over it. Such a refusal may be that language's alone, so the line names the
-   * language and claims nothing about the others, and it is logged once per
-   * name and reason: a second language with a defect of its own is reported,
-   * the same defect met in many languages is one line.
+   * `locale` is given when the dataset is valid as written and its translation
+   * for that language is what refuses it: the line then names the language and
+   * not every caller. It is logged once per name and reason, so a second
+   * language with a defect of its own is reported too.
    */
   reportDatasetCatalogDefect(name: string, error: unknown, locale?: string): void {
     const reason = error instanceof Error ? error.message : String(error);
@@ -3918,9 +3917,9 @@ export class AnalyticsService implements IAnalyticsService {
     this.reportedCatalogDefects.add(key);
     if (locale !== undefined) {
       this.logger.warn(
-        `[Analytics] dataset AI catalogue: "${name}" as read in ${locale}, its translations included, is left out of ` +
-          `list_datasets, and a query of it in that language is refused (${reason}). If the dataset answers in another ` +
-          `language, fix its ${locale} translation; otherwise fix the dataset definition. Reported once per defect.`,
+        `[Analytics] dataset AI catalogue: "${name}" is left out of list_datasets for callers in ${locale} — its ` +
+          `translation for that language is refused, and a query of it there with it (${reason}). The dataset is valid ` +
+          'as written: fix the translation. Reported once per defect.',
       );
       return;
     }
