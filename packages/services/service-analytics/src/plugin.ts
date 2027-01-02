@@ -1296,7 +1296,9 @@ export class AnalyticsServicePlugin implements Plugin {
           ? target?.fields
           : Object.fromEntries(Object.entries(target.fields).filter(([, field]) => !isVirtualSearchField(field)));
         const displayField = pickDisplayField(fields, target?.nameField);
-        if (!displayField || !executeAggregate || ids.length === 0) return map;
+        // [#48227] Without a title nothing can be named. Under a scope the ids are
+        // still read, so a record the caller can read is told from one they cannot.
+        if ((!displayField && !scope) || !executeAggregate || ids.length === 0) return map;
         assertLabelScopeRunnable(scope, targetObject, context);
         // #3680 — the sort-key pass hands over the PRE-window id set (every
         // grouped value, not just the displayed page), so a high-cardinality
@@ -1324,18 +1326,20 @@ export class AnalyticsServicePlugin implements Plugin {
           // A stored title is grouped by (id, displayField) — one row per record.
           // A count keeps engines that require ≥1 aggregation happy; the count
           // itself is unused.
-          const rows: Record<string, unknown>[] = findRecords && isVirtualSearchField(fields?.[displayField])
+          const rows: Record<string, unknown>[] = displayField && findRecords && isVirtualSearchField(fields?.[displayField])
             ? await findRecords(targetObject, { where: filter as FilterCondition, fields: ['id', displayField], context })
             : await executeAggregate(targetObject, {
-                groupBy: ['id', displayField],
+                groupBy: displayField ? ['id', displayField] : ['id'],
                 aggregations: [{ field: 'id', method: 'count', alias: '_c' }],
                 filter,
                 context,
               });
           for (const r of rows) {
-            const title = r[displayField];
-            // A blank title names nothing, so the id stays.
-            if (r.id != null && title != null && String(title).trim() !== '') map.set(r.id, String(title));
+            const title = displayField ? r[displayField] : undefined;
+            if (r.id == null) continue;
+            if (title != null && String(title).trim() !== '') map.set(r.id, String(title));
+            // A blank title names nothing, so the id stays, said under a scope.
+            else if (scope) map.set(r.id, String(r.id));
           }
         }
         return keyedAsGiven(ids, map);

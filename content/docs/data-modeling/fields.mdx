@@ -370,10 +370,10 @@ applies to it. When the delete is first, the save is refused with
 waits until the other is done. If the database ends that wait, the request is
 refused with `LOCK_CONFLICT` (409) and can be sent again.
 
-This can happen when a record is deleted while a save changes a record under it
-that holds roll-up totals itself: a region is deleted while one of its orders
-gets a new total. The save locks the order and then the region, and the delete
-goes from the region down to its orders.
+This can happen when a record is deleted while a save in a transaction changes a
+record under it that holds roll-up totals itself: a region is deleted while one
+of its orders gets a new total. The save locks the order and then the region, and
+the delete goes from the region down to its orders.
 
 When two records that one multi-value link names are deleted at the same moment,
 PostgreSQL can refuse one of the two deletes with `LOCK_CONFLICT` (409). Nothing of
@@ -476,6 +476,13 @@ only when it is wrong. Logic that must run on every edit of a line belongs on
 the line's own object. On a database that has
 transactions but no row locks, such as a remote libSQL server, and on an external object the
 parent is still written.
+
+Creating a child saves the child first and the totals of its parents right after
+it, unless the write already runs in a transaction. So for a moment someone can
+read the new line beside the old total. If the server stops between the two, the
+old total stays until the next write of a child that can move it. An `afterInsert`
+hook of the child that aborts on an error (the default) makes the two one
+transaction, and so does an atomic batch.
 
 If a stored total is ever wrong, for example after a direct database change,
 write one of those fields on any child, even with the value it already has.

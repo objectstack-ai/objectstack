@@ -29,7 +29,9 @@
  * `resolveDimensionLabels` post-processes the result rows IN PLACE, replacing the
  * raw value at `row[dimension.name]` with its display label when one is found.
  * Unresolved values are left untouched so an orphaned id still renders as itself
- * rather than blanking out. Date / number / plain-string dimensions are no-ops.
+ * rather than blanking out, except for a reader the referenced object's read
+ * rules restrict, who is told `(restricted)` ({@link referenceLabels}).
+ * Date / number / plain-string dimensions are no-ops.
  *
  * The resolution LOGIC lives here (and is unit-tested); the low-level capabilities
  * — reading an object's field map, fetching id→label pairs, translating a
@@ -55,6 +57,7 @@ import { bucketDateKey, bucketKeyToCalendarRange, filterValuesNotAnOption, isBuc
 import type { MayTellOfField } from './field-read-admission.js';
 import type { ReferenceValueReader } from './filter-reference-values.js';
 import { isReadRefusal, type DeclaredReferenceNameReader } from './declared-reference-names.js';
+import { RESTRICTED_BUCKET } from './strategies/cross-object-rebucket.js';
 
 /** The minimal field shape this resolver needs. */
 export interface FieldMetaLite {
@@ -85,8 +88,10 @@ export interface DimensionLabelDeps {
   getObjectFields(objectName: string): Record<string, FieldMetaLite> | undefined;
   /**
    * Fetch a map of `id → display label` for the given ids of a target object.
-   * The implementation chooses the target's display field. Returning an empty
-   * map (e.g. no display field, no data access) leaves the ids unresolved.
+   * The implementation chooses the target's display field. An id left out of the
+   * map is a record the caller cannot read, or none at all. One it read that has
+   * no title to show is labelled by its own id under a `scope`, so that it is
+   * not taken for one of those.
    *
    * `scope` (ADR-0021 D-C, #3602) is the TARGET object's own read scope — the
    * RLS/tenant `FilterCondition` the implementation must AND into the label
@@ -172,10 +177,12 @@ export interface DimensionLabelDeps {
   readReferenceValues?: ReferenceValueReader;
   /**
    * [#48227] The names a field's `referenceNameVisible` serves this caller of
-   * records they are refused (`declared-reference-names.ts`). Without it their
-   * ids stay.
+   * records they are refused (`declared-reference-names.ts`). Without it such a
+   * record is shown as one whose field declares nothing.
    */
   fetchDeclaredReferenceNames?: DeclaredReferenceNameReader;
+  /** Whether the door serves records of `object` at all ({@link withServedLabelTargets}). Absent: it does. */
+  servesTarget?(object: string): boolean;
 }
 
 /**
@@ -213,18 +220,24 @@ function referenceLabelTarget(meta: FieldMetaLite | undefined): string | undefin
 }
 
 /**
- * The name each of `values`, ids of `target` held by the column `col`, is shown
- * by: the one reading the display pass and the sort-key pass both make, so an
+ * The text each of `values`, ids of `target` held by the column `col`, is shown
+ * as: the one reading the display pass and the sort-key pass both make, so an
  * order is the order of what the reader sees. A value absent from the map is
- * shown, and sorts, as stored.
+ * shown as stored.
  *
  * - A record the caller can read: its name, read inside the target's own read
  *   scope (#3602).
  * - [#48227] A record they are refused, on a field that declares
- *   `referenceNameVisible`: the name the engine serves on `$expand`.
+ *   `referenceNameVisible`: what the engine serves on `$expand`, the name, or the
+ *   id where the record is gone.
+ * - Any other id with no name, for a caller the target's read scope restricts:
+ *   {@link RESTRICTED_BUCKET}, the text a group by a FIELD of a record they
+ *   cannot read takes. It says one thing of an unreadable record and of one that
+ *   does not exist, so it tells nobody which ids are records.
+ * - The same for a caller no such scope restricts, or of an object this door
+ *   serves nobody: the id stays, as `$expand` leaves it.
  *
- * `undefined` when the target's scope cannot be resolved (fail closed: no name
- * is read).
+ * `undefined` when the scope cannot be resolved (fail closed: no name is read).
  */
 async function referenceLabels(
   col: { object: string; column: string; meta: FieldMetaLite | undefined },
@@ -235,6 +248,7 @@ async function referenceLabels(
   context: ExecutionContext | undefined,
 ): Promise<Map<unknown, string> | undefined> {
   let scope: Record<string, unknown> | null | undefined;
+  let refused = false;
   try {
     scope = await resolveScope?.(target);
   } catch {
@@ -244,22 +258,29 @@ async function referenceLabels(
   try {
     labels = new Map(await deps.fetchRecordLabels(target, values, scope ?? undefined, context));
   } catch (error) {
-    // A caller refused the whole object can read none of its records.
+    // A caller refused the whole object is told what one refused the record is.
     if (!isReadRefusal(error)) throw error;
+    refused = true;
     labels = new Map();
   }
-  if (col.meta?.referenceNameVisible !== true || !deps.fetchDeclaredReferenceNames) return labels;
+  if ((scope == null && !refused) || deps.servesTarget?.(target) === false) return labels;
 
   const unnamed = values.filter((id) => id != null && !labels.has(id));
   if (unnamed.length === 0) return labels;
-  let sourceScope: Record<string, unknown> | null | undefined;
-  try {
-    sourceScope = await resolveScope?.(col.object);
-  } catch {
-    return labels;
+  if (col.meta?.referenceNameVisible === true && deps.fetchDeclaredReferenceNames) {
+    let sourceScope: Record<string, unknown> | null | undefined;
+    let resolved = true;
+    try {
+      sourceScope = await resolveScope?.(col.object);
+    } catch {
+      resolved = false;
+    }
+    if (resolved) {
+      const names = await deps.fetchDeclaredReferenceNames(col.object, col.column, target, unnamed, sourceScope ?? undefined, context);
+      for (const [id, name] of names) labels.set(id, name);
+    }
   }
-  const names = await deps.fetchDeclaredReferenceNames(col.object, col.column, target, unnamed, sourceScope ?? undefined, context);
-  for (const [id, name] of names) labels.set(id, name);
+  for (const id of unnamed) if (!labels.has(id)) labels.set(id, RESTRICTED_BUCKET);
   return labels;
 }
 
@@ -596,7 +617,7 @@ export interface OrderLabelResolver {
  *   closed: an unresolvable scope degrades to sorting by the stored id rather
  *   than fetching unscoped — consistent with the display pass, which renders
  *   the raw id in that case too. A record the caller cannot read sorts by what
- *   its row shows ({@link referenceLabels}), never by a name withheld.
+ *   its row shows ({@link referenceLabels}), never by the name withheld.
  * - a unit code dimension sorts by the unit's label ({@link unitCodeLabels}).
  */
 export function createOrderLabelResolver(
@@ -691,6 +712,7 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
           through(held(declaredNames, `${source}.${field}`), ids, (missing) =>
             deps.fetchDeclaredReferenceNames!(source, field, target, missing, scope, context))
       : undefined,
+    servesTarget: deps.servesTarget?.bind(deps),
     fetchOrganizationUnitLabels: deps.fetchOrganizationUnitLabels
       ? (scope, context) => (unitLabels ??= deps.fetchOrganizationUnitLabels!(scope, context))
       : undefined,
@@ -719,8 +741,7 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
  * (`servesLabelTarget`, `api-exposure-door.ts`), the spec's one exposure
  * decision. A target it does not serve answers an EMPTY map without being
  * read, which both label passes already take as "no label": the display pass
- * leaves the stored id in the row, and the sort-key pass sorts by it — the
- * same answer a target the reader's row scope hides gets (#3602).
+ * leaves the stored id in the row, and the sort-key pass sorts by it.
  *
  * Applied once, where the service takes the configured resolver, so every
  * pass that reads labels — today the display pass and the sort-key pass —
@@ -752,11 +773,8 @@ export function withServedLabelTargets(
           : { refused: true, ids: new Set(), idByName: new Map() })
       : undefined,
     // [#48227] A target this door does not serve is not named, whatever a field declares.
-    fetchDeclaredReferenceNames: deps.fetchDeclaredReferenceNames
-      ? async (source, field, targetObject, ids, scope, context) => (serves(targetObject)
-          ? deps.fetchDeclaredReferenceNames!(source, field, targetObject, ids, scope, context)
-          : new Map())
-      : undefined,
+    servesTarget: (object) => serves(object),
+    fetchDeclaredReferenceNames: deps.fetchDeclaredReferenceNames?.bind(deps),
     translateStandardUnit: deps.translateStandardUnit
       ? (code, locale) => deps.translateStandardUnit!(code, locale)
       : undefined,
