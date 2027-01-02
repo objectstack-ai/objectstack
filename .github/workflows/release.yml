@@ -218,7 +218,7 @@ name: Release
 # 2026-12-28). No `schedule` can publish a STABLE version, either way. On the
 # days the proposal has nothing new or nothing admissible to propose, the
 # preflight skips quietly (green, nothing queued, no card: `snapshot-next-
-# preflight`'s header lists the five reasons), and the lane's failures — an
+# preflight`'s header lists the seven reasons), and the lane's failures — an
 # unexpected refusal, a publish that failed or was cancelled part way — file one
 # card (`snapshot-next-card`), because GitHub mails a scheduled run's failure to
 # the cron's author alone.
@@ -2281,8 +2281,9 @@ jobs:
   #   1. the cron starts EXACTLY the dispatch preflight — the same job, the same
   #      steps, the same refusals: distance zero, the RC cycle read at the
   #      commit and at main's tip, the debut rule, the same-commit check, the
-  #      stable lane, the dry run. Nothing is special-cased on the event except
-  #      what the step summary says about who started the run — and how a
+  #      stable lane, another run's snapshot, the dry run. Nothing is
+  #      special-cased on the event except what the step summary says about who
+  #      started the run — and how a
   #      refusal CONCLUDES (quietly on the schedule, loudly on a dispatch: the
   #      quiet skip, below);
   #   2. on a pass `snapshot-next` waits at `environment: release` and publishes
@@ -2303,7 +2304,7 @@ jobs:
   #      is the maintainer's word of 2026-12-28 (#46435) — the `schedule:` block
   #      above argues it;
   #   2. the supersede: as built (`snapshot-next-supersede`, below);
-  #   3. THE QUIET SKIP. On the SCHEDULE, five refusals are expected of a daily
+  #   3. THE QUIET SKIP. On the SCHEDULE, seven refusals are expected of a daily
   #      proposal and say nothing is wrong, so each is a GREEN run with nothing
   #      queued and no card — a `::notice::` and a step-summary section only:
   #        (a) the candidate commit is the commit the current `next` was
@@ -2321,7 +2322,15 @@ jobs:
   #            already has its own `scheduled-full-run-card`);
   #        (e) a stable release prompt is waiting at approval, or a stable
   #            publish is running — read the way `stale-prompts` reads this
-  #            workflow's runs (release-pending-publish.mjs's readers).
+  #            workflow's runs (release-pending-publish.mjs's readers);
+  #        (f) another run's `next` snapshot job has started and has not
+  #            completed: that run publishes the day's snapshot. One still
+  #            waiting for its approval does not count;
+  #        (g) the candidate is from before the version commit of the stable
+  #            version that `next` names, or of `latest` where `next` is below
+  #            it. It clears when a later commit has the full battery green.
+  #      (f) and (g) are the amendment of 2027-01-02 (#47890). A version that
+  #      npm has in part with no snapshot job running is none of these.
   #      The switch is ONE expression on the preflight job's refusing steps
   #      (`--quiet-skip` on `schedule` alone); a DISPATCH keeps today's loud
   #      refusal — a red run with the reason — because a human asked and is
@@ -2435,7 +2444,8 @@ jobs:
       # The verdict (the lane header, "THE QUIET SKIP"). Each refusing step
       # records at most one pair; the chains read them in step order.
       #   refusal   the EXPECTED kind (`same-commit`, `rc-cycle`, `debut`,
-      #             `no-green-commit`, `stable-lane`), recorded on BOTH starts:
+      #             `no-green-commit`, `stable-lane`, `snapshot-running`,
+      #             `behind-stable`), recorded on BOTH starts:
       #             on the schedule the step exited 0 (the quiet skip), on a
       #             dispatch it exited 1 (the loud refusal). The snapshot job,
       #             the supersede and the card all read it: a non-empty value
@@ -2509,7 +2519,7 @@ jobs:
             echo "## Daily \`next\` snapshot proposal (cron \`${SCHEDULE_CRON}\`, ADR-0125 amendment of 2026-11-06)"
             echo
             echo "- started by the schedule, not by a person; a pass queues an approval prompt, or publishes through \`npm-next\` while the automatic publish is switched on (the last section says which)"
-            echo "- a QUIET SKIP below (a green run, nothing queued, no card) is an expected daily outcome: the candidate already on \`next\`, an RC cycle, a member not yet on npm, no fully green commit, or a stable prompt or publish in the way; its reason is in the section that skipped"
+            echo "- a QUIET SKIP below (a green run, nothing queued, no card) is an expected daily outcome: the candidate already on \`next\`, an RC cycle, a member not yet on npm, no fully green commit, a stable prompt or publish in the way, another snapshot running, or a candidate older than the newest stable release; its reason is in the section that skipped"
             echo "- a RED run here is UNEXPECTED, and the \`snapshot-next-card\` job files or refreshes the lane's card"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -2598,7 +2608,8 @@ jobs:
         if: steps.commit.outputs.refusal == ''
         uses: ./.github/actions/setup-workspace
 
-      # The stable lane (the lane header, "THE QUIET SKIP", case e): a stable
+      # The stable lane, and another run's snapshot (the lane header, "THE QUIET
+      # SKIP", cases e and f; f refuses while that job is running): a stable
       # `Publish <version> to npm (awaiting approval)` prompt waiting at the
       # environment, or a stable publish running, refuses the proposal for the
       # day — the maintainer is shown one prompt at a time, and no snapshot is
@@ -2610,7 +2621,7 @@ jobs:
       # on either start, never "clear". The `--quiet-skip` switch is the
       # schedule-only expression every refusing step of this job carries
       # (snapshot-next.mjs QUIET_SKIP_EXPRESSION, pinned by its self-test).
-      - name: Refuse while a stable prompt is waiting or a stable publish is running
+      - name: Refuse while a stable prompt is waiting, or a stable publish or another snapshot is running
         id: stable-lane
         if: steps.commit.outputs.refusal == ''
         env:
@@ -2643,11 +2654,15 @@ jobs:
       # The dry run: the bare version step, the recorded commit, the guard over
       # changesets' publish plan and over every packed manifest (pnpm
       # substitutes `workspace:*` at pack time), then the tree put back.
-      # Publishes nothing; no token is read.
+      # Publishes nothing; no npm token is read. When npm has the version
+      # already, it reads this workflow's runs once more (`GITHUB_TOKEN`): a
+      # snapshot approved since the step above is then a quiet skip too.
       - name: Dry run (version, recorded commit, plan, packed manifests, tag)
         id: dry-run
         if: steps.commit.outputs.refusal == '' && steps.stable-lane.outputs.refusal == '' && steps.preflight.outputs.refusal == ''
-        run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" dry-run --main-ref refs/remotes/origin/main${{ github.event_name == 'schedule' && ' --quiet-skip' || '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" dry-run --main-ref refs/remotes/origin/main --workflow release.yml${{ github.event_name == 'schedule' && ' --quiet-skip' || '' }}
 
       # The publish mode (the lane header, "THE AUTOMATIC PUBLISH"), last, so a
       # day with nothing to publish never reads the settings. With the switch
