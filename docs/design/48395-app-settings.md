@@ -57,13 +57,13 @@ The schema is picked from `SettingsManifestSchema` and `SpecifierSchema`, so one
 
 ## 2. Names
 
-The author writes no namespace. The platform makes it from the package id: `app_`, then the id with `-` as `__` and `.` as `_`. `com.example.hot-service` becomes `app_com_example_hot__service`. Two different ids never give the same name, and the result fits the namespace rule of the spec.
+The author writes no namespace. The platform makes it from the package id: `app_`, then the id with `-` as `__` and `.` as `_`, then one `_`. `com.example.hot-service` becomes `app_com_example_hot__service_`. Two different ids never give the same name, and the result fits the namespace rule of the spec.
 
 - **Two apps** cannot meet, because a package id is unique in an installation. The package's short `namespace` would not do: packages of one vendor may share it, and another app may take it after an uninstall and would then find the old values.
 - **An app and a platform plugin** cannot meet either. `registerManifest` refuses a namespace that starts with `app_` from anybody but the package registration. No plugin in this repository uses one.
-- **The variable** of a key is `OS_APP_COM_EXAMPLE_HOT__SERVICE_AUTO_CLOSE_DAYS`, which is no variable of the platform's own.
+- **The variable** of a key is `OS_APP_COM_EXAMPLE_HOT__SERVICE__AUTO_CLOSE_DAYS`, which is no variable of the platform's own. Two apps never share one either: the `_` at the end of the namespace puts `__` before the key, and a key of an app may not contain `__`. Without that, key `crm_days` of `com.example` and key `days` of `com.example.crm` would read the same variable.
 
-What is refused, and when: a wrong declaration (unknown key, no default, a default outside its limits, the same key twice) at `os validate` and `os build`, at the install, and at the start from an artifact. There is no name conflict left to refuse.
+What is refused, and when: a wrong declaration (unknown key, a key with `__` in its name, no default, a default outside its limits, the same key twice) at `os validate` and `os build`, at the install, and at the start from an artifact. There is no name conflict left to refuse.
 
 ## 3. How the declaration arrives
 
