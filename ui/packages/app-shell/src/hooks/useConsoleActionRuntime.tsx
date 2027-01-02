@@ -42,7 +42,7 @@ import type {
   ServerActionHandler,
   ToastHandler,
 } from '@object-ui/core';
-import { actionErrorDetail, captureUpdateUndoData, captureUpdateUndoVersions, resolveRecordIdParamSeed, resolveServerActionRecordId } from '@object-ui/core';
+import { actionErrorDetail, resolveRecordIdParamSeed, resolveServerActionRecordId } from '@object-ui/core';
 import { useActionModal } from './useActionModal.js';
 import { ActionConfirmDialog, type ConfirmDialogState } from '../views/ActionConfirmDialog.js';
 import type { ParamDialogState } from '../views/ActionParamDialog.js';
@@ -80,7 +80,7 @@ import { actionContextOrg } from '../utils/actionContextOrg.js';
 import { actionContextUser } from '../utils/actionContextUser.js';
 import { resolveHostAppSegment } from '../utils/appRoute.js';
 import { hostInConsolePath } from '../utils/hostInConsolePath.js';
-import { writeActionFields, type ActionFieldsWrite } from '../utils/writeActionFields.js';
+import type { ActionFieldsWrite } from '../utils/writeActionFields.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
 import { CONFIGURED_SERVER_ORIGIN } from '../console/configuredServerOrigin.js';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
@@ -771,9 +771,10 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
       }
 
       // The written object's field definitions say which values the row carries
-      // expanded, for the write and for the Undo snapshot below.
-      const asked = Array.isArray(action.actionParams) && action.actionParams.length > 0;
-      if (asked || action.undoable) await metadata.ensureType('object').catch(() => []);
+      // expanded, for the write and for its Undo. They are looked up the way the
+      // param dialog looks them up: the caller's `objects` first, then the
+      // console's metadata store, asked to load before it answers.
+      if (action.actionParams || action.undoable) await metadata.ensureType('object').catch(() => []);
       const objectFields = withKnownObjects(objects, metadata.objects)
         .find((o: any) => o?.name === obj)?.fields;
 
@@ -781,70 +782,30 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
       if (obj && typeof dataSource?.execute === 'function') {
         await dataSource.execute(obj, target, fields);
       } else if (obj && recId && Object.keys(fields).length > 0 && typeof dataSource?.update === 'function') {
+        // Loaded when an action writes: this hook is in every page's first load.
+        const { writeActionFields } = await import('../utils/writeActionFields.js');
         write = await writeActionFields({
           dataSource, objectName: obj, recordId: recId, values: fields, action, row: rowRecord, seen: rowRecord, objectFields,
         });
-        if (write.outcome === 'overtaken') {
+        if (write.refusal) {
           refresh();
-          return { success: false, error: t(asked ? 'form.conflictMessage' : 'detail.concurrentUpdateTitle') };
+          return { success: false, error: t(write.refusal) };
         }
       }
 
-      // Undoable single-record update: capture the prior values of the changed
-      // fields from the row record so the success toast can offer "Undo".
-      //
-      // ⛔ A field the row does not CARRY is never captured as `null`
-      // (objectui#10404). The snapshot is `@object-ui/core`'s
-      // `captureUpdateUndoData`, called on this handler's written set
-      // (`params` plus `bodyExtra`), so the rule lives in one place
-      // (objectui#11082). A list row is projected by `$select`, so a written
-      // field no column shows is absent while the server holds a real value;
-      // recording `null` made Undo overwrite it. A `null` the row carries is a
-      // real empty value and is captured as one. When any written field is not
-      // carried there is no Undo at all: the success toast then has no Undo
-      // button, and the warning names the cause.
-      //
-      // ⛔ A relation is captured as its stored id, never as the record
-      // `$expand` put in its place (objectui#11122): a grid expands the
-      // relations it shows, so the row carries `{ id, name, … }` where the
-      // server stores the id. The rule reads which fields are relations from
-      // the written object's field definitions, looked up the way the param
-      // dialog looks them up (the caller's `objects` first, then the console's
-      // metadata store, asked to load before it answers).
-      let undo: ActionResult['undo'];
-      if (action.undoable && obj && recId && rowRecord && write?.outcome === 'written') {
-        const { sent, before = rowRecord, updated } = write;
-        const written = Object.keys(sent);
-        const undoData = captureUpdateUndoData(written, before, objectFields);
-        if (undoData) {
-          undo = {
-            id: `undo-${obj}-${recId}-${Date.now()}`,
-            type: 'update',
-            objectName: obj,
-            recordId: String(recId),
-            timestamp: Date.now(),
-            // objectui#11080 — the object, never an English verb: the Undo / Redo
-            // toast supplies the verb from a pack key (see the runner's twin).
-            description: action.label || obj,
-            undoData,
-            redoData: { ...sent },
-            ...captureUpdateUndoVersions(before, updated),
-          };
-        } else {
-          const missing = written.filter((k) => captureUpdateUndoData([k], before, objectFields) === undefined);
-          console.warn(
-            '[useConsoleActionRuntime] `undoable` action succeeded but offers no Undo: the row it ran on '
-            + 'does not carry every field it wrote, so their prior values are unknown and an Undo would '
-            + 'overwrite stored data. A list row carries a written field when the object declares it and '
-            + 'the principal may read it.',
-            { action: action.name, missing },
-          );
-        }
+      if (write?.undoMissing) {
+        console.warn(
+          '[useConsoleActionRuntime] `undoable` action succeeded but offers no Undo: the row it ran on '
+          + 'does not carry every field it wrote, so their prior values are unknown and an Undo would '
+          + 'overwrite stored data. A list row carries a written field when the object declares it and '
+          + 'the principal may read it.',
+          { action: action.name, missing: write.undoMissing },
+        );
       }
 
       const shouldRefresh = action.refreshAfter !== false;
       if (shouldRefresh) refresh();
-      return { success: true, reload: shouldRefresh, undo };
+      return { success: true, reload: shouldRefresh, undo: write?.undo };
     } catch (error) {
       return { success: false, error: (error as Error).message };
     }

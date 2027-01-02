@@ -6,8 +6,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import type { ActionDef } from '@object-ui/core';
-import { toPredicateRecord } from '@object-ui/core';
+import type { ActionDef, ActionResult } from '@object-ui/core';
+import { captureUpdateUndoData, captureUpdateUndoVersions, toPredicateRecord } from '@object-ui/core';
 import { fileIdOf } from '@object-ui/fields';
 import { changedFields } from '@object-ui/plugin-form/core';
 import { preloadDetailEntry } from '../views/lazyDetailSurfaces.js';
@@ -31,16 +31,14 @@ export interface ActionFieldsWriteArgs {
 
 export interface ActionFieldsWrite {
   /**
-   * `written`: `sent` is stored. `unchanged`: nothing was left to write.
-   * `overtaken`: somebody else changed a field the action sets, and nothing was
-   * written.
+   * Somebody else changed a field the action sets, and nothing was written: the
+   * message that says so, for a dialog that is still open or for none.
    */
-  outcome: 'written' | 'unchanged' | 'overtaken';
-  sent: RecordValues;
-  /** The record `sent` replaced, the one an Undo goes back to. */
-  before?: RecordValues;
-  /** What the write answered. */
-  updated?: unknown;
+  refusal?: 'form.conflictMessage' | 'detail.concurrentUpdateTitle';
+  /** The Undo of an `undoable` action that wrote. */
+  undo?: ActionResult['undo'];
+  /** The written fields the record did not carry, for which there is no Undo. */
+  undoMissing?: string[];
 }
 
 /**
@@ -68,6 +66,51 @@ function untouchedParams({ action, values, row, objectFields }: ActionFieldsWrit
 }
 
 /**
+ * The Undo of what was written: the prior values of the written fields.
+ *
+ * ⛔ A field the record does not CARRY is never captured as `null`
+ * (objectui#10404, objectui#11082). A list row is projected by `$select`, and
+ * the server deletes every field the reader may not read, so a written field can
+ * be absent while the server holds a real value; recording `null` made Undo
+ * overwrite it. A `null` the record carries is a real empty value and is captured
+ * as one. When any written field is not carried there is no Undo at all.
+ *
+ * ⛔ A relation is captured as its stored id, never as the record `$expand` put
+ * in its place (objectui#11122); the field definitions say which ones are.
+ *
+ * Both rules are `@object-ui/core`'s `captureUpdateUndoData`, the one capture
+ * rule the runner also calls.
+ */
+function undoOf(
+  { action, objectName, recordId, objectFields }: ActionFieldsWriteArgs,
+  sent: RecordValues,
+  before: RecordValues | undefined,
+  updated: unknown,
+): ActionFieldsWrite {
+  if (!action.undoable || !before) return {};
+  const written = Object.keys(sent);
+  const undoData = captureUpdateUndoData(written, before, objectFields);
+  if (!undoData) {
+    return { undoMissing: written.filter((k) => captureUpdateUndoData([k], before, objectFields) === undefined) };
+  }
+  return {
+    undo: {
+      id: `undo-${objectName}-${recordId}-${Date.now()}`,
+      type: 'update',
+      objectName,
+      recordId: String(recordId),
+      timestamp: Date.now(),
+      // objectui#11080: the object, never an English verb. The Undo / Redo toast
+      // supplies the verb from a pack key (see the runner's twin).
+      description: action.label || objectName,
+      undoData,
+      redoData: { ...sent },
+      ...captureUpdateUndoVersions(before, updated),
+    },
+  };
+}
+
+/**
  * A record as it is now known, by the one the person saw: what this session
  * wrote to it, or what a refusal reported, since.
  */
@@ -89,13 +132,13 @@ const knownNow = new WeakMap<object, RecordValues>();
  * value wins: by then they have been told.
  */
 export async function writeActionFields(args: ActionFieldsWriteArgs): Promise<ActionFieldsWrite> {
-  const { dataSource, objectName, recordId, values, seen } = args;
+  const { dataSource, objectName, recordId, values, action, seen } = args;
   const untouched = untouchedParams(args);
   const sent = Object.fromEntries(Object.entries(values).filter(([name]) => !untouched.has(name)));
   const before = seen ? knownNow.get(seen) ?? seen : undefined;
-  if (Object.keys(sent).length === 0) return { outcome: 'unchanged', sent, before };
+  if (Object.keys(sent).length === 0) return {};
   if (!seen || !before?.updated_at) {
-    return { outcome: 'written', sent, before, updated: await dataSource.update(objectName, recordId, sent) };
+    return undoOf(args, sent, before, await dataSource.update(objectName, recordId, sent));
   }
 
   const { updateAsSeen, isConcurrentUpdateError } = await preloadDetailEntry();
@@ -115,10 +158,11 @@ export async function writeActionFields(args: ActionFieldsWriteArgs): Promise<Ac
     if (error.currentRecord && error.currentVersion) {
       knownNow.set(seen, { ...error.currentRecord, updated_at: error.currentVersion });
     }
-    return { outcome: 'overtaken', sent, before };
+    const asked = Array.isArray(action.actionParams) && action.actionParams.length > 0;
+    return { refusal: asked ? 'form.conflictMessage' : 'detail.concurrentUpdateTitle' };
   }
   // They had made the same change, so this action wrote nothing to undo.
-  if (!answer) return { outcome: 'unchanged', sent, before };
+  if (!answer) return {};
   knownNow.set(seen, { ...before, ...sent, ...(answer.updated as RecordValues | null | undefined) });
-  return { outcome: 'written', sent, before, updated: answer.updated };
+  return undoOf(args, sent, before, answer.updated);
 }

@@ -22,7 +22,7 @@ import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
 import { ActionProvider, AdapterCtx, useAdapter, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, RecordWritesWithheldContext, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, usePreviewMode, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal, serverFaultMessage } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
-import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, refusalToast, relatedLineOrder, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
+import { auditRowDetailsWithheld, buildExpandFields, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, refusalToast, relatedLineOrder, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
@@ -2276,63 +2276,21 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
               dataSource, objectName: targetObject, recordId: String(targetId), values: params, action,
               row, seen: row ?? (isThisRecord ? loadedRecord : undefined), objectFields: fieldsOf,
             });
-            if (write.outcome === 'overtaken') {
+            if (write.refusal) {
               notifyDataChanged({ objectName: targetObject, recordId: String(targetId) });
-              const asked = Array.isArray(action.actionParams) && action.actionParams.length > 0;
-              return { success: false, error: t(asked ? 'form.conflictMessage' : 'detail.concurrentUpdateTitle') };
+              return { success: false, error: t(write.refusal) };
             }
 
-            // Undoable single-record update: capture the changed fields' prior
-            // values from the loaded record so the success toast can offer Undo.
-            // Only this page's record has its prior values loaded, so child-row
-            // updates skip undo capture.
-            //
-            // ⛔ A field the record does not CARRY is never captured as `null`
-            // (objectui#11082, the objectui#10404 rule). The snapshot is
-            // `@object-ui/core`'s `captureUpdateUndoData`, the one capture rule
-            // the runner and the console runtime also call. The page record is
-            // read with no column list, but the server deletes every field the
-            // reader may not read, so an action that writes such a field finds
-            // it absent here; `?? null` then made Undo write `null` over its
-            // stored value. A `null` the record carries is a real empty value
-            // and is captured as one. When any written field is not carried
-            // there is no Undo at all: the success toast then has no Undo button.
-            //
-            // ⛔ A relation is captured as its stored id (objectui#11122). The
-            // page record is read with `$expand` on every relation the reader
-            // may read, so it carries the related record where the server
-            // stores the id; copied verbatim, Undo wrote that record into the
-            // reference. The rule reads which fields are relations from this
-            // object's field definitions, the same ones that built `$expand`.
-            let undoMissing: string[] | undefined;
-            if (action.undoable && isThisRecord && loadedRecord && write.outcome === 'written') {
-              const { sent, before: record = loadedRecord as Record<string, unknown> } = write;
-              const written = Object.keys(sent);
-              const undoData = captureUpdateUndoData(written, record, fieldsOf);
-              if (undoData) {
-                undo = {
-                  id: `undo-${targetObject}-${targetId}-${Date.now()}`,
-                  type: 'update',
-                  objectName: targetObject,
-                  recordId: String(targetId),
-                  timestamp: Date.now(),
-                  // objectui#11080 — the object, never an English verb: the Undo /
-                  // Redo toast supplies the verb from a pack key (see the runner's twin).
-                  description: action.label || targetObject,
-                  undoData,
-                  redoData: { ...sent },
-                  ...captureUpdateUndoVersions(record, write.updated),
-                };
-              } else {
-                undoMissing = written.filter((k) => captureUpdateUndoData([k], record, fieldsOf) === undefined);
-              }
-            }
-            if (undoMissing) {
+            // Only this page's record has its prior values loaded, so a child
+            // row's update offers no Undo.
+            const undoable = isThisRecord && loadedRecord;
+            if (undoable) undo = write.undo;
+            if (undoable && write.undoMissing) {
               console.warn(
                 '[RecordDetailView] `undoable` action succeeded but offers no Undo: the record it ran on '
                 + 'does not carry every field it wrote, so their prior values are unknown and an Undo would '
                 + 'overwrite stored data. The record page carries a written field when the principal may read it.',
-                { action: action.name, missing: undoMissing },
+                { action: action.name, missing: write.undoMissing },
               );
             }
           }
