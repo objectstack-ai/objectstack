@@ -27,7 +27,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { SqlDriver } from '@objectstack/driver-sql';
+import { buildIndexName, SqlDriver } from '@objectstack/driver-sql';
 import { isExitSignal } from '../../utils/format.js';
 import MigrateApply from './apply.js';
 import MigratePlan from './plan.js';
@@ -299,5 +299,18 @@ describe('[#46638] one os migrate apply retires the narrower key of sys_user_pos
     expect(apply.document.builtIndexes).toEqual([GUARD]);
     expect(JSON.stringify(apply.document)).not.toContain('"retire');
     expect(names(file)).toEqual([OLD, GUARD].sort());
+  }, CASE_TIMEOUT_MS);
+
+  it('a grant table that still has the key from before packages gets the same in that run', async () => {
+    const file = await upgraded('grant-key.db');
+    const guard = 'uniq_sys_user_permission_set_packageless';
+    const old = buildIndexName('sys_user_permission_set', ['user_id', 'permission_set', 'organization_id'], true);
+    local(file, (db) => db.exec(`DROP INDEX ${guard}; CREATE UNIQUE INDEX ${old} ON sys_user_permission_set (user_id, permission_set, organization_id);`));
+    const plan = await run(MigratePlan, file);
+    expect(plan.document.schemaSyncIndexes).toEqual(expect.arrayContaining([expect.objectContaining({ index: guard, retires: old })]));
+    const apply = await run(MigrateApply, file, '--yes');
+    expect([...apply.document.retiredIndexes].sort()).toEqual([old, OLD].sort());
+    expect(local(file, (db) => db.prepare('SELECT name FROM sqlite_master WHERE name IN (?, ?)').all(guard, old))).toEqual([{ name: guard }]);
+    expect((await run(MigrateApply, file, '--yes')).document.message).toBe('in_sync');
   }, CASE_TIMEOUT_MS);
 });
