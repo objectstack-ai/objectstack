@@ -88,6 +88,7 @@ import type {
   StorageRoutesOptions,
 } from './storage-routes.js';
 import type { RecordFileAccessDeps, UploadLinkDoor } from './record-file-access.js';
+import { createUploadKeyCaller, type StorageUploadKeyCaller } from './upload-key-caller.js';
 import { isUploaderOnlyFile } from './pre-record-upload.js';
 import { installAttachmentLifecycleHooks, createSysFileReapGuard, createUploadSessionReapGuard, findFileHolder, findHeldFiles } from './attachment-lifecycle.js';
 import { installFileReferenceHooks, type FileReferenceEngine } from './file-reference-lifecycle.js';
@@ -1484,6 +1485,8 @@ export function composeStorageRoutes(
     buildServedFileRecorder(registry, engine, (req) => callers.get(req), resolveSession),
     // [#46319] The watermarked copy's door.
     buildWatermarkedCopySource(registry, (req) => callers.get(req), composition.logger),
+    // Who an API key uploads as, where the session names nobody.
+    buildUploadKeyCaller(registry, engine),
   );
 
   return {
@@ -1771,8 +1774,8 @@ function buildAuthGateSessionReader(
         // [#23367] The API-key lifecycle policy, from the same service. A key
         // its own lifecycle refuses (`lifecycle`) carries no posture. The
         // parent-governed download, whose composition reads keys, refuses it
-        // with its own code; the session-serving routes (uploads, the
-        // unclaimed-file download) never read a key and answer by the session
+        // with its own code, and so do the upload routes when the session
+        // names nobody; the unclaimed-file download answers by the session
         // alone; the raw-transfer routes answer by their capability token.
         apiKeyLifecyclePolicySourceOf(auth),
         // [#31898] Where the request came from, for the `credential_use` row
@@ -2087,6 +2090,26 @@ function buildFileReadAuthorizer(
       return 'deny'; // fail closed
     }
   };
+}
+
+/**
+ * Who an API key uploads as ({@link createUploadKeyCaller}), over this kernel.
+ * `undefined` under the download authorizer's wiring fact, no `auth` service or
+ * no queryable data engine: there is then no key to read.
+ */
+function buildUploadKeyCaller(
+  registry: StorageGateRegistry,
+  engine: IDataEngine | null,
+): StorageUploadKeyCaller | undefined {
+  const authService = resolveGateAuthService(registry);
+  if (!authService || !engine || typeof (engine as any).find !== 'function') return undefined;
+  return createUploadKeyCaller({
+    engine,
+    authService,
+    tenancy: tenancyServiceResolver(registry),
+    headersOf: toWebHeaders,
+    peerAddressOf,
+  });
 }
 
 /**
