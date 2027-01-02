@@ -410,7 +410,7 @@ A quote is read when its customer is read **and** one of these holds:
 |:--|:--|
 | Fewer than two companies | Nothing changes: whoever reads the customer reads its quotes |
 | A quote marked with a group | Every company of that group reads it |
-| A quote that names no company | Its owner reads it, and people whose post is at the top of the group |
+| A quote that names no company | Its owner reads it, and people whose post is at the top of a group. When it gets its first owner it gets its company, and whoever that company's posts let read quotes reads it from then on |
 | A person in no company, such as a portal customer or a partner | Reads only the quotes they own, from the second company on |
 | **View all** or the record scope **Whole organization** on quotes | Reads the quotes of every company, under the customers the person reads. Any other scope on quotes decides nothing, as before |
 | A pending approver | Reads the quote they decide on, as before |
@@ -446,7 +446,7 @@ Before you declare it:
 - **The records need a company.** `os validate` refuses the key on an object whose records name
   none (`ownership: 'none'` or `'org'`), and on one that is not `controlled_by_parent`.
   Quotes written before they named a company are read by their owner and at the top of the
-  group only, so fill in their company first.
+  group only, until they get another owner, so fill in their company first.
 
 Some places do not ask who reads the quote, and so do not ask its company either: the audit
 log, the right to act for an approver, the administration of sharing rules, flows that run as

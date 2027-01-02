@@ -22,6 +22,8 @@
 //   foc_ruled  private, with a rule that shares each record with the managers of
 //              its own company (`withinRecordCompany`);
 //   foc_quote  private, made from a lead (`owningCompany.inheritFrom`);
+//   foc_offer  a detail of `foc_client`, which everybody reads, kept to its own
+//              company (`withinRecordCompany`);
 //   foc_case   private; each new one asks for an approval of the managers and of
 //              the position `foc_signer`, which `mate` holds in East, `seller` in
 //              South, and nobody at the top of a group when the step opens.
@@ -46,6 +48,8 @@ const OPEN = 'foc_open';
 const RULED = 'foc_ruled';
 const QUOTE = 'foc_quote';
 const CASE = 'foc_case';
+const CLIENT = 'foc_client';
+const OFFER = 'foc_offer';
 const SIGNER = 'foc_signer';
 const OBJECTS = [LEAD, OPEN, RULED] as const;
 const MANAGER = 'foc_manager';
@@ -59,7 +63,15 @@ const quote = ObjectSchema.create({
   name: QUOTE, label: QUOTE, sharingModel: 'private', owningCompany: { inheritFrom: ['lead'] },
   fields: { name: Field.text({ label: 'Name', required: true }), lead: Field.lookup(LEAD, { label: 'Lead' }) },
 });
-const setOf = (name: string, bits: Row, objects: readonly string[] = [...OBJECTS, QUOTE, CASE]) => PermissionSetSchema.parse({
+const offer = ObjectSchema.create({
+  name: OFFER, label: OFFER, sharingModel: 'controlled_by_parent', sharing: { controlledByParent: { withinRecordCompany: true } },
+  owningCompany: { inheritFrom: ['lead'] },
+  fields: {
+    name: Field.text({ label: 'Name', required: true }), lead: Field.lookup(LEAD, { label: 'Lead' }),
+    client: Field.masterDetail(CLIENT, { label: 'Client', required: true }),
+  },
+});
+const setOf = (name: string, bits: Row, objects: readonly string[] = [...OBJECTS, QUOTE, CASE, CLIENT, OFFER]) => PermissionSetSchema.parse({
   name, label: name, objects: Object.fromEntries(objects.map((object) => [object, bits])),
 });
 const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
@@ -96,7 +108,7 @@ const approval = {
 const app = defineStack({
   manifest: { id: 'com.dogfood.first-owner-company', namespace: 'foc', version: '0.0.0', type: 'app', name: 'First owner company' },
   requires: ['automation', 'triggers'],
-  objects: [objectOf(LEAD, 'private'), objectOf(OPEN, 'company_read_write'), objectOf(RULED, 'private'), quote, objectOf(CASE, 'private')],
+  objects: [objectOf(LEAD, 'private'), objectOf(OPEN, 'company_read_write'), objectOf(RULED, 'private'), quote, objectOf(CASE, 'private'), objectOf(CLIENT, 'public_read_write'), offer],
   permissions: [managing],
   positions: [{ name: MANAGER, label: 'Manager', permissionSets: [managing.name] }, { name: 'foc_told', label: 'Told', permissionSets: [] }, { name: SIGNER, label: 'Signer', permissionSets: [] }],
   sharingRules: [{
@@ -277,6 +289,25 @@ describe('[#47830] the first owner of a record brings its company', () => {
     await ok('desk', 'PATCH', `/data/${QUOTE}/${recordId}`, { owner_id: id.rep });
     expect(await stored(recordId, QUOTE)).toEqual(['rep', 'foc_south']);
     expect(await whoReads(QUOTE, recordId)).toEqual(['rep', 'south', 'apex']);
+  }, 60_000);
+
+  it('a detail kept to its company is read by that company once it has its first owner, and by the top of another group no more', async () => {
+    // The client is North's; the offer names no lead, so its owner answers and not its master.
+    const client = await waiting(CLIENT, { queue: null, owning_company_id: 'foc_north' });
+    const recordId = await waiting(OFFER, { queue: null, client });
+    await ql.update(OFFER, { id: recordId, owner_id: null }, SYS);
+    expect(await stored(recordId, OFFER)).toEqual([null, null]);
+    expect(await whoReads(OFFER, recordId)).toEqual(['apex', 'delta']);
+    await ok('desk', 'PATCH', `/data/${OFFER}/${recordId}`, { owner_id: id.rep });
+    expect(await stored(recordId, OFFER)).toEqual(['rep', 'foc_east']);
+    expect(await whoReads(OFFER, recordId)).toEqual(['rep', 'mate', 'east', 'apex']);
+    // Everybody still reads the client, so the company alone keeps the others out.
+    expect(await whoReads(CLIENT, client)).toEqual(NAMES.filter((name) => name !== 'desk'));
+    for (const person of ['seller', 'delta']) {
+      const list = await ok(person, 'GET', `/data/${OFFER}`);
+      expect((list.records ?? list).map((row: Row) => row.id)).not.toContain(recordId);
+      expect((await call(person, 'PATCH', `/data/${OFFER}/${recordId}`, { name: 'changed' })).status).toBe(404);
+    }
   }, 60_000);
 
   it('an approval that runs keeps the people it asked; the slot of a position goes to the holders of the new company', async () => {
