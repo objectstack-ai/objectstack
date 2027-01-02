@@ -406,9 +406,9 @@ export const ERROR_CODE_LEDGER = {
     //     only when every write it asked for was in a transaction it opened and
     //     did not commit. Sending it again is safe for the data.
     //   - `ACTION_OUTCOME_UNKNOWN`: what it did may stand. It wrote outside a
-    //     transaction of its own, its commit had gone out, or it had sent a mail,
-    //     a timeline entry or a notification (`ctx.email.send`,
-    //     `ctx.activity.append`, `ctx.notification.send`), which no transaction can hold. Read the record before sending it again.
+    //     transaction of its own, its commit had gone out, or it had sent a mail
+    //     or a timeline entry (`ctx.email.send`, `ctx.activity.append`), which no
+    //     transaction can hold. Read the record before sending it again.
     'ACTION_OUTCOME_UNKNOWN',
     'ACTION_TIMED_OUT',
     // [#14451] `POST /packages/:id/duplicate` was handed a source that is not a
