@@ -408,9 +408,9 @@ export function assertDefinitionExposed(
  * why), and it takes no caller.
  *
  * Withheld, not refused, and that is the precedent measured on this door: a
- * label the target's row scope hides, or whose scope cannot be resolved, is
- * not fetched and the stored id renders. An unexposed target answers the same
- * way, and a provider that THROWS answers it too — no label is read on a
+ * label the target's row scope hides is not fetched, and one whose scope cannot
+ * be resolved renders the stored id. An unexposed target answers the stored
+ * id, and a provider that THROWS answers it too — no label is read on a
  * declaration nobody could read (fail-closed, reported at `warn`: a display
  * degradation, not a refused query).
  *
