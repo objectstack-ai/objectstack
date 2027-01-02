@@ -3703,9 +3703,9 @@ const ja = {
       emailLabel: "メールアドレス",
       emailPlaceholder: "name@example.com",
       passwordLabel: "パスワード",
-      passwordPlaceholder: "パスワードを作成（{min}文字以上）",
+      passwordPlaceholder: "{min}文字以上",
       confirmPasswordLabel: "パスワード確認",
-      confirmPasswordPlaceholder: "パスワードを再入力",
+      confirmPasswordPlaceholder: "もう一度入力",
       passwordMismatchError: "パスワードが一致しません",
       passwordTooShortError: "パスワードは{min}文字以上必要です",
       nameRequiredError: '名前を入力してください',
@@ -3880,6 +3880,7 @@ const ja = {
     shell: {
       tenantHostHint: "このシステムにサインインしています",
       poweredBy: "Powered by ObjectStack",
+      poweredByProduct: "Powered by {{product}}",
     },
     layout: {
       headline: "強力なビジネスアプリを、より速く。",
