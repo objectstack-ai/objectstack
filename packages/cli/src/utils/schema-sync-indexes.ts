@@ -88,6 +88,8 @@ export interface SchemaSyncIndexStep {
   replacesDeclared?: true;
   /** Present (`true`) when the table is one this same apply creates first. */
   onCreatedTable?: true;
+  /** [#46638] The index of the narrower key that apply drops once this one stands (`superseded-unique-keys.ts`). */
+  retires?: string;
   /** On `blocked`: how many key values collide, and how many rows hold them. */
   duplicateKeys?: number;
   duplicateRows?: number;
@@ -381,7 +383,8 @@ export function renderSchemaSyncIndexes(steps: readonly SchemaSyncIndexStep[]): 
     const shape = describeIndexShape(step);
     if (step.status === 'build') {
       const where = (step.replacesDeclared ? ', replacing the declared index of that name' : '')
-        + (step.onCreatedTable ? ', on the table created above' : '');
+        + (step.onCreatedTable ? ', on the table created above' : '')
+        + (step.retires ? `; once it stands, the index ${step.retires} it supersedes is dropped` : '');
       lines.push(`    ${chalk.cyan('+')} ${chalk.cyan(name)} ${chalk.dim(`[${shape}${where}]`)}`);
     } else if (step.status === 'blocked') {
       lines.push(

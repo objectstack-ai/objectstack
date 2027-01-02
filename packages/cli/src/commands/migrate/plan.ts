@@ -48,6 +48,7 @@ import {
   withoutDropCommand,
 } from '../../utils/saved-changes-reading.js';
 import { keepUnservedFields, printKeptSavedFields } from '../../utils/saved-field-columns.js';
+import { nameRetiredKeys } from '../../utils/superseded-unique-keys.js';
 import { probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import {
   collectUnmanagedTables,
@@ -387,12 +388,12 @@ export default class MigratePlan extends Command {
       // [#32460] The runtime-owned indexes `apply` builds once its DDL is done.
       // Read only, through the builds' own statements; `[]` when each already
       // stands or its table is not there.
-      const schemaSyncIndexes: SchemaSyncIndexStep[] = await collectSchemaSyncIndexes({
+      const schemaSyncIndexes: SchemaSyncIndexStep[] = await nameRetiredKeys(await collectSchemaSyncIndexes({
         schemaSync: stack.schemaSync,
         applyPerformsWork: drift.length > 0 || pending.length > 0,
         pending,
         engine: objectql,
-      });
+      }), objectql);
 
       if (flags.json) {
         await emitJson({
