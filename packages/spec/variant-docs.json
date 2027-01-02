@@ -45,6 +45,13 @@
       "note": "The gate's founding case: apps.mdx claimed eight types and omitted `separator` (#4165)."
     },
     {
+      "key": "type:number|toggle",
+      "label": "app setting",
+      "docs": [
+        "content/docs/plugins/app-settings.mdx"
+      ]
+    },
+    {
       "key": "provider:object|schema|value",
       "label": "view data provider",
       "docs": [

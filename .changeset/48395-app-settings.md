@@ -12,7 +12,7 @@
 
 feat!: an app declares its own settings, and its scripts read them
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: added
 Skills-docs: follow-up, the page for app authors under `skills/` is its own card
 
