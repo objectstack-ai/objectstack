@@ -45,7 +45,7 @@ name: Merge Queue Lost Machine
 #
 # The look runs on the workflow's own read-only token. The App token is minted
 # only when a removal is due, for this repository alone, with the grants the relay's
-# `pr_dequeue` row declares and two reads. ⛔ Not the workflow's own token: GitHub
+# `pr_dequeue` row declares and one read, `actions`. ⛔ Not the workflow's own token: GitHub
 # starts no workflow for an event that token causes, and the groups rebuilt after a
 # removal need their CI.
 #
@@ -130,7 +130,7 @@ jobs:
           permission-contents: write
           permission-issues: write
           permission-actions: read
-          permission-pull-requests: read
+          permission-pull-requests: write
 
       - name: Remove it from the queue
         if: steps.look.outputs.remove == 'true'

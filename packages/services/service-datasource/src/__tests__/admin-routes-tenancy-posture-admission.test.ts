@@ -58,12 +58,12 @@
  * [ADR-0093 D8.1, as amended] Under every tenancy posture, a person's data
  * access requires a current membership in the organization, judged on each
  * request. The ex-member's refusal (`organization_membership_ended`) is that
- * rule's, and it reads no posture: it stands under `single` (§7), with no
+ * rule's, and it reads no posture: it stands under `single` (§6), with no
  * `tenancy` service registered (§5) and with no kernel to read one from (§4).
  * Only `organization_required` is keyed on the posture.
  *
- * §8 adds the walled-catalog rule (ADR-0131 D3, D12 items 7–8, D11): under
- * `isolated` and `group` a route that writes a datasource record admits only
+ * §7 adds the walled-catalog rule (ADR-0131 D3, D12 items 7–8, D11): under
+ * `isolated` a route that writes a datasource record admits only
  * the platform operator, whom this file declares in `OS_PLATFORM_OWNER_EMAIL`.
  * The write controls of §1 are therefore the operator's key.
  */
@@ -83,9 +83,9 @@ const RAW_MEMBER_KEY = 'osk_15350_member';
 const RAW_EXMEMBER_KEY = 'osk_15350_exmember';
 const RAW_ORGLESS_KEY = 'osk_15350_orgless';
 const RAW_UNENTITLED_KEY = 'osk_15350_unentitled';
-/** The platform operator: declared in `OS_PLATFORM_OWNER_EMAIL` (§8). */
+/** The platform operator: declared in `OS_PLATFORM_OWNER_EMAIL` (§7). */
 const RAW_OPERATOR_KEY = 'osk_walled_operator';
-/** An organization's administrator: holds `admin_full_access` in `org_alpha` (§8). */
+/** An organization's administrator: holds `admin_full_access` in `org_alpha` (§7). */
 const RAW_ORG_ADMIN_KEY = 'osk_walled_org_admin';
 const OPERATOR_EMAIL = 'u_operator@example.com';
 
@@ -169,7 +169,7 @@ function makeQl() {
       { user_id: 'u_member', permission_set_id: SHARED_SET, permission_set: 'datasource_operator', organization_id: ORG_ALPHA },
       { user_id: 'u_exmember', permission_set_id: SHARED_SET, permission_set: 'datasource_operator', organization_id: ORG_ALPHA },
       { user_id: 'u_orgless', permission_set_id: SHARED_SET, permission_set: 'datasource_operator', organization_id: ORG_ALPHA },
-      // §8: the platform set, held inside one organization. It carries the
+      // §7: the platform set, held inside one organization. It carries the
       // capability; under a wall it confers no platform-operator rung.
       { user_id: 'u_org_admin', permission_set_id: 'ps_admin_full_access', permission_set: 'admin_full_access', organization_id: ORG_ALPHA },
     ],
@@ -251,7 +251,7 @@ function createServiceDouble(rows: DatasourceRow[]) {
  */
 type Wiring =
   /** A `tenancy` service registered on the kernel, answering this posture. */
-  | { kind: 'posture'; posture: 'single' | 'group' | 'isolated' }
+  | { kind: 'posture'; posture: 'single' | 'isolated' }
   /** Kernel present, NOTHING registered ⇒ branded ⇒ quiet `undefined`. */
   | { kind: 'unregistered' }
   /** Registered and unable to build ⇒ unbranded ⇒ the LOUD answer. */
@@ -384,8 +384,8 @@ describe('[#15350] §1 — the door can serve, and the door can refuse', () => {
     expect(res.body?.data?.datasources?.map((d: DatasourceRow) => d.name)).toEqual(['pg']);
   });
 
-  // Under `isolated` a datasource write is the platform operator's (§8), so
-  // the write controls are the operator's key; the member's writes are §8's.
+  // Under `isolated` a datasource write is the platform operator's (§7), so
+  // the write controls are the operator's key; the member's writes are §7's.
   it('CONTROL · writes REACH: the platform operator\'s POST lands, read back FROM THE STORE', async () => {
     const h = mount(ISOLATED);
     const res = await createOf(h, RAW_OPERATOR_KEY, 'ds_operator');
@@ -641,59 +641,10 @@ describe('[#15350] §5b — a `tenancy` service that was REGISTERED and FAILED i
 });
 
 // ---------------------------------------------------------------------------
-// §6 — `group`. MEASURED, not assumed (the card forbids assuming it unaffected).
+// §6 — `single`. No wall between organizations, and the membership rule holds.
 // ---------------------------------------------------------------------------
 
-describe('[#15350] §6 — the `group` posture, measured on the READ and the WRITE path', () => {
-  const GROUP: Wiring = { kind: 'posture', posture: 'group' };
-
-  it('the ex-member IS refused under `group` too — `postureEnforcesWall(\'group\')` is true', async () => {
-    // ⚠️ The card records the `group` WRITE path as never measured. It is
-    // measured here: `organization_membership_ended` is the membership rule's
-    // refusal, asked under every posture (ADR-0093 D8.1, as amended), so the
-    // ex-member's stamped key is refused under `group` exactly as under
-    // `isolated`.
-    const h = mount(GROUP);
-    expect((await listOf(h, RAW_EXMEMBER_KEY)).status).toBe(401);
-    const post = await createOf(h, RAW_EXMEMBER_KEY, 'ds_group_exmember');
-    expect(post.status).toBe(401);
-    expect(h.store().filter((r) => r.name === 'ds_group_exmember')).toHaveLength(0);
-  });
-
-  it('the organization-less key is ADMITTED under `group` — union scope, by design', async () => {
-    // `organization_required` is scoped to `postureEnforcesWall &&
-    // !postureUsesUnionScope`, and `group` uses union scope: such a key already
-    // reads the union of its owner\'s organizations, so refusing it would break
-    // working deployments for no security gain. Pinned so the asymmetry with
-    // §3 is a recorded decision rather than an accident.
-    //
-    // Admitted is not entitled: the key resolves with no active organization,
-    // where no stored grant applies, so the shared `org_alpha` grant confers
-    // nothing and the CAPABILITY gate answers — `403`, never §3's posture
-    // `401`, and no refusal line. The member control below is the same grant
-    // serving inside its organization.
-    const h = mount(GROUP);
-    const list = await listOf(h, RAW_ORGLESS_KEY);
-    expect(list.status).toBe(403);
-    expect(list.body?.error?.code).toBe('PERMISSION_DENIED');
-    const post = await createOf(h, RAW_ORGLESS_KEY, 'ds_group_orgless');
-    expect(post.status).toBe(403);
-    expect(h.store().filter((r) => r.name === 'ds_group_orgless')).toHaveLength(0);
-    expect(h.service.createDatasource).not.toHaveBeenCalled();
-    expect(h.warnings().filter((l) => l.includes('API key refused'))).toHaveLength(0);
-  });
-
-  it('the member control is unchanged under `group`', async () => {
-    const h = mount(GROUP);
-    expect((await listOf(h, RAW_MEMBER_KEY)).status).toBe(200);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// §7 — `single`. No wall between organizations, and the membership rule holds.
-// ---------------------------------------------------------------------------
-
-describe('[#15350 · ADR-0093 D8.1] §7 — under `single`, a key is admitted only while its owner holds a membership in the organization it names', () => {
+describe('[#15350 · ADR-0093 D8.1] §6 — under `single`, a key is admitted only while its owner holds a membership in the organization it names', () => {
   const SINGLE: Wiring = { kind: 'posture', posture: 'single' };
 
   it('the member\'s key is admitted, the ex-member\'s is refused, and the organization-less key meets the capability gate', async () => {
@@ -719,11 +670,11 @@ describe('[#15350 · ADR-0093 D8.1] §7 — under `single`, a key is admitted on
 });
 
 // ---------------------------------------------------------------------------
-// §8 — [ADR-0131 D3 · D12 items 7–8 · D11] Under a wall, a datasource WRITE is
+// §7 — [ADR-0131 D3 · D12 items 7–8 · D11] Under a wall, a datasource WRITE is
 // the platform operator's.
 //
 // A datasource is a `datasource` metadata item in the environment's catalog,
-// which every organization shares under `isolated` and `group`. Each route that
+// which every organization shares under `isolated`. Each route that
 // writes a datasource record asks the walled-catalog verdict for that type, the
 // verdict the `/meta` write doors ask for the same record. The member holds
 // `manage_platform_settings` and is a current member: the capability gate and
@@ -778,7 +729,7 @@ const metaDoorRefusal = (posture: 'isolated') => {
 };
 
 describe.each(['isolated'] as const)(
-  '[ADR-0131 D3] §8 — under `%s` every route that writes a datasource record asks the walled-catalog verdict',
+  '[ADR-0131 D3] §7 — under `%s` every route that writes a datasource record asks the walled-catalog verdict',
   (posture) => {
     const WALLED: Wiring = { kind: 'posture', posture };
     // The requested posture matches the one in force, as on a real walled
@@ -844,7 +795,7 @@ describe.each(['isolated'] as const)(
 describe.each([
   ['single', { kind: 'posture', posture: 'single' }],
   ['no tenancy service', { kind: 'unregistered' }],
-] as const)('[ADR-0131 D11] §8b — under %s the verdict is inert', (_label, wiring) => {
+] as const)('[ADR-0131 D11] §7b — under %s the verdict is inert', (_label, wiring) => {
   it.each(WRITE_VERBS)('$verb: the member holding the capability writes, as before', async (v) => {
     const h = mount(wiring as Wiring);
     const res = await v.send(h, RAW_MEMBER_KEY);

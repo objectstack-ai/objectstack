@@ -351,7 +351,10 @@ optional, not a value to compare.
 
 **A field that can be `null` needs a `!= null` guard before `<`, `>`, `+` and the
 rest** — CEL has no ordering or arithmetic over `null`, so the condition faults and
-the write fails. `os build` and the publish gate refuse the unguarded form. That
+the write fails. `os build` and the publish gate refuse the unguarded form.
+`.orValue(…)` is no guard here: its default stands in only where the key is missing, so a
+stored `null` still reaches the operator, and `record.?amount.orValue(0) > 1` is refused
+as well. To judge an empty field as zero, write `coalesce(record.amount, 0) > 1`. The rule
 holds for the columns the platform adds as well: `owner_id`, `created_by`,
 `updated_by`, `owning_company_id`, `queue` and `organization_id` are `null` on
 a row a system write, a seed or a guest left them empty in, and a `synced` object's

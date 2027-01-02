@@ -1914,7 +1914,9 @@ export interface IApprovalService {
    *   the run is cancelled (the revise window has no `reject` edge to resume
    *   down). Neither the override nor the
    *   system arm reaches a `returned` request (#12775); an override actor is
-   *   refused there exactly as any other non-submitter.
+   *   refused there exactly as any other non-submitter. Refused
+   *   `INVALID_STATE` (409) while a {@link resubmit} of the request is being
+   *   carried out.
    *
    * A request with no submitter (its run's trigger resolved no user) has no
    * one on the `returned` arm. Its way out of `returned` is a system-context
@@ -1979,6 +1981,10 @@ export interface IApprovalService {
    * point; traversal re-enters the approval node via the declared back-edge
    * and opens the next round's request (fresh approver slate, record
    * re-locks). Audited as `resubmit` on the returned request.
+   *
+   * [#43129] While one resubmit of a request is being carried out, a second
+   * one and a {@link recall} are refused `INVALID_STATE` (409) with nothing
+   * written. A resubmit that was cut off holds the request for ten minutes.
    */
   resubmit(
     requestId: string,
@@ -2067,7 +2073,9 @@ export interface IApprovalService {
    *    stamps that marker;
    *  - it never answers a silent `false` — a resume that fails again throws
    *    the same `RESUME_FAILED` envelope the original decision did,
-   *    `repairable` and all, so a second restore-and-continue is possible.
+   *    `repairable` and all, so a second restore-and-continue is possible;
+   *  - [#43129] it is refused `INVALID_STATE` while a {@link resubmit} of the
+   *    request is being carried out: that call continues the run itself.
    *
    * **Why it takes no {@link ExecutionContext}** — deliberately shaped like
    * the engine verb it completes. The decision it replays was authorized and

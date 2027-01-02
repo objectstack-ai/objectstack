@@ -16,7 +16,7 @@
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -100,6 +100,8 @@ async function sql(file: string, statement: string): Promise<any[]> {
     await driver.disconnect();
   }
 }
+/** What a run that did not see data in use leaves in the ledger: no verified run. */
+const notVerified = [{ verified_at: null, blocking: 0 }];
 const flagRows = async (): Promise<Array<{ verified_at: string | null; blocking: number }>> =>
   sql(db, `SELECT verified_at, blocking FROM sys_migration WHERE id = '${FLAG}'`);
 
@@ -337,6 +339,151 @@ describe('files-to-references under a host config that exists and cannot be load
   }, CASE_TIMEOUT_MS);
 });
 
+describe('files-to-references in a project, over what it does not examine', () => {
+  const unreached = `1 object(s) are kept in a datasource that could not be connected here (fri_doc of ${INST} in 'own_ds')`;
+  const verified = [{ verified_at: expect.any(String), blocking: 0 }];
+
+  it('a leftover table is named, and the run is recorded', async () => {
+    // The app is not installed any more; its table and its row are still there.
+    const left = await sql(db, 'SELECT * FROM fri_doc');
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: 'tables_not_declared', undeclaredTables: ['fri_doc'] });
+    expect(applied.exitCode).toBe(0);
+    expect(await flagRows()).toEqual(verified);
+    expect(await sql(db, 'SELECT * FROM fri_doc')).toEqual(left);
+
+    const human = await run('--apply', '--yes');
+    expect(human.exitCode).toBe(0);
+    expect(human.printed).toContain('But 1 table(s) of this database hold rows and are declared by nothing here (fri_doc). They were NOT examined.');
+    expect(human.printed).toContain('media value shapes are now ENFORCED');
+    expect(human.printed).not.toContain('Self-check passed — ');
+    const dry = await run();
+    expect(dry.exitCode).toBe(0);
+    expect(dry.printed).toContain('--apply is not refused over this, and records the verified run.');
+  }, CASE_TIMEOUT_MS);
+
+  describe.each(['object', 'default'] as const)('an installed app whose datasource cannot be connected (bound by the %s)', (binding) => {
+    it('is named and left out, nothing is converted in its place, and no run is a verified one', async () => {
+      // An earlier run had verified the flag: this one closes it.
+      expect((await run('--apply', '--yes', '--json')).exitCode).toBe(0);
+      expect(await flagRows()).toEqual(verified);
+      install({ loads: true, manifest: inOwnDatasource(binding, false) });
+      const primaryRows = await sql(db, 'SELECT * FROM fri_doc');
+      expect(primaryRows).not.toEqual([]);
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({
+        gatePassed: false, gateFailures: [expect.stringContaining(unreached)], columnMove: null, columnsMovedAt: null,
+        incomplete: 'installed_packages_not_read', objectsOutOfReach: [{ object: 'fri_doc', package: INST, datasource: 'own_ds' }],
+      });
+      expect(applied.payload.verify.scannedObjects).toContain('frh_item');
+      expect(applied.payload.verify.scannedObjects).not.toContain('fri_doc');
+      expect(applied.exitCode).toBe(1);
+      expect(await flagRows()).toEqual(notVerified);
+
+      const dry = await run();
+      expect(dry.exitCode).toBe(1);
+      expect(dry.printed).toContain(`Gate not passed: ${unreached}. They were NOT examined, so this is no verified run.`);
+      expect(dry.printed).toContain('--apply would do the rest, record NO verified run and end with a failure.');
+      // A narrowed run records nothing and ends as it did, and now names the object.
+      const narrowed = await run('--object', 'fri_doc', '--apply', '--yes');
+      expect(narrowed.exitCode).toBe(0);
+      expect(narrowed.printed).toContain(`Not converted or checked: ${unreached}`);
+      expect(await sql(db, 'SELECT * FROM fri_doc')).toEqual(primaryRows);
+    }, CASE_TIMEOUT_MS);
+
+    it('control: once it connects, the object is checked there and the run is recorded', async () => {
+      install({ loads: true, manifest: inOwnDatasource(binding, true) });
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: null });
+      expect(applied.payload.verify.scannedObjects).toEqual(expect.arrayContaining(['frh_item', 'fri_doc']));
+      expect(applied.exitCode).toBe(0);
+      expect(await flagRows()).toEqual(verified);
+    }, CASE_TIMEOUT_MS);
+  });
+
+  // Not an installed app's: the engine has no driver for the datasource the package names as its default.
+  it('the project\'s own object in a datasource that cannot be connected is named too', async () => {
+    const compiled = readFileSync(process.env.OS_ARTIFACT_PATH!, 'utf8');
+    try {
+      writeFileSync(process.env.OS_ARTIFACT_PATH!, JSON.stringify(artifact({ ...inOwnDatasource('default', false), ...hostManifest, defaultDatasource: 'own_ds' })));
+      await sql(db, 'DELETE FROM fri_doc');
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({ gatePassed: false, objectsOutOfReach: [{ object: 'frh_item', datasource: 'own_ds' }] });
+      expect(applied.exitCode).toBe(1);
+      expect(await flagRows()).toEqual(notVerified);
+    } finally {
+      writeFileSync(process.env.OS_ARTIFACT_PATH!, compiled);
+    }
+  }, CASE_TIMEOUT_MS);
+
+  // --apply is refused before it writes, as without the Studio object, so the dry run does not fail over it.
+  it('an app that does not load, beside an object made in Studio: --apply is refused, and the dry run and the flag stay', async () => {
+    expect((await run('--apply', '--yes', '--json')).exitCode).toBe(0);
+    await sql(db, "INSERT INTO sys_metadata (id, name, type, state, metadata) VALUES ('md1', 'studio_note', 'object', 'active', "
+      + `'${JSON.stringify({ name: 'studio_note', label: 'Note', fields: { title: { name: 'title', label: 'Title', type: 'text' } } })}')`);
+    install({ loads: false });
+    const dry = await run();
+    expect(dry.exitCode).toBe(0);
+    expect(dry.printed).toContain('--apply is refused until each installed package named above can be read.');
+    const refused = await run('--apply', '--yes', '--json');
+    expect(refused.payload).toMatchObject({ error: 'installed_packages_not_read' });
+    expect(refused.exitCode).toBe(1);
+    expect(await flagRows()).toEqual(verified);
+  }, CASE_TIMEOUT_MS);
+
+  describe('an object the run has nothing to miss of, and a flag that an earlier run had verified', () => {
+    const title = { name: 'title', label: 'Title', type: 'text' };
+    const withFields = (app: ReturnType<typeof inOwnDatasource>, extra: object, more: object = {}) => (
+      { ...app, objects: app.objects.map((object) => ({ ...object, fields: { title, ...extra }, ...more })) });
+    /** A datasource whose schema the remote owns, up and reachable: these boots never connect one. */
+    const federated = (extra: object) => {
+      const app = inOwnDatasource('object', true);
+      return withFields({ ...app, datasources: app.datasources.map((ds) => ({ ...ds, schemaMode: 'external', external: {} })) },
+        extra, { external: { remoteName: 'remote_rows' } });
+    };
+    const verifiedBefore = async () => {
+      await sql(db, 'DELETE FROM fri_doc');
+      expect((await run('--apply', '--yes', '--json')).exitCode).toBe(0);
+      expect(await flagRows()).toEqual(verified);
+    };
+
+    it.each([
+      ['in an external datasource, only text', () => federated({})],
+      ['in an external datasource, with a file field', () => federated({ scan: { name: 'scan', label: 'Scan', type: 'image' } })],
+      ['in a datasource that is down, only text', () => withFields(inOwnDatasource('object', false), {})],
+      ['in a package default datasource that is down, only text', () => withFields(inOwnDatasource('default', false), {})],
+    ])('%s: the run passes, and the flag stays', async (_case, manifest) => {
+      await verifiedBefore();
+      install({ loads: true, manifest: manifest() });
+      const dry = await run('--json');
+      expect(dry.payload).toMatchObject({ gatePassed: true, incomplete: null });
+      expect(dry.exitCode).toBe(0);
+      const applied = await run('--apply', '--yes', '--json');
+      expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: null });
+      expect(applied.payload).not.toHaveProperty('objectsOutOfReach');
+      expect(applied.exitCode).toBe(0);
+      expect(await flagRows()).toEqual(verified);
+    }, CASE_TIMEOUT_MS);
+  });
+
+  // The server connects such a datasource at its start; no `os migrate` boot does.
+  it('an object in a datasource made in Setup closes the gate, and the answer says why', async () => {
+    await sql(db, 'DELETE FROM fri_doc');
+    const store = async (type: string, name: string, body: object) => sql(db, 'INSERT INTO sys_metadata (id, name, type, state, metadata) '
+      + `VALUES ('${type}_${name}', '${name}', '${type}', 'active', '${JSON.stringify(body)}')`);
+    await store('datasource', 'made_ds', { name: 'made_ds', label: 'Made', driver: 'sqlite', origin: 'runtime', config: { filename: join('.objectstack', 'data', `made-${cases}.db`) } });
+    await store('object', 'studio_far', { name: 'studio_far', label: 'Far', datasource: 'made_ds', fields: { scan: { name: 'scan', label: 'Scan', type: 'image' } } });
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ gatePassed: false, objectsOutOfReach: [{ object: 'studio_far', datasource: 'made_ds' }] });
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual(notVerified);
+    const human = await run();
+    expect(human.exitCode).toBe(1);
+    expect(human.printed).toContain("Made in Setup: 'made_ds'. This command does not connect a datasource made in Setup, even when its database is up");
+    expect(human.printed).not.toContain('reachable from where this runs');
+  }, CASE_TIMEOUT_MS);
+});
+
 describe('files-to-references in a directory with neither a config nor a compiled artifact', () => {
   let artifactPath: string | undefined;
   beforeEach(() => {
@@ -354,6 +501,34 @@ describe('files-to-references in a directory with neither a config nor a compile
     return sql(db, "INSERT INTO sys_metadata (id, name, type, scope, metadata, state, version) "
       + `VALUES ('md1', 'studio_note', 'object', 'environment', '${studio}', 'active', 1)`);
   };
+
+  // The remote owns an external datasource, and no boot here connects one: its object is left out and named, and the gate opens.
+  it.each(['object', 'default'] as const)('with an object made in Studio, an app\'s external object that is up is named, and the flag of an earlier run stays (bound by the %s)', async (binding) => {
+    const verified = [{ verified_at: expect.any(String), blocking: 0 }];
+    await makeStudioObject();
+    await sql(db, 'DELETE FROM frh_item');
+    await sql(db, 'DELETE FROM fri_doc');
+    expect((await run('--apply', '--yes', '--json')).exitCode).toBe(0);
+    const app = inOwnDatasource(binding, true);
+    install({ loads: true, manifest: {
+      ...app, datasources: app.datasources.map((ds) => ({ ...ds, schemaMode: 'external', external: {} })),
+      objects: app.objects.map((object) => ({ ...object, datasource: 'own_ds', external: { remoteName: 'remote_rows' } })),
+    } });
+    const external = `1 object(s) are kept in an external datasource, which this command never connects, and were NOT examined (fri_doc of ${INST} in 'own_ds')`;
+    const dry = await run();
+    expect(dry.exitCode).toBe(0);
+    expect(dry.printed).toContain(`but ${external}. --apply is not refused over this, and records the verified run.`);
+    expect(dry.printed).not.toContain('reachable from where this runs');
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({
+      gatePassed: true, incomplete: 'installed_packages_not_read', objectsOutOfReach: [{ object: 'fri_doc', package: INST, datasource: 'own_ds' }],
+    });
+    expect(applied.exitCode).toBe(0);
+    expect(await flagRows()).toEqual(verified);
+    const human = await run('--apply', '--yes');
+    expect(human.printed).toContain('Self-check passed over what was examined: deployment flag recorded');
+    expect(human.printed).toContain(`But ${external}.`);
+  }, CASE_TIMEOUT_MS);
 
   it('--apply is refused before it converts or moves anything, over a table that nothing here declares', async () => {
     const applied = await run('--apply', '--yes', '--json');
@@ -376,29 +551,33 @@ describe('files-to-references in a directory with neither a config nor a compile
     expect(await flagRows()).toEqual([]);
   }, CASE_TIMEOUT_MS);
 
-  // This --apply recorded the flag before the installed apps were composed, so
-  // it still does: what changes is that it says what it did not examine.
-  it('with an object made in Studio and an app that does not load, --apply records the flag and names the app and the table', async () => {
+  // This --apply is not refused, as before the installed apps were composed. What
+  // it did not examine may be in use, so it records no verified run.
+  it('with an object made in Studio, an app that does not load and a table that nothing declares are named, and no verified run is recorded', async () => {
     install({ loads: false });
     await makeStudioObject();
     await sql(db, 'DELETE FROM fri_doc');
     const applied = await run('--apply', '--yes', '--json');
     expect(applied.payload).toMatchObject({
-      incomplete: 'installed_packages_not_read', undeclaredTables: ['frh_item'],
+      gatePassed: false, columnsMovedAt: null, incomplete: 'installed_packages_not_read', undeclaredTables: ['frh_item'],
+      gateFailures: [expect.stringContaining('1 table(s) of this database hold rows and are declared by nothing here (frh_item)')],
       installedPackages: { read: [], notRead: [expect.objectContaining({ id: INST, reason: 'incompatible_protocol' })] },
     });
-    expect(applied.exitCode).toBe(0);
-    expect(await flagRows()).toEqual([{ verified_at: expect.any(String), blocking: 0 }]);
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual(notVerified);
 
     const human = await run('--apply', '--yes');
-    expect(human.exitCode).toBe(0);
-    expect(human.printed).toContain(`But 1 installed package(s) could not be read (${INST}@2.1.0), and `
+    expect(human.exitCode).toBe(1);
+    expect(human.printed).toContain(`Gate not passed: 1 installed package(s) could not be read (${INST}@2.1.0), and `
       + '1 table(s) of this database hold rows and are declared by nothing here (frh_item). They were NOT examined');
+
+    const dry = await run();
+    expect(dry.exitCode).toBe(1);
+    expect(dry.printed).toContain('--apply would do the rest, record NO verified run and end with a failure.');
   }, CASE_TIMEOUT_MS);
 
-  // The engine fails on an object that names its datasource, and this command
-  // skips it in silence; for one kept there by the package's default it reads
-  // the primary, whose rows are not the object's and would be converted.
+  // The engine fails on such an object, and this command would skip it in silence.
+  // The primary holds rows under its name, which are not the object's.
   describe.each(['object', 'default'] as const)('an app whose own datasource cannot be connected (bound by the %s)', (binding) => {
     const unreached = `1 object(s) of the installed apps are kept in a datasource that could not be connected here (fri_doc of ${INST} in 'own_ds')`;
     const outOfReach = [{ object: 'fri_doc', package: INST, datasource: 'own_ds' }];
@@ -428,14 +607,14 @@ describe('files-to-references in a directory with neither a config nor a compile
       expect(await sql(db, 'SELECT * FROM fri_doc')).toEqual(primaryRows);
     }, CASE_TIMEOUT_MS);
 
-    it('with an object made in Studio, --apply records the flag, names the object and converts nothing in its place', async () => {
+    it('with an object made in Studio, --apply names the object, converts nothing in its place and records no verified run', async () => {
       await makeStudioObject();
       const applied = await run('--apply', '--yes', '--json');
-      expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: 'installed_packages_not_read', objectsOutOfReach: outOfReach });
-      expect(applied.exitCode).toBe(0);
-      expect(await flagRows()).toEqual([{ verified_at: expect.any(String), blocking: 0 }]);
+      expect(applied.payload).toMatchObject({ gatePassed: false, incomplete: 'installed_packages_not_read', objectsOutOfReach: outOfReach });
+      expect(applied.exitCode).toBe(1);
+      expect(await flagRows()).toEqual(notVerified);
       const human = await run('--apply', '--yes');
-      expect(human.printed).toContain(`But ${unreached}. They were NOT examined`);
+      expect(human.printed).toContain(`Gate not passed: ${unreached.replace(' of the installed apps', '')}. They were NOT examined`);
       expect(await sql(db, 'SELECT * FROM fri_doc')).toEqual(primaryRows);
     }, CASE_TIMEOUT_MS);
 

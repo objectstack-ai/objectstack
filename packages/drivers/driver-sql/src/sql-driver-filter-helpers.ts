@@ -75,7 +75,7 @@ import { jsonMembershipUnsupportedOnOracleError } from './sql-driver-predicate-e
 import { oneTypeList, presentRecordKey } from './exact-integer-read.js';
 import { assertExactKeyText, binaryFormOf, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
 import { binaryUuidBytes, binaryUuidLookup, writtenUuidBytes } from './mysql-binary-uuid.js';
-import { bitsComparand, bitsTextExpression, presentBits, textBitsOf, textOperatorColumn, writtenBits } from './external-bit-text.js';
+import { bitsComparand, bitsKeyComparand, bitsTextExpression, presentBits, textBitsOf, textOperatorColumn, writtenBits } from './external-bit-text.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { assertFilterFieldHasRemoteColumn } from './sql-driver-field-mapping.js';
 import { integerColumnComparand } from './sql-driver-integer-column-comparand.js';
@@ -192,6 +192,10 @@ export class FilterHelpersFacet {
       if (width !== undefined) return role === 'write' ? writtenBits(field, value, width) : bitsComparand(this.knex, value, width);
       if (!isBinaryUuidColumn(this.knex.client, object, column)) return value;
       return role === 'write' ? writtenUuidBytes(field, value) : binaryUuidBytes(value) ?? value;
+    }
+    // [#47867] PostgreSQL fails a statement whose key is a text its bits column cannot read.
+    if (role === 'comparand' && object && typeof value === 'string' && this.knex.client.dialect === 'postgresql') {
+      return bitsKeyComparand(this, object, field, this.remoteColumn(object, field, field), value);
     }
     if (!this.isOracle || !object || value === null || value === undefined) return value;
     if (this.oracleRawUuidFieldsByObject.get(object)?.has(field) !== true) return value;

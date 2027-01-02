@@ -7,7 +7,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { RecordDepth } from '@objectstack/spec/contracts';
-import type { ObjectAccessScope, PermissionSet, TenancyPosture } from '@objectstack/spec/security';
+import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
 import { CompanyDepth } from './company-depth.js';
 import { PermissionEvaluator } from './permission-evaluator.js';
 import { depthName, describeDepthCompanies, resolveCeilingDepth, resolveRecordDepth, type HeldPost, type RecordDepthHost } from './record-depth.js';
@@ -36,7 +36,6 @@ const ONE_COMPANY = unitsOf(ORG, [['group', 'division', null], ['east', 'company
 function world(options: {
   units?: Row[];
   memberOf?: string[];
-  posture?: TenancyPosture;
   onlyOrganization?: string | null;
   broken?: string;
   schema?: unknown;
@@ -57,7 +56,7 @@ function world(options: {
   const epoch = { current: 1 };
   const ql = { find: readRows, getSchema: () => options.schema ?? { name: DEAL, fields: { name: { type: 'text' } } } };
   const companyDepth = new CompanyDepth({
-    ql, logger: { warn }, epoch, tenancyPosture: options.posture ?? 'single',
+    ql, logger: { warn }, epoch,
     resolveKernelService: (name) => (name === 'tenancy' ? { defaultOrgId: async () => options.onlyOrganization ?? null } : undefined),
   });
   const host: RecordDepthHost = { permissionEvaluator: evaluator, ql, logger: { warn }, companyDepth };
@@ -141,19 +140,9 @@ describe('[ADR-0117 D6] the organization, an agent, and what fails', () => {
     expect(await ask(world(), 'read', AT_SALES, { tenantId: undefined })).toEqual({ scope: 'own' });
   });
 
-  it('a request that reads several organizations judges each record by its own', async () => {
-    const more = { accessible_org_ids: [ORG, 'org_b'] };
+  it('a request reads its own organization alone, whatever other memberships it names', async () => {
     const two = [...ONE_COMPANY, ...unitsOf('org_b', [['b1', 'company', null], ['b2', 'company', null]])];
-    expect(await ask(world({ posture: 'group', units: two }), 'read', AT_SALES, more))
-      .toEqual({ scope: 'own', companies: { ...reach(false, 'east', 'group'), wholeOrganizations: [ORG] } });
-    // The records without a company are those of the organization the post is in.
-    expect(await ask(world({ posture: 'group' }), 'read', [[COMPANY, at('group')]], more))
-      .toEqual({ scope: 'own', companies: { ...AT_TOP, organization: ORG, wholeOrganizations: ['org_b'] } });
-    // Records that cannot be told by organization: the marks alone.
-    expect(await ask(world({ posture: 'group', schema: { name: DEAL, fields: {}, external: { remoteName: 'r' } } }), 'read', AT_SALES, more)).toEqual({ scope: 'own' });
-    expect(await ask(world({ posture: 'group', units: ONE_COMPANY }), 'read', AT_SALES, more)).toEqual({ scope: 'org', companies: 'every' });
-    // Without that posture a request reads its own organization alone.
-    expect(await ask(world({ units: two }), 'read', AT_SALES, more)).toEqual({ scope: 'org', companies: 'every' });
+    expect(await ask(world({ units: two }), 'read', AT_SALES, { accessible_org_ids: [ORG, 'org_b'] })).toEqual({ scope: 'org', companies: 'every' });
   });
 
   it('units or memberships that cannot be read add nothing, and the log says so', async () => {
