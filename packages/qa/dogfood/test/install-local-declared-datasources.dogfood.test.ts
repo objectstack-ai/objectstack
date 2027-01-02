@@ -46,9 +46,9 @@
 //      code, and its bound object reads (`200`). The store is `:memory:`, so
 //      the pin is that the read reaches a driver, not that a row survives.
 //   7. [#48048] the uninstall is refused, with nothing withdrawn, while objects
-//      of a package that stays are on the datasource, at the packages door
-//      too; it passes once that package is gone, and answers `503` while the
-//      stored datasources cannot be read.
+//      of a package that stays are on the datasource; it passes once that
+//      package is gone, and answers `503` while the stored datasources cannot
+//      be read. `DELETE /packages/:id` refuses in the same way.
 //
 // Boots fixture stacks of its own (the install-local plugin mounted), so it
 // stays out of `SHARED_SHOWCASE`.
@@ -354,11 +354,6 @@ describe('dogfood: an install-local uninstall keeps a datasource that objects of
       expect({ status, titles: (body?.records ?? []).map((r: { title?: string }) => r.title) }, object).toEqual({ status: 200, titles: ['kept'] });
     }
 
-    // The same guard, with the same answer, at the packages door.
-    const atPackages = await call('DELETE', `/packages/${PACKAGE_ID}`);
-    expect({ status: atPackages.status, code: atPackages.body?.error?.code, message: atPackages.body?.error?.message })
-      .toEqual({ status: 400, code: 'DATASOURCE_ADMIN_ERROR', message: refused.body.error.message });
-
     expect((await call('DELETE', `${ROUTE}/${USER_ID}`)).status).toBe(200);
 
     // The stored datasources cannot be read: a retryable answer, and nothing is withdrawn.
@@ -377,5 +372,23 @@ describe('dogfood: an install-local uninstall keeps a datasource that objects of
 
     expect((await call('DELETE', `${ROUTE}/${PACKAGE_ID}`)).status).toBe(200);
     expect(codeNamesOf(stack)).not.toContain(STORE);
+  }, 120_000);
+
+  it('`DELETE /packages/:id` answers the same refusal for a package that stored its datasource (#48030)', async () => {
+    const token = await stack.signIn();
+    const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) => json(await stack.apiAs(token, method, path, body));
+    const ok = ({ status, body }: Answer) => expect(status, JSON.stringify(body)).toBeLessThan(300);
+    const [brings, uses] = ['com.example.qadsbring', 'com.example.qadsuse'];
+    for (const id of [brings, uses]) ok(await call('POST', '/packages', { manifest: { id, name: id, namespace: id.split('.')[2], version: '1.0.0', type: 'app' } }));
+    ok(await call('PUT', `/meta/datasource/qadsbring_db?package=${brings}`, { name: 'qadsbring_db', label: 'Brought', driver: 'sqlite', schemaMode: 'managed', config: { filename: ':memory:' } }));
+    ok(await call('PUT', `/meta/object/qadsuse_note?package=${uses}`, { name: 'qadsuse_note', label: 'Note', datasource: 'qadsbring_db', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } } }));
+
+    const refused = await call('DELETE', `/packages/${brings}`);
+    expect(refused).toMatchObject({ status: 400, body: { success: false, error: { code: 'DATASOURCE_ADMIN_ERROR' } } });
+    expect(refused.body.error.message).toContain(`The objects: 'qadsuse_note' of package '${uses}'.`);
+    expect((await call('GET', '/data/qadsuse_note')).status).toBe(200);
+
+    ok(await call('DELETE', `/packages/${uses}`));
+    ok(await call('DELETE', `/packages/${brings}`));
   }, 120_000);
 });

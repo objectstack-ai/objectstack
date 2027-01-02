@@ -28,7 +28,7 @@ import type { Logger } from './logger.js';
 import { connectionTestFailureOf } from './connection-test-copy.js';
 import { resolveTursoUrl } from './turso-driver-config.js';
 import type { IDataEngine, IObjectQLEngine } from '@objectstack/spec/contracts';
-import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, type IConnectorCredentialSource } from '@objectstack/types';
+import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, declaredUserMessage, type IConnectorCredentialSource } from '@objectstack/types';
 import { borrowConnectorCredential, borrowedConnectorOf } from './datasource-connector-credential.js';
 import { resolveDatasourceEnvCredentialsSwitch } from './datasource-env-credential.js';
 import { datasourceFileSaveGate, type DatasourceSaveGateContext } from './datasource-file-save-gate.js';
@@ -852,6 +852,11 @@ export class DatasourceAdminServicePlugin implements Plugin {
    * declares in code, and the objects of other packages on them lose their
    * database. So every uninstall door asks the guard of this plugin's own delete
    * (`removalRefusal`) before it removes anything.
+   *
+   * Every uninstall is asked, so a read that fails here answers `503
+   * SERVICE_UNAVAILABLE` for a package without a datasource too: the answer the
+   * uninstall gives when its own read of the store fails. A read that an app
+   * hook refused in its own words (`userMessage`) keeps its refusal.
    */
   private guardPackageUninstall(ctx: PluginContext): void {
     const protocol = safeGetService<{
@@ -861,7 +866,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
       ): void;
     }>(ctx, 'protocol');
     if (typeof protocol?.registerUninstallGuard !== 'function') return;
-    protocol.registerUninstallGuard('service-datasource.held-datasources', async ({ packageId, leaving = [packageId] }) => {
+    const judge = async ({ packageId, leaving = [packageId] }: { packageId: string; leaving?: readonly string[] }) => {
       const rows = await findEnvironmentRows(safeGetService<DataEngineLike>(ctx, 'data'));
       const declared = ((await safeGetService<MetadataServiceLike>(ctx, 'metadata')?.list('datasource')) ?? []) as
         Array<{ name?: unknown; _packageId?: unknown }>;
@@ -884,6 +889,18 @@ export class DatasourceAdminServicePlugin implements Plugin {
         };
       }
       return undefined;
+    };
+    protocol.registerUninstallGuard('service-datasource.held-datasources', async (args) => {
+      try {
+        return await judge(args);
+      } catch (cause) {
+        if (declaredUserMessage(cause) !== undefined) throw cause;
+        throw Object.assign(
+          new Error(`Package '${args.packageId}' cannot be uninstalled now: it could not be read which datasources go with it and `
+            + 'which objects are on them. Nothing was removed. Retry once the metadata database is reachable.'),
+          { code: 'SERVICE_UNAVAILABLE', status: 503, cause },
+        );
+      }
     });
   }
 

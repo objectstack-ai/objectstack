@@ -200,6 +200,7 @@ describe('[#47568] a start of an app whose package names its own default datasou
     const { main, protocol } = await boot(undefined);
     const packageId = 'com.example.plain';
     await protocol.installPackage({ manifest: { id: packageId, name: 'plain', version: '1.0.0', type: 'app', namespace: 'plain' } });
+    await protocol.saveMetaItem({ type: 'object', name: 'plain_note', packageId, mode: 'publish', item: { name: 'plain_note', label: 'Note', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } } } });
     await query(main, 'ALTER TABLE sys_metadata RENAME TO sys_metadata_away');
     await expect(protocol.deletePackage({ packageId })).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
 
