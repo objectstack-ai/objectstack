@@ -144,12 +144,14 @@ accepts exactly these:
 
 ```typescript
 { type: 'cron', expression: '0 0 * * *', timezone: 'America/New_York' }
+{ type: 'cron', expression: '0 9 * * *', timezone: 'organization' }
 { type: 'interval', intervalMs: 900000 }
 { type: 'once', at: '2026-09-01T02:00:00.000Z' }
 ```
 
 - **`cron`** — a standard cron expression. `timezone` is an IANA name and
-  defaults to `UTC`. You write the expression as a plain string; the build lowers
+  defaults to `UTC`, or `'organization'` for
+  [the organization's own time zone](#running-at-a-time-of-the-organizations-day). You write the expression as a plain string; the build lowers
   it into the platform's expression envelope, and the cron adapter hands the
   source string to the cron engine.
 - **`interval`** — `intervalMs` is a positive integer in **milliseconds**. A
@@ -165,6 +167,30 @@ accepts exactly these:
   the job.
 - **`once`** — `at` is an ISO 8601 datetime. A `once` job whose time has already
   passed when it is registered simply never fires.
+
+### Running at a time of the organization's day
+
+An app does not know where its customer is, so a job that should run at 9 in the
+morning, the customer's time, cannot name a zone. It says
+`timezone: 'organization'`:
+
+```typescript
+schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'organization' }
+```
+
+The expression is then read in the time zone of the one organization the job runs
+as: its **Localization** setting, the zone the job's body reads as `ctx.timezone`.
+Where no time zone is set, that is the deployment's default, or UTC. It stays
+one job with one run, never one run for each organization. Daylight saving time
+is followed, as with a named zone.
+
+A changed setting applies from the next run on, on every server, with no restart.
+The job's record shows the real zone. Only the day of the change can differ: if
+9:00 has already passed in the new zone, that day's run may not happen, and if it is
+still to come after the job ran in the old one, the job runs a second time that
+day. Neither is made up for or held back.
+
+A scheduled flow takes the same value in its start node's `schedule`.
 
 Cron needs a cron-capable adapter. The default (`adapter: 'auto'`) selects the
 durable database-backed adapter when an ObjectQL engine is available and routes

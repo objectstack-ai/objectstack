@@ -2298,7 +2298,7 @@ export async function scheduleAppArtifactJobs(
                 // PARSED `Schedule`, whose cron `expression` is the ADR
                 // expression envelope `{dialect,source}`; `IJobService.schedule`
                 // (and croner behind it) take a bare cron string.
-                toBoundaryJobSchedule(job.schedule, jobName),
+                toBoundaryJobSchedule(job.schedule, jobName, organization),
                 run,
                 // #3494: thread the authored retryPolicy/timeoutMs to the adapter.
                 (job.retryPolicy || job.timeoutMs)

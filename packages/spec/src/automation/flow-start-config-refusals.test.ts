@@ -58,6 +58,7 @@ describe('flow start config — `schedule` (#31224 B1, ruling option (a))', () =
       '0 8 * * *',
       { type: 'cron', expression: '0 8 * * *' },
       { type: 'cron', expression: '0 8 * * *', timezone: 'America/New_York' },
+      { type: 'cron', expression: '0 8 * * *', timezone: 'organization' },
       { type: 'interval', intervalMs: 60000 },
       { type: 'once', at: '2027-01-01T08:00:00Z' },
       { cron: '0 8 * * *' },
