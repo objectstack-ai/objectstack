@@ -73,10 +73,10 @@ function refusalContent(refusal: string | string[]): React.ReactNode {
   );
 }
 
-/** The warning tone of a banner that asks to try again: nothing entered is wrong. */
 /** What a submit answers when nothing was written: `OCC_SAVE_KEPT_EDITING` of `@object-ui/plugin-form`, which this package cannot import. */
 const SAVE_KEPT_EDITING = Symbol.for('objectui.form.occSaveKeptEditing');
 
+/** The warning tone of a banner that asks to try again: nothing entered is wrong. */
 const NOTICE_TONE = 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground [&>svg]:text-warning-subtle-foreground';
 
 /**
