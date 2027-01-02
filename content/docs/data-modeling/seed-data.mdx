@@ -244,9 +244,9 @@ throwaway one), or call the `seed-replayer` service from host code as above.
 Purging the sample data of an installed package is remembered for the
 organization and the package, in `sys_seed_landed_key`. From then on an install
 of any version and an organization replay insert no seed row of that package: no
-new one, and none for another language. Seed rows that are still there are
-treated as before. The install answers them as skipped, and the log says how
-many there were.
+new one, and none for another language. The install answers the rows it holds
+back as skipped, and the log says how many there were. Seed rows that are still
+there are treated as before.
 
 To get the sample data back, load it again: the sample-data reseed,
 `seed-replayer` with `{ reseed: true }`, or an unmanaged install that asks for
@@ -258,9 +258,12 @@ purge still holds. Deleting the sample records one by one is not a purge.
   purge itself: settings and other rows every installation needs too. After a
   purge, a new row of that kind waits until the sample data is loaded again.
 - **A purge from before this version** is known only on a server without an
-  organization wall, and only until the package is upgraded, reinstalled or
-  uninstalled. In every other case the next upgrade loads what it adds once.
+  organization wall, and only if the package was not upgraded, reinstalled or
+  uninstalled since. The next upgrade or reinstall then records it, and it holds
+  from there on. In every other case the next upgrade loads what it adds once.
   Purge again to remove it: that purge is remembered.
+- **A server without an organization wall that has no organization, or several,**
+  remembers no purge and no loaded row.
 
 ### What a Purge Keeps
 

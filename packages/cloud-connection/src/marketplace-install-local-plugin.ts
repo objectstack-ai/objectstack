@@ -10004,8 +10004,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * — the install, the upgrade, the restart heal, the per-organization
      * replay and an unmanaged copy's first load — does not insert again a
      * recorded row that is now gone, because a person removed it; a key never
-     * recorded still lands, so a row an upgrade adds is inserted. `'reseed'` —
-     * the sample-data reseed and the replayer's `{ reseed: true }` — is the
+     * recorded still lands, so a row an upgrade adds is inserted, unless the
+     * organization purged the package's sample data. `'reseed'` —
+     * the sample-data reseed, the replayer's `{ reseed: true }` and an unmanaged
+     * copy's first load over a purge, where its sample data was asked for — is the
      * deliberate re-seed: it inserts every missing row and records it again.
      * A row the record keeps out is counted in `skipped`.
      */

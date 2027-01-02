@@ -15,7 +15,8 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * seed loader records the key of every keyed row it lands — inserted, updated
  * or matched — under the organization it seeds, and does not insert a
  * recorded key again once its row is gone. A key never recorded still lands,
- * so a row an upgrade adds to the seed is inserted as before.
+ * so a row an upgrade adds to the seed is inserted, unless the organization
+ * purged the sample data of its package (see the last kind of row below).
  *
  * Row identity: (organization_id, object_name, seed_key). `seed_key` is the
  * dataset's natural key — its `externalId` field names, each with the value
