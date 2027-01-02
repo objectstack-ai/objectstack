@@ -83,7 +83,7 @@ export const jaJP: PlatformTranslationData = {
             'コンソール、サインインページ、ブラウザのタイトルに表示される製品名。' +
             'サインインメール、認証アプリ、MCP サインインでも使われます。' +
             '空欄にすると、このデプロイで設定された名前が使われます。' +
-            'これは組織自体の名前ではありません。組織自体の名前は組織レコードの「名前」です。',
+            'これは組織自体の名前ではありません。組織自体の名前は「会社設定 → 会社情報」の先頭で変更します。',
         },
         accent_color: {
           label: 'ブラウザーとサインインの色',
@@ -318,7 +318,7 @@ export const jaJP: PlatformTranslationData = {
         contact: { title: '連絡先' },
       },
       keys: {
-        legal_name: { label: '登記名', help: '契約書や請求書に記載される、組織の登記上の正式名称。' },
+        legal_name: { label: '登記名', help: '契約書や請求書に使う、組織の登記上の正式名称。保存するまでは組織の名前と同じです。' },
         registration_number: { label: '登記番号', help: '会社の登記 / 設立番号（例:EIN、会社番号）。' },
         tax_id: { label: '税務 / VAT ID', help: '請求書に表示される税務識別番号(例:VAT、GST、ABN)。' },
         address_line1: { label: '住所 1' },

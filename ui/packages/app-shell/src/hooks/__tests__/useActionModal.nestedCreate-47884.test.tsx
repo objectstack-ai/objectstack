@@ -91,6 +91,13 @@ const draw = (props?: React.ComponentProps<typeof Console>) => render(
   <MetadataCtx.Provider value={metadata}><Console {...props} /></MetadataCtx.Provider>,
 );
 
+/** One press of Back, until the document has moved. */
+const back = () => act(async () => {
+  const moved = new Promise((resolve) => { window.addEventListener('popstate', resolve, { once: true, capture: true }); });
+  window.history.back();
+  await moved;
+});
+
 type User = ReturnType<typeof userEvent.setup>;
 
 /** Every window on the page, the covered ones too, from the lowest to the top one. */
@@ -176,10 +183,6 @@ describe('a create window opened from another create window (objectstack#47884)'
     const address = window.location.href;
     // What a reload with windows open leaves in the entry, whose ids start again at 1.
     window.history.replaceState({ __osOpenWindows: Array.from({ length: 200 }, (_, i) => i + 1) }, '');
-    const back = async () => {
-      const left = new Promise((resolve) => { window.addEventListener('popstate', resolve, { once: true }); });
-      await act(async () => { window.history.back(); await left; });
-    };
     await threeDeep(user);
     await back();
     await contactIsBack();
@@ -191,11 +194,66 @@ describe('a create window opened from another create window (objectstack#47884)'
     await left;
     await contactIsBack();
 
+    // The contact's window holds typed input, so it asks first (below).
     await back();
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
     await top('Create Ticket');
     expect(windows()).toEqual(['Create Ticket']);
     expect(window.location.href).toBe(address);
     window.history.replaceState(null, '');
+  });
+
+  it('Back asks about the top window alone when both hold typed input, and takes one step (objectstack#48066)', async () => {
+    const user = userEvent.setup();
+    await threeDeep(user);
+    const company = await top('Create Company');
+    await user.type(await box(company, 'Company name'), 'ACME');
+    const entry = window.history.state;
+
+    for (const answer of ['Keep editing', 'Keep editing', 'Discard']) {
+      await back();
+      const question = await screen.findByRole('alertdialog');
+      await waitFor(() => expect(window.history.state).toEqual(entry));
+      expect(screen.getAllByRole('alertdialog', { hidden: true })).toHaveLength(1);
+      if (answer === 'Keep editing') {
+        await user.click(within(question).getByRole('button', { name: answer }));
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+        expect(windows()).toEqual(['Create Ticket', 'Create Contact', 'Create Company']);
+        expect(await box(await top('Create Company'), 'Company name')).toHaveValue('ACME');
+      } else {
+        const left = new Promise((resolve) => { window.addEventListener('popstate', resolve, { once: true }); });
+        await user.click(within(question).getByRole('button', { name: answer }));
+        await left;
+      }
+    }
+    await contactIsBack();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    // The next Back is about the window that is the top one now.
+    await back();
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    await contactIsBack();
+  });
+
+  it('a window that saved leaves no question behind, and the record it made counts as input of the one below (objectstack#48066)', async () => {
+    const user = userEvent.setup();
+    draw();
+    await createFrom(user, 'Create Ticket', 'contact');
+    await createFrom(user, 'Create Contact', 'company');
+    await user.type(await box(await top('Create Company'), 'Company name'), 'ACME');
+    const left = new Promise((resolve) => { window.addEventListener('popstate', resolve, { once: true }); });
+    await save(user, 'Create Company');
+    await left;
+    const contact = await top('Create Contact');
+    await waitFor(() => expect(within(contact).getByTestId('lookup-trigger-company')).toHaveTextContent('ACME'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    await back();
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(within(contact).getByTestId('lookup-trigger-company')).toHaveTextContent('ACME'));
+    expect(windows()).toEqual(['Create Ticket', 'Create Contact']);
   });
 
   it('a save that fails leaves both windows as they are', async () => {

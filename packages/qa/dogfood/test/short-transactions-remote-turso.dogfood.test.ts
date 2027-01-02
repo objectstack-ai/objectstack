@@ -36,6 +36,23 @@ const PLACE = `
   });
   return out;`;
 
+/** [#48213] A line for an order that is still open: the order is read and held, then the line is written. */
+const ADD_LINE = (api: string) => `
+  const order = await ${api}.object('${ORDER}').findOne({ where: { name: ctx.input.name }, lockRows: true });
+  if (order.line_count >= 1) throw new Error('order is full');
+  const line = await ${api}.object('${LINE}').insert({ order: order.id, amount: 5 });
+  return { id: line.id };`;
+const script = (name: string, source: string) => ({
+  name, label: name, objectName: ORDER, type: 'script', locations: ['list_toolbar'],
+  params: [{ name: 'name', label: 'Name', type: 'text' }],
+  body: { language: 'js', source, capabilities: ['api.read', 'api.write', 'api.transaction'] },
+});
+/** A `before*` hook that reads the order of its line and holds it, in a transaction of its own or not. */
+const guard = (object: string, source: string) => ({
+  name: `${object}_guard`, object, events: ['beforeInsert'],
+  body: { language: 'js', source, capabilities: ['api.read', 'api.write', 'api.transaction'] },
+});
+
 /** A fresh copy each: a configuration serves one live stack at a time. */
 const makeApp = (): any => ({
   manifest: { id: 'com.dogfood.short-tx', name: 'Short Transactions', namespace: 'stx', version: '1.0.0', type: 'app' },
@@ -57,8 +74,14 @@ const makeApp = (): any => ({
       },
     },
     { name: 'stx_log', label: 'Log', nameField: 'name', enable: { apiMethods: ['get', 'list'] }, fields: { name: { type: 'text', label: 'Name' } } },
+    { name: 'stx_bare', label: 'Bare', nameField: 'name', fields: { name: { type: 'text', label: 'Name' } } },
+    { name: 'stx_own', label: 'Own', nameField: 'name', fields: { name: { type: 'text', label: 'Name' } } },
   ],
-  actions: [{
+  hooks: [
+    guard('stx_bare', `await ctx.api.object('${ORDER}').findOne({ where: { name: ctx.input.name }, lockRows: true });`),
+    guard('stx_own', `await ctx.api.transaction(async (tx) => { await tx.object('${ORDER}').findOne({ where: { name: ctx.input.name }, lockRows: true }); });`),
+  ],
+  actions: [script('stx_add_line', `return await ctx.api.transaction(async (tx) => {${ADD_LINE('tx')}});`), script('stx_add_line_bare', ADD_LINE('ctx.api')), {
     name: 'stx_place', label: 'Place', objectName: ORDER, type: 'script', locations: ['list_toolbar'],
     params: [{ name: 'name', label: 'Name', type: 'text' }, { name: 'fail', label: 'Fail', type: 'boolean' }],
     body: { language: 'js', source: PLACE, capabilities: ['api.read', 'api.write', 'api.transaction'] },
@@ -221,6 +244,29 @@ describe('[#44542] a save on a remote database is stored whole or not at all', (
     })).rejects.toThrow('changed my mind');
     expect([await stored('act-no'), await stored('native'), await stored('native-no'), await lines()]).toEqual([0, 1, 0, count]);
     expect(opened - before).toBe(4);
+  });
+
+  it('[#48213] a sandboxed action holds the order it reads, inside ctx.api.transaction only', async () => {
+    await stack.apiAs(token, 'POST', `/data/${ORDER}`, { name: 'held' });
+    const add = (action: string) => post(`/actions/${ORDER}/${action}`, { params: { name: 'held' } });
+    const bare = await add('stx_add_line_bare');
+    expect(JSON.stringify(bare.body)).toContain('ctx.api.transaction()');
+    expect(await stack.rows(ORDER, { name: 'held' })).toMatchObject([{ line_count: 0 }]);
+    // Both read the order before either has written; the second finds it full.
+    const answers = await Promise.all([add('stx_add_line'), add('stx_add_line')]);
+    expect(answers.map(({ status }) => status === 200).sort(), JSON.stringify(answers)).toEqual([false, true]);
+    expect(JSON.stringify(answers)).toContain('order is full');
+    expect(await stack.rows(ORDER, { name: 'held' })).toMatchObject([{ total: 5, line_count: 1 }]);
+  });
+
+  it('[#48213] a before hook of a record saved alone is refused, in its own transaction too, and answered in an atomic batch', async () => {
+    for (const object of ['stx_bare', 'stx_own']) {
+      const alone = await post(`/data/${object}`, { name: 'held' });
+      expect(alone.status, JSON.stringify(alone.body)).toBe(501);
+      expect(await stack.rows(object, {})).toEqual([]);
+      const batch = await post(`/data/${object}/batch`, { operation: 'create', records: [{ data: { name: 'held' } }], options: { atomic: true } });
+      expect(batch.body, JSON.stringify(batch.body)).toMatchObject({ success: true });
+    }
   });
 
   it('[#44543] a COMMIT whose answer is lost: the receipt says that it is stored, on every road, and the work that waited for it runs', async () => {

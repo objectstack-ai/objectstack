@@ -15,8 +15,10 @@
  * Asked by `protocol-held-name.ts` at the delete door, the removal limb of a
  * commit revert and the undo of a save. Not asked where another stored row of
  * the name remains, in a package author's own kernel, for a draft, and for the
- * uninstall or move of the package that brought the datasource: there, objects
- * of other packages on it still lose their database.
+ * move of a datasource into another package, which keeps the datasource. An
+ * uninstall does not ask here either: the plugin that owns datasources
+ * registers a pre-uninstall guard, which asks the same `removalRefusal` once,
+ * before anything is removed, and does not count the objects that leave too.
  */
 
 import type { ProtocolHost } from './protocol-host.js';

@@ -287,6 +287,8 @@ export * from './utils/long-list-one-value.js';
 // The ledger's OBJECT stays declared in `@objectstack/platform-objects`; only
 // the row contract lives here, reached by table NAME.
 export * from './utils/metadata-activation-store.js';
+// …and the one way a switch in it reaches the other replicas' projections.
+export * from './utils/metadata-activation-cluster.js';
 
 // [ADR-0164 point 4, #41034] The disable switch of a customer agent, read off
 // the same ledger: the activation door writes it, and the consult point of

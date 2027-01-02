@@ -16,6 +16,10 @@
  * volume really is shared. A single node, any other cluster driver, and the S3
  * adapter see no difference.
  *
+ * A shared root is half of it: the links the local adapter signs must also open
+ * on every replica, so a signing key only this process holds is refused under
+ * the same condition (`local-signing-key.ts` says where the key comes from).
+ *
  * Deployment config only, deliberately not a key of the `storage` settings
  * namespace: that namespace is writable from inside the deployment, and the
  * topology the process runs in is not a value an admin there can assert.
@@ -64,3 +68,36 @@ export const MULTI_REPLICA_LOCAL_STORAGE_REFUSAL =
   + '(OS_STORAGE_ADAPTER=s3 with OS_STORAGE_S3_BUCKET and OS_STORAGE_S3_REGION, plus OS_STORAGE_S3_ENDPOINT / '
   + 'OS_STORAGE_S3_ACCESS_KEY_ID / OS_STORAGE_S3_SECRET_ACCESS_KEY as your store needs, or '
   + `Setup → Integrations & Developer → File Storage), or, when every replica mounts the same volume at the local root, set ${LOCAL_ROOT_SHARED_ENV}=true.`;
+
+/**
+ * The refusal for a shared local root whose signing key is this process's own:
+ * names the variable that gives every replica the same key, never a value.
+ */
+export const MULTI_REPLICA_LOCAL_SIGNING_KEY_REFUSAL =
+  'StorageServicePlugin: several replicas are declared (OS_EXPECT_MULTI_NODE / OS_CLUSTER_REPLICAS>1) over the '
+  + 'redis cluster driver and file storage is the local adapter, but OS_AUTH_SECRET is not set — each replica would '
+  + 'sign upload and download links with its own random key, and a link signed on one would be refused on the '
+  + 'others. Fix: generate one and set the same value on every replica, e.g. OS_AUTH_SECRET=$(openssl rand -hex 32). '
+  + 'A host that builds the plugin itself can pass the same local.signingSecret on every replica instead.';
+
+/**
+ * Why a storage target of `kind` may not serve this deployment, or `undefined`
+ * when it may: an unshared root first, then a signing key the replicas do not
+ * share. Asked at the boot and again before a settings change is applied.
+ */
+export function multiReplicaLocalStorageRefusal(input: {
+  readonly kind: StorageTarget['kind'];
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly clusterDriver: string | undefined;
+  readonly signingKeyShared: boolean;
+}): string | undefined {
+  if (refusesUnsharedLocalRoot(input)) return MULTI_REPLICA_LOCAL_STORAGE_REFUSAL;
+  if (
+    input.kind === 'local'
+    && !input.signingKeyShared
+    && declaresMultiReplicaOnRedis(input.env, input.clusterDriver)
+  ) {
+    return MULTI_REPLICA_LOCAL_SIGNING_KEY_REFUSAL;
+  }
+  return undefined;
+}

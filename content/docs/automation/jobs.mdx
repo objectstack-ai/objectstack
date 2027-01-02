@@ -257,6 +257,10 @@ It does not from a `handler` name: `defineStack` parses `functions` into wrapper
 so the build cannot read their source, and a handler written against
 `JobHandlerContext` would not run in the sandbox as it stands.
 
+A job's `body` runs on a worker thread of its own, so a long computation does not
+stop the server from answering requests. Where no worker can be started, the body runs
+on the server's own thread, and the server logs a warning with the reason.
+
 ### Time limit and long-running work
 
 A body job has **one** time limit, the job's `timeoutMs`. One attempt is one
@@ -924,9 +928,10 @@ curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops"
   [switched off](#does-this-deployment-run-packaged-jobs-at-all), say), or that it
   is scheduled and its mapping is not there yet. `success: false` with an `error`
   means the job is stored and may not run as it is written. Saving, publishing and
-  deleting one job answer it, about that job only. Publishing a package's drafts
-  answers it on the job's entry in `published`, as an advisory: `job-not-scheduled`
-  or `job-schedule-notice`. Restoring an older version of a job, or reverting a
+  deleting one job answer it, about that job only; saving and publishing also answer
+  the `error` as the advisory `job-not-scheduled`, which Studio shows. Publishing a
+  package's drafts answers it on the job's entry in `published`, as an advisory only:
+  `job-not-scheduled` or `job-schedule-notice`. Restoring an older version of a job, or reverting a
   package's commit, does not say why a job is not scheduled: read the server log.
 - **What is refused, and stores nothing.** A job that runs a `body` or a `handler`
   (`400`; beside a `pull`, `422`). Under the `isolated` posture, a job that
@@ -1038,6 +1043,32 @@ or keep it unloaded with `os plugin disable <id>`.
 
 No organization is ever chosen for a job that declares none. Work wanted in
 several organizations is one job per organization.
+
+## Telling the people who can act
+
+A job `body` tells people with [`ctx.notification.send`](/docs/automation/hook-bodies#telling-people--ctxnotificationsend) (capability `notification.send`). Address the position whose holders can act, not the people who hold it today:
+
+```ts
+{
+  name: 'remind_finance_approvers',
+  organization: 'org_acme',
+  schedule: { type: 'cron', expression: '0 9 * * 1-5' },
+  body: {
+    language: 'js',
+    capabilities: ['api.read', 'notification.send'],
+    source: `
+      const waiting = await ctx.api.object('payout').count({ where: { status: 'waiting' } });
+      if (waiting === 0) return;
+      await ctx.notification.send({
+        recipients: 'position:finance_approver',
+        title: waiting + ' payouts are waiting for approval',
+      });
+    `,
+  },
+}
+```
+
+The platform reads who holds the position in the job's `organization` at that moment, and leaves out an assignment that has ended, a banned user and a person who left. A user who can approve only through a permission set your company assigned to them directly is reached once they are put in the position.
 
 ## What a job may not write
 

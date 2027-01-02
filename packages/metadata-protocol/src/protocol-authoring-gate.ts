@@ -74,12 +74,13 @@ import { isMissingTableError } from '@objectstack/metadata/errors';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
-import type { StoredObjectExtension } from '@objectstack/lint/runtime';
+import type { RuntimePackageScope, StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
 import { fieldsServedAfterWrite } from './filter-judge-over-write.js';
 import { bootTenancyPostureOf } from './external-object-scope-gaps.js';
 import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 import { accessInForce } from './adjusted-access-definitions.js';
+import { datasetReadRefusals } from './protocol-dataset-read-refusals.js';
 import { heldNameCreateRefusal, type HeldNameHost } from './protocol-held-name.js';
 import { permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
 import { positionAdjustmentDoorRefusal } from './protocol-position-adjustment-judge.js';
@@ -571,6 +572,12 @@ export async function judgeRuntimeAuthoringRules(
      */
     pending?: RuntimePendingDeclarations;
     /**
+     * [#48246] The datasets the same install writes, and those a carried body
+     * binds already (`protocol-door-requests.ts`).
+     */
+    plannedDatasetNames?: readonly string[];
+    carriedDatasetNames?: readonly string[];
+    /**
      * [#20611] How to learn the positions in `body` that this write's
      * carry-forward will fill from the stored row — the credentials the read
      * path withheld, which a body saved back after a read arrives without.
@@ -958,6 +965,18 @@ export async function judgeRuntimeAuthoringRules(
         ? platformCredentialNamesOf(singular, await liveServedBody.call(this, { type: singular, name: evt.name, body: evt.body, packageId: replacedPackageId }))
         : undefined;
 
+    // [#48246] The datasets this item newly binds and its reader is refused,
+    // asked of the resolution the dataset doors answer by.
+    const readRefusals = await datasetReadRefusals(this, {
+        type: singular,
+        body: evt.body,
+        packageId: evt.packageId ?? null,
+        batchDatasets: evt.pending?.datasets,
+        planned: evt.plannedDatasetNames,
+        carried: evt.carriedDatasetNames,
+        liveBody: () => liveServedBody.call(this, { type: singular, name: evt.name, body: evt.body, packageId: replacedPackageId }),
+    });
+
     // [#26188] Is a hierarchy resolver mounted — a host fact of the same kind,
     // read here per publish and passed in so the gate stays pure.
     const hierarchyResolverMounted = this.hierarchyResolverMounted();
@@ -1012,7 +1031,7 @@ export async function judgeRuntimeAuthoringRules(
         ? isActiveWebhookThatNeverFires(await liveBodyAt.call(this, { type: singular, name: evt.name, packageId: replacedPackageId }))
         : false;
 
-    const judgeAgainst = (judgedObjects: unknown[]) => evaluateRuntimeAuthoringGate({
+    const judgeAgainst = (judgedObjects: unknown[], scope: RuntimePackageScope | undefined = packageScope) => evaluateRuntimeAuthoringGate({
         type: singular,
         name: evt.name,
         state: evt.state,
@@ -1070,8 +1089,9 @@ export async function judgeRuntimeAuthoringRules(
         // [#38649] With them the translation rule judges the `apps` family.
         ...(servedApps !== undefined ? { servedApps } : {}),
         ...(inForce !== undefined ? { servedPositions: inForce.positions } : {}),
-        ...(packageScope !== undefined ? { packageScope } : {}),
+        ...(scope !== undefined ? { packageScope: scope } : {}),
         ...(summaryJudge !== undefined ? { summaryReadRefusal: summaryJudge } : {}),
+        ...(readRefusals !== undefined ? { datasetReadRefusals: readRefusals } : {}),
         orgWallEnforced: this.orgWallEnforced(),
         // [#21476] The posture IN FORCE, for the public-form intake
         // advisory — a separate input from the requested one above, on
@@ -1126,12 +1146,22 @@ export async function judgeRuntimeAuthoringRules(
     // FIRST refusal: the one about the fields the object serves now. A body is
     // read whole by one reading or the other, never half by each.
     const foldsStorage = JUDGED_AGAINST_STORAGE_FOLD.has(singular);
-    const served = judgeAgainst(foldsStorage ? withDisabledExtensionsFolded(this.engine?.registry, objects) : objects);
+    const servedObjects = foldsStorage ? withDisabledExtensionsFolded(this.engine?.registry, objects) : objects;
+    const served = judgeAgainst(servedObjects);
     const redeclared = foldsStorage && served.error !== null
         ? withDisabledRedeclarationsFolded(this.engine?.registry, objects)
         : undefined;
     const asEnabled = redeclared !== undefined ? judgeAgainst(redeclared) : undefined;
     const verdict = asEnabled?.error === null ? asEnabled : served;
+    // [#47982] Refused for an object outside the package: the object may be the
+    // package's own draft, and the fix is then to publish it. Judged again with
+    // the names of those drafts, which reword that refusal and let nothing
+    // through. Only a write refused so pays the read.
+    if (packageScope !== undefined && verdict.error !== null
+        && (verdict.error as { issues?: readonly RuntimeAuthoringIssue[] }).issues?.some(({ rule }) => REFUSED_OUTSIDE_CLOSURE.has(rule))) {
+        const ownDraftObjects = await draftObjectNamesOf.call(this, packageScope.packageId);
+        if (ownDraftObjects.length > 0) return judgeAgainst(servedObjects, { ...packageScope, ownDraftObjects });
+    }
     // [ADR-0109 A9 G-f] A tool write's verdict lists what the publish opens to
     // AI, from the same read; and says so when the binding was not judged.
     if (singular === 'tool') {
@@ -1145,6 +1175,27 @@ export async function judgeRuntimeAuthoringRules(
         if (extra.length > 0) return { ...verdict, advisories: [...verdict.advisories, ...extra] };
     }
     return verdict;
+}
+
+/** [#47982] The refusals that name a draft of the written package as what it is (`ownDraftObjectWords` in `@objectstack/lint`). */
+const REFUSED_OUTSIDE_CLOSURE: ReadonlySet<string> = new Set(['list-view-object-outside-closure', 'page-object-outside-closure']);
+
+/**
+ * [#47982] The names of a package's objects that are still drafts. It only
+ * words a refusal already made, so a read that fails is said at `warn` and
+ * leaves the refusal as it was.
+ */
+async function draftObjectNamesOf(this: Pick<RuntimeRulesHost, 'getOverlayRepo'>, packageId: string): Promise<readonly string[]> {
+    try {
+        return (await this.getOverlayRepo().listDrafts({ type: 'object', packageId })).map((draft) => draft.name);
+    } catch (error) {
+        console.warn(
+            `[Protocol] the runtime authoring gate could not read the draft objects of package '${packageId}': `
+            + `${(error as { message?: string } | null)?.message ?? String(error)}. `
+            + `The write is still refused; the refusal does not say whether the object is a draft of that package.`,
+        );
+        return [];
+    }
 }
 
 /**
@@ -1171,7 +1222,7 @@ async function liveBodyAt(
  */
 async function liveServedBody(
     this: Pick<RuntimeRulesHost, 'engine' | 'getOverlayRepo'>,
-    write: { readonly type: 'flow' | 'connector'; readonly name: string; readonly body: unknown; readonly packageId: string | null },
+    write: { readonly type: string; readonly name: string; readonly body: unknown; readonly packageId: string | null },
 ): Promise<unknown> {
     const live = await liveBodyAt.call(this, { type: write.type, name: write.name, packageId: write.packageId });
     if (live !== undefined) return live;

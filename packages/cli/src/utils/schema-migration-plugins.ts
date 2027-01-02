@@ -19,6 +19,7 @@ import { isAppPluginLike } from './graft-runtime-hooks.js';
 import {
   createInstalledPackagesProbe,
   installLocalDoorFor,
+  sharedPackageStateFor,
   unavailableDatasource,
   uncomposedInstalledPackagesReading,
   type InstalledAppsAlone,
@@ -2305,6 +2306,13 @@ async function composeServedPlatform(input: {
   if (installDoor !== null) {
     plugins.push(composeProviderForDeclarations(installDoor));
     composedNames.push('MarketplaceInstallLocalPlugin');
+  }
+  // [#48201] And the package-state store beside it, which declares
+  // `sys_package_record` where a host's own door does not.
+  const packageState = await sharedPackageStateFor(all());
+  if (packageState !== null) {
+    plugins.push(composeProviderForDeclarations(packageState));
+    composedNames.push('SharedPackageStatePlugin');
   }
 
   // ── `serve` 5 — the capability providers: `requires` + the always-on slate ──

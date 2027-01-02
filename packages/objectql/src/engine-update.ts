@@ -71,6 +71,7 @@ import { withRowRuns } from './unit-row-runs.js';
 import { openTransactionKind } from './open-transaction.js';
 import { homeAmountsTouched, projectHomeAmounts, settleBulkHomeAmounts, type HomeAmountServing } from './home-amount-projection.js';
 import { currencyDigitsOver, roundingOf } from './stored-currency-rounding.js';
+import { currencyDecimalsOver, touchesLimitedAmount } from './validation/currency-decimals.js';
 import { projectBaseQuantitiesOntoPatch } from './base-quantity-projection.js';
 import { planComputedSteps, type Conversions } from './computed-write-steps.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
@@ -95,9 +96,9 @@ import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, 
 import { storedRowBlanks } from './declared-fields.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
-import { holdingLinks, writeMatchedRows } from './predicate-write-rows.js';
+import { writeMatchedRows } from './predicate-write-rows.js';
 import { holdReferencesFirst, referenceCheckOfUpdate, writeHoldingReferences } from './reference-row-lock.js';
-import { copyPayload, renewPreImage, storedAnswer, storedMatchedRow, storedPreImage } from './hook-stored-row.js';
+import { copyPayload, renewPreImage, renewPreImages, restoreRowIds, storedAnswer, storedMatchedRow, storedPreImage } from './hook-stored-row.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
 import { holdsOnlyFederatedAddress, withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
@@ -1235,6 +1236,7 @@ export class UpdateFacet {
        let priorRows: Record<string, unknown>[] | null = null;
        let priorRowsRead = false;
        let readPriorRows: () => Promise<Record<string, unknown>[] | null> = async () => null;
+       let matchedRowsOf: (reach: QueryAST, readOptions: DriverOptions | undefined) => Promise<Record<string, unknown>[]> = async () => [];
        let findMatchedRows: (reach: QueryAST, locked: boolean) => Promise<Record<string, unknown>[]> = async () => [];
 
        if (isPredicatePath) {
@@ -1259,7 +1261,7 @@ export class UpdateFacet {
            // [#21613] The matched rows' pre-images, shaped like the
            // by-id prior read: each per-row `afterUpdate` composes its
            // `result` from one of them, so both sides stay declared.
-           const matchedRowsOf = async (reach: QueryAST, readOptions: typeof preOpts) => rowsWithDeclaredColumnsOnly(
+           matchedRowsOf = async (reach, readOptions) => rowsWithDeclaredColumnsOnly(
              (await driver.find(object, reach, readOptions) as Record<string, unknown>[]) ?? [],
              declaredColumnSet(updateSchema),
            );
@@ -1344,6 +1346,7 @@ export class UpdateFacet {
                if (perRowBeforeHooks && rows.length > 0) {
                    await dispatchHooksExplainingWithheldReadonly(readonlyHiddenFromHooks, 'beforeUpdate',
                      () => this.dispatchPerRowBeforeHooks(object, 'beforeUpdate', rows, hookContext));
+                   restoreRowIds(rows);
                }
            }
        }
@@ -1566,7 +1569,7 @@ export class UpdateFacet {
                // [ADR-0113 D1, as amended] `'deferred'`: a clear of a field
                // required only when shown is judged by `evaluateValidationRules`
                // (both branches below), against its visibility and the prior row.
-               validateRecordInScope(updateSchema, values, 'update', 'skip', { mediaValueShapeStrict, valueShapeStrict, messages: updateMsgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues, systemWrite: opCtx.context?.isSystem === true }, 'deferred');
+               validateRecordInScope(updateSchema, values, 'update', 'skip', { mediaValueShapeStrict, valueShapeStrict, messages: updateMsgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues, systemWrite: opCtx.context?.isSystem === true, storedRow: priorRecord }, 'deferred');
            };
            // [#19887] A `readonlyWhen` predicate's `record` is the payload the
            // write STORES, so it reads each multi-valued field in its stored
@@ -2072,6 +2075,12 @@ export class UpdateFacet {
                    object, currencyFields, followCodes ? followCodes(currencyImage) : currencyImage,
                    'update', currencyPayload, hookContext.input.id, updateMsgCtx, parentCodeFieldServingOf(this._registry),
                  );
+                 // [#48129] …and, where the field asks for it, an amount has no more decimals than its currency.
+                 (await currencyDecimalsOver(
+                   currencyFields, [{ image: currencyImage, payload: currencyPayload, stored: priorRecord }],
+                   () => homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone },
+                   (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context), updateMsgCtx,
+                 ))(0);
                  // [ADR-0158 U5, Open item 9] …and on the same image, each unit
                  // code the payload writes, or rests beside a quantity it writes,
                  // is a member of the row's organization; no written quantity
@@ -2255,8 +2264,8 @@ export class UpdateFacet {
                        return priorRecord!;
                      },
                    }, async (row, options) => {
+                     renewPreImage(hookContext, coerceBooleanFields(updateSchema as any, row as any), priorRecord);
                      priorRecord = row;
-                     renewPreImage(hookContext, coerceBooleanFields(updateSchema as any, row as any));
                      parentsAtWrite.push(row);
                      await settleAndWrite(options);
                    });
@@ -2667,6 +2676,18 @@ export class UpdateFacet {
                            assertRecordCurrencyCodes(object, currencyFields, followCodes(image), 'update', currencyPayload, row?.id, updateMsgCtx, parentCodeFieldServingOf(this._registry));
                        }
                    }
+                   // [#48129] The predicate-path twin of the decimals check: every
+                   // matched row against its own currency, one refused row refuses the update.
+                   if (touchesLimitedAmount(currencyFields, currencyPayload)) {
+                       const writes = ((await readPriorRows()) ?? [])
+                         .filter((row) => row != null && typeof row === 'object')
+                         .map((row) => ({ image: { ...row, ...currencyPayload }, payload: currencyPayload, stored: row }));
+                       const assertDecimals = await currencyDecimalsOver(
+                         currencyFields, writes, () => homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone },
+                         (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context), updateMsgCtx,
+                       );
+                       writes.forEach((_, k) => assertDecimals(k));
+                   }
                    // [ADR-0158 U5, Open item 9] The predicate-path twin of the unit
                    // check: every matched row with the payload over it, one
                    // organization-unit read per organization for the whole set.
@@ -2932,19 +2953,19 @@ export class UpdateFacet {
                        driver, object, schema: updateSchema, ast, driverOptions,
                        matched: bulkPerRowRows, settled: fresh?.rows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, matchedOnly,
                        noting: { keys: summaryKeys, noted: parentsAtWrite },
+                       readAgain: matchedRowsOf, standIn: driver !== this.facade['getDriver'](object),
                        write: (reach, reachOptions) => writeNotingParents({
                          driver, schema: updateSchema, keys: summaryKeys, payload: hookContext.input.data as Record<string, unknown>, read: fresh ? [] : summaryRows?.previous ?? [],
                          target: reach, driverOptions: reachOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
-                         // [#46847] The count names no row. `updateEach` runs this on a stand-in, which holds the row and takes one write.
+                         // [#46847] The count names no row. `parentsAtWrite` holds them already where an after hook had the rows read again ([#47876]).
                          every: !fresh,
                          unmatched: 0,
-                         ...(bulkPerRowRows?.length === 1 && driver === this.facade['getDriver'](object) && {
-                           compare: async (links: Readonly<Record<string, unknown>>) =>
-                             await driver.updateMany!(object, holdingLinks(reach, links), hookContext.input.data as Record<string, unknown>, reachOptions) || undefined,
-                         }),
                        }, (target, options) => driver.updateMany!(object, target, hookContext.input.data as Record<string, unknown>, options)),
                      }));
                      result = outcome.result;
+                     if (outcome.written && bulkPerRowRows) {
+                       renewPreImages(outcome.written, outcome.written.map((row) => coerceBooleanFields(updateSchema as any, row as any)), bulkPerRowRows);
+                     }
                      bulkPerRowRows = outcome.written;
                      if (summaryRows) summaryRows.next = [...summaryRows.previous, ...parentsAtWrite].map((row) => ({ ...row, ...hookContext.input.data as Record<string, unknown> }));
                    }

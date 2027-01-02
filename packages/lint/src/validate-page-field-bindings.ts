@@ -691,8 +691,9 @@ interface PageBlockFieldSlots {
 
 const when = (test: (props: AnyRec, holder: AnyRec) => boolean): SlotGrade =>
   (props, holder) => (test(props, holder) ? 'refused' : 'unused');
+const layoutOf = (props: AnyRec) => strName(props.type) ?? 'grid';
 /** A list view reads some settings only in the layout it draws. */
-const inLayout = (...types: string[]) => when((props) => types.includes(strName(props.type) ?? 'grid'));
+const inLayout = (...types: string[]) => when((props) => types.includes(layoutOf(props)));
 /** Several slots of one grade. */
 const all = (grade: SlotGrade, slots: string): Record<string, SlotGrade> =>
   Object.fromEntries(slots.split(' ').map((slot) => [slot, grade]));
@@ -724,7 +725,22 @@ const lineLink: SlotGrade = (props) => (props.mode === 'edit' && props.recordId 
  * style, or none (a dropdown), leaves the tabs undrawn and their filters unread.
  */
 const drawsTabs = (props: AnyRec) => isRec(props.userFilters) && props.userFilters.element === 'tabs';
-const tabFilterIn = (...types: string[]) => when((props) => types.includes(strName(props.type) ?? 'grid') && drawsTabs(props));
+
+const SEARCHING_LAYOUTS = ['kanban', 'calendar', 'gantt', 'timeline', 'gallery'];
+const TABBED_LAYOUTS = [...SEARCHING_LAYOUTS, 'map', 'timesheet', 'tree'];
+const groupsRows = (props: AnyRec) => isRec(props.grouping) && Array.isArray(props.grouping.fields) && props.grouping.fields.length > 0;
+
+/**
+ * [#46918] An embedded grid draws its tabs and its search box only when it
+ * groups its rows. Ungrouped it draws neither, and a tab it
+ * does not draw is not its to read by (#47996).
+ */
+const tabFilter = when((props) => drawsTabs(props)
+  && (layoutOf(props) === 'grid' ? groupsRows(props) : TABBED_LAYOUTS.includes(layoutOf(props))));
+/** A grid's `userActions.search: false` takes its search box away. */
+const searchField = when((props) => (layoutOf(props) === 'grid'
+  ? groupsRows(props) && !(isRec(props.userActions) && props.userActions.search === false)
+  : SEARCHING_LAYOUTS.includes(layoutOf(props))));
 
 /** An inline line column: a computed one names no field of the child. */
 const lineColumn: SlotGrade = (_props, column) => (column.computed === true || column.expr !== undefined ? undefined : 'unused');
@@ -788,9 +804,8 @@ export const PAGE_BLOCK_FIELD_SLOTS: Readonly<Record<string, PageBlockFieldSlots
     slots: {
       ...all('refused', 'columns filter'),
       ...all(inLayout('grid'), 'grouping.fields grouping.fields[].orderBy'),
-      // An embedded grid draws no toolbar, so it searches and switches tabs nowhere.
-      searchableFields: inLayout('kanban', 'calendar', 'gantt', 'timeline', 'gallery'),
-      'userFilters.tabs[].filter': tabFilterIn('kanban', 'calendar', 'gantt', 'timeline', 'gallery', 'map', 'timesheet', 'tree'),
+      searchableFields: searchField,
+      'userFilters.tabs[].filter': tabFilter,
       ...all('unused', 'userFilters.fields columns[].summary.field columns[].prefix.field rowColor.field hiddenFields fieldOrder'),
       ...all('unused', 'gallery.coverField gallery.titleField gallery.visibleFields'),
       ...CALENDAR, ...GANTT, ...TIMELINE, ...MAP, ...TREE,

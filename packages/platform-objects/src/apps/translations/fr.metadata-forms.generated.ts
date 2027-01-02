@@ -176,6 +176,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Champ de montant",
         helpText: "Le champ de l'enfant (numérique ou devise) que le tableau totalise sous ses lignes, dans les formulaires du parent et l'état de modification de la page d'enregistrement. Non défini : aucun total. Autorisé uniquement avec Liste associée."
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "Motif de modification pendant l'approbation",
+        helpText: "Une approbation verrouille l'enregistrement et ses lignes maître-détail, mais pas les lignes d'un tableau lié par un champ de recherche. Si c'est voulu ici, indiquez pourquoi : la vérification affiche alors votre motif sous forme de note au lieu d'un avertissement. Ce champ ne verrouille rien. Toute personne pouvant lire la définition de l'objet peut lire ce texte. Autorisé uniquement avec Liste associée."
+      },
       "fieldGroups.collapse": {
         label: "Réduire",
         helpText: "Indique si la section peut être réduite. Le formulaire de saisie applique le réglage tel quel. Sur la page d’enregistrement par défaut, le lecteur peut réduire chaque groupe titré ; le réglage n’y fixe que l’état initial : Collapsed commence réduit, les autres ouverts. Non défini : non.",
@@ -594,6 +598,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "sharing.controlledByParent.writeRequiresMasterRead": {
         label: "La lecture du maître suffit pour écrire",
         helpText: "Activé : toute personne pouvant lire le maître peut insérer, mettre à jour et supprimer des lignes de détail, dans la mesure où les autorisations propres du détail, la sécurité au niveau des lignes et la sécurité au niveau des champs le permettent. Désactivé (par défaut) : toute écriture d’un détail nécessite un accès en modification à son maître. Ne l’activez pas avec « Le propriétaire peut modifier », que cette option couvre déjà."
+      },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "Dans l’entreprise de l’enregistrement",
+        helpText: "Pour un groupe d’entreprises qui partagent l’enregistrement principal. Activé : parmi ceux qui peuvent lire l’enregistrement principal, une ligne de détail n’est lue que par les personnes dont les postes leur donnent cet objet dans l’entreprise de la ligne, et par son propriétaire. « Tout afficher » ou la portée d’enregistrements 'org' sur cet objet lève cette limite. Désactivé (par défaut) : quiconque peut lire l’enregistrement principal lit toutes les lignes de détail. Ne change rien tant que l’organisation a moins de deux entreprises."
       },
       access: {
         label: "Accès",
@@ -4229,7 +4237,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "body.capabilities": {
         label: "Capacités",
-        helpText: "Ce que le script peut utiliser : api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append ou calendar.read."
+        helpText: "Ce que le script peut utiliser : api.read, api.write, api.transaction, crypto.uuid, log, email.send, activity.append, calendar.read ou notification.send."
       },
       "body.memoryMb": {
         label: "Limite de mémoire (Mo)",

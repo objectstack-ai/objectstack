@@ -60,7 +60,7 @@ export {
   WIDGET_FILTER_FIELD_NOT_INCLUDED,
   WIDGET_SORTBY_UNSELECTED,
 } from './validate-widget-bindings.js';
-export type { WidgetBindingFinding, WidgetBindingSeverity } from './validate-widget-bindings.js';
+export type { DatasetReadRefusal, WidgetBindingFinding, WidgetBindingSeverity } from './validate-widget-bindings.js';
 
 // [#16354] The authoring-time leg of the aggregate × field-type contract
 // (director ruling, decision batch #59: "both legs, table in spec"). Exported
@@ -1003,6 +1003,8 @@ export type { PageVariableFinding } from './validate-page-variables.js';
 export {
   validatePagePredicateBounds,
   PAGE_PREDICATE_OVER_BUDGET,
+  // #47847 — and one the engine refuses on every evaluation.
+  PAGE_PREDICATE_NEVER_EVALUATES,
 } from './validate-page-predicate-bounds.js';
 export type { PagePredicateBoundsFinding } from './validate-page-predicate-bounds.js';
 

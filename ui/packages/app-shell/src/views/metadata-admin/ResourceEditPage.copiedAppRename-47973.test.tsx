@@ -34,6 +34,8 @@ const itemOf = (locale: 'en' | 'zh-CN'): Body => ({
 
 const srv = vi.hoisted(() => ({
   page: {} as Record<string, any>,
+  /** The published version of whatever is read. */
+  version: 'v1',
   translations: [] as Array<Record<string, any>>,
   refuse: null as string | null,
   /** What the read of the translations waits for. */
@@ -52,7 +54,7 @@ const mockClient = vi.hoisted(() => {
     listDrafts: vi.fn(async () => []),
     layered: vi.fn(async (type: string, name: string) => {
       const doc = held(type, name);
-      return doc ? { code: null, overlay: copy(doc), effective: copy(doc), editable: true } : { code: null, overlay: null, effective: null };
+      return doc ? { code: null, overlay: copy(doc), effective: copy(doc), overlayVersion: srv.version, editable: true } : { code: null, overlay: null, effective: null };
     }),
     getDraft: vi.fn(async () => null),
     get: vi.fn(async () => null),
@@ -101,6 +103,7 @@ const realActionPreview = getMetadataPreview('action');
 
 beforeEach(() => {
   srv.page = { ...PAGE };
+  srv.version = 'v1';
   srv.translations = [itemOf('en'), itemOf('zh-CN')];
   srv.refuse = null;
   srv.reading = null;
@@ -190,6 +193,32 @@ describe('an item renamed on its page in an app installed as a copy (objectstack
     srv.refuse = null;
     await save();
     await waitFor(() => expect(items()).toEqual(['page/home', 'translation/crm_zh_cn']), { timeout: 8000 });
+  });
+
+  it.each([
+    ['ours', 'Start', false],
+    ['theirs', 'Welcome', false],
+    ['theirs', 'Welcome', true],
+  ])('renamed by somebody else since it was opened, and the author takes %s: the name and its translation are %s, the translation refused first: %s (ADR-0171 D5)', async (answer, label, refused) => {
+    const input = await open('en');
+    srv.page = { ...PAGE, label: 'Welcome', template: 'wide' };
+    srv.version = 'v2';
+    rename(input, 'Start');
+    await save();
+    fireEvent.click(await screen.findByTestId('live-clash-cancel', undefined, { timeout: 8000 }));
+    await waitFor(() => expect(screen.queryByTestId('live-clash-dialog')).toBeNull());
+    expect(items()).toEqual([]);
+    if (refused) srv.refuse = 'translation';
+    await save();
+    fireEvent.click(await screen.findByTestId(`live-clash-${answer}`, undefined, { timeout: 8000 }));
+    if (refused) {
+      await screen.findByText(/the translation was refused/, undefined, { timeout: 8000 });
+      srv.refuse = null;
+      await save();
+    }
+    await waitFor(() => expect(items()).toEqual(['page/home', 'translation/crm_en']), { timeout: 8000 });
+    expect(srv.saves[0]!.body).toEqual({ ...PAGE, label, template: 'wide' });
+    expect(srv.saves[1]!.body.pages.home.label).toBe(label);
   });
 
   it.each(['en', 'zh-CN'])('CONTROL: an app with no stored translation is saved as before (%s)', async (language) => {

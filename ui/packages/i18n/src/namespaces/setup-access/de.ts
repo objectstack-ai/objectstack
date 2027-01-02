@@ -683,6 +683,7 @@ const de = {
           approval: "eine Genehmigung dazu wartet auf {{person}}", queue: "{{person}} ist Mitglied der Warteschlange, in der er liegt",
           parent: "er folgt einem anderen Datensatz, und dieser entscheidet, wer ihn {{op}} kann",
           readMissing: "{{person}} hat das Recht, ihn zu {{op}}, aber nicht das Recht, ihn anzusehen; geben Sie auch dieses Recht",
+          otherCompany: "Datensätze dieser Art bleiben in ihrem eigenen Unternehmen, und keine Position, die {{person}} das Ansehen erlaubt, umfasst das Unternehmen dieses Datensatzes",
           others: "über das Unternehmen kann {{person}} nur Datensätze von Unternehmen {{companies}} {{op}}, und durch nichts anderes kann diese Person diesen Datensatz {{op}}",
           noCompany: "für {{person}} zählt kein Unternehmen, und durch nichts anderes kann diese Person ihn {{op}}", nothing: "durch nichts kann {{person}} ihn {{op}}",
           ruleUnnamed: "eine Freigaberegel öffnet ihn für {{person}}", other: "eine andere Zugriffseinstellung öffnet ihn für {{person}}",
@@ -1220,7 +1221,7 @@ const de = {
         celOptionalRead: "„{{reference}}“ ist ein optionaler Lesezugriff, der möglicherweise keinen Wert liefert. {{operator}} lässt sich darauf nicht direkt anwenden.",
         celOptionalNullTest: "Schreiben Sie {{nullTest}}.",
         celOptionalGuard: "Sie können zuerst prüfen, ob ein Wert vorhanden ist: {{guarded}}. Setzen Sie den ursprünglichen Ausdruck in die Klammern und ersetzen Sie darin {{reference}} durch {{plain}}.",
-        celOptionalDefault: "Sie können einen Standardwert angeben: {{defaulted}}. Er gilt nur, wenn kein Wert vorhanden ist, nicht, wenn das Feld null enthält.",
+        celOptionalDefault: "Sie können einen Standardwert angeben: {{defaulted}}. Er gilt, wenn kein Wert vorhanden ist, und auch, wenn das Feld null enthält.",
       },
     },
     sharingRule: {

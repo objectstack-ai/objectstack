@@ -27,6 +27,7 @@ import '@objectstack/spec/security';
 import '@objectstack/lint';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '@objectstack/metadata-core';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -200,7 +201,7 @@ beforeEach(() => {
   writes.readSetForDraft.mockImplementation(async (_client: unknown, _name: string, _pkg: string, type = 'permission') =>
     read(type === 'position' ? 'position' : 'set'),
   );
-  writes.saveSetDraft.mockResolvedValue({ kind: 'saved', pin: { ifMatch: 'v2' } });
+  writes.saveSetDraft.mockImplementation(async (_client: unknown, target: { body: unknown }) => ({ kind: 'saved', pin: { ifMatch: 'v2' }, body: target.body }));
   writes.deleteAccessItem.mockResolvedValue({ kind: 'saved', pin: null });
   writes.discardSetDraft.mockResolvedValue({ kind: 'saved', pin: null });
 });

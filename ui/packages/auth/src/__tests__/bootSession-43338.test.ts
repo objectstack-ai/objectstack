@@ -3,7 +3,7 @@
  * over the real client and one stubbed `fetch`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BOOT_SESSION_BUDGET_MS, readBootSession, SESSION_TRY_TIMEOUT_MS } from '../bootSession';
+import { askBootSessionNow, BOOT_SESSION_BUDGET_MS, type BootSessionWait, readBootSession, SESSION_TRY_TIMEOUT_MS } from '../bootSession';
 import { createAuthClient, TokenStorage } from '../createAuthClient';
 import type { AuthClient } from '../types';
 
@@ -45,6 +45,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   TokenStorage.clear();
 });
 
@@ -97,5 +98,40 @@ describe('readBootSession (objectstack#43338)', () => {
     expect(await readBootSession({ getSession } as unknown as AuthClient, () => false)).toBeNull();
     expect(getSession).toHaveBeenCalledTimes(1);
     expect(TokenStorage.get()).toBe('tok');
+  });
+
+  // objectstack#48244
+  it('reports offline only when the try failed AND the browser is offline, then the silent minute', async () => {
+    TokenStorage.set('tok');
+    vi.stubGlobal('navigator', { onLine: false });
+    const { client } = clientOver({ status: 503 });
+    const reports: unknown[] = [];
+    const read = readBootSession(client, () => false, (failure) => reports.push(failure));
+    await settle(read, 0);
+    expect(reports).toEqual([{ kind: 'offline' }]);
+    vi.stubGlobal('navigator', { onLine: true });
+    expect(await settle(read, BOOT_SESSION_BUDGET_MS)).toBeNull();
+    expect(reports[1]).toBeNull();
+    expect(reports.at(-1)).toEqual({ kind: 'notAnswering', seconds: 55 });
+  });
+
+  it('a browser that says offline while the server answers reports nothing', async () => {
+    TokenStorage.set('tok');
+    vi.stubGlobal('navigator', { onLine: false });
+    const { client } = clientOver({ status: 200, body: SESSION });
+    const report = vi.fn();
+    expect(await settle(readBootSession(client, () => false, report), 0)).toMatchObject({ user: { id: 'u_1' } });
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('asked to hurry, it asks at once and starts a fresh minute', async () => {
+    TokenStorage.set('tok');
+    const { client, asks } = clientOver({ status: 503 });
+    const wait: BootSessionWait = {};
+    const read = readBootSession(client, () => false, undefined, wait);
+    expect(await settle(read, 50_000)).toBe('pending');
+    askBootSessionNow(wait);
+    expect(await settle(read, 50_000)).toBe('pending');
+    expect(asks.map((a) => a.at / 1000).slice(-9)).toEqual([50, 51, 53, 57, 65, 73, 81, 89, 97]);
   });
 });

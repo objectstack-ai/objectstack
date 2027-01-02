@@ -64,7 +64,7 @@ import {
   type RecordEditSession,
 } from '@object-ui/plugin-form';
 import { useOccSave } from '@object-ui/plugin-form/core';
-import { UploadInFlightNotice, amountRefusals, isUntouchedNewRow } from '@object-ui/fields';
+import { UploadInFlightNotice, amountRefusals, isUntouchedNewRow, refusedLinesText } from '@object-ui/fields';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -535,9 +535,10 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       labelOf: (name) => fieldLabel(objectName, name, fields?.[name]?.label || name),
       t,
     });
-    if (refused) {
+    const refusedLines = bodyTablesEditable ? handles.flatMap((h) => h.refusedAmounts()) : [];
+    if (refused || refusedLines.length > 0) {
       inline.setFieldErrors(refused);
-      inline.setError(Object.values(refused).join('; '));
+      inline.setError([...Object.values(refused ?? {}), ...(refusedLines.length > 0 ? [refusedLinesText(refusedLines, t)] : [])].join('; '));
       return;
     }
     const tables = bodyTablesEditable

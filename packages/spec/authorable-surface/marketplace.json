@@ -189,6 +189,7 @@
     "marketplace/TemplateManifest:preview",
     "marketplace/TemplateManifest:publisher [RETIRED]",
     "marketplace/TemplateManifest:readmePath",
+    "marketplace/TemplateManifest:releaseNotesPath",
     "marketplace/TemplateManifest:scaffold [RETIRED]",
     "marketplace/TemplateManifest:skills [RETIRED]",
     "marketplace/TemplateManifest:solutionType",

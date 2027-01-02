@@ -55,7 +55,9 @@ set -euo pipefail
 #   Dropping the inherited value is the whole fix: pnpm recomputes its own
 #   global config path from configDir either way, so nothing pnpm needs is lost,
 #   and npm falls back to its own default global config while keeping
-#   $HOME/.npmrc — where release.yml writes NPM_TOKEN — as the user config.
+#   $HOME/.npmrc as the user config. (No token is in either: npm publishes with
+#   the identity GitHub gives the job, from the ACTIONS_ID_TOKEN_REQUEST_*
+#   variables, which this keeps.)
 #   Forcing npm_config_userconfig instead does NOT work: the nested pnpm
 #   recomputes it and overrides whatever we export.
 unset npm_config_globalconfig NPM_CONFIG_GLOBALCONFIG

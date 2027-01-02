@@ -51,7 +51,7 @@ import type {
 import type { FieldMaskingRule } from '@objectstack/spec/data';
 import type { CustomSharingModel } from '@objectstack/spec/data';
 import {
-  controlledByParentMasterOf, controlledByParentWriteRequiresMasterRead, declaredSharingModel, defaultVisibilityOf,
+  controlledByParentMasterOf, controlledByParentWithinRecordCompany, controlledByParentWriteRequiresMasterRead, declaredSharingModel, defaultVisibilityOf,
   isCustomSharingModel, isOwnerAnchorUnprovable,
 } from '@objectstack/spec/data';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
@@ -1630,6 +1630,26 @@ function nullMasterReferenceOf(
 }
 
 /**
+ * [#48183] The object and id of the record `record` follows, where `object`
+ * holds its rows to their own company beside that (`withinRecordCompany`);
+ * `undefined` for any other object, and for a record that names no master.
+ */
+function masterOfCompanyHeld(
+  deps: Pick<ExplainEngineDeps, 'ql'>,
+  object: string,
+  record: Record<string, unknown> | null | undefined,
+): { object: string; id: string } | undefined {
+  if (record == null) return undefined;
+  let schema: any;
+  try { schema = deps.ql?.getSchema?.(object) ?? null; } catch { schema = null; }
+  if (!controlledByParentWithinRecordCompany(schema)) return undefined;
+  const master = controlledByParentMasterOf(schema?.fields);
+  const reference = master && schema.fields[master.field]?.reference;
+  const id = master && record[master.field];
+  return typeof reference === 'string' && id != null ? { object: reference, id: String(id) } : undefined;
+}
+
+/**
  * [ADR-0055] The record-grained writes whose verdict on a `controlled_by_parent`
  * record the master-detail write check decides: every write step 2.8 of the
  * write path runs that check on (the guard of step 2.8 in `security-plugin.ts`)
@@ -2618,9 +2638,29 @@ async function applyRecordAttribution(
   const delegatorComposed = context?.onBehalfOf?.userId != null
     ? " (on this on-behalf-of read, the delegator's read scope is composed in as well)"
     : '';
+  // [#48183] The door withholds the record from a principal who reads the one
+  // it follows: what keeps it is the company. Asked of the same door, for the
+  // master, and only where the object declares that rule. Acting on somebody's
+  // behalf two principals are asked at once, and no one cause is named.
+  const withheld = masterReadOrFault === true
+    || (masterOrFault !== undefined && masterOrFault !== DEPENDENCY_FAULT && masterOrFault.outcome === 'unresolvable' && masterOrFault.reason === 'record_not_found');
+  const companyHeldUnder = withheld && context?.onBehalfOf?.userId == null
+    ? masterOfCompanyHeld(deps, object, record as Record<string, unknown>)
+    : undefined;
+  const otherCompany = companyHeldUnder !== undefined && deps.recordAbsentToCaller !== undefined
+    && (await settle(deps.recordAbsentToCaller(companyHeldUnder.object, companyHeldUnder.id, context))) === false;
+  const otherCompanyRefusal = otherCompany
+    ? {
+        outcome: 'excluded' as const,
+        detail: `${isRead ? MASTER_READ_DERIVED : MASTER_DERIVED}, and the object holds its records to their own company ` +
+          "(sharing.controlledByParent.withinRecordCompany): the principal reads the master, and the record's company is not one " +
+          'reached by the posts that give them the read of this object, nor do they own the record. ' +
+          (isRead ? 'The record is reported NOT visible, as the read door answers.' : 'The write answers as for an id that names no record.'),
+      }
+    : undefined;
   const masterReadRefusal: { outcome: ExplainRecordAttribution['outcome']; detail: string } | undefined =
     masterReadOrFault === true
-      ? {
+      ? otherCompanyRefusal ?? {
           outcome: 'excluded',
           detail: nullMasterFk !== undefined
             ? `${MASTER_READ_DERIVED} when it names one, and it names none: its master reference '${nullMasterFk}' ` +
@@ -2660,7 +2700,7 @@ async function applyRecordAttribution(
     : undefined;
   // One master leg per verb: the write check for a by-id write, the read
   // door's master scope for a read. At most one of the two is ever asked.
-  const masterLegRefusal = masterRefusal ?? masterReadRefusal;
+  const masterLegRefusal = (masterRefusal && otherCompanyRefusal) ?? masterRefusal ?? masterReadRefusal;
   // The sharing call THIS operation's row verdict rests on: the read filter for
   // a read (the sharing middleware ANDs it into every find), the per-record gate
   // for a write (the middleware gates every by-id write on it). Either one
@@ -3073,6 +3113,7 @@ async function applyRecordAttribution(
       visible,
       decided: refusedAtRow && masterLegRefusal ? 'parent' : (refusedAtRow ? !businessRowAdmits : visible && !authoredRowWriteAdmits) ? 'row' : 'other',
       followsParent: followsParent && nullMasterReferenceOf(deps, object, record as Record<string, unknown>) === undefined,
+      otherCompany,
       owns: ownerIsMe,
       byDefault: viaOwnCompany === 'company' ? 'own_company' : baselineAdmitsRow && !followsParent ? 'everyone' : null,
       rowRule: recordLayer1 != null,

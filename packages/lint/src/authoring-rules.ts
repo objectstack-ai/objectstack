@@ -103,7 +103,7 @@ import { validateFunctionalCompleteness } from './validate-functional-completene
 import { validateManagedApiMethods } from './validate-managed-api-methods.js';
 import { transferCascadeFindings } from './validate-transfer-cascades.js';
 import { validateViewContainers } from './validate-view-containers.js';
-import { validateWidgetBindings } from './validate-widget-bindings.js';
+import { validateWidgetBindings, type DatasetReadRefusal } from './validate-widget-bindings.js';
 import { validateAppNavigationPresent, validateObjectShellReach } from './validate-app-shell-reach.js';
 import { validateDatasetMeasureAggregates } from './validate-dataset-measure-aggregates.js';
 import { datasetRecordModeMeasureFindings } from './validate-dataset-record-mode-measures.js';
@@ -586,6 +586,14 @@ export interface AuthoringRuleContext {
    * `validateObjectReferences`.
    */
   undeclaredFieldTargets?: ReadonlyMap<string, string>;
+  /**
+   * [#48246] The datasets the written item newly binds and its reader is
+   * refused, by name, as the dataset doors' own resolution answers (ADR-0150
+   * D3). Set by the runtime publish gate on a `dashboard`, `report`, `view` or
+   * `object` write, only when there is one. Read by `validateWidgetBindings`
+   * and, through the reference-integrity suite, by `validateChartBindings`.
+   */
+  datasetReadRefusals?: ReadonlyMap<string, DatasetReadRefusal>;
   /**
    * [#46695] Set by the runtime gate on an `object_extension` write only: the
    * written package's own published extension of the target, which the write
@@ -1318,7 +1326,8 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     source: 'packages/lint/src/validate-widget-bindings.ts',
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['dashboard'],
-    run: (stack) => validateWidgetBindings(stack),
+    run: (stack, ctx) =>
+      validateWidgetBindings(stack, ctx.datasetReadRefusals ? { datasetReadRefusals: ctx.datasetReadRefusals } : {}),
   },
   // #16354 — the AUTHORING-TIME leg of the aggregate × field-type contract
   // (director ruling, decision batch #59, 2026-09-06: "both legs, table in
@@ -2863,8 +2872,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // commands and its next save is refused at the page door. It first shipped
   // as an advisory; the amended standing ruling for post-GA narrowings
   // (「甲」, record 6303865025) ships a narrowing no ADR-0087 conversion can
-  // carry now, as a BREAKING minor. Page-local, so the per-write snapshot is
-  // the whole input.
+  // carry now, as a BREAKING minor. #47847 added the second finding: a source
+  // the engine refuses on every evaluation. Page-local, so the per-write
+  // snapshot is the whole input.
   {
     name: 'validatePagePredicateBounds',
     tier: 'gating',

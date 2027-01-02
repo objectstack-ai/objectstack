@@ -1447,7 +1447,7 @@ continuity levers on the same request. All are `POST
 | Verb | Route | Who | Effect |
 |:---|:---|:---|:---|
 | `approve` / `reject` | `/approve` `/reject` | pending approver | Records the decision (finalizes per `behavior`). Accepts `comment` (a reject's reason — required at every human door, see below), `attachments`, and — when the node declares `decisionOutputs` — structured `outputs` handed to the flow as `<nodeId>.<key>` variables. |
-| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. An administrator who holds no slot and names no `from` hands over every pending slot, and the new approver's one approval finishes the step. A flow does the same with the [`approval_reassign` step](#reassign-step). |
+| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. A `from` that names nobody waiting on the request is refused for them too, `409 INVALID_STATE`, and the approvers stay as they are: reload the request and choose again. An administrator who holds no slot and names no `from` hands over every pending slot, and the new approver's one approval finishes the step. A flow does the same with the [`approval_reassign` step](#reassign-step). |
 | `revise` (send back) | `/revise` | pending approver | Ends this round as **`returned`**, unlocks the record for rework. Not through an OAuth-delegated agent: see below. |
 | `request-info` | `/request-info` | pending approver | Asks the submitter for more info; the request **stays pending**. `comment` required. |
 | `remind` | `/remind` | submitter | Nudges the pending approvers (publishes a notification topic). |
@@ -1656,8 +1656,10 @@ Before you use it:
 - **`from` names who is waiting now.** When a delegate stands in for an approver
   who is out of office, or somebody reassigned the request by hand, the field's
   old value is not waiting, and the step answers `from_not_waiting`.
-- **Writing `pending_approvers` directly does not reassign a request.** Use this
-  step, or the action.
+- **An app does not write a request directly.** An update of
+  `sys_approval_request` by a flow, a hook, an action body or a job that runs as
+  the system is refused with `403 PERMISSION_DENIED`, whatever field it writes,
+  `pending_approvers` included. Use this step, or the action.
 
 ### Acting on requests in the console
 
@@ -2043,6 +2045,10 @@ before its `valid_from` (on `valid_until`), and a `delegate_id` equal to the
 window. A row stored with either shape before this check existed stays inert:
 correct its dates or its delegate (an organization owner or administrator can
 also delete it).
+
+An empty `valid_until` lasts until somebody ends the delegation, so the console's
+form asks before it saves one, and says whose new approvals go to whom and from
+when. The data API does not ask.
 
 A delegation belongs to the organization it is created in, and reroutes only the
 approvals opened in that organization; a request's organization is its record's.

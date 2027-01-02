@@ -46,6 +46,7 @@ export interface EveryRecordHost {
   computeLayeredRlsFilter: SecurityPlugin['computeLayeredRlsFilter'];
   controlledByParentChainRefusal: SecurityPlugin['controlledByParentChainRefusal'];
   declaresControlledByParent: SecurityPlugin['declaresControlledByParent'];
+  detailCompanyPart: SecurityPlugin['detailCompanyPart'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
   resolveCbpRelation: SecurityPlugin['resolveCbpRelation'];
   resolveDelegatorForContext: SecurityPlugin['resolveDelegatorForContext'];
@@ -106,6 +107,10 @@ export async function canReadEveryRecord(
     // No master, a chain that turns in a circle or one past the depth bound:
     // the read door returns no record.
     if (!relation || this.controlledByParentChainRefusal(objectName, relation) !== null) return false;
+    // [#48183] A detail held to its own company keeps the other companies' rows back.
+    for (const leg of legs) {
+      if ((await this.detailCompanyPart(objectName, leg.context, leg.sets)) !== null) return false;
+    }
     // A record under no master (an optional reference left empty) is read by a
     // holder of View All on the detail, and by its owner alone otherwise.
     if (relation.optional && !legs.every((leg) => this.permissionEvaluator.hasSuperuserReadBypass(objectName, leg.sets))) {

@@ -176,6 +176,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "金额字段",
         helpText: "这张表在各行下方合计的子对象字段（数字或货币字段），用于父记录的表单和记录页的编辑状态。未设置：不显示合计。只能与「相关列表」一起使用。"
       },
+      "fieldGroups.detailEditableWhilePendingReason": {
+        label: "审批期间可改的理由",
+        helpText: "审批会锁定记录和它的主从子表行，但不锁定通过查找字段关联的表格行。如果这是有意的，在这里写明理由：相应的检查会把警告改成一条引用该理由的说明。它本身不锁定任何内容。能读取对象定义的人都能看到这段文字。只能与「相关列表」一起使用。"
+      },
       "fieldGroups.collapse": {
         label: "折叠",
         helpText: "该分区能否折叠。录入表单按设置执行；默认记录页上读者可以折叠每个有标题的分组，因此那里只决定初始状态：collapsed 先收起，其余先展开。未设置：none。",
@@ -594,6 +598,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "sharing.controlledByParent.writeRequiresMasterRead": {
         label: "可读父记录即可写入",
         helpText: "开启：凡能读取父记录的人，都可以在子对象自身的权限、行级安全和字段级安全允许的范围内，新增、更新和删除子记录。关闭（默认）：子记录的每一次写入都需要对其父记录的编辑权限。不要与“所有者可编辑”同时开启，本开关已涵盖它。"
+      },
+      "sharing.controlledByParent.withinRecordCompany": {
+        label: "限本公司",
+        helpText: "适用于几家公司共用父记录的集团。开启：能读取父记录的人当中，只有岗位在该子记录所属公司给了本对象读取权限的人，以及子记录的所有者，才能读取这条子记录。在本对象上有「查看全部」或记录范围 'org' 的人不受此限。关闭（默认）：能读取父记录的人可以读取它的全部子记录。组织不足两家公司时没有任何影响。"
       },
       access: {
         label: "访问策略",
@@ -4229,7 +4237,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "body.capabilities": {
         label: "能力",
-        helpText: "脚本可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append 或 calendar.read。"
+        helpText: "脚本可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append、calendar.read 或 notification.send。"
       },
       "body.memoryMb": {
         label: "内存上限（MB）",

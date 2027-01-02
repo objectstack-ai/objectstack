@@ -416,6 +416,7 @@
     "api/ApproveAiPendingActionFailureDetails:pendingAction",
     "api/ApproveAiPendingActionResponse:result",
     "api/ApproveAiPendingActionResponse:status",
+    "api/AssembledInstalledPackage:defaultDatasourceNotFollowed",
     "api/AssembledInstalledPackage:enabled",
     "api/AssembledInstalledPackage:errorMessage",
     "api/AssembledInstalledPackage:installedAt",

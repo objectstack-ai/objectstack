@@ -347,12 +347,14 @@ describe('[ADR-0149 D2] the stdio bridge\'s dataset members', () => {
     expect(executor.queryDataset).toHaveBeenCalledWith(input, PRINCIPAL);
     expect(bound.at(-1).maxQueryLimit).toBe(9);
     expect(await bound[0].loadDatasets(PRINCIPAL)).toEqual(SAVED);
+    expect(await bound[0].loadDatasetsAsWritten(PRINCIPAL)).toEqual(SAVED);
   });
 
   it('reads the metadata service on a host with no merged read', async () => {
     const { deps, service, bound, metadataService } = stdioHarness(undefined);
     createStdioDataBridge({ ...deps, datasetTools: service }).datasetToolDefinitions!();
     expect(await bound[0].loadDatasets(PRINCIPAL)).toEqual(SAVED);
+    expect(await bound[0].loadDatasetsAsWritten(PRINCIPAL)).toEqual(SAVED);
     expect(metadataService.list).toHaveBeenCalledWith('dataset');
   });
 });

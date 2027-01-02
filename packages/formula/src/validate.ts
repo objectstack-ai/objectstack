@@ -1955,9 +1955,10 @@ function operatorOf(node: CelAstNode): { symbol: string; operands: readonly unkn
  * trailer. Every spelling named passes this check and evaluates, taken word for
  * word, `…` being the author's expression with the plain read in it; so the
  * parentheses, and a ternary where the guarded expression may be no boolean (a
- * `value`, or the result of a `map()`). The wording says what `.orValue()` does
- * NOT cover: the checks accept `record.?a.orValue(0) > 1`, and it faults on a
- * stored null.
+ * `value`, or the result of a `map()`). [#47965] The default is given by
+ * `coalesce()`, for a missing key and a stored null alike. `.orValue()` alone
+ * answers for the missing key only, so `record.?a.orValue(0) > 1` faults on a
+ * stored null, and the null-guard check refuses it.
  *
  * At a site that compiles to a query filter neither `has()` nor `.orValue()`
  * lowers, so the plain read is the only way out, named where the condition
@@ -2019,7 +2020,7 @@ function optionalReadHint(
       spellings.push({ reference: written });
       break;
     }
-    const withDefault = `${optional}.orValue(<default>)`;
+    const withDefault = `coalesce(${optional}.orValue(null), <default>)`;
     const defaulted = `\`${withDefault}\``;
     if (filterCompiled) {
       const rewritten = printCelAst(plainReads(tree));
@@ -2057,8 +2058,7 @@ function optionalReadHint(
             ? `Write the plain read \`${plain}\` behind its guard: ${guarded}, with the ${isValue ? 'expression' : 'condition'} ` +
               'in the parentheses. Or give '
             : 'Give ') +
-          `the optional read a default, ${defaulted}: the default stands in only where the value is missing, so a ` +
-          `stored null still reaches \`${symbol}\`.`);
+          `the optional read a default, ${defaulted}: the default stands in where the value is missing or null.`);
     }
   }
   return { text: sentences.join(' '), operator: symbol, reads: spellings };

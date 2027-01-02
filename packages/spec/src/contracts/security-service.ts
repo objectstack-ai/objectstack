@@ -1020,7 +1020,10 @@ export type ControlledByParentWriteDenialLeg =
  * - `master_detail_relation_missing`: the object declares `controlled_by_parent`
  *   and has no `master_detail` relation to derive access from. A metadata
  *   defect (`422 INVALID_METADATA`).
- * - `record_not_found`: the record `(object, recordId)` does not exist
+ * - `record_not_found`: the record `(object, recordId)` does not exist, or the
+ *   object, or a `controlled_by_parent` master above it, holds its rows to
+ *   their own company (`sharing.controlledByParent.withinRecordCompany`,
+ *   #48183) and the principal does not read this one
  *   (`404 RECORD_NOT_FOUND`). This is the addressed record, not its master. A
  *   missing master row is not one of these outcomes: where the master governs
  *   its own rows the legs judge it as they judge any master row, and where it
@@ -2144,7 +2147,11 @@ export interface ISecurityService {
    * master, as the update gets, and `deny` on `object_permission` or
    * `row_level_security` for one who cannot (see
    * {@link ControlledByParentWriteDenialLeg}). On an on-behalf-of context each
-   * principal is asked the read, the agent and then the delegator. This member exposes that check
+   * principal is asked the read, the agent and then the delegator. Where the
+   * detail or a master above it declares
+   * `sharing.controlledByParent.withinRecordCompany: true` (#48183), a row the
+   * principal does not read is answered as one that does not exist, whichever
+   * of the rules above would have admitted the write. This member exposes that check
    * to code outside the write path, such as a gate on a record's attachments or
    * comments that must judge the record as its own update is judged. It adds no
    * verdict: every outcome it resolves with is one the check already reaches,

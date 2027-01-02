@@ -56,6 +56,8 @@ export interface RecordStory {
   readonly visible: boolean;
   /** The record follows another one, and names it. */
   readonly followsParent: boolean;
+  /** [#48183] `parent`, and the person reads the record it follows: its company is what keeps it from them. */
+  readonly otherCompany?: boolean;
   readonly owns: boolean;
   /** What the object's default visibility opens for this operation. */
   readonly byDefault: 'everyone' | 'own_company' | null;
@@ -191,6 +193,7 @@ async function scopeReason(host: ExplainStoryHost, story: RecordStory, held: Hel
 /** The one reason, in the order the report credits them; `undefined` where another layer decided. */
 async function reasonOf(story: RecordStory, scope: () => Promise<Reason | undefined>): Promise<Reason | undefined> {
   const [share] = story.shares;
+  if (story.decided === 'parent' && story.otherCompany) return { kind: 'other_company' };
   if (story.decided === 'parent') return { kind: story.followsParent ? 'parent' : 'none' };
   if (story.decided === 'other') return undefined;
   if (!story.visible) return { kind: 'none' };
@@ -208,7 +211,7 @@ async function reasonOf(story: RecordStory, scope: () => Promise<Reason | undefi
  * the sets of that way. Where none does, the write's own refusal stands.
  */
 function unreadReason({ unread, visible }: RecordStory, write: Reason | undefined): Reason | undefined {
-  if (!visible || write?.kind === 'parent') return write;
+  if (!visible || write?.kind === 'parent' || write?.kind === 'other_company') return write;
   if (unread !== 'row') return undefined;
   const { permissionSets, scope, oneOf } = write ?? {};
   return { kind: 'read_missing', ...(scope ? { scope } : {}), ...(permissionSets ? { permissionSets } : {}), ...(oneOf ? { oneOf } : {}) };

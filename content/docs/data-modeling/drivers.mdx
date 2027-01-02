@@ -842,6 +842,13 @@ itself: the engine refuses it on every verb. A hook or an action holds records
 with `lockRows` alone, and that read waits; see
 [Holding a record without changing it](/docs/automation/hooks#holding-a-record-without-changing-it).
 
+Turso in remote mode has no row locks and declares neither option. With
+`shortTransactions: true` it declares `supports.lockRowsInShortTransaction`
+instead: an open short transaction keeps every other writer of the database
+waiting, so the engine answers `lockRows` inside one and refuses it anywhere else
+(`NOT_IMPLEMENTED`, 501). This was measured on the libSQL server `sqld` 0.24.32;
+that Turso Cloud does the same is inferred.
+
 ```typescript
 const trx = await driver.beginTransaction();
 const rows = await driver.find(

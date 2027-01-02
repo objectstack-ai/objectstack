@@ -59,6 +59,14 @@ reload: the menu, lists, records, forms and dashboards of the app, and the edito
 somebody typed there and did not save stays, and such a form or editor shows the change once its
 input is saved or taken back. On a server in production, open the page again.
 
+When somebody saves an item that changed on the server since they opened it, in Studio or in an
+app's [design mode](/docs/build-without-code), the two are put together by the rules that `os sync`
+merges by, and a message says what came in. They are asked which side counts only where both
+changed the same place. Nothing is stored before they answer, so somebody who goes on editing
+leaves no draft behind to stop the next sync. Where the two contradict each other, such as a field
+that one removed and the other uses, the server refuses the save, and a message says what else the
+save held.
+
 It needs no address and no sign-in while `os dev` runs in the project. For another server, see
 [Which server, and whose key](#which-server-and-whose-key).
 

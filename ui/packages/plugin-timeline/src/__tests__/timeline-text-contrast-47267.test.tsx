@@ -213,6 +213,21 @@ describe('the text around the bars and on the plain timelines (objectstack#47967
     });
   });
 
+  it.each(THEMES)('reads the end date and the count beside a group name in the $theme theme (objectstack#39768)', ({ dark }) => {
+    const { container } = render(
+      <TimelineRenderer
+        schema={{
+          type: 'timeline',
+          variant: 'vertical',
+          items: [{ startDate: '2024-01-15', endDate: '2024-02-20', title: 'Kick-off', group: 'Website' }],
+        } as any}
+      />,
+    );
+    for (const el of [container.querySelector('time')!.lastElementChild!, screen.getByText('1')]) {
+      expect(contrastOf(el, { dark, hover: false }), el.textContent!).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('keeps the light theme as it was: a white name column under a near-white header', () => {
     drawBar('default');
     const light = { dark: false, hover: false };

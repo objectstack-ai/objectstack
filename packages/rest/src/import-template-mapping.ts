@@ -131,10 +131,14 @@ export function mappingTemplateColumns(
         ...plain, howToFill: text.split(targets.map(named), separator),
         // One cell fills several fields, so each description says whose it is.
         description: fields.flatMap((f, i) => (f!.description === undefined ? [] : [`${named(targets[i]!)}: ${f!.description}`])).join('\n') || undefined,
-        example: fields.every((f) => f!.example !== undefined) ? fields.map((f) => String(f!.example)).join(separator) : undefined,
+        // An app's example that holds the separator would be cut in two.
+        example: fields.every((f) => f!.example !== undefined)
+          ? fields.map((f) => String(f!.standInExample !== undefined && String(f!.example).includes(separator) ? f!.standInExample : f!.example)).join(separator)
+          : undefined,
       };
     } else if (transform === 'join') {
-      own = { ...plain, howToFill: text.join(named(targets[0]!), importMappingEntrySources(entry), separator) };
+      // The app's example is the whole value, and each of these columns holds a part of it.
+      own = { ...plain, example: base.standInExample ?? base.example, howToFill: text.join(named(targets[0]!), importMappingEntrySources(entry), separator) };
     } else if (targets[0] !== base.field) {
       const part = targets[0]!.slice(base.field.length + 1);
       own = { ...plain, howToFill: text.addressPart, example: TEMPLATE_READER_CLAIMS.address.parts.find(([name]) => name === part)?.[1] };

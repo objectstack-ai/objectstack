@@ -129,6 +129,9 @@ export const DriverOptionsSchema = lazySchema(() => z.object({
    * `NOT_IMPLEMENTED` (501) when the object's driver lacks the bit or the
    * object is on a datasource no engine transaction covers,
    * `PRECONDITION_REQUIRED` (428) when no transaction reaches that driver.
+   * A driver without row locks may declare
+   * `DriverCapabilities.lockRowsInShortTransaction` instead: the request is then
+   * kept inside an open short transaction and refused (501) anywhere else.
    *
    * The engine sends it for a caller's held read, and on its own account for
    * the rows of some writes: `DriverCapabilities.lockRows` lists them. One
@@ -227,6 +230,11 @@ const capRemoved = (key: string, mechanism: string) =>
  *   sends the lock request, for a caller's held read and for the reads of its
  *   own writes that `DriverCapabilities.lockRows` lists, only when the bit is
  *   set and the read runs inside a transaction.
+ * - `lockRowsInShortTransaction` — opt-IN for the same request on a driver that
+ *   has no row locks and only short transactions: the engine sends a caller's
+ *   held read when the bit is set and a short transaction is open, and none of
+ *   its own locked reads. A bit of its own, because `shortTransactions` says only
+ *   that one can be opened, not what it holds.
  * - `skipLockedRows` — opt-IN for `DriverOptions.skipLockedRows`: code that
  *   calls a driver's `find()` itself reads it first. The engine passes the
  *   request on to no driver, and reads the bit to say in its refusal whether
@@ -541,6 +549,44 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * Optional; absence means `false`, like `batchSchemaSync`.
    */
   lockRows: z.boolean().optional().describe('`find()` honours `DriverOptions.lockRows` inside a transaction: no other writer changes a returned row behind the transaction (it waits, or one side fails) (absence = false: the engine sends no lock request)'),
+
+  /**
+   * An open short transaction (`beginShortTransaction()`) of this driver holds
+   * what its `find()` reads, although the driver has no row locks.
+   *
+   * Declared only beside `shortTransactions`, and only by a driver that leaves
+   * `lockRows` off. The promise: from the first statement of the short
+   * transaction until it ends, no other writer changes anything in the
+   * database, and a `find()` inside it answers the latest committed rows. So
+   * the rows a read returns are held, together with every other row.
+   *
+   * What the promise does not say:
+   *
+   * - It starts with the transaction's first statement, not when
+   *   `beginShortTransaction()` returns. A value read before that may be out of
+   *   date. Read it again inside, with `lockRows`.
+   * - It can end early: at the driver's time limit (5 seconds on the libSQL
+   *   remote transport), or when the server drops the transaction. Every later
+   *   statement and the commit are refused then, and nothing is stored. A call
+   *   to another service made meanwhile is not undone.
+   * - It does not include `skipLockedRows`. With one lock for the whole
+   *   database, nothing tells which row another writer holds.
+   *
+   * What the engine does with it: a caller's held read (`ReadLockOptions`) is
+   * answered when a transaction that covers the object's driver is open.
+   * Otherwise it is refused, `NOT_IMPLEMENTED` (501). So is one in a transaction
+   * that a `before*` write hook opened itself, because that transaction ends
+   * before the hook's save is written. The locked reads the engine makes on its
+   * own account read `lockRows` and stay off: most of them also run where no
+   * short transaction is open.
+   *
+   * Measured for `driver-turso` in remote mode against `sqld` 0.24.32: a second
+   * writer, of the row that was read or of another one, waited until the
+   * transaction ended. That Turso Cloud does the same is inferred, not measured.
+   *
+   * Optional; absence means `false`, like `batchSchemaSync`.
+   */
+  lockRowsInShortTransaction: z.boolean().optional().describe('An open short transaction holds what `find()` reads, with the rest of the database, on a driver without row locks; declared only beside `shortTransactions` (absence = false: a held read is refused)'),
 
   /**
    * This driver's `find()` honours `DriverOptions.skipLockedRows` beside

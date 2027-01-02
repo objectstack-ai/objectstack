@@ -62,6 +62,9 @@ const type = (name: string, value: string) => {
   fireEvent.blur(input(name)!);
 };
 const hint = (name: string) => document.querySelector(`[data-field="${name}"]`)?.textContent?.includes('Set automatically when saved.');
+const refusal = (name: string) => !!document.querySelector(`[data-field="${name}"]`)?.textContent?.includes('is required');
+/** The required mark, as the control tells it. */
+const marked = (name: string) => input(name)?.getAttribute('aria-required') === 'true';
 const submit = () => fireEvent.submit(document.querySelector('form') as HTMLFormElement);
 
 /** Every "unsaved changes" verdict a form reported, by whichever channel its layout has. */
@@ -308,7 +311,8 @@ describe('a wizard', () => {
   });
 
   it('keeps a value typed over a default, and one cleared on purpose, across a step boundary', async () => {
-    const { ds } = mount({ formType: 'wizard', sections: STEPS });
+    const optionalDate = { ...QUOTE, fields: { ...QUOTE.fields, quote_date: { ...QUOTE.fields.quote_date, required: false } } };
+    const { ds } = mount({ formType: 'wizard', sections: STEPS }, makeDS(optionalDate));
     await waitFor(() => expect(shown('valid_until')).toBe('2027-01-24'));
     type('quote_date', '');
     type('valid_until', '2027-09-09');
@@ -320,5 +324,119 @@ describe('a wizard', () => {
     const sent = ds.create.mock.calls[0][1];
     expect(sent.valid_until).toBe('2027-09-09');
     expect(sent).not.toHaveProperty('quote_date');
+  });
+
+  it('refuses at the end a required default emptied on a step left without its check (objectstack#47129)', async () => {
+    const { ds } = mount({ formType: 'wizard', allowSkip: true, sections: STEPS });
+    await waitFor(() => expect(shown('quote_date')).toBe('2026-12-24'));
+    type('quote_date', '');
+    fireEvent.click(screen.getByRole('button', { name: /two/i }));
+    await waitFor(() => expect(input('months')).toBeTruthy());
+    submit();
+    await waitFor(() => expect(input('quote_date')).toBeTruthy());
+    expect([shown('quote_date'), marked('quote_date')]).toEqual(['', true]);
+    expect(ds.create).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: does not ask for the default of a step nobody opened', async () => {
+    const steps = [{ name: 's1', label: 'One', fields: ['name'] }, { name: 's2', label: 'Two', fields: ['quote_date'] }, { name: 's3', label: 'Three', fields: ['months'] }];
+    const { ds } = mount({ formType: 'wizard', allowSkip: true, sections: steps });
+    await waitFor(() => expect(input('name')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /three/i }));
+    await waitFor(() => expect(input('months')).toBeTruthy());
+    submit();
+    await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('a required field whose default the form works out (objectstack#47129)', () => {
+  const FIELDS = {
+    name: { type: 'text', label: 'Name' },
+    base: { type: 'text', label: 'Base', defaultValue: 'b' },
+    ready: { type: 'text', label: 'Ready' },
+    req: { type: 'text', label: 'Req', required: true, defaultValue: cel("'x-' + record.base") },
+    req_when: { type: 'text', label: 'Req when', requiredWhen: "record.ready == 'yes'", defaultValue: cel("'w-' + record.base") },
+    optional: { type: 'text', label: 'Optional', defaultValue: cel("'o-' + record.base") },
+    empty: { type: 'text', label: 'Empty', required: true, defaultValue: cel("record.base == 'full' ? 'e' : null") },
+    stamp: { type: 'datetime', label: 'Stamp', required: true, defaultValue: 'NOW()' },
+  };
+  const SCHEMA = { name: 'quote', fields: FIELDS };
+  const sections = [{ name: 'all', label: 'All', fields: Object.keys(FIELDS) }];
+
+  describe.each(LAYOUTS)('%s create form', (_name, layout) => {
+    const open = async (schema: Record<string, unknown> = {}) => {
+      const result = mount({ ...layout, ...('sections' in layout ? { sections } : {}), ...schema }, makeDS(SCHEMA));
+      await waitFor(() => expect(shown('optional')).toBe('o-b'), { timeout: 5000 });
+      return result;
+    };
+
+    it('is marked, and a save with it emptied is refused; the value it opened with saves', async () => {
+      const { ds } = await open();
+      expect(marked('req')).toBe(true);
+      type('req', '');
+      expect(marked('req')).toBe(true);
+      expect(hint('req')).toBe(false);
+      submit();
+      await waitFor(() => expect(refusal('req')).toBe(true));
+      expect(ds.create).not.toHaveBeenCalled();
+      type('req', 'mine');
+      expect(marked('req')).toBe(true);
+      submit();
+      await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(1));
+      expect(ds.create.mock.calls[0][1]).toMatchObject({ req: 'mine' });
+    });
+
+    it('follows `requiredWhen` the same way', async () => {
+      const { ds } = await open();
+      expect(marked('req_when')).toBe(false);
+      type('ready', 'yes');
+      await waitFor(() => expect(marked('req_when')).toBe(true));
+      type('req_when', '');
+      submit();
+      await waitFor(() => expect(refusal('req_when')).toBe(true));
+      expect(ds.create).not.toHaveBeenCalled();
+      type('ready', 'no');
+      await waitFor(() => expect(refusal('req_when')).toBe(false));
+    });
+
+    it('CONTROL: optional, worked out to nothing, or the server\'s: not marked, left out of the save', async () => {
+      const { ds } = await open();
+      type('optional', '');
+      expect([marked('optional'), marked('empty'), marked('stamp')]).toEqual([false, false, false]);
+      expect([hint('optional'), hint('empty'), hint('stamp')]).toEqual([true, false, true]);
+      submit();
+      await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(1));
+      const sent = ds.create.mock.calls[0][1];
+      expect(sent).toMatchObject({ req: 'x-b' });
+      for (const name of ['optional', 'empty', 'stamp']) expect(sent).not.toHaveProperty(name);
+    });
+  });
+
+  it('keeps the mark over a value the caller opened the form with', async () => {
+    mount({ initialValues: { req: 'theirs' } }, makeDS(SCHEMA));
+    await waitFor(() => expect(shown('req')).toBe('theirs'));
+    expect(marked('req')).toBe(true);
+  });
+
+  it('takes the refusal back when the default can no longer be worked out', async () => {
+    const { ds } = mount({}, makeDS({ name: 'quote', fields: { base: FIELDS.base, req: { ...FIELDS.req, defaultValue: cel("record.base == 'b' ? 'x' : null") } } }));
+    await waitFor(() => expect(shown('req')).toBe('x'));
+    type('req', '');
+    submit();
+    await waitFor(() => expect(refusal('req')).toBe(true));
+    type('base', 'c');
+    await waitFor(() => expect(refusal('req')).toBe(false));
+    expect(marked('req')).toBe(false);
+    expect(ds.create).not.toHaveBeenCalled();
+  });
+
+  it('keeps the rule a form view restates over an optional field', async () => {
+    const { ds } = mount({ sections: [{ name: 'all', fields: ['name', { field: 'optional', required: true }, 'base'] }] }, makeDS(SCHEMA));
+    await waitFor(() => expect(shown('optional')).toBe('o-b'));
+    expect(marked('optional')).toBe(true);
+    type('optional', '');
+    submit();
+    await waitFor(() => expect(refusal('optional')).toBe(true));
+    expect(ds.create).not.toHaveBeenCalled();
   });
 });

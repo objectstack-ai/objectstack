@@ -32,7 +32,7 @@
  */
 
 import type { EnclosingWhen } from './validate-null-guards.js';
-import { insertFaultingPreviousReads, previousProvenRowOn } from './validate-hook-condition-scope.js';
+import { insertFaultingPreviousReads, previousProvenRowOn, previousReadWithDefault } from './validate-hook-condition-scope.js';
 
 /** The write contexts a rule runs on: `events`, `['insert', 'update']` when absent (`validation.zod.ts`). */
 function ruleEvents(rule: Record<string, unknown>): string[] {
@@ -71,8 +71,8 @@ export function validationRuleInsertPreviousMessage(
     : 'the insert is rejected as unevaluable';
   const remedy = events.includes('update')
     ? `Guard it so the insert never reads it: \`previous != null && ${first} …\` (false on an insert), ` +
-      `\`previous == null || …\` (true on an insert), or read it optionally ` +
-      `(\`${first.replace(/^previous\./, 'previous.?')}.orValue(DEFAULT)\`). ` +
+      `\`previous == null || …\` (true on an insert), or read it with a default ` +
+      `(\`${previousReadWithDefault(first)}\`). ` +
       `\`${first} != null\` is not a guard there: it reads through the null too.`
     : 'On `insert` alone `previous` is always null, so the read can never hold: test `record` alone, or run ' +
       "the rule on `events: ['update']`.";

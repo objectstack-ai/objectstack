@@ -125,11 +125,13 @@ a sharing rule opens it:
 | `sharing_rule` | a sharing rule opens it. `rule` names the rule, and carries `withinRecordCompany` when the rule stays within the record's company. Its label and this need a person asking who may read the rule |
 | `approval`, `queue` | a pending approval waits on them, or they are a member of the queue the record sits in |
 | `parent` | the record follows another record, and that one decides, whether it lets the person do it or refuses |
+| `other_company` | refused: the person reads the record it follows, and the object [keeps its records to their own company](/docs/permissions/group-of-companies#a-detail-kept-to-its-own-company), which is not one their posts reach |
 | `read_missing` | refused: a way to write covers the record, but the person cannot read it, and a write takes both. Give the right to read. `permissionSets` and `scope` name what covers it for the write |
 | `none` | refused: nothing lets the person do it |
 
 Where several ways open a record, one is named. A record that follows another
-is `parent`, or `approval` where a pending approval opens it. Any other record
+is `parent`, or `approval` where a pending approval opens it, or `other_company`
+where its company alone keeps it back. Any other record
 names the owner first, then the default visibility, then a share, a sharing
 rule, an approval or a queue, then View All, and a record scope last.
 

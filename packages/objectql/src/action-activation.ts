@@ -90,12 +90,15 @@
 import {
     InMemoryMetadataActivationStore,
     METADATA_ACTIVATION_TABLE,
+    MetadataActivationClusterSync,
     ObjectStoreMetadataActivationStore,
+    type MetadataActivationClusterLogger,
     type MetadataActivationRow,
     type MetadataActivationStore,
     type MetadataActivationStoreEngine,
     type MetadataActivationWriteOptions,
 } from '@objectstack/core';
+import type { IPubSub } from '@objectstack/spec/contracts';
 import { describeTurnedOffPackagedItem } from '@objectstack/types';
 
 /**
@@ -188,7 +191,9 @@ export class ObjectStoreActionActivationStore extends ObjectStoreMetadataActivat
  * Every dispatch door already resolves a declaration, gates on ADR-0066 D4 and
  * loads the subject record; adding a datasource round-trip to each invocation
  * would make the off-switch cost proportional to traffic. The projection is
- * written from exactly two places — {@link hydrate} (boot, from the ledger) and
+ * written from exactly two places — {@link hydrate} (from the ledger, at boot and
+ * whenever another replica may have switched something:
+ * {@link attachCluster}) and
  * {@link setActive} (which writes the durable row FIRST and updates the set only
  * after that write returns) — so it cannot drift into being an independent,
  * process-local off-switch, which is the env-wide toggle leak's mechanism ADR-0126 §7.2 retires.
@@ -208,10 +213,12 @@ export class ActionActivationProjection {
     private readonly disabled = new Map<string, string | undefined>();
     private store: ActionActivationStore | null = null;
     /**
-     * The last switch under way: settles, and never rejects, once it is done;
-     * absent while none is. {@link setActive} takes its turn behind it.
+     * The last switch or ledger read under way: settles, and never rejects,
+     * once it is done; absent while none is. {@link inTurn} queues behind it.
      */
     private lastSwitch: Promise<void> | undefined;
+    /** The link to the other replicas' projections; absent until {@link attachCluster}. */
+    private cluster: MetadataActivationClusterSync | undefined;
 
     /** Attach the durable ledger. Hosts call this at start(), after ObjectQL is up. */
     attach(store: ActionActivationStore): void {
@@ -229,20 +236,27 @@ export class ActionActivationProjection {
      *
      * An empty ledger — the stock-boot case — disables nothing, which is
      * ADR-0126 §4's "an empty ledger changes nothing anywhere".
+     *
+     * The projection becomes exactly what the ledger says: an action whose row
+     * is gone is armed again. In turn with {@link setActive}, so rows read
+     * before a switch of this engine never overwrite it. A read that fails
+     * changes nothing.
      */
-    async hydrate(): Promise<string[]> {
-        if (!this.store) return [];
-        const rows = await this.store.list();
-        const off: string[] = [];
-        for (const row of rows) {
-            if (row.active) {
-                this.disabled.delete(row.name);
-                continue;
+    hydrate(): Promise<string[]> {
+        const store = this.store;
+        if (!store) return Promise.resolve([]);
+        return this.inTurn(async () => {
+            const rows = await store.list();
+            // The last row read for a name decides, as it always has.
+            const off = new Map<string, string | undefined>();
+            for (const row of rows) {
+                if (row.active) off.delete(row.name);
+                else off.set(row.name, row.packageId);
             }
-            this.disabled.set(row.name, row.packageId);
-            off.push(row.name);
-        }
-        return off;
+            this.disabled.clear();
+            for (const [name, packageId] of off) this.disabled.set(name, packageId);
+            return [...off.keys()];
+        });
     }
 
     /**
@@ -289,7 +303,8 @@ export class ActionActivationProjection {
      * commit two writes in flight in one order and answer them in the other, so
      * two opposite switches sent together would otherwise leave the row and the
      * projection on different ones. A failed switch releases the next and
-     * rejects its own caller only. Within one process; the flow twin is
+     * rejects its own caller only. Within one process ({@link cluster}
+     * tells the other replicas once both are written); the flow twin is
      * `FlowSwitchOrder` in `@objectstack/service-automation`, kept as two small
      * copies because neither package can import the other.
      */
@@ -309,18 +324,56 @@ export class ActionActivationProjection {
             );
         }
         const store = this.store;
-        const write = async (): Promise<void> => {
+        await this.inTurn(async () => {
             await store.setActive(row, options);
             if (row.active) this.disabled.delete(row.name);
             else this.disabled.set(row.name, row.packageId);
-        };
-        const outcome = this.lastSwitch === undefined ? write() : this.lastSwitch.then(write);
+            this.cluster?.announce();
+        });
+    }
+
+    /**
+     * [ADR-0126 §4] `ObjectQL.attachActionActivationPubSub`: attach a cluster
+     * pub/sub transport to the packaged-action switch. {@link setActive} then
+     * tells the other replicas, and a peer's switch makes this projection read
+     * the shared ledger again. Called by `MetadataClusterBridgePlugin` in
+     * `@objectstack/service-cluster` at `kernel:ready` (lane 7 of
+     * `content/docs/kernel/cluster.mdx` §6.2), which finds the engine's member
+     * by name, so neither package depends on the other.
+     *
+     * While attached the ledger is also read on a timer, because the bus
+     * delivers at most once: see {@link MetadataActivationClusterSync}.
+     *
+     * @param logger the engine's logger, read at call time.
+     * @returns a disposer that detaches the transport.
+     */
+    attachCluster(pubsub: IPubSub, nodeId: string, logger: () => MetadataActivationClusterLogger): () => void {
+        this.cluster ??= new MetadataActivationClusterSync({
+            metadataType: METADATA_TYPE,
+            refresh: () => this.hydrate(),
+            logger,
+        });
+        return this.cluster.attach(pubsub, nodeId);
+    }
+
+    /**
+     * `ObjectQL.resyncActionActivationPubSub`: the cluster connection came back
+     * after an outage, so the ledger is read again. A no-op until a transport
+     * is attached.
+     */
+    resyncCluster(): Promise<void> {
+        return this.cluster?.resync() ?? Promise.resolve();
+    }
+
+    /** Run `task` once every earlier one has settled; its failure reaches its own caller only. */
+    private inTurn<T>(task: () => Promise<T>): Promise<T> {
+        const outcome = this.lastSwitch === undefined ? task() : this.lastSwitch.then(task);
         const done = outcome.then(() => undefined, () => undefined);
         this.lastSwitch = done;
         void done.then(() => {
             if (this.lastSwitch === done) this.lastSwitch = undefined;
         });
-        await outcome;
+        return outcome;
     }
 
     /**

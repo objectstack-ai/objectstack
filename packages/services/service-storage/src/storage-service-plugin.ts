@@ -69,7 +69,8 @@ import {
 } from '@objectstack/observability';
 import { composedClusterDriver } from '@objectstack/service-cluster';
 import { LocalStorageAdapter } from './local-storage-adapter.js';
-import { MULTI_REPLICA_LOCAL_STORAGE_REFUSAL, refusesUnsharedLocalRoot } from './multi-replica-local-root.js';
+import { multiReplicaLocalStorageRefusal } from './multi-replica-local-root.js';
+import { resolveLocalSigningKey, type LocalSigningKey } from './local-signing-key.js';
 import type { LocalStorageAdapterOptions } from './local-storage-adapter.js';
 import { S3StorageAdapter } from './s3-storage-adapter.js';
 import type { S3StorageAdapterOptions } from './s3-storage-adapter.js';
@@ -332,6 +333,8 @@ export class StorageServicePlugin implements Plugin {
    */
   private attachmentEngine: FileAttachmentEngine | null = null;
   private metrics: MetricsRegistry = new NoopMetricsRegistry();
+  /** See {@link localSigningKey}. */
+  private resolvedSigningKey?: LocalSigningKey;
   /**
    * What the CURRENTLY installed adapter points at (#4096). Set beside every
    * adapter this plugin builds, so a settings re-read can tell "nothing
@@ -350,6 +353,16 @@ export class StorageServicePlugin implements Plugin {
     // Judged here, before any door exists: a malformed bound refuses the boot.
     const maxUploadMb = parseHostMaxUploadMb(options.maxUploadMb, 'StorageServicePlugin');
     this.options = { adapter: 'local', ...options, maxUploadMb };
+  }
+
+  /**
+   * The key every local adapter this plugin builds signs its links with —
+   * resolved once, so an adapter rebuilt on a settings change still accepts
+   * the links signed before it.
+   */
+  private localSigningKey(): LocalSigningKey {
+    this.resolvedSigningKey ??= resolveLocalSigningKey(this.options.local?.signingSecret);
+    return this.resolvedSigningKey;
   }
 
   /** Build a concrete adapter from a values map (settings-derived). */
@@ -390,6 +403,7 @@ export class StorageServicePlugin implements Plugin {
       ...(this.options.local ?? {}),
       // settings value wins over any constructor-provided local.rootDir
       rootDir,
+      signingSecret: this.localSigningKey().secret,
       metrics: this.metrics,
     } as LocalStorageAdapterOptions);
   }
@@ -409,7 +423,13 @@ export class StorageServicePlugin implements Plugin {
     } else {
       const rootDir = this.options.local?.rootDir ?? './storage';
       const basePath = this.options.basePath ?? '/api/v1/storage';
-      initial = new LocalStorageAdapter({ rootDir, basePath, ...this.options.local, metrics: this.metrics });
+      initial = new LocalStorageAdapter({
+        rootDir,
+        basePath,
+        ...this.options.local,
+        signingSecret: this.localSigningKey().secret,
+        metrics: this.metrics,
+      });
     }
     // #4096 — record what this adapter points at, so a settings re-read can
     // recognise an identical configuration instead of swapping and warning.
@@ -977,17 +997,20 @@ export class StorageServicePlugin implements Plugin {
             });
             if (!needsStorageSwap(this.target, nextTarget)) return;
             // cloud#3814: several replicas declared over the redis cluster
-            // driver may not move onto an unshared local root — the boot
-            // refuses that root (the `kernel:ready` hook below), and a settings
-            // change must not reach it either. The current adapter keeps
-            // serving; the change is not applied.
-            if (refusesUnsharedLocalRoot({
+            // driver may not move onto an unshared local root, nor onto a local
+            // adapter whose links the other replicas refuse — the boot refuses
+            // both (the `kernel:ready` hook below), and a settings change must
+            // not reach them either. The current adapter keeps serving; the
+            // change is not applied.
+            const refusal = multiReplicaLocalStorageRefusal({
               kind: nextTarget.kind,
               env: process.env,
               clusterDriver: composedClusterDriver(ctx),
-            })) {
+              signingKeyShared: this.localSigningKey().shared,
+            });
+            if (refusal) {
               ctx.logger.error(
-                `${MULTI_REPLICA_LOCAL_STORAGE_REFUSAL} The storage settings change was NOT applied: the current `
+                `${refusal} The storage settings change was NOT applied: the current `
                 + 'adapter keeps serving.',
               );
               return;
@@ -1173,22 +1196,23 @@ export class StorageServicePlugin implements Plugin {
       else ctx.logger.info(line.message);
     });
 
-    // ── cloud#3814: no unshared local root under declared replicas ─────
+    // ── cloud#3814: no local root or signing key of one replica's own ──
     // Registered after the hook above, so it runs after `applySettings` has
     // settled: the adapter in use is decided there, not in `init()` — a
     // deployment whose `storage` settings (or `OS_STORAGE_ADAPTER=s3`) select
     // S3 is constructed local and swapped at that hook. `this.target` is the
     // adapter that will serve. Thrown from `kernel:ready`, the refusal fails
     // the boot before any socket opens. A single node, any other cluster
-    // driver, the S3 adapter and a declared shared root boot as before.
+    // driver, the S3 adapter, and a declared shared root with a shared signing
+    // key boot as before.
     ctx.hook('kernel:ready', async () => {
-      if (refusesUnsharedLocalRoot({
+      const refusal = multiReplicaLocalStorageRefusal({
         kind: this.target?.kind ?? 'local',
         env: process.env,
         clusterDriver: composedClusterDriver(ctx),
-      })) {
-        throw new Error(MULTI_REPLICA_LOCAL_STORAGE_REFUSAL);
-      }
+        signingKeyShared: this.localSigningKey().shared,
+      });
+      if (refusal) throw new Error(refusal);
     });
   }
 }
