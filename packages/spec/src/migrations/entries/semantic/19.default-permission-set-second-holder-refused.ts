@@ -33,7 +33,8 @@ export const entry: SemanticMigration = {
     + 'uninstalled. A deployment where a configured package holds the name and the second holder is a set made in '
     + 'this system (in the environment, or in a package created there) does not start: the refusal names both '
     + 'holders. os migrate security-catalog-overlays lists such sets with no server running, and with --apply '
-    + 'deletes them.',
+    + 'deletes them. Before --apply, compare each set made in this system with the package\'s set of the same name: '
+    + 'after the deletion, what names the set with no package uses the package\'s set.',
   acceptanceCriteria:
     'Such an install answers 422 (NAMESPACE_CONFLICT from the registry; PLUGIN_REGISTER_FAILED at install-local) '
     + 'and such a save, publish or restore answers 422 NAMESPACE_CONFLICT, each naming the set\'s name, the package '
