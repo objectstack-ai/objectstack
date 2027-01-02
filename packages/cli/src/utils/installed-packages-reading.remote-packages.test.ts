@@ -23,6 +23,8 @@ import { packagesNotKnownHere } from './installed-packages-reading.js';
 const STUDIO = 'com.example.studio';
 const DELIVERED = 'com.example.delivered';
 const OTHER = 'com.example.other';
+/** Bound into the read, and asserted ABSENT from what the run prints (#21418). */
+const SENTINEL = 'SENTINEL-21418-BOUND-VALUE';
 const ASKED = [STUDIO, `${STUDIO}.custom`, DELIVERED, OTHER];
 
 let driver: SqlDriver;
@@ -85,6 +87,17 @@ describe('the packages sys_packages holds (#47352)', () => {
     await raw('CREATE TABLE sys_packages (id TEXT, version TEXT)');
     expect(await ask(driver)).toEqual(new Set(ASKED));
     expect(stderr()).toEqual([expect.stringMatching(/sys_packages could not be read.*no such column: manifest/)]);
+  });
+
+  it('prints the reason without a value bound into the statement', async () => {
+    await raw('CREATE TABLE sys_packages (id TEXT, version TEXT)');
+    const refusal = vi.fn<(error: unknown) => void>();
+    const execute = (sql: string, ids?: unknown[]) => driver.execute(sql, ids).catch((error: unknown) => { refusal(error); throw error; });
+    await packagesNotKnownHere({ kernel: { getService: () => undefined }, driver: remote(execute) }, [SENTINEL]);
+    // The refusal itself carries the value, so the line below is what the cut left.
+    expect(String((refusal.mock.calls[0][0] as Error).cause)).toContain(SENTINEL);
+    expect(stderr()).toEqual([expect.stringMatching(/sys_packages could not be read.*no such column: manifest/)]);
+    expect(stderr().join()).not.toContain(SENTINEL);
   });
 
   it('knows none where the driver runs no SQL', async () => {
