@@ -33,10 +33,9 @@ import { useAuth } from '@object-ui/auth';
 import { columnIdentity } from '@object-ui/core';
 import { resolveBuiltInLanguage, useObjectTranslation } from '@object-ui/i18n';
 import { loadSettingsPagesCatalogue } from '@object-ui/i18n/namespaces/settings-pages';
-import { useMetadata } from '../providers/MetadataProvider.js';
 import { resolveOrgRoleLabel, type OrgTranslate } from '../console/organizations/orgRoleLabel.js';
 import { createPreviewFormDataSource } from '../utils/previewFormDataSource.js';
-import { MEMBERSHIP_OBJECT, membershipOrganization } from './metadata-admin/organization-members.js';
+import { MEMBERSHIP_OBJECT } from './metadata-admin/organization-members.js';
 import type { ListViewPreference } from './listDraftStore.js';
 
 const USERS_OBJECT = 'sys_user';
@@ -164,10 +163,12 @@ export interface OrganizationRoleColumn {
 /** The column for the list of `objectName`; `null` on every list but the users'. */
 export function useOrganizationRoleColumn(objectName: string | undefined): OrganizationRoleColumn | null {
   const { activeOrganization } = useAuth();
-  const { objects } = useMetadata();
   const { t, language } = useObjectTranslation();
   const users = objectName === USERS_OBJECT;
-  const organizationId = users ? membershipOrganization(activeOrganization?.id, objects) : null;
+  // ⛔ Not `membershipOrganization`: it reads the whole object registry, and this
+  // runs on every object list. The plugin that serves an active organization
+  // registers its memberships too, and a read without them leaves the cells empty.
+  const organizationId = users ? activeOrganization?.id ?? null : null;
   const tRef = useRef(t);
   tRef.current = t;
   const held = useRef<{ ds: DataSource; key: string; wrapped: DataSource } | null>(null);

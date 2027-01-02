@@ -21,7 +21,6 @@ import { builtInLocales } from '@object-ui/i18n/locales';
 
 const held = vi.hoisted(() => ({
   organization: null as { id: string; name: string } | null,
-  objects: [] as Array<{ name: string }>,
 }));
 
 vi.mock('@object-ui/permissions', async (importOriginal) => {
@@ -56,8 +55,7 @@ vi.mock('@object-ui/collaboration', async (importOriginal) => ({
 vi.mock('@object-ui/react', async (importOriginal) => {
   const none: never[] = [];
   const store = {
-    apps: none, dashboards: none, reports: none, pages: none,
-    get objects() { return held.objects; },
+    apps: none, objects: none, dashboards: none, reports: none, pages: none,
     loading: false, error: null,
     refresh: async () => {}, invalidate: () => {}, ensureType: async () => [], getItem: async () => null, getItemsByType: () => [],
   };
@@ -120,7 +118,6 @@ let ds: ReturnType<typeof source>;
 
 beforeEach(() => {
   held.organization = { id: 'org1', name: 'Acme' };
-  held.objects = [{ name: 'sys_user' }, { name: 'sys_member' }];
   members = [
     { user_id: 'u_ada', organization_id: 'org1', role: 'owner' },
     { user_id: 'u_bob', organization_id: 'org1', role: 'member' },
@@ -201,23 +198,17 @@ describe('the Organization role column of Setup → Users', () => {
     expect(await row('Cy')).toHaveTextContent('cy@example.com');
   });
 
-  it('CONTROL: not drawn without an organization, where memberships are not registered, nor on the other lists', async () => {
-    const cases: Array<[string, () => void]> = [
-      ['all_users', () => { held.organization = null; }],
-      ['all_users', () => { held.organization = { id: 'org1', name: 'Acme' }; held.objects = [{ name: 'sys_user' }]; }],
-    ];
-    for (const [view, arrange] of cases) {
-      arrange();
-      render(tree('en', view));
-      await row('Ada');
-      expect(headers().join()).not.toContain('Organization role');
-      expect(ds.find.mock.calls.some(([resource]) => resource === 'sys_member')).toBe(false);
-      cleanup();
-    }
-    held.objects = [{ name: 'sys_member' }];
+  it('CONTROL: not drawn without an organization, nor on the other lists', async () => {
     render(tree('en', 'banned'));
     await row('Ada');
     expect(headers().join()).not.toContain('Organization role');
+    cleanup();
+    ds.find.mockClear();
+    held.organization = null;
+    render(tree('en', 'all_users'));
+    await row('Ada');
+    expect(headers().join()).not.toContain('Organization role');
+    expect(ds.find.mock.calls.some(([resource]) => resource === 'sys_member')).toBe(false);
   });
 });
 
