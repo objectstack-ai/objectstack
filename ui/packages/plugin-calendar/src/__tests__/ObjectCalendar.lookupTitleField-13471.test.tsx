@@ -95,11 +95,11 @@ describe('objectui#13471 — calendar titleField naming a lookup', () => {
     expect(titles).toEqual(['Acme Metals', 'Borealis Plastics']);
   });
 
-  it('a raw id string still shows as it did', async () => {
+  it('a bare id is no name: the event has its own record name (objectstack#48089)', async () => {
     const titles = await titlesFor([
       { id: 'a1', audit_no: 'AUD-1', planned_date: '2026-10-05T09:00:00Z', supplier: 'sup-001' },
     ]);
-    expect(titles).toEqual(['sup-001']);
+    expect(titles).toEqual(['AUD-1']);
   });
 
   it('an expanded object with no usable name never prints [object Object]', async () => {

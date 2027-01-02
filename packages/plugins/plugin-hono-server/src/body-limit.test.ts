@@ -15,6 +15,8 @@ import { HonoServerPlugin } from './hono-plugin';
 import {
     DEFAULT_MAX_REQUEST_BODY_BYTES,
     MAX_REQUEST_BODY_BYTES_ENV,
+    READ_BODY_WITHIN,
+    type ReadBodyWithin,
     resolveMaxRequestBodyBytes,
 } from './body-limit';
 
@@ -170,6 +172,39 @@ describe('over a real listener, a body over the limit is refused unread and a by
         });
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({ success: true, data: { where: { status: 'open' } } });
+    });
+});
+
+describe('a raw-app route reads its body under its own bound', () => {
+    const LIMIT = 1024;
+    const post = (limit: number, bytes: number, declare = true) => {
+        const server = new HonoHttpServer(0);
+        server.setMaxRequestBodyBytes(limit);
+        server.getRawApp().post('/api/v1/own-bound', async (c: any) => {
+            try {
+                const read = (c.get(READ_BODY_WITHIN) as ReadBodyWithin)(4 * LIMIT);
+                return c.json({ size: (await read!).byteLength });
+            } catch (err) {
+                return c.json({ code: (err as any).code, maxBytes: (err as any).maxBytes }, 413);
+            }
+        });
+        return server.getRawApp().request('/api/v1/own-bound', {
+            method: 'POST', body: 'x'.repeat(bytes), headers: { 'content-type': 'application/json', ...(declare ? { 'content-length': String(bytes) } : {}) },
+        });
+    };
+
+    it.each([[true], [false]])('over the limit and within the bound it is read whole, over the bound refused (length declared: %s)', async (declare) => {
+        const within = await post(LIMIT, 4 * LIMIT, declare);
+        expect([within.status, await within.json()]).toEqual([200, { size: 4 * LIMIT }]);
+        const over = await post(LIMIT, 4 * LIMIT + 1, declare);
+        expect([over.status, await over.json()]).toEqual([413, { code: 'PAYLOAD_TOO_LARGE', maxBytes: 4 * LIMIT }]);
+    });
+
+    it("an operator's limit higher than the bound holds instead", async () => {
+        const within = await post(8 * LIMIT, 8 * LIMIT);
+        expect([within.status, await within.json()]).toEqual([200, { size: 8 * LIMIT }]);
+        const over = await post(8 * LIMIT, 8 * LIMIT + 1);
+        expect([over.status, await over.json()]).toEqual([413, { code: 'PAYLOAD_TOO_LARGE', maxBytes: 8 * LIMIT }]);
     });
 });
 

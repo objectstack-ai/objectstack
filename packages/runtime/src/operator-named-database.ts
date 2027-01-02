@@ -74,17 +74,17 @@ export interface MappingRule {
     priority?: number;
 }
 
-const DEFAULT_PORTS: Record<string, string> = { postgres: '5432', mysql: '3306', mongodb: '27017' };
+const DEFAULT_PORTS: Record<string, string> = { postgres: '5432', mysql: '3306' };
 /** The URL parameters that select other tables on the same server and database. */
 const NAMESPACE_PARAMS = ['schema', 'currentSchema', 'search_path', 'options'];
 
 /**
  * WHICH database a URL names, whatever user, password, TLS or pool settings it
  * brings. `undefined` for one that has no identity to compare: a private
- * in-memory database, or a URL that does not parse.
+ * in-memory database, a retired engine, or a URL that does not parse.
  */
 function databaseIdentity(url: string | undefined): string | undefined {
-    if (!url || url.includes(':memory:') || url.startsWith('memory:')) return undefined;
+    if (!url || url.includes(':memory:') || /^(?:memory|mingo|mongodb(?:\+srv)?):/i.test(url)) return undefined;
     const file = /^(?:file|sqlite3?|wasm-sqlite):(?:\/\/(?=\/))?([^?]+)/i.exec(url);
     if (file) return `file:${resolvePath(file[1])}`;
     try {

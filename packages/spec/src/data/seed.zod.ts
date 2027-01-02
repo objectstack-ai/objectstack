@@ -237,9 +237,10 @@ export const SeedSchema = lazySchema(() => strictObject({
    * (`@objectstack/platform-objects`), the key of every keyed row an `ignore`
    * or `upsert` dataset landed, and do not insert again a recorded row that is
    * now gone. A key never recorded still lands, so a row an upgrade adds to
-   * the seed is inserted. A seed publish keeps no record, nor does a load with
-   * no `config.organizationId` and no sole organization, so the row comes back
-   * on those. The deliberate re-seed —
+   * the seed is inserted, unless the organization purged the sample data of
+   * the installed package the seed came with. A seed publish keeps no record,
+   * nor does a load with no `config.organizationId` and no sole organization,
+   * so the row comes back on those. The deliberate re-seed —
    * `seed-replayer(organizationId, { reseed: true })`, or the installed
    * package's sample-data reseed — inserts every missing row whatever the
    * record says.

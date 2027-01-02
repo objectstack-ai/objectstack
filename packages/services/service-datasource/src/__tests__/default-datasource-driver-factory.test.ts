@@ -17,12 +17,10 @@ import {
   missingSqliteWasmDriverMessage,
   SQLITE_WASM_DRIVER_INSTALL_COMMAND,
   SQLITE_WASM_DRIVER_PACKAGE,
-  missingMongodbDriverMessage,
-  MONGODB_DRIVER_INSTALL_COMMAND,
-  MONGODB_DRIVER_PACKAGE,
 } from '../default-datasource-driver-factory.js';
 import { isUnbuiltWorkspaceFailure, missingOptionalDriverPackage } from '../connect-failure-remedy.js';
 import { MissingDriverPackageError } from '../missing-driver-package-error.js';
+import { MOVE_FROM_MONGODB_URL, RetiredDatabaseDriverError, retiredDatasourceDriverMessage } from '../retired-database-driver.js';
 // [#23184] The first load of what the drivers stand on is paid HERE, at module
 // load, and not inside the first clocked case: clocked windows measure
 // behaviour, never loading (AGENTS.md, Build & Test; the clocked-window rule of
@@ -34,12 +32,7 @@ import { MissingDriverPackageError } from '../missing-driver-package-error.js';
 // clocked wall on a 4 vCPU dev container, against about 0.1 s of round trip.
 // `driver-sql` (knex, which `driver-sqlite-wasm` builds on) is the next
 // 0.5-1.3 s. The module cache hands the drivers these same instances, so
-// nothing a case runs is different. Three drivers are deliberately NOT listed:
-// `driver-memory`, whose every module binding is a ruled census entry
-// (`check:driver-memory-census`), and `driver-mongodb`, which this package's
-// tests resolve through `dist/` only from the factory, so a test-file import
-// would be a new unaliased artifact import (`check:test-source-alias`); each
-// still loads in its first case (0.2-0.5 s once core is loaded). And ⛔
+// nothing a case runs is different. One driver is deliberately NOT listed, ⛔
 // `driver-turso`, because the turso missing-package case below stages its
 // absence WITHOUT `vi.resetModules()`, so the factory's own lazy import must be
 // that package's first. The `sqlite-wasm` absence case resets the module
@@ -135,96 +128,42 @@ describe('createDefaultDatasourceDriverFactory — mysql construction', () => {
   });
 });
 
-// #4083 — the `memory` id built a bare `new InMemoryDriver()`, inheriting the
-// driver's THEN-default `persistence: 'auto'` (#4065 has since made that default
-// `false`, so this suite now pins the factory's own guarantee rather than a
-// correction to the driver's): in Node a file adapter at the
-// RELATIVE, process-global path `.objectstack/data/memory-driver.json`. So a
-// "memory" datasource flushed its store into the server's CWD at teardown and
-// reloaded it on the next boot, and every memory pool in the process aliased the
-// same file. That is what made the ADR-0062 D1 federated-read acceptance read 2
-// rows on a clean checkout and 2×N on the Nth run.
-describe('createDefaultDatasourceDriverFactory — memory construction (#4083)', () => {
-  const STATE_DIR = join(process.cwd(), '.objectstack');
-
-  // Nothing here may write to the CWD. Asserting that directory's absence is the
-  // point, so clear it on both sides: a leftover from another test file would
-  // make this pass for the wrong reason, and a failure that DID create it must
-  // not leak into the next run (that leak is the very bug under test).
-  const clearState = () => { try { rmSync(STATE_DIR, { recursive: true, force: true }); } catch { /* noop */ } };
-  beforeAll(clearState);
-  afterAll(clearState);
-
-  async function pool(spec: { name?: string; config?: Record<string, unknown> } = {}) {
-    const handle: any = await factory().create({
-      driver: 'memory',
-      config: spec.config ?? {},
-      ...(spec.name ? { name: spec.name } : {}),
-    });
-    const driver = handle.driver ?? handle;
-    expect(driver?.constructor?.name).toMatch(/InMemoryDriver$/);
-    await handle.connect?.();
-    return { handle, driver };
-  }
-
-  it('is ephemeral: a pool writes nothing to disk and a restart starts empty', async () => {
-    const first = await pool({ name: 'ext' });
-    await first.driver.bulkCreate('ext_note', [{ id: 'n1', title: 'first' }, { id: 'n2', title: 'second' }]);
-    expect(await first.driver.find('ext_note', {})).toHaveLength(2);
-    // Teardown is where the file adapter flushed. It must produce no file…
-    await first.handle.disconnect?.();
-    expect(existsSync(STATE_DIR)).toBe(false);
-
-    // …and the next boot of the SAME datasource must not inherit those rows.
-    const second = await pool({ name: 'ext' });
-    try {
-      expect(await second.driver.find('ext_note', {})).toEqual([]);
-    } finally {
-      await second.handle.disconnect?.();
+// Both ids keep a config contract, so a stored row still reads with its
+// credentials withheld, and neither opens a database: `create` is where every
+// door that connects ends up. `supports` stays true for them, or a caller that
+// asks it first would answer "no driver for this id" and never say what to use.
+describe('createDefaultDatasourceDriverFactory — a retired driver is refused by name', () => {
+  const SECRET = 'fixture-secret';
+  it.each([
+    ['mongodb', { url: `mongodb://app:${SECRET}@db.internal:27017/app` }],
+    ['mongo', { url: `mongodb://app:${SECRET}@db.internal:27017/app` }],
+    ['MongoDB', { host: 'db.internal', database: 'app', password: SECRET }],
+    ['memory', {}],
+    ['inmemory', {}],
+    ['mingo', { persistence: 'file' }],
+  ])('%s: the refusal says what to use instead and repeats nothing from the config', async (driver, config) => {
+    expect(factory().supports(driver)).toBe(true);
+    const raised = await Promise.resolve(factory().create({ name: 'orders', driver, config }))
+      .then(() => undefined, (e: unknown) => e);
+    expect(raised).toBeInstanceOf(RetiredDatabaseDriverError);
+    const { message } = raised as Error;
+    expect(message).toBe(retiredDatasourceDriverMessage({ name: 'orders', driver }));
+    expect(message).toContain(`Datasource 'orders' (driver: ${driver})`);
+    if (/mongo/i.test(driver)) {
+      expect(message).toContain('PostgreSQL or MySQL');
+      expect(message).toContain(MOVE_FROM_MONGODB_URL);
+    } else {
+      expect(message).toContain("config: { filename: ':memory:' }");
     }
+    expect(message).not.toMatch(/fixture-secret|db\.internal|npm install/);
   });
 
-  it('gives two memory datasources independent stores', async () => {
-    const a = await pool({ name: 'ext_a' });
-    const b = await pool({ name: 'ext_b' });
-    try {
-      await a.driver.create('ext_note', { id: 'a1', title: 'only-in-a' });
-      expect(await a.driver.find('ext_note', {})).toHaveLength(1);
-      expect(await b.driver.find('ext_note', {})).toEqual([]);
-    } finally {
-      await a.handle.disconnect?.();
-      await b.handle.disconnect?.();
+  it('loads neither driver package on the way', async () => {
+    for (const pkg of ['@objectstack/driver-mongodb', '@objectstack/driver-memory']) {
+      const raised = await raiseWithPackageAbsent(pkg, { driver: pkg.replace('@objectstack/driver-', ''), name: 'orders' });
+      expect((raised as Error).message).toContain('no longer supports');
+      expect((raised as Error).message).not.toContain('Cannot find package');
     }
-  });
-
-  it("honors the datasource's own memory config (previously dropped entirely)", async () => {
-    const { handle, driver } = await pool({
-      name: 'seeded',
-      config: { initialData: { ext_note: [{ id: 'seed', title: 'from-config' }] }, strictMode: true },
-    });
-    try {
-      const rows = (await driver.find('ext_note', {})) as Array<{ title?: string }>;
-      expect(rows.map((r) => r.title)).toEqual(['from-config']);
-    } finally {
-      await handle.disconnect?.();
-    }
-  });
-
-  it('scopes an OPT-IN persistence destination to the datasource, not the process', async () => {
-    // The one white-box assertion here, and deliberately so: what needs pinning
-    // is the destination handed to the driver, and the alternative (letting two
-    // pools actually write) means writing into the repo checkout's CWD.
-    const { handle, driver } = await pool({ name: 'warehouse', config: { persistence: 'file' } });
-    const persistence = (driver as { config: { persistence: { type?: string; path?: string; key?: string } } }).config.persistence;
-    expect(persistence.type).toBe('file');
-    expect(persistence.path).toBe(join('.objectstack', 'data', 'memory-warehouse.json'));
-    expect(persistence.key).toBe('objectstack:memory-db:warehouse');
-    // Author-supplied destinations are theirs — never rewritten.
-    const explicit = await pool({ name: 'warehouse', config: { persistence: { type: 'file', path: join(tmpdir(), 'os-4083-explicit.json') } } });
-    expect((explicit.driver as { config: { persistence: { path?: string } } }).config.persistence.path)
-      .toBe(join(tmpdir(), 'os-4083-explicit.json'));
-    await handle.disconnect?.();
-    await explicit.handle.disconnect?.();
   });
 });
 
@@ -393,25 +332,6 @@ describe('createDefaultDatasourceDriverFactory — legacy config spellings are n
     }
   }, 30_000);
 
-  it('mongo: `uri`/`user` are ignored — the URL is composed from canonical keys only', async () => {
-    const handle: any = await factory().create({
-      driver: 'mongo',
-      config: { uri: 'mongodb://legacy.internal:27017/legacy', database: 'events', user: 'legacy' },
-    });
-    const driver: any = handle.driver ?? handle;
-    // No canonical `url`/`host`/`username` → composed from defaults + `database`,
-    // with no auth part; the legacy `uri` never passes through.
-    expect(driver.config.url).toBe('mongodb://localhost:27017/events');
-  });
-
-  it('mongo: the canonical spellings still compose the URL (control)', async () => {
-    const handle: any = await factory().create({
-      driver: 'mongo',
-      config: { host: 'mongo.internal', port: 27017, database: 'events', username: 'svc', password: 'pw' },
-    });
-    const driver: any = handle.driver ?? handle;
-    expect(driver.config.url).toBe('mongodb://svc:pw@mongo.internal:27017/events');
-  });
 });
 
 // #7314 — the OPTIONAL libSQL driver is missing, and until now this arm said so
@@ -562,26 +482,18 @@ describe('createDefaultDatasourceDriverFactory — the missing libSQL package is
   });
 });
 
-// #7385 — the same generalisation over the two SIBLING optional arms.
+// #7385 — the same generalisation over the SIBLING optional arm.
 //
-// `sqlite-wasm` and `mongodb` ride in optional packages exactly like `turso`,
-// and after #7314 they were the two arms still answering an absent one with
-//
-//     sqlite-wasm driver requested but @objectstack/driver-sqlite-wasm is not installed (…).
-//     mongodb driver requested but @objectstack/driver-mongodb is not installed (…).
-//
-// — the fault, no install command, no consequence, and not even the name of the
-// datasource that failed. One class of problem, two qualities of answer,
-// decided by which driver the admin picked.
+// `sqlite-wasm` rides in an optional package exactly like `turso`, and after
+// #7314 it still answered an absent one with the fault alone: no install
+// command, no consequence, and not even the name of the datasource.
 //
 // Pinned by CONTENT for the reason #7384 gave: the defect is what the message
 // OMITS, so `toThrow()` was green throughout.
 //
-// Unlike the libSQL package, BOTH of these resolve inside this workspace (they
-// are `devDependencies` of `@objectstack/service-datasource`, which is how the
-// construction suites above build real drivers). So the arm-level cases cannot
-// simply ask for a driver and watch it fail the way the turso one does — they
-// make the optional import fail on purpose instead.
+// Unlike the libSQL package, this one resolves inside this workspace, which is
+// how the construction suites above build a real driver. So the arm-level case
+// makes the optional import fail on purpose instead.
 const notInstalled = (pkg: string) =>
   Object.assign(new Error(`Cannot find package '${pkg}' imported from /app/node_modules/x.mjs`), {
     code: 'ERR_MODULE_NOT_FOUND',
@@ -633,7 +545,7 @@ describe('createDefaultDatasourceDriverFactory — the missing WASM SQLite packa
   it('states a consequence that is TRUE for this engine, not the libSQL one', () => {
     const text = message(cause);
     expect(text).toContain('refuses rather than falling back');
-    // What a fallback would actually cost here: durability (the memory driver
+    // What a fallback would actually cost here: durability (an in-memory store
     // accepts writes and drops them at shutdown, #4083), or the native addon
     // this driver id exists to avoid.
     expect(text).toContain('drop it at shutdown');
@@ -692,82 +604,15 @@ describe('createDefaultDatasourceDriverFactory — the missing WASM SQLite packa
   });
 });
 
-describe('createDefaultDatasourceDriverFactory — the missing MongoDB package is answered with a remedy (#7385)', () => {
-  const message = (cause: unknown, datasource?: string) =>
-    missingMongodbDriverMessage({ cause, ...(datasource ? { datasource } : {}) });
-  const cause = notInstalled(MONGODB_DRIVER_PACKAGE);
-
-  it('states the exact install command, on its own copy-pasteable line', () => {
-    expect(MONGODB_DRIVER_INSTALL_COMMAND).toBe('npm install @objectstack/driver-mongodb');
-    expect(message(cause)).toContain(`\n\n    ${MONGODB_DRIVER_INSTALL_COMMAND}\n\n`);
-  });
-
-  it('names the package that is missing', () => {
-    expect(MONGODB_DRIVER_PACKAGE).toBe('@objectstack/driver-mongodb');
-    expect(message(cause)).toContain(MONGODB_DRIVER_PACKAGE);
-  });
-
-  it('states the consequence and that the refusal is deliberate', () => {
-    const text = message(cause);
-    expect(text).toContain('refuses rather than falling back');
-    // Mongo is a server this process CONNECTS to, so #7384's consequence is
-    // true here in substance: a local store shadowing a remote database is the
-    // #3276 class — writes accepted into the wrong place.
-    expect(text).toContain('stays untouched');
-    expect(text).toContain('wrong database');
-  });
-
-  it('names the datasource that failed, and falls back to `default`', () => {
-    expect(message(cause, 'events')).toContain("datasource 'events'");
-    expect(message(cause)).toContain("datasource 'default'");
-  });
-
-  it('keeps the import error verbatim, so the classifier can tell an unbuilt workspace from a missing install', () => {
-    const unbuilt = message(unbuiltCause(MONGODB_DRIVER_PACKAGE));
-    expect(unbuilt).toContain(unbuiltCause(MONGODB_DRIVER_PACKAGE).message);
-    expect(isUnbuiltWorkspaceFailure(new Error(unbuilt))).toBe(true);
-    // The bare name is reachable from a project installed with
-    // `--omit=optional`, where `@objectstack/runtime` skips this package: a
-    // missing install, which this message already names (#24937).
-    const text = message(cause);
-    expect(text).toContain(cause.message);
-    expect(isUnbuiltWorkspaceFailure(new Error(text))).toBe(false);
-    expect(missingOptionalDriverPackage(new Error(text))).toBe(MONGODB_DRIVER_PACKAGE);
-  });
-
-  it('names no escape hatch and no host-boot knob — one fix, stated once', () => {
-    const text = message(cause);
-    expect(text).not.toContain('OS_ALLOW_DRIVER_CONNECT_FAILURE');
-    expect(text).not.toContain('OS_DATABASE_URL');
-    expect(text).not.toContain('--database');
-    expect(text.match(new RegExp(MONGODB_DRIVER_INSTALL_COMMAND.replace(/\//g, '\\/'), 'g')))
-      .toHaveLength(1);
-  });
-
-  it('is what the mongodb arm actually raises when the optional package is absent', async () => {
-    const raised = await raiseWithPackageAbsent(MONGODB_DRIVER_PACKAGE, {
-      driver: 'mongodb',
-      name: 'events',
-      config: { host: 'mongo.internal', database: 'events' },
-    });
-    expect(raised).toBeInstanceOf(Error);
-    expect((raised as Error).message).toContain(MONGODB_DRIVER_INSTALL_COMMAND);
-    expect((raised as Error).message).toContain(MONGODB_DRIVER_PACKAGE);
-    expect((raised as Error).message).toContain("datasource 'events'");
-    expect((raised as Error).message).toContain('refuses rather than falling back');
-  });
-});
-
-// The point of the card, stated as one assertion: the three optional arms now
+// The point of the card, stated as one assertion: the optional arms now
 // give ONE quality of answer. Skeleton parity rather than byte equality —
 // `missingTursoDriverMessage` is deliberately left as its own function (it
 // merged hours earlier and #7384's tests pin its wording), and this is what
 // makes converging it onto the shared builder a provably inert change later.
-describe('createDefaultDatasourceDriverFactory — all three optional-driver arms answer in the same shape (#7385)', () => {
+describe('createDefaultDatasourceDriverFactory — both optional-driver arms answer in the same shape (#7385)', () => {
   const messages = [
     missingTursoDriverMessage({ datasource: 'd', cause: notInstalled(TURSO_DRIVER_PACKAGE) }),
     missingSqliteWasmDriverMessage({ datasource: 'd', cause: notInstalled(SQLITE_WASM_DRIVER_PACKAGE) }),
-    missingMongodbDriverMessage({ datasource: 'd', cause: notInstalled(MONGODB_DRIVER_PACKAGE) }),
   ];
 
   it.each([
@@ -786,13 +631,12 @@ describe('createDefaultDatasourceDriverFactory — all three optional-driver arm
     const unbuilt = [
       missingTursoDriverMessage({ datasource: 'd', cause: unbuiltCause(TURSO_DRIVER_PACKAGE) }),
       missingSqliteWasmDriverMessage({ datasource: 'd', cause: unbuiltCause(SQLITE_WASM_DRIVER_PACKAGE) }),
-      missingMongodbDriverMessage({ datasource: 'd', cause: unbuiltCause(MONGODB_DRIVER_PACKAGE) }),
     ];
     for (const text of unbuilt) expect(isUnbuiltWorkspaceFailure(new Error(text))).toBe(true);
   });
 
   it("every arm's bare package name is classified as that package's missing install (#24937)", () => {
-    const packages = [TURSO_DRIVER_PACKAGE, SQLITE_WASM_DRIVER_PACKAGE, MONGODB_DRIVER_PACKAGE];
+    const packages = [TURSO_DRIVER_PACKAGE, SQLITE_WASM_DRIVER_PACKAGE];
     messages.forEach((text, i) => {
       expect(isUnbuiltWorkspaceFailure(new Error(text))).toBe(false);
       expect(missingOptionalDriverPackage(new Error(text))).toBe(packages[i]);

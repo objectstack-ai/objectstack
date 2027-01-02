@@ -115,7 +115,8 @@ function creationOf(entry: Record<string, any>): Creation {
 /**
  * The origin of each of `candidates`, all rows of `object`, by row id. Reads
  * only, as the system. `unread` says which record could not be read: the rows
- * it would have judged are `unclear`.
+ * it would have judged are `unclear`. `auditLogUnread` is set when that record
+ * is the audit log, or this runtime keeps none.
  *
  * ⛔ Delete a row on `sample` only. Under an organization wall, pass the
  * organization whose rows these are. `references` and `referencedId` serve the
@@ -133,7 +134,7 @@ export async function readSampleOrigins(input: {
     /** The id of the row a reference names by its natural key, when this package seeds the target. */
     referencedId?: (field: string, naturalKey: string) => string | undefined;
     organizationId?: string;
-}): Promise<{ origins: Map<string, SampleOrigin>; unread?: string }> {
+}): Promise<{ origins: Map<string, SampleOrigin>; unread?: string; auditLogUnread?: boolean }> {
     const { engine, object, candidates, references = new Set<string>(), referencedId = () => undefined, organizationId } = input;
     const origins = new Map<string, SampleOrigin>(candidates.map(({ id }) => [id, 'unclear']));
     if (candidates.length === 0) return { origins };
@@ -179,12 +180,16 @@ export async function readSampleOrigins(input: {
     const definition = engine.registry?.getObject?.(object);
     const creations = new Map<string, Creation>();
     let unread: string | undefined;
+    let auditLogUnread = false;
     try {
         // The log names an object by its storage name, as the engine hands it to every hook.
         const logged = { object_name: StorageNameMapping.resolveTableName({ name: definition?.name ?? object }), action: 'create' };
         const entries = await rowsAbout(AUDIT_LOG_OBJECT, 'record_id', [...undecided, ...replaced], logged,
             ['record_id', 'user_id', 'actor', 'new_value', 'created_at']);
-        if (entries === undefined) unread = 'this runtime keeps no audit log';
+        if (entries === undefined) {
+            unread = 'this runtime keeps no audit log';
+            auditLogUnread = true;
+        }
         for (const entry of entries ?? []) {
             const id = String(entry.record_id);
             const creation = creationOf(entry);
@@ -194,7 +199,7 @@ export async function readSampleOrigins(input: {
             if (!other || creation.at > other.at || (!(creation.at < other.at) && creation.byActor)) creations.set(id, creation);
         }
     } catch (err: any) {
-        return { origins, unread: `the audit log could not be read: ${err?.message ?? err}` };
+        return { origins, unread: `the audit log could not be read: ${err?.message ?? err}`, auditLogUnread: true };
     }
 
     const unlogged = undecided.filter(({ id }) => recordedAt.has(id) && !creations.has(id));
@@ -222,5 +227,5 @@ export async function readSampleOrigins(input: {
             origins.set(id, 'sample');
         }
     }
-    return { origins, unread };
+    return { origins, unread, ...(auditLogUnread ? { auditLogUnread } : {}) };
 }

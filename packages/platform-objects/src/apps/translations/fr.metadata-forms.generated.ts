@@ -5095,6 +5095,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Outils",
         helpText: "Noms des outils, un par entrée (une action sur un objet s’écrit action_<object>__<action>)"
       },
+      optionalTools: {
+        label: "Outils facultatifs",
+        helpText: "Outils de la liste ci-dessus dont cette compétence peut se passer. Une connexion MCP à laquelle il en manque un reçoit quand même la compétence : les instructions doivent donc dire quoi faire sans lui"
+      },
       context: {
         label: "Pack de contexte",
         helpText: "Pack de contexte sur lequel s'appuie cette compétence (son nom). Nécessite get_record_context dans Outils. Via MCP, le prompt accepte alors un ID d'enregistrement facultatif"

@@ -529,6 +529,7 @@
     "ai/Skill:label",
     "ai/Skill:mcpPrompt",
     "ai/Skill:name",
+    "ai/Skill:optionalTools",
     "ai/Skill:protection",
     "ai/Skill:surface",
     "ai/Skill:tools",

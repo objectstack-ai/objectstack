@@ -1,0 +1,61 @@
+---
+title: Approval Reassign — Automation Protocol
+navTitle: Approval Reassign
+description: "The approval_reassign flow step: an app hands a waiting approval to somebody else."
+---
+
+{/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
+
+The `approval_reassign` flow step: an app hands a waiting approval to
+somebody else (#47724).
+
+The approvers of a request are fixed when it opens. When the record names
+another approver later, a record-change flow with this step moves the
+request, with the checks, the history row and the notices of the *Reassign*
+action: the step calls the same service method.
+
+Like `approval` and `approval_revise` it is registered by `plugin-approvals`
+and its contract is declared here. Unlike them it never pauses the run.
+
+<Callout type="info">
+**Source:** `packages/spec/src/automation/approval-reassign.zod.ts`
+</Callout>
+
+## TypeScript Usage
+
+```typescript
+import { ApprovalReassignNodeConfigSchema, ApprovalReassignSkipReason } from '@objectstack/spec/automation';
+import type { ApprovalReassignNodeConfig, ApprovalReassignSkipReason } from '@objectstack/spec/automation';
+
+// Validate data
+const result = ApprovalReassignNodeConfigSchema.parse(data);
+```
+
+---
+
+## ApprovalReassignNodeConfig
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **to** | `string \| { dialect: 'cel'; source: string; ast?: any; meta?: object }` | ✅ | Who takes over: a user id, an email or `position:<name>`, as text or as a CEL value envelope `{ dialect: 'cel', source: 'record.approver' }`. Somebody the Reassign action refuses is refused here too |
+| **from** | `string \| { dialect: 'cel'; source: string; ast?: any; meta?: object }` | optional | Whose place is handed over: a user id or an email, whichever of the two the request holds, or `position:<name>`, as text or as a CEL value envelope (`previous.approver`). Left out, the one person waiting; with several waiting the step fails and asks for it. When nobody by that name is waiting, nothing moves |
+| **objectName** | `string` | optional | The object of the record named in `recordId`. Left out, the object the flow runs on |
+| **recordId** | `string \| { dialect: 'cel'; source: string; ast?: any; meta?: object }` | optional | The id of the record whose waiting approval moves, as text or as a CEL value envelope. Left out, the record the flow runs on |
+| **comment** | `string \| { dialect: 'cel'; source: string; ast?: any; meta?: object }` | optional | A note for the history of the request, as text or as a CEL value envelope |
+
+
+---
+
+## ApprovalReassignSkipReason
+
+### Allowed Values
+
+* `no_pending_request`
+* `from_not_waiting`
+* `same_approver`
+
+
+---
+

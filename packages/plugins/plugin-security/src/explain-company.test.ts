@@ -44,7 +44,7 @@ function world({ units = UNITS, memberOf = ['sales'], rule = null as Row | null,
     return ruleHidden && query.context?.asker ? null : rule;
   });
   const ql = { find, findOne, getSchema: () => schema };
-  const companyDepth = new CompanyDepth({ ql, epoch: { current: 1 }, tenancyPosture: 'group', resolveKernelService: null });
+  const companyDepth = new CompanyDepth({ ql, epoch: { current: 1 }, resolveKernelService: null });
   return { find, ql, companyDepth };
 }
 

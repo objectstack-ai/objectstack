@@ -67,10 +67,10 @@
  *     `allowedFlowNodeTypes` judges it like any built-in.)
  *  2. A node type outside the profile's vocabulary
  *     (`RestrictionProfileNodeType`: the `FlowNodeAction` built-ins plus the
- *     plugin node types whose contracts the spec declares, `approval` and
- *     `approval_revise`) cannot be named by `allowedFlowNodeTypes`, so it is
+ *     plugin node types whose contracts the spec declares, `approval`,
+ *     `approval_revise` and `approval_reassign`) cannot be named by `allowedFlowNodeTypes`, so it is
  *     governed by `allowCode`, and its refusal names that rule. The approval
- *     pair IS in the vocabulary, so the list judges it, and the list alone:
+ *     steps ARE in the vocabulary, so the list judges them, and the list alone:
  *     the open profile a self-hosted runtime serves lists the whole
  *     vocabulary on every kernel and states no plugin composition, so against
  *     such a target this reader does not check that the approvals plugin runs

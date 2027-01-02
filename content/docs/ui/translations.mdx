@@ -324,11 +324,15 @@ stored under the author's language only, and the box says when a translation
 may still answer ahead of it.
 
 An app installed as an editable copy stores the translations it shipped with,
-in every language. Where the package stores a translation of a field's name, an
-option's name or a menu entry in the language being edited, renaming it changes
-that translation, in the item that holds it. Typed in the source language, the
-name itself changes with it; typed in another language, only that translation
-does. The other languages keep theirs.
+in every language. Where the package stores a translation of a name in the
+language being edited, renaming it changes that translation, in the item that
+holds it. Typed in the source language, the name itself changes with it; typed
+in another language, only that translation does. The other languages keep
+theirs. This covers a field, an option and a menu entry, and the names and
+descriptions of an object, an app, a page, a dashboard and its cards, a report,
+a dataset with its dimensions and measures, and an action. The editor shows the
+translation and says which language it is in; its Source tab shows the item as
+stored.
 
 App Studio's **Customize** editor follows the same rule for an installed
 package's view, page, dataset, dashboard and report: their names and
@@ -668,7 +672,8 @@ Honest limits worth knowing before you plan around them:
   - a screen's `title` and `description`, and the flow's own `successMessage`
     and `errorMessage`, are `{{ }}` templates the server renders for each run,
     so the server translates them: it picks the translated template in the
-    locale of the person who started the run, then fills its holes, and the
+    locale of the person who started the run, or who sent the step before (a
+    decision, a wizard's answer), then fills its holes, and the
     console draws the screen and the toast as served. A translation keeps the
     holes of the text it translates (`'任务“{{ subject }}”创建成功！'`), and
     `description`, `successMessage` and `errorMessage` are translated only

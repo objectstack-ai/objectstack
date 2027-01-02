@@ -37,6 +37,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
+import { resolveInstalledSpecVersion } from '@objectstack/metadata-core';
 // The rehydrate binds handlers and the listing builds its seed graph through
 // `@objectstack/runtime` (lazy `import()`s inside the plugin). Its first load
 // is paid here, at module top, never inside a clocked `it`.
@@ -323,5 +324,23 @@ describe('GET install-local after a restart whose rehydrate refused an entry', (
         const item = (await h.list()).byId.get(REFUSED.id);
         expect(item).toMatchObject({ manifestId: REFUSED.id, version: '2.0.0', withSampleData: false });
         expect(item).not.toHaveProperty('notLoaded');
+    });
+});
+
+describe('[#47767] GET install-local for a loaded app whose `engines.platform` this release does not meet', () => {
+    it('lists it as loaded, with the versions its page names, and leaves every other entry as it was', async () => {
+        const ahead = { ...LOADED, engines: { protocol: CURRENT_RANGE, platform: '>=999.1' } };
+        const fits = { ...LOADED, id: 'com.example.qafits', engines: { protocol: CURRENT_RANGE, platform: '>=1' } };
+        const listing = await (await restartWith([ahead, fits, REFUSED], dir)).list();
+        const entry = listing.byId.get(ahead.id);
+        expect(entry.platformUnmet).toEqual({
+            platformVersion: resolveInstalledSpecVersion(),
+            unmet: [{ packageId: ahead.id, requiredRange: '>=999.1' }],
+            minimumVersion: '999.1.0',
+        });
+        expect(entry.withSampleData).toBe(true);
+        expect(entry).not.toHaveProperty('notLoaded');
+        expect(listing.byId.get(fits.id)).not.toHaveProperty('platformUnmet');
+        expect(listing.byId.get(REFUSED.id)).not.toHaveProperty('platformUnmet');
     });
 });

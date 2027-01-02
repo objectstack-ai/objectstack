@@ -24,7 +24,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import type { ObjectGridSchema, DataSource, ViewData, TableSortItem, DataTableSchema, ListViewExportFormat, ListViewExportOptions, RecordNavigateAction } from '@object-ui/types';
 import { isSystemManagedField, detectStatusField } from '@object-ui/types';
-import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites, useActionTextLocalizer, type RowRecordLinkOf } from '@object-ui/react';
+import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites, useActionTextLocalizer, useDefinitionsRevision, keepSameDefinition, type RowRecordLinkOf } from '@object-ui/react';
 // objectui#8920 — the grid reaches a cell renderer through THIS module and
 // nowhere else. `getCellRenderer` / `resolveCellRendererType` are deliberately
 // NOT imported here: six sites spelling the resolve three different ways is
@@ -146,7 +146,7 @@ import { useObjectGridRowHeightSync } from './objectGridRowHeight';
 import { OBJECT_GRID_COMPACT_CELL_CLASS } from './objectGridCompactRow';
 import { useObjectGridColumnState } from './objectGridColumnState';
 import { useObjectGridMobile } from './objectGridMobile';
-import { phoneCardHostTitleKey, phoneCardIdColumnLast, phoneCardNameFieldKey, phoneCardPartIsBoolean, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, phoneCardUnlinkedTitle, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
+import { phoneCardHostTitleKey, phoneCardIdColumnLast, phoneCardNameFieldKey, phoneCardPartIsBoolean, phoneCardPartIsDate, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, phoneCardUnlinkedTitle, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
 import { useObjectGridGenerateColumns } from './objectGridGenerateColumns';
 import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns';
 import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
@@ -1826,7 +1826,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             // field refuses Backspace; a commit is judged by the form's rules.
             ...(inlineEditorPlacement(type) ? { editor: inlineEditorPlacement(type) } : {}),
             clearRefusal: clearRefusalText(fieldDef, columnKey, t),
-            validate: (value) => cellValueRefusal(fieldDef, columnKey, value, t),
+            validate: (value) => cellValueRefusal(fieldDef, columnKey, value, t, { tenantCurrency, row }),
           };
         },
         onCellSelect: (row) => {
@@ -1863,6 +1863,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     : null), [
     hostCellSelection, opensReferencedRecords, savesRanges, objectFields, objectSchema, objectName, perms,
     gridEditable, editingHeld, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, tRange, leaveHeldRows, cellLockScope,
+    tenantCurrency,
   ]);
   /** A state-machine field's value as the reader sees it. */
   function stateValueLabel(columnKey: string, value: unknown): string {
@@ -1937,7 +1938,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // --- Inline data: still fetch objectSchema for type-aware rendering ---
   // When data is inline (provider: 'value'), we skip the data fetch but still need
   // the object schema to resolve field types (lookup, select, currency, etc.) and
-  // enable proper CellRenderer selection.
+  // enable proper CellRenderer selection. Read again, in place, when definitions
+  // changed on the server (objectstack#48074).
+  const definitionsRevision = useDefinitionsRevision();
   useEffect(() => {
     if (!hasInlineData) return;
     if (!objectName || !dataSource) return;
@@ -1949,7 +1952,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         if (typeof dataSource.getObjectSchema !== 'function') return;
         const schemaData = await dataSource.getObjectSchema(objectName);
         if (!cancelled) {
-          setObjectSchema(schemaData);
+          setObjectSchema((prev: unknown) => keepSameDefinition(prev, schemaData));
         }
       } catch (err) {
         // Schema fetch failure for inline data is non-fatal: the rows still
@@ -1965,7 +1968,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     fetchSchema();
 
     return () => { cancelled = true; };
-  }, [hasInlineData, objectName, dataSource]);
+  }, [hasInlineData, objectName, dataSource, definitionsRevision]);
 
   // The grouping decisions: masked-key refusal, server grouping, the two
   // grouping refusals and the fetch window (`./objectGridGroupingDecisions`).
@@ -5129,6 +5132,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     const cardColumnLabel = (c: ObjectGridColumnDraft): string | undefined =>
       typeof c.header === 'string' && c.header !== '' ? c.header : undefined;
     const labelsSubtitlePart = (c: ObjectGridColumnDraft): boolean => {
+      // objectstack#48104 — on every card: a date alone does not say which one it is.
+      if (phoneCardPartIsDate(c, cardFieldDefs)) return true;
       if (!followsHighlights && !c.cellValue) return false;
       if (c.type === 'number' || c.type === 'currency' || c.type === 'percent') return true;
       if (c.type !== 'formula' && c.type !== 'summary') return false;
@@ -5365,11 +5370,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                       key: col.accessorKey,
                       label,
                       // The wide column's label for a part the narrow line
-                      // leaves unlabelled (text, date, select, lookup).
+                      // leaves unlabelled (text, select, lookup).
                       columnLabel: followsHighlights && label === undefined ? cardColumnLabel(col) : undefined,
                       value: empty ? null : percent ? percent.value : cardCell(col, row),
                       numeric: phoneCardPartIsNumeric(col, cardFieldDefs) && !cardRefused(col, row),
                       boolean: booleanLabel !== undefined,
+                      date: phoneCardPartIsDate(col, cardFieldDefs) && !cardRefused(col, row),
                       zero: percent?.zero,
                       empty: empty || undefined,
                     };

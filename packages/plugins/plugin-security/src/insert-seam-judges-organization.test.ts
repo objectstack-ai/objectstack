@@ -22,8 +22,8 @@
  * Real `ObjectQL` (source), real `SqlDriver`, real `SecurityPlugin`; an
  * innermost probe middleware reads the seam once every other middleware ran.
  *
- * - SET: a walled insert, under `isolated` and `group`, alone or composed with
- *   a business `check`. The value is then stored as sent. With no
+ * - SET: a walled insert, under `isolated`, alone or composed with a business
+ *   `check`. The value is then stored as sent. With no
  *   organizations runtime in this composition, an absent value is the
  *   driver's stamp, as before.
  * - UNSET: the seam a business `check` installs under `single`, where no wall
@@ -89,11 +89,10 @@ const PLATFORM_ADMIN: PermissionSet = {
 
 const SYS_CTX = { isSystem: true, userId: 'usr_system', tenantId: OWN_ORG };
 const MEMBER_CTX = { userId: 'usr_a', tenantId: OWN_ORG, positions: [], permissions: [], posture: 'MEMBER' };
-const GROUP_CTX = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
 const ADMIN_CTX = { userId: 'usr_admin', tenantId: OWN_ORG, positions: [], permissions: ['admin_full_access'], posture: 'PLATFORM_ADMIN' };
 const ADMIN_NO_ORG_CTX = { userId: 'usr_admin', positions: [], permissions: ['admin_full_access'], posture: 'PLATFORM_ADMIN' };
 
-type Posture = 'isolated' | 'group' | 'single';
+type Posture = 'isolated' | 'single';
 
 interface Sighting { operation: string; installed: boolean; judgesOrganization: unknown }
 
@@ -204,22 +203,6 @@ describe('[#24822] step 3.7 declares the insert\'s organization judged only wher
     ]);
   });
 
-  it('`group` member insert naming a sister organization: SET, and the row is stored there, single and array', async () => {
-    const b = await boot('group');
-
-    const single = await attempt(() => b.engine.insert('qa_account', { id: 'r2', name: 'two', organization_id: SISTER_ORG }, { context: GROUP_CTX } as never));
-    const bulk = await attempt(() => b.engine.insert('qa_account', [{ id: 'r3', name: 'three', organization_id: SISTER_ORG }], { context: GROUP_CTX } as never));
-
-    expect(single.ok, single.message).toBe(true);
-    expect(bulk.ok, bulk.message).toBe(true);
-    expect(b.sightings).toEqual([JUDGED, JUDGED]);
-    expect(await b.table('qa_account')).toEqual([
-      { id: 'r1', organization_id: OWN_ORG },
-      { id: 'r2', organization_id: SISTER_ORG },
-      { id: 'r3', organization_id: SISTER_ORG },
-    ]);
-  });
-
   it('a walled insert under a business `check`: the composed seam carries the member, and the check still runs', async () => {
     const b = await boot('isolated');
 
@@ -283,7 +266,7 @@ describe('[#24822] step 3.7 declares the insert\'s organization judged only wher
   });
 
   it('a system context installs no seam', async () => {
-    const b = await boot('group');
+    const b = await boot('isolated');
 
     const outcome = await attempt(() => b.engine.insert('qa_account', { id: 'r2', name: 'two', organization_id: SISTER_ORG }, { context: SYS_CTX } as never));
 
@@ -301,9 +284,8 @@ describe('[#24822] step 3.7 declares the insert\'s organization judged only wher
  * as sent, and one it refuses is refused.
  *
  * The delegator is a real user whose context the plugin rebuilds from stored
- * rows (`resolveDelegatorContext`): two memberships, so under `group` its wall
- * is that membership set; under `isolated` it is the live request's active
- * organization.
+ * rows (`resolveDelegatorContext`): two memberships, and its wall is the live
+ * request's active organization.
  */
 describe('[#24822 · ADR-0090 D10] a delegated insert by a crossing operator is held to the delegator\'s wall', () => {
   const ORG_A = 'org_a';
@@ -326,7 +308,7 @@ describe('[#24822 · ADR-0090 D10] a delegated insert by a crossing operator is 
     onBehalfOf: { userId: DELEGATOR },
   };
 
-  async function bootDelegated(posture: 'isolated' | 'group') {
+  async function bootDelegated(posture: 'isolated') {
     const engine = new ObjectQL();
     engine.registerDriver(
       new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as never) as never,
@@ -435,36 +417,6 @@ describe('[#24822 · ADR-0090 D10] a delegated insert by a crossing operator is 
     expect(outcome.status).toBe(403);
     expect(outcome.message).toContain("the insert would place 'qa_vault' in another tenant");
   };
-
-  it('`group`: an organization the delegator holds is stored as sent, nothing reported, and the seam declares the delegator\'s judgement', async () => {
-    const b = await bootDelegated('group');
-
-    const { outcome, dropped } = await b.insertReporting({ id: 'r1', name: 'one', organization_id: ORG_C });
-
-    expect(outcome.ok, outcome.message).toBe(true);
-    expect(await b.vault(), 'stored where the caller named, not in the active organization').toEqual([{ id: 'r1', organization_id: ORG_C }]);
-    expect(dropped).toEqual([]);
-    expect(b.sightings).toEqual(DELEGATOR_WALL_JUDGES);
-  });
-
-  it('`group`: an organization the delegator does not hold is refused by the delegator\'s wall, and nothing is stored', async () => {
-    const b = await bootDelegated('group');
-
-    const { outcome } = await b.insertReporting({ id: 'r1', name: 'one', organization_id: ORG_D });
-
-    expectWallRefusal(outcome);
-    expect(await b.vault()).toEqual([]);
-  });
-
-  it('`group`: naming none is stamped with the active organization, as before', async () => {
-    const b = await bootDelegated('group');
-
-    const { outcome, dropped } = await b.insertReporting({ id: 'r1', name: 'one' });
-
-    expect(outcome.ok, outcome.message).toBe(true);
-    expect(dropped).toEqual([]);
-    expect(await b.vault()).toEqual([{ id: 'r1', organization_id: ORG_A }]);
-  });
 
   it('`isolated`: the active organization is stored as sent and not reported; another one is refused', async () => {
     const admitted = await bootDelegated('isolated');

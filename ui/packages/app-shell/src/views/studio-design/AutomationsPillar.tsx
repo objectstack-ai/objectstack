@@ -129,6 +129,7 @@ import {
 import { InspectorShellHostProvider } from '../metadata-admin/inspectors/_shared.js';
 import { FlowSettingsInspector } from '../metadata-admin/inspectors/FlowSettingsInspector.js';
 import { edgeKey, type FlowDesignerEdge } from '../metadata-admin/previews/flow-canvas-layout.js';
+import { locateFlowNode } from '../metadata-admin/inspectors/flow-nested-selection.js';
 import { useFlowLabelTranslations } from '../metadata-admin/previews/flow-label-translations.js';
 import type { FlowRegistration } from '@objectstack/spec/api';
 import { StudioPairItemChip, withPairItems } from './StudioRailCustomizations.js';
@@ -168,6 +169,13 @@ async function readPublishedFlowNames(
   } catch {
     return null;
   }
+}
+
+/** Whether `flow` still has the step or the connection that `open` names. */
+function flowHolds(flow: Record<string, unknown>, open: MetadataSelection): boolean {
+  return open.kind === 'edge'
+    ? ((flow.edges ?? []) as FlowDesignerEdge[]).some((edge, i) => edgeKey(edge, i) === open.id)
+    : locateFlowNode(flow, open) !== null;
 }
 
 /**
@@ -564,14 +572,33 @@ export function AutomationsPillar({
     () => (openFlowName === undefined ? null : { name: openFlowName, addedIn: openFlowAddedIn }),
     [openFlowName, openFlowAddedIn],
   );
+  // objectui#5813 — local dirty flag: auto-save arms only after a real edit.
+  const [autoDirty, setAutoDirty] = React.useState(false);
+  // The live pulse also reads the open flow itself again (objectstack#48074),
+  // once no edit is waiting to be saved. Until that read lands, and for good
+  // when it fails, the flow on screen stays; an edit made meanwhile is kept.
+  const flowHeldBack = autoDirty || saving !== false;
+  const flowRefreshNonce = useMetadataRefreshNonce(flowHeldBack);
+  const flowHeldBackRef = React.useRef(flowHeldBack);
+  React.useLayoutEffect(() => {
+    flowHeldBackRef.current = flowHeldBack;
+  });
+  const flowReadRef = React.useRef({ inputs: '', refresh: 0 });
+  const flowInputs = JSON.stringify([openFlow, draftPackageId, publishNonce, flowReloadNonce, flowCustomizing]);
   React.useEffect(() => {
     if (!openFlow) return;
     let cancelled = false;
     // objectui#11331 — whether this run's load has settled (see the cleanup).
     let settled = false;
-    setLoading(true);
-    setError(null);
-    setSelection(null);
+    const readBefore = flowReadRef.current;
+    const onPulse = readBefore.inputs === flowInputs && readBefore.refresh !== flowRefreshNonce;
+    flowReadRef.current = { inputs: flowInputs, refresh: flowRefreshNonce };
+    const superseded = () => cancelled || (onPulse && flowHeldBackRef.current);
+    if (!onPulse) {
+      setLoading(true);
+      setError(null);
+      setSelection(null);
+    }
     (async () => {
       try {
         // objectui#11773 — read at the address the flow saves write, so the
@@ -595,7 +622,7 @@ export function AutomationsPillar({
         if (cancelled) return;
         const publishedAt = layAtReadAt.ok ? publishedPinOfLayers(await loadDraftPinSchemas(), layAtReadAt.lay) : null;
         const draftRead = await readDraftForSave<Record<string, unknown>>(client, 'flow', openFlow.name, readAt);
-        if (cancelled) return;
+        if (superseded()) return;
         // objectstack#29148 — a flow draft the server refused to read is no
         // absence: no buffer is installed over it (see InterfacesPillar's leaf
         // load), so nothing is shown to edit and the autosave has nothing to send.
@@ -624,13 +651,17 @@ export function AutomationsPillar({
             layRaw = await client.layered<Record<string, unknown>>('flow', openFlow.name, baselineScope);
           }
         }
-        if (cancelled) return;
+        if (superseded()) return;
         const lay = layRaw as { effective?: Record<string, unknown>; code?: Record<string, unknown> } | null;
         const baseline = (lay?.effective ?? lay?.code ?? {}) as Record<string, unknown>;
         // Served draft as-is, baseline only without one (objectui#10765).
-        setDraft(draftBody ?? baseline);
-        flowStoredRef.current = draftBody ?? baseline;
+        const shown = draftBody ?? baseline;
+        setError(null);
+        setDraft(shown);
+        flowStoredRef.current = shown;
         setDraftFor(`flow:${openFlow.name}`);
+        // What a pulse finds gone is not left selected.
+        setSelection((open) => (open && !flowHolds(shown, open) ? null : open));
         flowVerdictSeq.current += 1;
         setRefusedSave(null);
         setFlowVerdict(
@@ -648,10 +679,10 @@ export function AutomationsPillar({
         setHasDraft(!!draftBody);
         setFlowDraftChanges(draftBody ? readDraftChanges(draftRead.answer) : null);
       } catch (e) {
-        if (!cancelled) setError(plainRefusal(e));
+        if (!cancelled && !onPulse) setError(plainRefusal(e));
       } finally {
         settled = true;
-        if (!cancelled) {
+        if (!cancelled && !onPulse) {
           setLoading(false);
           setAutoDirty(false);
         }
@@ -660,13 +691,15 @@ export function AutomationsPillar({
     return () => {
       cancelled = true;
       // objectui#11331 — a load cancelled before it settled lowers the
-      // `loading` it raised, as in InterfacesPillar's draft load.
-      if (!settled) setLoading(false);
+      // `loading` it raised, as in InterfacesPillar's draft load, and the next
+      // run is the load it was.
+      if (!settled) {
+        setLoading(false);
+        flowReadRef.current = readBefore;
+      }
     };
-  }, [client, openFlow, draftPackageId, publishNonce, flowReloadNonce, recordFlowRead, recordFlowPublished, flowCustomizing]);
+  }, [client, openFlow, draftPackageId, publishNonce, flowReloadNonce, recordFlowRead, recordFlowPublished, flowCustomizing, flowInputs, flowRefreshNonce]);
 
-  // objectui#5813 — local dirty flag: auto-save arms only after a real edit.
-  const [autoDirty, setAutoDirty] = React.useState(false);
   const onPatch = React.useCallback(
     (patch: Record<string, unknown>) => {
       setDraft((d) => ({ ...d, ...patch }));

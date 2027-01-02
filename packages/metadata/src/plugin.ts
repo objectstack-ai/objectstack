@@ -17,6 +17,7 @@ import { NodeMetadataManager } from './node-metadata-manager.js';
 import { MemoryLoader } from './loaders/memory-loader.js';
 import { endpointPackageRegistryOf, handOverEndpointPackageRegistry } from './package-endpoints.js';
 import { restoreWithheldSeedDatasets, withholdRetiredSeedModes, type WithheldSeedDataset } from './artifact-retired-seed-modes.js';
+import { isAmbiguousMetadataStemError } from './loaders/ambiguous-metadata-stem.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, bundleEntryKey, carriesPlatformStamp, isBundledStoreType, isPlatformOrigin, storedItemPackageId } from './package-slotted-store.js';
 import { DEFAULT_METADATA_TYPE_REGISTRY, judgeCollectionItemOwnerStamp, OWNER_STAMP_JUDGED_COLLECTIONS } from '@objectstack/spec/kernel';
 import type { MetadataPluginConfig } from '@objectstack/spec/kernel';
@@ -836,6 +837,8 @@ export class MetadataPlugin implements Plugin {
     private repository?: import('@objectstack/metadata-core').MetadataRepository;
     /** Chokidar watcher on the artifact file (local-file mode) — ADR-0008 PR-8. */
     private artifactWatcher?: { close: () => Promise<void> };
+    /** Stops announcing published items to the development stream (objectstack#48074). */
+    private stopPublishedChanges?: () => void;
     /**
      * The context handed to `init()`, retained so `destroy()` can log.
      * [#10772] `Plugin.destroy()` takes NO argument — it is the kernel's only
@@ -1116,11 +1119,12 @@ export class MetadataPlugin implements Plugin {
             };
             const httpServer = readServer('http.server') ?? readServer('http-server');
             if (httpServer && typeof httpServer.getRawApp === 'function') {
-                const { registerMetadataHmrRoutes } = await import('./routes/hmr-routes.js');
+                const { registerMetadataHmrRoutes, broadcastPublishedChanges } = await import('./routes/hmr-routes.js');
                 // `null` when the environment gate refused: nothing was
                 // mounted, so there is no hub, no POST handler to wire, and
                 // nothing to broadcast to.
                 const hub = registerMetadataHmrRoutes(httpServer.getRawApp(), this.manager);
+                if (hub) this.stopPublishedChanges = broadcastPublishedChanges(hub, ctx);
                 // Wire POST → re-load the artifact from disk (when in
                 // local-file artifact mode) so subsequent reads see fresh
                 // metadata. The broadcast happens after the handler returns.
@@ -1242,6 +1246,8 @@ export class MetadataPlugin implements Plugin {
      * teardown is a no-op rather than a second close.
      */
     destroy = async (): Promise<void> => {
+        this.stopPublishedChanges?.();
+        this.stopPublishedChanges = undefined;
         if (this.artifactWatcher) {
             try { await this.artifactWatcher.close(); } catch { /* noop */ }
             this.artifactWatcher = undefined;
@@ -1880,6 +1886,9 @@ export class MetadataPlugin implements Plugin {
                     totalLoaded += items.length;
                 }
             } catch (e: any) {
+                // Two files that name one item stop the start: swallowed here,
+                // the server started without any item of this type.
+                if (isAmbiguousMetadataStemError(e)) throw e;
                 ctx.logger.debug(`No ${entry.type} metadata found`, { error: e.message });
             }
         }
