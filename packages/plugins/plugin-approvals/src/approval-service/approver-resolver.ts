@@ -42,7 +42,7 @@ import {
   PERSON_APPROVER_TYPES,
 } from './approver-directory.js';
 import type { ApprovalSubject } from './approver-company-levels.js';
-import type { ApproverHolders } from './approver-holders.js';
+import { BANNED_TARGET_REFUSAL, type ApproverHolders } from './approver-holders.js';
 import type { SlateMembership } from './current-members.js';
 import { organizationNamed } from './ids.js';
 import type { AddressedAccount } from './person-address.js';
@@ -271,7 +271,7 @@ export class ApproverResolver {
         const routed = await this.routeOf(
           person, now, organizationId, substitutions, membership, slotsFollowDelegation,
         );
-        if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
+        if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id, membership)) {
           this.logger?.warn?.(
             `[approvals] approver 'expression' id '${id}' expanded to nobody — the slot names no one, so no `
             + `one is asked through it. Staff it or re-point the expression; a slate left naming no one is decided `
@@ -393,7 +393,7 @@ export class ApproverResolver {
       visited.add(to);
       current = to;
     }
-    // #27752: a delegate no account carries is a slot no one can take. The
+    // #27752: a delegate no account carries, or a banned one, is a slot no one can take. The
     // original approver is a person the route already named, and delegation is
     // only their convenience, so a broken one routes back to them — never to
     // no slot — with the "expanded to nobody" warning, and its hops leave the
@@ -412,10 +412,10 @@ export class ApproverResolver {
       if (collector) collector.length = mark;
       return [start];
     }
-    if (current !== start && !current.includes(':') && await this.namesNoAccount(current)) {
+    if (current !== start && !current.includes(':') && await this.namesNoAccount(current, membership)) {
       this.logger?.warn?.(
         `[approvals] out-of-office delegate '${current}' of '${start}' expanded to nobody — the delegation `
-        + `names no account, so the slot stays with '${start}'. Point the delegation at a current user, or `
+        + `names no account that can sign in, so the slot stays with '${start}'. Point the delegation at a current user, or `
         + `delete it.`,
         { delegatorId: start, delegateId: current, organizationId: organizationId ?? null },
       );
@@ -449,12 +449,20 @@ export class ApproverResolver {
   }
 
   /**
-   * Whether no account carries `value` — the {@link ApproverHolders.reassignTargetRefusal}
-   * predicate asked with NO organization, as a `user` approver asks it
-   * (#27397). A failed read proves nothing, so it answers `false`.
+   * Whether `value` names nobody who can be asked: no account carries it, or
+   * the account is banned ([#47939]). The
+   * {@link ApproverHolders.reassignTargetRefusal} predicate asked with NO
+   * organization, as a `user` approver asks it (#27397). A failed read proves
+   * nothing, so it answers `false`; a ban counts only where `membership`, the
+   * slate's one reading, could be read.
    */
-  async namesNoAccount(value: string): Promise<boolean> {
-    try { return (await this.holders.reassignTargetRefusal(value, null)) !== undefined; } catch { return false; }
+  async namesNoAccount(value: string, membership: SlateMembership): Promise<boolean> {
+    try {
+      const why = await this.holders.reassignTargetRefusal(value, null);
+      if (why !== BANNED_TARGET_REFUSAL) return why !== undefined;
+      const person = value.includes('@') ? (await this.accountForEmail(value))?.id : value;
+      return person !== undefined && await membership.isJudged(person);
+    } catch { return false; }
   }
 
   /**
@@ -770,7 +778,7 @@ export class ApproverResolver {
    * Returns the `type:value` literal as a single-element fallback when a GROUP
    * lookup yields nothing, and an empty list when a PERSON type
    * ({@link PERSON_APPROVER_TYPES}) does (#22558) or a `user` names no
-   * account (#27397).
+   * account (#27397) or a banned one (#47939).
    */
   async resolveApproverSpec(
     a: any,
@@ -812,9 +820,9 @@ export class ApproverResolver {
       // so it asks about the account alone: whether that person is a current
       // member of the request's organization is judged with the hop, in
       // {@link ApproverResolver.applyOooDelegation}, for this type as for every
-      // other. A banned account still resolves, as a banned team or unit member
-      // does (neither expansion reads the flag). What is asked is the slot the
-      // route ENDS on: an out-of-office hop that carries the request to a
+      // other. [#47939] A banned account names no one either: they cannot sign
+      // in, so the slot would wait for good. What is asked is the slot the
+      // route ENDS on, so a banned person's own delegation still holds: an out-of-office hop that carries the request to a
       // delegate has named someone (a delegate no account carries routes back
       // here, #27752).
       // One that resolves to no one falls through to the graph types'
@@ -826,12 +834,13 @@ export class ApproverResolver {
       // as naming no one.
       const [person] = await this.namedPeople([String(a.value)]);
       const value = person.slot;
-      const routed = await this.routeOf(person, now, organizationId, substitutions, undefined, slotsFollowDelegation);
+      const membership = this.holders.slateMembership(organizationId);
+      const routed = await this.routeOf(person, now, organizationId, substitutions, membership, slotsFollowDelegation);
       // No route: the person is not a member here, so the value names no one
       // who could decide, as one no account carries.
       if (routed.length) {
         if (routed.length !== 1 || routed[0] !== value || value.includes(':')) return routed;
-        if (!await this.namesNoAccount(value)) return routed;
+        if (!await this.namesNoAccount(value, membership)) return routed;
       }
     }
     if (type === 'field' && record) {
@@ -850,7 +859,7 @@ export class ApproverResolver {
       for (const person of named) {
         const id = person.slot;
         const routed = await this.routeOf(person, now, organizationId, substitutions, membership, slotsFollowDelegation);
-        if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
+        if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id, membership)) {
           this.logger?.warn?.(
             `[approvals] approver 'field:${a.value}' id '${id}' expanded to nobody — the slot names no one, so no `
             + `one is asked through it. Staff it or re-point the approver; a slate left naming no one is decided `
@@ -894,9 +903,14 @@ export class ApproverResolver {
         managerSubject = subject;
         if (subject) {
           const mgr = await this.holders.lookupManager(String(subject), organizationId);
-          if (mgr) return this.applyOooDelegation(
-            mgr, now, organizationId, substitutions, undefined, slotsFollowDelegation,
-          );
+          const membership = this.holders.slateMembership(organizationId);
+          const routed = mgr ? await this.applyOooDelegation(
+            mgr, now, organizationId, substitutions, membership, slotsFollowDelegation,
+          ) : [];
+          // [#47939] Judged where the route ends, as for a `user`: a banned
+          // manager who set a delegate is covered by them, one who set none
+          // opens no slot.
+          if (routed.length && !(routed[0] === mgr && await membership.isJudged(mgr) && await this.holders.isBanned(mgr))) return routed;
         }
       }
     } catch (err) {
@@ -930,7 +944,7 @@ export class ApproverResolver {
       if (type === 'manager') {
         this.logger?.warn?.(
           `[approvals] approver 'manager' resolved to nobody, so it adds no slot to this request — no manager `
-          + `could be resolved for the record's subject user (sys_user.manager_id is unset, the manager is outside `
+          + `could be resolved for the record's subject user (sys_user.manager_id is unset, the manager is banned or outside `
           + `this organization, or the directory could not be read). The node's onEmptyApprovers policy decides `
           + `a slate this leaves empty; declare onEmptyApprovers: 'fallback' with fallbackApprovers to route it `
           + `to named people instead.`,

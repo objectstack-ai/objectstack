@@ -378,6 +378,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "マネージャーを設定",
         description: "このユーザーのマネージャーを設定します。レポートラインによって、このユーザーの申請を誰が承認するかが決まり、マネージャーは部下のレコードを閲覧できるようになります。",
         successMessage: "マネージャーを更新しました",
+        outcomeMessages: {
+          manager_banned: "マネージャーを更新しましたが、新しいマネージャーは利用停止中です。停止中は、このユーザーの申請の承認を依頼されません。"
+        },
         params: {
           managerId: {
             label: "マネージャー",

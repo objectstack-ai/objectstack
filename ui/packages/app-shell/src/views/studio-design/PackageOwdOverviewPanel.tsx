@@ -53,7 +53,7 @@ import type { MetadataClient, MetadataLayered } from '@object-ui/data-objectstac
 import { dropServedPicklistOptions, extractDraftBody, formatMetadataError, readDraftChanges } from '@object-ui/data-objectstack';
 import { StudioAiDraftNotice } from './StudioAiDraftNotice.js';
 import { isAgentDraftSurface } from './StudioDraftMark.js';
-import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
+import { emitMetadataRefresh, subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 import {
   Button,
   Dialog,
@@ -381,6 +381,8 @@ export function PackageOwdOverviewPanel({
   const [loaded, setLoaded] = React.useState(false);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
+  // Some row differs from what was loaded; read by a load that is under way.
+  const isDirtyRef = React.useRef(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
   const [prereq, setPrereq] = React.useState<CbpPrereq | null>(null);
   // objectstack#36962 — each row's publish is pinned to the published row its
@@ -411,6 +413,8 @@ export function PackageOwdOverviewPanel({
   // Loads are sequenced: only the last one started installs its rows and pins,
   // so an earlier load finishing late never re-pins a kept edit to its read.
   const loadSeqRef = React.useRef(0);
+  // What the last load showed is behind the live-metadata pulse (see the pulse's effect).
+  const staleRef = React.useRef(false);
   // The master a `controlled_by_parent` row derives under is named by its
   // label (`ux-conventions.labels-over-machine-names`): this package's own
   // object as this table reads it (its pending draft included), else the
@@ -428,12 +432,17 @@ export function PackageOwdOverviewPanel({
     master;
 
   // `keep` names the rows whose edits the caller puts back over this load.
+  // `quiet` keeps the table on screen until the read lands, and for good when
+  // it fails or a row was edited meanwhile.
   // Resolves `false` when a later load superseded this one: it installed nothing.
-  const load = React.useCallback(async (keep?: ReadonlySet<string>): Promise<boolean> => {
+  const load = React.useCallback(async (keep?: ReadonlySet<string>, quiet = false): Promise<boolean> => {
     const seq = ++loadSeqRef.current;
     const current = () => seq === loadSeqRef.current;
-    setLoaded(false);
-    setLoadError(null);
+    staleRef.current = false;
+    if (!quiet) {
+      setLoaded(false);
+      setLoadError(null);
+    }
     try {
       // Objects this package owns: published records ∪ pending draft headers
       // (the same union the Data / Access rails build). `list()` sees published
@@ -496,6 +505,11 @@ export function PackageOwdOverviewPanel({
         }),
       );
       if (!current()) return false;
+      if (quiet && isDirtyRef.current) {
+        // Read again once that edit is cancelled.
+        staleRef.current = true;
+        return false;
+      }
       built.sort((a, b) => a.label.localeCompare(b.label) || a.name.localeCompare(b.name));
       // objectstack#36962, objectstack#37515 — each row's save is pinned to
       // what this load read; a kept edit stays pinned to the reads it was made on.
@@ -509,12 +523,13 @@ export function PackageOwdOverviewPanel({
         recordPublished('object', r.name, packageId, basis.published);
       }
       editPinsRef.current = bases;
+      setLoadError(null);
       setRows(built);
       // Reset working edits to the freshly loaded baseline.
       setEdits(Object.fromEntries(built.map((r) => [r.name, { internal: r.internal }])));
       return true;
     } catch (e) {
-      if (current()) setLoadError(formatMetadataError(e));
+      if (current() && !quiet) setLoadError(formatMetadataError(e));
       return current();
     } finally {
       if (current()) setLoaded(true);
@@ -553,6 +568,24 @@ export function PackageOwdOverviewPanel({
   // cleanup reports `false` so a deliberately-discarded panel clears the
   // host's guard state.
   const isDirty = dirtyCount > 0;
+  React.useLayoutEffect(() => {
+    isDirtyRef.current = isDirty;
+  });
+  // What is published past this tab (`os push`) is read on the live-metadata
+  // pulse (objectstack#48074), once no row is edited. The pulse of this page's
+  // own Save comes before the read that ends it, and asks for no other.
+  const [pulse, setPulse] = React.useState(0);
+  React.useEffect(
+    () =>
+      subscribeMetadataRefresh(() => {
+        staleRef.current = true;
+        setPulse((n) => n + 1);
+      }),
+    [],
+  );
+  React.useEffect(() => {
+    if (staleRef.current && loaded && !isDirty) void load(undefined, true);
+  }, [pulse, loaded, isDirty, load]);
   const onDirtyChangeRef = React.useRef(onDirtyChange);
   React.useEffect(() => {
     onDirtyChangeRef.current = onDirtyChange;

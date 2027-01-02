@@ -143,7 +143,7 @@ import {
   useAccessSetMenu,
 } from './StudioAccessSetTools.js';
 import { DraftChip, StudioAccessReadOnlyLine, type StudioAccessReadOnly } from './StudioAccessSetsSection.js';
-import { useReadWithList, type StudioAccessItem, type StudioAccessSetsData } from './useStudioAccessSets.js';
+import { useListedKey, useReadWithList, type StudioAccessItem, type StudioAccessSetsData } from './useStudioAccessSets.js';
 
 /**
  * What the page holds of the set: the body it edits, the pin its next save carries, whether that body is a
@@ -316,7 +316,7 @@ function AccessSetPage({
   // again after every write and every publish (the list's refresh key), but
   // never under an unsaved edit.
   const listed = data.sets.find((s) => s.name === name) ?? null;
-  const listedKey = listed ? `${listed.draft}:${listed.published}` : 'none';
+  const listedKey = useListedKey(listed);
   const readOf = `${packageId}/${name}`;
   const base = loaded.kind === 'read' ? loaded.body : null;
   const current = edit ?? base;

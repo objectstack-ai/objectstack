@@ -7,6 +7,7 @@ import {
 } from '@objectstack/spec/identity';
 import { INVITE_USER_OUTCOME_MESSAGES, MAIL_NOT_DELIVERED_NOTICES, INVITE_OUTCOME_SEVERITY } from './invite-outcome-messages.js';
 import { BAN_USER_OUTCOME_MESSAGES, BAN_USER_OUTCOME_SEVERITY } from './ban-outcome-messages.js';
+import { SET_MANAGER_OUTCOME_MESSAGES, SET_MANAGER_OUTCOME_SEVERITY } from './set-manager-outcome-messages.js';
 import { MEMBERSHIP_ROLE_PARAM_HELP } from './membership-role-help.js';
 import { INVITE_PLACEMENT_AI_CLAUSE, INVITE_PLACEMENT_PARAMS } from './invite-placement-params.js';
 import { resumeServiceAccountAction } from './service-account-resume-action.js';
@@ -940,6 +941,9 @@ export const SysUser = ObjectSchema.create({
       requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
       recordIdParam: 'userId',
       successMessage: 'Manager updated',
+      // [#47939] A banned manager is set, and the answer says so.
+      outcomeMessages: { ...SET_MANAGER_OUTCOME_MESSAGES },
+      outcomeSeverity: { ...SET_MANAGER_OUTCOME_SEVERITY },
       refreshAfter: true,
       // Offered on every person's row, `idp_provisioned` ones included, and the
       // endpoint refuses the one case it must. Its refusal 5 answers 403 /

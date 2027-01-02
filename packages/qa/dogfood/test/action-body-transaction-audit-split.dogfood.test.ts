@@ -33,6 +33,8 @@
 //   transaction, on telemetry's own connection).
 // - A BUSINESS write inside the body's transaction to an object on the other
 //   datasource is refused, by name, and nothing is written.
+// - [#47852] The atomic batch doors answer that refusal as a 400 with its code
+//   and a sentence the caller can act on.
 //
 // `@objectstack/objectql`, `@objectstack/runtime` and
 // `@objectstack/plugin-audit` resolve through their BUILT output here, so a
@@ -167,5 +169,66 @@ describe('[#35028] an action body\'s write inside ctx.api.transaction keeps its 
     expect(body.error?.code, JSON.stringify(body)).toBe('ERR_CROSS_DATASOURCE_TRANSACTION_WRITE');
     expect(body.error?.message).toContain(`insert of '${REMOTE}'`);
     expect(await ql.find(REMOTE, SYS)).toHaveLength(0);
+  });
+
+  // [#47852] The batch doors run in one transaction on the default datasource,
+  // so they meet the same refusal. It answered a plain 500 on `/batch`, and
+  // "the reason is in the server log" on a row of `/data/:object/batch`.
+  const CROSSING = 'ERR_CROSS_DATASOURCE_TRANSACTION_WRITE';
+  const expectCallerSentence = (message: string, operation: string): void => {
+    expect(message).toContain(`${operation} of '${REMOTE}'`);
+    expect(message).toContain('without `options.atomic`');
+    // The caller is told before any permission check has run: no datasource name.
+    expect(message).not.toContain('telemetry');
+    // A longer one is cut at the door, and the remedy stands at its end.
+    expect(message.length).toBeLessThanOrEqual(500);
+  };
+  const remoteRow = async (): Promise<string> =>
+    (await ql.insert(REMOTE, { title: 'stored' }, SYS)).id as string;
+
+  it.each(['create', 'update', 'delete'] as const)('POST /batch with a %s on the other datasource answers 400, names the op and stores nothing', async (action) => {
+    const id = await remoteRow();
+    const op = action === 'create' ? { object: REMOTE, action, data: { title: 'new' } }
+      : action === 'update' ? { object: REMOTE, action, id, data: { title: 'changed' } }
+        : { object: REMOTE, action, id };
+    const before = { local: await ql.count(ITEM, SYS), remote: await ql.count(REMOTE, SYS) };
+    const r = await stack.apiAs(token, 'POST', '/batch', {
+      operations: [{ object: ITEM, action: 'create', data: { title: 'rolled back with it' } }, op],
+    });
+    const body = (await r.json()) as any;
+    expect(r.status, JSON.stringify(body)).toBe(400);
+    expect(body.code, JSON.stringify(body)).toBe(CROSSING);
+    expect(body.failedOperation).toEqual({ index: 1, object: REMOTE });
+    expectCallerSentence(body.error, action === 'create' ? 'insert' : action);
+    expect({ local: await ql.count(ITEM, SYS), remote: await ql.count(REMOTE, SYS) }).toEqual(before);
+    expect((await ql.findOne(REMOTE, { where: { id }, ...SYS })).title).toBe('stored');
+  });
+
+  it.each(['create', 'update', 'delete', 'upsert'] as const)('POST /data/:object/batch with an atomic %s names the reason on the row, and the same rows pass without `atomic`', async (operation) => {
+    const id = await remoteRow();
+    const records = operation === 'create' ? [{ data: { title: 'new' } }]
+      : operation === 'delete' ? [{ id }]
+        : [{ id, data: { title: 'changed' } }];
+    const r = await stack.apiAs(token, 'POST', `/data/${REMOTE}/batch`, { operation, records, options: { atomic: true } });
+    const body = (await r.json()) as any;
+    expect(r.status, JSON.stringify(body)).toBe(207);
+    expect(body.results[0].errors[0], JSON.stringify(body)).toMatchObject({ code: CROSSING, httpStatus: 400 });
+    expectCallerSentence(body.results[0].errors[0].message, operation === 'create' ? 'insert' : operation === 'upsert' ? 'update' : operation);
+    expect((await ql.findOne(REMOTE, { where: { id }, ...SYS })).title).toBe('stored');
+
+    // The remedy the sentence names.
+    const again = await stack.apiAs(token, 'POST', `/data/${REMOTE}/batch`, { operation, records });
+    expect(again.status, await again.text()).toBe(200);
+  });
+
+  it('an atomic updateMany and deleteMany name the reason on the row too', async () => {
+    const id = await remoteRow();
+    for (const [door, payload] of [['updateMany', { records: [{ id, data: { title: 'changed' } }] }], ['deleteMany', { ids: [id] }]] as const) {
+      const r = await stack.apiAs(token, 'POST', `/data/${REMOTE}/${door}`, { ...payload, options: { atomic: true } });
+      const body = (await r.json()) as any;
+      expect(r.status, JSON.stringify(body)).toBe(207);
+      expect(body.results[0].errors[0], JSON.stringify(body)).toMatchObject({ code: CROSSING, httpStatus: 400 });
+    }
+    expect((await ql.findOne(REMOTE, { where: { id }, ...SYS })).title).toBe('stored');
   });
 });

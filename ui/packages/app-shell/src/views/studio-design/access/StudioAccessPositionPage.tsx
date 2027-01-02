@@ -97,7 +97,7 @@ import {
 } from './StudioAccessItemTools.js';
 import { StudioAccessEnvironmentTools, keepingAccessScope } from './StudioAccessEnvironmentTools.js';
 import { DraftChip, StudioAccessReadOnlyLine, type StudioAccessReadOnly } from './StudioAccessSetsSection.js';
-import { useReadWithList, type StudioAccessItem, type StudioAccessSetsData } from './useStudioAccessSets.js';
+import { useListedKey, useReadWithList, type StudioAccessItem, type StudioAccessSetsData } from './useStudioAccessSets.js';
 
 type Body = Record<string, unknown>;
 const NO_BODY: Body = {};
@@ -146,7 +146,7 @@ export function StudioAccessPositionPage({
   const review = useAccessDraftReview(client, { type: 'position', name, packageId });
 
   const listed = data.positions.find((p) => p.name === name) ?? null;
-  const listedKey = listed ? `${listed.draft}:${listed.published}` : 'none';
+  const listedKey = useListedKey(listed);
   const base = loaded.kind === 'read' ? loaded.body : null;
   const current = edit ?? base;
   const canWrite = readOnlyReason === null;

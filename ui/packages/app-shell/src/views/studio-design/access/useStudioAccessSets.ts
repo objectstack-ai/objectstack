@@ -19,11 +19,16 @@
  * A failed set read is said with its reason (never an empty list); a failed
  * position or capability read leaves that part empty, and the pages say no
  * more than they read.
+ *
+ * Read again on the live-metadata pulse, so what is published past this tab
+ * (`os push`) shows here, and on an open page through {@link useReadWithList}
+ * (objectstack#48074).
  */
 
 import * as React from 'react';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { useMetadataRefreshNonce } from '../useMetadataRefreshNonce.js';
 import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { withDraftedTexts } from './studioAccessTexts.js';
 import type { StudioAccessType } from './studioAccessWrites.js';
@@ -110,9 +115,17 @@ export async function readPackageItems(client: Client, type: string, packageId: 
   return [...byName.values()];
 }
 
+/** The list's word on one item: whether it is a draft, whether it is published, and its text. */
+export function useListedKey(listed: StudioAccessItem | null): string {
+  return React.useMemo(
+    () => (listed ? JSON.stringify([listed.draft, listed.published, listed.body]) : 'none'),
+    [listed],
+  );
+}
+
 /**
  * A page's own read of one listed item follows the list: when the list's word
- * on the item (`listedKey`) is not the one the page last read at, `readAgain`
+ * on the item ({@link useListedKey}) is not the one the page last read at, `readAgain`
  * runs. ⛔ Not while the page holds an unsaved edit (objectstack#44285): what a
  * read lands replaces the edit, and the list moves on its own (a publish, or a
  * list that was never answered and is read again after the connection notice's
@@ -153,6 +166,7 @@ export function useStudioAccessSets(packageId: string, refreshKey: unknown = 0):
   });
   const generation = React.useRef(0);
   const { language } = useObjectTranslation();
+  const metadataRefresh = useMetadataRefreshNonce();
 
   const load = React.useCallback(async () => {
     const mine = ++generation.current;
@@ -185,7 +199,7 @@ export function useStudioAccessSets(packageId: string, refreshKey: unknown = 0):
     return () => {
       generation.current += 1;
     };
-  }, [load, refreshKey]);
+  }, [load, refreshKey, metadataRefresh]);
 
   const declaredCapabilities = React.useMemo(
     () =>
