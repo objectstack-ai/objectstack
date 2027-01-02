@@ -18,9 +18,10 @@
  * Both ask the read itself ({@link ProtocolHost.readMetaItemFace}) which stored
  * row it serves ({@link servedStoredRowOf}). At the shipping package's address
  * nothing is removed where the read refuses or serves anything else. Naming no
- * package, one more case removes the package-less row though the read serves
+ * package, two more cases remove the package-less row though the read serves
  * another item or none: only disabled packages hold rows beside it, and an
- * enabled package ships the item ({@link bareRemovalTakesEnvironmentRow}).
+ * enabled package ships the item; or two or more enabled packages hold the
+ * name, so that no one of them is meant ({@link bareRemovalTakesEnvironmentRow}).
  *
  * The removal at the shipping package's address runs the delete door once more
  * on the environment's row ({@link asEnvironmentRowRemoval}), so the version
@@ -35,6 +36,7 @@ import { isPackageLessRow } from './protocol-exact-qualifier.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import { memberOption } from './protocol-bundle-members.js';
+import { packagelessHolderRefusal } from './protocol-save.js';
 import { servedStoredRowOf } from './served-stored-row.js';
 
 /** The item, and the lifecycle state of the row, a delete addresses. */
@@ -86,10 +88,22 @@ async function readServesPackageLessRow(
 /**
  * Whether a delete (or a draft discard) naming no package removes the
  * environment's package-less row though other rows of the item are bound to
- * packages (`holders`). Asked only where a package-less row is stored and one
- * of the `holders` counts for nothing (a disabled package,
- * {@link countedRowHolders}); with every holder enabled the delete's address
- * is the read's already. Nor does a delete of the published row ask it where
+ * packages (`holders`). Answered only where a package-less row is stored.
+ *
+ * [#48176] First, a delete of the published row beside the row of ONE package,
+ * of a name two or more enabled packages hold: without the package-less row
+ * the delete is refused naming them ({@link packagelessHolderRefusal}), so the
+ * one package the stored rows happen to be bound to is not what it addresses.
+ * It removes the package-less row, which no other address reaches. FROM
+ * (`main` 5e32d64d): it removed that package's row, the customization in use,
+ * and left the unserved one the start-up line `metadata_sealed_overlay_unserved`
+ * had told the administrator to delete. A name one enabled package holds is
+ * not such a name: there the read naming no package serves that package's item
+ * as customized, and the delete resets what the read shows, as before.
+ *
+ * Otherwise it is asked only where one of the `holders` counts for nothing (a
+ * disabled package, {@link countedRowHolders}); with every holder enabled the
+ * delete's address is the read's already. Nor does a delete of the published row ask it where
  * two or more holders count: it refuses that name, naming no package, as it
  * does without the disabled ones ([#44158]). A draft discard still asks: a
  * published row in the disabled package's own `.custom` package counts, and
@@ -117,12 +131,30 @@ export async function bareRemovalTakesEnvironmentRow(
     holders: readonly string[],
 ): Promise<boolean> {
     if (!rows.unbound) return false;
+    if (address.state === 'active' && holders.length === 1 && heldByTwoEnabledPackages(host, address, holders)) return true;
     const counted = countedRowHolders(host, address.type, address.name, holders);
     if (counted.length === holders.length || (address.state === 'active' && counted.length > 1)) return false;
     const hiddenObject = address.type === 'object' && counted.length === 0;
     if (!hiddenObject && await readServesPackageLessRow(host, address, undefined)) return true;
     const shippers = shippingPackageIds(host.shippedArtifactsOf(address.type, address.name, undefined, address.member));
     return counted.length === 0 && countedRowHolders(host, address.type, address.name, [...shippers]).length > 0;
+}
+
+/**
+ * [#48176] Whether the delete naming no package would be refused for two
+ * enabled holders of the name were the package-less row not stored: the door's
+ * own refusal, asked as if it were not, less its disabled-holders judgment.
+ */
+function heldByTwoEnabledPackages(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
+    address: RemovalAddress,
+    holders: readonly string[],
+): boolean {
+    const refusal = (arms: 'all' | 'disabled-holders') => packagelessHolderRefusal(
+        host, 'delete', address.type, address.type, address.name, address.member,
+        { candidates: holders, unbound: false }, arms,
+    );
+    return refusal('all') !== undefined && refusal('disabled-holders') === undefined;
 }
 
 /** The requests of {@link asEnvironmentRowRemoval}, by identity: no member of the request shape, so no transport can send it. */

@@ -93,9 +93,11 @@ interface Answers {
   comments?: unknown[];
   /** The timeline part's answer (default: none). */
   timeline?: unknown;
+  /** The record's `sys_audit_log` rows (default: none). */
+  audit?: unknown[];
 }
 
-interface Held { method: string; path: string; body: any; released: boolean; release: () => void }
+interface Held { method: string; path: string; body: any; released: boolean; release: () => void; /** Answers with an error status. */ fail: (status: number) => void }
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -141,6 +143,7 @@ function answerFor(h: Held, answers: Answers): unknown {
   const one = new RegExp(`/api/v1/data/${OBJECT}\\?.*\\["id","=","([^"]+)"\\]`).exec(h.path);
   if (one) return { success: true, data: { records: [{ id: one[1], name: `Contact ${one[1]}`, account: 'a1' }], total: 1 } };
   if (h.path.startsWith('/api/v1/data/sys_user?')) return { success: true, data: { records: [{ id: 'u9', name: 'Una Owner' }], total: 1 } };
+  if (answers.audit && h.path.startsWith('/api/v1/data/sys_audit_log?')) return { success: true, data: { records: answers.audit, total: answers.audit.length } };
   return { success: true, data: { records: [], total: 0 } };
 }
 
@@ -157,6 +160,11 @@ function heldTransport(answers: Answers) {
         body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
         released: false,
         release: () => { if (h.released) return; h.released = true; resolve(json(answerFor(h, answers))); },
+        fail: (status) => {
+          if (h.released) return;
+          h.released = true;
+          resolve(new Response(JSON.stringify({ success: false, error: { code: status === 403 ? 'PERMISSION_DENIED' : 'INTERNAL_ERROR', message: 'no' } }), { status, headers: { 'content-type': 'application/json' } }));
+        },
       };
       held.push(h);
     });
@@ -167,10 +175,11 @@ function heldTransport(answers: Answers) {
 async function idle() {
   await act(async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); });
 }
-async function settle(held: Held[]) {
+/** Answers every request on the wire, those `keep` names left held. */
+async function settle(held: Held[], keep: (h: Held) => boolean = () => false) {
   await idle();
   for (let round = 0; round < 12; round++) {
-    const pending = held.filter((h) => !h.released);
+    const pending = held.filter((h) => !h.released && !keep(h));
     if (pending.length === 0) return;
     await act(async () => { for (const h of pending) h.release(); await new Promise((r) => setTimeout(r, 0)); });
     await idle();
@@ -427,5 +436,73 @@ describe('objectstack#33827 — the saved values are on screen when the save res
     const { view } = await saveWithReadsHeld(false, 'c2');
     expect(view.container.textContent).not.toContain('Renamed');
     expect(view.container.textContent).toContain('Contact c1');
+  });
+});
+
+/**
+ * objectstack#48131 — the 动态 tab names no number while the record's field
+ * changes are first being read. The server counts every ledger row, and an
+ * update this reader is served no change of is not in the number drawn
+ * (objectstack#48103): so the tab named the served total, and then another
+ * number once the read landed. A read that is refused or fails takes nothing
+ * off, and the tab names the served total; so does a later read of the same
+ * record, which keeps the number on screen.
+ */
+describe('objectstack#48131 — the 动态 tab names no number until the field changes are read', () => {
+  const tracked = { ...contactDef, enable: { ...contactDef.enable, trackHistory: true } };
+  const auditDef = { name: 'sys_audit_log', label: 'Audit Log', fields: { id: { label: 'Id', type: 'text' } } };
+  const OBJECTS = [tracked, accountDef, childDef, auditDef];
+  const isAudit = (h: Held) => h.method === 'GET' && h.path.startsWith('/api/v1/data/sys_audit_log?');
+  // One update that names its change, and one served with no value this reader may see.
+  const LEDGER = [
+    { id: 'l2', action: 'update', user_id: 'u9', created_at: '2026-10-02T10:00:00.000Z', old_value: '{"name":"A"}', new_value: '{"name":"B"}' },
+    { id: 'l1', action: 'update', user_id: 'u9', created_at: '2026-10-01T10:00:00.000Z', old_value: '{}', new_value: '{}' },
+  ];
+
+  /** Opens the record and answers everything but the audit read. */
+  async function openWithAuditHeld(entry?: string) {
+    const answers: Answers = { comments: [], activity: { total: 1, records: [ACTIVITY] }, timeline: { total: 3 }, audit: LEDGER };
+    const { held, open, ds } = await boot(answers, entry, OBJECTS);
+    const view = open();
+    const rest = () => settle(held, isAudit);
+    await rest();
+    const reads = held.filter((h) => isAudit(h) && !h.released);
+    expect(reads.length).toBeGreaterThan(0);
+    return { view, held, ds, reads, rest };
+  }
+
+  for (const [face, entry] of [
+    ['the tab closed', undefined],
+    ['the tab open', `/apps/demo/${OBJECT}/record/c1?related=timeline`],
+  ] as const) {
+    it(`${face}: no number while the read is out, then the entries the reader is shown`, async () => {
+      const { view, held } = await openWithAuditHeld(entry);
+      expect(chipOf(view.container)).toBeNull();
+      // Not known is not none: the tab is not muted as an empty one.
+      expect(timelineTab(view.container).hasAttribute('data-record-tab-empty')).toBe(false);
+      await settle(held);
+      expect(chipOf(view.container)).toBe('2');
+    });
+
+    for (const [how, status] of [['refused', 403], ['failed', 500]] as const) {
+      it(`${face}: a read that is ${how} leaves the served total`, async () => {
+        const { view, held } = await openWithAuditHeld(entry);
+        expect(chipOf(view.container)).toBeNull();
+        await act(async () => { for (const h of held.filter((r) => isAudit(r) && !r.released)) h.fail(status); });
+        await settle(held);
+        expect(chipOf(view.container)).toBe('3');
+      });
+    }
+  }
+
+  it('a later read of the same record keeps the number on screen', async () => {
+    const { view, held, ds, rest } = await openWithAuditHeld();
+    await settle(held);
+    expect(chipOf(view.container)).toBe('2');
+    await act(async () => { void ds.update(OBJECT, 'c1', { name: 'Renamed' }); });
+    await rest();
+    expect(held.some((h) => isAudit(h) && !h.released)).toBe(true);
+    expect(chipOf(view.container)).toBe('2');
+    await settle(held);
   });
 });

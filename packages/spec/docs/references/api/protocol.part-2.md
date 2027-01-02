@@ -6,6 +6,18 @@
 
 ---
 
+## GetFieldLabelsRequest
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **object** | `string` | ✅ | Object name |
+| **locale** | `string` | ✅ | BCP-47 locale code |
+
+
+---
+
 ## GetFieldLabelsResponse
 
 ### Properties

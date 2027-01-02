@@ -16,6 +16,7 @@ import { isHostConfig, shouldBootWithLibrary } from '../utils/plugin-detection.j
 import { handHostCryptoToAppAuditPlugin } from '../utils/app-audit-plugin-host-crypto.js';
 import { mountsAiServicePlugin, resolveAiServiceLoad, resolveOptionalPluginLoad } from '../utils/ai-service-auto-inject.js';
 import { registerInstalledPlugins } from '../utils/installed-plugins-boot.js';
+import { keepStartAlive, readInstalledAppNeeds, refuseUnmetDependencies } from '../utils/installed-app-capabilities.js';
 import { readInternalArtifactPath, readInternalConfigOutputPath } from '../utils/internal-artifact-channel.js';
 import { readAuthSecretFileChannel } from '../utils/internal-auth-secret-channel.js';
 import { readCeremonyConnectionChannel, readCeremonyDatabaseChannel } from '../utils/internal-ceremony-database-channel.js';
@@ -3083,8 +3084,9 @@ export default class Serve extends Command {
       // whereas a token the platform appended stays best-effort (warn +
       // continue) — that half is this command's own, in the resolver below.
       //
-      // The two host defaults are this process's own decisions, read from its
-      // environment, so they are handed to the rule rather than made by it:
+      // The host defaults are this process's own decisions, read from its
+      // environment and its install ledger, so they are handed to the rule
+      // rather than made by it:
       //
       //  - MCP is a default-on core capability: serve `/api/v1/mcp` unless
       //    `OS_MCP_SERVER_ENABLED=false` opts out. The dispatcher gates the route
@@ -3103,17 +3105,23 @@ export default class Serve extends Command {
       //    helper is also what `createStandaloneStack` stamps from the compiled
       //    artifact, so serve/dev and `os migrate plan`/`apply` cannot compute
       //    different schema views of the same source tree (#3955).
+      //  - What the INSTALLED apps require, of three services only (#48202,
+      //    ruling 8302147803): `readInstalledAppNeeds`, added below once the
+      //    default database is composed, because it may hold the installs. A
+      //    host default and never a declared token, so none of them can stop
+      //    this start.
       const hostDefaults: string[] = [];
       if (isMcpServerEnabled()) hostDefaults.push('mcp');
       if (stampSearchPinyinEnabled((config as any).i18n)) hostDefaults.push('pinyin-search');
       // [ADR-0161 K8 item 12] A stack that ships a `knowledge_source` is
       // served the knowledge service and the deployment's store as if it
       // listed `requires: ['knowledge']` (`stackItemCapabilities`).
-      const served = resolveServedCapabilities(stackDeclaredCapabilities(config), {
+      const resolveServed = () => resolveServedCapabilities(stackDeclaredCapabilities(config), {
         preset: presetName,
         hostDefaults,
         itemTokens: stackItemCapabilities(config),
       });
+      const served = resolveServed();
       const requires: string[] = [...served.tokens];
       const declaredRequires: ReadonlySet<string> = served.declared;
       // Capability → tier: any capability that is gated by a tier
@@ -3599,6 +3607,7 @@ export default class Serve extends Command {
       // the name test misses, so the verdict waits for the no-storage boot
       // guard at the end of Phase 1 (registered last, before runtime.start()).
       let productionResolvedNoStorage = false;
+      let fallbackDatasource: import('@objectstack/runtime').DefaultDatasourcePlugin | undefined;
       if (shouldAutoRegisterStorageDriver(config, plugins)) {
          const databaseUrl = process.env.OS_DATABASE_URL;
          const driverType = resolveDriverType(process.env.OS_DATABASE_DRIVER, databaseUrl);
@@ -3639,7 +3648,7 @@ export default class Serve extends Command {
              const credentialDatasource = resolution.config.authToken === undefined
                ? readDefaultDatasourceChannel(process.env)
                : undefined;
-             await kernel.use(new DefaultDatasourcePlugin(
+             fallbackDatasource = new DefaultDatasourcePlugin(
                { driver: resolution.driverId, config: resolution.config },
                {
                  dev: isDev,
@@ -3649,7 +3658,8 @@ export default class Serve extends Command {
                  ...(databaseUrl && !readProjectDatabaseChannel(process.env) ? { operatorNamedUrl: databaseUrl } : {}),
                  declared: readDefaultDatasourceDeclared(process.env),
                },
-             ));
+             );
+             await kernel.use(fallbackDatasource);
              trackPlugin(resolution.trackName);
              resolvedDriverLabel = resolution.label;
              resolvedDatabaseUrl = resolution.displayUrl;
@@ -3693,6 +3703,17 @@ export default class Serve extends Command {
         // the boot-mode dispatch above), so it gets the same sibling the
         // config-load fallback provisions, under the same rule.
         await provisionTelemetry(standaloneSqlitePrimary);
+      }
+
+      // [#48202] The installed apps' share of the host defaults. Nothing above
+      // reads one of these three tokens: they open no tier.
+      const installedAppNeeds = await readInstalledAppNeeds(fallbackDatasource ? [...plugins, fallbackDatasource] : plugins);
+      if (installedAppNeeds.size > 0) {
+        hostDefaults.push(...installedAppNeeds.keys());
+        const { tokens } = resolveServed();
+        // Under `--preset minimal` two of them bring `job` and `queue`.
+        installedAppNeeds.bring(tokens.filter((token) => !requires.includes(token)));
+        requires.splice(0, requires.length, ...tokens);
       }
 
       // 3. Auto-register AppPlugin if config contains app definitions
@@ -4342,6 +4363,7 @@ export default class Serve extends Command {
         const { registerCodeProjectDeclaration } = await import('../utils/code-project-signal.js');
         await registerCodeProjectDeclaration(kernel, { configJoins, configPath: absolutePath, isRuntimeHostKernel });
       }
+      await installedAppNeeds.declare(kernel);
       if (!isRuntimeHostKernel) {
         try {
           const ccPkg = '@objectstack/cloud-connection';
@@ -5691,7 +5713,11 @@ export default class Serve extends Command {
         }
       }
 
-      for (const cap of requires) {
+      // [#48202] The services only an installed app asks for come last, so what
+      // they depend on is mounted by then, and each failure of theirs is one
+      // warning that names the app.
+      const neededByApps = (cap: string) => (declaredRequires.has(cap) ? undefined : installedAppNeeds.get(cap));
+      for (const cap of [...requires.filter((c) => !neededByApps(c)), ...requires.filter((c) => neededByApps(c))]) {
         const spec = CAPABILITY_PROVIDERS[cap];
         if (!spec) {
           // No provider in this runtime. Tier-gated tokens (ai/ai-studio/i18n/
@@ -5726,11 +5752,13 @@ export default class Serve extends Command {
           continue;
         }
         if (hasPluginMatching(spec.identities)) continue;
+        const need = neededByApps(cap);
 
         try {
           const mod: any = await import(/* webpackIgnore: true */ spec.pkg);
           const Ctor = mod[spec.export];
           if (!Ctor) {
+            if (need) throw new Error(`${spec.pkg} did not export ${spec.export}`);
             console.warn(chalk.yellow(`  ⚠ Capability "${cap}": ${spec.pkg} did not export ${spec.export}`));
             continue;
           }
@@ -5783,6 +5811,10 @@ export default class Serve extends Command {
               ? { ...(arg ?? {}), cryptoProvider: hostCrypto.provider, armSealer: !migrateAndExit }
               : arg;
           const provider = ctorArg !== undefined ? new Ctor(ctorArg) : new Ctor();
+          if (need) {
+            refuseUnmetDependencies(provider, kernel);
+            keepStartAlive(provider, need.notLoaded);
+          }
           await kernel.use(provider);
           resolverMounted.push(provider);
           trackPlugin(spec.export);
@@ -5803,6 +5835,10 @@ export default class Serve extends Command {
               const ExCtor = exMod[ex.export];
               if (ExCtor) {
                 const extra = ex.argument !== undefined ? new ExCtor(ex.argument) : new ExCtor();
+                if (need) {
+                  refuseUnmetDependencies(extra, kernel);
+                  keepStartAlive(extra, need.notLoaded);
+                }
                 await kernel.use(extra);
                 resolverMounted.push(extra);
                 trackPlugin(ex.export);
@@ -5810,6 +5846,7 @@ export default class Serve extends Command {
                 console.warn(chalk.yellow(`  ⚠ Capability "${cap}": ${ex.pkg} did not export ${ex.export}; it was not mounted`));
               }
             } catch (exErr: unknown) {
+              if (need) { need.notLoaded(exErr); continue; }
               // The main provider is mounted; an extra that cannot load is
               // said once, never skipped in silence (a `knowledge` source
               // naming the store then answers why at its first use).
@@ -5820,6 +5857,10 @@ export default class Serve extends Command {
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : String(err);
           const missing = Serve.isModuleNotFoundError(err);
+          if (need) {
+            need.notLoaded(missing ? new Error(`${spec.pkg} is not installed`) : err);
+            continue;
+          }
           // Fail-fast (#1597) for capabilities the app EXPLICITLY declared in
           // `requires`: one that can't be provided — its provider package absent, or
           // its plugin throwing while it starts — is a hard boot error, not a warning
