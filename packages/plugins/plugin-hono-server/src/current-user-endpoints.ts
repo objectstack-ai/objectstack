@@ -71,6 +71,7 @@ import {
 } from '@objectstack/spec/contracts';
 import { allowPerfDisclosure, isPerfDisclosurePrincipal } from '@objectstack/observability';
 import { ifNoneMatchHits, isMissingTableError, representationEtag, REVALIDATE_PRIVATE_CACHE_CONTROL } from '@objectstack/types';
+import { APP_OFFER_SERVICE, type IAppOfferService } from '@objectstack/metadata-core';
 import { withIdentityRoundLocale, type HeldUserLocale } from './identity-round-locale';
 import { appsWithoutProtocol, namedApps } from './me-apps-fallback';
 import { closeWithheldFields } from './closed-fields';
@@ -388,6 +389,40 @@ async function servedAppsOf(ctx: CurrentUserEndpointsContext): Promise<unknown[]
     } catch (err: any) {
         ctx.logger?.warn?.('[hono] /me/apps: the protocol app list failed; answering from the registry', { err: err?.message });
         return undefined;
+    }
+}
+
+/**
+ * The apps of `apps` whose menu leaves `caller` something to open, judged by
+ * the service `@objectstack/rest` registers ({@link APP_OFFER_SERVICE}).
+ *
+ * The judge is looked up on `host`, the kernel these routes are registered on,
+ * and reads the services of `ctx`, the kernel that owns the request: on a
+ * multi-tenant host those are two kernels and only the first mounts REST.
+ * Without a judge, or when it fails, nothing is withheld on this ground: every
+ * app is still guarded by its own rights, and an empty launcher for everybody
+ * would be the worse answer.
+ */
+async function offeredAppsOf<TApp>(
+    host: CurrentUserEndpointsContext,
+    ctx: CurrentUserEndpointsContext,
+    caller: { userId?: unknown; systemPermissions: string[] },
+    apps: TApp[],
+): Promise<TApp[]> {
+    let judge: IAppOfferService | undefined;
+    try { judge = host.getService<IAppOfferService>(APP_OFFER_SERVICE); } catch { return apps; }
+    if (typeof judge?.offeredApps !== 'function') return apps;
+    try {
+        return await judge.offeredApps({
+            apps,
+            caller,
+            resolveService: async (name) => {
+                try { return ctx.getService<unknown>(name); } catch { return undefined; }
+            },
+        });
+    } catch (err: any) {
+        ctx.logger?.warn?.('[hono] /me/apps: could not tell which apps open something; listing them all', { err: err?.message });
+        return apps;
     }
 }
 
@@ -1255,6 +1290,8 @@ export function registerCurrentUserEndpoints(
         ctx.logger?.debug?.('Current-user endpoints already registered — skipping', { prefix });
         return false;
     }
+    /** The registration-time locator, where a handler's own `ctx` is the request's. */
+    const hostCtx = ctx;
     /**
      * Wrap a handler so it runs against the kernel that OWNS the request.
      *
@@ -1551,6 +1588,8 @@ export function registerCurrentUserEndpoints(
     // package in `_packageId` as `GET /meta/app` does. Filters, on each entry:
     //   1. AppSchema.requiredPermissions ⊆ ctx.systemPermissions
     //   2. ctx.tabPermissions[app.name] !== 'hidden'
+    //   3. the app's menu leaves the caller something to open, or they
+    //      administer the environment ({@link offeredAppsOf})
     // Anonymous users get an empty array. When SecurityPlugin is absent
     // we fail-open and return every app (matches server behaviour).
     rawApp.get(`${prefix}/me/apps`, withRequestContext(async (c, ctx, resolveCtx) => {
@@ -1614,7 +1653,8 @@ export function registerCurrentUserEndpoints(
                 const req: string[] = Array.isArray(app.requiredPermissions) ? app.requiredPermissions : [];
                 return req.every((p) => sysPerms.has(p));
             });
-            return c.json({ apps });
+            const caller = { ...execCtx, systemPermissions: [...sysPerms] };
+            return c.json({ apps: failOpen ? apps : await offeredAppsOf(hostCtx, ctx, caller, apps) });
         } catch (err: any) {
             ctx.logger?.warn?.('[hono] /me/apps failed', { err: err?.message });
             return c.json({ apps: [] });

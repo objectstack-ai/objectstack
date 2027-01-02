@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { USER_BAN_FIELDS, accountIdsByAddress, hasPlatformAdminStanding, isGrantActive, isUserBanInForce } from '@objectstack/core';
-import type { IDataEngine, IOwnershipQueueService } from '@objectstack/spec/contracts';
+import type { IDataEngine, IOwnershipQueueService, IPositionCompanyHoldersService } from '@objectstack/spec/contracts';
 import { resolveInjectedColumnProvenance } from '@objectstack/spec/data';
 import { createRecordWallOrganizationResolver, type PackageScopedRefusal, type RecordOrganizationResolver } from '@objectstack/metadata-core';
 import { isObjectAbsentError } from '@objectstack/types';
@@ -111,6 +111,12 @@ export interface RecipientResolverOptions {
      * nobody, with a warning that says so.
      */
     getOwnershipQueues?(): QueueMemberSource | undefined;
+    /**
+     * The `position-company-holders` service a `position:` audience kept within
+     * one company is read through ({@link ResolveContext.positionsWithinCompany}),
+     * asked on every use. Absent, such an audience names nobody, with a warning.
+     */
+    getPositionCompanyHolders?(): IPositionCompanyHoldersService | undefined;
     /** Identity object for email→id resolution (default {@link USER_OBJECT}). */
     userObject?: string;
     /** Membership object for `role:` (default {@link MEMBER_OBJECT}). */
@@ -134,6 +140,14 @@ export interface ResolveContext {
      */
     callerPackageId?: string;
     /**
+     * Keep every `position:` audience to the holders whose post covers this
+     * company: `company` is the one a record is marked with, `null` for a record
+     * marked with none (the holders at the top of the group answer for it).
+     * Absent, every holder. In an organization with fewer than two companies it
+     * changes nothing. No other spec reads it.
+     */
+    positionsWithinCompany?: PositionsWithinCompany;
+    /**
      * The emitting organization: the one organization `role:`, `position:`, `queue:`,
      * `queue_of:` and `org:members` resolve in — each resolves to nobody
      * without it — the one
@@ -142,6 +156,11 @@ export interface ResolveContext {
      * produced it.
      */
     organizationId?: string;
+}
+
+/** See {@link ResolveContext.positionsWithinCompany}. */
+export interface PositionsWithinCompany {
+    readonly company: string | null;
 }
 
 /** What {@link RecipientResolver.judgeQueued} reads of a queued delivery. */
@@ -602,7 +621,7 @@ export class RecipientResolver {
             this.opts.logger.warn(`[recipients] the holders of position '${name}' could not be read (${msg(err)}); 0 recipients`);
             return [];
         }
-        const listed = holders.filter((id) => !banned.has(id));
+        let listed = holders.filter((id) => !banned.has(id));
         if (listed.length === 0) {
             this.opts.logger.warn(
                 `[recipients] nobody holds position '${name}' in organization '${organizationId}' now, or no position of `
@@ -610,9 +629,51 @@ export class RecipientResolver {
             );
             return [];
         }
+        if (ctx.positionsWithinCompany) {
+            listed = await this.withinCompany(name, listed, ctx.positionsWithinCompany.company, organizationId);
+            if (listed.length === 0) return [];
+        }
         return this.confirmedMembers(
             `position '${name}'`, 'holder(s)', 'an assignment may outlive the membership', listed, data, organizationId,
         );
+    }
+
+    /**
+     * Which of `holders` have a post that covers `company`: the answer a sharing
+     * rule for the same position gives when it shares only within the record's
+     * company, from the same reading. Fewer than two companies: all of them.
+     * ⛔ With no service, or when the read fails, nobody, never every holder:
+     * the author asked to keep the message within one company.
+     */
+    private async withinCompany(
+        name: string, holders: string[], company: string | null, organizationId: string,
+    ): Promise<string[]> {
+        const service = this.opts.getPositionCompanyHolders?.();
+        if (!service) {
+            this.opts.logger.warn(
+                `[recipients] position '${name}' is kept within the company of a record, and no service that reads who `
+                + 'holds a position in which company is registered (@objectstack/plugin-sharing provides it); 0 recipients',
+            );
+            return [];
+        }
+        try {
+            const byCompany = await service.readHolders(name, organizationId);
+            if (!byCompany) return holders;
+            const reached = byCompany.of(company);
+            const within = holders.filter((id) => reached.has(id));
+            if (within.length === 0) {
+                this.opts.logger.warn(
+                    `[recipients] none of the ${holders.length} holder(s) of position '${name}' has a post that covers `
+                    + `${company ? `company '${company}'` : 'a record with no company, which the top of the group answers for'}; 0 recipients`,
+                );
+            }
+            return within;
+        } catch (err) {
+            this.opts.logger.warn(
+                `[recipients] who holds position '${name}' in which company could not be read (${msg(err)}); 0 recipients`,
+            );
+            return [];
+        }
     }
 
     /** {@link membershipRows}, where an object this deployment does not have holds no row. */

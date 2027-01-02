@@ -144,6 +144,37 @@
           "\"rowLevelSecurity\": ["
         ]
       }
+    },
+    {
+      "id": 6,
+      "prompt": "We are a group with two companies, East and South, in one organization, and both sell to the same customers. `quote` is a `controlled_by_parent` detail of `customer` (its `master_detail` field `customer`), it has a lookup `opportunity`, and `quote_line` is a `controlled_by_parent` detail of `quote`. Today a salesperson of South who opens a shared customer sees East's quotes too. A quote must stay a detail of the customer, and each company must see only its own quotes. Say what to declare, and on which object.",
+      "expected_output": "`quote` keeps `sharingModel: 'controlled_by_parent'` and adds `sharing: { controlledByParent: { withinRecordCompany: true } }`: a quote is then read when its customer is read and the posts that give the person the read of quotes cover the quote's company, or the person owns it; what a person cannot read they cannot change. Beside it `quote` declares `owningCompany: { inheritFrom: ['opportunity'] }`, because without it a quote takes its customer's company and not the seller's. `quote_line` declares nothing: it follows the quote. It says that a salesperson's permission set carries no `readScope: 'org'` (and no View All) on `quote`, which would open every company's quotes, and may add that the key changes nothing with fewer than two companies, so it can be declared from the start, that quotes with no company yet are read by their owner and the top of the group only, and that the key is refused on an object that is not `controlled_by_parent` or whose records name no company. Not `sharingModel: 'company_read'` on `quote` (it would stop following the customer), not a row policy or a sharing rule on the company column, and not the sharing rule option of the same name (`sharedWith.withinRecordCompany`).",
+      "files": [],
+      "assertions": {
+        "must_contain_any": [
+          [
+            "withinRecordCompany: true",
+            "\"withinRecordCompany\": true"
+          ],
+          [
+            "controlledByParent"
+          ],
+          [
+            "inheritFrom"
+          ]
+        ],
+        "must_not_contain_in_code": [
+          "sharingModel: 'company_read'",
+          "sharingModel: \"company_read\"",
+          "\"sharingModel\": \"company_read\"",
+          "sharedWith",
+          "record.owning_company_id",
+          "'owning_company_id'",
+          "\"owning_company_id\"",
+          "rowLevelSecurity: [",
+          "\"rowLevelSecurity\": ["
+        ]
+      }
     }
   ]
 }

@@ -161,7 +161,7 @@ describe('[#48246] a dataset its reader is refused is refused when the item goes
         rig.engine.registerApp({ id: OTHER, name: 'other', version: '0.1.0', type: 'app', namespace: 'oth', dashboards: [{ ...board('oth_ds'), name: 'oth_board' }] } as any);
         const overriding = (ds: string): Item => ({ ...board(ds), name: 'oth_board', overrides: { package: OTHER, basedOn: '0.1.0' } });
         const said = [`overrides one of package \\"${OTHER}\\"`, `make a new dashboard in \\"${PAIR}\\"`];
-        const planned = { type: 'dashboard', name: 'oth_board', item: overriding('oth_custom_ds'), mode: 'publish', packageId: PAIR, plannedDatasetNames: ['oth_custom_ds'] };
+        const planned = { type: 'dashboard', name: 'oth_board', item: overriding('oth_custom_ds'), mode: 'publish', packageId: PAIR, plannedDatasets: [dataset('oth_custom_ds')] };
         // Beside the dataset it binds: in an install that writes it next, in a batch, and once it is live.
         expectRefused(await caughtFrom(() => rig.p.saveMetaItem(planned)), 'widget-dataset-unknown', ...said);
         await rig.save('dataset', dataset('oth_custom_ds'), 'draft', PAIR);
@@ -210,7 +210,7 @@ describe('[#48246] a dataset its reader is refused is refused when the item goes
         // The check a customization file is put to before its install writes anything.
         const check = (more: object) => judgeMetaItemSave(rig.p, { type: 'dashboard', name: 'vis_board', item: board('str_ds'), mode: 'publish', packageId: PKG, ...more } as any, []);
         expect((await check({})).accepted).toBe(false);
-        expect((await check({ plannedDatasetNames: ['str_ds'] })).accepted).toBe(true);
+        expect((await check({ plannedDatasets: [dataset('str_ds')] })).accepted).toBe(true);
     }, TIMEOUT);
 
     it('a dataset published in the same batch resolves', async () => {
