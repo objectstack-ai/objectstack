@@ -384,6 +384,8 @@ const pt = {
         flows: "Os fluxos dele não são executados.",
         flowStarts: "Os fluxos dele não iniciam sozinhos.",
         approvals: "As aprovações dele não iniciam.",
+        restart: "O servidor ativa estes serviços na próxima inicialização: {{names}}. Reinicie o servidor.",
+        scheduled: "Os fluxos agendados dos aplicativos já instalados também passam a iniciar.",
         turnOn: "O servidor não executa estes serviços: {{names}}. Quem administra o servidor precisa ativá-los. O log do servidor mostra como.",
         notInEdition: "Esta edição não inclui estes serviços: {{names}}. Não é possível ativá-los neste servidor.",
       },

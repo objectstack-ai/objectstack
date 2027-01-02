@@ -384,6 +384,8 @@ const es = {
         flows: "Sus flujos no se ejecutan.",
         flowStarts: "Sus flujos no se inician por sí solos.",
         approvals: "Sus aprobaciones no se inician.",
+        restart: "El servidor activa estos servicios en su próximo inicio: {{names}}. Reinicie el servidor.",
+        scheduled: "Los flujos programados de las aplicaciones ya instaladas también se inician entonces.",
         turnOn: "El servidor no ejecuta estos servicios: {{names}}. Debe activarlos quien administra el servidor. El registro del servidor indica cómo.",
         notInEdition: "Esta edición no incluye estos servicios: {{names}}. No se pueden activar en este servidor.",
       },

@@ -368,6 +368,8 @@ const de = {
         flows: "Ihre Flows laufen nicht.",
         flowStarts: "Ihre Flows starten nicht von selbst.",
         approvals: "Ihre Genehmigungen starten nicht.",
+        restart: "Der Server schaltet diese Dienste bei seinem nächsten Start ein: {{names}}. Starten Sie den Server neu.",
+        scheduled: "Auch die geplanten Flows der bereits installierten Apps starten dann.",
         turnOn: "Der Server führt diese Dienste nicht aus: {{names}}. Wer den Server betreibt, muss sie einschalten. Wie das geht, steht im Serverprotokoll.",
         notInEdition: "Diese Edition enthält diese Dienste nicht: {{names}}. Auf diesem Server lassen sie sich nicht einschalten.",
       },

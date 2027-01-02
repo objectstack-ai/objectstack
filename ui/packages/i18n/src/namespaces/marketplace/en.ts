@@ -339,6 +339,8 @@ const en = {
           flows: 'Its flows do not run.',
           flowStarts: 'Its flows do not start by themselves.',
           approvals: 'Its approvals do not start.',
+          restart: 'The server turns on these services at its next start: {{names}}. Restart the server.',
+          scheduled: 'The scheduled flows of apps that are installed already start then, too.',
           turnOn: 'The server does not run these services: {{names}}. Whoever runs the server has to turn them on. The server log says how.',
           notInEdition: 'This edition does not have these services: {{names}}. They cannot be turned on on this server.',
         },

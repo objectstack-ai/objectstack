@@ -35,6 +35,7 @@ import {
 } from './installed-plugins-reading.js';
 import { mergeBootConfig } from './merge-boot-config.js';
 import { isHostConfig } from './plugin-detection.js';
+import { readInstalledAppNeeds } from './installed-app-capabilities.js';
 import {
   initWithoutSignIn,
   meetSignInDependency,
@@ -2177,7 +2178,8 @@ export async function hostConfigLoads(cwd: string = process.cwd()): Promise<bool
  *    by `providesCapability`'s exact identity match (`@objectstack/core`). The
  *    slate is `serve`'s with no `--preset`: these commands take no preset, as
  *    they take no `--dev`; and no host default (MCP, pinyin search), as
- *    `bootStack` passes none. Each provider is still constructed for its
+ *    `bootStack` passes none, but for what the installed apps require
+ *    (`readInstalledAppNeeds`, #48202). Each provider is still constructed for its
  *    declarations only (below), never from the deployment's configuration.
  *  - **The REST API plugin**, which `serve` composes on every boot and whose
  *    `init()` declares `sys_import_job` (#22202).
@@ -2338,18 +2340,29 @@ async function composeServedPlatform(input: {
   const servedConfig = !isHostConfig(config) && input.artifactStack !== undefined
     ? mergeBootConfig(config as object, input.artifactStack)
     : config;
-  for (const token of resolveServedCapabilities(requires, { itemTokens: stackItemCapabilities(servedConfig) }).tokens) {
+  // [#48202] And what the installed apps require, as `serve` adds it: without
+  // it their services' tables would be missing here. One that cannot be loaded
+  // stops this run as little as it stops a start.
+  const neededByApps = await readInstalledAppNeeds(all());
+  const served = resolveServedCapabilities(requires, { itemTokens: stackItemCapabilities(servedConfig), hostDefaults: [...neededByApps.keys()] });
+  for (const token of served.tokens) {
     const spec = CAPABILITY_PROVIDERS[token];
     // A tier token (`auth`, `ui`, `i18n`, `ai`) or one no open package
     // provides mounts nothing in `serve`'s resolver either.
     if (!spec) continue;
-    if (providesCapability(all(), spec.identities)) continue;
-    plugins.push(await construct(token, spec.pkg, spec.export));
-    composedNames.push(spec.export);
-    for (const extra of spec.extras ?? []) {
-      if (providesCapability(all(), extra.identities)) continue;
-      plugins.push(await construct(token, extra.pkg, extra.export));
-      composedNames.push(extra.export);
+    try {
+      for (const provider of [spec, ...(spec.extras ?? [])]) {
+        if (providesCapability(all(), provider.identities)) {
+          if (provider === spec) break;
+          continue;
+        }
+        plugins.push(await construct(token, provider.pkg, provider.export));
+        composedNames.push(provider.export);
+      }
+    } catch (error) {
+      const need = served.declared.has(token) ? undefined : neededByApps.get(token);
+      if (!need) throw error;
+      need.notLoaded(error);
     }
   }
   if (composedNames.length > 0) {

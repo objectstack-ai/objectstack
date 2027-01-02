@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { composeStacks, defineStack } from '@objectstack/spec';
 import { PLATFORM_ALWAYS_ON_CAPABILITIES, PLATFORM_CAPABILITY_PROVIDERS } from '@objectstack/spec/kernel';
 import {
+  INSTALLED_APP_CAPABILITIES,
   resolveCapabilityArgument,
   resolveCapabilityExtras,
   resolveKnowledgeStore,
@@ -77,6 +78,21 @@ describe('resolveServedCapabilities — which tokens a served boot mounts', () =
     expect([...served.declared]).toEqual(['auth']);
     // Control: nothing that schedules background work, nothing moved.
     expect(resolveServedCapabilities(['automation'], { preset: 'minimal' }).tokens).toEqual(['automation']);
+  });
+
+  it('`triggers` has `job` and `queue` under `--preset minimal` too, which two of its triggers depend on (#48202)', () => {
+    // Before, this server did not start at all: the kernel found no `job` for the schedule trigger.
+    expect(resolveServedCapabilities(['automation', 'triggers'], { preset: 'minimal' }).tokens).toEqual(['job', 'queue', 'automation', 'triggers']);
+    // A server that starts without this keeps its list: the slate has both, and so has a stack that names them.
+    expect(resolveServedCapabilities(['triggers']).tokens).toEqual(['triggers', ...SLATE]);
+    expect(resolveServedCapabilities(['queue', 'triggers', 'job'], { preset: 'minimal' }).tokens).toEqual(['queue', 'triggers', 'job']);
+  });
+
+  it('what an installed app requires is a host default: three services, none of them declared (#48202)', () => {
+    expect(INSTALLED_APP_CAPABILITIES).toEqual(['automation', 'triggers', 'approvals']);
+    const served = resolveServedCapabilities(['automation'], { hostDefaults: INSTALLED_APP_CAPABILITIES });
+    expect([...served.declared]).toEqual(['automation']);
+    expect(served.tokens).toEqual(['automation', 'triggers', 'approvals', ...SLATE]);
   });
 
   it('the host defaults land after the declared tokens and before the slate', () => {

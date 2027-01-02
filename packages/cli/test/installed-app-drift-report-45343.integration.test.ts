@@ -82,7 +82,7 @@ let root: string;
 const cleanups: Array<() => Promise<void>> = [];
 
 /** `os serve` over this database, up to and including everything `kernel:ready` does; then it exits. */
-function boot(databaseUrl: string, opts: { packages: object[]; ledger?: Ledger; pinned?: boolean }): Promise<Boot> {
+function boot(databaseUrl: string, opts: { packages: object[]; ledger?: Ledger; pinned?: boolean; requires?: string[] }): Promise<Boot> {
   const cwd = mkdtempSync(join(root, 'boot-'));
   const installs = join(cwd, 'home', 'installed-packages');
   mkdirSync(installs, { recursive: true });
@@ -97,7 +97,7 @@ function boot(databaseUrl: string, opts: { packages: object[]; ledger?: Ledger; 
     writeFileSync(join(installs, `${INST}.json`), ledger === 'unparseable' ? '{ not json' : JSON.stringify({
       packageId: INST, versionId: '1.4.0', manifestId: INST, version: '1.4.0',
       // A protocol range this release is outside of: the door keeps the record and does not load it.
-      manifest: ledger === 'loads' ? app : { ...app, engines: { protocol: '^3' } },
+      manifest: ledger === 'loads' ? { ...app, requires: opts.requires } : { ...app, engines: { protocol: '^3' } },
       installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
     }));
   }
@@ -304,6 +304,21 @@ describe.each(CELLS)('os serve over a database an installed app shares, $label (
     const fresh = await boot(url, { packages: [host()], pinned: true });
     expect(fresh.drift).toEqual([]);
     expect(fresh.code, fresh.output).toBe(0);
+  }, CASE_TIMEOUT_MS);
+
+  // The services are chosen before the installs are on that disk: the start
+  // asks the database first. Its flow service keeps its runs in this table.
+  it.skipIf(!cell.available || cell.label === 'SQLite')('a service that app requires runs on an empty disk too (#48202)', async () => {
+    const runs = async (statement: string): Promise<unknown> => {
+      const driver = new SqlDriver(cell.config(url) as ConstructorParameters<typeof SqlDriver>[0]);
+      try { return await driver.execute(statement); } finally { await driver.disconnect(); }
+    };
+    const there = "SELECT table_name FROM information_schema.tables WHERE table_name = 'sys_automation_run'";
+    await bootAlone({ packages: [host()], ledger: 'loads', requires: ['automation'] });
+    await runs('DROP TABLE sys_automation_run');
+    const fresh = await boot(url, { packages: [host()] });
+    expect(fresh.code, fresh.output).toBe(0);
+    expect(JSON.stringify(await runs(there))).toContain('sys_automation_run');
   }, CASE_TIMEOUT_MS);
 
   on('no start changed either table', async () => {
