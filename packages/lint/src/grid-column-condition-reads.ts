@@ -154,14 +154,15 @@ export interface GridCellRecords {
 }
 
 /**
- * The names a line of this grid holds: the fields of its object, and the
- * computed columns, whose value the grid writes into the line under the
- * column's own name. `undefined` when the stack does not declare the object.
+ * The computed columns of the grid, whose value it writes into a line under the
+ * column's own name, a field of the line or not. Only when the line is edited:
+ * a saved line that nobody has edited does not hold the value of a column that
+ * is no field. `readonlyWhen` is asked of saved lines alone, so there such a
+ * name is no read to build on; `requiredWhen` is asked of a new line too.
  */
-function lineFields({ fields, columns }: GridCellRecords['line']): readonly string[] | undefined {
-  if (!fields?.length) return undefined;
-  const computed = recordsOf(columns).flatMap((c) => (c.computed === true && typeof c.name === 'string' ? [c.name] : []));
-  return [...fields, ...computed];
+function computedColumns(columns: unknown): string[] {
+  return recordsOf(columns).flatMap((c) =>
+    (c.computed === true && typeof c.expr === 'string' && typeof c.name === 'string' ? [c.name] : []));
 }
 
 /**
@@ -188,12 +189,21 @@ export function gridColumnCellWhenIssue(
       `${CELL_CONSEQUENCE[slot]} ${spelling}`
     );
   }
+  const computed = computedColumns(line.columns);
+  const held = line.fields?.length && slot === 'requiredWhen' ? [...line.fields, ...computed] : line.fields;
   for (const [root, holder, name, fields] of [
-    ['record', 'line', line.name, lineFields(line)],
+    ['record', 'line', line.name, held],
     [HEADER_ROOT, 'header', header.name, header.fields],
   ] as const) {
     const reads = fieldReads(source, root, fields);
     if (reads?.unknown === undefined) continue;
+    if (root === 'record' && computed.includes(reads.unknown)) {
+      return (
+        `\`${slot}\` of a grid column reads \`record.${reads.unknown}\`, a computed column of the grid that is no field ` +
+        `of the line '${name}'. A saved line holds its value only once someone edits the line, so until then the rule ` +
+        `does not lock the cell. Read the fields its \`expr\` reads, or make it a field of '${name}'.`
+      );
+    }
     return (
       `\`${slot}\` of a grid column reads \`${root}.${reads.unknown}\`, but the ${holder} '${name}' has no field ` +
       `\`${reads.unknown}\`${reads.suggestion} ${CELL_CONSEQUENCE[slot]}`

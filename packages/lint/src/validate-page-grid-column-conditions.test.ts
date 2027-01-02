@@ -136,11 +136,16 @@ describe.each(BLOCKS)('#47896 — the line of %s', (type, block) => {
     expect(without({ readonlyWhen: 'data.anything == true' })).toHaveLength(1);
   });
 
-  it('holds the value of a computed column', () => {
-    const page = block(reads) as { properties: Rec & { columns?: Rec[]; details?: { columns: Rec[] }[] } };
-    (type === 'record:line_items' ? page.properties.columns! : page.properties.details![0]!.columns).push({ name: 'anything', computed: true, expr: 'record.shelf' });
-    expect(judge(block(reads))).toHaveLength(1);
-    expect(judge(page)).toEqual([]);
+  it('holds the value of a computed column, for `requiredWhen` alone', () => {
+    const withComputed = (rules: Rec) => {
+      const page = block(rules) as { properties: Rec & { columns?: Rec[]; details?: { columns: Rec[] }[] } };
+      (type === 'record:line_items' ? page.properties.columns! : page.properties.details![0]!.columns).push({ name: 'anything', computed: true, expr: 'record.shelf' });
+      return judge(page);
+    };
+    const required = { requiredWhen: 'record.anything == true' };
+    expect(judge(block(required))).toHaveLength(1);
+    expect(withComputed(required)).toEqual([]);
+    expect(withComputed(reads)).toHaveLength(1);
   });
 });
 

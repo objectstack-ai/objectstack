@@ -16,7 +16,12 @@ Skills-docs: follow-up #47873
 - **On an object** (`expression-invalid`): a `fieldGroups[].formColumns[]` entry. The line is the child object the group's `relatedList` names.
 - **In a page** (`page-grid-column-condition-invalid`): a column of a `record:line_items` block or of a `details[]` entry of an `object-master-detail-form`. The line is the `childObject`.
 
-FROM `readonlyWhen: "record.shelff == 'A'"` TO `readonlyWhen: "record.shelf == 'A'"`: the message names the nearest field. A field of the header is `parent.FIELD`, a field of the line `record.FIELD`; the name of a computed column of the same grid is fine too.
+FROM `readonlyWhen: "record.shelff == 'A'"` TO `readonlyWhen: "record.shelf == 'A'"`: the message names the nearest field. A field of the header is `parent.FIELD`, a field of the line `record.FIELD`.
+
+Two names a line can hold without a field:
+
+- A computed column of the grid that is no field of the line is refused in `readonlyWhen`. That rule is asked of saved lines, and a saved line holds the value only once someone edits it, so the cell was not locked until then. Read the fields its `expr` reads, or make it a field. `requiredWhen` may read such a column when it has an `expr`; on a saved line it answers from the first edit on.
+- A block the server adds on read (`attachedOnRead`) is refused in both. A rule that read one worked on saved lines and now has to read a field.
 
 A rule that joins such a read, by `||` or `&&`, to one the grid can evaluate did answer wherever that part decided. Rewrite it, do not remove it.
 
