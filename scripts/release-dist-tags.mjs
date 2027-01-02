@@ -81,9 +81,15 @@
  *
  * Reads are anonymous (`GET <registry>/-/package/<name>/dist-tags`). Writes go
  * through the npm CLI, `npm dist-tag add <name>@<version> <tag>`, so they use
- * whatever npm is already configured with: in release.yml, the `$HOME/.npmrc`
- * the publish step wrote from `NPM_TOKEN`; by hand, the maintainer's own
- * `npm login`. This file never reads, prints or forwards a token.
+ * whatever npm is already configured with: by hand, the maintainer's own
+ * `npm login`; in release.yml, the identity GitHub gives the job, which npm takes
+ * for the package's trusted publisher (npm 11.21 or later). That works only where
+ * the registration allows dist-tags, a choice of its own on the package's page
+ * that npm leaves off and its command line cannot set (github.blog/changelog,
+ * 2026-09-30). Where it is off, npm refuses every write and ONE warning says so:
+ * the daily `next` snapshot moves `next` by publishing, so what is left behind is
+ * a `next` below `latest` for a day, and a retired tag. This file never reads,
+ * prints or forwards a token.
  *
  * ## The one-time cleanup
  *
@@ -169,7 +175,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '1. The plan: stale pre-release tags move, everything else stays': 13,
   '2. The reference: a stable release, and the registry agreeing with it': 7,
   '3. Plan mode writes nothing; --apply writes exactly the plan': 5,
-  '4. Failures are named, counted and never stop the rest': 7,
+  '4. Failures are named, counted and never stop the rest': 9,
   '5. End to end: a stub registry and a stub npm on PATH': 7,
   '6. The release.yml wiring: after the publish, non-blocking, no token': 9,
   '7. Retired channels: removed, never moved, and only those': 9,
@@ -442,6 +448,9 @@ export async function sweep({
   return out;
 }
 
+/** Whether a failure is npm refusing the writer, rather than a registry or a tag in trouble. */
+export const isRefusedWriter = ({ reason }) => /not (moved|removed) — npm dist-tag [\s\S]*\b(E401|E403|ENEEDAUTH)\b/.test(reason);
+
 // ---------------------------------------------------------------------------
 // The command
 // ---------------------------------------------------------------------------
@@ -498,7 +507,17 @@ export async function main({
   const result = await sweep({ names, releaseVersion, apply, read, write, remove, sleep, log });
 
   for (const s of result.skipped) log(`  skip   ${s.name}: ${s.reason}`);
-  for (const f of result.failures) warn(`::warning::dist-tags of ${f.name}: ${f.reason}`);
+  const refused = result.failures.filter(isRefusedWriter);
+  for (const f of result.failures.filter((failure) => !refused.includes(failure))) warn(`::warning::dist-tags of ${f.name}: ${f.reason}`);
+  if (refused.length) {
+    const packages = [...new Set(refused.map((f) => f.name))];
+    warn(
+      `::warning::npm does not let this run write dist-tags: ${refused.length} write(s) on ${packages.length} package(s) refused, the first on ${packages[0]} (${refused[0].reason}). `
+        + 'The release itself is complete. A `next` left below `latest` moves with the next `next` snapshot. '
+        + 'To move the tags now, the person who holds the npm account runs `node scripts/release-dist-tags.mjs --apply` from a checkout of main, signed in with `npm login`. '
+        + "To let this step do it, allow dist-tags for the trusted publisher on each package's npm page.",
+    );
+  }
   const done = apply
     ? `${result.moved.length} tag(s) moved, ${result.removed.length} retired tag(s) removed`
     : `${result.planned.length} tag(s) would move, ${result.plannedRemovals.length} retired tag(s) would be removed`;
@@ -650,6 +669,12 @@ export async function selfTest() {
     const code = await main({ argv: ['--apply'], env: {}, read: (n) => (n === '@objectstack/cli' ? readers.a() : NOW), write: async () => null, remove: async () => null, log: quiet, warn: (l) => warned.push(l) });
     t('main exits non-zero when anything failed', code === 1);
     t('... and prints one ::warning:: per failure', warned.filter((l) => l.startsWith('::warning::dist-tags of @objectstack/cli')).length === 1, JSON.stringify(warned));
+    const refusedOnce = [];
+    const refusedCode = await main({ argv: ['--apply'], env: {}, read: async () => NOW, write: async () => 'npm dist-tag add exited 1: npm error code E403', remove: async () => 'npm dist-tag rm exited 1: npm error code ENEEDAUTH', log: quiet, warn: (l) => refusedOnce.push(l) });
+    t('⭐ npm refusing the writer on every package is ONE warning with what to do, and still a failure', refusedCode === 1 && refusedOnce.length === 1 && /E403/.test(refusedOnce[0]) && /release-dist-tags\.mjs --apply/.test(refusedOnce[0]), JSON.stringify(refusedOnce.slice(0, 3)));
+    const otherwise = [];
+    await main({ argv: ['--apply'], env: {}, read: async (n) => (n === '@objectstack/cli' ? NOW : null), write: async () => 'npm dist-tag add exited 1: npm error code E500', remove: async () => null, log: quiet, warn: (l) => otherwise.push(l) });
+    t('control: another npm failure still names its package', otherwise.length === 1 && otherwise[0].startsWith('::warning::dist-tags of @objectstack/cli'), JSON.stringify(otherwise));
     const empty = mkdtempSync(join(tmpdir(), 'dist-tags-empty-'));
     try {
       writeFileSync(join(empty, 'pnpm-workspace.yaml'), "packages:\n  - 'packages/*'\n");
@@ -749,7 +774,7 @@ export async function selfTest() {
     t('it runs only when the publish step reported published', /steps\.publish\.outputs\.published == 'true'/.test(String(step.if ?? '')), String(step.if));
     t('it runs this script with --apply', /node scripts\/release-dist-tags\.mjs --apply/.test(String(step.run ?? '')), String(step.run));
     t('RELEASE_VERSION is the guarded version', step.env?.RELEASE_VERSION === '${{ steps.guards.outputs.version }}', JSON.stringify(step.env));
-    t('it carries NO token of its own — the publish step\'s .npmrc is the credential', !JSON.stringify(step).includes('secrets.'), JSON.stringify(step));
+    t('it carries NO token of its own — the job\'s identity is the credential', !JSON.stringify(step).includes('secrets.'), JSON.stringify(step));
     t('it is bounded: timeout-minutes is set', Number.isInteger(step['timeout-minutes']) && step['timeout-minutes'] > 0, JSON.stringify(step['timeout-minutes']));
   }
 
