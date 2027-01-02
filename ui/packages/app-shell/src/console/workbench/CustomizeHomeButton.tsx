@@ -37,7 +37,9 @@ export function CustomizeHomeButton({ workbench, pageName }: { workbench: unknow
   if (!entry) return null;
   if (entry.posture === 'view' && postureHasOrgWall(posture) && user?.isPlatformAdmin !== true) return null;
   return (
-    <div className="ms-auto flex shrink-0 items-center gap-2">
+    // Wraps where the page is narrower than the buttons: the assistant and the
+    // sidebar both open on a small desktop window.
+    <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
       <Button asChild variant="outline" size="sm" className="shrink-0">
         <Link to={entry.path} data-testid="workbench-customize-home">
           <SlidersHorizontal aria-hidden />
