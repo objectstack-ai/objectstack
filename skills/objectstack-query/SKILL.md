@@ -45,7 +45,7 @@ const rows = await engine.find('task', {
   fields: ['title', 'status', 'owner_id'], // owner_id, the record owner ("assignee"), is the key `expand` reads
   orderBy: [{ field: 'priority', order: 'desc' }, { field: 'created_at', order: 'desc' }],
   limit: 20,
-  expand: { owner_id: { object: 'user', fields: ['name', 'email'] } },
+  expand: { owner_id: { object: 'sys_user', fields: ['name', 'email'] } },
 });
 const [dup] = await engine.find('project', { where: { name }, limit: 1, context: { isSystem: true } });
 const perRegion = await engine.aggregate('deal', {
@@ -75,9 +75,9 @@ value is equality, sibling keys AND, `$and` / `$or` take arrays and `$not` one c
 Each is accepted and answers, wrong or slow, with no error.
 
 1. **A read with no `context` runs as whatever identity the caller carried.** In a hook, job
-   or endpoint the org-scoping hooks return **fewer rows**, as if there were no data. In a
-   job `handler` named in `functions` pass its `executionContext`, else `{ isSystem: true }`
-   for a system read or the caller's own. On a read a trailing `{ context }` wins.
+   or endpoint the org-scoping hooks return **fewer rows**. In a job
+   `handler` named in `functions` pass its `executionContext`, else `{ isSystem: true }` for
+   a system read or the caller's own. On a read a trailing `{ context }` wins.
 2. **`$contains`, `$notContains`, `$startsWith` and `$endsWith` compare CASE-SENSITIVELY.**
    Text a user typed wants `$icontains` (ASCII folding only):
    `{ email: { $icontains: '@company.com' } }`. `$like` / `$ilike` match the WHOLE value and
@@ -93,16 +93,16 @@ Each is accepted and answers, wrong or slow, with no error.
    further `expand` (three levels) take effect: to page or sort related records, query the
    related object.
 5. **A page needs `orderBy`, and a keyset must match it.** Deep or infinite scroll is keyset
-   paging, a `where` on the sort key past the last row seen, in the sort's direction (`$lt`
-   under `desc`, `$gt` under `asc`), plus `limit`:
+   paging, a `where` on the sort key past the last row seen, in the sort's direction, and
+   `limit`:
    `{ where: { created_at: { $lt: lastSeen } }, orderBy: [{ field: 'created_at', order: 'desc' }], limit: 20 }`.
    An `offset` still scans the rows it skips; a `select` / `radio` sort [needs one](./rules/pagination.md#keyset-pagination-manual).
 6. **`where` scopes the rows before grouping; `having` filters the groups; a measure's own
    `filter` scopes that measure.** A date
    bucket is `groupBy: [{ field: 'closed_at', dateGranularity: 'month' }]`, never bucketed
-   by hand. Under a non-UTC `timezone` it runs in the database only on a driver declaring
-   `supports.zonedDateBucketing` (PostgreSQL) with an area/location zone (`Asia/Taipei`);
-   `+08:00`, or any other driver, keeps the whole call in memory (the same buckets).
+   by hand. Under a non-UTC `timezone` it runs in the database only with
+   `supports.zonedDateBucketing` (PostgreSQL) and an area/location zone (`Asia/Taipei`);
+   `+08:00`, or any other driver, keeps the whole call in memory.
 7. **A date computed at module load freezes into the built artifact.** In filter metadata,
    and in a hand-issued query, write a token: `'{today}'`, `'{30_days_ago}'`,
    `'{current_user_id}'`. `'{current_iso_week}'` is a week key for a text field; a date
@@ -116,23 +116,23 @@ Each is accepted and answers, wrong or slow, with no error.
 `search` is a bare string; `searchFields` beside it only narrows the object's
 `searchableFields` or default set:
 `engine.find('article', { search: 'machine learning', searchFields: ['title', 'content'] })`.
-Whitespace-separated terms are AND-ed, each an `$icontains` across the fields; a
-`select` / `status` field matches by option *label*. `count` and `aggregate` take the
-same pair.
+`count` and `aggregate` take both keys. Whitespace-separated terms are AND-ed, each an `$icontains` across the fields; a
+`select` / `status` field matches by option *label*. A `phone` field matches by its
+digits on a SQL driver, stored values unchanged: spaces, hyphens, brackets, dots and a
+leading `+` or `00` do not count; a term with any other character, or under three digits,
+is text.
 
 - **`search` never traverses**: a dotted path (`project_id.name`), like any field outside
   that set, is refused at the protocol door and when it stands alone; beside real fields
-  the engine drops it silently. A relation condition in `where` is a filter, not a search.
-  To search by a related record's title, mirror it into a **stored** field of the queried
-  object (**objectstack-data → Search Fields**) and name that:
+  the engine drops it silently. To search by a related record's title, mirror it into a
+  **stored** field of the queried object (**objectstack-data → Search Fields**), named in
   `searchFields: ['title', 'project_name']`.
 - **Six knobs validate, then do nothing**: `fuzzy`, `boost`, `operator`, `minScore`,
   `language`, `highlight` of the object form `search: { query, fields }`.
 
 ## Removed keys
 
-`tsc` types all six `never`, and a query carrying one is refused with the replacement
-(retirement procedure: **objectstack-upgrade**).
+`tsc` types all six `never`, and a query carrying one is refused with the replacement.
 
 | Removed | Write |
 |:--|:--|

@@ -40,7 +40,7 @@ import * as React from 'react';
 import { type SearchFieldMeta } from '@objectstack/spec/data';
 import { isVirtualSearchField } from '@objectstack/spec/browser-safe';
 import { isSystemManagedField, type DataSource } from '@object-ui/types';
-import { useObjectLabel } from '@object-ui/i18n';
+import { useDisplayLocale, useObjectLabel } from '@object-ui/i18n';
 import { conditionCandidatesOf, conditionOptionsOf, type ConditionCandidateField } from '@object-ui/plugin-list';
 
 /** One field the report filter may name. */
@@ -55,6 +55,8 @@ export function reportFilterFields(
   def: { fields?: Record<string, unknown> } | null | undefined,
   label: (field: string, fallback: string) => string,
   options: (field: string, raw: unknown) => ConditionCandidateField['options'],
+  /** The reader's language, in which a country field's options are named. */
+  locale?: string,
 ): ReportFilterField[] {
   const defs = def?.fields;
   if (!defs || typeof defs !== 'object' || Array.isArray(defs)) return [];
@@ -71,7 +73,7 @@ export function reportFilterFields(
     (isSystemManagedField(name, field as { system?: boolean }) ? system : business).push([name, field]);
   }
   const shown: Record<string, unknown> = Object.fromEntries([...business, ...system]);
-  return conditionCandidatesOf(shown, label, options).map(({ currencyField: _paired, ...field }) => field);
+  return conditionCandidatesOf(shown, label, options, locale).map(({ currencyField: _paired, ...field }) => field);
 }
 
 /**
@@ -84,6 +86,7 @@ export function useReportFilterFields(
   dataSource: DataSource | undefined,
 ): { fields: ReportFilterField[]; loading: boolean } {
   const { fieldLabel, translateOptions } = useObjectLabel();
+  const locale = useDisplayLocale();
   const [read, setRead] = React.useState<{ object: string; def: { fields?: Record<string, unknown> } | null } | null>(null);
 
   React.useEffect(() => {
@@ -113,9 +116,10 @@ export function useReportFilterFields(
               const list = conditionOptionsOf(raw);
               return list ? translateOptions(object, field, list) : undefined;
             },
+            locale,
           )
         : [],
-    [object, def, fieldLabel, translateOptions],
+    [object, def, fieldLabel, translateOptions, locale],
   );
   const canRead = !!dataSource && typeof dataSource.getObjectSchema === 'function';
   return { fields, loading: !!object && canRead && def === undefined };

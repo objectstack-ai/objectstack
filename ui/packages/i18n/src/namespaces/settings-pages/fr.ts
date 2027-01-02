@@ -415,6 +415,11 @@ const fr = {
     nameHelp: "Affiché dans les e-mails d’invitation et sur la page d’invitation. S’il y a plusieurs organisations, la console l’affiche aussi.",
     logoHelp: "Le logo propre de l’organisation. Le logo de la page de connexion et de l’en-tête d’accueil est un autre paramètre.",
     noLogo: "Aucun logo",
+    openRecord: "Ouvrir la fiche de l’organisation",
+  },
+  // The Organization role column of Setup → Users (objectstack#48186).
+  usersList: {
+    organizationRole: "Rôle dans l’organisation",
   },
 };
 

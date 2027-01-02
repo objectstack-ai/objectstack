@@ -126,8 +126,9 @@ import {
 } from '../metadata-admin/draftVerdict.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import { useObjectTranslation, useReloadAppTranslations } from '@object-ui/i18n';
+import { textKey } from '../itemTextSlots.js';
 import { holdsTexts, pendingMatches, useHeldEdits, useHeldTextNote } from '../ownItemTexts.js';
-import { publishSavedItem, readPublishedPin, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
+import { publishSavedItem, readPublishedPin, renamedTo, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
 import { agreedTo, irreversibleFieldChanges, type ConfirmedRemovals } from './objectSaveConfirm.js';
 import { useIrreversibleChangesConfirm } from './useIrreversibleChangesConfirm.js';
 import { destructiveChangeText } from './destructiveChangeText.js';
@@ -887,6 +888,7 @@ export function DataPillar({
           dropReplacedBuffer();
         }
         objStoredRef.current = authored.body;
+        objOpenedRef.current = authored.body;
         removalsRef.current = new Map();
         setDestructive(null);
         setObjDraft(authored.body);
@@ -1237,6 +1239,8 @@ export function DataPillar({
   // The object as the server holds it for this buffer (as loaded, or as last
   // saved): what keeping a field restores it from.
   const objStoredRef = React.useRef<Record<string, unknown> | null>(null);
+  // The object as its last load installed it, which the page's title names.
+  const objOpenedRef = React.useRef<Record<string, unknown> | null>(null);
   // The field deletes the author confirmed in the inspector since the buffer
   // was loaded, with what its dialog named as using each: Save asks about
   // none of them again.
@@ -1331,7 +1335,7 @@ export function DataPillar({
       setObjRefused(null);
       recordObjRead('object', name, to, { ifNoneMatch: '*' });
       if (JSON.stringify(objDraftRef.current) === JSON.stringify(draft)) setDirty(false);
-      return { kind: 'saved' };
+      return { kind: 'saved', label: renamedTo(objOpenedRef.current, liveObj('object', name, to) ?? draft, locale) };
     } catch (e) {
       // objectstack#34931 — what the save would lose is asked about, once:
       // a forced save refused again reads as any other refusal.
@@ -1346,7 +1350,7 @@ export function DataPillar({
     } finally {
       setSaving(false);
     }
-  }, [saveObjDraft, recordObjRead, publishObj, heldObjDraftVersion, client, current, objDraft, hasDraft, publishedFieldNames, packageId, locale, askIrreversible]);
+  }, [saveObjDraft, recordObjRead, publishObj, heldObjDraftVersion, liveObj, client, current, objDraft, hasDraft, publishedFieldNames, packageId, locale, askIrreversible]);
 
   // objectstack#34931 — Cancel keeps what the refused save would have lost:
   // each field a finding names goes back as the server holds it, and nothing
@@ -1761,6 +1765,7 @@ export function DataPillar({
   const fieldTranslations = useFieldDisplayTranslationBuffer({
     active: !!current && (extWritable || (objLoaded && !readOnly)),
     label: current ? current.label || current.name : '',
+    renamed: () => renamedTo(objOpenedRef.current, objNow(), locale),
     order: 2,
     pairFor: () =>
       !readOnly
@@ -1814,6 +1819,8 @@ export function DataPillar({
           dirty: ownTexts.pending.size > 0,
           held: null,
           save: async (): Promise<StudioSaveResult> => {
+            // A name typed in another language is that translation alone: the one the author gave it.
+            const typed = ownTexts.held?.source === false ? ownTexts.pending.get(textKey(['label']))?.text?.trim() : undefined;
             // The object's own save was refused: its new name is not live, so its translation waits too.
             if (dirty && ownTexts.held && !pendingMatches(objStoredRef.current ?? {}, ownTexts.pending, ownTexts.held)) return { kind: 'declined' };
             try {
@@ -1824,7 +1831,7 @@ export function DataPillar({
             setOwnTextReads((n) => n + 1);
             await reloadAppTranslations(session);
             emitMetadataRefresh();
-            return { kind: 'saved' };
+            return { kind: 'saved', label: typed || renamedTo(objOpenedRef.current, objNow(), locale) };
           },
           cancel: ownTexts.cancel,
         }
@@ -2263,7 +2270,7 @@ export function DataPillar({
                 setDestructive(null);
                 const label = current?.label || destructive.name;
                 void withAdvisoriesHeldPerItem(() => doSave(destructive)).then((result) => {
-                  if (result.kind === 'saved') toast.success(tFormat('engine.studio.save.done', locale, { items: label }));
+                  if (result.kind === 'saved') toast.success(tFormat('engine.studio.save.done', locale, { items: result.label ?? label }));
                 });
               }}
             >

@@ -3,7 +3,8 @@
 /**
  * [#41514] The positions the option-label rules did not read: an object's own
  * `listViews`, a grid bound by its own `data.object`, an object's
- * `uiReadonlyWhen` read as `parent.F`, and an `object-form` block's `sections[]`.
+ * `uiReadonlyWhen` read as `parent.F`, and the `sections[]` of an `object-form`
+ * and an `object-master-detail-form` block.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -103,9 +104,10 @@ describe('#41514 — an object\'s uiReadonlyWhen read as parent.F', () => {
   });
 });
 
-describe('#41514 — an object-form block\'s sections', () => {
+describe.each(['object-form', 'object-master-detail-form'])('#41514 — the sections of an %s block', (type) => {
+  const details = type === 'object-form' ? {} : { details: [{ childObject: 'fx_line' }] };
   const form = (sections: unknown[], props: Record<string, unknown> = {}, extra?: Record<string, unknown>) =>
-    found({ pages: [page('object-form', { objectName: 'fx_order', sections, ...props }, extra)] });
+    found({ pages: [page(type, { objectName: 'fx_order', sections, ...details, ...props }, extra)] });
   const at = (...paths: string[]) => paths.map((p) => [DISPLAY, `${AT}.${p}`]);
   const every = (predicate: string) => [{
     label: 'Main', visibleWhen: predicate,
@@ -130,15 +132,22 @@ describe('#41514 — an object-form block\'s sections', () => {
     expect(form([{ visibleWhen: is('Confirmed'), fields: ['name'] }], { objectName: undefined })).toEqual([]);
   });
 
-  it('leaves out a field the form re-declares, in the sections and in customFields', () => {
-    const own = { label: 'Status', type: 'select', options: [{ label: 'Yes', value: 'Confirmed' }] };
-    const gated = { field: 'name', visibleWhen: is('Confirmed') };
+  const own = { label: 'Status', type: 'select', options: [{ label: 'Yes', value: 'Confirmed' }] };
+  const gated = { field: 'name', visibleWhen: is('Confirmed') };
+
+  it('leaves out a field a section re-declares', () => {
     expect(form([{ fields: [{ name: 'status', ...own }, gated] }])).toEqual([]);
     expect(form([{ fields: [{ field: 'status', options: own.options }, gated] }])).toEqual([]);
-    expect(form([{ fields: [gated] }], { customFields: [{ name: 'status', ...own }] })).toEqual([]);
-    expect(form([{ fields: [{ name: 'status', ...own }] }], { customFields: [{ name: 'extra', type: 'text', visibleWhen: is('Confirmed') }] })).toEqual([]);
     // Control: an entry that only places the field does not re-declare it.
     expect(form([{ fields: [{ field: 'status' }, gated] }])).toEqual(at('sections[0].fields[1].visibleWhen'));
+  });
+
+  // The parent half of an `object-master-detail-form` takes no `customFields` and is no wizard.
+  if (type !== 'object-form') return;
+
+  it('leaves out a field customFields re-declares, and the other way round', () => {
+    expect(form([{ fields: [gated] }], { customFields: [{ name: 'status', ...own }] })).toEqual([]);
+    expect(form([{ fields: [{ name: 'status', ...own }] }], { customFields: [{ name: 'extra', type: 'text', visibleWhen: is('Confirmed') }] })).toEqual([]);
   });
 
   it('leaves out a wizard step\'s own visibleWhen, which the wizard never reads, and keeps its fields\'', () => {

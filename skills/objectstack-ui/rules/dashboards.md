@@ -197,7 +197,7 @@ export const SalesDashboard: Dashboard = {
 
   globalFilters: [
     { field: 'owner', label: 'Sales Rep', type: 'lookup', scope: 'dashboard',
-      optionsFrom: { object: 'user', valueField: 'id', labelField: 'name' } },
+      optionsFrom: { object: 'sys_user', valueField: 'id', labelField: 'name' } },
   ],
 
   widgets: [
@@ -415,7 +415,7 @@ export const PipelineCoverageReport = defineReport({
 > group and the grand total, with no heading and subtotal per outer level. Set it
 > when the further `rows` only describe the first, one value each, such as an item's
 > code and unit: `rows: ['item', 'item_code', 'unit'], hideSubtotals: true`.
-> **`hideZeroRows: true`** leaves out the rows whose every number is 0, on the page and
+> **`hideZeroRows: true`** leaves out rows whose every number is 0, on the page and
 > in the export, never by a filter of your own; totals and subtotals do not change.
 > Refused beside `chart.showEmptyGroups`.
 > A `joined` report sets `order`, `hideSubtotals` and `hideZeroRows` per block

@@ -30,6 +30,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { toast } from 'sonner';
 
 // The page reaches both through a dynamic `import()`; loaded here so the first
 // load is paid at collection, never inside a clocked case.
@@ -255,6 +256,27 @@ describe('PackageDetailSheet — Delete package is one in-app dialog (objectui#1
     fireEvent.click(within(dialog).getByTestId('pkg-detail-delete-confirm'));
     await waitFor(() => expect(deletes()).toHaveLength(1));
     expect(deletes()[0].url).toBe(`/api/v1/packages/${PKG_ID}`);
+  });
+
+  it('a table the delete left is a warning that outlives the sheet', async () => {
+    const warning = vi.spyOn(toast, 'warning').mockReturnValue('');
+    const success = vi.spyOn(toast, 'success').mockReturnValue('');
+    const base = globalThis.fetch as unknown as (input: string, init?: RequestInit) => Promise<Response>;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init: RequestInit = {}) => (init.method ?? 'GET').toUpperCase() === 'DELETE'
+      ? respond({ success: true, data: { packageId: PKG_ID, success: true, advisories: [
+        { rule: 'object-storage-left', path: '', where: 'object "crm_note"', message: 'm', hint: '', severity: 'warning', userMessage: 'The table stays.' },
+      ] } })
+      : base(input, init)));
+    const { onOpenChange } = renderSheet();
+    const dialog = await openDeleteDialog();
+    fireEvent.click(within(dialog).getByTestId('pkg-detail-delete-mode-all'));
+    fireEvent.change(within(dialog).getByTestId('pkg-detail-delete-name-input'), { target: { value: PKG_NAME } });
+    fireEvent.click(within(dialog).getByTestId('pkg-detail-delete-confirm'));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining(PKG_NAME), expect.objectContaining({ description: 'The table stays.' }));
+    expect(success).not.toHaveBeenCalled();
+    warning.mockRestore();
+    success.mockRestore();
   });
 
   it('a refused DELETE closes the dialog, keeps the sheet open and shows the refusal', async () => {

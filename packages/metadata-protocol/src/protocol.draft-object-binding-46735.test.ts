@@ -9,6 +9,7 @@
  * #47982 — the same inside one package: the page or the list view is refused
  * because the package's own object is still a draft, and the refusal says to
  * publish the object, not to declare a dependency on the package it is in.
+ * #48266 — so are a flow and a dataset.
  *
  * #47977 — a form is refused as both are. No reference rule ran on a form
  * write, so a form on an object that is not there was published.
@@ -35,6 +36,19 @@ const view = {
 const page = {
     name: 'crm_board', label: 'Board', type: 'app',
     regions: [{ name: 'main', components: [{ type: 'object-grid', properties: { objectName: DRAFTED, columns: ['title'] } }] }],
+};
+const flow = {
+    name: 'crm_quote_created', label: 'Quote created', type: 'record_change', status: 'active',
+    nodes: [
+        { id: 'start', type: 'start', label: 'Start', config: { objectName: DRAFTED, triggerType: 'record-after-create' } },
+        { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [{ id: 'e1', source: 'start', target: 'end' }],
+};
+const dataset = {
+    name: 'crm_quotes', label: 'Quotes', object: DRAFTED,
+    dimensions: [{ name: 'title', label: 'Title', field: 'title', type: 'string' }],
+    measures: [{ name: 'quotes', label: 'Quotes', aggregate: 'count' }],
 };
 
 const form = { name: 'crm_quote.web', label: 'Quote', object: DRAFTED, type: 'simple', sections: [{ name: 'main', label: 'Main', fields: ['title'] }] };
@@ -106,7 +120,7 @@ describe('publishing what is bound to an object that is still a draft (#46735)',
     });
 });
 
-describe('publishing what is bound to an object that is still a draft of the same package (#47982)', () => {
+describe('publishing what is bound to an object that is still a draft of the same package (#47982, #48266)', () => {
     const publish = async (type: string, item: AnyRec, objectState: 'draft' | 'active', owner: string) =>
         makeProtocol(type, item, objectState, { object: owner, item: CRM })
             .publishMetaItem({ type, name: item.name, packageId: CRM }).catch((e: unknown) => e);
@@ -115,26 +129,32 @@ describe('publishing what is bound to an object that is still a draft of the sam
         ['view', view, 'list-view-object-outside-closure'],
         ['form', form, 'form-object-outside-closure'],
         ['page', page, 'page-object-outside-closure'],
+        ['flow', flow, 'flow-trigger-unknown-object'],
+        ['dataset', dataset, 'object-reference-unknown'],
     ])('a %s is refused, and told to publish the object first', async (type, item, rule) => {
         const err = await publish(type, item, 'draft', CRM);
 
         expect({ code: err?.code, status: err?.status }, String(err?.stack)).toEqual({ code: 'INVALID_METADATA', status: 422 });
         expect(err.issues.map((i: AnyRec) => i.rule)).toEqual([rule]);
         const { message, hint } = err.issues[0];
-        expect(message).toContain(`"${DRAFTED}", which is not published yet: it is a draft of package "${CRM}", and a draft does not count`);
+        // A flow's sentence quotes the object name with single quotes.
+        expect(message.replaceAll(`'${DRAFTED}'`, `"${DRAFTED}"`)).toContain(`"${DRAFTED}", which is not published yet: it is a draft of package "${CRM}", and a draft does not count`);
         expect(hint).toContain(`Publish the object "${DRAFTED}" before the ${type} or together with it`);
-        expect(`${message} ${hint}`).not.toMatch(/outside package|[Dd]eclare/);
+        expect(`${message} ${hint}`).not.toMatch(/outside|[Dd]eclare|inert at runtime/);
     });
 
     it.each([
         ['view', view, 'list-view-object-outside-closure'],
         ['form', form, 'form-object-outside-closure'],
         ['page', page, 'page-object-outside-closure'],
+        ['flow', flow, 'flow-trigger-unknown-object'],
+        ['dataset', dataset, 'object-reference-unknown'],
     ])('CONTROL: a %s on a draft of another package is still told to declare the dependency', async (type, item, rule) => {
         const err = await publish(type, item, 'draft', BILLING);
 
         expect(err.issues.map((i: AnyRec) => i.rule), String(err?.stack)).toEqual([rule]);
-        expect(err.issues[0].message).toContain(`"${DRAFTED}", which is outside package "${CRM}"'s closure`);
+        expect(err.issues[0].message).toMatch(/outside (package|the closure of)|resolves to no object/);
+        expect(err.issues[0].message).not.toContain('draft');
         expect(err.issues[0].hint).toContain('Declare a dependency on the package that defines');
     });
 
@@ -163,7 +183,7 @@ describe('publishing what is bound to an object that is still a draft of the sam
         expect(JSON.stringify(err.issues)).toContain('Publish the object');
     });
 
-    it.each([['view', view], ['form', form], ['page', page]])('CONTROL: once the object is published the gate has nothing to say about the %s', async (type, item) => {
+    it.each([['view', view], ['form', form], ['page', page], ['flow', flow], ['dataset', dataset]])('CONTROL: once the object is published the gate has nothing to say about the %s', async (type, item) => {
         const err = await publish(type, item, 'active', CRM);
         expect(err?.code).not.toBe('INVALID_METADATA');
         expect(err?.issues).toBeUndefined();

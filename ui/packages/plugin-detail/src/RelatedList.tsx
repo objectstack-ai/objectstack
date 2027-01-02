@@ -3432,6 +3432,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         // A quantity's unit (ADR-0158): the number cell draws its label and
         // display decimal places from it.
         ...((def as { unitConfig?: unknown }).unitConfig ? { unitConfig: (def as { unitConfig?: unknown }).unitConfig } : {}),
+        // The list a text value is taken from: a country code reads as its name.
+        ...((def as { valueDomain?: unknown }).valueDomain ? { valueDomain: (def as { valueDomain?: unknown }).valueDomain } : {}),
         // A formula's declared result type, which picks its face in the formula
         // cell: `currency` draws through the currency cell with the
         // `currencyConfig` above. Without it a money formula read as a bare

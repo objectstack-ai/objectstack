@@ -65,9 +65,11 @@ export const RECORD_TIMELINE_PANEL_MAX_ENTRIES = 5;
  * count chip, its 「查看全部 N 条」, the 动态 tab's count and the tab row's
  * probe all name this one instead, as {@link timelineTotalShown} reads it for
  * this reader. `null` (no host count, or not yet answered): each counts the
- * stream it holds, as before.
+ * stream it holds, as before. `'reading'` (objectstack#48131): the host is
+ * still reading the record's field changes, which move the count, so each
+ * names no number until they land.
  */
-export const RecordTimelineTotalContext = React.createContext<number | null>(null);
+export const RecordTimelineTotalContext = React.createContext<number | 'reading' | null>(null);
 
 /**
  * The stream's 「看审批」 on an approval entry (objectstack#35723): open the

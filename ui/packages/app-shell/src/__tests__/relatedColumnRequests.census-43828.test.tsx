@@ -592,6 +592,7 @@ const ROSTER: Record<string, { writes: number; why: string }> = {
   'packages/app-shell/src/views/RecordFormPage.tsx': { writes: 1, why: "the reference that names the record, or those a titleFormat may draw, from the object's own field list" },
   'packages/app-shell/src/views/metadata-admin/previews/PagePreview.tsx': { writes: 1, why: 'reader' },
   'packages/app-shell/src/views/objectViewNewField.tsx': { writes: 1, why: "the projection the list built, less the fields created and not saved yet" },
+  'packages/app-shell/src/views/organizationRoleColumn.tsx': { writes: 1, why: 'the projection the list built, less the column the console fills' },
   'packages/app-shell/src/views/record-preview/RecordPreviewCard.tsx': { writes: 1, why: 'reader' },
   'packages/app-shell/src/views/recordPageReread.ts': { writes: 2, why: "the relations the record page's own read expands, handed on as they are" },
   'packages/app-shell/src/views/widget-ref-cells/refLabelDirectory.ts': { writes: 1, why: "a flow run's id and flow name, for the job that wakes it" },

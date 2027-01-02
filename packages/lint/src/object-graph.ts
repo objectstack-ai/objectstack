@@ -953,7 +953,7 @@ export function closureDependencyRemedy(object: string, packageId: string, alter
  * package being written is no fix. `undefined` for any other object, which
  * keeps the closure sentence and {@link closureDependencyRemedy}.
  *
- * `subject` is what the author publishes: `view`, `form`, `page`.
+ * `subject` is what the author publishes: `view`, `form`, `page`, `flow`, `dataset`, `action`.
  */
 export function ownDraftObjectWords(
   object: string,

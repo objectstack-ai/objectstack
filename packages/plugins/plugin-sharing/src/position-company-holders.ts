@@ -48,6 +48,9 @@
  *
  * A failed read refuses. Nobody loses a grant on it, and nobody is given one.
  *
+ * A flow's `notify` step that keeps a position within the company of its record
+ * asks the same reading, through {@link positionCompanyHoldersService}.
+ *
  * ## In which organization
  *
  * The rule's own. A declared rule that sweeps the whole deployment (the `single`
@@ -64,7 +67,7 @@ import {
   type OwningCompanyReader,
   type OwningCompanyUnit,
 } from '@objectstack/core';
-import type { SharingRuleRow } from '@objectstack/spec/contracts';
+import type { IPositionCompanyHoldersService, PositionCompanyHolders, SharingRuleRow } from '@objectstack/spec/contracts';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { readPositionPosts } from './position-graph.js';
 import type { SharingEngine } from './sharing-service.js';
@@ -97,14 +100,6 @@ export const WITHIN_RECORD_COMPANY_POSITION_ONLY =
  */
 export function sharesWithinRecordCompany(rule: Pick<SharingRuleRow, 'recipient_type' | 'within_record_company'>): boolean {
   return rule.recipient_type === 'position' && rule.within_record_company === true;
-}
-
-/** The holders of a position by the company they are reached in. */
-export interface PositionCompanyHolders {
-  /** Everybody the rule reaches on any record: a caller that has no record yet asks this. */
-  readonly anybody: ReadonlySet<string>;
-  /** Whom a record marked with `company` is shared with. */
-  of(company: unknown): ReadonlySet<string>;
 }
 
 /** The units of one organization, each read once. */
@@ -247,6 +242,20 @@ export async function readPositionCompanyHolders(
       const mark = company == null ? '' : String(company);
       if (counted.has(mark)) return covering.get(mark) ?? NOBODY;
       return groups.has(mark) ? atTop.get(mark) ?? NOBODY : anyTop;
+    },
+  };
+}
+
+/**
+ * The reading as the kernel service other packages ask (`POSITION_COMPANY_HOLDERS_SERVICE`).
+ * `engine` is resolved at use; with none there is nothing to read, and the answer refuses.
+ */
+export function positionCompanyHoldersService(engine: () => SharingEngine | null | undefined): IPositionCompanyHoldersService {
+  return {
+    readHolders: async (position, organizationId) => {
+      const reader = engine();
+      if (!reader) throw new Error('no data engine is registered, so who holds a position in which company cannot be read');
+      return readPositionCompanyHolders(reader, { recipient_id: position, organization_id: organizationId });
     },
   };
 }

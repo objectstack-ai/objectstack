@@ -524,6 +524,37 @@ describe('a boot that only reads the deployment (#48201)', () => {
         expect(reading.listWithoutAdopting().entries.map((e) => e.manifestId)).toEqual(['com.acme.depot']);
         expect(filesOn('b')).toEqual(['com.acme.depot@3.0.0', `${APP}@1.0.0`]);
     });
+
+    it('a start asks before its kernel stands: the same installs and switches, and nothing is written anywhere (#48202)', async () => {
+        const ask = async (server: string, offInFile: string[] = []) => {
+            vi.stubEnv('OS_HOME', diskOf(server));
+            const driver = await open();
+            const { entries, off } = await new PackageRecords(() => driver).readBeforeStart(new LocalManifestSource(), offInFile);
+            return { installs: entries.map((e) => `${e.manifestId}@${e.version}`).sort(), off: [...off].sort() };
+        };
+        // No server started yet: the table is not there, and is not made.
+        expect(await ask('job')).toEqual({ installs: [], off: [] });
+        expect(await (await open()).execute("SELECT name FROM sqlite_master WHERE type = 'table'")).toEqual([]);
+        putFile('job', entry('3.0.0', 'com.acme.depot'));
+        expect(await ask('job', ['com.acme.depot'])).toEqual({ installs: ['com.acme.depot@3.0.0'], off: ['com.acme.depot'] });
+        newDisk('job');
+
+        const first = await start('a');
+        await installed(first, app('1.0.0'));
+        await installed(first, app('2.0.0', 'com.acme.depot'));
+        await first.store!.setPackageDisabled(undefined, APP, true);
+        const before = JSON.stringify(await rows());
+        const temporary = readdirSync(tmpdir()).filter((name) => name.startsWith('os-installed-packages-'));
+        const both = ['com.acme.depot@2.0.0', `${APP}@1.0.0`];
+        expect(await ask('job')).toEqual({ installs: both, off: [APP] });
+        expect(JSON.stringify(await rows())).toBe(before);
+        expect(existsSync(diskOf('job'))).toBe(false);
+        expect(readdirSync(tmpdir()).filter((name) => name.startsWith('os-installed-packages-'))).toEqual(temporary);
+
+        // The table's switch decides; the file's counts where the table has none.
+        await first.store!.setPackageDisabled(undefined, APP, false);
+        expect(await ask('a', [APP, 'com.acme.depot'])).toEqual({ installs: both, off: ['com.acme.depot'] });
+    });
 });
 
 describe('CONTROL: where the files stay the store', () => {

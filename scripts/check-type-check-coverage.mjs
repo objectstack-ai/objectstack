@@ -7073,8 +7073,14 @@ function selfTest() {
           failures.push('verify lock — the build RAN while another locked run held the lock: a locked battery in this tree would read a half-rebuilt `dist/` (#23470)');
         }
         registerCase('verify-lock cases (#23470)');
-        if (held && (held.verdict.kind !== 'refused' || !held.verdict.line.includes('queue-timeout'))) {
-          failures.push(`verify lock — a build that never got its turn must read as refused (queue-timeout): got ${JSON.stringify(held.verdict)}`);
+        // ⚠ AND THE REFUSAL MUST NAME THE HOLDER STARTED ABOVE. The budget is
+        // counted in whole seconds, so `1` is a real wait of 0 to 1s, and a call
+        // on a FREE lock is now and then refused too (measured: 3 of 100). Such a
+        // refusal says 'lock is free' where this one says who holds it. The pid
+        // is the entry point's own `$$`, which is the process spawned here.
+        if (held && (held.verdict.kind !== 'refused' || !held.verdict.line.includes('queue-timeout')
+          || !held.verdict.line.includes(`holder pid ${holder.pid},`))) {
+          failures.push(`verify lock — a build that never got its turn must read as refused (queue-timeout) and name the holder, pid ${holder.pid}: got ${JSON.stringify(held.verdict)}`);
         }
         process.kill(-holder.pid, 'SIGTERM');
       } else {
