@@ -2417,6 +2417,22 @@ document, use an action or a flow of the app's own. To show a withdrawn approval
 on the record, declare `recalled` among the field's options and do not close on
 it.
 
+A dead run is one that ended, and also one that is gone: the server stopped after
+the step opened its request and before the run's pause was stored, so nothing is
+left to continue. Until the sweep closes such a request, a decision on it answers
+`409 RESUME_TARGET_LOST` and records nothing, and a recall works. The sweep runs
+every five minutes, on a server that has the `job` service, and closes the
+request once it is more than an hour old and two sweeps of one server in a row
+found no pause and no end of its run. The line on its timeline says that the run
+is gone. Submit the record again to start a new approval.
+
+Several servers must share the stored runs for this to be right. With
+`suspendedRunStore: 'memory'`, or where the save of a pause failed (the server
+logs that as an error), only the server that holds the run can see its pause:
+another one reads the run as gone, and closes a request that could still be
+decided there. The same holds for a returned request that an older approval's
+outcome waits for.
+
 A returned request does not hold its record, so another approval can open on the
 record before the first one ends. When one of them ends without its approval, by
 any of these writers or by a rejection, each field it changed goes back to the

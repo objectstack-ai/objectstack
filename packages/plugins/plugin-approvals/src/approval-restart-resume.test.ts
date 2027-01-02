@@ -327,4 +327,100 @@ describe('approval decisions across a process restart (#4420)', () => {
     expect(out.resumeError, 'nothing was parked — nothing to report').toBeUndefined();
     expect(logs, `no run named, so no degradation: ${JSON.stringify(logs)}`).toEqual([]);
   });
+
+  // ── [#48173] the process stops between the request and the stored pause ──
+
+  /** A store whose first save never answers: the process is held at the write, then stops there. */
+  class StopsAtFirstSave extends InMemorySuspendedRunStore {
+    reached!: () => void;
+    readonly atSave = new Promise<void>((resolve) => { this.reached = resolve; });
+    stopped = false;
+    override async save(run: Parameters<InMemorySuspendedRunStore['save']>[0]) {
+      if (this.stopped) return super.save(run);
+      this.reached();
+      return new Promise<void>(() => {});
+    }
+  }
+
+  /** Submit in one process, stop it before the pause is stored, and boot the next one. */
+  async function stopBeforeThePauseIsStored() {
+    let now = new Date('2026-01-15T10:00:00Z').getTime();
+    service = new ApprovalService({ engine: data as any, logger: noopLogger, clock: { now: () => new Date(now) } });
+    const store = new StopsAtFirstSave();
+    void boot(store).execute('deal_approval', {
+      object: 'crm_deal', record: { id: 'd1', amount: 100 }, userId: 'submitter',
+    });
+    await store.atSave;
+    store.stopped = true;
+    const request = await pendingRequest();
+    service = new ApprovalService({ engine: data as any, logger: noopLogger, clock: { now: () => new Date(now) } });
+    const automation = boot(store);
+    return { request, store, automation, later: (ms: number) => { now += ms; } };
+  }
+  const HOUR = 60 * 60 * 1000;
+  const requestNow = async (id: string) => (await data.find('sys_approval_request', { where: { id } }))[0];
+
+  it('closes a request whose run was never stored, after an hour and two sweeps', async () => {
+    const { request, later } = await stopBeforeThePauseIsStored();
+    await expect(service.decide(request.id, { decision: 'approve', actorId: 'u1' }, SYSTEM_CTX))
+      .rejects.toThrow(/RESUME_TARGET_LOST/);
+
+    // Within the hour the step may still be opening: nothing counts as a first look.
+    later(HOUR - 1000);
+    expect(await service.releaseDeadRunRequests()).toMatchObject({ released: 0 });
+    later(1000);
+    expect(await service.releaseDeadRunRequests(), 'the first sweep past the hour only notes it').toMatchObject({ released: 0 });
+    expect((await requestNow(request.id)).status).toBe('pending');
+
+    expect(await service.releaseDeadRunRequests()).toMatchObject({ released: 1 });
+    expect(await requestNow(request.id)).toMatchObject({ status: 'recalled', pending_approvers: null });
+    const [closed] = await data.find('sys_approval_action', { where: { request_id: request.id, action: 'recall' } });
+    expect(closed.actor_id, 'no person did this').toBeNull();
+    expect(closed.comment).toContain(`owning flow run ${request.flow_run_id} is gone`);
+    expect(marks).toEqual([]);
+
+    // The record is free: the same flow opens a new request on it.
+    const again = service['automation'] as unknown as AutomationEngine;
+    expect((await again.execute('deal_approval', {
+      object: 'crm_deal', record: { id: 'd1', amount: 100 }, userId: 'submitter',
+    })).status).toBe('paused');
+  });
+
+  it('leaves a request alone whose pause is stored, however old, and it can still be decided', async () => {
+    let now = new Date('2026-01-15T10:00:00Z').getTime();
+    service = new ApprovalService({ engine: data as any, logger: noopLogger, clock: { now: () => new Date(now) } });
+    const store = new InMemorySuspendedRunStore();
+    await boot(store).execute('deal_approval', {
+      object: 'crm_deal', record: { id: 'd1', amount: 100 }, userId: 'submitter',
+    });
+    const request = await pendingRequest();
+    boot(store);
+    now += 30 * 24 * HOUR;
+    for (let i = 0; i < 3; i++) expect(await service.releaseDeadRunRequests()).toMatchObject({ released: 0 });
+    expect(await service.decide(request.id, { decision: 'approve', actorId: 'u1' }, SYSTEM_CTX)).toMatchObject({ resumed: true });
+  });
+
+  it('starts over where the store could not be read between two sweeps', async () => {
+    const { request, store, later } = await stopBeforeThePauseIsStored();
+    later(HOUR);
+    await service.releaseDeadRunRequests();
+    const load = store.load.bind(store);
+    store.load = async () => { throw new Error('connection refused'); };
+    expect(await service.releaseDeadRunRequests(), 'an outage is not a run gone').toMatchObject({ released: 0 });
+    store.load = load;
+    expect(await service.releaseDeadRunRequests(), 'the first look of a new pair').toMatchObject({ released: 0 });
+    expect((await requestNow(request.id)).status).toBe('pending');
+    expect(await service.releaseDeadRunRequests()).toMatchObject({ released: 1 });
+  });
+
+  it('leaves the request alone while a process is advancing the run', async () => {
+    const { request, automation, later } = await stopBeforeThePauseIsStored();
+    later(HOUR);
+    service.attachAutomation({
+      hasSuspendedRun: (id: string) => automation.hasSuspendedRun(id),
+      getRun: async () => ({ status: 'running' }),
+    } as any);
+    for (let i = 0; i < 3; i++) expect(await service.releaseDeadRunRequests()).toMatchObject({ released: 0 });
+    expect((await requestNow(request.id)).status).toBe('pending');
+  });
 });

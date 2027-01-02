@@ -104,6 +104,7 @@ export const RUN_STATUS_LIVENESS = {
  * Still a closed set at the point of use, and deliberately so: the sweep treats
  * every other answer — a live status, an unknown status, or no answer at all —
  * as alive, so an unrecognised state can never cost someone a live approval.
+ * A run that left no end at all is judged apart, by {@link pendingRunIsGone}.
  */
 export const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set(
   Object.entries(RUN_STATUS_LIVENESS)
@@ -506,6 +507,38 @@ export interface StrandedApprovalRequest {
   mirrorField?: string;
   /** What that mirror field currently reads — usually the stale value an operator sees. */
   mirroredStatus?: string;
+}
+
+/**
+ * [#48173] Whether the run behind a `pending` request is gone with no end
+ * recorded. An approval step opens its request first, and the engine stores
+ * the pause of the run after it, so a process that stops in between leaves a
+ * request no decision can reach: the run has no pause and no row.
+ *
+ * A step that is opening now reads the same way, and so does a run another
+ * process is advancing before its mark is shared. So the request must be older
+ * than the reconciler's age bound (`overdue`), and two sweeps in a row must
+ * find the run gone: the first notes the request in `runsGoneBefore`, and
+ * `goneBefore` says that the last one had. A status this build does not know,
+ * or any live one but `paused`, is never gone.
+ *
+ * A `runGone` that cannot read the store throws, and the caller leaves the
+ * request pending.
+ */
+export async function pendingRunIsGone(input: {
+  runId: string;
+  /** What the run reads, `undefined` where it has no row. */
+  status: string | undefined;
+  requestId: string;
+  overdue: boolean;
+  runGone(runId: string): Promise<boolean>;
+  goneBefore: boolean;
+  runsGoneBefore: Set<string>;
+}): Promise<boolean> {
+  if (!input.overdue || (input.status && input.status !== 'paused')) return false;
+  if (!(await input.runGone(input.runId))) return false;
+  if (!input.goneBefore) input.runsGoneBefore.add(input.requestId);
+  return input.goneBefore;
 }
 
 /**
