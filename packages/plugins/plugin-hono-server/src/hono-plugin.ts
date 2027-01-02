@@ -132,6 +132,30 @@ export interface HonoPluginOptions {
     maxRequestBodyBytes?: number;
 
     /**
+     * How long an idle connection is kept open for its next request, in
+     * milliseconds. Keep it above the time a reverse proxy in front of the
+     * server keeps its own connections, or a save can be answered with the
+     * proxy's `502` (`./connection-timeouts.ts` says why).
+     *
+     * Unset, it is `OS_HTTP_KEEP_ALIVE_TIMEOUT_MS`, else 65 seconds. A value
+     * that is not a whole number from 1 to 86400000 (24 hours) fails the
+     * plugin's construction.
+     * @default 65000
+     */
+    keepAliveTimeoutMs?: number;
+
+    /**
+     * How long a request's headers may take to arrive, in milliseconds.
+     *
+     * Unset, it is `OS_HTTP_HEADERS_TIMEOUT_MS`, else one second above
+     * {@link keepAliveTimeoutMs}, never under 60 seconds and never over 5
+     * minutes. A value that is not a whole number from 1 to 300000 (5 minutes)
+     * fails the plugin's construction.
+     * @default 66000
+     */
+    headersTimeoutMs?: number;
+
+    /**
      * Observability backends for the transport's own signals.
      *
      * `metrics` receives `http_requests_total{method,route,status}` for every
@@ -304,6 +328,7 @@ export class HonoServerPlugin implements Plugin {
         if (this.options.maxRequestBodyBytes !== undefined) {
             this.server.setMaxRequestBodyBytes(this.options.maxRequestBodyBytes);
         }
+        this.server.setConnectionTimeouts(this.options);
         // The API base this plugin is configured with (the same base the SPA
         // fallback below reads) is part of the API namespace the
         // credentialed-answer lane covers (`./credentialed-answer-cache.ts`).
