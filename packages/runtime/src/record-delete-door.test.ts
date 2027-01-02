@@ -126,10 +126,21 @@ describe('[#48181] the HTTP bridge\'s delete door', () => {
   });
 
   it('admits who may delete, and reads a denial or a failing check as 403', async () => {
-    const admit = (explain: () => Promise<unknown>) => harness({ services: { security: { explain } } }).bridgeAs().deleteDoor.admit(OBJECT);
-    await expect(admit(async () => ({ allowed: true }))).resolves.toBeUndefined();
-    await expect(admit(async () => ({ allowed: false }))).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
-    await expect(admit(async () => { throw new Error('down'); })).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    const admit = (explain: (q: any) => Promise<unknown>, ids: string[] = ['a', 'b']) =>
+      harness({ services: { security: { explain } } }).bridgeAs().deleteDoor.admit(OBJECT, ids);
+    const denied = { code: 'PERMISSION_DENIED', status: 403 };
+    await expect(admit(async () => ({ allowed: true }))).resolves.toEqual({ recordIds: ['a', 'b'] });
+    await expect(admit(async () => ({ allowed: false }))).rejects.toMatchObject(denied);
+    await expect(admit(async () => { throw new Error('down'); })).rejects.toMatchObject(denied);
+    await expect(admit(async () => ({ allowed: false }), [])).rejects.toMatchObject(denied);
+
+    // `allowDeleteOwn`: the object says no, and a record may say yes. One question for the set.
+    const set = vi.fn(async (q: any) => ({ allowed: false, records: q.recordIds?.map((recordId: string) => ({ recordId, visible: recordId === 'b' })) }));
+    await expect(admit(set)).resolves.toEqual({ recordIds: ['b'], refusal: expect.objectContaining(denied) });
+    expect(set.mock.calls.map(([q]) => q.recordIds)).toEqual([undefined, ['a', 'b']]);
+    await expect(admit(set, ['a'])).rejects.toMatchObject(denied);
+    // A service that answers no set is asked about each record.
+    await expect(admit(async (q) => ({ allowed: false, ...(q.recordId ? { record: { visible: true } } : {}) }))).resolves.toEqual({ recordIds: ['a', 'b'] });
   });
 
   it('counts in the kernel\'s cache across bridges, per person, an agent for the person it acts for', async () => {

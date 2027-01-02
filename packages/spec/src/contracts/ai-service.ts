@@ -647,8 +647,11 @@ export interface ActionConfirmationRequiredDetails {
  * - a `delete_record` past {@link SINGLE_DELETE_CONFIRMATION_WINDOW}.
  *
  * The caller's `confirm: true` only asks for such a delete; it never stands in
- * for the answer. The elicitation names the object, the records and whether
- * they are gone for good; `accept` deletes exactly those records. The hand-off
+ * for the answer. The elicitation names the object, the count, the ids of the
+ * first ten records and whether they are gone for good; `accept` deletes
+ * exactly the records counted. A record the person may not delete themselves is
+ * left out where the door can tell beforehand, and nobody is asked when none is
+ * left. The hand-off
  * is {@link RecordDeleteConfirmationHandOff}, submitted only to a service whose
  * {@link IActionConfirmationService.accepts} lists it; any other service is
  * answered as none, `no_confirmation_service`. A selection that matches nothing
@@ -844,10 +847,24 @@ export interface RecordDeleteTarget {
     id: string;
     /**
      * The record's `updated_at` (ISO 8601) as the asking person read it: the
-     * approval deletes the record only while it still holds it. Absent when the
-     * object stores none or the person may not read it; the record is then
-     * deleted without the check, and a surface says it could not be checked for
-     * changes.
+     * approval deletes the record only while it still holds it, and answers
+     * `changed` when it does not. Absent when the object stores none or the
+     * person may not read it; the record is then deleted without the check, and
+     * a surface says it could not be checked for changes.
+     *
+     * `changed` means no longer at the version shown, whoever wrote it. A
+     * surface does not say that somebody edited the record: the batch's own
+     * deletes can have written it. That happens when
+     *
+     * - records of the list refer to each other in a circle, so no order
+     *   deletes each before the one it refers to;
+     * - one refers to another through a reference the person may not read, so
+     *   the order does not account for it;
+     * - one holds a roll-up over another, which the other's delete recomputes.
+     *
+     * Such a record stays, and can be asked about again. And a driver that
+     * cannot make a delete conditional has the version compared before the
+     * delete only: a write landing between the two is not seen.
      */
     version?: string;
     /**
@@ -873,11 +890,15 @@ export interface RecordDeleteConfirmationHandOff {
     /**
      * The records the approval covers, at least one; the count is the list's
      * length. In the order they are deleted: a record that refers to another
-     * one of the list comes before it, so deleting the second never writes the
-     * first. Keep the order.
+     * one of the list comes before it, so deleting the second does not write
+     * the first (the exceptions are on {@link RecordDeleteTarget.version}).
+     * Keep the order.
      */
     records: readonly RecordDeleteTarget[];
-    /** `true` whenever the selection matched more records than {@link records} holds. */
+    /**
+     * `true` whenever the selection matched more records than {@link records}
+     * holds: past the most one call deletes, or ones the person may not delete.
+     */
     more?: true;
     /** How many records the selection matched, when {@link more} is set and the number is known. */
     matched?: number;

@@ -65,19 +65,31 @@ export function stdioDeleteDoor(deps: StdioDeleteDoorDeps): McpDeleteDoor {
   const window = new SingleDeleteWindow();
   return {
     permanent: async (object) => !engineKeepsDeletesOf(deps.engine, object),
-    admit: async (object) => {
+    admit: async (object, recordIds) => {
       const context = await deps.resolvePrincipal();
       await deps.admitExposure(object, context);
       const security = deps.security?.();
-      if (typeof security?.explain !== 'function') return;
+      if (typeof security?.explain !== 'function') return { recordIds };
+      const explain = security.explain.bind(security);
       // A throw is a denial, never read as a grant.
-      const decision = await security.explain({ object, operation: 'delete' }, context).catch(() => undefined);
-      if (decision?.allowed === true) return;
-      throw Object.assign(new Error(renderOperationMessage({ messageKey: 'permission_denied' }, { locale: context.locale })), {
+      const asked = (of: { recordId?: string; recordIds?: string[] }) =>
+        explain({ object, operation: 'delete', ...of }, context).catch(() => undefined);
+      if ((await asked({}))?.allowed === true) return { recordIds };
+      // The object's answer does not count `allowDeleteOwn`: the records' does.
+      // One question for the set; a service that answers no set is asked per record.
+      const set = recordIds.length > 0 ? await asked({ recordIds: [...recordIds] }) : undefined;
+      const admitted: string[] = [];
+      for (const [i, id] of recordIds.entries()) {
+        const verdict = set && (set.records ? set.records[i] : (await asked({ recordId: id }))?.record);
+        if (verdict?.visible === true) admitted.push(id);
+      }
+      const refusal = Object.assign(new Error(renderOperationMessage({ messageKey: 'permission_denied' }, { locale: context.locale })), {
         name: 'PermissionDeniedError',
         code: 'PERMISSION_DENIED',
         status: 403,
       });
+      if (admitted.length === 0) throw refusal;
+      return { recordIds: admitted, ...(admitted.length < recordIds.length ? { refusal } : {}) };
     },
     takeSingleDelete: async () => {
       // An agent's deletes count as those of the person it acts for.

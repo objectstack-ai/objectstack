@@ -3,13 +3,14 @@
 '@objectstack/runtime': patch
 '@objectstack/spec': patch
 '@objectstack/objectql': patch
+'@object-ui/console': patch
 ---
 
 feat(mcp,runtime)!: a person confirms a bulk delete, or a delete the recycle bin does not keep, before an AI client's call runs it
 
 Clause-②: yes (narrowing)
 Metadata-protocol: none
-Skills-docs: follow-up owed — skills/objectstack-ai/SKILL.md
+Skills-docs: follow-up #48371
 
 **BREAKING** for an MCP client that deletes many records, or a record for good, by sending `confirm: true`. The flag came from the calling model, so a model that misread a request could empty a list before anybody saw it. It now only asks for these deletes:
 
@@ -25,7 +26,9 @@ TO: the person is asked first, and exactly the records they were asked about are
 - Otherwise the call answers `status: "pending_confirmation"` with a `pendingId`, and the person decides in the app. Relay the message and do not send the delete again.
 - A server with no pending-confirmation service, which the open edition is, or one whose service does not take deletes yet, refuses with `428 ACTION_CONFIRMATION_REQUIRED`, `details.reason: "no_confirmation_service"`, and deletes nothing. A person deletes the records in the app, or a program deletes them over REST.
 
-A record edited after the person was asked stays, and the answer lists it in `changed`. If the recycle bin would have kept the records when the person was asked and no longer does, nothing is deleted.
+A record changed since the person was asked stays, and the answer lists it in `changed`. A record the person may not delete themselves is left out of the question, and the answer says so. If the recycle bin would have kept the records when the person was asked and no longer does, nothing is deleted.
+
+The agent skill a person downloads from the Console's Connect page says the same.
 
 Not changed: one named business record over `delete_record` with `confirm: true` is deleted at once and goes to the recycle bin; the preview `delete_records` answers without `confirm: true`; the refusal of an AI service account; REST `DELETE`, `deleteMany` and the console.
 

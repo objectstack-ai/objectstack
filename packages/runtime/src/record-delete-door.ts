@@ -48,33 +48,47 @@ async function deleteIsPermanent(deps: DomainHandlerDeps, context: HttpProtocolC
 }
 
 /**
- * Refuse a caller who may delete no record of `object`, before a person is
- * asked: the object's own exposure, then the delete right, in the data door's
- * words. A right that depends on the record is judged when it is deleted. No
- * security service, no permission set to deny with, as at the data door.
+ * Of `recordIds`, the ones a person can be asked about, in the data door's
+ * words when there is none: the object's own exposure, then the delete right on
+ * the object, then, for a caller without it, on each record (`allowDeleteOwn`).
+ * What else depends on the record is judged when it is deleted. No security
+ * service, no permission set to deny with, as at the data door.
  */
-async function refuseUngrantedDelete(
+async function admittedDeletes(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
     object: string,
+    recordIds: readonly string[],
     ec: ExecutionContext | undefined,
-): Promise<void> {
+): Promise<{ recordIds: readonly string[]; refusal?: unknown }> {
     const envId = context.environmentId;
     await actionExec.refuseUnexposedDataAction(deps, context, 'delete', object, envId, ec, 'refuse');
     const security: Partial<ISecurityService> | undefined = await deps.resolveService(context, 'security', envId);
-    if (typeof security?.explain !== 'function') return;
+    if (typeof security?.explain !== 'function') return { recordIds };
+    const explain = security.explain.bind(security);
     // A throw is a denial, never read as a grant.
-    const decision = await security.explain({ object, operation: 'delete' }, ec).catch(() => undefined);
-    if (decision?.allowed === true) return;
+    const asked = (of: { recordId?: string; recordIds?: string[] }) =>
+        explain({ object, operation: 'delete', ...of }, ec).catch(() => undefined);
+    if ((await asked({}))?.allowed === true) return { recordIds };
+    // The object's answer does not count `allowDeleteOwn`: the records' does.
+    // One question for the set; a service that answers no set is asked per record.
+    const set = recordIds.length > 0 ? await asked({ recordIds: [...recordIds] }) : undefined;
+    const admitted: string[] = [];
+    for (const [i, id] of recordIds.entries()) {
+        const verdict = set && (set.records ? set.records[i] : (await asked({ recordId: id }))?.record);
+        if (verdict?.visible === true) admitted.push(id);
+    }
     const i18n: II18nService | undefined = await deps.resolveService(context, 'i18n', envId).catch(() => undefined);
     const translate = typeof i18n?.t === 'function'
         ? (key: string, locale: string, params?: Record<string, unknown>) => i18n.t(key, locale, params)
         : undefined;
-    throw Object.assign(new Error(renderOperationMessage({ messageKey: 'permission_denied' }, { locale: ec?.locale, translate })), {
+    const refusal = Object.assign(new Error(renderOperationMessage({ messageKey: 'permission_denied' }, { locale: ec?.locale, translate })), {
         name: 'PermissionDeniedError',
         code: 'PERMISSION_DENIED',
         status: 403,
     });
+    if (admitted.length === 0) throw refusal;
+    return { recordIds: admitted, ...(admitted.length < recordIds.length ? { refusal } : {}) };
 }
 
 /** What the HTTP `/mcp` bridge answers the delete tools with: `McpDeleteDoor` of `@objectstack/mcp`, bound to this request's caller. */
@@ -82,7 +96,7 @@ export function mcpDeleteDoor(deps: DomainHandlerDeps, context: HttpProtocolCont
     const envId = context.environmentId;
     return {
         permanent: (object: string) => deleteIsPermanent(deps, context, object),
-        admit: (object: string) => refuseUngrantedDelete(deps, context, object, ec),
+        admit: (object: string, recordIds: readonly string[]) => admittedDeletes(deps, context, object, recordIds, ec),
         takeSingleDelete: async () => {
             const person = ec?.onBehalfOf?.userId ?? ec?.userId;
             if (!person) return undefined;

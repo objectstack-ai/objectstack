@@ -541,7 +541,7 @@ create/update payload.
   are answered \`status: "pending_confirmation"\`. Relay that message and do not
   send the delete again. Where nobody can be asked the call is refused
   (\`details.reason\` \`no_confirmation_service\`) and nothing is deleted.
-  A record edited after the person was asked stays, and is listed in
+  A record changed since the person was asked stays, and is listed in
   \`changed\`. An AI service account acting for itself gets no preview: its call is refused
   as on \`delete_record\`.
   A confirmed call deletes up to ${DELETE_RECORDS_MAX_PER_CALL} records (fewer on a deployment with

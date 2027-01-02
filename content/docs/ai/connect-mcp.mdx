@@ -908,8 +908,9 @@ drive this MCP server. Same word, different layer.
   one whose service does not take deletes, refuses the call (`428`
   `ACTION_CONFIRMATION_REQUIRED`, `details.reason: "no_confirmation_service"`)
   and deletes nothing: a person deletes the records in the app. A record
-  somebody edited after the person was asked is not deleted, and the answer
-  lists it in `changed`. Deletes an agent makes for a person count as that
+  changed since the person was asked is not deleted, and the answer lists it in
+  `changed`. A record the person may not delete themselves is left out of the
+  question, and when none is left the call is refused `403` and nobody is asked. Deletes an agent makes for a person count as that
   person's. No setting turns this off. REST `DELETE`, `deleteMany` and the
   console ask nobody.
 - **`delete_records` without `confirm: true` answers a preview.** A

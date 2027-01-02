@@ -198,6 +198,29 @@ describe('[#48181] delete_records: confirm: true asks for the delete, and a pers
     expect([...h.rows.keys()]).toEqual(['b', 'c', 'd']);
   });
 
+  it('a row whose stored version the statement cannot compare, and nobody moved, is deleted once it reads the same again', async () => {
+    const inner = h.engine.delete.getMockImplementation()!;
+    h.engine.delete.mockImplementation(async (o: string, options?: any) => {
+      if (options.where.id === 'a' && options.expect) throw Object.assign(new Error('moved'), { code: 'CONCURRENT_UPDATE', status: 409, precondition: 'changed' });
+      return inner(o, options);
+    });
+    const { result } = await ask(h.bridge, 'accept', 'delete_records', args);
+    expect(json(result)).toMatchObject({ deleted: 3, refused: 0 });
+    expect(json(result)).not.toHaveProperty('changed');
+  });
+
+  it('a caller who may delete only some of the records is asked about those, and told of the others', async () => {
+    const explain = vi.fn(async (q: any) => ({ allowed: false, records: q.recordIds?.map((id: string) => ({ recordId: id, visible: id !== 'b' })) }));
+    h = host({ security: () => ({ explain }) as any }); h.seed('a', 'b', 'c');
+    const { result, questions } = await ask(h.bridge, 'accept', 'delete_records', args);
+    expect(questions).toHaveLength(1);
+    expect(questions[0]).not.toMatch(/Record id: b$/m);
+    expect(json(result)).toMatchObject({ matched: 3, attempted: 2, deleted: 2, refused: 1, refusals: [{ code: 'PERMISSION_DENIED', status: 403, recordIds: ['b'] }], remaining: 1 });
+    expect([...h.rows.keys()]).toEqual(['b']);
+    // Object first, then one question for the set.
+    expect(explain.mock.calls.map(([q]) => q.recordIds)).toEqual([undefined, ['a', 'b', 'c']]);
+  });
+
   it('kept when asked, permanent when accepted: nothing is deleted', async () => {
     const { result } = await ask(h.bridge, async () => { h.engine.registry = { getObject: () => undefined }; return { action: 'accept' }; }, 'delete_records', args);
     expect(refusal(result)).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });

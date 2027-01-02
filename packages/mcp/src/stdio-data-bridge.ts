@@ -164,6 +164,7 @@ import { declaresOptions } from '@objectstack/formula';
 import type { OrganizationCurrency } from './amount-currencies.js';
 import type { McpDataBridge, McpFieldVisibility, McpObjectSummary } from './mcp-http-tools.js';
 import { callerPrincipalOf } from './delete-caller-gate.js';
+import { isRecordChanged } from './delete-confirmation.js';
 import { stdioDeleteDoor } from './stdio-delete-door.js';
 import type { ListDatasetsOutput, QueryDatasetOutput } from '@objectstack/spec/ai';
 import {
@@ -2083,8 +2084,19 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
         ...(expect !== undefined ? { expect } : {}),
         onRecycleBinEntry: (entryId) => { recycleBinEntryId = entryId; },
       };
+      const settleLostVersion = async (e: unknown) => {
+        if (expect === undefined || !isRecordChanged(e)) throw e;
+        // As the data door settles it: a row that still reads at the version was
+        // moved by nobody. An old SQLite row (`YYYY-MM-DD HH:MM:SS`) is stored
+        // in a spelling the delete's own statement cannot compare.
+        const now = await findById(engine, object, id, context);
+        if (!now) throw recordNotFoundError(object, id);
+        versionPrecondition(object, id, now, expectedVersion!);
+        const { expect: _lost, ...rest } = options;
+        await engine.delete(object, rest);
+      };
       try {
-        await engine.delete(object, options);
+        await engine.delete(object, options).catch(settleLostVersion);
       } catch (e) {
         stale = staleSummaryRefusalOrThrow(e);
       }

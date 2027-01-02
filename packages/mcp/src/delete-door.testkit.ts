@@ -23,7 +23,7 @@ export const registryWithBin = {
 export function keptDeletes(over: Partial<McpDeleteDoor> = {}): McpDeleteDoor {
   return {
     permanent: async () => false,
-    admit: async () => undefined,
+    admit: async (_object, recordIds) => ({ recordIds }),
     takeSingleDelete: async () => async () => undefined,
     submit: async () => ({ unavailable: 'none' }),
     ...over,

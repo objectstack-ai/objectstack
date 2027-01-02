@@ -3114,7 +3114,7 @@ function deleteRecordsOutcome(objectName: string, resolved: ResolvedDeleteSelect
     );
   }
   if (done.changed.length > 0) {
-    next.push('The records in changed were edited after the person was asked, and stay: read them again before asking to delete them.');
+    next.push('The records in changed changed since the person was asked, and stay: read them again before asking to delete them.');
   }
   return {
     object: objectName,
@@ -5717,8 +5717,8 @@ export function registerObjectTools(
             }
           }
           // Any other delete is one a person confirms.
-          await door?.admit(objectName);
           const record = await readDeleteTarget(bridge, objectName, recordId);
+          await door?.admit(objectName, [recordId]);
           const answered = await confirmedByPerson({
             toolName: DELETE_RECORD_TOOL,
             objectName,
@@ -5844,7 +5844,6 @@ export function registerObjectTools(
               );
             }
             const confirmed = isDeleteConfirmed(args);
-            if (confirmed) await bridge.deleteDoor?.admit(objectName);
             const plan = confirmed ? deleteTargetFields(await servedDefinitionOf(bridge, objectName), objectName) : undefined;
             const resolved = await resolveDeleteSelection(bridge, objectName, { where, recordIds }, cap, plan?.fields);
             // [ADR-0090 D10] A count a delegated read narrowed is served with the
@@ -5885,18 +5884,26 @@ export function registerObjectTools(
             }
             // [#48181] A bulk delete is one a person confirms; a selection that
             // matches nothing asks nobody.
-            const records = deleteTargets(resolved.attempt, resolved.rows, plan);
+            const admission = await bridge.deleteDoor?.admit(objectName, resolved.attempt);
+            const deletable = new Set(admission?.recordIds ?? resolved.attempt);
+            const leftOut = resolved.attempt.filter((id) => !deletable.has(id));
+            const records = deleteTargets(resolved.attempt.filter((id) => deletable.has(id)), resolved.rows, plan);
             const answered = records.length === 0 ? undefined : await confirmedByPerson({
               toolName: DELETE_RECORDS_TOOL,
               objectName,
               records,
-              more: resolved.moreThanCap,
+              more: resolved.moreThanCap || leftOut.length > 0,
+              leftOut,
               ...(resolved.matched !== undefined ? { matched: resolved.matched } : {}),
               permanent: bridge.deleteDoor ? await bridge.deleteDoor.permanent(objectName) : true,
               cause: 'bulk',
             }, extra);
             if (answered) return answered;
             const done = await deleteEach(bridge, objectName, records);
+            if (leftOut.length > 0) {
+              const refusal = rowRefusalOf(admission?.refusal, objectName) ?? { reason: messageOf(admission?.refusal) };
+              done.refusals.push({ ...refusal, count: leftOut.length, recordIds: leftOut });
+            }
             const outcome = stated(deleteRecordsOutcome(objectName, resolved, done));
             if (done.fault) {
               const { fault } = done;

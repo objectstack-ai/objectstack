@@ -48,11 +48,13 @@ export interface McpDeleteDoor {
   /** Whether a delete of a record of `object` is for good: no recycle bin keeps it. */
   permanent(object: string): Promise<boolean>;
   /**
-   * Refuse, by throwing what the delete itself would be refused with, a caller
-   * who may delete no record of `object` at all (the object's exposure, the
-   * caller's delete right), so that no person is asked about it.
+   * Of `recordIds`, all read as the caller, the ones a person can be asked
+   * about. Every one when the caller may delete records of `object`; else, one
+   * by one, those they may delete themselves (`allowDeleteOwn`). Throws what the
+   * delete itself would be refused with when the object exposes no delete or
+   * none of the records is left. `refusal` is why the others are left out.
    */
-  admit(object: string): Promise<void>;
+  admit(object: string, recordIds: readonly string[]): Promise<{ recordIds: readonly string[]; refusal?: unknown }>;
   /**
    * Take one of this person's unconfirmed single deletes
    * (`SINGLE_DELETE_CONFIRMATION_WINDOW`): a function that gives it back when
@@ -182,6 +184,8 @@ export interface DeleteToConfirm {
   matched?: number;
   /** The selection matched more records than {@link records}. */
   more?: boolean;
+  /** Records the caller reads and may not delete: nobody is asked about them. */
+  leftOut?: readonly string[];
   permanent: boolean;
   cause: DeleteConfirmationCause;
 }
@@ -303,6 +307,9 @@ export async function confirmDelete(asked: DeleteToConfirm, channel: DeleteConfi
         `${on}: nothing was deleted yet. ${cause[0]!.toUpperCase()}${cause.slice(1)}. A confirmation request was sent to the `
         + `person this call runs as, who approves or rejects it in the app. If they approve, exactly ${asked.records.length === 1 ? 'this record is' : 'these records are'} `
         + `deleted, ${asked.permanent ? 'for good' : 'and the recycle bin keeps them'}. Do not send the delete again. `
+        + (asked.leftOut?.length
+          ? `Left out, because this person may not delete them: ${records(asked.leftOut.length)} (${asked.leftOut.slice(0, DELETE_CONFIRMATION_NAMED_RECORDS).join(', ')}${asked.leftOut.length > DELETE_CONFIRMATION_NAMED_RECORDS ? ', ...' : ''}). `
+          : '')
         + `Pending confirmation: ${submitted.pendingId}.`,
       actionName: toolName,
       objectName,
