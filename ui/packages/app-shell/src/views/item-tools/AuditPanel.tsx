@@ -16,7 +16,9 @@
  *
  * Empty state is friendly: a fresh install has no rows because the
  * audit writer only fires on actual write attempts, so "no events"
- * just means nobody has tried to change this item.
+ * just means nobody has tried to change this item. With rows left out
+ * because they name no package, the panel says how many instead
+ * (objectstack#44363).
  */
 
 import * as React from 'react';
@@ -25,12 +27,13 @@ import { useDisplayLocale } from '@object-ui/i18n';
 import { RefreshCw, Loader2, ShieldCheck, ShieldAlert, ShieldX } from 'lucide-react';
 import { Button } from '@object-ui/components';
 import { Badge } from '@object-ui/components';
+import { isPackageAddressedHistoryMetaType } from '@objectstack/spec/browser-safe';
 import { Empty, EmptyTitle, EmptyDescription, EmptyValue } from '@object-ui/components';
 import type {
   MetadataClient,
   MetadataAuditEntry,
 } from '@object-ui/data-objectstack';
-import { t, translateConsoleValue, type SupportedLocale } from '../metadata-admin/i18n.js';
+import { t, tFormat, translateConsoleValue, type SupportedLocale } from '../metadata-admin/i18n.js';
 import { type LoadState, loadErrorMessage } from '../metadata-admin/loadState.js';
 import { useHistoryActorNames } from './historyActors.js';
 import { ActorName } from './ResourceHistoryPage.js';
@@ -40,6 +43,19 @@ export interface AuditPanelProps {
   name: string;
   client: MetadataClient;
   locale?: SupportedLocale | string;
+  /**
+   * The package the item is opened under. Sent as `?package=` for a type the
+   * history doors address by package (`isPackageAddressedHistoryMetaType`),
+   * as the Versions tab sends it: a name two packages hold has no trail of its
+   * own, and the read that names no package is refused 409 (objectstack#44363).
+   */
+  packageId?: string;
+}
+
+/** One completed read: the rows, and how many of the name's it left out because they name no package. */
+interface LoadedTrail {
+  events: MetadataAuditEntry[];
+  omitted: number;
 }
 
 /** What the audit read answers as the actor of a write no user made: a word, not a user id. */
@@ -96,7 +112,9 @@ export function AuditPanel({
   name,
   client,
   locale = 'en-US',
+  packageId,
 }: AuditPanelProps) {
+  const addressedPackage = packageId && isPackageAddressedHistoryMetaType(type) ? packageId : undefined;
   const displayLocale = useDisplayLocale();
   /**
    * The audit read, as one four-arm `LoadState` (objectui#5169).
@@ -119,7 +137,7 @@ export function AuditPanel({
    * kept unchanged, because it is exactly right for a read that completed and
    * found nothing.
    */
-  const [state, setState] = React.useState<LoadState<MetadataAuditEntry[]>>({
+  const [state, setState] = React.useState<LoadState<LoadedTrail>>({
     status: 'idle',
   });
   /**
@@ -136,8 +154,11 @@ export function AuditPanel({
     // A refresh over loaded rows keeps them; a first read shows the spinner.
     setState((prev) => (prev.status === 'loaded' ? prev : { status: 'loading' }));
     try {
-      const res = await client.audit(type, name, { limit: 100 });
-      setState({ status: 'loaded', data: res.events ?? [] });
+      const res = await client.audit(type, name, {
+        limit: 100,
+        ...(addressedPackage ? { packageId: addressedPackage } : {}),
+      });
+      setState({ status: 'loaded', data: { events: res.events ?? [], omitted: res.omittedWithoutPackage ?? 0 } });
     } catch (err) {
       // NOT `{ status: 'loaded', data: [] }`. A read that did not complete is
       // not a measurement of zero events — that substitution is the defect.
@@ -145,7 +166,7 @@ export function AuditPanel({
     } finally {
       setRefreshing(false);
     }
-  }, [client, type, name]);
+  }, [client, type, name, addressedPackage]);
 
   React.useEffect(() => {
     void load();
@@ -157,7 +178,7 @@ export function AuditPanel({
     React.useMemo(
       () =>
         state.status === 'loaded'
-          ? state.data.map((ev) => ev.actor).filter((actor) => actor && actor !== NO_USER_ACTOR)
+          ? state.data.events.map((ev) => ev.actor).filter((actor) => actor && actor !== NO_USER_ACTOR)
           : [],
       [state],
     ),
@@ -170,7 +191,7 @@ export function AuditPanel({
             `0` over a failed read is the false zero this card is about. */}
         {state.status === 'loaded' ? (
           <div className="text-xs text-muted-foreground" data-testid="audit-count">
-            {state.data.length} {t('engine.edit.auditCount', locale)}
+            {state.data.events.length} {t('engine.edit.auditCount', locale)}
           </div>
         ) : (
           <div />
@@ -201,6 +222,16 @@ export function AuditPanel({
         </div>
       )}
 
+      {state.status === 'loaded' && state.data.omitted > 0 && (
+        <div className="px-1 py-2 text-xs text-muted-foreground" data-testid="audit-omitted">
+          {tFormat(
+            state.data.omitted === 1 ? 'engine.edit.auditOmittedOne' : 'engine.edit.auditOmittedOther',
+            locale,
+            { count: state.data.omitted },
+          )}
+        </div>
+      )}
+
       <div className="flex-1 overflow-auto">
         {state.status === 'idle' || state.status === 'loading' ? (
           <div className="flex h-32 items-center justify-center text-xs text-muted-foreground">
@@ -218,14 +249,17 @@ export function AuditPanel({
               {t('engine.edit.auditErrorDescription', locale)}
             </EmptyDescription>
           </Empty>
-        ) : state.data.length === 0 ? (
+        ) : state.data.events.length === 0 ? (
           // Reachable only from a COMPLETED read, which is the one case where
           // "no attempts have been recorded for this item" is true. Copy
           // deliberately unchanged.
           <Empty className="py-10" data-testid="audit-empty">
-            <EmptyTitle>{t('engine.edit.auditEmptyTitle', locale)}</EmptyTitle>
+            {/* With rows left out, "no attempts have been recorded" is not known to be true. */}
+            <EmptyTitle>
+              {t(state.data.omitted > 0 ? 'engine.edit.auditPackageEmptyTitle' : 'engine.edit.auditEmptyTitle', locale)}
+            </EmptyTitle>
             <EmptyDescription>
-              {t('engine.edit.auditEmptyDescription', locale)}
+              {t(state.data.omitted > 0 ? 'engine.edit.auditPackageEmptyDescription' : 'engine.edit.auditEmptyDescription', locale)}
             </EmptyDescription>
           </Empty>
         ) : (
@@ -253,7 +287,7 @@ export function AuditPanel({
               </tr>
             </thead>
             <tbody>
-              {state.data.map((ev) => (
+              {state.data.events.map((ev) => (
                 <tr
                   key={String(ev.id)}
                   className="border-t border-border/50 align-top hover:bg-muted/20"

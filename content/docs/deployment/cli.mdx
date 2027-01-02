@@ -1080,6 +1080,9 @@ os compile --json                    # JSON output for CI pipelines
   Artifact: dist/objectstack.json (19.6 KB)
 ```
 
+The artifact is one line of JSON, without indentation. To read it, format it first,
+for example with `jq . dist/objectstack.json`.
+
 Those counts are from a sample project, named in full under [`os info`](#os-info)
 below — the same fixture backs both output examples. It ships no `src/docs/`
 directory, which is why the docs step reads `0 collected`.
@@ -1711,14 +1714,18 @@ project's source (`meta`) or on an interrupted migration run (`resume`).
   one, the answer is incomplete, and a full `--apply` is refused. A run narrowed
   with `--object` says when the object it names is one of them.
 - **Without a project, an object made in Studio keeps the full `--apply` open.**
-  Where one is loaded beside the installed apps, `value-shapes --apply` and
-  `files-to-references --apply` are not refused over such a table, nor over an
-  app this release cannot load or whose own datasource cannot be connected. They
-  record the flag, and say which apps, objects and tables they did not examine:
-  the flag vouches for those all the same, so settle them and run the command
-  again. An install record that cannot be read at all still refuses the run. An
+  Where one is loaded, `value-shapes --apply` and `files-to-references --apply`
+  are not refused over such a table, nor over an app this release cannot load or
+  whose own datasource cannot be connected. They do the rest and name what they
+  did not examine, but [record no verified run](#data-a-verified-run-did-not-see).
+  An install record that cannot be read at all still refuses the run. An
   installed app's object counts here only when its whole definition is stored in
   the database, not when a field was added to it.
+- **Without a project, an added field is not seen.** A run from a wrong directory
+  is told by the tables it does not know. Where the project only adds fields to
+  an installed app's table or to a platform table, keeps its own tables in
+  another database, or has only empty tables, nothing is named and the flag is
+  recorded. So run these two commands from the project's root.
 - **A field that an app not read adds to another table is kept.** `plan` and
   `apply` take it from the app's install record and list it with the app's name;
   it is never dropped, with `--allow-destructive` either. A record that cannot be
@@ -1741,9 +1748,67 @@ the kept columns in `keptInstalledColumns`, with a `reason` of `leftover` or
 that read or rewrite rows carry `incomplete`, `null` when the run covered the
 deployment and otherwise `installed_packages_not_read`, `host_config_unloadable`
 or `tables_not_declared`; `value-shapes` and `files-to-references` then list the
-tables in `undeclaredTables`. They list the objects of an installed app whose
-datasource could not be connected in `objectsOutOfReach` (`object`, `package`,
-`datasource`), with `incomplete` at `installed_packages_not_read`.
+tables in `undeclaredTables`. They list the objects whose datasource could not be connected,
+and the external ones they name, in `objectsOutOfReach` (`object`, `package`, `datasource`), with
+`incomplete` at `installed_packages_not_read`. Both fields appear with a project
+as well as without one.
+
+##### Data a verified run did not see
+
+The flag that `value-shapes --apply` and `files-to-references --apply` record says
+that every table was checked. Both commands name what they did not examine, in the
+text and under `--json`, except in the cases named below:
+
+| What the run did not see | The flag | Exit |
+|---|---|---|
+| In a project, a table that holds rows and that nothing declares. An app since uninstalled may have left it | recorded; the run names the table | `0` |
+| An object whose datasource cannot be connected and that has a field the command checks, also in a project: an installed app's, or your own | recorded as **not** verified | `1` |
+| Without a project, beside an object made in Studio: a table that nothing declares, an app this release cannot load, or an app's datasource that cannot be connected | recorded as **not** verified | `1` |
+
+- Which objects count in the second row, each command asks for itself:
+  `files-to-references` checks file fields, and `value-shapes` checks reference
+  fields (a lookup, for example) and structured fields (a location, for example).
+  An object without such a field has nothing to check, so it changes no answer.
+- **An external datasource** (`schemaMode` other than `managed`) is not examined.
+  No `os migrate` command connects one, because the remote owns its data, and
+  the flag can be recorded without it. This is about an object with an `external`
+  block. One without it in such a datasource counts as one that cannot be
+  connected, so give it the block. Without a project, beside an object made in
+  Studio, each external object with a field the command checks is named. In a
+  project it is not named, and `value-shapes` still fails over one, as an object it
+  cannot read. Where `--apply` is refused over an app's own datasource (without a
+  project and without an object made in Studio), it is refused over an external one
+  too.
+- **A datasource made in Setup** is connected by the server when it starts, never
+  by these commands, even when its database is up. While an object that the command
+  checks names it, the second row applies, the message says so, and no verified run
+  can be recorded. These commands do not notice yet when only an app's
+  `defaultDatasource` names it.
+- In the last two rows the run does the rest, leaves that data out and reads no
+  other database in its place. `gatePassed` is `false`, no media column is moved,
+  and a flag that an earlier run had verified is closed by `--apply` until a run
+  passes again. Until then strict value checks and the collection of released files
+  stop, and after the next start a media column that had been moved takes new values
+  in the older JSON form.
+  **The dry run exits `1` there too**, and says that `--apply` would record no
+  verified run. Make the datasource reachable, or settle what is named, and run
+  the command again.
+- In the first row the run cannot know whose table it is: an uninstalled app's,
+  another app's on the same database, a plugin's that this command does not load,
+  or other software's. Only tables with the three columns this platform gives
+  every table (`id`, `created_at`, `updated_at`) are named, never a platform
+  table, and only in the deployment's main database. To have such a table checked,
+  install its app again for that run.
+- A run narrowed with `--object` records nothing. It names the same, and
+  `value-shapes` exits `1` when an object it was asked for cannot be reached in a
+  project.
+- Without a project, beside an object made in Studio, two cases fail each time: a
+  database whose tables cannot be listed, for which there is no way out, and a
+  table in use by something these commands do not load, until it is moved out of the
+  database.
+
+To find such tables the run reads the database's list of tables, and at most one
+row of each table that nothing declares. It writes nothing for it.
 
 ##### When this release cannot load an installed app
 
@@ -2102,8 +2167,8 @@ flag — and that flag, not the version number, is what enables behaviour that
 depends on the data actually being migrated. Never running it is safe: files
 are simply retained forever, and media values keep warning instead of failing.
 
-Exit status is `0` only when the self-check passes and no sealed row was refused, so CI
-can gate on it.
+Exit status is `0` only when the self-check passes, no sealed row was refused and no
+[data in use was left out](#data-a-verified-run-did-not-see), so CI can gate on it.
 
 **A sealed object.** A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values)
 is amended first, or refused. A field that became a file field after its rows were sealed
@@ -2162,7 +2227,8 @@ flag itself.
 
 A scan that is **truncated** (by `--max-records`) or that cannot read an object
 fails the gate even with zero violations found: "none in the part we read" is
-not the claim the flag makes.
+not the claim the flag makes. So does [data in use that the scan did not
+see](#data-a-verified-run-did-not-see).
 
 | Once verified | Effect |
 | :--- | :--- |
@@ -5638,6 +5704,38 @@ A [syncable package](/docs/deployment/syncable-packages) is a small package of
 plain data whose files, in `packages/<package id>/`, are kept in step with a
 running server where people edit it in Studio.
 
+#### `os sync`
+
+Makes the files of every syncable package of the project and a running server hold
+the same. It brings what was changed on the server into the files, as
+[`os pull`](#os-pull) does, then sends what was changed in the files and publishes
+it, as [`os push`](#os-push) does. An AI agent runs it before it changes the files
+and when it is done.
+
+```bash
+os sync                          # every syncable package of the project
+os sync com.acme.leave
+os sync --url https://acme.example.com --token osk_… --yes
+os sync --allow-data-loss object/leave_request
+```
+
+It sends nothing while a package lacks something that the server holds, or holds
+something that cannot be synced. A package goes after those it names in `dependencies`.
+When somebody saves a file, or something in Studio, while it runs, it starts over, three
+times at most, and a second run in the same project waits for the first one.
+
+| Flag | Env equivalent | Purpose |
+|---|---|---|
+| `id` (positional) | — | The package's id, which is the name of its folder in `packages/`. Default: every syncable package of the project |
+| `-u, --url <url>` | `OS_RUNTIME_URL` | Base URL of the server. Default: [the server the project keeps](/docs/deployment/syncable-packages#which-server-and-whose-key), else the one [`os dev`](#os-dev) runs in the project, else the runtime [`os environments use-runtime`](#deploy-to-a-self-hosted-runtime) remembered, else the server [`os login`](#os-login) signed in to, else `http://localhost:3000` with `--token` |
+| `-t, --token <key>` | `OS_RUNTIME_TOKEN` | An API key that server issued. Default: the remembered runtime's key, else the session of `os login`, each for its own server only, else the administrator that `os dev` made on a server of this machine |
+| `-y, --yes` | — | Do not ask before writing to a server that is not on this machine |
+| `--allow-data-loss <type/name>` | — | Let this item change although data would be lost or hidden, or delete this object. The refusal prints the value to pass. Repeat it for more items. It lists what changes in them and asks on a terminal; `--yes` does not answer that question. An object without records needs none of this |
+
+Exits `0` when the files and the server hold the same, and `1` when they do not:
+[something stopped it](/docs/deployment/syncable-packages#keep-the-files-and-studio-in-step),
+which it names with what to do. Answering no to a question sends nothing and exits `0`.
+
 #### `os push`
 
 Sends the files of a syncable package to a running server and publishes them
@@ -5651,11 +5749,11 @@ os push com.acme.leave --url https://acme.example.com --token osk_…
 os push com.acme.leave --allow-data-loss object/leave_request
 ```
 
-It takes `id`, `--url`, `--token` and `--yes` as [`os pull`](#os-pull) does, and:
+It takes `id`, which is not needed when the project has one syncable package, and the
+flags of [`os sync`](#os-sync), and:
 
 | Flag | Purpose |
 |---|---|
-| `--allow-data-loss <type/name>` | Let this item change although data would be lost or hidden, or delete this object. The refusal prints the value to pass. Repeat it for more items. The push then lists what changes in them and asks on a terminal; `--yes` does not answer that question |
 | `--replace` | Make the server equal to the files, discarding what only the server holds. It lists the changes and asks on a terminal; `--yes` does not answer that question |
 
 Exits `0` when the server holds everything in the files, and `1` when it does
@@ -5679,13 +5777,12 @@ It writes files only, with one exception: a package that is not marked
 When the folder is gone and the package was synced from here before, it stops:
 bring the folder back from git, or pass `--replace` to write it again.
 
-| Flag | Env equivalent | Purpose |
-|---|---|---|
-| `id` (positional) | — | The package's id, which is the name of its folder in `packages/`. Not needed when the project has one syncable package |
-| `-u, --url <url>` | `OS_RUNTIME_URL` | Base URL of the server. Default: [the server the project keeps](/docs/deployment/syncable-packages#which-server-and-whose-key), else the runtime [`os environments use-runtime`](#deploy-to-a-self-hosted-runtime) remembered, else the server [`os login`](#os-login) signed in to, else `http://localhost:3000` |
-| `-t, --token <key>` | `OS_RUNTIME_TOKEN` | An API key that server issued. Default: the remembered runtime's key, else the session of `os login`, each for its own server only |
-| `-y, --yes` | — | Do not ask before writing to a server that is not on this machine |
-| `--replace` | — | Make the files equal to the server, discarding what only the files hold. It lists the changes and asks on a terminal; `--yes` does not answer that question |
+It takes `id`, which is not needed when the project has one syncable package, `--url`,
+`--token` and `--yes` as [`os sync`](#os-sync) does, and:
+
+| Flag | Purpose |
+|---|---|
+| `--replace` | Make the files equal to the server, discarding what only the files hold. It lists the changes and asks on a terminal; `--yes` does not answer that question |
 
 Exits `0` when everything the server published since the last sync is in the files,
 and `1` when something is not yet: a conflict to resolve, an item that could not

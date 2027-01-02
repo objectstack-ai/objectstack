@@ -78,6 +78,7 @@ export interface CoverageIssue {
     | 'position'
     | 'permission'
     | 'capability'
+    | 'sharingRule'
     | 'queue'
     | 'knowledgeSource'
     | 'book'
@@ -407,6 +408,10 @@ const COVERAGE_SOURCE: Record<ExpectedEntry['source'], CoverageIssue['source']> 
   // `.description`), read beside the permission sets that grant it, reported
   // as `i18n/missing-capability` (#47663).
   capability: 'capability',
+  // A declared sharing rule's name and description (`sharingRules.<r>.label` /
+  // `.description`), read in Setup's list of the rules apps ship, reported as
+  // `i18n/missing-sharingRule` (#47968).
+  sharingRule: 'sharingRule',
   queue: 'queue',
   // A knowledge source's name and description (`knowledgeSources.<k>.label` /
   // `.description`), read in Setup's sync-state list, reported as
@@ -450,6 +455,7 @@ const SOURCE_NOUN: Record<CoverageIssue['source'], string> = {
   position: 'Position',
   permission: 'Permission set',
   capability: 'Capability',
+  sharingRule: 'Sharing rule',
   queue: 'Queue',
   knowledgeSource: 'Knowledge source',
   book: 'Book',
@@ -503,6 +509,7 @@ const SOURCE_SURFACE: Record<CoverageIssue['source'], string> = {
   position: 'positions',
   permission: 'permission sets',
   capability: 'capabilities',
+  sharingRule: 'sharing rules',
   queue: 'queues',
   knowledgeSource: 'knowledge sources',
   book: 'doc books',

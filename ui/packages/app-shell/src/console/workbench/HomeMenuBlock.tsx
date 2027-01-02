@@ -45,6 +45,7 @@ import { appAddressSegment, navigationOnAppAddress } from '../../utils/appRoute.
 import { getIcon } from '../../utils/getIcon.js';
 import { withoutUnreadableObjectEntries } from '../../utils/navObjectReadGate.js';
 import { WORKBENCH_APP_PACKAGE_ID } from '../workbenchApp.js';
+import { declaredSelectorIds, describeUnknownNavName } from '../../views/navUnknownName.js';
 
 /** The block's places: two rows of four. */
 export const HOME_MENU_CELLS = 8;
@@ -57,6 +58,8 @@ interface HomeMenuTile {
   id: string;
   label: string;
   icon: string | undefined;
+  /** The name in the entry that does not exist: the tile is greyed and opens nothing (objectstack#47788). */
+  unknownName?: string;
   /** Where the entry leads; absent for one that runs an action. */
   target?: { href: string; external?: boolean };
   run?: () => void;
@@ -96,6 +99,7 @@ function useHomeMenuTiles(): HomeMenuTile[] {
   const templateContext = {
     currentUserId: user?.id ?? null,
     currentOrgId: activeOrganization?.id ?? null,
+    contextSelectorIds: declaredSelectorIds(served),
     entryData,
   };
   return drawnNavigationEntries(entries, gates).map((entry): HomeMenuTile => {
@@ -103,11 +107,12 @@ function useHomeMenuTiles(): HomeMenuTile[] {
     if (entry.type === 'action') {
       return { id: entry.id, label, icon: resolveNavKindIcon(entry), run: () => runAction(entry) };
     }
-    const { href, external } = resolveHref(entry, basePath, templateContext);
+    const { href, external, unknownName } = resolveHref(entry, basePath, templateContext);
     const icon =
       entry.type === 'object'
         ? resolveNavItemIcon(entry, targetIcon)
         : (resolveNavKindIcon(entry) ?? resolveNavItemIcon(entry));
+    if (unknownName !== undefined) return { id: entry.id, label, icon, unknownName };
     return { id: entry.id, label, icon, target: { href, external } };
   });
 }
@@ -122,6 +127,7 @@ function HomeMenuGrid({
   /** Cells after the tiles. */
   children?: React.ReactNode;
 }) {
+  const gridId = React.useId();
   return (
     <ul className="grid grid-cols-4 gap-1">
       {tiles.map((tile) => {
@@ -135,7 +141,17 @@ function HomeMenuGrid({
         const shared = { title: tile.label, className: TILE_CLASS, 'data-testid': `home-menu-entry-${tile.id}` };
         return (
           <li key={tile.id} className="min-w-0">
-            {tile.run ? (
+            {tile.unknownName !== undefined ? (
+              <button
+                type="button"
+                aria-disabled="true"
+                aria-describedby={`${gridId}-${tile.id}`}
+                {...shared}
+                className={cn(TILE_CLASS, 'cursor-not-allowed opacity-50 hover:bg-transparent')}
+              >
+                {face}
+              </button>
+            ) : tile.run ? (
               <button
                 type="button"
                 {...shared}
@@ -159,6 +175,15 @@ function HomeMenuGrid({
         );
       })}
       {children}
+      {/* A tile is too narrow for the reason, so it stands under the grid, led by the tile's name. */}
+      {tiles.map(
+        (tile) =>
+          tile.unknownName !== undefined && (
+            <li key={`${tile.id}-reason`} id={`${gridId}-${tile.id}`} className="col-span-4 px-3 py-1 text-xs text-muted-foreground">
+              <span className="font-medium">{tile.label}</span> {describeUnknownNavName(tile.unknownName)}
+            </li>
+          ),
+      )}
     </ul>
   );
 }

@@ -35,7 +35,8 @@ vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
 
-import { ApprovalActionTimeline, isRefusedRestore, isUnchangedRestore, parseOooSubstituteNote } from './ApprovalActionTimeline';
+import { ApprovalActionTimeline, isRefusedRestore, isUnchangedRestore } from './ApprovalActionTimeline';
+import { parseOooSubstituteNote } from './approvalNotes';
 import { resetApproverDirectoryCache } from '../../hooks/useApproverDirectory';
 import { isSystemNote } from '../../utils/approvalSystemNote';
 

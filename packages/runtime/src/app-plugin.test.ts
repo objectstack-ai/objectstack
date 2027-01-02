@@ -576,6 +576,21 @@ describe('AppPlugin', () => {
             expect(mockManifest.register).not.toHaveBeenCalled();
         });
 
+        it('[#47767] a start loads an app whose engines.platform is not met, and says so in one line', async () => {
+            const inner = { id: 'com.test.inner', version: '1.0.0', engines: { protocol: `^${PROTOCOL_MAJOR}`, platform: '>=999.1' } };
+            const plugin = new AppPlugin({
+                manifest: { id: 'com.test.ahead', version: '1.0.0', engines: { protocol: `^${PROTOCOL_MAJOR}` } },
+                packages: [{ manifest: inner }],
+            });
+            await plugin.init(mockContext);
+            expect(mockManifest.register).toHaveBeenCalled();
+            const lines = vi.mocked(mockContext.logger.warn).mock.calls.map(([m]) => String(m)).filter((m) => m.includes('[platform]'));
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toContain('com.test.ahead');
+            expect(lines[0]).toContain('com.test.inner');
+            expect(lines[0]).toContain('999.1.0 or later');
+        });
+
         it('loads a compatible range without warnings', async () => {
             const plugin = new AppPlugin({
                 manifest: {

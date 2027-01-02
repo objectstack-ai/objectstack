@@ -962,8 +962,10 @@ export class ApprovalsServicePlugin implements Plugin {
    */
   async destroy(): Promise<void> {
     if (this.escalationJobScheduled) {
+      // `DbJobAdapter.disarmHere`: a `cancel` switches the job off for the other servers too.
+      const jobs: (IJobService & { disarmHere?(name: string): Promise<void> }) | undefined = this.jobService;
       try {
-        await this.jobService?.cancel?.(ESCALATION_JOB_NAME);
+        await (jobs?.disarmHere?.(ESCALATION_JOB_NAME) ?? jobs?.cancel?.(ESCALATION_JOB_NAME));
       } catch { /* ignore */ }
       this.escalationJobScheduled = false;
       this.jobService = undefined;

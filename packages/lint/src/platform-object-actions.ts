@@ -48,7 +48,7 @@ export const PLATFORM_OBJECT_ACTIONS: Readonly<Record<string, readonly string[]>
     'resend_invitation',
   ],
   sys_job: ['run_again'],
-  sys_job_run: ['run_again'],
+  sys_job_run: ['open_failing_jobs', 'run_again'],
   sys_member: [
     'add_member',
     'invite_user',
@@ -73,6 +73,7 @@ export const PLATFORM_OBJECT_ACTIONS: Readonly<Record<string, readonly string[]>
     'set_active_organization',
     'update_organization',
   ],
+  sys_queue: ['open_all_members'],
   sys_scim_connection_credential: ['mint_scim_credential', 'revoke_scim_credential'],
   sys_search_term: ['add_stop_word', 'preview_terms'],
   sys_session: ['revoke_my_other_sessions', 'revoke_session'],
@@ -93,6 +94,7 @@ export const PLATFORM_OBJECT_ACTIONS: Readonly<Record<string, readonly string[]>
   sys_team: ['add_team_member', 'create_team', 'remove_team', 'update_team'],
   sys_team_member: ['add_team_member', 'remove_team_member'],
   sys_two_factor: ['disable_two_factor', 'enable_two_factor', 'regenerate_backup_codes'],
+  sys_unit: ['open_standard_unit_decimals'],
   sys_user: [
     'add_sso_user',
     'ban_user',

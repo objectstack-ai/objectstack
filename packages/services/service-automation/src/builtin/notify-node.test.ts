@@ -602,6 +602,35 @@ describe('notify records the package its email template resolves from (ADR-0150 
         expect(messaging.emitted[0].payload).toMatchObject({ template: 'welcome', templateCallerPackageId: P });
     });
 
+    it('a `queue:` recipient names that package too, whose queue of the name it means (ADR-0142); no other recipient does', async () => {
+        const send = async (recipients: unknown, packaged: boolean) => {
+            messaging.emitted.length = 0;
+            engine.registerFlow('notify_flow', notifyFlow({ recipients, title: 'New lead' }), (packaged ? { source: 'package', packageId: P } : undefined) as never);
+            const result = await engine.execute('notify_flow');
+            expect(result.success, String(result.error)).toBe(true);
+            return [messaging.emitted[0].audience, messaging.emitted[0].callerPackageId];
+        };
+        expect(await send('queue:lead_intake', false)).toEqual([['queue:lead_intake'], undefined]);
+        expect(await send({ dialect: 'cel', source: "'queue:' + 'lead_intake'" }, true)).toEqual([['queue:lead_intake'], P]);
+        expect(await send(['team:ops', 'queue_of:lead:l1'], true)).toEqual([['team:ops', 'queue_of:lead:l1'], undefined]);
+    });
+
+    it('the guarded home-queue recipient the guide teaches names the queue, and with none adds no recipient', async () => {
+        const home = { dialect: 'cel', source: "isBlank(record.queue) ? null : 'queue:' + record.queue" };
+        const run = async (recipients: unknown, queue: unknown) => {
+            messaging.emitted.length = 0;
+            engine.registerFlow('notify_flow', notifyFlow({ recipients, title: 'Claimed' }));
+            const result = await engine.execute('notify_flow', { record: { id: 'case_1', owner_id: 'usr_7', queue } } as any);
+            return { result, audience: messaging.emitted[0]?.audience };
+        };
+        expect((await run(home, 'lead_intake')).audience).toEqual(['queue:lead_intake']);
+        expect((await run([home, 'usr_7'], null)).audience).toEqual(['usr_7']);
+        // Left with nobody at all, the step fails, so the guide guards the start condition too.
+        const alone = await run(home, null);
+        expect(alone.result.success).toBe(false);
+        expect(alone.audience).toBeUndefined();
+    });
+
     it('CONTROL — the inline path names no caller package even from a package\'s own body', async () => {
         engine.registerFlow('notify_flow', notifyFlow({ recipients: ['user_1'], title: 'Hi' }), { source: 'package', packageId: P } as never);
         const result = await engine.execute('notify_flow');

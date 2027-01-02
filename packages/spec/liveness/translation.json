@@ -485,6 +485,26 @@
         }
       }
     },
+    "sharingRules": {
+      "status": "live",
+      "verifiedAt": "2027-01-01",
+      "evidence": "packages/spec/src/system/i18n-resolver.ts#translateSharingRule (`sharingRules.<name>.label` / `.description`, registered in METADATA_DOCUMENT_TRANSLATORS); packages/rest/src/meta-item-read-gate.ts#translateMetaList (the /meta list read that applies it per request locale)",
+      "note": "Seeded LIVE with its reader in the same change (the `capabilities` precedent, #47968). Setup's list of declared rules, its Clone dialog and the source column of a record share read `GET /meta/sharing_rule`; an organization's own rule is a `sys_sharing_rule` row and is never looked up here.",
+      "children": {
+        "label": {
+          "status": "live",
+          "verifiedAt": "2027-01-01",
+          "evidence": "packages/spec/src/system/i18n-resolver.ts#lookupSecurityCatalogAttr (`sharingRules.<name>.label`, read by translateSharingRule)",
+          "note": "Overlays the served rule's own `label`."
+        },
+        "description": {
+          "status": "live",
+          "verifiedAt": "2027-01-01",
+          "evidence": "packages/spec/src/system/i18n-resolver.ts#lookupSecurityCatalogAttr (`sharingRules.<name>.description`, read by translateSharingRule)",
+          "note": "Overlays the served rule's own `description`."
+        }
+      }
+    },
     "queues": {
       "status": "live",
       "verifiedAt": "2026-12-24",

@@ -155,6 +155,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "摘要鍵",
         help: "批次（摘要）傳送的 recipient|channel|window 分組鍵；一般傳送為 null。"
       },
+      title: {
+        label: "通知標題",
+        help: "傳送這則通知時的標題；傳送時沒有標題的，顯示其主題。"
+      },
       payload: {
         label: "承載",
         help: "用於分派的通知內容呈現快照。"

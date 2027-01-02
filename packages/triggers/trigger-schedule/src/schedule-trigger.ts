@@ -2,7 +2,7 @@
 
 import { Cron } from 'croner';
 import type { AutomationContext } from '@objectstack/spec/contracts';
-import type { JobSchedule, JobHandler } from '@objectstack/spec/contracts';
+import type { JobSchedule, JobHandler, JobRunOutcome } from '@objectstack/spec/contracts';
 import {
     SCHEDULE_ORGANIZATION_KEY,
     ScheduleOrganizationSchema,
@@ -15,6 +15,7 @@ import {
     type ScheduledWorkPolicySource,
 } from '@objectstack/types';
 import { dueTimesInSilence } from './missed-due-times.js';
+import { dispatchKeyPrefixes, pausedRunFailureNote, type PausedRunFailureSource } from './paused-run-failures.js';
 
 /**
  * Structural mirror of the automation engine's `FlowTriggerBinding`
@@ -58,6 +59,27 @@ export interface FlowTriggerRunFailure {
     readonly error: string;
 }
 
+/** Structural mirror of the engine's `FlowTriggerDispatch`: the keys claimed for the run, which the engine then follows past a pause. */
+export interface FlowTriggerDispatch {
+    readonly claimKeys: readonly string[];
+}
+
+/**
+ * Structural mirror of the engine's `FlowTriggerRunPause`: the run paused, and
+ * the engine keeps its claims until it ends. An engine that predates it answers
+ * nothing, and the run then counts as done, as before.
+ */
+export interface FlowTriggerRunPause {
+    readonly outcome: 'waiting';
+    readonly runId: string;
+}
+
+/** What the engine hands a trigger to start a run with. */
+export type FlowTriggerCallback = (
+    ctx: AutomationContext,
+    dispatch?: FlowTriggerDispatch,
+) => Promise<void | FlowTriggerRunFailure | FlowTriggerRunPause>;
+
 /**
  * Structural mirror of the engine's `FlowTrigger` extension point. The engine
  * calls {@link start} with a parsed binding + a callback that runs the flow,
@@ -65,7 +87,7 @@ export interface FlowTriggerRunFailure {
  */
 export interface FlowTrigger {
     readonly type: string;
-    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void;
+    start(binding: FlowTriggerBinding, callback: FlowTriggerCallback): void;
     stop(flowName: string): void;
     /** Whether the flow is armed; asked before the engine leaves an unchanged flow as it is. */
     isArmed?(flowName: string): boolean;
@@ -154,8 +176,11 @@ export type ScheduleDispatchOutcome = 'succeeded' | 'failed';
 
 /** One dispatch-claim row, as this trigger reads it back. */
 export interface ScheduleDispatchClaim {
-    readonly outcome: ScheduleDispatchOutcome | null;
+    /** `waiting` while the run it started is paused. */
+    readonly outcome: ScheduleDispatchOutcome | 'waiting' | null;
     readonly claimedAt: string | null;
+    /** The paused run, where there is one. */
+    readonly runId?: string | null;
 }
 
 /**
@@ -171,7 +196,7 @@ export interface ScheduleDispatchClaim {
  * service predating either one resolves to a partial surface, and the trigger
  * degrades honestly rather than throwing at bind time.
  */
-export interface ScheduleDispatchLedger {
+export interface ScheduleDispatchLedger extends PausedRunFailureSource {
     claim(key: string): Promise<boolean>;
     /**
      * [ADR-0150 D8 row R10] The dispatch key's coordinates for the flow
@@ -344,6 +369,14 @@ export interface TriggerLogger {
 }
 
 const JOB_PREFIX = 'flow-schedule';
+
+/** What a replay of a window answers while the run it started is paused. */
+function runWaitsNote(window: TickWindow, runId?: string | null): string {
+    return (
+        `Nothing was run: the run due at ${window.startedAt}${runId ? ` ('${runId}')` : ''} has paused and is still waiting. It ` +
+        `goes on from there, and no replay starts a second one beside it, not even with force.`
+    );
+}
 
 /**
  * Resolve the acting organization of a time-triggered binding (commit ecdfc9411), or
@@ -745,6 +778,15 @@ export function normalizeSchedule(raw: unknown): JobSchedule | null {
  * count), and recording that rejection without stopping the schedule is the
  * job service's half of the same contract: every shipped adapter does. No
  * retry follows, because this trigger schedules its job with no retry policy.
+ *
+ * ## A run that pauses
+ *
+ * It has neither been delivered nor failed. The engine is handed the claimed
+ * keys with the run, keeps the claims at `waiting` until the run ends, and
+ * settles them then. Meanwhile a tick does nothing and a replay, forced or not,
+ * says that the run waits. Where it failed in the end, the next job run names
+ * it ({@link pausedRunFailureNote}) and, within the window, a plain `replay()`
+ * runs it again.
  */
 export class ScheduleTrigger implements FlowTrigger {
     readonly type = 'schedule';
@@ -826,7 +868,7 @@ export class ScheduleTrigger implements FlowTrigger {
         this.bootSeedSettled = options.bootSeedSettled ?? (() => undefined);
     }
 
-    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void {
+    start(binding: FlowTriggerBinding, callback: FlowTriggerCallback): void {
         // [#17396] The DEPLOYMENT gate comes first — before the descriptor, the
         // declaration and the job service. All three of those describe the
         // flow; this one describes the deployment, and on a deployment that
@@ -911,7 +953,7 @@ export class ScheduleTrigger implements FlowTrigger {
         // left, never the one this bind is about to write.
         const priorArming = this.readPriorArming(jobService, jobName, binding.flowName);
 
-        const handler: JobHandler = async ({ jobId }) => {
+        const run: JobHandler = async ({ jobId }) => {
             // #14501 — once-per-(flow, tick-window) delivery. The key is
             // computed from the schedule descriptor, so it is the same value
             // on a re-tick inside the window, after a restart inside the
@@ -930,9 +972,13 @@ export class ScheduleTrigger implements FlowTrigger {
                     this.logger.debug?.(
                         `[schedule] flow '${binding.flowName}' already dispatched for ${window!.label} — skipping`,
                     );
-                    return;
+                    return undefined;
                 }
+                // Not even a forced replay starts a second run beside one that waits.
+                const waiting = claimed ? undefined : (await this.readClaims(binding.flowName, key, legacyKey)).find((c) => c.outcome === 'waiting');
+                if (waiting) return { outcome: 'degraded', reason: runWaitsNote(window!, waiting.runId) };
             }
+            let waits = false;
             let failure: Error | undefined;
             try {
                 const ctx: AutomationContext = {
@@ -984,9 +1030,11 @@ export class ScheduleTrigger implements FlowTrigger {
                     // "not stated", and the inference answers that.
                     callerParamKeys: [],
                 };
-                const ran = await callback(ctx);
+                const ran = await callback(ctx, { claimKeys: key ? [key, ...(legacyKey ? [legacyKey] : [])] : [] });
                 // The engine has logged this failure already.
                 if (ran && ran.outcome === 'failed') failure = new Error(ran.error);
+                // It has recorded this one too, and settles the claims when the run ends.
+                waits = ran?.outcome === 'waiting';
             } catch (err) {
                 failure = err instanceof Error ? err : new Error(String(err));
                 this.logger.warn(
@@ -995,8 +1043,23 @@ export class ScheduleTrigger implements FlowTrigger {
             }
             // The claim is settled before the handler rejects, so by the time
             // the job run reads `failed` a plain `replay()` is let through.
-            if (key) await this.settleDispatch(binding.flowName, key, failure ? 'failed' : 'succeeded', legacyKey);
+            if (key && !waits) await this.settleDispatch(binding.flowName, key, failure ? 'failed' : 'succeeded', legacyKey);
             if (failure) throw failure;
+            return undefined;
+        };
+        // What failed after a pause since the last job run is named on this one, whatever this one does itself.
+        const handler: JobHandler = async (jobRun) => {
+            let answer: void | JobRunOutcome = undefined;
+            let failure: unknown;
+            try {
+                answer = await run(jobRun);
+            } catch (err) {
+                failure = err;
+            }
+            const note = await this.pausedRunFailures(binding.flowName, schedule);
+            if (failure !== undefined) throw note ? new Error(`${(failure as Error)?.message ?? String(failure)}. ${note}`) : failure;
+            if (!note) return answer;
+            return { outcome: 'degraded', reason: answer?.reason ? `${answer.reason} ${note}` : note };
         };
 
         this.installReplayGuard(jobService, jobName, binding.flowName, schedule);
@@ -1237,11 +1300,12 @@ export class ScheduleTrigger implements FlowTrigger {
             // under its bare-shape key — the one an older node wrote, or the
             // row the boot re-key copied — is the same window's. Delivered
             // under either key is delivered.
-            const claims = force
-                ? []
-                : [await this.readDispatch(flowName, key), ...(legacyKey ? [await this.readDispatch(flowName, legacyKey)] : [])];
-            const claim = claims.find((c) => c?.outcome === 'succeeded');
-            if (claim) {
+            //
+            // A window whose run waits is let through, forced or not: the
+            // handler then starts nothing and says that it waits.
+            const claims = force ? [] : await this.readClaims(flowName, key, legacyKey);
+            const claim = claims.find((c) => c.outcome === 'succeeded');
+            if (claim && !claims.some((c) => c.outcome === 'waiting')) {
                 return { allow: false, window: window.label, claimedAt: claim.claimedAt };
             }
             // Absent, failed, unsettled, or forced — this replay re-runs the
@@ -1339,19 +1403,41 @@ export class ScheduleTrigger implements FlowTrigger {
      * package segment existed.
      */
     private dispatchKeys(flowName: string, window: TickWindow): { key: string; legacyKey: string | null } {
-        const ledger = this.getLedger();
-        let holder: { packageId: string | null; claimBare: boolean; name?: string } = { packageId: null, claimBare: true };
-        if (ledger && typeof ledger.flowDispatchHolder === 'function') {
-            try {
-                holder = ledger.flowDispatchHolder(flowName) ?? holder;
-            } catch {
-                // no answer is the bare key, as before the segment existed
-            }
-        }
+        const holder = this.dispatchHolder(flowName);
         const name = holder.name ?? flowName;
         const key = scheduleDispatchKey(name, window, holder.packageId);
         const bare = scheduleDispatchKey(name, window);
         return { key, legacyKey: holder.claimBare && bare !== key ? bare : null };
+    }
+
+    private dispatchHolder(flowName: string): { packageId: string | null; claimBare: boolean; name?: string } {
+        const bare = { packageId: null, claimBare: true };
+        const ledger = this.getLedger();
+        if (!ledger || typeof ledger.flowDispatchHolder !== 'function') return bare;
+        try {
+            return ledger.flowDispatchHolder(flowName) ?? bare;
+        } catch {
+            return bare; // no answer is the bare key, as before the segment existed
+        }
+    }
+
+    /** The claims of one window, under its key and its bare key. */
+    private async readClaims(flowName: string, key: string, legacyKey: string | null): Promise<ScheduleDispatchClaim[]> {
+        const claims = [await this.readDispatch(flowName, key), ...(legacyKey ? [await this.readDispatch(flowName, legacyKey)] : [])];
+        return claims.filter((claim) => claim !== null);
+    }
+
+    /** The note for the runs of this flow that failed after a pause and that no job run has named ({@link pausedRunFailureNote}). */
+    private pausedRunFailures(flowName: string, schedule: JobSchedule): Promise<string | undefined> {
+        const { packageId, name } = this.dispatchHolder(flowName);
+        const current = computeTickWindow(schedule, this.now())?.startedAt;
+        return pausedRunFailureNote(
+            this.getLedger(),
+            dispatchKeyPrefixes('schedule', name ?? flowName, packageId),
+            (startedAt) => startedAt === current
+                ? `the one due at ${startedAt}, which Run Again on this job run starts again, until the next one is due`
+                : `the one due at ${startedAt}, whose time has passed, so Run Again does not start it again`,
+        );
     }
 
     /** Read one dispatch claim. A ledger that cannot answer reports `null`. */

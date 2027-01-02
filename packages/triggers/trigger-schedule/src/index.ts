@@ -12,7 +12,10 @@ export { ScheduleTrigger, normalizeSchedule } from './schedule-trigger.js';
 export type {
     FlowTrigger,
     FlowTriggerBinding,
+    FlowTriggerCallback,
+    FlowTriggerDispatch,
     FlowTriggerRunFailure,
+    FlowTriggerRunPause,
     JobServiceSurface,
     // [#25235] In `JobServiceSurface.readArming` and
     // `ScheduleDispatchLedger.recordMissedRun`'s signatures.

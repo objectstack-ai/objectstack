@@ -61,7 +61,8 @@ type Quote = '"' | "'";
  * `bang` is set on a row read from a stored `!S`. On a boolean subject the
  * builder writes "is false" as `S != true` (objectstack#47547), and a stored
  * `!S`, which faults on an empty value, keeps its spelling until the author
- * edits that row (the {@link Quote} rule again).
+ * edits that row (the {@link Quote} rule again). A stored "becomes … is false"
+ * that compares with the literal `false` sets it too (objectstack#47577).
  */
 interface Row { subject: string; op: Op; value: string; quote?: Quote; guard?: boolean; bang?: boolean }
 
@@ -835,6 +836,9 @@ function emptyCheckClauses(subject: string, arm: EmptyOperatorArm, empty: boolea
  * value:
  *
  * - `becomes` — `S == V && (previous == null || P != V)`
+ * - `becomes` with `false` on a boolean field — `S != true && (previous == null
+ *   || P == true)`: was yes, is no longer yes, so an emptied box counts as the
+ *   plain "is false" counts it (objectstack#47577)
  * - `changed` — `previous == null || S != P`; on a field that can be empty in
  *   two ways (null, and `''` or an empty list) also not empty on both sides,
  *   as a form writes `''` over null when a text is typed and cleared again
@@ -855,8 +859,10 @@ function changeCel(r: Row, value: string, declared: SubjectValue | undefined): {
     const bothEmpty = `(${emptyNow.join(' || ')}) && (${emptyBefore.join(' || ')})`;
     return { cel: `previous == null || (${differs} && !(${bothEmpty}))`, compound: true };
   }
-  const was = `${prior} != ${value}`;
-  return { cel: `${r.subject} == ${value} && ${r.guard ? `(previous == null || ${was})` : was}`, compound: true };
+  const notYes = declared === 'boolean' && value === 'false' && !r.bang;
+  const is = notYes ? `${r.subject} != true` : `${r.subject} == ${value}`;
+  const was = notYes ? `${prior} == true` : `${prior} != ${value}`;
+  return { cel: `${is} && ${r.guard ? `(previous == null || ${was})` : was}`, compound: true };
 }
 
 /** One row's CEL, and whether it is more than one clause — such a row is
@@ -901,7 +907,7 @@ function compileRow(r: Row, valueOf: SubjectValueOf, optionsOf: ChoiceOptionsOf 
 /**
  * The row as an edit leaves it: written the way the builder writes a new one.
  *
- * A stored `!S` spelling is dropped (objectstack#47547). `guard` says whether
+ * A stored `!S` or `S == false` spelling is dropped ({@link Row}'s `bang`). `guard` says whether
  * the row compiles behind the null guard (objectstack#27513): an ordering
  * comparison whose subject names a catalog field. ⛔ Not whether the field may
  * be null — that is the server's verdict to give, and the guard is well typed
@@ -1038,13 +1044,19 @@ function parseChange(text: string, valueOf: SubjectValueOf, changeOpsOf: ChangeO
     const row: Row = { subject: changed[2], op: 'changed', value: '', guard: !!changed[1] };
     return offered(row.subject, 'changed') && compileRow(row, valueOf).cel === text ? row : null;
   }
+  const notYes = /^([a-zA-Z_][\w.]*) != true && (\(previous == null \|\| )?previous\.\w+ == true\)?$/.exec(text);
+  if (notYes) {
+    const row: Row = { subject: notYes[1], op: 'becomes', value: 'false', guard: !!notYes[2] };
+    return offered(row.subject, 'becomes') && compileRow(row, valueOf).cel === text ? row : null;
+  }
   const guarded = /^([a-zA-Z_][\w.]*) == (.+?) && \(previous == null \|\| (previous\.\w+) != (.+)\)$/.exec(text);
   const becomes = guarded ?? /^([a-zA-Z_][\w.]*) == (.+?) && (previous\.\w+) != (.+)$/.exec(text);
   if (!becomes) return null;
   const [, subject, value, prior, priorValue] = becomes;
   if (prior !== previousOf(subject) || value !== priorValue || !offered(subject, 'becomes')) return null;
   const v = unfmtValue(value);
-  return { subject, op: 'becomes', value: v.value, quote: v.quote, guard: guarded !== null };
+  const bang = value === 'false' && valueOf(subject) === 'boolean' ? true : undefined;
+  return { subject, op: 'becomes', value: v.value, quote: v.quote, guard: guarded !== null, bang };
 }
 
 /** Read one AND/OR term back as a row, or `null` when it is not a row's shape. */
@@ -1125,7 +1137,7 @@ function initFrom(
 /** See `ConditionBuilder`'s `words`. */
 export type ConditionWords = (key: string, vars?: Record<string, string>) => string | undefined;
 
-export function ConditionBuilder({ label, value, onCommit, objectName, fields: fieldsProp, disabled, onBlockingIssuesChange, subjects, scope, roots, scopeIssue, labelSubjects = true, verdictPath, words, emptyText }: {
+export function ConditionBuilder({ label, value, onCommit, objectName, fields: fieldsProp, disabled, onBlockingIssuesChange, subjects, scope, roots, scopeIssue, labelSubjects = true, verdictPath, rowsIssue, words, emptyText }: {
   label?: string;
   value: string;
   onCommit: (cel: string) => void;
@@ -1228,6 +1240,12 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
    * and counts them itself. Omitted: no server verdict is read.
    */
   verdictPath?: string;
+  /**
+   * What the mount itself finds wrong with the condition, shown under the rows.
+   * The raw editor lints the text and says so itself, with the field marked and
+   * the spot quoted, so there this sentence is not drawn a second time.
+   */
+  rowsIssue?: string;
   /**
    * The words of a page that is not Studio, by the key Studio reads them under.
    * Studio speaks English and Chinese (objectstack#25922); a Setup page speaks
@@ -1685,6 +1703,9 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
             </li>
           ))}
         </ul>
+      )}
+      {rowsIssue && (
+        <p className="text-2xs leading-snug text-destructive" role="alert">{rowsIssue}</p>
       )}
     </div>
   );

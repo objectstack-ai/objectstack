@@ -989,6 +989,7 @@
     "translatePosition (function)",
     "translateQueue (function)",
     "translateReport (function)",
+    "translateSharingRule (function)",
     "translateView (function)",
     "translationForm (const)",
     "validationMessageTranslationKey (function)",

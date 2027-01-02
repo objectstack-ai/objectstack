@@ -538,7 +538,7 @@ export class ProtocolDiffDeleteLoadFacet {
     }
 
     /** [#28355] The body of {@link deleteMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async deleteMetaItemUnaudited(host: Pick<ProtocolHost, 'authoringChannel' | 'assertLockAllowsDelete' | 'declinesStoredRow' | 'deleteMetaItemUnaudited' | 'dropObjectStorage' | 'dropStorageRemainingRowsRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'environmentId' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'originGatedRemovalRefusal' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'readItemActiveRows' | 'optimisticConflictAuditEntry' | 'readMetaItemFace' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseRemoval' | 'registryAllowsOverlay' | 'restoreArtifactRegistryView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'shouldDropStorage' | 'storedParentForToken' | 'applyRegistryWriteThrough' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers'>, request: DeleteMetaItemRequest): Promise<{
+    static async deleteMetaItemUnaudited(host: Pick<ProtocolHost, 'authoringChannel' | 'assertLockAllowsDelete' | 'declinesStoredRow' | 'deleteMetaItemUnaudited' | 'dropObjectStorage' | 'dropStorageRemainingRowsRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'environmentId' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'getServicesRegistry' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'originGatedRemovalRefusal' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'readItemActiveRows' | 'optimisticConflictAuditEntry' | 'readMetaItemFace' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseRemoval' | 'registryAllowsOverlay' | 'restoreArtifactRegistryView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'shouldDropStorage' | 'storedParentForToken' | 'applyRegistryWriteThrough' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers'>, request: DeleteMetaItemRequest): Promise<{
             success: boolean;
             message?: string;
             reset?: boolean;
@@ -1177,8 +1177,8 @@ export class ProtocolDiffDeleteLoadFacet {
                     );
                     throw dropRefusal;
                 }
-                // A position or permission set that people still hold is not
-                // deleted (`protocol-held-name.ts`): judged once every other
+                // A position or permission set that people still hold, or a
+                // datasource with objects on it, is not deleted (`protocol-held-name.ts`): judged once every other
                 // door passed, before anything is written. A reset to the
                 // shipped definition is not judged, nor is a draft discard.
                 if (targetState === 'active' && request.heldNameExemption === undefined) {
@@ -1329,8 +1329,9 @@ export class ProtocolDiffDeleteLoadFacet {
                     type: request.type,
                     name: request.name,
                     organizationId: null,
-                    // [#44363] The package of the row this delete removed.
-                    packageId,
+                    // [#44363] The package of the row this delete removed; an
+                    // empty string names none, so it is not known.
+                    ...(packageId !== '' ? { packageId } : {}),
                     operation: 'delete',
                     outcome: 'allowed',
                     code: 'ok',
@@ -1460,7 +1461,7 @@ export class ProtocolDiffDeleteLoadFacet {
                             expectedParent: err.expectedParent,
                             actualHead: err.actualHead,
                         }),
-                        ...(resolvedPackageId !== undefined ? { packageId: resolvedPackageId } : {}),
+                        ...(resolvedPackageId !== undefined && resolvedPackageId !== '' ? { packageId: resolvedPackageId } : {}),
                     });
                     throw conflict;
                 }

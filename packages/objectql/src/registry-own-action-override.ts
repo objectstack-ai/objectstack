@@ -99,3 +99,30 @@ export function withShippedActionGates(action: any, shipped: () => readonly any[
     action,
   );
 }
+
+/**
+ * `attached` with each customized action in the place its package ships it in
+ * (#47976): after the action its package ships before it. A stored
+ * customization takes its slot in the registry when its row is read, after the
+ * package's other actions once the package is installed again, so in slot order
+ * a button moved behind its neighbours of equal `order` for having been
+ * customized. Every other action keeps its place. `shipped` is the packages'
+ * own actions in the order they registered. `attached` by reference when no
+ * action in it is customized.
+ */
+export function inShippedPlaces(attached: any[], shipped: () => readonly any[]): any[] {
+  if (!attached.some((action) => declaredOverrideBase(action) !== undefined)) return attached;
+  const code = shipped();
+  const placeOf = (action: any): number => code.findIndex((each) => each.name === action.name
+    && each._packageId === action._packageId && standaloneActionOwnerKey(each) === standaloneActionOwnerKey(action));
+  const placed = attached.map((action) => ({ action, place: placeOf(action) }));
+  const moves = ({ action, place }: { action: any; place: number }): boolean => place >= 0 && declaredOverrideBase(action) !== undefined;
+  const out = placed.filter((entry) => !moves(entry));
+  for (const entry of placed.filter(moves).sort((a, b) => a.place - b.place)) {
+    const first = out.findIndex(({ place }) => place >= 0);
+    let at = first >= 0 ? first : out.length;
+    out.forEach(({ place }, i) => { if (place >= 0 && place < entry.place) at = i + 1; });
+    out.splice(at, 0, entry);
+  }
+  return out.map(({ action }) => action);
+}

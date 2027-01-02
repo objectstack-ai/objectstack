@@ -624,7 +624,8 @@ const ja = {
       notAllowed: "アクセス概要を開くには {{capability}} 権限が必要です。",
       explain: {
         title: "アクセスできるかを確認",
-        person: "人を選択…", object: "オブジェクトを選択…", operation: "操作", record: "レコード（任意）",
+        person: "人を選択…", object: "オブジェクトを選択…", operation: "操作", record: "レコード ID（任意）",
+        pickRecord: "レコードを選択", recordId: "レコード ID", enterRecord: "Enter キーを押すと、このレコードを確認できます。", clearRecord: "レコードをクリア",
         op: { read: "参照", create: "作成", update: "編集", delete: "削除", export: "エクスポート" },
         verb: { read: "参照", create: "作成", update: "編集", delete: "削除", export: "エクスポート" },
         pick: "人とオブジェクトを選ぶと、アクセスできるかどうかを確認できます。",
@@ -1055,6 +1056,9 @@ const ja = {
       delete: "削除",
       deleteBoundBody: "次のオブジェクトがまだ {{name}} を使用しているため、削除できません。先に各オブジェクトを削除するか、別のデータソースに移してください：",
       deleteBoundRefused: "{{name}} は削除されていません。まだ使用しているオブジェクト：{{objects}}。これらのオブジェクトを削除するか別のデータソースに移してから、{{name}} をもう一度削除してください。",
+      deleteBoundPackages: "次のパッケージの既定のデータソースです：{{packages}}。アプリは先にアンインストールしてください。プラットフォーム自体のパッケージは、データソースをオフにすると使用しなくなります。その他のオブジェクトは削除するか、別のデータソースに移してください。",
+      deleteHeldBody: "次のオブジェクトがまだ {{name}} を使用しているため、削除できません：",
+      deleteHeldRefused: "{{name}} は削除されていません。まだ使用しているオブジェクト：{{objects}}。",
       boundObjectSeparator: "、", title: "データソース", subtitle: "外部データベースに接続し、そのテーブルをオブジェクトとして同期します。",
       refresh: "更新", new: "新しいデータソース", loading: "読み込み中…",
       empty: "データソースはまだありません。{{action}}をクリックして接続してください。", test: "テスト", sync: "オブジェクトを同期", edit: "編集",
@@ -1196,6 +1200,16 @@ const ja = {
     studioCounterpart: {
       approvals: "承認フローは App Studio で設計します。",
       assignmentRule: "アプリに付属する割り当てルールは App Studio で設計します。",
+    },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "不明なユーザー",
+      unknownTarget: "不明なユーザーまたは役職",
+      handOver: "{{to}} に引き継ぐ",
+      notify: "承認者に通知",
+      notifyWith: "承認者と {{to}} に通知",
+      autoApprove: "自動で承認",
+      autoReject: "自動で却下",
     },
   },
 };

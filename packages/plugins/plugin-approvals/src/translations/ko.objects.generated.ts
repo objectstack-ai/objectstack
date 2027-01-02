@@ -129,6 +129,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "미판정 시작 시각",
         help: "이 요청이 결정된 시각으로, 그 결정 이후의 진행이 아직 판정되지 않은 동안 기록됩니다."
       },
+      resubmitting_since: {
+        label: "다시 제출 시작 시각",
+        help: "제출자가 수정 요청된 이 요청을 다시 제출한 시각입니다. 다음 라운드가 아직 열리지 않은 동안에만 기록됩니다."
+      },
       node_config_json: {
         label: "노드 구성",
         help: "노드 기반 요청의 승인 노드 구성(승인자/동작) 스냅숏입니다."

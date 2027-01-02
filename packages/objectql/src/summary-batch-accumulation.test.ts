@@ -51,6 +51,15 @@ describe('[#25579] createBatchSummaryAccumulator — per roll-up kind', () => {
     expect(acc.overlay(bound({ id: 'o1', total: null }))!.order!.row!.total).toBe(75);
   });
 
+  it('[#47904] sum: adds amounts as the recompute does, so a rule reads 0.8 and not 0.7999999999999999', () => {
+    const acc = createBatchSummaryAccumulator([desc({})], CHILD_FIELDS)!;
+    acc.accept({ order: 'o1', amount: 0.7 });
+    acc.accept({ order: 'o1', amount: 0.1 });
+    expect(acc.overlay(bound({ id: 'o1', total: 0 }))!.order!.row!.total).toBe(0.8);
+    expect(acc.overlay(bound({ id: 'o1', total: 0.3 }))!.order!.row!.total).toBe(1.1);
+    expect(acc.overlay(bound({ id: 'o1', total: 0.125 }))!.order!.row!.total).toBe(0.925);
+  });
+
   it('min / max: fold the admitted values into the stored one; an empty (null) stored value is the admitted extreme', () => {
     const acc = createBatchSummaryAccumulator([
       desc({ summaryField: 'lowest', fn: 'min' }),
@@ -183,6 +192,25 @@ describe('[#34465] createPredicateUpdateSummaryFold — consecutive by-id update
     expect([total(fold, 'primaries'), total(fold, 'total'), total(fold, 'mean')]).toEqual([2, 80, 80 / 3]);
     fold.advance(1);
     expect([total(fold, 'primaries'), total(fold, 'total'), total(fold, 'mean')]).toEqual([3, 90, 30]);
+  });
+
+  it('[#47904] sum / avg move by amounts as the recompute adds them', () => {
+    const sum = desc({ summaryField: 'total' });
+    const avg = desc({ summaryField: 'mean', fn: 'avg' });
+    const matched = states(
+      [{ id: 'a', order: 'o1', amount: 0.3 }, { id: 'a', order: 'o1', amount: 0.1 }],
+      [{ id: 'b', order: 'o1', amount: 0.25 }, { id: 'b', order: 'o1', amount: 0.1 }],
+    );
+    // Stored: a, b and one row outside the match (amount 0.1).
+    const bases: SummaryBases = new Map([
+      [sum, new Map([['o1', base({ sum: 0.65 })]])],
+      [avg, new Map([['o1', base({ sum: 0.65, nonNull: 3 })]])],
+    ]);
+    const fold = createPredicateUpdateSummaryFold(bases, matched, CHILD_FIELDS)!;
+    fold.advance(0);
+    expect([total(fold, 'total'), total(fold, 'mean')]).toEqual([0.45, 0.15]);
+    fold.advance(1);
+    expect([total(fold, 'total'), total(fold, 'mean')]).toEqual([0.3, 0.1]);
   });
 
   it('min / max over a base that leaves the matched rows out: a matched row holding the extreme takes it with it', () => {

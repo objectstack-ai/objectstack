@@ -59,6 +59,9 @@
  *
  *          [#46064] A menu entry the save door refuses is refused here in both
  *          modes, `422 INVALID_METADATA`, before any write (step 1c-navigation).
+ *          [#47696] A flow the automation engine would not register is refused
+ *          on a managed install, `422 INVALID_METADATA`, before any write
+ *          (step 1c-flows).
  *
  *          `installMode: 'managed' | 'unmanaged'` (ADR-0131 D6; absent means
  *          `managed`, the key parsed against `InstallModeSchema`) chooses
@@ -339,6 +342,13 @@ import {
     protocolIncompatibleAnswer,
     ProtocolIncompatibleError,
     type ProtocolIncompatibleDiagnostic,
+    // `engines.platform` against the running release, right after the handshake.
+    assertPlatformRelease,
+    checkPlatformRelease,
+    describePlatformUnmetAtStart,
+    isPlatformIncompatibleError,
+    platformIncompatibleAnswer,
+    platformUnmetOf,
     // [ADR-0131 D3 · D12 items 7–8] The walled refusal's one predicate: the
     // same sentence, the same rung, as every environment-metadata write door.
     walledCatalogWriteVerdict,
@@ -481,6 +491,8 @@ import {
 import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
 // [#46064] The menus of the install, judged as the save door judges them (step 1c-navigation).
 import { navigationInstallRefusalError, navigationInstallRefusals } from './marketplace-install-navigation-refusal.js';
+// [#47696] The flows of the install, judged as the automation engine registers them (step 1c-flows).
+import { flowInstallRefusalError, flowInstallRefusals, type FlowRegistrationJudge } from './marketplace-install-flow-refusal.js';
 // [ADR-0015 §10, #44522] An external object's organization scope under a walled posture (step 1c-external-scope).
 import { externalScopeInstallRefusals, type ExternalScopeInstallRegistry } from './marketplace-install-local-external-scope.js';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
@@ -2626,6 +2638,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     this.reportProtocolIncompatibleEntry(ctx, entry, compat.diagnostic);
                     continue;
                 }
+                // A release the app does not declare is said, never enforced, at
+                // a start (#47767); the listing says it too ({@link handleList}).
+                const unmetAtStart = describePlatformUnmetAtStart(entry.manifest, entry.manifestId);
+                if (unmetAtStart !== undefined) ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${unmetAtStart}`);
                 // ADR-0087 D2 — the ledger entry is data at rest: the body is
                 // converted forward ONCE here ({@link convertPackageBodyForward}),
                 // and that converted body is what registers, what the binder
@@ -3649,6 +3665,22 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }, refusal.status);
         }
 
+        // 1c-platform. `engines.platform`, of the app and of each of its packages,
+        //      against the running release, minor and patch included (#47767):
+        //      ahead of every read of the content, so a package built for a
+        //      newer minor is refused with the two versions and not for the
+        //      first key this release does not know.
+        try {
+            assertPlatformRelease(manifest, undefined, (m) => ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${m}`));
+        } catch (err) {
+            if (!isPlatformIncompatibleError(err)) throw err;
+            const refusal = platformIncompatibleAnswer(err);
+            return c.json({
+                success: false,
+                error: { code: refusal.code, message: refusal.message, details: refusal.details },
+            }, refusal.status);
+        }
+
         // 1c'. [ADR-0141 D2] ⭐ THE PRE-INSTALL DEPENDENCY CHECK, beside the
         //     handshake and as early — before the manifest service sees the
         //     artifact, so a refused install registers, writes and syncs
@@ -3923,6 +3955,20 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const error = navigationInstallRefusalError(
                 manifestId, navigationInstallRefusals(converted, { contributions: installMode !== 'unmanaged' }),
             );
+            if (error !== undefined) return c.json({ success: false, error }, 422);
+        }
+
+        // 1c-flows. [#47696] A flow the automation engine would not register is
+        //     refused here, on a managed install, in the engine's own words:
+        //     see `marketplace-install-flow-refusal.ts`. An unmanaged copy and
+        //     a customization pair write each flow through the save door, which
+        //     refuses it there and answers for every item at once.
+        if (installMode !== 'unmanaged' && customizationBasePackageId(manifestId) === null) {
+            let automation: FlowRegistrationJudge | undefined;
+            let registry: ExternalScopeInstallRegistry | undefined;
+            try { automation = ctx.getService<FlowRegistrationJudge>('automation'); } catch { /* no automation service: no flow registers, none is judged */ }
+            try { registry = ctx.getService<IObjectQLEngine>('objectql')?.registry as ExternalScopeInstallRegistry | undefined; } catch { /* no data engine: only the delivered objects are known */ }
+            const error = flowInstallRefusalError(manifestId, flowInstallRefusals(converted, automation, registry));
             if (error !== undefined) return c.json({ success: false, error }, 422);
         }
 
@@ -5070,6 +5116,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             data: {
                 items: entries.map(e => {
                     const marker = notLoaded.get(e.manifestId);
+                    const platformUnmet = marker ? undefined : platformUnmetOf(checkPlatformRelease(e.manifest));
                     return {
                         packageId: e.packageId,
                         versionId: e.versionId,
@@ -5084,6 +5131,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         ...(!marker && e.sampleDataNotLoaded && !withSampleData.has(e.manifestId)
                             ? { sampleDataNotLoaded: e.sampleDataNotLoaded }
                             : {}),
+                        // [#47767] The app runs here, and declares a release this
+                        // one is not: the values its page words it from. Omitted
+                        // otherwise, so that entry's key set is unchanged.
+                        ...(platformUnmet ? { platformUnmet } : {}),
                         ...(operator ? { installedBy: e.installedBy } : {}),
                         // [#43415] The addresses the package opens now to callers
                         // who are not signed in, to every caller like the marker:
@@ -5229,7 +5280,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         if (problem.kind === 'read') failedReads.push(`${problem.object}: ${problem.detail}`);
                     },
                 });
-                if (match.rows.length > 0) present.add(entry.manifestId);
+                if (match.rows.length + match.unclear.length > 0) present.add(entry.manifestId);
                 else if (failedReads.length > 0) unread(entry.manifestId, failedReads.join('; '));
             } catch (err: any) {
                 unread(entry.manifestId, String(err?.message ?? err));
@@ -9879,7 +9930,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const locales: string[] = [];
             for (const [locale, sets] of byLocale) {
                 const match = await matchSeedRows({ engine: ql, datasets: sets, graph: await graphOf(sets), organizationId, report: quiet, firstOnly: true });
-                if (match.rows.length > 0) locales.push(locale);
+                if (match.rows.length + match.unclear.length > 0) locales.push(locale);
             }
             return { count, locales, ...(kept ? { kept } : {}) };
         } catch (err: any) {

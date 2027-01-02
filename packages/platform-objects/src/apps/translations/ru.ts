@@ -64,8 +64,7 @@ export const ru: TranslationData = {
         group_apps_ai: { label: 'Приложения и ИИ', keywords: ['Приложения'] },
         group_routing_approvals: { label: 'Назначение и согласования', keywords: ['Согласования'] },
         group_audit_data: { label: 'Аудит и данные', keywords: ['Диагностика'] },
-        group_company: { label: 'Настройки компании', keywords: ['Конфигурация'] },
-        group_currency_units: { label: 'Валюты и единицы' },
+        group_company: { label: 'Настройки компании', keywords: ['Конфигурация', 'Валюты и единицы'] },
         group_notifications: { label: 'Уведомления' },
         group_login_security: { label: 'Вход и безопасность' },
         group_integrations_dev: { label: 'Интеграции и разработка', keywords: ['Интеграции', 'Дополнительно'] },
@@ -85,8 +84,7 @@ export const ru: TranslationData = {
 
         nav_sharing_rules: { label: 'Правила общего доступа' },
         nav_record_shares: { label: 'Сведения о доступе', keywords: ['Общий доступ к записям'] },
-        nav_queues: { label: 'Рабочие очереди', keywords: ['Очереди'] },
-        nav_queue_members: { label: 'Участники очереди' },
+        nav_queues: { label: 'Рабочие очереди', keywords: ['Очереди', 'Участники очереди'] },
         nav_assignment_rules: { label: 'Правила назначения' },
         // Conditionally contributed by `@objectstack/plugin-auth` (only when an
         // external IdP is wired), so `check:app-nav-i18n` cannot see it — see
@@ -119,8 +117,7 @@ export const ru: TranslationData = {
         // sys_http_delivery's ru object label.
         nav_settings_localization: { label: 'Язык и регион', keywords: ['Локализация'] },
         nav_exchange_rates: { label: 'Курсы валют' },
-        nav_units_of_measure: { label: 'Единицы измерения' },
-        nav_standard_unit_settings: { label: 'Десятичные знаки стандартных единиц', keywords: ['Настройки стандартных единиц'] },
+        nav_units_of_measure: { label: 'Единицы измерения', keywords: ['Десятичные знаки стандартных единиц', 'Настройки стандартных единиц'] },
         nav_work_calendars: { label: 'Рабочие календари' },
         nav_work_calendar_exceptions: { label: 'Праздники и переносы рабочих дней', keywords: ['Исключения календаря'] },
         nav_settings_company: { label: 'Сведения о компании', keywords: ['Компания'] },
@@ -137,8 +134,7 @@ export const ru: TranslationData = {
         nav_search_terms: { label: 'Поисковые термины' },
         nav_settings_lifecycle: { label: 'Хранение данных', keywords: ['Жизненный цикл данных'] },
         nav_recycle_bin: { label: 'Корзина' },
-        nav_job_runs: { label: 'Запуски заданий' },
-        nav_settings_failing_jobs: { label: 'Сбои заданий' },
+        nav_job_runs: { label: 'Запуски заданий', keywords: ['Сбои заданий'] },
         nav_public_forms: { label: 'Публичные формы' },
         nav_notification_preferences: { label: 'Настройки уведомлений' },
         nav_notification_templates: { label: 'Шаблоны уведомлений' },
@@ -315,5 +311,12 @@ export const ru: TranslationData = {
     sys_user_detail: { label: 'Пользователь' },
     sys_organization_detail: { label: 'Организация' },
     workbench_home: { label: 'Главная' },
+  },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: 'Исполнитель задачи',
+      description: 'Открывает доступ к каждой задаче её исполнителю: он может читать и изменять её.',
+    },
   },
 };

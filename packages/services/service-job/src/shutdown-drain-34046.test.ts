@@ -206,6 +206,35 @@ describe.each(LEGS)('shutdown with a scheduled run in flight — $label', (leg) 
     expect(logger.warns.filter((w) => DRIVER_FAILURE.test(w))).toEqual([]);
   });
 
+  it('a job its plugin took off this server first: no run starts any more, the one in flight is waited for, the row stays active', async () => {
+    vi.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
+    const engine = makeReleasableEngine();
+    const db = leg.build(engine, makeLogger());
+    const { handler } = slowHandler(DRAIN);
+    await db.schedule('rp_tick', leg.schedule, handler);
+    await vi.advanceTimersByTimeAsync(leg.firstFireAfter);
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    const armed = { ...engine.rows('sys_job')[0] };
+    await db.disarmHere('rp_tick');
+    expect(engine.rows('sys_job')).toEqual([armed]);
+    await expect(db.trigger('rp_tick')).rejects.toThrow('Job "rp_tick" not found');
+    await vi.advanceTimersByTimeAsync(DRAIN / 2);
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    let destroyed = false;
+    const destroying = db.destroy().then(() => { destroyed = true; });
+    await flush();
+    expect(destroyed).toBe(false);
+    await vi.advanceTimersByTimeAsync(DRAIN / 2);
+    await destroying;
+    engine.release();
+    expect(engine.rows('sys_job_run').map((r) => r.status)).toEqual(['success']);
+    expect(engine.rows('sys_job')[0]).toMatchObject({ active: true, last_status: 'success', run_count: 1 });
+    expect(engine.rows('sys_job')[0].held_off_since ?? null).toBeNull();
+    expect(engine.afterRelease).toEqual([]);
+  });
+
   it('starts no retry attempt once shutdown has begun', async () => {
     vi.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
     const engine = makeReleasableEngine();

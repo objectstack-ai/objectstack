@@ -7461,11 +7461,11 @@
       "title": "A multi-currency invoice stores its home-currency amount at the rate in force on its document date, refuses a date no rate covers, and keeps a currency-less amount blank",
       "since": "v18.4",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
-        "seeded admin (admin@objectos.ai / admin123) — the Default Organization owner; the only persona that may read Setup → Currency & Units → Exchange Rates"
+        "seeded admin (admin@objectos.ai / admin123) — the Default Organization owner; the only persona that may read Setup → Company Settings → Exchange Rates"
       ],
       "fixtures": {
         "app": "showcase",
@@ -7575,6 +7575,12 @@
           "date": "2026-12-22",
           "change": "steps[4] keeps the currency change unsaved and says why: an invoice that has lines refuses a currency change with 400 (packages/objectql/src/record-currency-parent-lock.ts). QA record #42800 drove the save half with the date. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 7,
+          "date": "2027-01-01",
+          "change": "personas[0] names the Setup path as the menu spells it: 'Setup → Company Settings → Exchange Rates' (the Currency & Units group was folded into Company Settings). No clause changed",
+          "ref": "#47926"
         }
       ]
     },
@@ -7583,7 +7589,7 @@
       "title": "Undo a business-record delete from its toast: the confirm asks without promising permanence, the toast offers Undo, and Undo restores the record through the recycle bin, while a platform-object delete keeps \"cannot be undone\"",
       "since": "v18.4",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -7603,7 +7609,7 @@
         "reload the project's record page and its Tasks related list",
         "from the showcase_project list view, delete QA-RB2-<run> from its row menu (right-click the row), read the toast and click Undo",
         "bulk delete on Tasks: in the showcase_task All Tasks list select the two tasks of this run (the ones under PID) and bulk-delete them; read the toast. ⛔ Not on the project list: the stock showcase's only project grid (All Projects) declares its own bulkActionDefs (examples/app-showcase/src/ui/views/project.view.ts), and a grid that declares them draws no implicit bulk Delete (ui/packages/plugin-grid/src/ObjectGrid.tsx, effectiveBulkActions), so no project surface offers a bulk delete",
-        "open Setup → Currency & Units → Exchange Rates (or any sys_ object the admin may delete), choose Delete on a scratch row and read the confirm text, then cancel"
+        "open Setup → Company Settings → Exchange Rates (or any sys_ object the admin may delete), choose Delete on a scratch row and read the confirm text, then cancel"
       ],
       "acceptance": [
         {
@@ -7686,6 +7692,12 @@
           "date": "2027-01-01",
           "change": "acceptance[0].verify also names the sentence on the references the delete clears (objectActions.deleteClears, PR #47548). Read from source, not re-run",
           "ref": "#47369"
+        },
+        {
+          "revision": 7,
+          "date": "2027-01-01",
+          "change": "steps[5] names the Setup path as the menu spells it: 'Setup → Company Settings → Exchange Rates' (the Currency & Units group was folded into Company Settings). No clause changed",
+          "ref": "#47926"
         }
       ]
     },

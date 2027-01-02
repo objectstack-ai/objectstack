@@ -3464,6 +3464,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Sujet",
         help: "Sujet de la notification, par ex. task.assigned, collab.mention"
       },
+      title: {
+        label: "Titre",
+        help: "Le titre avec lequel la notification a été envoyée, ou son sujet si elle a été envoyée sans titre."
+      },
       payload: {
         label: "Charge utile",
         help: "Entrées de modèle transmises aux canaux (title/body/url/actor/source/…)"
@@ -3995,6 +3999,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Tâches en échec"
+      },
       run_again: {
         label: "Relancer",
         confirmText: "Relancer {{ record.job_name }} maintenant ? Son exécution du {{ record.started_at | datetime }} n’a pas fait tout son travail. La tâche s’exécute à la date d’aujourd’hui, pas pour le jour de cette exécution. Un flux qui parcourt les enregistrements par date laisse de côté ceux qu’il a déjà traités. Toute autre tâche repart du début et peut donc répéter ce qu’elle avait fait avant l’échec.",
@@ -5081,6 +5088,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Clé d’amorçage",
         help: "Identifie une ligne des données de départ : les champs qui ont servi à la reconnaître et leurs valeurs, en JSON, par exemple `[[\"name\",\"Acme\"]]`."
       },
+      record_id: {
+        label: "ID de l'enregistrement",
+        help: "L'enregistrement créé par les données initiales. Vide si un enregistrement de même clé existait déjà, ou s'il a été chargé avant que cette information soit conservée."
+      },
       organization_id: {
         label: "Organisation",
         help: "L’organisation dans laquelle la ligne d’amorçage a été chargée. Supprimer l’organisation supprime ses lignes."
@@ -5213,6 +5224,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           title: "Aucune unité de mesure pour le moment",
           message: "Les unités standard, comme le kilogramme (KGM) et la pièce (H87), sont déjà disponibles. Ajoutez une unité ici uniquement lorsque votre organisation en a besoin d’une qu’elles ne couvrent pas."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Décimales des unités standard"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Source",
-        help: "La source telle que les appelants la nomment : NAMESPACE-NAME pour la source d'un paquet, le nom seul sinon."
+        help: "Le nom de la source : c’est lui qu’il faut saisir là où une source de connaissances est demandée, par exemple dans un terme de recherche."
       },
       source_label: {
         label: "Nom de la source",
@@ -5560,7 +5576,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Source de connaissances",
-        help: "L’unique source de connaissances à laquelle le terme s’applique, telle que ses appelants la nomment : NAMESPACE-NAME pour la source d’un paquet, le nom seul sinon. Vide : toutes les sources de connaissances du déploiement."
+        help: "L’unique source de connaissances à laquelle le terme s’applique, sous le nom affiché dans le champ « Source » de État de synchronisation des connaissances. Vide : toutes les sources de connaissances du déploiement."
       },
       enabled: {
         label: "Activé",
@@ -5590,7 +5606,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Source de connaissances",
-            helpText: "NAMESPACE-NAME pour la source d'un paquet, le nom seul sinon. Indiquée, ses propres termes de recherche s'appliquent et les passages de chaque terme y sont comptés."
+            helpText: "Le nom affiché dans le champ « Source » de État de synchronisation des connaissances. S’il est indiqué, les termes de recherche propres à cette source s’appliquent et les passages de chaque terme y sont comptés."
           }
         },
         resultDialog: {

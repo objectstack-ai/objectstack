@@ -69,6 +69,11 @@ import {
   formatDependencyRangeDiagnostic,
   type DependencyRangeDiagnostic,
 } from '../utils/dependency-range-check.js';
+import {
+  checkPlatformRanges,
+  formatPlatformRangeDiagnostic,
+  type PlatformRangeDiagnostic,
+} from '../utils/platform-range-check.js';
 import { readSpecReleaseChanges } from '../utils/spec-release-changes.js';
 // [#14553] The navigation-contribution group check, shared with `os compile`.
 // Reports; never refuses — the runtime still relocates, deliberately.
@@ -251,6 +256,9 @@ export default class Validate extends Command {
     // permission-set lists: reports, never refuses, NOT in `--strict`'s list,
     // and `os compile` computes the identical records.
     let dependencyRangeWarnings: DependencyRangeDiagnostic[] = [];
+    // `engines.platform` ranges no install can read (#47767). A member of
+    // `warningsSoFar()`: it reports, never refuses.
+    let platformRangeWarnings: PlatformRangeDiagnostic[] = [];
     // `--target` only (step 1c): the local `@objectstack/spec` / `@objectstack/skills`
     // versions that are not the ones the target's restriction profile says it
     // runs. Same class as the list above — reports, never refuses, and is NOT in
@@ -291,6 +299,7 @@ export default class Validate extends Command {
       ...picklistReferenceNotices,
       // APPENDED for the same reason, one member later again.
       ...dependencyRangeWarnings,
+      ...platformRangeWarnings,
       // APPENDED for the same reason, one member later again.
       ...targetVersionWarnings,
       // APPENDED for the same reason, one member later again.
@@ -1538,6 +1547,12 @@ export default class Validate extends Command {
             + ' — a package the same artifact delivers is checked for presence only',
         );
         printBulletList(dependencyRangeWarnings.map(formatDependencyRangeDiagnostic), { noun: 'dependency-range diagnostic' });
+      }
+      platformRangeWarnings = checkPlatformRanges(result.data);
+      if (platformRangeWarnings.length > 0 && !flags.json) {
+        console.log('');
+        printWarning(`Platform ranges no install can read (${platformRangeWarnings.length})`);
+        printBulletList(platformRangeWarnings.map(formatPlatformRangeDiagnostic), { noun: 'platform-range diagnostic' });
       }
 
       // 3f. `--target`: what the target environment's restriction profile

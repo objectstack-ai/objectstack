@@ -1127,13 +1127,16 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
    *   the default costs a second notice, never silence.
    * - **Read from the request's opening snapshot**, as every setting of the
    *   step is, so it belongs to the flow version the waiting run goes on in.
-   * - **Nothing checks that the flow sends something.** The platform's notice
+   * - **No run checks that the flow sends something.** The platform's notice
    *   is off for the outcome this names, also when the flow's own notice fails
-   *   or is never reached.
+   *   or is never reached. `flow-approval-outcome-untold` (`@objectstack/lint`)
+   *   warns the author where no step behind that edge can tell anybody and the
+   *   run can end there without opening a later approval.
    * - **Not {@link ApprovalEscalation.notifySubmitter}**, which is about a
    *   missed deadline and also covers the escalation's own automatic decision.
    *
-   * Read by `plugin-approvals` (`ApprovalNotifier.notifyDecisionOutcome`).
+   * Read by `plugin-approvals`: `ApprovalNotifier.notifyDecisionOutcome`, and
+   * `ApprovalService.sendBack` for the rejection past `maxRevisions`.
    */
   outcomeNotice: z.enum(['platform', 'flow', 'flow_on_approve', 'flow_on_reject']).default('platform').describe(
     'Who tells the person who submitted the request how it ended. By default the platform tells them, in their '

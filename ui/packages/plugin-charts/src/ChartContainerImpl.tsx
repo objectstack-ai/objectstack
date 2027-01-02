@@ -109,6 +109,23 @@ const ChartContext = React.createContext<ChartContextProps | null>(null)
  */
 const CHART_MIN_HEIGHT = 280
 
+/**
+ * Recharts writes the width it measured on screen, in pixels, on its own boxes,
+ * and a page that is being printed runs no observer to measure again: on paper a
+ * chart ran past its card, or from a phone filled half of it (objectstack#47737).
+ * Every drawing has a `viewBox`, so there the boxes take the size of the chart's
+ * place and the drawing scales to it, whole. The legend is text beside the
+ * drawing; it keeps its size and takes the same width. A tooltip left open is
+ * placed in the pixels of the screen, so over a scaled drawing it would point at
+ * the wrong value: it does not print, and neither does the band it lays behind
+ * the value, which reads as data once the tooltip is gone.
+ *
+ * `ChartImpl`, the `bar-chart` block, has a container of its own and takes this
+ * class too.
+ */
+export const CHART_PAPER_CLASS =
+  "print:[&_.recharts-responsive-container>div]:size-full! print:[&_.recharts-wrapper]:size-full! print:[&_.recharts-wrapper>svg]:size-full! print:[&_.recharts-legend-wrapper]:inset-x-0! print:[&_.recharts-legend-wrapper]:w-auto! print:[&_:is(.recharts-tooltip-wrapper,.recharts-tooltip-cursor)]:hidden!"
+
 function useChart() {
   const context = React.useContext(ChartContext)
 
@@ -244,6 +261,7 @@ function ChartContainer({
           // Recharts measured width(-1) and rendered nothing until a later
           // resize fired its ResizeObserver — leaving dashboard charts blank.
           "block w-full h-[350px] text-xs [&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground",
+          CHART_PAPER_CLASS,
           className
         )}
         // Merged above, NOT here: `style` is destructured out of `props`, so the

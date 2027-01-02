@@ -3464,6 +3464,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Thema",
         help: "Benachrichtigungsthema, z. B. task.assigned, collab.mention"
       },
+      title: {
+        label: "Titel",
+        help: "Der Titel, mit dem die Benachrichtigung gesendet wurde, oder ihr Thema, wenn sie ohne Titel gesendet wurde."
+      },
       payload: {
         label: "Nutzdaten",
         help: "Vorlageneingaben, die an die Kanäle übergeben werden (title/body/url/actor/source/…)"
@@ -3995,6 +3999,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Fehlschlagende Jobs"
+      },
       run_again: {
         label: "Erneut ausführen",
         confirmText: "{{ record.job_name }} jetzt erneut ausführen? Die Ausführung vom {{ record.started_at | datetime }} hat nicht alle Arbeit erledigt. Der Job läuft mit dem heutigen Stand, nicht für den Tag jener Ausführung. Ein Flow, der Datensätze nach Datum abarbeitet, lässt bereits erledigte aus. Jeder andere Job beginnt von vorn und kann wiederholen, was er vor dem Fehler getan hat.",
@@ -5081,6 +5088,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Seed-Schlüssel",
         help: "Kennzeichnet eine Zeile der Startdaten: die Felder, über die sie abgeglichen wurde, mit ihren Werten, als JSON, zum Beispiel `[[\"name\",\"Acme\"]]`."
       },
+      record_id: {
+        label: "Datensatz-ID",
+        help: "Der Datensatz, den die Seed-Daten angelegt haben. Leer, wenn schon ein Datensatz mit demselben Schlüssel vorhanden war oder wenn er geladen wurde, bevor diese Angabe gespeichert wurde."
+      },
       organization_id: {
         label: "Organisation",
         help: "Die Organisation, in der die Seed-Zeile angekommen ist. Wird die Organisation gelöscht, werden auch ihre Zeilen gelöscht."
@@ -5213,6 +5224,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           title: "Noch keine Maßeinheiten",
           message: "Standardeinheiten wie Kilogramm (KGM) und Stück (H87) sind bereits verfügbar. Fügen Sie hier nur dann eine Einheit hinzu, wenn Ihre Organisation eine benötigt, die sie nicht abdecken."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Dezimalstellen der Standardeinheiten"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Quelle",
-        help: "Die Quelle, wie Aufrufer sie nennen: NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name."
+        help: "Der Name der Quelle. Geben Sie ihn dort ein, wo nach einer Wissensquelle gefragt wird, etwa bei einem Suchbegriff."
       },
       source_label: {
         label: "Quellenname",
@@ -5560,7 +5576,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Wissensquelle",
-        help: "Die eine Wissensquelle, für die der Begriff gilt, so benannt wie von ihren Aufrufern: NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name. Leer: alle Wissensquellen der Bereitstellung."
+        help: "Die eine Wissensquelle, für die der Begriff gilt, mit dem Namen, den das Feld „Quelle“ unter „Wissenssynchronisierung“ zeigt. Leer: alle Wissensquellen der Bereitstellung."
       },
       enabled: {
         label: "Aktiviert",
@@ -5590,7 +5606,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Wissensquelle",
-            helpText: "NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name. Angegeben, gelten ihre eigenen Suchbegriffe, und die Passagen jedes Begriffs werden dort gezählt."
+            helpText: "Der Name, den das Feld „Quelle“ unter „Wissenssynchronisierung“ zeigt. Angegeben, gelten die eigenen Suchbegriffe dieser Quelle, und die Passagen jedes Begriffs werden dort gezählt."
           }
         },
         resultDialog: {

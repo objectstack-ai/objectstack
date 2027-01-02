@@ -115,7 +115,7 @@ import {
   replyEmailDedupKey,
   type MentionBuiltinTemplate,
 } from './mention-email.js';
-import { commentNoticePreview } from './comment-notice-text.js';
+import { commentNoticePreview, commentNoticeRecordName } from './comment-notice-text.js';
 // [ADR-0139 E6] The ONE derivation of the two writer-stamped columns the
 // withheld-row rule reads, shared with the before-insert hook and the backfill.
 import {
@@ -142,6 +142,19 @@ import {
   type ActivitySummaryValue,
 } from './activity-summary-message.js';
 
+/** [#47999] The `EmitInput.keyedText` members a comment notice's title uses. */
+export interface CommentNoticeKeyedText {
+  titleKey: string;
+  params?: Record<string, string | CommentNoticeTextParam>;
+}
+
+/** A title param that is itself a catalog sentence: the notice, where the title also names the record. */
+export interface CommentNoticeTextParam {
+  key: string;
+  params?: Record<string, string>;
+  fallback: string;
+}
+
 /**
  * Minimal structural view of `NotificationService.emit` (ADR-0030). Declared
  * locally so plugin-audit takes no runtime dependency on service-messaging — it
@@ -153,6 +166,13 @@ export interface MessagingEmitSurface {
     topic: string;
     audience: string[];
     payload?: Record<string, unknown>;
+    /**
+     * [#47999] The title as a catalog key beside the literal `payload.title`:
+     * messaging renders it at delivery in the recipient's own language
+     * (`sys_user.locale`, else the deployment default), on every channel. The
+     * literal is the text wherever the key cannot be rendered.
+     */
+    keyedText?: CommentNoticeKeyedText;
     severity?: 'info' | 'warning' | 'critical';
     dedupKey?: string;
     source?: { object: string; id: string };
@@ -234,6 +254,15 @@ export interface AuditWriterOptions {
    * activity summary asks for no locale at write time.
    */
   getLocale?(tenantId?: string, userId?: string): Promise<string | undefined>;
+  /**
+   * [#47999] The host's own answer for the person a notice is for
+   * (`AuditPluginOptions.getLocale`), asked ahead of {@link getLocale} and held
+   * with it. An answer decides the title outright: it is written in that
+   * language and carries no catalog key, so messaging delivers it as written.
+   * `undefined`, or no such member, leaves the title to the recipient's own
+   * language ({@link MessagingEmitSurface}'s `keyedText`).
+   */
+  getHostLocale?(tenantId?: string, userId?: string): Promise<string | undefined>;
   /**
    * [ADR-0131 D9] The organization an activity row carries when neither its
    * record nor the acting session names one: the Default Organization under
@@ -1962,9 +1991,11 @@ export function installAuditWriters(
    * an entry stamped with an older generation is dead.
    */
   let localeGeneration = 0;
-  const localeCache = new Map<string, { value: string | undefined; expires: number; generation: number }>();
-  const resolveWriteLocale = async (tenantId?: string, userId?: string): Promise<string | undefined> => {
-    if (!opts.getLocale) return undefined;
+  /** [#47999] `fromHost`: the host's resolver named it, so it outranks the recipient's own language. */
+  interface WriteLocale { locale: string | undefined; fromHost: boolean }
+  const localeCache = new Map<string, { value: WriteLocale; expires: number; generation: number }>();
+  const resolveWriteLocale = async (tenantId?: string, userId?: string): Promise<WriteLocale> => {
+    if (!opts.getLocale && !opts.getHostLocale) return { locale: undefined, fromHost: false };
     const cacheKey = `${tenantId ?? ''}|${userId ?? ''}`;
     // Read BEFORE the lookup and stamped on its answer, as the core resolver
     // stamps its epoch: a settings write that lands while the lookup is in
@@ -1974,11 +2005,14 @@ export function installAuditWriters(
     const now = Date.now();
     const hit = localeCache.get(cacheKey);
     if (hit && hit.generation === generation && hit.expires > now) return hit.value;
-    let value: string | undefined;
+    let value: WriteLocale = { locale: undefined, fromHost: false };
     try {
-      value = await opts.getLocale(tenantId, userId);
+      const host = await opts.getHostLocale?.(tenantId, userId);
+      value = host !== undefined
+        ? { locale: host, fromHost: true }
+        : { locale: await opts.getLocale?.(tenantId, userId), fromHost: false };
     } catch {
-      value = undefined;
+      // No language: the title is the English literal.
     }
     localeCache.set(cacheKey, { value, expires: now + LOCALE_TTL_MS, generation });
     return value;
@@ -2025,6 +2059,42 @@ export function installAuditWriters(
         return undefined;
       }
     };
+
+  /**
+   * [#47999] A comment notice's title for one recipient: the catalog key that
+   * messaging renders in THEIR language at delivery, beside the literal it
+   * falls back to, which is in the organization's language (English on a miss).
+   * Where the host's resolver answered, the literal alone, in its language.
+   *
+   * It ends with the record it is about when the recipient may see the record's
+   * title (`recordName`, from the recipient gate; ruling 8278629547). Without
+   * one it is the notice as it stands, never an id. The key is then the whole
+   * title's, with the notice as a sentence inside it.
+   */
+  const commentNoticeTitle = async (
+    tenantId: string | null,
+    uid: string,
+    recordName: string | undefined,
+    noticeKey: string,
+    params: Record<string, string> | undefined,
+    english: string,
+  ): Promise<{ title: string; keyed: { keyedText?: CommentNoticeKeyedText } }> => {
+    const { locale, fromHost } = await resolveWriteLocale(tenantId ?? undefined, uid);
+    const tr = translateWith(locale);
+    const notice = tr(noticeKey, params) ?? english;
+    const ownParams = params ? { params } : {};
+    const record = commentNoticeRecordName(recordName);
+    if (!record) {
+      return { title: notice, keyed: fromHost ? {} : { keyedText: { titleKey: noticeKey, ...ownParams } } };
+    }
+    const titleKey = 'messages.commentNoticeOnRecord';
+    return {
+      title: tr(titleKey, { notice, record }) ?? `${notice}: ${record}`,
+      keyed: fromHost ? {} : {
+        keyedText: { titleKey, params: { notice: { key: noticeKey, ...ownParams, fallback: notice }, record } },
+      },
+    };
+  };
 
   // Remove any prior installation so we can safely re-install on hot reload.
   if (typeof engine.unregisterHooksByPackage === 'function') {
@@ -3463,6 +3533,7 @@ export function installAuditWriters(
       return named;
     }
     const withheld: string[] = [];
+    const recordNames = new Map<string, string>();
     let userIds: string[];
     try {
       userIds = await opts.admitMentionRecipients({
@@ -3472,6 +3543,7 @@ export function installAuditWriters(
         organizationId: row.organization_id ?? tenantId,
         commentId,
         onWithheld: (uid) => { if (!withheld.includes(uid)) withheld.push(uid); },
+        named: { object: source_object, recordId: source_id, titleField: titleFieldOf(source_object), onName: (uid, name) => { recordNames.set(uid, name); } },
       });
     } catch (err) {
       try { (engine as any).logger?.warn?.('Mention recipient gate failed; no mention notifications emitted', { commentId, err: String((err as any)?.message ?? err) }); } catch {}
@@ -3493,12 +3565,9 @@ export function installAuditWriters(
     for (const uid of userIds) {
       if (uid === actorId) continue; // don't notify the mention author
       try {
-        // Localized to the mentioned user's locale (same rationale as the
-        // assignment titles); miss → English literal.
-        const tr = translateWith(await resolveWriteLocale(tenantId ?? undefined, uid));
-        const title = actorName
-          ? (tr('messages.mentionedYou', { actor: actorName }) ?? `${actorName} mentioned you`)
-          : (tr('messages.mentionedYouAnonymous') ?? 'You were mentioned');
+        const { title, keyed } = actorName
+          ? await commentNoticeTitle(tenantId, uid, recordNames.get(uid), 'messages.mentionedYou', { actor: actorName }, `${actorName} mentioned you`)
+          : await commentNoticeTitle(tenantId, uid, recordNames.get(uid), 'messages.mentionedYouAnonymous', undefined, 'You were mentioned');
         // ADR-0030 single ingress — emit() writes the L2 event and the inbox
         // channel materializes the bell row + a delivered receipt.
         await messaging.emit({
@@ -3509,6 +3578,7 @@ export function installAuditWriters(
           actorId: actorId ?? undefined,
           organizationId: tenantId ?? undefined,
           dedupKey: commentId ? `collab.mention:${commentId}:${uid}` : undefined,
+          ...keyed,
           payload: {
             title,
             body: bodyPreview,
@@ -3535,6 +3605,7 @@ export function installAuditWriters(
               organizationId: tenantId ?? undefined,
               channels: [MENTION_EMAIL_CHANNEL],
               dedupKey: mentionEmailDedupKey(tenantId, uid, Date.now()),
+              ...keyed,
               payload: {
                 title,
                 body: bodyPreview,
@@ -3613,6 +3684,8 @@ export function installAuditWriters(
 
     const sess: any = (ctx as any).session ?? {};
     const tenantId: string | null = sess.organizationId ?? row.organization_id ?? null;
+    const { source_object, source_id, attachmentId } = await commentNoticeRecord(engine, row.thread_id);
+    const recordNames = new Map<string, string>();
     let userIds: string[];
     try {
       userIds = await opts.admitMentionRecipients({
@@ -3622,13 +3695,13 @@ export function installAuditWriters(
         organizationId: row.organization_id ?? tenantId,
         commentId,
         notice: 'reply',
+        named: { object: source_object, recordId: source_id, titleField: titleFieldOf(source_object), onName: (uid, name) => { recordNames.set(uid, name); } },
       });
     } catch (err) {
       try { (engine as any).logger?.warn?.('Reply recipient gate failed; no reply notifications emitted', { commentId, err: String((err as any)?.message ?? err) }); } catch {}
       return;
     }
 
-    const { source_object, source_id, attachmentId } = await commentNoticeRecord(engine, row.thread_id);
     // [#36410] The notice opens the record with its comment panel at the
     // thread's top-level comment, scrolled to this reply.
     const replyPath = commentRecordPath(source_object, source_id, thread.rootId, commentId, attachmentId);
@@ -3636,12 +3709,11 @@ export function installAuditWriters(
     const bodyPreview = commentNoticePreview(row.body);
     for (const uid of userIds) {
       try {
-        const tr = translateWith(await resolveWriteLocale(tenantId ?? undefined, uid));
-        const title = !actorName
-          ? (tr('messages.repliedAnonymous') ?? 'Someone replied to a comment')
+        const { title, keyed } = !actorName
+          ? await commentNoticeTitle(tenantId, uid, recordNames.get(uid), 'messages.repliedAnonymous', undefined, 'Someone replied to a comment')
           : uid === thread.starterId
-            ? (tr('messages.repliedToYourComment', { actor: actorName }) ?? `${actorName} replied to your comment`)
-            : (tr('messages.repliedInYourThread', { actor: actorName }) ?? `${actorName} replied in a comment thread you are in`);
+            ? await commentNoticeTitle(tenantId, uid, recordNames.get(uid), 'messages.repliedToYourComment', { actor: actorName }, `${actorName} replied to your comment`)
+            : await commentNoticeTitle(tenantId, uid, recordNames.get(uid), 'messages.repliedInYourThread', { actor: actorName }, `${actorName} replied in a comment thread you are in`);
         await messaging.emit({
           topic: REPLY_TOPIC,
           audience: [uid],
@@ -3650,6 +3722,7 @@ export function installAuditWriters(
           actorId: actorId ?? undefined,
           organizationId: tenantId ?? undefined,
           dedupKey: commentId ? `${REPLY_TOPIC}:${commentId}:${uid}` : undefined,
+          ...keyed,
           payload: { title, body: bodyPreview, actorName, ...(replyPath ? { url: replyPath } : {}) },
         });
         // The e-mail: the mention e-mail's second emit, under the reply topic
@@ -3665,6 +3738,7 @@ export function installAuditWriters(
               organizationId: tenantId ?? undefined,
               channels: [MENTION_EMAIL_CHANNEL],
               dedupKey: replyEmailDedupKey(tenantId, uid, Date.now()),
+              ...keyed,
               payload: { title, body: bodyPreview, actorName, mentionUrl: replyUrl },
             });
           } catch (err) {
