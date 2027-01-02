@@ -122,8 +122,8 @@ os migrate meta --stored  # then --stored --apply --yes
    re-authors it from a README, a comment, a seed fixture or the AI conventions
    file. Sweep the whole repo last.
 7. **`schemaValid: true` in `--json` does not mean the app loads.** Fix each
-   `helperRefusals` entry too, by `helper`, `file` and `line` (`reason` is
-   prose for people), then run `os validate`.
+   `helperRefusals` entry too, by `helper` and any `file` and `line` (`reason`
+   is for people), then run `os validate`.
 
 ## Decide alone, or ask
 

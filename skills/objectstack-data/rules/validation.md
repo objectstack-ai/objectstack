@@ -54,7 +54,7 @@ Every condition compares a choice field with its option `value`
 
 - a validation `condition` / `when` (`validation-condition-option-label`). A
   stored rule comparing a label blocks the object's next publish: write the
-  value, or set `active: false`.
+  value, or switch it off, `active: false`.
 - a field's `visibleWhen`, `requiredWhen`, `readonlyWhen` and an option's
   `visibleWhen`, a line's header (`parent.F`) too (`field-rule-option-label`).
 - `uiReadonlyWhen` (`parent.F` too), `settledWhen`, a field group's
@@ -67,7 +67,7 @@ Every condition compares a choice field with its option `value`
   `object`, an app page's `record`); an `object-form` block's
   `customFields` and, in its `sections` or an `object-master-detail-form`
   block's, inline fields (`visibleWhen` / `readonlyWhen` / `requiredWhen`) and
-  a section's or `{ field }` entry's `visibleWhen`
+  a section's (no wizard step's) or `{ field }` entry's `visibleWhen`
   (`display-rule-option-label`).
 - a list view's `conditionalFormatting`, in an object's `listViews`, a view or
   an `object-grid`, `object-kanban` or `list-view` page block
@@ -80,7 +80,7 @@ column's own `options`; `parent.F` in a `uiReadonlyWhen` with no single header
 re-declares (`options` or `type`, an inline field of its name) or a
 `customFields` member, a page with no row object, components under a block
 binding its own row (`dataSource`, `parentDataSource`), a form block with no
-object, a wizard step's `visibleWhen`, a bare `views[]` form.
+object, a bare `views[]` form.
 
 ## Script Validation
 

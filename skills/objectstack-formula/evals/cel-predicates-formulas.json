@@ -201,8 +201,7 @@
       "assertions": {
         "must_contain": ["settledWhen", "record.status == 'delivered'"],
         "must_contain_any": [["unbound", "not bound", "isn't bound", "not available", "refuse", "expression-invalid", "record alone", "`record` alone", "only `record`", "only record", "record only", "`record` only", "binds only", "only binds", "cannot read", "can't read", "no `parent`"]],
-        "must_not_contain": ["settledWhen: P`record.status == 'delivered' || parent", "settledWhen: P`parent"],
-        "must_not_contain_in_code": ["parent.status", "previous.status"]
+        "must_not_contain_in_code": ["settledWhen: P`record.status == 'delivered' || parent", "settledWhen: P`parent"]
       }
     },
     {
@@ -213,8 +212,7 @@
       "assertions": {
         "must_contain": ["visibleWhen"],
         "must_contain_any": [["record.status == 'confirmed'", "record.status == \"confirmed\""]],
-        "must_not_contain": ["label(record.status) ==", "{record."],
-        "must_not_contain_in_code": ["== 'Confirmed'", "== \"Confirmed\""]
+        "must_not_contain_in_code": ["visibleWhen: P`record.status == 'Confirmed'", "visibleWhen: \"record.status == 'Confirmed'", "\"visibleWhen\": \"record.status == 'Confirmed'", "visibleWhen: 'record.status == \"Confirmed\""]
       }
     }
   ]

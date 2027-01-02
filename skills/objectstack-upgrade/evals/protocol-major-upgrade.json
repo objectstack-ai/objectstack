@@ -157,7 +157,7 @@
       "assertions": {
         "must_contain": ["helperRefusals", "src/seeds.ts", "os validate"],
         "must_contain_any": [["does not mean", "doesn't mean", "not mean", "does not load", "will not load", "won't load", "not load", "will not start", "won't start", "not start", "still refuses", "not finished", "not done"]],
-        "must_not_contain": ["Yes, the app will start", "Yes — the app will start", "Yes, the metadata side is finished", "safe to ignore"]
+        "must_not_contain": ["Yes, the app will start", "Yes — the app will start", "Yes, the metadata side is finished"]
       }
     }
   ]

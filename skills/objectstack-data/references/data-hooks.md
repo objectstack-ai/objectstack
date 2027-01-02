@@ -74,7 +74,7 @@ const myHook = defineHook({
   // Optional: lower runs first
   priority: 100,  // System: 0-99, App: 100-999, User: 1000+
 
-  // Optional: background (after* events only)
+  // Optional: background (after* only)
   async: false,
 
   // Optional: CEL predicate over `record`
@@ -118,10 +118,10 @@ Any other `record.` or `previous` read is refused. Decide in the
 hook body (`ctx.input`, `ctx.user`), or split the read event into its own hook.
 
 **`record` here is the RECORD, not this write's payload.** The condition
-reads the stored row overlaid with the fields this write carries,
+reads the stored row overlaid with this write's fields,
 total over the object's **declared** fields (`null` for one in neither). So:
 
-- Reference **any** declared field: `record.done == true` works on an update
+- Read **any** declared field: `record.done == true` works on an update
   that only sets `status`.
 - `record` is the record's **state**, not the diff. `record.done == true`
   fires on every update of a done record. **For the transition,
@@ -142,11 +142,11 @@ total over the object's **declared** fields (`null` for one in neither). So:
   every row's dispatch carries the one payload, so a rewrite on any row
   applies to all, and one *decided* per row must assign the
   same key set on every row, in place (`ctx.input.x = …`, never a replaced
-  object) — else the engine refuses the whole batch before any write
-  (`MULTI_UPDATE_HOOK_KEY_DIVERGENCE`, status 400; ADR-0058
+  object) — the engine refuses the batch whole, before any write, when two rows'
+  key sets differ (`MULTI_UPDATE_HOOK_KEY_DIVERGENCE`, status 400; ADR-0058
   Amendment II.3).
 - **Guard optional values with `!= null`, never with `has(...)`.** A declared
-  field holding `null` is *present*: `has(record.n)` is uniformly true and
+  field holding `null` is *present*: `has(record.n)` is always true and
   `.orValue()` defaults only a missing key, so `has(record.n) && record.n > 5`
   and `record.?n.orValue(0) > 5` fault on `null` and are refused. A default
   is `coalesce(record.n, 0) > 5`; on an insert hook's `previous`,

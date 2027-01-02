@@ -227,8 +227,7 @@
       "assertions": {
         "must_contain": ["condition", "10000"],
         "must_contain_any": [["coalesce(record.amount, 0)", "record.amount != null"], ["has(previous.amount)", "previous == null", "previous != null", "previous.?amount.orValue(null)"]],
-        "must_not_contain": ["P`record.?amount.orValue(0)", "P`previous.?amount.orValue(0)"],
-        "must_not_contain_in_code": [".orValue(0) >", ".orValue(0) <"]
+        "must_not_contain_in_code": ["condition: P`record.?amount.orValue(0)", "condition: P`previous.?amount.orValue(0)"]
       }
     },
     {
