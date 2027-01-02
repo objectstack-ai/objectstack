@@ -102,5 +102,5 @@ The rest: [`requires:` in detail](./references/bootstrap.md#requires-in-detail).
 | A plugin: kernels, `PluginContext`, an example, its tests | [plugin-development.md](./references/plugin-development.md) |
 | `init` / `start` / `destroy`, dependencies; services | [Plugin Lifecycle](./rules/plugin-lifecycle.md) · [Service Registry](./rules/service-registry.md) |
 | Kernel events (a `data:*` hook registers and never fires) | [plugin-hooks.md](./references/plugin-hooks.md) |
-| The `os` CLI, ports, `os migrate`, `os deploy` to Cloud, `os mcp connect`, `os pull` / `os push` (syncable packages), mobile push, Docker, health, pitfalls | [operations.md](./references/operations.md) |
+| The `os` CLI, ports, `os migrate`, `os deploy` to Cloud, `os mcp connect`, `os sync` (syncable packages and Studio), mobile push, Docker, health, pitfalls | [operations.md](./references/operations.md) |
 | App or platform? | **objectstack-project** |
