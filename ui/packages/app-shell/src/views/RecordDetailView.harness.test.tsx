@@ -8111,4 +8111,20 @@ describe('RecordDetailView.claimVersion-47606', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Someone else claimed this record first.'));
     expect(update).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ['keeps changing', { ...PARKED }, 5],
+    ['has an owner the user may not see', { id: RECORD_ID, queue: 'intake' }, 1],
+  ])('says in the language of the page that the claim was not accepted, of a record that %s', async (_what, currentRecord, presses) => {
+    vi.mocked(toast.error).mockClear();
+    const update = vi.fn(async () => {
+      throw Object.assign(new Error(`Record ${RECORD_ID} was modified by another user (version 2027-01-01T05:00:01.000Z)`), {
+        code: 'CONCURRENT_UPDATE', httpStatus: 409, currentVersion: '2027-01-01T05:00:01.000Z', currentRecord,
+      });
+    });
+    await pressClaim(update);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('The claim was not accepted.'));
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(presses);
+  });
 });
