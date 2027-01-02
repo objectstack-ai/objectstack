@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { ObjectStackClient } from './index';
+// The client loads this module on first use; its first load is paid here, outside the clocked cases.
+import '@objectstack/spec/api';
 
 /**
  * The `limit` query-parameter emitters of this SDK, pinned as ONE family (#19567).
