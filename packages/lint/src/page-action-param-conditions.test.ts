@@ -96,6 +96,16 @@ describe('the param conditions of an action written inline on a page (#48326)', 
     }
   });
 
+  it('types it by the object an action row names itself, ahead of the page object', () => {
+    const params = [{ field: 'owner' }, note({ visibleWhen: "record.owner.name == 'Ada'" })];
+    const row = (objectName?: string) => judge(page(
+      { type: 'action:button', properties: { name: 'x', label: 'X', type: 'api', target: '/x', params, ...(objectName ? { objectName } : {}) } },
+      { type: 'record', object: 'visit' },
+    )).filter((i) => i.message.includes('a picked record is its bare id'));
+    expect(row('ticket')).toHaveLength(1);
+    expect(row()).toEqual([]);
+  });
+
   it('only warns where `visible` reads `record`', () => {
     const issues = judge(page(button([reason, note({ visible: "record.reason == 'x'" })])));
     expect(issues.map((i) => i.severity)).toEqual(['warning']);

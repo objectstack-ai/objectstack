@@ -13,8 +13,9 @@ export const entry: SemanticMigration = {
     + '`action:button` or `action:icon`, or in an `actions[]` member of an `action:group` or `action:menu`. Refused: a '
     + 'condition that reads a name which is no param of that action, a root other than `record` and `current_user`, a '
     + 'member of `current_user` other than `id`, `positions`, `isPlatformAdmin` and `organizationId`, or a field '
-    + 'through a picked record; one that calls a working-day function; one that fails while a param has no value; and params whose `visibleWhen` read each other in a circle. Both keys '
-    + 'came in the same major, and a declared action was judged from their first day',
+    + 'through a picked record; one that calls a working-day function; one that fails while a param has no value; and params whose `visibleWhen` read each other in a circle. A '
+    + 'page of an earlier release can hold such a condition on an action row, where `params` is open and both keys were '
+    + 'taken without a word; on an `element:button` they were refused as unknown keys',
   replacement:
     'Read another param of the same action as `record.PARAM`; the message names the nearest one. Test a param before an '
     + 'operator that has no answer for an empty value: `record.amount != null && record.amount > 1000`. A condition on '

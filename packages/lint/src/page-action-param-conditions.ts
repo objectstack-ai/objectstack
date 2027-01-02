@@ -41,16 +41,26 @@ function isRec(v: unknown): v is AnyRec {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
+/** An action on a component: where it stands there, and the object it names itself. */
+interface PlacedAction {
+  at: string;
+  action: AnyRec;
+  objectName?: string;
+}
+
 /**
  * The actions one component carries, each with where it stands on it. Matched as
  * the copy pass matches them (`validate-action-copy-templates.ts`).
  */
-function actionsOf(type: unknown, props: AnyRec): Array<{ at: string; action: AnyRec }> {
-  const found: Array<{ at: string; action: AnyRec }> = [];
-  if (type === 'action:button' || type === 'action:icon') found.push({ at: 'action', action: props });
+function actionsOf(type: unknown, props: AnyRec): PlacedAction[] {
+  const found: PlacedAction[] = [];
+  const row = (at: string, action: AnyRec) => found.push({
+    at, action, objectName: typeof action.objectName === 'string' ? action.objectName : undefined,
+  });
+  if (type === 'action:button' || type === 'action:icon') row('action', props);
   if ((type === 'action:group' || type === 'action:menu') && Array.isArray(props.actions)) {
     props.actions.forEach((action: unknown, i: number) => {
-      if (isRec(action)) found.push({ at: `actions[${i}]`, action });
+      if (isRec(action)) row(`actions[${i}]`, action);
     });
   }
   if (isRec(props.action)) found.push({ at: 'action', action: props.action });
@@ -62,21 +72,22 @@ function actionsOf(type: unknown, props: AnyRec): Array<{ at: string; action: An
  * stack's pages, each named by its page, its place there and, where it has
  * one, its name (`name` is optional on an inline action).
  *
- * A param that names a `field` takes its type from the page's own object: the
- * object the page is opened on is what the dialog resolves the field against,
- * whatever object the component around the button is bound to.
+ * A param that names a `field` takes its type from the object the dialog
+ * resolves the field against: an action row's own `objectName`, else the
+ * object the page is opened on, whatever object the component around the
+ * button is bound to. An inline `action` has no `objectName` of its own.
  */
 export function pageActionParamConditionIssues(stack: AnyRec, fields: ActionParamFieldTypes): ExprIssue[] {
   const issues: ExprIssue[] = [];
   for (const [index, page] of recordsOf(stack.pages).entries()) {
     const pageName = typeof page.name === 'string' ? page.name : `#${index}`;
-    const objectName = typeof page.object === 'string' ? page.object : undefined;
+    const pageObject = typeof page.object === 'string' ? page.object : undefined;
     for (const { component, path } of walkPageComponents(page, `page '${pageName}'`)) {
       if (!isRec(component.properties)) continue;
-      for (const { at, action } of actionsOf(component.type, component.properties)) {
+      for (const { at, action, objectName } of actionsOf(component.type, component.properties)) {
         const named = typeof action.name === 'string' ? ` '${action.name}'` : '';
         const where = `${path} (${String(component.type)}) · ${at}${named}`;
-        issues.push(...actionParamConditionIssues(where, action, objectName, fields, COSTS));
+        issues.push(...actionParamConditionIssues(where, action, objectName ?? pageObject, fields, COSTS));
       }
     }
   }

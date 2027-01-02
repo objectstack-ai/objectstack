@@ -17,4 +17,4 @@ Skills-docs: follow-up #48236
 - FROM `visibleWhen: "record.reasn == 'duplicate'"` TO `visibleWhen: "record.reason == 'duplicate'"`: the message names the nearest param.
 - A `visible` of such a param that reads `record` gives a warning that names `visibleWhen`. It is not refused.
 
-Both conditions are new in this release, so no page of an earlier release is refused. Stored pages keep loading.
+Who can meet this: an `element:button` of an earlier release cannot hold either key, they were refused there as unknown. An `action:button`, an `action:icon` or a member of a group or a menu took both without a word, and they did nothing. A page that holds an unreadable one there is refused at its next save. Stored pages keep loading.
