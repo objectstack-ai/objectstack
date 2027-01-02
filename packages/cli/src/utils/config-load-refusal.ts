@@ -44,6 +44,7 @@ import path from 'path';
 import { SourceMap } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { formatZodError } from '@objectstack/spec';
+import { decodedMapSource } from './body-maps.js';
 import { missingHelperSentence, nameMistypedFieldTypes } from './config-load-typo.js';
 
 /** The bundle bundle-require evaluated: its path on disk and its text. */
@@ -128,7 +129,7 @@ function decodeSourceMap(bundle: EvaluatedConfigBundle): BundleSourceMap {
   }
 }
 
-/** A map `sources` entry as an absolute path: esbuild writes them relative to its working directory. */
+/** A map `sources` entry as an absolute path: esbuild writes them relative to its working directory, percent-encoded. */
 function absoluteSource(source: string, cwd: string): string | undefined {
   if (source.startsWith('file://')) {
     try {
@@ -137,7 +138,7 @@ function absoluteSource(source: string, cwd: string): string | undefined {
       return undefined;
     }
   }
-  return path.resolve(cwd, source);
+  return path.resolve(cwd, decodedMapSource(source));
 }
 
 /** The helper the frame names, when it is a `define*` function and the authored line spells that name. */

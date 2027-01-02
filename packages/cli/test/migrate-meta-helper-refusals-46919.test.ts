@@ -92,8 +92,8 @@ const REPAIRED = "defineSeed(Plan, { locale: ['zh_CN'], records: [{ name: 'Free'
 const UNKNOWN_FIELD = "defineSeed(Plan, { records: [{ name: 'Free', colour: 'h4unter2' }] } as any)";
 const SELF_DEPENDENT = "defineSeed(Plan, { dependsOn: ['plan'], records: [{ name: 'Free' }] })";
 
-function writeProject(files: Record<string, string>): string {
-  const dir = join(root, `case-${++caseSeq}`);
+function writeProject(files: Record<string, string>, folder = 'case'): string {
+  const dir = join(root, `${folder}-${++caseSeq}`);
   mkdirSync(join(dir, 'src'), { recursive: true });
   for (const [rel, text] of Object.entries({ 'objectstack.config.ts': CONFIG, 'src/plan.object.ts': PLAN, ...files })) {
     writeFileSync(join(dir, rel), text);
@@ -153,6 +153,11 @@ describe('os migrate meta --json over a definition its own helper refuses', () =
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await expect(loadConfig(join(dir, 'objectstack.config.ts'))).rejects.toThrow();
     warn.mockRestore();
+  }, RUN_TIMEOUT);
+
+  it('names the file of a project in a folder with Chinese letters and a parenthesis', async () => {
+    const { payload } = await runJson(writeProject({ 'src/seeds.ts': seeds(UNKNOWN_FIELD) }, '项目 (1)'));
+    expect(payload.helperRefusals).toEqual([expect.objectContaining({ file: 'src/seeds.ts', line: 4 })]);
   }, RUN_TIMEOUT);
 
   it('still lists it when --write has written what the chain repaired', async () => {
