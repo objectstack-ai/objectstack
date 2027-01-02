@@ -259,7 +259,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Läuft ab am",
-        help: "Wenn gesetzt, gibt resolveToken nach diesem Zeitpunkt null zurück"
+        help: "Ab diesem Zeitpunkt funktioniert der Link nicht mehr. Leer heißt, dass er nicht abläuft."
       },
       email_allowlist: {
         label: "E-Mail-Positivliste",
@@ -290,11 +290,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "Zuletzt verwendet",
-        help: "Von resolveToken gestempelt; das Dashboard hebt damit aktive Links hervor"
+        help: "Wann der geteilte Inhalt zuletzt über den Link angesehen wurde. Leer, wenn der Link nie verwendet wurde."
       },
       use_count: {
         label: "Nutzungszähler",
-        help: "Wird von resolveToken bei jeder erfolgreichen Auflösung erhöht"
+        help: "Wie oft der geteilte Inhalt über den Link angesehen wurde."
       }
     },
     _views: {
@@ -335,6 +335,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           title: "Noch keine Warteschlangen",
           message: "Eine Warteschlange ist eine Gruppe von Personen, die eingehende Arbeit teilen: Ein Datensatz wartet darin, bis eine von ihnen ihn übernimmt. Legen Sie eine Warteschlange an und fügen Sie dann ihre Mitglieder hinzu."
         }
+      }
+    },
+    _actions: {
+      open_all_members: {
+        label: "Alle Mitglieder"
       }
     },
     _validations: {

@@ -259,7 +259,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Expire le",
-        help: "Si défini, resolveToken renvoie null après cet horodatage"
+        help: "À partir de ce moment, le lien ne fonctionne plus. Vide : il n’expire pas."
       },
       email_allowlist: {
         label: "Liste d’adresses autorisées",
@@ -290,11 +290,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "Dernière utilisation",
-        help: "Horodaté par resolveToken ; le tableau de bord s’en sert pour mettre en avant les liens actifs"
+        help: "Dernière consultation du contenu partagé par ce lien. Vide si le lien n’a jamais servi."
       },
       use_count: {
         label: "Nombre d’utilisations",
-        help: "Incrémenté par resolveToken à chaque résolution réussie"
+        help: "Nombre de consultations du contenu partagé par ce lien."
       }
     },
     _views: {
@@ -335,6 +335,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           title: "Aucune file d’attente pour le moment",
           message: "Une file d’attente est un groupe de personnes qui se partagent le travail entrant : un enregistrement y attend jusqu’à ce que l’une d’elles le prenne. Créez une file, puis ajoutez ses membres."
         }
+      }
+    },
+    _actions: {
+      open_all_members: {
+        label: "Tous les membres"
       }
     },
     _validations: {

@@ -7,19 +7,12 @@
  * PERMISSION_DENIED`. ⛔ Never silently dropped, and never wider than the wall.
  * The insert half of the same card is `create-explicit-organization-wall.test.ts`.
  *
- * ## The defect this pins shut
+ * ## How the wall and the strip meet
  *
- * Under `group`, a member whose active organization is A and whose membership
- * set holds C updated a row of an app object, naming `organization_id: C`. The
- * wall (`@objectstack/plugin-security` step 3.7) judged C and admitted it, on
- * the payload and on the stored image. Then the engine's static-`readonly`
- * update strip took it, because the platform's injected tenant column declares
- * `readonly: true`, and the row stayed in A: a 2xx whose only signals were a
- * `droppedFields` entry and a WARN. A DECLARED-column object stored the same
- * re-point, so the injected-column objects were the inconsistent half.
- *
- * Now step 3.7's seam declares `judgesOrganization` on a single-payload update
- * too, and the engine leaves the re-point on the row for the wall's verdict,
+ * The platform's injected tenant column declares `readonly: true`, so the
+ * engine's static-`readonly` update strip would take a value the wall already
+ * judged. Step 3.7's seam declares `judgesOrganization` on a single-payload
+ * update, and the engine leaves the value on the row for the wall's verdict,
  * by id and by predicate, through one helper shared with the insert half.
  *
  * ## What is real here
@@ -31,13 +24,10 @@
  *
  * ## The matrix
  *
- * - `group`: a re-point to C stored, by id and by predicate, nothing reported,
- *   shown to `beforeUpdate`; D refused; strict stores C; a member with NO
- *   active organization re-points the same way.
  * - `isolated`: naming the active organization is stored and not reported;
  *   another one is refused.
  * - [#22278] an EMPTIED organization (`null`, `''`) stays refused on both
- *   paths, under both postures, and no stamp refills it.
+ *   paths, and no stamp refills it.
  * - An ARRAY update payload, where step 3.7 composes no seam: no spare.
  * - The gates kept: the falsy payload id beside `where.id` (#19989), and the
  *   step 2.7 pre-image selection (a row outside the scope is never re-pointed
@@ -45,7 +35,7 @@
  * - F4: an AUTHORED read-only `organization_id` keeps the strip.
  * - Every path where no wall judges the column keeps the strip, cell for cell:
  *   `single` with and without a business `check`, `single` under strict,
- *   `group` and `isolated` without the security plugin, a platform operator
+ *   `isolated` without the security plugin, a platform operator
  *   crossing the wall, a tenancy-disabled object, and `preserveAudit`, whose
  *   update-only exemption never reaches `organization_id`. A system context
  *   never met the strip.
@@ -65,7 +55,7 @@ import { OrganizationsPlugin } from './organizations-plugin.js';
 
 /** The caller's active organization. */
 const OWN_ORG = 'org_alpha';
-/** A sister organization the caller ALSO holds under `group` only. */
+/** A sister organization the caller ALSO holds a membership in. */
 const SISTER_ORG = 'org_south';
 /** Another tenant: the caller holds no membership in it. */
 const FOREIGN_ORG = 'org_north';
@@ -149,12 +139,11 @@ const PLATFORM_ADMIN: PermissionSet = {
 
 const SYS_CTX = { isSystem: true };
 const MEMBER_CTX = { userId: 'usr_member', tenantId: OWN_ORG, positions: [], permissions: [], posture: 'MEMBER' };
-const GROUP_CTX = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
-const GROUP_NO_ACTIVE_ORG_CTX = { userId: 'usr_member', positions: [], permissions: [], posture: 'MEMBER', accessible_org_ids: [OWN_ORG, SISTER_ORG] };
+const MEMBER_OF_BOTH = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
+const NO_ACTIVE_ORG_CTX = { userId: 'usr_member', positions: [], permissions: [], posture: 'MEMBER', accessible_org_ids: [OWN_ORG, SISTER_ORG] };
 const ADMIN_CTX = { userId: 'usr_admin', tenantId: OWN_ORG, positions: [], permissions: ['admin_full_access'], posture: 'PLATFORM_ADMIN' };
-const GROUP_ADMIN_CTX = { ...ADMIN_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
 
-type Posture = 'isolated' | 'group' | 'single';
+type Posture = 'isolated' | 'single';
 
 const engines: ObjectQL[] = [];
 afterEach(async () => {
@@ -341,99 +330,6 @@ const expectEmptiedRefusal = (outcome: Outcome, object: string) => {
 /** The wall judged the stored image, declared it, and saw `organization` on it. */
 const judgedAs = (organization: string): SeamSighting[] => [{ installed: true, judgesOrganization: true, judged: [organization] }];
 
-describe('[#24822] `group`: a re-point the membership set admits is stored as sent', () => {
-  for (const by of PATHS) {
-    it(`by ${by}: a re-point to a sister organization is stored THERE, shown to beforeUpdate, and nothing is reported`, async () => {
-      const b = await boot('group');
-
-      const { outcome, dropped } = await repoint(b, INJECTED, SISTER_ORG, GROUP_CTX, by);
-
-      expect(outcome.ok, outcome.message).toBe(true);
-      expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED, SISTER_ORG));
-      expect(dropped, 'a value stored as sent is not a dropped field').toEqual([]);
-      expect(organizationWarnings(b)).toEqual([]);
-      expect(b.seenByHooks, 'beforeUpdate sees the organization that will be stored').toEqual([SISTER_ORG]);
-      expect(b.seams, 'the wall judged the stored image and declared it').toEqual(judgedAs(SISTER_ORG));
-    });
-
-    it(`by ${by}: a re-point outside the membership set is still refused, and nothing moves`, async () => {
-      const b = await boot('group');
-
-      const { outcome } = await repoint(b, INJECTED, FOREIGN_ORG, GROUP_CTX, by);
-
-      expectWallRefusal(outcome, INJECTED);
-      expect(b.seenByHooks, 'refused before the engine ran its hooks').toEqual([]);
-      expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED));
-    });
-
-    it(`by ${by}: an in-process strictReadonlyWrites re-point to a sister organization is stored, not refused`, async () => {
-      const b = await boot('group');
-
-      const { outcome } = await repoint(b, INJECTED, SISTER_ORG, GROUP_CTX, by, { strictReadonlyWrites: true });
-
-      expect(outcome.ok, outcome.message).toBe(true);
-      expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED, SISTER_ORG));
-    });
-  }
-
-  it('naming the row\'s own organization is stored as sent and no longer reported', async () => {
-    const b = await boot('group');
-
-    const { outcome, dropped } = await repoint(b, INJECTED, OWN_ORG, GROUP_CTX, 'id');
-
-    expect(outcome.ok, outcome.message).toBe(true);
-    expect(dropped).toEqual([]);
-    expect(organizationWarnings(b)).toEqual([]);
-    expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED));
-  });
-
-  it('a member with NO active organization re-points within its membership set the same way; outside it, refused', async () => {
-    const b = await boot('group');
-
-    const admitted = await repoint(b, INJECTED, SISTER_ORG, GROUP_NO_ACTIVE_ORG_CTX, 'id');
-    expect(admitted.outcome.ok, admitted.outcome.message).toBe(true);
-    expect(admitted.dropped).toEqual([]);
-    expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED, SISTER_ORG));
-
-    const refused = await repoint(b, INJECTED, FOREIGN_ORG, GROUP_NO_ACTIVE_ORG_CTX, 'id');
-    expectWallRefusal(refused.outcome, INJECTED);
-    expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED, SISTER_ORG));
-  });
-
-  it('CONTROL: a DECLARED-column object already stored the same re-point, by id and by predicate', async () => {
-    const b = await boot('group');
-
-    const viaId = await repoint(b, DECLARED, SISTER_ORG, GROUP_CTX, 'id');
-    expect(viaId.outcome.ok, viaId.outcome.message).toBe(true);
-    const viaPredicate = await repoint(b, DECLARED, OWN_ORG, GROUP_CTX, 'predicate');
-    expect(viaPredicate.outcome.ok, viaPredicate.outcome.message).toBe(true);
-    expect([...viaId.dropped, ...viaPredicate.dropped]).toEqual([]);
-    expect(await b.table(DECLARED)).toEqual(SEEDED(DECLARED));
-  });
-
-  it('[step 2.7] a row outside the scope is never re-pointed into it: the scoped selection does not reach it', async () => {
-    const b = await boot('group');
-
-    const outcome = await attempt(() => b.engine.update(INJECTED, { id: 'r9', organization_id: SISTER_ORG } as never, { context: GROUP_CTX } as never));
-
-    expect(outcome.ok, 'expected the row outside the scope to be unreachable').toBe(false);
-    expect(outcome.code).toBe('RECORD_NOT_FOUND');
-    expect(outcome.status).toBe(404);
-    expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED));
-  });
-
-  it('[#19989] a falsy payload id beside where.id is refused, and nothing moves', async () => {
-    const b = await boot('group');
-
-    const outcome = await attempt(() => b.engine.update(INJECTED, { id: '', organization_id: SISTER_ORG } as never, { where: { id: 'r1' }, context: GROUP_CTX } as never));
-
-    expect(outcome.ok, 'expected a refusal').toBe(false);
-    expect(outcome.code).toBe('PERMISSION_DENIED');
-    expect(outcome.status).toBe(403);
-    expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED));
-  });
-});
-
 describe('[#24822] `isolated`: the wall is the active organization', () => {
   for (const by of PATHS) {
     it(`by ${by}: naming the active organization is stored as sent, with nothing reported`, async () => {
@@ -451,36 +347,79 @@ describe('[#24822] `isolated`: the wall is the active organization', () => {
     it(`by ${by}: a re-point to any other organization is still refused, and nothing moves`, async () => {
       const b = await boot('isolated');
 
-      const { outcome } = await repoint(b, INJECTED, SISTER_ORG, MEMBER_CTX, by);
+      const { outcome } = await repoint(b, INJECTED, SISTER_ORG, MEMBER_OF_BOTH, by);
 
       expectWallRefusal(outcome, INJECTED);
+      expect(b.seenByHooks, 'refused before the engine ran its hooks').toEqual([]);
       expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED));
     });
   }
+
+  it('a member of two organizations with NO active organization re-points nothing', async () => {
+    const b = await boot('isolated');
+
+    const { outcome } = await repoint(b, INJECTED, SISTER_ORG, NO_ACTIVE_ORG_CTX, 'id');
+
+    expect(outcome.ok, 'expected a refusal').toBe(false);
+    expect(outcome.code).toBe('PERMISSION_DENIED');
+    expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED));
+  });
+
+  it('CONTROL: a DECLARED-column object answers the same, by id and by predicate', async () => {
+    const b = await boot('isolated');
+
+    for (const by of PATHS) {
+      const own = await repoint(b, DECLARED, OWN_ORG, MEMBER_OF_BOTH, by);
+      expect(own.outcome.ok, own.outcome.message).toBe(true);
+      expect(own.dropped).toEqual([]);
+      expectWallRefusal((await repoint(b, DECLARED, SISTER_ORG, MEMBER_OF_BOTH, by)).outcome, DECLARED);
+    }
+    expect(await b.table(DECLARED)).toEqual(SEEDED(DECLARED));
+  });
+
+  it('[step 2.7] a row outside the scope is never re-pointed into it: the scoped selection does not reach it', async () => {
+    const b = await boot('isolated');
+
+    const outcome = await attempt(() => b.engine.update(INJECTED, { id: 'r9', organization_id: OWN_ORG } as never, { context: MEMBER_OF_BOTH } as never));
+
+    expect(outcome.ok, 'expected the row outside the scope to be unreachable').toBe(false);
+    expect(outcome.code).toBe('RECORD_NOT_FOUND');
+    expect(outcome.status).toBe(404);
+    expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED));
+  });
+
+  it('[#19989] a falsy payload id beside where.id is refused, and nothing moves', async () => {
+    const b = await boot('isolated');
+
+    const outcome = await attempt(() => b.engine.update(INJECTED, { id: '', organization_id: OWN_ORG } as never, { where: { id: 'r1' }, context: MEMBER_OF_BOTH } as never));
+
+    expect(outcome.ok, 'expected a refusal').toBe(false);
+    expect(outcome.code).toBe('PERMISSION_DENIED');
+    expect(outcome.status).toBe(403);
+    expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED));
+  });
 });
 
 describe('[#22278] an EMPTIED organization stays refused on update, and no stamp refills it', () => {
-  for (const posture of ['group', 'isolated'] as const) {
-    for (const by of PATHS) {
-      for (const emptied of [null, ''] as const) {
-        it(`\`${posture}\`, by ${by}, ${JSON.stringify(emptied)}: refused, and the row keeps its organization`, async () => {
-          const b = await boot(posture);
+  for (const by of PATHS) {
+    for (const emptied of [null, ''] as const) {
+      it(`\`isolated\`, by ${by}, ${JSON.stringify(emptied)}: refused, and the row keeps its organization`, async () => {
+        const b = await boot('isolated');
 
-          const { outcome } = await repoint(b, INJECTED, emptied, posture === 'group' ? GROUP_CTX : MEMBER_CTX, by);
+        const { outcome } = await repoint(b, INJECTED, emptied, MEMBER_CTX, by);
 
-          expectEmptiedRefusal(outcome, INJECTED);
-          expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED));
-        });
-      }
+        expectEmptiedRefusal(outcome, INJECTED);
+        expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED));
+      });
     }
   }
 });
 
 describe('[#24822] an ARRAY update payload: step 3.7 composes no seam, so nothing is spared', () => {
   it('no seam declares the organization judged, the update completes nothing, and the row keeps its organization', async () => {
-    const b = await boot('group');
+    const b = await boot('isolated');
 
-    const outcome = await attempt(() => b.engine.update(INJECTED, [{ organization_id: SISTER_ORG }] as never, { where: { id: 'r1' }, context: GROUP_CTX } as never));
+    const outcome = await attempt(() => b.engine.update(INJECTED, [{ organization_id: OWN_ORG }] as never, { where: { id: 'r1' }, context: MEMBER_OF_BOTH } as never));
 
     expect(outcome.ok, 'an array payload is not a write the engine completes').toBe(false);
     expect(b.seams).toEqual([{ installed: false, judgesOrganization: undefined, judged: null }]);
@@ -491,16 +430,16 @@ describe('[#24822] an ARRAY update payload: step 3.7 composes no seam, so nothin
 describe('[#24822] F4: an AUTHORED read-only organization_id on a walled object keeps the update strip', () => {
   for (const by of PATHS) {
     it(`by ${by}: the wall judges and declares it, and the author's declaration keeps the strip: taken, reported, refused under strict`, async () => {
-      const b = await boot('group');
+      const b = await boot('isolated');
 
-      const { outcome, dropped } = await repoint(b, AUTHORED, SISTER_ORG, GROUP_CTX, by);
+      const { outcome, dropped } = await repoint(b, AUTHORED, OWN_ORG, MEMBER_OF_BOTH, by);
       expect(outcome.ok, outcome.message).toBe(true);
       expect(await b.table(AUTHORED), 'the row keeps its organization').toEqual(SEEDED(AUTHORED));
       expect(dropped).toEqual(READONLY_DROP(AUTHORED));
       expect(organizationWarnings(b)).toHaveLength(1);
       expect(b.seams, 'the seam declares it, and the engine still keeps the strip').toEqual(judgedAs(OWN_ORG));
 
-      const strict = await repoint(b, AUTHORED, SISTER_ORG, GROUP_CTX, by, { strictReadonlyWrites: true });
+      const strict = await repoint(b, AUTHORED, OWN_ORG, MEMBER_OF_BOTH, by, { strictReadonlyWrites: true });
       expect(strict.outcome.code).toBe('ERR_READONLY_FIELD_REJECTED');
       expect(await b.table(AUTHORED)).toEqual(SEEDED(AUTHORED));
     });
@@ -532,21 +471,19 @@ describe('[#24822] where no wall judges the column, the update strip takes the r
       expect(b.seams).toEqual([{ installed: true, judgesOrganization: undefined, judged: [OWN_ORG] }]);
     });
 
-    for (const posture of ['group', 'isolated'] as const) {
-      it(`\`${posture}\` without the security plugin, by ${by}: no wall, so the re-point is taken`, async () => {
-        const b = await boot(posture, { security: false });
+    it(`\`isolated\` without the security plugin, by ${by}: no wall, so the re-point is taken`, async () => {
+      const b = await boot('isolated', { security: false });
 
-        await expectTaken(b, INJECTED, await repoint(b, INJECTED, SISTER_ORG, posture === 'group' ? GROUP_CTX : MEMBER_CTX, by));
-        expect(b.seams).toEqual([{ installed: false, judgesOrganization: undefined, judged: null }]);
-      });
+      await expectTaken(b, INJECTED, await repoint(b, INJECTED, SISTER_ORG, MEMBER_CTX, by));
+      expect(b.seams).toEqual([{ installed: false, judgesOrganization: undefined, judged: null }]);
+    });
 
-      it(`\`${posture}\`: a platform operator crossing the wall on a private object, by ${by}: no seam, so the re-point is taken`, async () => {
-        const b = await boot(posture);
+    it(`\`isolated\`: a platform operator crossing the wall on a private object, by ${by}: no seam, so the re-point is taken`, async () => {
+      const b = await boot('isolated');
 
-        await expectTaken(b, PRIVATE, await repoint(b, PRIVATE, FOREIGN_ORG, posture === 'group' ? GROUP_ADMIN_CTX : ADMIN_CTX, by));
-        expect(b.seams).toEqual([{ installed: false, judgesOrganization: undefined, judged: null }]);
-      });
-    }
+      await expectTaken(b, PRIVATE, await repoint(b, PRIVATE, FOREIGN_ORG, ADMIN_CTX, by));
+      expect(b.seams).toEqual([{ installed: false, judgesOrganization: undefined, judged: null }]);
+    });
   }
 
   it('`single` without a wall: an in-process strictReadonlyWrites re-point is still refused, and nothing moves', async () => {
@@ -559,9 +496,9 @@ describe('[#24822] where no wall judges the column, the update strip takes the r
   });
 
   it('a tenancy-disabled object with an authored read-only organization_id: no wall, so the re-point is taken', async () => {
-    const b = await boot('group');
+    const b = await boot('isolated');
 
-    await expectTaken(b, UNWALLED, await repoint(b, UNWALLED, SISTER_ORG, GROUP_CTX, 'id'));
+    await expectTaken(b, UNWALLED, await repoint(b, UNWALLED, SISTER_ORG, MEMBER_OF_BOTH, 'id'));
     expect(b.seams).toEqual([{ installed: false, judgesOrganization: undefined, judged: null }]);
   });
 
@@ -572,7 +509,7 @@ describe('[#24822] where no wall judges the column, the update strip takes the r
   });
 
   it('a system context stores what it sends, by id and by predicate, as before: it meets neither the wall nor the strip', async () => {
-    const b = await boot('group');
+    const b = await boot('isolated');
 
     const viaId = await repoint(b, INJECTED, FOREIGN_ORG, SYS_CTX, 'id');
     expect(viaId.outcome.ok, viaId.outcome.message).toBe(true);
@@ -584,10 +521,10 @@ describe('[#24822] where no wall judges the column, the update strip takes the r
 
 describe('[#24822][#25062] the `update`-mode validate() preview answers a re-point as its write does', () => {
   it('an admitted re-point is reported as no drop, and the write stores it; a refused one is refused by both, with the write\'s code and message', async () => {
-    const b = await boot('group');
+    const b = await boot('isolated');
 
-    const admitted = await b.engine.validate(INJECTED, { id: 'r1', organization_id: SISTER_ORG }, { mode: 'update', context: GROUP_CTX as never });
-    const refused = await b.engine.validate(INJECTED, { id: 'r1', organization_id: FOREIGN_ORG }, { mode: 'update', context: GROUP_CTX as never });
+    const admitted = await b.engine.validate(INJECTED, { id: 'r1', organization_id: OWN_ORG }, { mode: 'update', context: MEMBER_OF_BOTH as never });
+    const refused = await b.engine.validate(INJECTED, { id: 'r1', organization_id: FOREIGN_ORG }, { mode: 'update', context: MEMBER_OF_BOTH as never });
 
     expect(admitted.valid).toBe(true);
     expect(admitted.results[0]?.droppedFields).toBeUndefined();
@@ -597,14 +534,14 @@ describe('[#24822][#25062] the `update`-mode validate() preview answers a re-poi
     expect(refusal?.field).toBe('organization_id');
     expect(refusal?.code).toBe('PERMISSION_DENIED');
 
-    const refusedWrite = await repoint(b, INJECTED, FOREIGN_ORG, GROUP_CTX, 'id');
+    const refusedWrite = await repoint(b, INJECTED, FOREIGN_ORG, MEMBER_OF_BOTH, 'id');
     expectWallRefusal(refusedWrite.outcome, INJECTED);
     expect(refusal?.message).toBe(refusedWrite.outcome.message);
     expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED));
 
-    const write = await repoint(b, INJECTED, SISTER_ORG, GROUP_CTX, 'id');
+    const write = await repoint(b, INJECTED, OWN_ORG, MEMBER_OF_BOTH, 'id');
     expect(write.outcome.ok, write.outcome.message).toBe(true);
     expect(write.dropped).toEqual([]);
-    expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED, SISTER_ORG));
+    expect(await b.table(INJECTED)).toEqual(SEEDED(INJECTED));
   });
 });

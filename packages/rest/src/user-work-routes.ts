@@ -14,6 +14,10 @@
  * route needs a gate of its own beyond an authenticated caller — a caller who
  * could not read or edit a record by hand cannot count or move it here either.
  *
+ * Both also answer for the approval requests waiting on the user (#47939),
+ * through the approvals service of the request's environment when it has one:
+ * its count, and its `reassign`, as the caller.
+ *
  * Neither route touches the ban. A ban is urgent and stands alone
  * (`POST /api/v1/auth/admin/ban-user`); these routes are the optional step
  * beside it.
@@ -27,16 +31,19 @@
  * The shape the `rest-server.ts` split set (`data-action-routes.ts`' header
  * carries the reasoning): the class keeps a private registrar method that hands
  * this body one host literal of exactly the members it reads, methods as
- * closures and the `objectQLProvider` field as a getter, read at request time.
+ * closures and the two provider fields as getters, read at request time.
  */
 
-import { sendError, sendOk, sendServerFault } from '@objectstack/types';
+import { declaredUserMessage, sendError, sendOk, sendServerFault } from '@objectstack/types';
 import {
     countUserAssignedWork,
+    PENDING_APPROVAL_OBJECT,
     transferUserAssignedWork,
     UserWorkTransferRefusal,
+    type UserApprovalsProvider,
     type UserWorkEngine,
 } from '@objectstack/core';
+import { approvalRefusalOf } from './approvals-routes.js';
 import { handleRouteError } from './error-response.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { wiredEngineOrLoud, type RestServer } from './rest-server.js';
@@ -46,6 +53,7 @@ import { answerNotReady } from './not-ready-route-answer.js';
 export interface UserWorkRouteHost {
     readonly routeManager: RestServer['routeManager'];
     readonly objectQLProvider: RestServer['objectQLProvider'];
+    readonly approvalsServiceProvider: RestServer['approvalsServiceProvider'];
     resolveRequestEnvironmentId: RestServer['resolveRequestEnvironmentId'];
     resolveExecCtx: RestServer['resolveExecCtx'];
     enforceAuth: RestServer['enforceAuth'];
@@ -61,9 +69,13 @@ const TRANSFER_BODY_KEYS = new Set(['toUserId', 'objects']);
  * A refused row, worded the way the `/data` write door answers the same throw:
  * the shared classification (`handleRouteError`) sent to a sink, so a hook's
  * refusal reads as the hook's sentence, a crash or a store fault has its words
- * withheld and is logged, and nothing here is a second rule.
+ * withheld and is logged, and nothing here is a second rule. An approval
+ * request the approvals service refused to move is worded the way the Reassign
+ * door answers it, in the caller's language where the service said it there.
  */
 function rowFailureAnswer(err: unknown, object: string): { code: string; message: string } {
+    const refused = object === PENDING_APPROVAL_OBJECT ? approvalRefusalOf(err) : undefined;
+    if (refused) return { code: refused.code, message: declaredUserMessage(err) ?? refused.message };
     // [#38542] `header()` too: the door says `Vary: Accept-Language` on a body
     // carrying a `userMessage`, and a row's answer has no response to vary.
     const sink: { body?: Record<string, unknown>; status(code: number): typeof sink; header(name: string, value: string | string[]): typeof sink; json(body: Record<string, unknown>): typeof sink } = {
@@ -93,6 +105,10 @@ export function registerUserWorkEndpoints(this: UserWorkRouteHost, basePath: str
             async () => this.objectQLProvider!(await this.resolveRequestEnvironmentId(environmentId, req)),
         ) as Promise<UserWorkEngine | undefined>;
 
+    /** The approvals service of the request's environment, `undefined` where the deployment has none. */
+    const approvalsOf = (environmentId: string | undefined, req: any): UserApprovalsProvider => async () =>
+        this.approvalsServiceProvider?.(await this.resolveRequestEnvironmentId(environmentId, req));
+
     const userIdOf = (req: any): string | undefined => {
         const id = req.params?.id;
         return typeof id === 'string' && id.length > 0 ? id : undefined;
@@ -111,14 +127,16 @@ export function registerUserWorkEndpoints(this: UserWorkRouteHost, basePath: str
                 if (!userId) return sendError(res, 400, 'VALIDATION_ERROR', 'The user id is required');
                 const engine = await resolveEngine(environmentId, req);
                 if (!engine) return sendError(res, 501, 'NOT_IMPLEMENTED', 'No data engine is configured on this deployment');
-                const summary = await countUserAssignedWork(engine, userId, context);
+                const summary = await countUserAssignedWork(engine, userId, context, {
+                    approvals: approvalsOf(environmentId, req),
+                });
                 return sendOk(res, summary);
             } catch (err) {
                 if (answerNotReady(res, err)) return;
                 return sendServerFault(res, 500, 'INTERNAL_ERROR', 'Counting the user\'s assigned work failed', err);
             }
         },
-        metadata: { summary: 'Count the records a user owns or is assigned, per object, as the caller can read them', tags: ['security'] },
+        metadata: { summary: 'Count the records a user owns or is assigned, per object, and the approval requests waiting on them, as the caller can read them', tags: ['security'] },
     });
 
     this.routeManager.register({
@@ -155,6 +173,7 @@ export function registerUserWorkEndpoints(this: UserWorkRouteHost, basePath: str
                     const report = await transferUserAssignedWork(engine, userId, toUserId, context, {
                         objects,
                         describeFailure: rowFailureAnswer,
+                        approvals: approvalsOf(environmentId, req),
                     });
                     return sendOk(res, report);
                 } catch (err) {
@@ -168,6 +187,6 @@ export function registerUserWorkEndpoints(this: UserWorkRouteHost, basePath: str
                 return sendServerFault(res, 500, 'INTERNAL_ERROR', 'Transferring the user\'s assigned work failed', err);
             }
         },
-        metadata: { summary: 'Hand a user\'s owned and assigned records to another active user, as the caller, in bounded batches', tags: ['security'] },
+        metadata: { summary: 'Hand a user\'s owned and assigned records, and the approval requests waiting on them, to another active user, as the caller, in bounded batches', tags: ['security'] },
     });
 }

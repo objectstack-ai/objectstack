@@ -286,7 +286,7 @@ function StudioItemToolsFor({
           'audit',
           t('engine.edit.auditTab', locale),
           <div className="flex-1 min-h-0 overflow-hidden p-3">
-            <AuditPanel type={type} name={name} client={client} locale={locale} />
+            <AuditPanel type={type} name={name} client={client} locale={locale} packageId={packageId ?? undefined} />
           </div>,
           undefined,
           true,

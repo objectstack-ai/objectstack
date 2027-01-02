@@ -169,9 +169,11 @@ export function operationMessageTranslationKey(messageKey: string): string {
 /**
  * Built-in templates, `locale → messageKey → template`.
  *
- * Locale keys match the platform bundles (`en`, `zh-CN`, `ja-JP`, `es-ES`);
- * `en` is the last-resort fallback and is therefore the one locale that MUST
- * define every key.
+ * Every language of the platform list (`PLATFORM_LOCALES`) has an entry, and
+ * every entry defines every key with the English sentence's placeholders
+ * (`operation-message.test.ts` reads the list). Locale keys match the platform
+ * bundles: `zh-CN`, `ja-JP` and `es-ES` carry a region, the others are the
+ * list's own tags. `en` is the last resort, for a language not on the list.
  *
  * The two `delete_restricted*` variants are one wire code with two sentences —
  * the `_required` form is emitted when the child's foreign key is `required`,
@@ -1503,6 +1505,1603 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'El servidor no pudo consultar las ejecuciones de esta tarea, o no pudo registrar una nueva, así que no se inició nada. Inténtelo más tarde.',
     job_run_again_unsupported:
       'En esta implementación no se pueden volver a ejecutar tareas: su servicio de tareas no lo admite.',
+  },
+  'zh-Hant': {
+    permission_denied: '您沒有執行此操作的權限，如需存取請聯絡管理員。',
+    docs_sign_in_required: '請先登入再閱讀這份文件。',
+    docs_permission_set_required: '只有擁有指定權限集的人才能閱讀這份文件，您沒有該權限集。',
+    docs_capability_required: '只有擁有指定能力的人才能閱讀這份文件，您沒有該能力。',
+    docs_permission_set_or_capability_required: '只有擁有指定權限集或能力的人才能閱讀這份文件，您沒有該權限集或能力。',
+    record_access_denied: '您無權存取這條記錄，如需存取請聯絡該記錄的負責人或管理員。',
+    record_change_not_allowed: '您無權將這條記錄儲存為目前填寫的內容，請修改後再試，或聯絡管理員。',
+    company_limit_one: '這個版本的每個組織只能有一家公司。要增加公司，需要企業版授權。已有的公司不受影響。',
+    company_limit_number: '您的授權允許每個組織有 {{allowed}} 家公司。要再增加公司，需要允許更多公司的授權。已有的公司不受影響。',
+    company_limit_ended: '您的企業版授權已經到期，不能再增加公司。已有的公司不受影響。',
+    company_limit_unconfirmed: '目前無法確認授權，暫時不能增加公司。已有的公司不受影響。',
+    record_write_denied: '您無權修改或刪除這條記錄，如需修改請聯絡該記錄的負責人或管理員。',
+    approval_recall_not_submitter: '只有提交人可以撤回這條審批請求，如需撤回請聯絡提交人或管理員。',
+    approval_delegation_not_delegator: '只有這則外出委派的本人可以修改它。如需停止，請只把結束時間改為更早的時間，或刪除這則委派。',
+    record_owner_change_denied: '您無權變更這條記錄的負責人，如需重新指派請聯絡管理員。',
+    record_owner_assign_denied: '您無權建立負責人為他人的記錄，請將負責人留空或設為自己，或聯絡管理員。',
+    record_owner_remove_denied: '您無權清除這條記錄的負責人，如需更換負責人請聯絡管理員。',
+    record_queue_change_denied: '您無權變更這條記錄所在的佇列，如需調整請聯絡管理員。',
+    record_queue_assign_denied: '您無權在該佇列中建立記錄，請將佇列留空或選擇您所屬的佇列，或聯絡管理員。',
+    record_company_change_denied: '您無權把這條記錄轉到其他公司，如需調整請聯絡管理員。',
+    record_company_assign_denied: '您只能把記錄建在自己所屬的公司，或您對這類記錄的權限涵蓋的公司。請將公司留空或選擇其他公司，或聯絡管理員。',
+    record_company_unreached: '您只能在自己所屬的公司，或您對這類記錄的權限涵蓋的公司之間轉移記錄，如需調整請聯絡管理員。',
+    master_record_edit_denied: '您需要擁有這條記錄所屬{{master}}的編輯權限，如需存取請聯絡該{{master}}的負責人或管理員。',
+    master_record_edit_denied_opaque: '您需要擁有這條記錄所屬上層記錄的編輯權限，如需存取請聯絡管理員。',
+    master_record_read_denied: '您需要擁有這條記錄所屬{{master}}的檢視權限，如需存取請聯絡該{{master}}的負責人或管理員。',
+    master_record_read_denied_opaque: '您需要擁有這條記錄所屬上層記錄的檢視權限，如需存取請聯絡管理員。',
+    field_edit_denied: '您無權編輯{{fields}}，請復原這些修改後再試，或聯絡管理員。',
+    field_edit_denied_opaque: '您無權編輯所修改的部分欄位，請復原這些修改後再試，或聯絡管理員。',
+    field_label_quoted: '「{{label}}」',
+    field_label_list_separator: '、',
+    cascade_delete_denied: '無法刪除這條記錄：相關的{{dependentObject}}記錄會一併刪除，而您沒有刪除這些記錄的權限，如需存取請聯絡管理員。',
+    cascade_delete_denied_opaque: '無法刪除這條記錄：相關記錄會一併刪除，而您沒有刪除這些記錄的權限，如需存取請聯絡管理員。',
+    delete_restricted: '這筆{{object}}仍被 {{count}} 條{{dependentObject}}記錄透過「{{field}}」引用，請先刪除或重新指派這些記錄。',
+    delete_restricted_required:
+      '這筆{{object}}仍被 {{count}} 條{{dependentObject}}記錄透過「{{field}}」引用，且該欄位為必填、無法清空，請先刪除或重新指派這些記錄。',
+    delete_restricted_opaque: '這筆{{object}}仍被{{dependentObject}}記錄透過「{{field}}」引用，請先刪除或重新指派這些記錄。',
+    delete_restricted_required_opaque: '這筆{{object}}仍被{{dependentObject}}記錄透過「{{field}}」引用，且該欄位為必填、無法清空，請先刪除或重新指派這些記錄。',
+    unit_delete_primary_people_named: '還有 {{count}} 人以這個業務單位為主屬業務單位：{{names}}。請先把他們調到其他業務單位，或者停用它而不是刪除。',
+    unit_delete_primary_people: '還有 {{count}} 人以這個業務單位為主屬業務單位。請先把他們調到其他業務單位，或者停用它而不是刪除。',
+    unit_delete_primary_people_opaque: '還有人以這個業務單位為主屬業務單位。請先把他們調到其他業務單位，或者停用它而不是刪除。',
+    delete_cleanup_refused: '仍有{{dependentObject}}記錄關聯到這條記錄，無法刪除，請聯絡管理員。',
+    delete_cleanup_refused_opaque: '仍有其他記錄關聯到這條記錄，無法刪除，請聯絡管理員。',
+    duplicate_record: '已存在相同值的記錄',
+    duplicate_record_field: '已存在相同{{field}}的記錄',
+    duplicate_record_fields: '已存在{{fields}}均相同的記錄',
+    record_locked: '{{object}}「{{title}}」正在審批中，已鎖定，審批完成前無法編輯',
+    record_locked_unlabeled: '「{{title}}」正在審批中，已鎖定，審批完成前無法編輯',
+    record_locked_untitled: '這筆{{object}}正在審批中，已鎖定，審批完成前無法編輯',
+    record_locked_opaque: '這條記錄正在審批中，已鎖定，審批完成前無法編輯',
+    record_closed: '{{object}}「{{title}}」在目前狀態下不能修改或刪除，其明細行也不能',
+    record_closed_unlabeled: '「{{title}}」在目前狀態下不能修改或刪除，其明細行也不能',
+    record_closed_untitled: '這筆{{object}}在目前狀態下不能修改或刪除，其明細行也不能',
+    record_closed_opaque: '這條記錄在目前狀態下不能修改或刪除，其明細行也不能',
+    record_closed_delete_blocked: '無法刪除{{object}}「{{title}}」：刪除它會一併刪除一條因目前狀態而鎖定的{{blockingObject}}或其明細行',
+    record_closed_delete_blocked_untitled: '無法刪除這筆{{object}}：刪除它會一併刪除一條因目前狀態而鎖定的{{blockingObject}}或其明細行',
+    record_closed_delete_blocked_opaque: '無法刪除這條記錄：刪除它會一併刪除一條因目前狀態而鎖定的記錄或其明細行',
+    record_closed_unjudged: '無法確認這條記錄目前是否仍允許此操作，因此未執行任何動作。如果一再發生，請聯絡管理員。',
+    record_saved_unanswered: '這筆{{object}}已儲存，只是無法顯示儲存結果。請勿重複儲存，重新整理後即可檢視。如果一再發生，請聯絡管理員。',
+    record_saved_unanswered_opaque: '這條記錄已儲存，只是無法顯示儲存結果。請勿重複儲存，重新整理後即可檢視。如果一再發生，請聯絡管理員。',
+    record_deleted_unanswered: '這筆{{object}}已刪除，只是無法顯示刪除結果，無需再次刪除。如果一再發生，請聯絡管理員。',
+    record_deleted_unanswered_opaque: '這條記錄已刪除，只是無法顯示刪除結果，無需再次刪除。如果一再發生，請聯絡管理員。',
+    record_not_found: '這條記錄不存在，或您無權存取它。',
+    query_field_not_readable: '目前的請求依您無權檢視的欄位篩選、排序或分組，請移除該條件後再試，或聯絡管理員。',
+    aggregate_field_not_readable: '目前的請求對您無權檢視的欄位進行彙總、計數或分組，請移除該欄位後再試，或聯絡管理員。',
+    increment_field_not_readable: '目前的請求對您無權檢視的欄位進行增減，如需存取請聯絡管理員。',
+    delegation_scope_violation: '此變更超出了您受委託管理的範圍，如需變更請聯絡管理員。',
+    print_engine_unconfigured: '無法將記錄列印為檔案：此部署尚未設定列印，請聯絡管理員設定。',
+    print_engine_unavailable: '暫時無法將記錄列印為檔案：列印引擎尚未就緒，原因已記錄在伺服器日誌中。',
+    print_timed_out: '列印逾時：記錄未能在允許的時間內列印為檔案。',
+    print_failed: '伺服器發生錯誤，記錄未能列印為檔案。',
+    print_caller_unresolved: '無法確認發起此次列印的使用者。',
+    action_forward_unavailable:
+      "動作「{{action}}」是同源的 `type: 'api'` 動作，本介面會在程序內將其轉送到它的 `target`（{{target}}），但此部署的 HTTP 伺服器未提供程序內請求通道（IHttpServer.getRawApp）。維運人員：請執行實作了 getRawApp 的 HTTP 伺服器外掛；該動作不會繞過本介面執行。",
+    action_forward_unavailable_host:
+      "動作「{{action}}」是同源的 `type: 'api'` 動作，本介面會在程序內將其轉送到它的 `target`（{{target}}），但傳給 dispatchAction 的核心未提供程序內請求通道（IHttpServer.getRawApp）。請把提供 HTTP 介面的核心傳給 dispatchAction：在多核心主機上，傳入註冊了 `kernel-resolver` 的核心，並帶上本次呼叫的 `environmentId`（環境自身的核心不持有 socket）。在單一核心上，請執行實作了 getRawApp 的 HTTP 伺服器外掛。該動作不會繞過本介面執行。",
+    action_forward_target_unnamed: '端點',
+    own_door_service_unregistered: '{{door}}無法使用：此核心上未註冊 {{slot}} 服務。該服務由 {{producer}} 註冊。',
+    own_door_member_missing: '{{door}}無法使用：已註冊的 {{slot}} 服務未實作 {{member}}。',
+    own_door_print: '列印介面',
+    own_door_personal_view_delete: '個人檢視刪除介面',
+    own_door_attachment_mutate: '附件介面',
+    own_door_task_note_delete: '任務和備忘刪除介面',
+    own_door_calendar_feed: '行事曆訂閱介面',
+    own_door_service_unregistered_plural: '{{door}}無法使用：此核心上未註冊 {{slot}} 服務。該服務由 {{producer}} 註冊。',
+    own_door_member_missing_plural: '{{door}}無法使用：已註冊的 {{slot}} 服務未實作 {{member}}。',
+    comment_doors_service_unregistered:
+      '評論介面無法使用：未註冊 comments 服務。該服務由 @objectstack/plugin-audit 註冊；請在此核心上組合 AuditPlugin。',
+    comment_doors_member_missing: '評論介面無法使用：已註冊的 comments 服務未實作 handleCommentDoor。',
+    webhook_redeliver_service_unregistered:
+      'Webhook 重新投遞無法使用：未註冊 webhooks 服務。@objectstack/plugin-webhooks 在安裝其重新投遞否決器後註冊該服務，這需要資料引擎和 @objectstack/service-messaging；啟動日誌會指出缺少的是哪一個。',
+    webhook_redeliver_member_missing: 'Webhook 重新投遞無法使用：已註冊的 webhooks 服務未實作 handleRedeliver。',
+    webhook_test_service_unregistered:
+      'Webhook 測試傳送無法使用：未註冊 webhooks 服務。@objectstack/plugin-webhooks 在安裝其重新投遞否決器後註冊該服務，這需要資料引擎和 @objectstack/service-messaging；啟動日誌會指出缺少的是哪一個。',
+    webhook_test_member_missing: 'Webhook 測試傳送無法使用：已註冊的 webhooks 服務未實作 handleTest。',
+    approvals_act_service_unregistered: '審批操作頁無法使用：未註冊 approvals 服務。請註冊 @objectstack/plugin-approvals 來提供這些頁面。',
+    approvals_act_member_missing: '審批操作頁無法使用：已註冊的 approvals 服務未實作 handleActionPage。',
+    automation_hooks_service_unregistered:
+      '傳入的自動化掛鉤無法使用：未註冊 trigger-api 服務。傳入掛鉤觸發器（@objectstack/trigger-api）透過該服務提供此路由；請在擁有該流程的環境上組合它。',
+    automation_hooks_member_missing: '傳入的自動化掛鉤無法使用：已註冊的 trigger-api 服務未實作 handleInboundHook。',
+    auth_service_unavailable: '驗證服務無法使用：請註冊 @objectstack/plugin-auth 以啟用驗證。',
+    i18n_service_unavailable: 'i18n 服務無法使用。',
+    mcp_server_unavailable: 'MCP 伺服器無法使用。',
+    meta_layered_view_unsupported: '不支援分層中繼資料檢視：目前的協定實作未提供該功能。',
+    meta_save_conditions_unsupported:
+      '此主機的協定未提供 saveMetaItem，因此儲存時無法遵循 If-Match、If-None-Match 或 ?mode=draft。請去掉這些條件後再儲存，或透過協定實作了 saveMetaItem 的主機儲存。',
+    meta_save_unsupported: '不支援儲存。',
+    meta_draft_listing_unsupported: '不支援列出草稿。',
+    meta_stored_migration_unsupported: '不支援遷移已儲存的中繼資料。',
+    packages_draft_publish_unsupported: '不支援發布草稿。',
+    packages_draft_discard_unsupported: '不支援捨棄草稿。',
+    packages_commit_history_unsupported: '不支援檢視提交歷史。',
+    packages_commit_revert_unsupported: '不支援撤銷提交。',
+    packages_commit_rollback_unsupported: '不支援復原到某次提交。',
+    packages_move_in_unsupported: '不支援把零散項目移入軟體包。',
+    packages_duplication_unsupported: '不支援複製軟體包。',
+    packages_customization_ensure_unsupported: '不支援確保定製包存在。',
+    automation_connector_credentials_unsupported:
+      '此部署掛載的自動化服務不支援聯結器憑據：它未實作 `IAutomationService` 的選用成員 `{{member}}`。未讀取或變更任何內容。',
+    automation_connector_connections_unsupported:
+      '此部署掛載的自動化服務不支援聯結器連線：它未實作 `IAutomationService` 的選用成員 `{{member}}`。未讀取或變更任何內容。',
+    automation_flow_clone_unsupported: '不支援複製流程：副本要存入一個軟體包，而此部署沒有能夠確保定製包存在並將流程儲存進去的中繼資料協定。',
+    automation_resume_unsupported: '不支援繼續執行。',
+    automation_run_cancel_unsupported: '此部署掛載的自動化服務不支援取消執行：它未實作 `IAutomationService` 的選用成員 `cancelRun`。沒有取消任何執行。',
+    automation_run_restore_unsupported:
+      '此部署掛載的自動化服務不支援還原已使用的暫停點：它未實作 `IAutomationService` 的選用成員 `restoreConsumedSuspension`。沒有還原任何暫停點。',
+    automation_screen_lookup_unsupported: '不支援查詢畫面。',
+    automation_runs_list_unsupported: '此部署掛載的自動化服務不支援列出流程的執行：它未實作 `IAutomationService` 的選用成員 `listRunsPage`。沒有列出任何執行。',
+    automation_run_reads_within_unsupported:
+      '此部署掛載的自動化服務無法向組織成員提供流程的執行：它未實作 `IAutomationService` 的選用成員 `runReadsWithin`。沒有讀取任何執行。',
+    action_activation_ledger_unsupported: '此部署的資料引擎未實作軟體包中繼資料的啟用台帳（ADR-0126 §8），因此無法在這裡停用軟體包中的動作。',
+    catalog_activation_ledger_missing_on: '此部署沒有啟用台帳（{{table}}，ADR-0126 §4），因此無法在這裡啟用{{noun}}「{{name}}」。',
+    catalog_activation_ledger_missing_off: '此部署沒有啟用台帳（{{table}}，ADR-0126 §4），因此無法在這裡停用{{noun}}「{{name}}」。',
+    catalog_activation_noun_position: '職位',
+    catalog_activation_noun_permission: '權限集',
+    catalog_activation_noun_sharing_rule: '宣告的共用規則',
+    catalog_activation_noun_webhook: '宣告的 webhook',
+    catalog_activation_noun_queue: '宣告的佇列',
+    catalog_activation_noun_assignment_rule: '宣告的指派規則',
+    catalog_activation_noun_agent: '智慧助理',
+    permission_set_clone_pair_unsupported:
+      '權限集「{{name}}」由唯讀軟體包「{{packageId}}」提供，因此它的副本應存入該軟體包配對的定製包，而此部署的中繼資料協定無法確保該定製包存在。',
+    permission_set_clone_no_protocol: '此部署沒有可用於儲存副本的中繼資料協定，因此無法在這裡複製權限集。',
+    object_default_visibility_pair_unsupported:
+      '物件「{{name}}」由軟體包「{{packageId}}」提供，因此調整後的預設可見範圍應存入該軟體包配對的定製包，而此部署的中繼資料協定無法確保該定製包存在。未儲存任何內容。',
+    permission_set_adjustment_pair_unsupported:
+      '權限集「{{name}}」由軟體包「{{packageId}}」提供，因此對它的調整應存入該軟體包配對的定製包，而此部署的中繼資料協定無法確保該定製包存在。未儲存任何內容。',
+    security_audience_reopen_unsupported: '此部署的安全服務未實作重新開啟已忽略的受眾綁定建議，因此該忽略仍然有效。',
+    share_links_unconfigured: '尚未設定共用。',
+    capability_unavailable_install: '安裝 {{package}} 即可啟用。',
+    capability_unavailable_unshipped: '「{{slot}}」插槽沒有隨附的實作：在該插槽下註冊一個服務即可啟用。',
+    capability_unavailable_ui: '由協定服務提供：註冊 MetadataPlugin（@objectstack/metadata-protocol）即可啟用。',
+    capability_unavailable_ai: '由 ObjectOS Cloud/Enterprise 中的 @objectstack/service-ai 提供，開源框架沒有隨附的實作。',
+    capability_unavailable_search:
+      '「search」插槽沒有隨附的實作：它對應專用搜尋引擎（Elasticsearch/Meilisearch），在該插槽下註冊一個服務即可啟用。跨物件搜尋不依賴它：GET {basePath}/search 由協定本身提供，本主機是否提供它由 capabilities.search 回報，而不是由這個插槽回報。',
+    job_run_again_not_found: '這個背景工作或這次執行已不存在。',
+    job_run_again_inactive: '「{{job}}」已停用，或其所屬軟體包已停用。請先啟用，再重新執行。',
+    job_run_again_not_loaded: '回應的伺服器沒有載入「{{job}}」，因此沒有啟動任何執行。請再試一次；如果仍然如此，請聯絡開發人員。',
+    job_run_again_running: '「{{job}}」正在執行，因此沒有再次啟動。結果會顯示在任務執行清單中。',
+    job_run_again_last_run_succeeded: '「{{job}}」最近一次執行已成功，無需重新執行。',
+    job_run_again_never_run: '「{{job}}」還沒有已結束的執行，無需重新執行。',
+    job_run_again_newer_run: '「{{job}}」已有較新的執行，開始於 {{startedAt}}，因此沒有從這次執行重新啟動。如果那次也失敗了，請從那次執行重新執行。',
+    job_run_again_already_delivered: '「{{job}}」已完成本週期的工作，因此沒有重新執行。再執行一次會把所有內容重複傳送。',
+    job_run_again_unavailable: '伺服器無法查詢這個工作的執行記錄，或無法記錄新的執行，因此沒有啟動任何執行。請稍後再試。',
+    job_run_again_unsupported: '此部署不能重新執行工作：其工作服務不支援此操作。',
+  },
+  ar: {
+    permission_denied: 'ليس لديك إذن لتنفيذ هذا الإجراء. تواصل مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    docs_sign_in_required: 'سجّل الدخول لقراءة هذه الوثائق.',
+    docs_permission_set_required: 'لا يمكن قراءة هذه الوثائق إلا لمن لديه مجموعة أذونات محددة، وهي ليست لديك.',
+    docs_capability_required: 'لا يمكن قراءة هذه الوثائق إلا لمن لديه قدرة محددة، وهي ليست لديك.',
+    docs_permission_set_or_capability_required:
+      'لا يمكن قراءة هذه الوثائق إلا لمن لديه مجموعة أذونات محددة أو قدرة محددة، وليس لديك أي منهما.',
+    record_access_denied: 'ليس لديك وصول إلى هذا السجل. تواصل مع مالكه أو مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    record_change_not_allowed:
+      'لا يمكنك حفظ هذا السجل بالقيم التي أدخلتها. غيّرها وحاول مرة أخرى، أو تواصل مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    company_limit_one:
+      'يسمح هذا الإصدار بشركة واحدة لكل مؤسسة. تتطلب إضافة شركة أخرى ترخيص Enterprise. لا تتأثر الشركات الموجودة.',
+    company_limit_number:
+      'عدد الشركات الذي يسمح به ترخيصك لكل مؤسسة هو {{allowed}}. تتطلب إضافة شركة أخرى ترخيصًا يسمح بعدد أكبر. لا تتأثر الشركات الموجودة.',
+    company_limit_ended: 'انتهت صلاحية ترخيص Enterprise لديك، لذلك لا يمكن إضافة شركة. لا تتأثر الشركات الموجودة.',
+    company_limit_unconfirmed: 'تعذّر التأكد من الترخيص، لذلك لا يمكن إضافة شركة الآن. لا تتأثر الشركات الموجودة.',
+    record_write_denied:
+      'ليس لديك وصول يتيح تغيير هذا السجل أو حذفه. تواصل مع مالكه أو مع المسؤول إذا كنت بحاجة إلى إجراء تغييرات.',
+    approval_recall_not_submitter:
+      'لا يمكن سحب طلب الموافقة هذا إلا لمن قدّمه. تواصل مع مقدِّم الطلب أو مع المسؤول إذا لزم سحبه.',
+    approval_delegation_not_delegator:
+      'لا يمكن تغيير تفويض الغياب هذا إلا لصاحبه. لإيقافه، حدّد وقت انتهاء أبكر دون تغيير أي شيء آخر، أو احذفه.',
+    record_owner_change_denied: 'ليس لديك إذن لتغيير مالك هذا السجل. تواصل مع المسؤول إذا لزمت إعادة إسناده.',
+    record_owner_assign_denied:
+      'ليس لديك إذن لإنشاء سجل يملكه شخص آخر. اترك المالك فارغًا أو عيّن نفسك، أو تواصل مع المسؤول.',
+    record_owner_remove_denied:
+      'ليس لديك إذن لإزالة مالك هذا السجل. تواصل مع المسؤول إذا كان السجل بحاجة إلى مالك آخر.',
+    record_queue_change_denied:
+      'ليس لديك إذن لتغيير قائمة الانتظار التي يوجد فيها هذا السجل. تواصل مع المسؤول إذا لزم نقله.',
+    record_queue_assign_denied:
+      'ليس لديك إذن لإنشاء سجل في قائمة الانتظار هذه. اترك قائمة الانتظار فارغة أو اختر قائمة تنتمي إليها، أو تواصل مع المسؤول.',
+    record_company_change_denied: 'ليس لديك إذن لنقل هذا السجل إلى شركة أخرى. تواصل مع المسؤول إذا لزم نقله.',
+    record_company_assign_denied:
+      'لا يمكنك إنشاء سجل إلا في شركة تنتمي إليها أو تشملها أذوناتك على هذا النوع من السجلات. اترك الشركة فارغة أو اختر شركة أخرى، أو تواصل مع المسؤول.',
+    record_company_unreached:
+      'لا يمكنك نقل سجل إلا بين شركات تنتمي إليها أو تشملها أذوناتك على هذا النوع من السجلات. تواصل مع المسؤول إذا لزم نقله.',
+    master_record_edit_denied:
+      'تحتاج إلى وصول للتعديل على سجل «{{master}}» الذي ينتمي إليه هذا السجل. تواصل مع مالك سجل «{{master}}» أو مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    master_record_edit_denied_opaque:
+      'تحتاج إلى وصول للتعديل على السجل الأصلي الذي ينتمي إليه هذا السجل. تواصل مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    master_record_read_denied:
+      'تحتاج إلى وصول للقراءة على سجل «{{master}}» الذي ينتمي إليه هذا السجل. تواصل مع مالك سجل «{{master}}» أو مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    master_record_read_denied_opaque:
+      'تحتاج إلى وصول للقراءة على السجل الأصلي الذي ينتمي إليه هذا السجل. تواصل مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    field_edit_denied:
+      'ليس لديك إذن لتعديل {{fields}}. تراجع عن هذه التغييرات وحاول مرة أخرى، أو تواصل مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    field_edit_denied_opaque:
+      'ليس لديك إذن لتعديل حقل أو أكثر من الحقول التي غيّرتها. تراجع عن هذه التغييرات وحاول مرة أخرى، أو تواصل مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    field_label_quoted: '«{{label}}»',
+    field_label_list_separator: '، ',
+    cascade_delete_denied:
+      'لا يمكن حذف هذا السجل لأن سجلات «{{dependentObject}}» المرتبطة به ستُحذف معه، وليس لديك إذن لحذفها. تواصل مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    cascade_delete_denied_opaque:
+      'لا يمكن حذف هذا السجل لأن سجلات مرتبطة به ستُحذف معه، وليس لديك إذن لحذفها. تواصل مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    delete_restricted:
+      'لا تزال سجلات «{{dependentObject}}» تشير إلى سجل «{{object}}» هذا عبر الحقل «{{field}}» (العدد: {{count}}). احذفها أو أعد إسنادها أولًا.',
+    delete_restricted_required:
+      'لا تزال سجلات «{{dependentObject}}» تشير إلى سجل «{{object}}» هذا عبر الحقل «{{field}}» (العدد: {{count}})، وهو حقل مطلوب لا يمكن إفراغه. احذفها أو أعد إسنادها أولًا.',
+    delete_restricted_opaque:
+      'لا تزال سجلات «{{dependentObject}}» تشير إلى سجل «{{object}}» هذا عبر الحقل «{{field}}». احذفها أو أعد إسنادها أولًا.',
+    delete_restricted_required_opaque:
+      'لا تزال سجلات «{{dependentObject}}» تشير إلى سجل «{{object}}» هذا عبر الحقل «{{field}}»، وهو حقل مطلوب لا يمكن إفراغه. احذفها أو أعد إسنادها أولًا.',
+    unit_delete_primary_people_named:
+      'لا تزال وحدة الأعمال هذه الوحدة الأساسية لبعض المستخدمين ({{count}}): {{names}}. انقلهم أولًا إلى وحدة أعمال أخرى، أو أوقف هذه الوحدة بدلًا من حذفها.',
+    unit_delete_primary_people:
+      'لا تزال وحدة الأعمال هذه الوحدة الأساسية لبعض المستخدمين (العدد: {{count}}). انقلهم أولًا إلى وحدة أعمال أخرى، أو أوقف هذه الوحدة بدلًا من حذفها.',
+    unit_delete_primary_people_opaque:
+      'لا تزال وحدة الأعمال هذه الوحدة الأساسية لبعض المستخدمين. انقلهم أولًا إلى وحدة أعمال أخرى، أو أوقف هذه الوحدة بدلًا من حذفها.',
+    delete_cleanup_refused:
+      'لا يمكن حذف هذا السجل لأن سجلات «{{dependentObject}}» لا تزال تعتمد عليه. تواصل مع المسؤول.',
+    delete_cleanup_refused_opaque: 'لا يمكن حذف هذا السجل لأن سجلات أخرى لا تزال تعتمد عليه. تواصل مع المسؤول.',
+    duplicate_record: 'يوجد بالفعل سجل بهذه القيمة',
+    duplicate_record_field: 'يوجد بالفعل سجل بالقيمة نفسها للحقل «{{field}}»',
+    duplicate_record_fields: 'يوجد بالفعل سجل بالقيم نفسها للحقول {{fields}}',
+    record_locked: 'سجل «{{object}}» بعنوان «{{title}}» مقفل أثناء سير الموافقة، ولا يمكن تعديله حتى تكتمل',
+    record_locked_unlabeled: 'السجل «{{title}}» مقفل أثناء سير الموافقة، ولا يمكن تعديله حتى تكتمل',
+    record_locked_untitled: 'سجل «{{object}}» هذا مقفل أثناء سير الموافقة، ولا يمكن تعديله حتى تكتمل',
+    record_locked_opaque: 'هذا السجل مقفل أثناء سير الموافقة، ولا يمكن تعديله حتى تكتمل',
+    record_closed: 'لا يمكن تغيير سجل «{{object}}» بعنوان «{{title}}» أو حذفه في حالته الحالية، ولا بنوده',
+    record_closed_unlabeled: 'لا يمكن تغيير السجل «{{title}}» أو حذفه في حالته الحالية، ولا بنوده',
+    record_closed_untitled: 'لا يمكن تغيير سجل «{{object}}» هذا أو حذفه في حالته الحالية، ولا بنوده',
+    record_closed_opaque: 'لا يمكن تغيير هذا السجل أو حذفه في حالته الحالية، ولا بنوده',
+    record_closed_delete_blocked:
+      'لا يمكن حذف سجل «{{object}}» بعنوان «{{title}}»: سيؤدي حذفه أيضًا إلى إزالة سجل «{{blockingObject}}» مرتبط به ومقفل بسبب حالته الحالية، أو أحد بنوده',
+    record_closed_delete_blocked_untitled:
+      'لا يمكن حذف سجل «{{object}}» هذا: سيؤدي حذفه أيضًا إلى إزالة سجل «{{blockingObject}}» مرتبط به ومقفل بسبب حالته الحالية، أو أحد بنوده',
+    record_closed_delete_blocked_opaque:
+      'لا يمكن حذف هذا السجل: سيؤدي حذفه أيضًا إلى إزالة سجل مرتبط به ومقفل بسبب حالته الحالية، أو أحد بنوده',
+    record_closed_unjudged:
+      'تعذّر التأكد من أن هذا الإجراء لا يزال مسموحًا به على هذا السجل، لذلك لم يُنفَّذ أي شيء. إذا تكرر ذلك، فتواصل مع المسؤول.',
+    record_saved_unanswered:
+      'حُفظ سجل «{{object}}»، لكن تعذّر عرض النتيجة. لا تحفظه مرة أخرى: أعد تحميل الصفحة لرؤيته. إذا تكرر ذلك، فتواصل مع المسؤول.',
+    record_saved_unanswered_opaque:
+      'حُفظ السجل، لكن تعذّر عرض النتيجة. لا تحفظه مرة أخرى: أعد تحميل الصفحة لرؤيته. إذا تكرر ذلك، فتواصل مع المسؤول.',
+    record_deleted_unanswered:
+      'حُذف سجل «{{object}}»، لكن تعذّر عرض النتيجة. لا حاجة إلى حذفه مرة أخرى. إذا تكرر ذلك، فتواصل مع المسؤول.',
+    record_deleted_unanswered_opaque:
+      'حُذف السجل، لكن تعذّر عرض النتيجة. لا حاجة إلى حذفه مرة أخرى. إذا تكرر ذلك، فتواصل مع المسؤول.',
+    record_not_found: 'هذا السجل غير موجود، أو ليس لديك وصول إليه.',
+    query_field_not_readable:
+      'يصفّي هذا الطلب أو يرتّب أو يجمّع حسب حقل ليس لديك وصول إليه. أزل هذا الشرط وحاول مرة أخرى، أو تواصل مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    aggregate_field_not_readable:
+      'يجمع هذا الطلب قيم حقل ليس لديك وصول إليه أو يعدّها أو يجمّعها في مجموعات. أزل هذا الحقل وحاول مرة أخرى، أو تواصل مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    increment_field_not_readable:
+      'يزيد هذا الطلب قيمة حقل ليس لديك وصول إليه أو ينقصها. تواصل مع المسؤول إذا كنت بحاجة إلى الوصول.',
+    delegation_scope_violation: 'هذا التغيير خارج النطاق الذي فُوِّضت إليك إدارته. تواصل مع المسؤول إذا لزم إجراؤه.',
+    print_engine_unconfigured:
+      'لا يمكن طباعة السجلات إلى ملف: الطباعة غير مُعدّة في هذا النشر. اطلب من أحد المسؤولين إعدادها.',
+    print_engine_unavailable: 'لا يمكن طباعة السجلات إلى ملف الآن: محرك الطباعة غير جاهز. السبب مدوّن في سجل الخادم.',
+    print_timed_out: 'تعذّرت طباعة السجل إلى ملف خلال الوقت المسموح به.',
+    print_failed: 'تعذّرت طباعة السجل إلى ملف بسبب خطأ في الخادم.',
+    print_caller_unresolved: 'تعذّر تحديد من طلب هذه الطباعة.',
+    action_forward_unavailable:
+      "الإجراء «{{action}}» هو إجراء `type: 'api'` من المصدر نفسه، وتمرّر نقطة النهاية هذه `target` الخاص به ({{target}}) داخل العملية، لكن خادم HTTP في هذا النشر لا يوفّر مسار طلبات داخل العملية (IHttpServer.getRawApp). للمشغّل: شغّل إضافة خادم HTTP تنفّذ getRawApp؛ لا يُنفَّذ الإجراء بتجاوز نقطة النهاية هذه.",
+    action_forward_unavailable_host:
+      "الإجراء «{{action}}» هو إجراء `type: 'api'` من المصدر نفسه، وتمرّر نقطة النهاية هذه `target` الخاص به ({{target}}) داخل العملية، لكن النواة المُمرَّرة إلى dispatchAction لا توفّر مسار طلبات داخل العملية (IHttpServer.getRawApp). مرّر إلى dispatchAction النواة التي تخدم نقطة نهاية HTTP لديك: على مضيف متعدد الأنوية، النواة التي تسجّل `kernel-resolver` مع `environmentId` الخاص بالاستدعاء (النواة الخاصة ببيئة لا تملك مقبسًا). وعلى نواة واحدة، شغّل إضافة خادم HTTP تنفّذ getRawApp. لا يُنفَّذ الإجراء بتجاوز نقطة النهاية هذه.",
+    action_forward_target_unnamed: 'نقطة النهاية',
+    own_door_service_unregistered:
+      '{{door}} غير متاحة: لا توجد خدمة {{slot}} مسجّلة في هذه النواة. يسجّلها {{producer}}.',
+    own_door_member_missing: '{{door}} غير متاحة: خدمة {{slot}} المسجّلة لا تنفّذ {{member}}.',
+    own_door_print: 'نقطة نهاية الطباعة',
+    own_door_personal_view_delete: 'نقطة نهاية حذف طرق العرض الشخصية',
+    own_door_attachment_mutate: 'نقاط نهاية المرفقات',
+    own_door_task_note_delete: 'نقاط نهاية حذف المهام والملاحظات',
+    own_door_calendar_feed: 'نقاط نهاية اشتراك التقويم',
+    own_door_service_unregistered_plural:
+      '{{door}} غير متاحة: لا توجد خدمة {{slot}} مسجّلة في هذه النواة. يسجّلها {{producer}}.',
+    own_door_member_missing_plural: '{{door}} غير متاحة: خدمة {{slot}} المسجّلة لا تنفّذ {{member}}.',
+    comment_doors_service_unregistered:
+      'نقاط نهاية التعليقات غير متاحة: لا توجد خدمة comments مسجّلة. يسجّلها @objectstack/plugin-audit؛ أضف AuditPlugin إلى هذه النواة.',
+    comment_doors_member_missing: 'نقاط نهاية التعليقات غير متاحة: خدمة comments المسجّلة لا تنفّذ handleCommentDoor.',
+    webhook_redeliver_service_unregistered:
+      'إعادة تسليم خطافات الويب غير متاحة: لا توجد خدمة webhooks مسجّلة. يسجّلها @objectstack/plugin-webhooks بعد تثبيت فحص إعادة التسليم الخاص به، وهو يحتاج إلى محرك البيانات و@objectstack/service-messaging؛ ويذكر سجل بدء التشغيل أيهما مفقود.',
+    webhook_redeliver_member_missing:
+      'إعادة تسليم خطافات الويب غير متاحة: خدمة webhooks المسجّلة لا تنفّذ handleRedeliver.',
+    webhook_test_service_unregistered:
+      'الإرسال التجريبي لخطافات الويب غير متاح: لا توجد خدمة webhooks مسجّلة. يسجّلها @objectstack/plugin-webhooks بعد تثبيت فحص إعادة التسليم الخاص به، وهو يحتاج إلى محرك البيانات و@objectstack/service-messaging؛ ويذكر سجل بدء التشغيل أيهما مفقود.',
+    webhook_test_member_missing: 'الإرسال التجريبي لخطافات الويب غير متاح: خدمة webhooks المسجّلة لا تنفّذ handleTest.',
+    approvals_act_service_unregistered:
+      'صفحات البت في الموافقات غير متاحة: لا توجد خدمة approvals مسجّلة. سجّل @objectstack/plugin-approvals لتوفيرها.',
+    approvals_act_member_missing:
+      'صفحات البت في الموافقات غير متاحة: خدمة approvals المسجّلة لا تنفّذ handleActionPage.',
+    automation_hooks_service_unregistered:
+      'خطافات الأتمتة الواردة غير متاحة: لا توجد خدمة trigger-api مسجّلة. يخدم مشغّل الخطافات الواردة (@objectstack/trigger-api) هذا المسار عبر تلك الخدمة؛ أضفه إلى البيئة التي تملك التدفق.',
+    automation_hooks_member_missing:
+      'خطافات الأتمتة الواردة غير متاحة: خدمة trigger-api المسجّلة لا تنفّذ handleInboundHook.',
+    auth_service_unavailable: 'خدمة المصادقة غير متاحة: سجّل @objectstack/plugin-auth لتفعيل المصادقة.',
+    i18n_service_unavailable: 'خدمة i18n غير متاحة.',
+    mcp_server_unavailable: 'خادم MCP غير متاح.',
+    meta_layered_view_unsupported: 'عرض البيانات الوصفية على طبقات غير مدعوم في تنفيذ البروتوكول هذا.',
+    meta_save_conditions_unsupported:
+      'لا يتضمن بروتوكول هذا المضيف saveMetaItem، لذلك لا يمكنه مراعاة If-Match أو If-None-Match أو ?mode=draft عند الحفظ. أرسل الحفظ من دونها، أو احفظ عبر مضيف ينفّذ بروتوكوله saveMetaItem.',
+    meta_save_unsupported: 'الحفظ غير مدعوم.',
+    meta_draft_listing_unsupported: 'عرض قائمة المسودات غير مدعوم.',
+    meta_stored_migration_unsupported: 'ترحيل البيانات الوصفية المخزَّنة غير مدعوم.',
+    packages_draft_publish_unsupported: 'نشر المسودات غير مدعوم.',
+    packages_draft_discard_unsupported: 'تجاهل المسودات غير مدعوم.',
+    packages_commit_history_unsupported: 'سجل الإيداعات غير مدعوم.',
+    packages_commit_revert_unsupported: 'التراجع عن إيداع غير مدعوم.',
+    packages_commit_rollback_unsupported: 'الرجوع إلى إيداع سابق غير مدعوم.',
+    packages_move_in_unsupported: 'نقل العناصر غير التابعة لحزمة إلى حزمة غير مدعوم.',
+    packages_duplication_unsupported: 'تكرار الحزم غير مدعوم.',
+    packages_customization_ensure_unsupported: 'ضمان وجود حزمة تخصيص غير مدعوم.',
+    automation_connector_credentials_unsupported:
+      'لا تدعم خدمة الأتمتة في هذا النشر بيانات اعتماد الموصلات: فهي لا تنفّذ `{{member}}`، وهو عضو اختياري في `IAutomationService`. لم يُقرأ أي شيء ولم يُغيَّر.',
+    automation_connector_connections_unsupported:
+      'لا تدعم خدمة الأتمتة في هذا النشر اتصالات الموصلات: فهي لا تنفّذ `{{member}}`، وهو عضو اختياري في `IAutomationService`. لم يُقرأ أي شيء ولم يُغيَّر.',
+    automation_flow_clone_unsupported:
+      'نسخ التدفقات غير مدعوم: تُوضع النسخة في حزمة، وليس لدى هذا النشر بروتوكول بيانات وصفية يمكنه ضمان وجود حزمة تخصيص وحفظ تدفق فيها.',
+    automation_resume_unsupported: 'الاستئناف غير مدعوم.',
+    automation_run_cancel_unsupported:
+      'لا تدعم خدمة الأتمتة في هذا النشر إلغاء تشغيل: فهي لا تنفّذ `cancelRun`، وهو عضو اختياري في `IAutomationService`. لم يُلغَ أي تشغيل.',
+    automation_run_restore_unsupported:
+      'لا تدعم خدمة الأتمتة في هذا النشر استعادة تعليق مستهلَك: فهي لا تنفّذ `restoreConsumedSuspension`، وهو عضو اختياري في `IAutomationService`. لم يُستعَد أي تعليق.',
+    automation_screen_lookup_unsupported: 'البحث عن الشاشات غير مدعوم.',
+    automation_runs_list_unsupported:
+      'لا تدعم خدمة الأتمتة في هذا النشر عرض قائمة عمليات تشغيل تدفق: فهي لا تنفّذ `listRunsPage`، وهو عضو اختياري في `IAutomationService`. لم تُعرض أي عمليات تشغيل.',
+    automation_run_reads_within_unsupported:
+      'لا يمكن لخدمة الأتمتة في هذا النشر تقديم عمليات تشغيل تدفق إلى عضو في مؤسسة: فهي لا تنفّذ `runReadsWithin`، وهو عضو اختياري في `IAutomationService`. لم تُقرأ أي عمليات تشغيل.',
+    action_activation_ledger_unsupported:
+      'لا ينفّذ محرك البيانات في هذا النشر سجل تفعيل البيانات الوصفية للحزم (ADR-0126 §8)، لذلك لا يمكن إيقاف إجراء تابع لحزمة من هنا.',
+    catalog_activation_ledger_missing_on:
+      'لا يتضمن هذا النشر سجل التفعيل ({{table}}، ADR-0126 §4)، لذلك لا يمكن تفعيل ما يلي من هنا: {{noun}} «{{name}}».',
+    catalog_activation_ledger_missing_off:
+      'لا يتضمن هذا النشر سجل التفعيل ({{table}}، ADR-0126 §4)، لذلك لا يمكن إيقاف ما يلي من هنا: {{noun}} «{{name}}».',
+    catalog_activation_noun_position: 'المنصب',
+    catalog_activation_noun_permission: 'مجموعة الأذونات',
+    catalog_activation_noun_sharing_rule: 'قاعدة المشاركة المعلنة',
+    catalog_activation_noun_webhook: 'خطاف الويب المعلن',
+    catalog_activation_noun_queue: 'قائمة الانتظار المعلنة',
+    catalog_activation_noun_assignment_rule: 'قاعدة الإسناد المعلنة',
+    catalog_activation_noun_agent: 'الوكيل',
+    permission_set_clone_pair_unsupported:
+      'تأتي مجموعة الأذونات «{{name}}» من الحزمة «{{packageId}}» المخصصة للقراءة فقط، لذلك يجب حفظ نسختها في حزمة التخصيص المقترنة بتلك الحزمة، ولا يمكن لبروتوكول البيانات الوصفية في هذا النشر ضمان وجودها.',
+    permission_set_clone_no_protocol:
+      'ليس لدى هذا النشر بروتوكول بيانات وصفية يمكن حفظ النسخة عبره، لذلك لا يمكن نسخ مجموعة أذونات من هنا.',
+    object_default_visibility_pair_unsupported:
+      'يأتي الكائن «{{name}}» من الحزمة «{{packageId}}»، لذلك يجب حفظ الظهور الافتراضي المعدَّل له في حزمة التخصيص المقترنة بتلك الحزمة، ولا يمكن لبروتوكول البيانات الوصفية في هذا النشر ضمان وجودها. لم يُحفظ أي شيء.',
+    permission_set_adjustment_pair_unsupported:
+      'تأتي مجموعة الأذونات «{{name}}» من الحزمة «{{packageId}}»، لذلك يجب حفظ تعديلها في حزمة التخصيص المقترنة بتلك الحزمة، ولا يمكن لبروتوكول البيانات الوصفية في هذا النشر ضمان وجودها. لم يُحفظ أي شيء.',
+    security_audience_reopen_unsupported:
+      'لا تنفّذ خدمة الأمان في هذا النشر إعادة فتح اقتراح ربط جمهور سبق تجاهله، لذلك يبقى الاقتراح متجاهَلًا.',
+    share_links_unconfigured: 'المشاركة غير مُعدّة.',
+    capability_unavailable_install: 'ثبّت {{package}} للتفعيل.',
+    capability_unavailable_unshipped: 'لا يأتي أي تنفيذ مرفق للفتحة «{{slot}}»: سجّل خدمة فيها لتفعيلها.',
+    capability_unavailable_ui: 'توفّرها خدمة البروتوكول: سجّل MetadataPlugin (@objectstack/metadata-protocol) للتفعيل.',
+    capability_unavailable_ai:
+      'يوفّرها @objectstack/service-ai في ObjectOS Cloud/Enterprise؛ ولا يأتي أي تنفيذ مرفق في إطار العمل المفتوح.',
+    capability_unavailable_search:
+      'لا يأتي أي تنفيذ مرفق للفتحة «search»، وهي مخصصة لمحرك بحث مستقل (Elasticsearch/Meilisearch): سجّل خدمة فيها لتفعيلها. لا يعتمد البحث عبر الكائنات عليها: فالمسار GET {basePath}/search يخدمه البروتوكول نفسه، وما يبيّن هل هو متاح على هذا المضيف هو capabilities.search وليس هذه الفتحة.',
+    job_run_again_not_found: 'لم تعد هذه المهمة الخلفية، أو عملية تشغيلها هذه، موجودة.',
+    job_run_again_inactive: 'المهمة «{{job}}» متوقفة، أو حزمتها متوقفة. فعّلها أولًا ثم شغّلها مرة أخرى.',
+    job_run_again_not_loaded:
+      'المهمة «{{job}}» غير محمّلة على الخادم الذي استجاب، لذلك لم يبدأ أي شيء. حاول مرة أخرى؛ وإذا استمر ذلك، فاسأل مطوّرًا.',
+    job_run_again_running:
+      'المهمة «{{job}}» قيد التشغيل الآن، لذلك لم يبدأ أي شيء. ستظهر نتيجتها في عمليات تشغيل المهام.',
+    job_run_again_last_run_succeeded: 'نجح آخر تشغيل للمهمة «{{job}}»، لذلك لا يوجد ما يُشغَّل مرة أخرى.',
+    job_run_again_never_run: 'ليس للمهمة «{{job}}» أي تشغيل مكتمل بعد، لذلك لا يوجد ما يُشغَّل مرة أخرى.',
+    job_run_again_newer_run:
+      'للمهمة «{{job}}» تشغيل أحدث بدأ في {{startedAt}}، لذلك لم يبدأ أي شيء من هذا التشغيل. إذا فشل ذلك التشغيل أيضًا، فشغّلها مرة أخرى منه.',
+    job_run_again_already_delivered:
+      'أنجزت المهمة «{{job}}» عملها لهذه الفترة بالفعل، لذلك لم تُشغَّل مرة أخرى. سيؤدي تشغيل آخر إلى إرسال كل شيء مرة ثانية.',
+    job_run_again_unavailable:
+      'تعذّر على الخادم التحقق من عمليات تشغيل هذه المهمة أو تسجيل عملية جديدة، لذلك لم يبدأ أي شيء. حاول مرة أخرى لاحقًا.',
+    job_run_again_unsupported: 'لا يمكن تشغيل المهام مرة أخرى في هذا النشر: خدمة المهام فيه لا تدعم ذلك.',
+  },
+  fr: {
+    permission_denied:
+      'Vous n’avez pas l’autorisation d’effectuer cette action. Contactez votre administrateur si vous avez besoin d’y accéder.',
+    docs_sign_in_required: 'Connectez-vous pour lire cette documentation.',
+    docs_permission_set_required:
+      'Cette documentation est réservée aux personnes qui ont un ensemble d’autorisations donné, et vous ne l’avez pas.',
+    docs_capability_required:
+      'Cette documentation est réservée aux personnes qui ont une capacité donnée, et vous ne l’avez pas.',
+    docs_permission_set_or_capability_required:
+      'Cette documentation est réservée aux personnes qui ont un ensemble d’autorisations ou une capacité donnés, et vous n’avez ni l’un ni l’autre.',
+    record_access_denied:
+      'Vous n’avez pas accès à cet enregistrement. Contactez son propriétaire ou votre administrateur si vous avez besoin d’y accéder.',
+    record_change_not_allowed:
+      'Vous ne pouvez pas enregistrer cet enregistrement avec les valeurs saisies. Modifiez-les et réessayez, ou contactez votre administrateur si vous avez besoin d’y accéder.',
+    company_limit_one:
+      'Cette édition permet une seule entreprise par organisation. Pour en ajouter une autre, il faut une licence Enterprise. Les entreprises existantes ne sont pas concernées.',
+    company_limit_number:
+      'Votre licence permet {{allowed}} entreprises par organisation. Pour en ajouter une autre, il faut une licence qui en permette davantage. Les entreprises existantes ne sont pas concernées.',
+    company_limit_ended:
+      'Votre licence Enterprise a expiré : aucune entreprise ne peut être ajoutée. Les entreprises existantes ne sont pas concernées.',
+    company_limit_unconfirmed:
+      'La licence n’a pas pu être confirmée : aucune entreprise ne peut être ajoutée pour le moment. Les entreprises existantes ne sont pas concernées.',
+    record_write_denied:
+      'Vous n’avez pas l’accès nécessaire pour modifier ou supprimer cet enregistrement. Contactez son propriétaire ou votre administrateur si vous devez le modifier.',
+    approval_recall_not_submitter:
+      'Seule la personne qui a envoyé cette demande d’approbation peut la retirer. Contactez le demandeur ou votre administrateur si elle doit être retirée.',
+    approval_delegation_not_delegator:
+      'Seule la personne à qui appartient cette délégation d’absence peut la modifier. Pour l’arrêter, avancez sa date de fin sans rien changer d’autre, ou supprimez-la.',
+    record_owner_change_denied:
+      'Vous n’avez pas l’autorisation de changer le propriétaire de cet enregistrement. Contactez votre administrateur s’il doit être réattribué.',
+    record_owner_assign_denied:
+      'Vous n’avez pas l’autorisation de créer un enregistrement dont le propriétaire est une autre personne. Laissez le propriétaire vide ou indiquez-vous vous-même, ou contactez votre administrateur.',
+    record_owner_remove_denied:
+      'Vous n’avez pas l’autorisation de retirer le propriétaire de cet enregistrement. Contactez votre administrateur s’il lui faut un autre propriétaire.',
+    record_queue_change_denied:
+      'Vous n’avez pas l’autorisation de changer la file d’attente de cet enregistrement. Contactez votre administrateur s’il doit être déplacé.',
+    record_queue_assign_denied:
+      'Vous n’avez pas l’autorisation de créer un enregistrement dans cette file d’attente. Laissez la file d’attente vide ou choisissez-en une dont vous faites partie, ou contactez votre administrateur.',
+    record_company_change_denied:
+      'Vous n’avez pas l’autorisation de déplacer cet enregistrement vers une autre entreprise. Contactez votre administrateur s’il doit être déplacé.',
+    record_company_assign_denied:
+      'Vous ne pouvez créer un enregistrement que dans une entreprise dont vous faites partie, ou que couvrent vos autorisations pour ce type d’enregistrement. Laissez l’entreprise vide ou choisissez-en une autre, ou contactez votre administrateur.',
+    record_company_unreached:
+      'Vous ne pouvez déplacer un enregistrement qu’entre des entreprises dont vous faites partie, ou que couvrent vos autorisations pour ce type d’enregistrement. Contactez votre administrateur s’il doit être déplacé.',
+    master_record_edit_denied:
+      'Il vous faut un accès en modification à l’enregistrement « {{master}} » auquel appartient cet enregistrement. Contactez le propriétaire de l’enregistrement « {{master}} » ou votre administrateur si vous avez besoin d’y accéder.',
+    master_record_edit_denied_opaque:
+      'Il vous faut un accès en modification à l’enregistrement parent auquel appartient cet enregistrement. Contactez votre administrateur si vous avez besoin d’y accéder.',
+    master_record_read_denied:
+      'Il vous faut un accès en lecture à l’enregistrement « {{master}} » auquel appartient cet enregistrement. Contactez le propriétaire de l’enregistrement « {{master}} » ou votre administrateur si vous avez besoin d’y accéder.',
+    master_record_read_denied_opaque:
+      'Il vous faut un accès en lecture à l’enregistrement parent auquel appartient cet enregistrement. Contactez votre administrateur si vous avez besoin d’y accéder.',
+    field_edit_denied:
+      'Vous n’avez pas l’autorisation de modifier {{fields}}. Annulez ces modifications et réessayez, ou contactez votre administrateur si vous avez besoin d’y accéder.',
+    field_edit_denied_opaque:
+      'Vous n’avez pas l’autorisation de modifier un ou plusieurs des champs que vous avez changés. Annulez ces modifications et réessayez, ou contactez votre administrateur si vous avez besoin d’y accéder.',
+    field_label_quoted: '« {{label}} »',
+    field_label_list_separator: ', ',
+    cascade_delete_denied:
+      'Cet enregistrement ne peut pas être supprimé : ses enregistrements associés « {{dependentObject}} » le seraient aussi, et vous n’avez pas l’autorisation de les supprimer. Contactez votre administrateur si vous avez besoin d’y accéder.',
+    cascade_delete_denied_opaque:
+      'Cet enregistrement ne peut pas être supprimé : des enregistrements associés le seraient aussi, et vous n’avez pas l’autorisation de les supprimer. Contactez votre administrateur si vous avez besoin d’y accéder.',
+    delete_restricted:
+      'Cet enregistrement « {{object}} » est encore référencé par {{count}} enregistrement(s) « {{dependentObject}} » via « {{field}} ». Supprimez-les ou réattribuez-les d’abord.',
+    delete_restricted_required:
+      'Cet enregistrement « {{object}} » est encore référencé par {{count}} enregistrement(s) « {{dependentObject}} » via « {{field}} », un champ obligatoire qui ne peut pas être vidé. Supprimez-les ou réattribuez-les d’abord.',
+    delete_restricted_opaque:
+      'Cet enregistrement « {{object}} » est encore référencé par des enregistrements « {{dependentObject}} » via « {{field}} ». Supprimez-les ou réattribuez-les d’abord.',
+    delete_restricted_required_opaque:
+      'Cet enregistrement « {{object}} » est encore référencé par des enregistrements « {{dependentObject}} » via « {{field}} », un champ obligatoire qui ne peut pas être vidé. Supprimez-les ou réattribuez-les d’abord.',
+    unit_delete_primary_people_named:
+      'Cette unité commerciale est encore l’unité principale de {{count}} utilisateur(s) : {{names}}. Affectez-les d’abord à une autre unité commerciale, ou désactivez celle-ci au lieu de la supprimer.',
+    unit_delete_primary_people:
+      'Cette unité commerciale est encore l’unité principale de {{count}} utilisateur(s). Affectez-les d’abord à une autre unité commerciale, ou désactivez celle-ci au lieu de la supprimer.',
+    unit_delete_primary_people_opaque:
+      'Cette unité commerciale est encore l’unité principale de certains utilisateurs. Affectez-les d’abord à une autre unité commerciale, ou désactivez celle-ci au lieu de la supprimer.',
+    delete_cleanup_refused:
+      'Cet enregistrement ne peut pas être supprimé, car des enregistrements « {{dependentObject}} » en dépendent encore. Contactez votre administrateur.',
+    delete_cleanup_refused_opaque:
+      'Cet enregistrement ne peut pas être supprimé, car d’autres enregistrements en dépendent encore. Contactez votre administrateur.',
+    duplicate_record: 'Un enregistrement avec cette valeur existe déjà',
+    duplicate_record_field: 'Un enregistrement avec la même valeur pour « {{field}} » existe déjà',
+    duplicate_record_fields: 'Un enregistrement avec les mêmes valeurs pour {{fields}} existe déjà',
+    record_locked:
+      'L’enregistrement {{object}} « {{title}} » est verrouillé pendant qu’une approbation est en cours et ne pourra être modifié qu’une fois celle-ci terminée',
+    record_locked_unlabeled:
+      'L’enregistrement « {{title}} » est verrouillé pendant qu’une approbation est en cours et ne pourra être modifié qu’une fois celle-ci terminée',
+    record_locked_untitled:
+      'Cet enregistrement « {{object}} » est verrouillé pendant qu’une approbation est en cours et ne pourra être modifié qu’une fois celle-ci terminée',
+    record_locked_opaque:
+      'Cet enregistrement est verrouillé pendant qu’une approbation est en cours et ne pourra être modifié qu’une fois celle-ci terminée',
+    record_closed:
+      'L’enregistrement {{object}} « {{title}} » ne peut être ni modifié ni supprimé dans son statut actuel, et ses lignes non plus',
+    record_closed_unlabeled:
+      'L’enregistrement « {{title}} » ne peut être ni modifié ni supprimé dans son statut actuel, et ses lignes non plus',
+    record_closed_untitled:
+      'Cet enregistrement « {{object}} » ne peut être ni modifié ni supprimé dans son statut actuel, et ses lignes non plus',
+    record_closed_opaque:
+      'Cet enregistrement ne peut être ni modifié ni supprimé dans son statut actuel, et ses lignes non plus',
+    record_closed_delete_blocked:
+      'L’enregistrement {{object}} « {{title}} » ne peut pas être supprimé : sa suppression entraînerait aussi celle d’un enregistrement « {{blockingObject}} » que son statut actuel verrouille, ou de l’une de ses lignes',
+    record_closed_delete_blocked_untitled:
+      'Cet enregistrement « {{object}} » ne peut pas être supprimé : sa suppression entraînerait aussi celle d’un enregistrement « {{blockingObject}} » que son statut actuel verrouille, ou de l’une de ses lignes',
+    record_closed_delete_blocked_opaque:
+      'Cet enregistrement ne peut pas être supprimé : sa suppression entraînerait aussi celle d’un enregistrement associé que son statut actuel verrouille, ou de l’une de ses lignes',
+    record_closed_unjudged:
+      'Il n’a pas été possible de confirmer que cette action est encore permise sur cet enregistrement, donc rien n’a été fait. Si cela se reproduit, contactez votre administrateur.',
+    record_saved_unanswered:
+      'L’enregistrement « {{object}} » a été enregistré, mais le résultat n’a pas pu être affiché. Ne l’enregistrez pas à nouveau : rechargez la page pour le voir. Si cela se reproduit, contactez votre administrateur.',
+    record_saved_unanswered_opaque:
+      'L’enregistrement a été enregistré, mais le résultat n’a pas pu être affiché. Ne l’enregistrez pas à nouveau : rechargez la page pour le voir. Si cela se reproduit, contactez votre administrateur.',
+    record_deleted_unanswered:
+      'L’enregistrement « {{object}} » a été supprimé, mais le résultat n’a pas pu être affiché. Il est inutile de le supprimer à nouveau. Si cela se reproduit, contactez votre administrateur.',
+    record_deleted_unanswered_opaque:
+      'L’enregistrement a été supprimé, mais le résultat n’a pas pu être affiché. Il est inutile de le supprimer à nouveau. Si cela se reproduit, contactez votre administrateur.',
+    record_not_found: 'Cet enregistrement n’existe pas, ou vous n’y avez pas accès.',
+    query_field_not_readable:
+      'Cette requête filtre, trie ou regroupe selon un champ auquel vous n’avez pas accès. Retirez cette condition et réessayez, ou contactez votre administrateur si vous avez besoin d’y accéder.',
+    aggregate_field_not_readable:
+      'Cette requête totalise, compte ou regroupe un champ auquel vous n’avez pas accès. Retirez ce champ et réessayez, ou contactez votre administrateur si vous avez besoin d’y accéder.',
+    increment_field_not_readable:
+      'Cette requête ajoute ou retranche une valeur à un champ auquel vous n’avez pas accès. Contactez votre administrateur si vous avez besoin d’y accéder.',
+    delegation_scope_violation:
+      'Cette modification sort du périmètre dont l’administration vous a été déléguée. Contactez votre administrateur si elle doit être faite.',
+    print_engine_unconfigured:
+      'Les enregistrements ne peuvent pas être imprimés dans un fichier : l’impression n’est pas configurée sur ce déploiement. Demandez à un administrateur de la configurer.',
+    print_engine_unavailable:
+      'Les enregistrements ne peuvent pas être imprimés dans un fichier pour le moment : le moteur d’impression n’est pas prêt. Le journal du serveur en indique la raison.',
+    print_timed_out: 'L’enregistrement n’a pas pu être imprimé dans un fichier dans le délai permis.',
+    print_failed: 'L’enregistrement n’a pas pu être imprimé dans un fichier à cause d’une erreur sur le serveur.',
+    print_caller_unresolved: 'La personne qui a demandé cette impression n’a pas pu être identifiée.',
+    action_forward_unavailable:
+      "L’action « {{action}} » est une action `type: 'api'` de même origine que ce point d’accès transmet à son `target` ({{target}}) au sein du processus, mais le serveur HTTP de ce déploiement n’expose aucune voie de requête interne au processus (IHttpServer.getRawApp). Opérateur : exécutez un plugin de serveur HTTP qui implémente getRawApp ; l’action n’est pas exécutée en contournant ce point d’accès.",
+    action_forward_unavailable_host:
+      "L’action « {{action}} » est une action `type: 'api'` de même origine que ce point d’accès transmet à son `target` ({{target}}) au sein du processus, mais le noyau transmis à dispatchAction n’expose aucune voie de requête interne au processus (IHttpServer.getRawApp). Transmettez à dispatchAction le noyau qui sert votre point d’accès HTTP : sur un hôte à plusieurs noyaux, celui qui enregistre `kernel-resolver`, avec l’`environmentId` de l’appel (le noyau propre à un environnement ne possède pas de socket). Sur un noyau unique, exécutez un plugin de serveur HTTP qui implémente getRawApp. L’action n’est pas exécutée en contournant ce point d’accès.",
+    action_forward_target_unnamed: 'point d’accès',
+    own_door_service_unregistered:
+      '{{door}} n’est pas disponible : aucun service {{slot}} n’est enregistré sur ce noyau. C’est {{producer}} qui l’enregistre.',
+    own_door_member_missing:
+      '{{door}} n’est pas disponible : le service {{slot}} enregistré n’implémente pas {{member}}.',
+    own_door_print: 'le point d’accès d’impression',
+    own_door_personal_view_delete: 'le point d’accès de suppression des vues personnelles',
+    own_door_attachment_mutate: 'les points d’accès des pièces jointes',
+    own_door_task_note_delete: 'les points d’accès de suppression des tâches et des notes',
+    own_door_calendar_feed: 'les points d’accès de l’abonnement d’agenda',
+    own_door_service_unregistered_plural:
+      '{{door}} ne sont pas disponibles : aucun service {{slot}} n’est enregistré sur ce noyau. C’est {{producer}} qui l’enregistre.',
+    own_door_member_missing_plural:
+      '{{door}} ne sont pas disponibles : le service {{slot}} enregistré n’implémente pas {{member}}.',
+    comment_doors_service_unregistered:
+      'Les points d’accès des commentaires ne sont pas disponibles : aucun service comments n’est enregistré. C’est @objectstack/plugin-audit qui l’enregistre ; composez AuditPlugin sur ce noyau.',
+    comment_doors_member_missing:
+      'Les points d’accès des commentaires ne sont pas disponibles : le service comments enregistré n’implémente pas handleCommentDoor.',
+    webhook_redeliver_service_unregistered:
+      'La nouvelle livraison des webhooks n’est pas disponible : aucun service webhooks n’est enregistré. @objectstack/plugin-webhooks l’enregistre une fois installé son contrôle des nouvelles livraisons, qui nécessite le moteur de données et @objectstack/service-messaging ; le journal de démarrage indique lequel manque.',
+    webhook_redeliver_member_missing:
+      'La nouvelle livraison des webhooks n’est pas disponible : le service webhooks enregistré n’implémente pas handleRedeliver.',
+    webhook_test_service_unregistered:
+      'L’envoi de test des webhooks n’est pas disponible : aucun service webhooks n’est enregistré. @objectstack/plugin-webhooks l’enregistre une fois installé son contrôle des nouvelles livraisons, qui nécessite le moteur de données et @objectstack/service-messaging ; le journal de démarrage indique lequel manque.',
+    webhook_test_member_missing:
+      'L’envoi de test des webhooks n’est pas disponible : le service webhooks enregistré n’implémente pas handleTest.',
+    approvals_act_service_unregistered:
+      'Les pages de décision d’approbation ne sont pas disponibles : aucun service approvals n’est enregistré. Enregistrez @objectstack/plugin-approvals pour les servir.',
+    approvals_act_member_missing:
+      'Les pages de décision d’approbation ne sont pas disponibles : le service approvals enregistré n’implémente pas handleActionPage.',
+    automation_hooks_service_unregistered:
+      'Les hooks d’automatisation entrants ne sont pas disponibles : aucun service trigger-api n’est enregistré. Le déclencheur de hooks entrants (@objectstack/trigger-api) sert cette route par ce service ; composez-le sur l’environnement auquel appartient le flux.',
+    automation_hooks_member_missing:
+      'Les hooks d’automatisation entrants ne sont pas disponibles : le service trigger-api enregistré n’implémente pas handleInboundHook.',
+    auth_service_unavailable:
+      'Le service d’authentification n’est pas disponible : enregistrez @objectstack/plugin-auth pour activer l’authentification.',
+    i18n_service_unavailable: 'Le service i18n n’est pas disponible.',
+    mcp_server_unavailable: 'Le serveur MCP n’est pas disponible.',
+    meta_layered_view_unsupported:
+      'La vue en couches des métadonnées n’est pas prise en charge par cette implémentation du protocole.',
+    meta_save_conditions_unsupported:
+      'Cet hôte n’a pas de saveMetaItem dans son protocole et ne peut donc pas respecter If-Match, If-None-Match ni ?mode=draft lors d’un enregistrement. Envoyez l’enregistrement sans ces conditions, ou passez par un hôte dont le protocole implémente saveMetaItem.',
+    meta_save_unsupported: 'L’enregistrement n’est pas pris en charge.',
+    meta_draft_listing_unsupported: 'La liste des brouillons n’est pas prise en charge.',
+    meta_stored_migration_unsupported: 'La migration des métadonnées stockées n’est pas prise en charge.',
+    packages_draft_publish_unsupported: 'La publication des brouillons n’est pas prise en charge.',
+    packages_draft_discard_unsupported: 'L’abandon des brouillons n’est pas pris en charge.',
+    packages_commit_history_unsupported: 'L’historique des commits n’est pas pris en charge.',
+    packages_commit_revert_unsupported: 'L’annulation d’un commit n’est pas prise en charge.',
+    packages_commit_rollback_unsupported: 'Le retour à un commit antérieur n’est pas pris en charge.',
+    packages_move_in_unsupported: 'Le déplacement d’éléments isolés dans un package n’est pas pris en charge.',
+    packages_duplication_unsupported: 'La duplication de packages n’est pas prise en charge.',
+    packages_customization_ensure_unsupported:
+      'La création automatique du package de personnalisation n’est pas prise en charge.',
+    automation_connector_credentials_unsupported:
+      'Les identifiants de connecteur ne sont pas pris en charge par le service d’automatisation de ce déploiement : il n’implémente pas `{{member}}`, un membre facultatif de `IAutomationService`. Rien n’a été lu ni modifié.',
+    automation_connector_connections_unsupported:
+      'Les connexions de connecteur ne sont pas prises en charge par le service d’automatisation de ce déploiement : il n’implémente pas `{{member}}`, un membre facultatif de `IAutomationService`. Rien n’a été lu ni modifié.',
+    automation_flow_clone_unsupported:
+      'La copie de flux n’est pas prise en charge : une copie est placée dans un package, et ce déploiement n’a pas de protocole de métadonnées capable de garantir un package de personnalisation et d’y enregistrer un flux.',
+    automation_resume_unsupported: 'La reprise n’est pas prise en charge.',
+    automation_run_cancel_unsupported:
+      'L’annulation d’une exécution n’est pas prise en charge par le service d’automatisation de ce déploiement : il n’implémente pas `cancelRun`, un membre facultatif de `IAutomationService`. Aucune exécution n’a été annulée.',
+    automation_run_restore_unsupported:
+      'La restauration d’une suspension consommée n’est pas prise en charge par le service d’automatisation de ce déploiement : il n’implémente pas `restoreConsumedSuspension`, un membre facultatif de `IAutomationService`. Aucune suspension n’a été restaurée.',
+    automation_screen_lookup_unsupported: 'La consultation des écrans n’est pas prise en charge.',
+    automation_runs_list_unsupported:
+      'La liste des exécutions d’un flux n’est pas prise en charge par le service d’automatisation de ce déploiement : il n’implémente pas `listRunsPage`, un membre facultatif de `IAutomationService`. Aucune exécution n’a été listée.',
+    automation_run_reads_within_unsupported:
+      'Le service d’automatisation de ce déploiement ne peut pas fournir les exécutions d’un flux à un membre d’une organisation : il n’implémente pas `runReadsWithin`, un membre facultatif de `IAutomationService`. Aucune exécution n’a été lue.',
+    action_activation_ledger_unsupported:
+      'Le moteur de données de ce déploiement n’implémente pas le registre d’activation des métadonnées de package (ADR-0126 §8), une action issue d’un package ne peut donc pas être désactivée ici.',
+    catalog_activation_ledger_missing_on:
+      'Ce déploiement n’a pas de registre d’activation ({{table}}, ADR-0126 §4), cet élément ne peut donc pas être activé ici : {{noun}} « {{name}} ».',
+    catalog_activation_ledger_missing_off:
+      'Ce déploiement n’a pas de registre d’activation ({{table}}, ADR-0126 §4), cet élément ne peut donc pas être désactivé ici : {{noun}} « {{name}} ».',
+    catalog_activation_noun_position: 'poste',
+    catalog_activation_noun_permission: 'ensemble d’autorisations',
+    catalog_activation_noun_sharing_rule: 'règle de partage déclarée',
+    catalog_activation_noun_webhook: 'webhook déclaré',
+    catalog_activation_noun_queue: 'file d’attente déclarée',
+    catalog_activation_noun_assignment_rule: 'règle d’attribution déclarée',
+    catalog_activation_noun_agent: 'agent IA',
+    permission_set_clone_pair_unsupported:
+      'L’ensemble d’autorisations « {{name}} » est fourni par le package en lecture seule « {{packageId}} » : sa copie doit donc aller dans le package de personnalisation associé, et le protocole de métadonnées de ce déploiement ne peut pas en garantir un.',
+    permission_set_clone_no_protocol:
+      'Ce déploiement n’a pas de protocole de métadonnées pour enregistrer la copie, un ensemble d’autorisations ne peut donc pas être copié ici.',
+    object_default_visibility_pair_unsupported:
+      'L’objet « {{name}} » est fourni par le package « {{packageId}} » : sa visibilité par défaut ajustée doit donc aller dans le package de personnalisation associé, et le protocole de métadonnées de ce déploiement ne peut pas en garantir un. Rien n’a été enregistré.',
+    permission_set_adjustment_pair_unsupported:
+      'L’ensemble d’autorisations « {{name}} » est fourni par le package « {{packageId}} » : son ajustement doit donc aller dans le package de personnalisation associé, et le protocole de métadonnées de ce déploiement ne peut pas en garantir un. Rien n’a été enregistré.',
+    security_audience_reopen_unsupported:
+      'Le service de sécurité de ce déploiement n’implémente pas la réouverture d’une suggestion d’audience ignorée, elle reste donc ignorée.',
+    share_links_unconfigured: 'Le partage n’est pas configuré.',
+    capability_unavailable_install: 'Installez {{package}} pour l’activer.',
+    capability_unavailable_unshipped:
+      'Aucune implémentation n’est fournie pour l’emplacement « {{slot}} » : enregistrez-y un service pour l’activer.',
+    capability_unavailable_ui:
+      'Assuré par le service de protocole : enregistrez MetadataPlugin (@objectstack/metadata-protocol) pour l’activer.',
+    capability_unavailable_ai:
+      'Fourni par @objectstack/service-ai dans ObjectOS Cloud/Enterprise ; aucune implémentation n’est fournie dans le framework ouvert.',
+    capability_unavailable_search:
+      'Aucune implémentation n’est fournie pour l’emplacement « search », destiné à un moteur de recherche dédié (Elasticsearch/Meilisearch) : enregistrez-y un service pour l’activer. La recherche entre objets n’en dépend pas : GET {basePath}/search est servi par le protocole lui-même, et c’est capabilities.search, et non cet emplacement, qui indique si cet hôte la propose.',
+    job_run_again_not_found: 'Cette tâche en arrière-plan, ou cette exécution, n’existe plus.',
+    job_run_again_inactive: '« {{job}} » est désactivée, ou son package l’est. Activez-la d’abord, puis relancez-la.',
+    job_run_again_not_loaded:
+      '« {{job}} » n’est pas chargée sur le serveur qui a répondu, donc rien n’a été lancé. Réessayez ; si cela persiste, adressez-vous à un développeur.',
+    job_run_again_running:
+      '« {{job}} » est en cours d’exécution, donc rien n’a été lancé. Son résultat figurera dans les exécutions de tâches.',
+    job_run_again_last_run_succeeded: 'La dernière exécution de « {{job}} » a réussi, il n’y a donc rien à relancer.',
+    job_run_again_never_run: '« {{job}} » n’a encore aucune exécution terminée, il n’y a donc rien à relancer.',
+    job_run_again_newer_run:
+      '« {{job}} » a une exécution plus récente, lancée le {{startedAt}}, donc rien n’a été lancé à partir de celle-ci. Si cette exécution plus récente a échoué aussi, relancez la tâche à partir d’elle.',
+    job_run_again_already_delivered:
+      '« {{job}} » a déjà fait son travail pour cette période et n’a donc pas été relancée. Une nouvelle exécution enverrait tout une seconde fois.',
+    job_run_again_unavailable:
+      'Le serveur n’a pas pu vérifier les exécutions de cette tâche, ou n’a pas pu en enregistrer une nouvelle, donc rien n’a été lancé. Réessayez plus tard.',
+    job_run_again_unsupported:
+      'Les tâches ne peuvent pas être relancées sur ce déploiement : son service de tâches ne le permet pas.',
+  },
+  'pt-BR': {
+    permission_denied:
+      'Você não tem permissão para realizar esta ação. Entre em contato com o administrador se precisar de acesso.',
+    docs_sign_in_required: 'Entre na sua conta para ler esta documentação.',
+    docs_permission_set_required:
+      'Somente quem tem um determinado conjunto de permissões pode ler esta documentação, e você não o tem.',
+    docs_capability_required:
+      'Somente quem tem uma determinada capacidade pode ler esta documentação, e você não a tem.',
+    docs_permission_set_or_capability_required:
+      'Somente quem tem um determinado conjunto de permissões ou uma determinada capacidade pode ler esta documentação, e você não tem nenhum dos dois.',
+    record_access_denied:
+      'Você não tem acesso a este registro. Entre em contato com o proprietário dele ou com o administrador se precisar de acesso.',
+    record_change_not_allowed:
+      'Você não pode salvar este registro com os valores informados. Altere-os e tente novamente, ou entre em contato com o administrador se precisar de acesso.',
+    company_limit_one:
+      'Esta edição permite uma empresa por organização. Para adicionar outra, é necessária uma licença Enterprise. As empresas existentes não são afetadas.',
+    company_limit_number:
+      'Sua licença permite {{allowed}} empresas por organização. Para adicionar outra, é necessária uma licença que permita mais. As empresas existentes não são afetadas.',
+    company_limit_ended:
+      'Sua licença Enterprise expirou, portanto não é possível adicionar empresas. As empresas existentes não são afetadas.',
+    company_limit_unconfirmed:
+      'Não foi possível confirmar a licença, portanto não é possível adicionar empresas agora. As empresas existentes não são afetadas.',
+    record_write_denied:
+      'Você não tem acesso para alterar ou excluir este registro. Entre em contato com o proprietário dele ou com o administrador se precisar fazer alterações.',
+    approval_recall_not_submitter:
+      'Somente a pessoa que enviou esta solicitação de aprovação pode retirá-la. Entre em contato com o solicitante ou com o administrador se for preciso retirá-la.',
+    approval_delegation_not_delegator:
+      'Somente a pessoa a quem pertence esta delegação de ausência pode alterá-la. Para interrompê-la, defina um término anterior sem mudar mais nada, ou exclua-a.',
+    record_owner_change_denied:
+      'Você não tem permissão para alterar o proprietário deste registro. Entre em contato com o administrador se for preciso reatribuí-lo.',
+    record_owner_assign_denied:
+      'Você não tem permissão para criar um registro cujo proprietário seja outra pessoa. Deixe o proprietário em branco ou indique a si mesmo, ou entre em contato com o administrador.',
+    record_owner_remove_denied:
+      'Você não tem permissão para remover o proprietário deste registro. Entre em contato com o administrador se ele precisar de outro proprietário.',
+    record_queue_change_denied:
+      'Você não tem permissão para alterar a fila em que este registro está. Entre em contato com o administrador se for preciso movê-lo.',
+    record_queue_assign_denied:
+      'Você não tem permissão para criar um registro nessa fila. Deixe a fila em branco ou escolha uma da qual você faça parte, ou entre em contato com o administrador.',
+    record_company_change_denied:
+      'Você não tem permissão para mover este registro para outra empresa. Entre em contato com o administrador se for preciso movê-lo.',
+    record_company_assign_denied:
+      'Você só pode criar um registro em uma empresa da qual faça parte ou que suas permissões para este tipo de registro abranjam. Deixe a empresa em branco ou escolha outra, ou entre em contato com o administrador.',
+    record_company_unreached:
+      'Você só pode mover um registro entre empresas das quais faça parte ou que suas permissões para este tipo de registro abranjam. Entre em contato com o administrador se for preciso movê-lo.',
+    master_record_edit_denied:
+      'Você precisa de acesso de edição ao registro de “{{master}}” ao qual este registro pertence. Entre em contato com o proprietário desse registro de “{{master}}” ou com o administrador se precisar de acesso.',
+    master_record_edit_denied_opaque:
+      'Você precisa de acesso de edição ao registro principal ao qual este registro pertence. Entre em contato com o administrador se precisar de acesso.',
+    master_record_read_denied:
+      'Você precisa de acesso de leitura ao registro de “{{master}}” ao qual este registro pertence. Entre em contato com o proprietário desse registro de “{{master}}” ou com o administrador se precisar de acesso.',
+    master_record_read_denied_opaque:
+      'Você precisa de acesso de leitura ao registro principal ao qual este registro pertence. Entre em contato com o administrador se precisar de acesso.',
+    field_edit_denied:
+      'Você não tem permissão para editar {{fields}}. Desfaça essas alterações e tente novamente, ou entre em contato com o administrador se precisar de acesso.',
+    field_edit_denied_opaque:
+      'Você não tem permissão para editar um ou mais dos campos que alterou. Desfaça essas alterações e tente novamente, ou entre em contato com o administrador se precisar de acesso.',
+    field_label_quoted: '“{{label}}”',
+    field_label_list_separator: ', ',
+    cascade_delete_denied:
+      'Não é possível excluir este registro porque os registros relacionados de “{{dependentObject}}” também seriam excluídos, e você não tem permissão para excluí-los. Entre em contato com o administrador se precisar de acesso.',
+    cascade_delete_denied_opaque:
+      'Não é possível excluir este registro porque registros relacionados também seriam excluídos, e você não tem permissão para excluí-los. Entre em contato com o administrador se precisar de acesso.',
+    delete_restricted:
+      'Este registro de “{{object}}” ainda é referenciado por {{count}} registro(s) de “{{dependentObject}}” por meio de “{{field}}”. Exclua-os ou reatribua-os primeiro.',
+    delete_restricted_required:
+      'Este registro de “{{object}}” ainda é referenciado por {{count}} registro(s) de “{{dependentObject}}” por meio de “{{field}}”, um campo obrigatório que não pode ficar em branco. Exclua-os ou reatribua-os primeiro.',
+    delete_restricted_opaque:
+      'Este registro de “{{object}}” ainda é referenciado por registros de “{{dependentObject}}” por meio de “{{field}}”. Exclua-os ou reatribua-os primeiro.',
+    delete_restricted_required_opaque:
+      'Este registro de “{{object}}” ainda é referenciado por registros de “{{dependentObject}}” por meio de “{{field}}”, um campo obrigatório que não pode ficar em branco. Exclua-os ou reatribua-os primeiro.',
+    unit_delete_primary_people_named:
+      'Esta unidade de negócios ainda é a unidade principal de {{count}} usuário(s): {{names}}. Transfira-os primeiro para outra unidade de negócios, ou desative esta em vez de excluí-la.',
+    unit_delete_primary_people:
+      'Esta unidade de negócios ainda é a unidade principal de {{count}} usuário(s). Transfira-os primeiro para outra unidade de negócios, ou desative esta em vez de excluí-la.',
+    unit_delete_primary_people_opaque:
+      'Esta unidade de negócios ainda é a unidade principal de alguns usuários. Transfira-os primeiro para outra unidade de negócios, ou desative esta em vez de excluí-la.',
+    delete_cleanup_refused:
+      'Não é possível excluir este registro porque registros de “{{dependentObject}}” ainda dependem dele. Entre em contato com o administrador.',
+    delete_cleanup_refused_opaque:
+      'Não é possível excluir este registro porque outros registros ainda dependem dele. Entre em contato com o administrador.',
+    duplicate_record: 'Já existe um registro com este valor',
+    duplicate_record_field: 'Já existe um registro com o mesmo valor em “{{field}}”',
+    duplicate_record_fields: 'Já existe um registro com os mesmos valores em {{fields}}',
+    record_locked:
+      'O registro de {{object}} “{{title}}” está bloqueado enquanto há uma aprovação em andamento e só poderá ser editado quando ela for concluída',
+    record_locked_unlabeled:
+      'O registro “{{title}}” está bloqueado enquanto há uma aprovação em andamento e só poderá ser editado quando ela for concluída',
+    record_locked_untitled:
+      'Este registro de “{{object}}” está bloqueado enquanto há uma aprovação em andamento e só poderá ser editado quando ela for concluída',
+    record_locked_opaque:
+      'Este registro está bloqueado enquanto há uma aprovação em andamento e só poderá ser editado quando ela for concluída',
+    record_closed:
+      'O registro de {{object}} “{{title}}” não pode ser alterado nem excluído no status atual, e suas linhas também não',
+    record_closed_unlabeled:
+      'O registro “{{title}}” não pode ser alterado nem excluído no status atual, e suas linhas também não',
+    record_closed_untitled:
+      'Este registro de “{{object}}” não pode ser alterado nem excluído no status atual, e suas linhas também não',
+    record_closed_opaque: 'Este registro não pode ser alterado nem excluído no status atual, e suas linhas também não',
+    record_closed_delete_blocked:
+      'O registro de {{object}} “{{title}}” não pode ser excluído: isso também excluiria um registro relacionado de “{{blockingObject}}” que está bloqueado pelo status atual, ou uma de suas linhas',
+    record_closed_delete_blocked_untitled:
+      'Este registro de “{{object}}” não pode ser excluído: isso também excluiria um registro relacionado de “{{blockingObject}}” que está bloqueado pelo status atual, ou uma de suas linhas',
+    record_closed_delete_blocked_opaque:
+      'Este registro não pode ser excluído: isso também excluiria um registro relacionado que está bloqueado pelo status atual, ou uma de suas linhas',
+    record_closed_unjudged:
+      'Não foi possível confirmar que esta ação ainda é permitida neste registro, portanto nada foi feito. Se isso continuar acontecendo, entre em contato com o administrador.',
+    record_saved_unanswered:
+      'O registro de “{{object}}” foi salvo, mas não foi possível mostrar o resultado. Não o salve de novo: recarregue a página para vê-lo. Se isso continuar acontecendo, entre em contato com o administrador.',
+    record_saved_unanswered_opaque:
+      'O registro foi salvo, mas não foi possível mostrar o resultado. Não o salve de novo: recarregue a página para vê-lo. Se isso continuar acontecendo, entre em contato com o administrador.',
+    record_deleted_unanswered:
+      'O registro de “{{object}}” foi excluído, mas não foi possível mostrar o resultado. Não é necessário excluí-lo de novo. Se isso continuar acontecendo, entre em contato com o administrador.',
+    record_deleted_unanswered_opaque:
+      'O registro foi excluído, mas não foi possível mostrar o resultado. Não é necessário excluí-lo de novo. Se isso continuar acontecendo, entre em contato com o administrador.',
+    record_not_found: 'Este registro não existe ou você não tem acesso a ele.',
+    query_field_not_readable:
+      'Esta solicitação filtra, ordena ou agrupa por um campo ao qual você não tem acesso. Remova essa condição e tente novamente, ou entre em contato com o administrador se precisar de acesso.',
+    aggregate_field_not_readable:
+      'Esta solicitação totaliza, conta ou agrupa um campo ao qual você não tem acesso. Remova esse campo e tente novamente, ou entre em contato com o administrador se precisar de acesso.',
+    increment_field_not_readable:
+      'Esta solicitação soma ou subtrai em um campo ao qual você não tem acesso. Entre em contato com o administrador se precisar de acesso.',
+    delegation_scope_violation:
+      'Esta alteração está fora do escopo que lhe foi delegado para administrar. Entre em contato com o administrador se for preciso fazê-la.',
+    print_engine_unconfigured:
+      'Não é possível imprimir registros em um arquivo: a impressão não está configurada nesta implantação. Peça a um administrador que a configure.',
+    print_engine_unavailable:
+      'Não é possível imprimir registros em um arquivo no momento: o mecanismo de impressão não está pronto. O log do servidor registra o motivo.',
+    print_timed_out: 'Não foi possível imprimir o registro em um arquivo dentro do tempo permitido.',
+    print_failed: 'Não foi possível imprimir o registro em um arquivo por causa de um erro no servidor.',
+    print_caller_unresolved: 'Não foi possível identificar quem solicitou esta impressão.',
+    action_forward_unavailable:
+      "A ação “{{action}}” é uma ação `type: 'api'` da mesma origem cujo `target` ({{target}}) este ponto de acesso encaminha dentro do processo, mas o servidor HTTP desta implantação não expõe nenhum caminho de requisição interno ao processo (IHttpServer.getRawApp). Operador: execute um plugin de servidor HTTP que implemente getRawApp; a ação não é executada contornando este ponto de acesso.",
+    action_forward_unavailable_host:
+      "A ação “{{action}}” é uma ação `type: 'api'` da mesma origem cujo `target` ({{target}}) este ponto de acesso encaminha dentro do processo, mas o kernel passado para dispatchAction não expõe nenhum caminho de requisição interno ao processo (IHttpServer.getRawApp). Passe para dispatchAction o kernel que atende o seu ponto de acesso HTTP: em um host com vários kernels, o kernel que registra `kernel-resolver`, com o `environmentId` da chamada (o kernel próprio de um ambiente não possui socket). Em um único kernel, execute um plugin de servidor HTTP que implemente getRawApp. A ação não é executada contornando este ponto de acesso.",
+    action_forward_target_unnamed: 'ponto de acesso',
+    own_door_service_unregistered:
+      '{{door}} não está disponível: nenhum serviço {{slot}} está registrado neste kernel. Quem o registra é {{producer}}.',
+    own_door_member_missing: '{{door}} não está disponível: o serviço {{slot}} registrado não implementa {{member}}.',
+    own_door_print: 'a rota de impressão',
+    own_door_personal_view_delete: 'a rota para excluir visualizações pessoais',
+    own_door_attachment_mutate: 'as rotas de anexos',
+    own_door_task_note_delete: 'as rotas para excluir tarefas e notas',
+    own_door_calendar_feed: 'as rotas da assinatura de calendário',
+    own_door_service_unregistered_plural:
+      '{{door}} não estão disponíveis: nenhum serviço {{slot}} está registrado neste kernel. Quem o registra é {{producer}}.',
+    own_door_member_missing_plural:
+      '{{door}} não estão disponíveis: o serviço {{slot}} registrado não implementa {{member}}.',
+    comment_doors_service_unregistered:
+      'Os pontos de acesso de comentários não estão disponíveis: nenhum serviço comments está registrado. Quem o registra é @objectstack/plugin-audit; componha AuditPlugin neste kernel.',
+    comment_doors_member_missing:
+      'Os pontos de acesso de comentários não estão disponíveis: o serviço comments registrado não implementa handleCommentDoor.',
+    webhook_redeliver_service_unregistered:
+      'O reenvio de webhooks não está disponível: nenhum serviço webhooks está registrado. @objectstack/plugin-webhooks o registra depois de instalar sua verificação de reenvios, que precisa do mecanismo de dados e de @objectstack/service-messaging; o log de inicialização informa qual deles está faltando.',
+    webhook_redeliver_member_missing:
+      'O reenvio de webhooks não está disponível: o serviço webhooks registrado não implementa handleRedeliver.',
+    webhook_test_service_unregistered:
+      'O envio de teste de webhooks não está disponível: nenhum serviço webhooks está registrado. @objectstack/plugin-webhooks o registra depois de instalar sua verificação de reenvios, que precisa do mecanismo de dados e de @objectstack/service-messaging; o log de inicialização informa qual deles está faltando.',
+    webhook_test_member_missing:
+      'O envio de teste de webhooks não está disponível: o serviço webhooks registrado não implementa handleTest.',
+    approvals_act_service_unregistered:
+      'As páginas de decisão de aprovação não estão disponíveis: nenhum serviço approvals está registrado. Registre @objectstack/plugin-approvals para disponibilizá-las.',
+    approvals_act_member_missing:
+      'As páginas de decisão de aprovação não estão disponíveis: o serviço approvals registrado não implementa handleActionPage.',
+    automation_hooks_service_unregistered:
+      'Os hooks de automação de entrada não estão disponíveis: nenhum serviço trigger-api está registrado. O gatilho de hooks de entrada (@objectstack/trigger-api) atende esta rota por meio desse serviço; componha-o no ambiente ao qual o fluxo pertence.',
+    automation_hooks_member_missing:
+      'Os hooks de automação de entrada não estão disponíveis: o serviço trigger-api registrado não implementa handleInboundHook.',
+    auth_service_unavailable:
+      'O serviço de autenticação não está disponível: registre @objectstack/plugin-auth para ativar a autenticação.',
+    i18n_service_unavailable: 'O serviço i18n não está disponível.',
+    mcp_server_unavailable: 'O servidor MCP não está disponível.',
+    meta_layered_view_unsupported:
+      'A visualização de metadados em camadas não é compatível com esta implementação do protocolo.',
+    meta_save_conditions_unsupported:
+      'Este host não tem saveMetaItem no protocolo, portanto não consegue respeitar If-Match, If-None-Match nem ?mode=draft ao salvar. Envie o salvamento sem essas condições, ou salve por um host cujo protocolo implemente saveMetaItem.',
+    meta_save_unsupported: 'Não há suporte para salvar.',
+    meta_draft_listing_unsupported: 'Não há suporte para listar rascunhos.',
+    meta_stored_migration_unsupported: 'Não há suporte para migrar metadados armazenados.',
+    packages_draft_publish_unsupported: 'Não há suporte para publicar rascunhos.',
+    packages_draft_discard_unsupported: 'Não há suporte para descartar rascunhos.',
+    packages_commit_history_unsupported: 'Não há suporte para o histórico de commits.',
+    packages_commit_revert_unsupported: 'Não há suporte para desfazer um commit.',
+    packages_commit_rollback_unsupported: 'Não há suporte para voltar a um commit anterior.',
+    packages_move_in_unsupported: 'Não há suporte para mover itens avulsos para um pacote.',
+    packages_duplication_unsupported: 'Não há suporte para duplicar pacotes.',
+    packages_customization_ensure_unsupported: 'Não há suporte para garantir um pacote de personalização.',
+    automation_connector_credentials_unsupported:
+      'O serviço de automação desta implantação não oferece suporte a credenciais de conectores: ele não implementa `{{member}}`, um membro opcional de `IAutomationService`. Nada foi lido nem alterado.',
+    automation_connector_connections_unsupported:
+      'O serviço de automação desta implantação não oferece suporte a conexões de conectores: ele não implementa `{{member}}`, um membro opcional de `IAutomationService`. Nada foi lido nem alterado.',
+    automation_flow_clone_unsupported:
+      'Não há suporte para copiar fluxos: a cópia fica em um pacote, e esta implantação não tem um protocolo de metadados capaz de garantir um pacote de personalização e salvar um fluxo nele.',
+    automation_resume_unsupported: 'Não há suporte para retomar.',
+    automation_run_cancel_unsupported:
+      'O serviço de automação desta implantação não oferece suporte ao cancelamento de uma execução: ele não implementa `cancelRun`, um membro opcional de `IAutomationService`. Nenhuma execução foi cancelada.',
+    automation_run_restore_unsupported:
+      'O serviço de automação desta implantação não oferece suporte à restauração de uma suspensão consumida: ele não implementa `restoreConsumedSuspension`, um membro opcional de `IAutomationService`. Nenhuma suspensão foi restaurada.',
+    automation_screen_lookup_unsupported: 'Não há suporte para consultar telas.',
+    automation_runs_list_unsupported:
+      'O serviço de automação desta implantação não oferece suporte à listagem das execuções de um fluxo: ele não implementa `listRunsPage`, um membro opcional de `IAutomationService`. Nenhuma execução foi listada.',
+    automation_run_reads_within_unsupported:
+      'O serviço de automação desta implantação não consegue fornecer as execuções de um fluxo a um membro de uma organização: ele não implementa `runReadsWithin`, um membro opcional de `IAutomationService`. Nenhuma execução foi lida.',
+    action_activation_ledger_unsupported:
+      'O mecanismo de dados desta implantação não implementa o registro de ativação de metadados de pacotes (ADR-0126 §8), portanto uma ação de um pacote não pode ser desativada aqui.',
+    catalog_activation_ledger_missing_on:
+      'Esta implantação não tem o registro de ativação ({{table}}, ADR-0126 §4), portanto este item não pode ser ativado aqui: {{noun}} “{{name}}”.',
+    catalog_activation_ledger_missing_off:
+      'Esta implantação não tem o registro de ativação ({{table}}, ADR-0126 §4), portanto este item não pode ser desativado aqui: {{noun}} “{{name}}”.',
+    catalog_activation_noun_position: 'cargo',
+    catalog_activation_noun_permission: 'conjunto de permissões',
+    catalog_activation_noun_sharing_rule: 'regra de compartilhamento declarada',
+    catalog_activation_noun_webhook: 'webhook declarado',
+    catalog_activation_noun_queue: 'fila declarada',
+    catalog_activation_noun_assignment_rule: 'regra de atribuição declarada',
+    catalog_activation_noun_agent: 'agente',
+    permission_set_clone_pair_unsupported:
+      'O conjunto de permissões “{{name}}” é fornecido pelo pacote somente leitura “{{packageId}}”, portanto a cópia dele deve ficar no pacote de personalização correspondente, e o protocolo de metadados desta implantação não consegue garantir um.',
+    permission_set_clone_no_protocol:
+      'Esta implantação não tem um protocolo de metadados pelo qual salvar a cópia, portanto um conjunto de permissões não pode ser copiado aqui.',
+    object_default_visibility_pair_unsupported:
+      'O objeto “{{name}}” é fornecido pelo pacote “{{packageId}}”, portanto a visibilidade padrão ajustada dele deve ficar no pacote de personalização correspondente, e o protocolo de metadados desta implantação não consegue garantir um. Nada foi salvo.',
+    permission_set_adjustment_pair_unsupported:
+      'O conjunto de permissões “{{name}}” é fornecido pelo pacote “{{packageId}}”, portanto o ajuste dele deve ficar no pacote de personalização correspondente, e o protocolo de metadados desta implantação não consegue garantir um. Nada foi salvo.',
+    security_audience_reopen_unsupported:
+      'O serviço de segurança desta implantação não implementa a reabertura de uma sugestão de público dispensada, portanto ela continua dispensada.',
+    share_links_unconfigured: 'O compartilhamento não está configurado.',
+    capability_unavailable_install: 'Instale {{package}} para ativar.',
+    capability_unavailable_unshipped:
+      'Nenhuma implementação é fornecida para o slot “{{slot}}”: registre um serviço nele para ativá-lo.',
+    capability_unavailable_ui:
+      'Fornecido pelo serviço de protocolo: registre MetadataPlugin (@objectstack/metadata-protocol) para ativar.',
+    capability_unavailable_ai:
+      'Fornecido por @objectstack/service-ai no ObjectOS Cloud/Enterprise; nenhuma implementação é fornecida no framework aberto.',
+    capability_unavailable_search:
+      'Nenhuma implementação é fornecida para o slot “search”, destinado a um mecanismo de busca dedicado (Elasticsearch/Meilisearch): registre um serviço nele para ativá-lo. A busca entre objetos não depende dele: GET {basePath}/search é atendido pelo próprio protocolo, e quem informa se ela está disponível neste host é capabilities.search, não este slot.',
+    job_run_again_not_found: 'Esta tarefa em segundo plano, ou esta execução dela, não existe mais.',
+    job_run_again_inactive:
+      '“{{job}}” está desativada, ou o pacote dela está. Ative-a primeiro e depois execute-a novamente.',
+    job_run_again_not_loaded:
+      '“{{job}}” não está carregada no servidor que respondeu, portanto nada foi iniciado. Tente novamente; se continuar assim, fale com um desenvolvedor.',
+    job_run_again_running:
+      '“{{job}}” está em execução agora, portanto nada foi iniciado. O resultado aparecerá nas execuções de tarefas.',
+    job_run_again_last_run_succeeded:
+      'A última execução de “{{job}}” foi bem-sucedida, portanto não há nada a executar novamente.',
+    job_run_again_never_run:
+      '“{{job}}” ainda não tem nenhuma execução concluída, portanto não há nada a executar novamente.',
+    job_run_again_newer_run:
+      '“{{job}}” tem uma execução mais recente, iniciada em {{startedAt}}, portanto nada foi iniciado a partir desta. Se aquela também falhou, execute novamente a partir dela.',
+    job_run_again_already_delivered:
+      '“{{job}}” já fez seu trabalho neste período, portanto não foi executada novamente. Outra execução enviaria tudo uma segunda vez.',
+    job_run_again_unavailable:
+      'O servidor não conseguiu verificar as execuções desta tarefa, ou não conseguiu registrar uma nova, portanto nada foi iniciado. Tente novamente mais tarde.',
+    job_run_again_unsupported:
+      'Não é possível executar tarefas novamente nesta implantação: o serviço de tarefas dela não oferece suporte a isso.',
+  },
+  ru: {
+    permission_denied: 'У вас нет прав на это действие. Если вам нужен доступ, обратитесь к администратору.',
+    docs_sign_in_required: 'Войдите, чтобы прочитать эту документацию.',
+    docs_permission_set_required:
+      'Эту документацию могут читать только те, у кого есть определённый набор разрешений, а у вас его нет.',
+    docs_capability_required:
+      'Эту документацию могут читать только те, у кого есть определённая возможность, а у вас её нет.',
+    docs_permission_set_or_capability_required:
+      'Эту документацию могут читать только те, у кого есть определённый набор разрешений или возможность, а у вас нет ни того, ни другого.',
+    record_access_denied:
+      'У вас нет доступа к этой записи. Если вам нужен доступ, обратитесь к её владельцу или к администратору.',
+    record_change_not_allowed:
+      'Вы не можете сохранить эту запись с введёнными значениями. Измените их и повторите попытку или обратитесь к администратору, если вам нужен доступ.',
+    company_limit_one:
+      'В этой редакции у организации может быть одна компания. Чтобы добавить ещё одну, нужна лицензия Enterprise. На существующие компании это не влияет.',
+    company_limit_number:
+      'Ваша лицензия допускает такое число компаний в организации: {{allowed}}. Чтобы добавить ещё одну, нужна лицензия на большее число. На существующие компании это не влияет.',
+    company_limit_ended:
+      'Срок действия вашей лицензии Enterprise истёк, поэтому добавить компанию нельзя. На существующие компании это не влияет.',
+    company_limit_unconfirmed:
+      'Не удалось подтвердить лицензию, поэтому сейчас добавить компанию нельзя. На существующие компании это не влияет.',
+    record_write_denied:
+      'У вас нет доступа, чтобы изменить или удалить эту запись. Если нужно внести изменения, обратитесь к её владельцу или к администратору.',
+    approval_recall_not_submitter:
+      'Отозвать этот запрос на согласование может только тот, кто его отправил. Если запрос нужно отозвать, обратитесь к отправителю или к администратору.',
+    approval_delegation_not_delegator:
+      'Изменить это делегирование на время отсутствия может только тот, кому оно принадлежит. Чтобы прекратить его, укажите более раннее время окончания, больше ничего не меняя, или удалите его.',
+    record_owner_change_denied:
+      'У вас нет прав менять владельца этой записи. Если её нужно передать, обратитесь к администратору.',
+    record_owner_assign_denied:
+      'У вас нет прав создавать запись, владельцем которой будет кто-то другой. Оставьте владельца пустым или укажите себя либо обратитесь к администратору.',
+    record_owner_remove_denied:
+      'У вас нет прав убирать владельца этой записи. Если ей нужен другой владелец, обратитесь к администратору.',
+    record_queue_change_denied:
+      'У вас нет прав менять очередь этой записи. Если её нужно переместить, обратитесь к администратору.',
+    record_queue_assign_denied:
+      'У вас нет прав создавать запись в этой очереди. Оставьте очередь пустой или выберите ту, в которой вы состоите, либо обратитесь к администратору.',
+    record_company_change_denied:
+      'У вас нет прав переносить эту запись в другую компанию. Если её нужно перенести, обратитесь к администратору.',
+    record_company_assign_denied:
+      'Создать запись можно только в компании, к которой вы относитесь или на которую распространяются ваши права на записи этого вида. Оставьте компанию пустой или выберите другую либо обратитесь к администратору.',
+    record_company_unreached:
+      'Переносить запись можно только между компаниями, к которым вы относитесь или на которые распространяются ваши права на записи этого вида. Если её нужно перенести, обратитесь к администратору.',
+    master_record_edit_denied:
+      'Вам нужен доступ на редактирование записи «{{master}}», к которой относится эта запись. Если вам нужен доступ, обратитесь к владельцу записи «{{master}}» или к администратору.',
+    master_record_edit_denied_opaque:
+      'Вам нужен доступ на редактирование родительской записи, к которой относится эта запись. Если вам нужен доступ, обратитесь к администратору.',
+    master_record_read_denied:
+      'Вам нужен доступ на чтение записи «{{master}}», к которой относится эта запись. Если вам нужен доступ, обратитесь к владельцу записи «{{master}}» или к администратору.',
+    master_record_read_denied_opaque:
+      'Вам нужен доступ на чтение родительской записи, к которой относится эта запись. Если вам нужен доступ, обратитесь к администратору.',
+    field_edit_denied:
+      'У вас нет прав редактировать {{fields}}. Отмените эти изменения и повторите попытку или обратитесь к администратору, если вам нужен доступ.',
+    field_edit_denied_opaque:
+      'У вас нет прав редактировать одно или несколько изменённых полей. Отмените эти изменения и повторите попытку или обратитесь к администратору, если вам нужен доступ.',
+    field_label_quoted: '«{{label}}»',
+    field_label_list_separator: ', ',
+    cascade_delete_denied:
+      'Эту запись нельзя удалить: вместе с ней будут удалены связанные записи «{{dependentObject}}», а у вас нет прав на их удаление. Если вам нужен доступ, обратитесь к администратору.',
+    cascade_delete_denied_opaque:
+      'Эту запись нельзя удалить: вместе с ней будут удалены связанные записи, а у вас нет прав на их удаление. Если вам нужен доступ, обратитесь к администратору.',
+    delete_restricted:
+      'На эту запись «{{object}}» ещё ссылаются записи «{{dependentObject}}» через поле «{{field}}» (количество: {{count}}). Сначала удалите или переназначьте их.',
+    delete_restricted_required:
+      'На эту запись «{{object}}» ещё ссылаются записи «{{dependentObject}}» через поле «{{field}}» (количество: {{count}}). Это поле обязательное, и очистить его нельзя. Сначала удалите или переназначьте эти записи.',
+    delete_restricted_opaque:
+      'На эту запись «{{object}}» ещё ссылаются записи «{{dependentObject}}» через поле «{{field}}». Сначала удалите или переназначьте их.',
+    delete_restricted_required_opaque:
+      'На эту запись «{{object}}» ещё ссылаются записи «{{dependentObject}}» через поле «{{field}}». Это поле обязательное, и очистить его нельзя. Сначала удалите или переназначьте эти записи.',
+    unit_delete_primary_people_named:
+      'Для некоторых пользователей это бизнес-подразделение всё ещё основное ({{count}}): {{names}}. Сначала переведите их в другое подразделение или отключите это, не удаляя.',
+    unit_delete_primary_people:
+      'Для некоторых пользователей это бизнес-подразделение всё ещё основное (количество: {{count}}). Сначала переведите их в другое подразделение или отключите это, не удаляя.',
+    unit_delete_primary_people_opaque:
+      'Для некоторых пользователей это бизнес-подразделение всё ещё основное. Сначала переведите их в другое подразделение или отключите это, не удаляя.',
+    delete_cleanup_refused:
+      'Эту запись нельзя удалить: от неё ещё зависят записи «{{dependentObject}}». Обратитесь к администратору.',
+    delete_cleanup_refused_opaque:
+      'Эту запись нельзя удалить: от неё ещё зависят другие записи. Обратитесь к администратору.',
+    duplicate_record: 'Запись с таким значением уже существует',
+    duplicate_record_field: 'Запись с таким же значением поля «{{field}}» уже существует',
+    duplicate_record_fields: 'Запись с такими же значениями полей {{fields}} уже существует',
+    record_locked:
+      '{{object}} «{{title}}»: запись заблокирована, пока идёт согласование, и её нельзя редактировать до его завершения',
+    record_locked_unlabeled:
+      'Запись «{{title}}» заблокирована, пока идёт согласование, и её нельзя редактировать до его завершения',
+    record_locked_untitled:
+      'Эта запись «{{object}}» заблокирована, пока идёт согласование, и её нельзя редактировать до его завершения',
+    record_locked_opaque:
+      'Эта запись заблокирована, пока идёт согласование, и её нельзя редактировать до его завершения',
+    record_closed: '{{object}} «{{title}}»: в текущем статусе запись нельзя ни изменить, ни удалить, и её строки тоже',
+    record_closed_unlabeled: 'Запись «{{title}}» в текущем статусе нельзя ни изменить, ни удалить, и её строки тоже',
+    record_closed_untitled:
+      'Эту запись «{{object}}» в текущем статусе нельзя ни изменить, ни удалить, и её строки тоже',
+    record_closed_opaque: 'Эту запись в текущем статусе нельзя ни изменить, ни удалить, и её строки тоже',
+    record_closed_delete_blocked:
+      '{{object}} «{{title}}»: запись нельзя удалить. Вместе с ней была бы удалена связанная запись «{{blockingObject}}», которая заблокирована в её текущем статусе, или одна из её строк',
+    record_closed_delete_blocked_untitled:
+      'Эту запись «{{object}}» нельзя удалить. Вместе с ней была бы удалена связанная запись «{{blockingObject}}», которая заблокирована в её текущем статусе, или одна из её строк',
+    record_closed_delete_blocked_opaque:
+      'Эту запись нельзя удалить. Вместе с ней была бы удалена связанная запись, которая заблокирована в её текущем статусе, или одна из её строк',
+    record_closed_unjudged:
+      'Не удалось подтвердить, что это действие с записью всё ещё разрешено, поэтому ничего не было сделано. Если это повторяется, обратитесь к администратору.',
+    record_saved_unanswered:
+      'Запись «{{object}}» сохранена, но показать результат не удалось. Не сохраняйте её ещё раз: обновите страницу, чтобы её увидеть. Если это повторяется, обратитесь к администратору.',
+    record_saved_unanswered_opaque:
+      'Запись сохранена, но показать результат не удалось. Не сохраняйте её ещё раз: обновите страницу, чтобы её увидеть. Если это повторяется, обратитесь к администратору.',
+    record_deleted_unanswered:
+      'Запись «{{object}}» удалена, но показать результат не удалось. Удалять её ещё раз не нужно. Если это повторяется, обратитесь к администратору.',
+    record_deleted_unanswered_opaque:
+      'Запись удалена, но показать результат не удалось. Удалять её ещё раз не нужно. Если это повторяется, обратитесь к администратору.',
+    record_not_found: 'Этой записи не существует, или у вас нет к ней доступа.',
+    query_field_not_readable:
+      'Этот запрос фильтрует, сортирует или группирует по полю, к которому у вас нет доступа. Уберите это условие и повторите попытку или обратитесь к администратору, если вам нужен доступ.',
+    aggregate_field_not_readable:
+      'Этот запрос суммирует, подсчитывает или группирует поле, к которому у вас нет доступа. Уберите это поле и повторите попытку или обратитесь к администратору, если вам нужен доступ.',
+    increment_field_not_readable:
+      'Этот запрос увеличивает или уменьшает значение поля, к которому у вас нет доступа. Если вам нужен доступ, обратитесь к администратору.',
+    delegation_scope_violation:
+      'Это изменение выходит за пределы области, управление которой вам делегировано. Если его нужно внести, обратитесь к администратору.',
+    print_engine_unconfigured:
+      'Записи нельзя напечатать в файл: печать в этом развёртывании не настроена. Попросите администратора настроить её.',
+    print_engine_unavailable:
+      'Сейчас записи нельзя напечатать в файл: механизм печати не готов. Причина указана в журнале сервера.',
+    print_timed_out: 'Не удалось напечатать запись в файл за отведённое время.',
+    print_failed: 'Не удалось напечатать запись в файл из-за ошибки на сервере.',
+    print_caller_unresolved: 'Не удалось определить, кто запросил эту печать.',
+    action_forward_unavailable:
+      "Действие «{{action}}» — это действие `type: 'api'` того же источника, `target` ({{target}}) которого эта точка доступа вызывает внутри процесса, но HTTP-сервер этого развёртывания не предоставляет пути для запросов внутри процесса (IHttpServer.getRawApp). Оператору: запустите плагин HTTP-сервера, который реализует getRawApp; в обход этой точки доступа действие не выполняется.",
+    action_forward_unavailable_host:
+      "Действие «{{action}}» — это действие `type: 'api'` того же источника, `target` ({{target}}) которого эта точка доступа вызывает внутри процесса, но ядро, переданное в dispatchAction, не предоставляет пути для запросов внутри процесса (IHttpServer.getRawApp). Передайте в dispatchAction ядро, которое обслуживает вашу точку доступа HTTP: на хосте с несколькими ядрами — ядро, которое регистрирует `kernel-resolver`, вместе с `environmentId` вызова (собственное ядро среды не владеет сокетом). На одном ядре запустите плагин HTTP-сервера, который реализует getRawApp. В обход этой точки доступа действие не выполняется.",
+    action_forward_target_unnamed: 'точка доступа',
+    own_door_service_unregistered:
+      '{{door}} недоступна: в этом ядре не зарегистрирована служба {{slot}}. Её регистрирует {{producer}}.',
+    own_door_member_missing: '{{door}} недоступна: зарегистрированная служба {{slot}} не реализует {{member}}.',
+    own_door_print: 'точка доступа для печати',
+    own_door_personal_view_delete: 'точка доступа для удаления личных представлений',
+    own_door_attachment_mutate: 'точки доступа для вложений',
+    own_door_task_note_delete: 'точки доступа для удаления задач и заметок',
+    own_door_calendar_feed: 'точки доступа для подписки на календарь',
+    own_door_service_unregistered_plural:
+      '{{door}} недоступны: в этом ядре не зарегистрирована служба {{slot}}. Её регистрирует {{producer}}.',
+    own_door_member_missing_plural: '{{door}} недоступны: зарегистрированная служба {{slot}} не реализует {{member}}.',
+    comment_doors_service_unregistered:
+      'Точки доступа для комментариев недоступны: служба comments не зарегистрирована. Её регистрирует @objectstack/plugin-audit; подключите AuditPlugin в этом ядре.',
+    comment_doors_member_missing:
+      'Точки доступа для комментариев недоступны: зарегистрированная служба comments не реализует handleCommentDoor.',
+    webhook_redeliver_service_unregistered:
+      'Повторная доставка вебхуков недоступна: служба webhooks не зарегистрирована. @objectstack/plugin-webhooks регистрирует её после установки своей проверки повторных доставок, для которой нужны механизм данных и @objectstack/service-messaging; в журнале запуска указано, чего не хватает.',
+    webhook_redeliver_member_missing:
+      'Повторная доставка вебхуков недоступна: зарегистрированная служба webhooks не реализует handleRedeliver.',
+    webhook_test_service_unregistered:
+      'Тестовая отправка вебхуков недоступна: служба webhooks не зарегистрирована. @objectstack/plugin-webhooks регистрирует её после установки своей проверки повторных доставок, для которой нужны механизм данных и @objectstack/service-messaging; в журнале запуска указано, чего не хватает.',
+    webhook_test_member_missing:
+      'Тестовая отправка вебхуков недоступна: зарегистрированная служба webhooks не реализует handleTest.',
+    approvals_act_service_unregistered:
+      'Страницы решений по согласованиям недоступны: служба approvals не зарегистрирована. Чтобы они работали, зарегистрируйте @objectstack/plugin-approvals.',
+    approvals_act_member_missing:
+      'Страницы решений по согласованиям недоступны: зарегистрированная служба approvals не реализует handleActionPage.',
+    automation_hooks_service_unregistered:
+      'Входящие хуки автоматизации недоступны: служба trigger-api не зарегистрирована. Триггер входящих хуков (@objectstack/trigger-api) обслуживает этот маршрут через неё; подключите его в среде, которой принадлежит поток.',
+    automation_hooks_member_missing:
+      'Входящие хуки автоматизации недоступны: зарегистрированная служба trigger-api не реализует handleInboundHook.',
+    auth_service_unavailable:
+      'Служба аутентификации недоступна: чтобы включить аутентификацию, зарегистрируйте @objectstack/plugin-auth.',
+    i18n_service_unavailable: 'Служба i18n недоступна.',
+    mcp_server_unavailable: 'Сервер MCP недоступен.',
+    meta_layered_view_unsupported:
+      'Многослойное представление метаданных не поддерживается этой реализацией протокола.',
+    meta_save_conditions_unsupported:
+      'В протоколе этого хоста нет saveMetaItem, поэтому при сохранении он не может учесть If-Match, If-None-Match или ?mode=draft. Отправьте сохранение без них или сохраните через хост, протокол которого реализует saveMetaItem.',
+    meta_save_unsupported: 'Сохранение не поддерживается.',
+    meta_draft_listing_unsupported: 'Список черновиков не поддерживается.',
+    meta_stored_migration_unsupported: 'Перенос сохранённых метаданных не поддерживается.',
+    packages_draft_publish_unsupported: 'Публикация черновиков не поддерживается.',
+    packages_draft_discard_unsupported: 'Отмена черновиков не поддерживается.',
+    packages_commit_history_unsupported: 'История коммитов не поддерживается.',
+    packages_commit_revert_unsupported: 'Отмена коммита не поддерживается.',
+    packages_commit_rollback_unsupported: 'Возврат к более раннему коммиту не поддерживается.',
+    packages_move_in_unsupported: 'Перемещение отдельных элементов в пакет не поддерживается.',
+    packages_duplication_unsupported: 'Создание копии пакета не поддерживается.',
+    packages_customization_ensure_unsupported: 'Обеспечение пакета настроек не поддерживается.',
+    automation_connector_credentials_unsupported:
+      'Служба автоматизации этого развёртывания не поддерживает учётные данные коннекторов: она не реализует `{{member}}`, необязательный член `IAutomationService`. Ничего не было прочитано или изменено.',
+    automation_connector_connections_unsupported:
+      'Служба автоматизации этого развёртывания не поддерживает подключения коннекторов: она не реализует `{{member}}`, необязательный член `IAutomationService`. Ничего не было прочитано или изменено.',
+    automation_flow_clone_unsupported:
+      'Копирование потоков не поддерживается: копия помещается в пакет, а в этом развёртывании нет протокола метаданных, который может обеспечить пакет настроек и сохранить в него поток.',
+    automation_resume_unsupported: 'Возобновление не поддерживается.',
+    automation_run_cancel_unsupported:
+      'Служба автоматизации этого развёртывания не поддерживает отмену запуска: она не реализует `cancelRun`, необязательный член `IAutomationService`. Ни один запуск не был отменён.',
+    automation_run_restore_unsupported:
+      'Служба автоматизации этого развёртывания не поддерживает восстановление использованной приостановки: она не реализует `restoreConsumedSuspension`, необязательный член `IAutomationService`. Ни одна приостановка не была восстановлена.',
+    automation_screen_lookup_unsupported: 'Поиск экранов не поддерживается.',
+    automation_runs_list_unsupported:
+      'Служба автоматизации этого развёртывания не поддерживает список запусков потока: она не реализует `listRunsPage`, необязательный член `IAutomationService`. Запуски не были перечислены.',
+    automation_run_reads_within_unsupported:
+      'Служба автоматизации этого развёртывания не может предоставить запуски потока участнику организации: она не реализует `runReadsWithin`, необязательный член `IAutomationService`. Запуски не были прочитаны.',
+    action_activation_ledger_unsupported:
+      'Механизм данных этого развёртывания не реализует реестр включения метаданных пакетов (ADR-0126 §8), поэтому действие из пакета нельзя выключить здесь.',
+    catalog_activation_ledger_missing_on:
+      'В этом развёртывании нет реестра включения ({{table}}, ADR-0126 §4), поэтому здесь нельзя включить: {{noun}} «{{name}}».',
+    catalog_activation_ledger_missing_off:
+      'В этом развёртывании нет реестра включения ({{table}}, ADR-0126 §4), поэтому здесь нельзя выключить: {{noun}} «{{name}}».',
+    catalog_activation_noun_position: 'должность',
+    catalog_activation_noun_permission: 'набор разрешений',
+    catalog_activation_noun_sharing_rule: 'объявленное правило общего доступа',
+    catalog_activation_noun_webhook: 'объявленный вебхук',
+    catalog_activation_noun_queue: 'объявленная очередь',
+    catalog_activation_noun_assignment_rule: 'объявленное правило назначения',
+    catalog_activation_noun_agent: 'агент',
+    permission_set_clone_pair_unsupported:
+      'Набор разрешений «{{name}}» поставляется пакетом «{{packageId}}», доступным только для чтения, поэтому его копия должна храниться в парном пакете настроек, а протокол метаданных этого развёртывания не может его обеспечить.',
+    permission_set_clone_no_protocol:
+      'В этом развёртывании нет протокола метаданных, через который можно сохранить копию, поэтому скопировать набор разрешений здесь нельзя.',
+    object_default_visibility_pair_unsupported:
+      'Объект «{{name}}» поставляется пакетом «{{packageId}}», поэтому его изменённая видимость по умолчанию должна храниться в парном пакете настроек, а протокол метаданных этого развёртывания не может его обеспечить. Ничего не сохранено.',
+    permission_set_adjustment_pair_unsupported:
+      'Набор разрешений «{{name}}» поставляется пакетом «{{packageId}}», поэтому его изменение должно храниться в парном пакете настроек, а протокол метаданных этого развёртывания не может его обеспечить. Ничего не сохранено.',
+    security_audience_reopen_unsupported:
+      'Служба безопасности этого развёртывания не реализует повторное открытие отклонённого предложения по привязке аудитории, поэтому оно остаётся отклонённым.',
+    share_links_unconfigured: 'Общий доступ не настроен.',
+    capability_unavailable_install: 'Чтобы включить, установите {{package}}.',
+    capability_unavailable_unshipped:
+      'Для слота «{{slot}}» реализация не поставляется: чтобы включить его, зарегистрируйте в нём службу.',
+    capability_unavailable_ui:
+      'Предоставляется службой протокола: чтобы включить, зарегистрируйте MetadataPlugin (@objectstack/metadata-protocol).',
+    capability_unavailable_ai:
+      'Предоставляется @objectstack/service-ai в ObjectOS Cloud/Enterprise; в открытом фреймворке реализация не поставляется.',
+    capability_unavailable_search:
+      'Для слота «search» реализация не поставляется: он предназначен для отдельной поисковой системы (Elasticsearch/Meilisearch); чтобы включить его, зарегистрируйте в нём службу. Поиск по всем объектам от него не зависит: GET {basePath}/search обслуживает сам протокол, а доступен ли он на этом хосте, сообщает capabilities.search, а не этот слот.',
+    job_run_again_not_found: 'Этого фонового задания или этого его запуска больше нет.',
+    job_run_again_inactive:
+      'Задание «{{job}}» или его пакет выключены. Сначала включите их, затем запустите задание снова.',
+    job_run_again_not_loaded:
+      'Задание «{{job}}» не загружено на ответившем сервере, поэтому ничего не запущено. Повторите попытку; если это не пройдёт, обратитесь к разработчику.',
+    job_run_again_running:
+      'Задание «{{job}}» сейчас выполняется, поэтому ничего не запущено. Результат появится в запусках заданий.',
+    job_run_again_last_run_succeeded:
+      'Последний запуск задания «{{job}}» завершился успешно, поэтому запускать снова нечего.',
+    job_run_again_never_run: 'У задания «{{job}}» ещё нет завершённых запусков, поэтому запускать снова нечего.',
+    job_run_again_newer_run:
+      'У задания «{{job}}» есть более новый запуск, начатый {{startedAt}}, поэтому из этого ничего не запущено. Если и тот завершился с ошибкой, запустите задание снова из него.',
+    job_run_again_already_delivered:
+      'Задание «{{job}}» уже выполнило свою работу за этот период, поэтому снова не запущено. Ещё один запуск отправил бы всё второй раз.',
+    job_run_again_unavailable:
+      'Сервер не смог проверить запуски этого задания или записать новый, поэтому ничего не запущено. Повторите попытку позже.',
+    job_run_again_unsupported:
+      'В этом развёртывании нельзя запускать задания повторно: его служба заданий этого не поддерживает.',
+  },
+  de: {
+    permission_denied:
+      'Sie haben keine Berechtigung, diese Aktion auszuführen. Wenden Sie sich an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    docs_sign_in_required: 'Melden Sie sich an, um diese Dokumentation zu lesen.',
+    docs_permission_set_required:
+      'Diese Dokumentation können nur Personen mit einem bestimmten Berechtigungssatz lesen, und Sie haben ihn nicht.',
+    docs_capability_required:
+      'Diese Dokumentation können nur Personen mit einer bestimmten Systemberechtigung lesen, und Sie haben sie nicht.',
+    docs_permission_set_or_capability_required:
+      'Diese Dokumentation können nur Personen mit einem bestimmten Berechtigungssatz oder einer bestimmten Systemberechtigung lesen, und Sie haben keines von beiden.',
+    record_access_denied:
+      'Sie haben keinen Zugriff auf diesen Datensatz. Wenden Sie sich an dessen Eigentümer oder an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    record_change_not_allowed:
+      'Sie dürfen diesen Datensatz nicht mit den eingegebenen Werten speichern. Ändern Sie die Werte und versuchen Sie es erneut, oder wenden Sie sich an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    company_limit_one:
+      'In dieser Edition kann eine Organisation ein Unternehmen haben. Um ein weiteres hinzuzufügen, ist eine Enterprise-Lizenz erforderlich. Die vorhandenen Unternehmen sind nicht betroffen.',
+    company_limit_number:
+      'Ihre Lizenz erlaubt {{allowed}} Unternehmen pro Organisation. Um ein weiteres hinzuzufügen, ist eine Lizenz für mehr Unternehmen erforderlich. Die vorhandenen Unternehmen sind nicht betroffen.',
+    company_limit_ended:
+      'Ihre Enterprise-Lizenz ist abgelaufen, daher kann kein Unternehmen hinzugefügt werden. Die vorhandenen Unternehmen sind nicht betroffen.',
+    company_limit_unconfirmed:
+      'Die Lizenz konnte nicht bestätigt werden, daher kann derzeit kein Unternehmen hinzugefügt werden. Die vorhandenen Unternehmen sind nicht betroffen.',
+    record_write_denied:
+      'Sie haben keinen Zugriff, um diesen Datensatz zu ändern oder zu löschen. Wenden Sie sich an dessen Eigentümer oder an Ihren Administrator, wenn Sie Änderungen vornehmen müssen.',
+    approval_recall_not_submitter:
+      'Nur die Person, die diese Genehmigungsanfrage eingereicht hat, kann sie zurückziehen. Wenden Sie sich an den Einreicher oder an Ihren Administrator, wenn sie zurückgezogen werden muss.',
+    approval_delegation_not_delegator:
+      'Nur die Person, zu der diese Abwesenheitsvertretung gehört, kann sie ändern. Um sie zu beenden, legen Sie ein früheres Ende fest und ändern sonst nichts, oder löschen Sie sie.',
+    record_owner_change_denied:
+      'Sie haben keine Berechtigung, den Eigentümer dieses Datensatzes zu ändern. Wenden Sie sich an Ihren Administrator, wenn er neu zugewiesen werden muss.',
+    record_owner_assign_denied:
+      'Sie haben keine Berechtigung, einen Datensatz anzulegen, der jemand anderem gehört. Lassen Sie den Eigentümer leer oder tragen Sie sich selbst ein, oder wenden Sie sich an Ihren Administrator.',
+    record_owner_remove_denied:
+      'Sie haben keine Berechtigung, den Eigentümer dieses Datensatzes zu entfernen. Wenden Sie sich an Ihren Administrator, wenn er einen anderen Eigentümer braucht.',
+    record_queue_change_denied:
+      'Sie haben keine Berechtigung, die Warteschlange dieses Datensatzes zu ändern. Wenden Sie sich an Ihren Administrator, wenn er verschoben werden muss.',
+    record_queue_assign_denied:
+      'Sie haben keine Berechtigung, einen Datensatz in dieser Warteschlange anzulegen. Lassen Sie die Warteschlange leer oder wählen Sie eine, zu der Sie gehören, oder wenden Sie sich an Ihren Administrator.',
+    record_company_change_denied:
+      'Sie haben keine Berechtigung, diesen Datensatz in ein anderes Unternehmen zu verschieben. Wenden Sie sich an Ihren Administrator, wenn er verschoben werden muss.',
+    record_company_assign_denied:
+      'Sie können einen Datensatz nur in einem Unternehmen anlegen, zu dem Sie gehören oder das Ihre Berechtigungen für diese Art von Datensatz abdecken. Lassen Sie das Unternehmen leer oder wählen Sie ein anderes, oder wenden Sie sich an Ihren Administrator.',
+    record_company_unreached:
+      'Sie können einen Datensatz nur zwischen Unternehmen verschieben, zu denen Sie gehören oder die Ihre Berechtigungen für diese Art von Datensatz abdecken. Wenden Sie sich an Ihren Administrator, wenn er verschoben werden muss.',
+    master_record_edit_denied:
+      'Sie benötigen Bearbeitungszugriff auf den Datensatz „{{master}}“, zu dem dieser Datensatz gehört. Wenden Sie sich an den Eigentümer des Datensatzes „{{master}}“ oder an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    master_record_edit_denied_opaque:
+      'Sie benötigen Bearbeitungszugriff auf den übergeordneten Datensatz, zu dem dieser Datensatz gehört. Wenden Sie sich an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    master_record_read_denied:
+      'Sie benötigen Lesezugriff auf den Datensatz „{{master}}“, zu dem dieser Datensatz gehört. Wenden Sie sich an den Eigentümer des Datensatzes „{{master}}“ oder an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    master_record_read_denied_opaque:
+      'Sie benötigen Lesezugriff auf den übergeordneten Datensatz, zu dem dieser Datensatz gehört. Wenden Sie sich an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    field_edit_denied:
+      'Sie haben keine Berechtigung, {{fields}} zu bearbeiten. Machen Sie diese Änderungen rückgängig und versuchen Sie es erneut, oder wenden Sie sich an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    field_edit_denied_opaque:
+      'Sie haben keine Berechtigung, eines oder mehrere der geänderten Felder zu bearbeiten. Machen Sie diese Änderungen rückgängig und versuchen Sie es erneut, oder wenden Sie sich an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    field_label_quoted: '„{{label}}“',
+    field_label_list_separator: ', ',
+    cascade_delete_denied:
+      'Dieser Datensatz kann nicht gelöscht werden, weil damit auch die zugehörigen Datensätze von „{{dependentObject}}“ gelöscht würden und Sie keine Berechtigung haben, diese zu löschen. Wenden Sie sich an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    cascade_delete_denied_opaque:
+      'Dieser Datensatz kann nicht gelöscht werden, weil damit auch zugehörige Datensätze gelöscht würden und Sie keine Berechtigung haben, diese zu löschen. Wenden Sie sich an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    delete_restricted:
+      'Dieser Datensatz „{{object}}“ wird noch über „{{field}}“ referenziert (Datensätze von „{{dependentObject}}“: {{count}}). Löschen Sie diese zuerst oder weisen Sie sie neu zu.',
+    delete_restricted_required:
+      'Dieser Datensatz „{{object}}“ wird noch über „{{field}}“ referenziert (Datensätze von „{{dependentObject}}“: {{count}}). Dieses Feld ist erforderlich und kann nicht geleert werden. Löschen Sie diese Datensätze zuerst oder weisen Sie sie neu zu.',
+    delete_restricted_opaque:
+      'Dieser Datensatz „{{object}}“ wird noch von Datensätzen von „{{dependentObject}}“ über „{{field}}“ referenziert. Löschen Sie diese zuerst oder weisen Sie sie neu zu.',
+    delete_restricted_required_opaque:
+      'Dieser Datensatz „{{object}}“ wird noch von Datensätzen von „{{dependentObject}}“ über „{{field}}“ referenziert. Dieses Feld ist erforderlich und kann nicht geleert werden. Löschen Sie diese Datensätze zuerst oder weisen Sie sie neu zu.',
+    unit_delete_primary_people_named:
+      'Diese Geschäftseinheit ist noch die primäre Geschäftseinheit von {{count}} Benutzer(n): {{names}}. Ordnen Sie sie zuerst einer anderen Geschäftseinheit zu, oder deaktivieren Sie diese, statt sie zu löschen.',
+    unit_delete_primary_people:
+      'Diese Geschäftseinheit ist noch die primäre Geschäftseinheit von {{count}} Benutzer(n). Ordnen Sie sie zuerst einer anderen Geschäftseinheit zu, oder deaktivieren Sie diese, statt sie zu löschen.',
+    unit_delete_primary_people_opaque:
+      'Diese Geschäftseinheit ist noch die primäre Geschäftseinheit einiger Benutzer. Ordnen Sie sie zuerst einer anderen Geschäftseinheit zu, oder deaktivieren Sie diese, statt sie zu löschen.',
+    delete_cleanup_refused:
+      'Dieser Datensatz kann nicht gelöscht werden, weil noch Datensätze von „{{dependentObject}}“ von ihm abhängen. Wenden Sie sich an Ihren Administrator.',
+    delete_cleanup_refused_opaque:
+      'Dieser Datensatz kann nicht gelöscht werden, weil noch andere Datensätze von ihm abhängen. Wenden Sie sich an Ihren Administrator.',
+    duplicate_record: 'Ein Datensatz mit diesem Wert existiert bereits',
+    duplicate_record_field: 'Ein Datensatz mit demselben Wert für „{{field}}“ existiert bereits',
+    duplicate_record_fields: 'Ein Datensatz mit denselben Werten für {{fields}} existiert bereits',
+    record_locked:
+      '{{object}} „{{title}}“ ist gesperrt, solange eine Genehmigung läuft, und kann erst nach deren Abschluss bearbeitet werden',
+    record_locked_unlabeled:
+      '„{{title}}“ ist gesperrt, solange eine Genehmigung läuft, und kann erst nach deren Abschluss bearbeitet werden',
+    record_locked_untitled:
+      'Dieser Datensatz „{{object}}“ ist gesperrt, solange eine Genehmigung läuft, und kann erst nach deren Abschluss bearbeitet werden',
+    record_locked_opaque:
+      'Dieser Datensatz ist gesperrt, solange eine Genehmigung läuft, und kann erst nach deren Abschluss bearbeitet werden',
+    record_closed:
+      '{{object}} „{{title}}“ kann im aktuellen Status weder geändert noch gelöscht werden, und die zugehörigen Positionen auch nicht',
+    record_closed_unlabeled:
+      '„{{title}}“ kann im aktuellen Status weder geändert noch gelöscht werden, und die zugehörigen Positionen auch nicht',
+    record_closed_untitled:
+      'Dieser Datensatz „{{object}}“ kann im aktuellen Status weder geändert noch gelöscht werden, und die zugehörigen Positionen auch nicht',
+    record_closed_opaque:
+      'Dieser Datensatz kann im aktuellen Status weder geändert noch gelöscht werden, und die zugehörigen Positionen auch nicht',
+    record_closed_delete_blocked:
+      '{{object}} „{{title}}“ kann nicht gelöscht werden: Dabei würde auch ein zugehöriger Datensatz „{{blockingObject}}“, den sein aktueller Status sperrt, oder eine seiner Positionen entfernt',
+    record_closed_delete_blocked_untitled:
+      'Dieser Datensatz „{{object}}“ kann nicht gelöscht werden: Dabei würde auch ein zugehöriger Datensatz „{{blockingObject}}“, den sein aktueller Status sperrt, oder eine seiner Positionen entfernt',
+    record_closed_delete_blocked_opaque:
+      'Dieser Datensatz kann nicht gelöscht werden: Dabei würde auch ein zugehöriger Datensatz, den sein aktueller Status sperrt, oder eine seiner Positionen entfernt',
+    record_closed_unjudged:
+      'Es konnte nicht bestätigt werden, dass diese Aktion für diesen Datensatz noch erlaubt ist, daher wurde nichts ausgeführt. Wenn das wiederholt vorkommt, wenden Sie sich an Ihren Administrator.',
+    record_saved_unanswered:
+      'Der Datensatz „{{object}}“ wurde gespeichert, aber das Ergebnis konnte nicht angezeigt werden. Speichern Sie nicht noch einmal: Laden Sie neu, um ihn zu sehen. Wenn das wiederholt vorkommt, wenden Sie sich an Ihren Administrator.',
+    record_saved_unanswered_opaque:
+      'Der Datensatz wurde gespeichert, aber das Ergebnis konnte nicht angezeigt werden. Speichern Sie nicht noch einmal: Laden Sie neu, um ihn zu sehen. Wenn das wiederholt vorkommt, wenden Sie sich an Ihren Administrator.',
+    record_deleted_unanswered:
+      'Der Datensatz „{{object}}“ wurde gelöscht, aber das Ergebnis konnte nicht angezeigt werden. Sie müssen ihn nicht noch einmal löschen. Wenn das wiederholt vorkommt, wenden Sie sich an Ihren Administrator.',
+    record_deleted_unanswered_opaque:
+      'Der Datensatz wurde gelöscht, aber das Ergebnis konnte nicht angezeigt werden. Sie müssen ihn nicht noch einmal löschen. Wenn das wiederholt vorkommt, wenden Sie sich an Ihren Administrator.',
+    record_not_found: 'Dieser Datensatz existiert nicht, oder Sie haben keinen Zugriff darauf.',
+    query_field_not_readable:
+      'Diese Anfrage filtert, sortiert oder gruppiert nach einem Feld, auf das Sie keinen Zugriff haben. Entfernen Sie diese Bedingung und versuchen Sie es erneut, oder wenden Sie sich an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    aggregate_field_not_readable:
+      'Diese Anfrage summiert, zählt oder gruppiert ein Feld, auf das Sie keinen Zugriff haben. Entfernen Sie dieses Feld und versuchen Sie es erneut, oder wenden Sie sich an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    increment_field_not_readable:
+      'Diese Anfrage erhöht oder verringert den Wert eines Feldes, auf das Sie keinen Zugriff haben. Wenden Sie sich an Ihren Administrator, wenn Sie Zugriff benötigen.',
+    delegation_scope_violation:
+      'Diese Änderung liegt außerhalb des Bereichs, dessen Verwaltung Ihnen übertragen wurde. Wenden Sie sich an Ihren Administrator, wenn sie vorgenommen werden muss.',
+    print_engine_unconfigured:
+      'Datensätze können nicht in eine Datei gedruckt werden: Der Druck ist in dieser Bereitstellung nicht eingerichtet. Bitten Sie einen Administrator, ihn einzurichten.',
+    print_engine_unavailable:
+      'Datensätze können derzeit nicht in eine Datei gedruckt werden: Die Druck-Engine ist nicht bereit. Der Grund steht im Serverprotokoll.',
+    print_timed_out: 'Der Datensatz konnte nicht in der zulässigen Zeit in eine Datei gedruckt werden.',
+    print_failed: 'Der Datensatz konnte wegen eines Fehlers auf dem Server nicht in eine Datei gedruckt werden.',
+    print_caller_unresolved: 'Es konnte nicht ermittelt werden, wer diesen Druck angefordert hat.',
+    action_forward_unavailable:
+      "Die Aktion „{{action}}“ ist eine `type: 'api'`-Aktion desselben Ursprungs, deren `target` ({{target}}) dieser Endpunkt prozessintern weiterleitet, aber der HTTP-Server dieser Bereitstellung stellt keinen prozessinternen Anfrageweg bereit (IHttpServer.getRawApp). Betreiber: Betreiben Sie ein HTTP-Server-Plugin, das getRawApp implementiert; die Aktion wird nicht an diesem Endpunkt vorbei ausgeführt.",
+    action_forward_unavailable_host:
+      "Die Aktion „{{action}}“ ist eine `type: 'api'`-Aktion desselben Ursprungs, deren `target` ({{target}}) dieser Endpunkt prozessintern weiterleitet, aber der an dispatchAction übergebene Kernel stellt keinen prozessinternen Anfrageweg bereit (IHttpServer.getRawApp). Übergeben Sie dispatchAction den Kernel, der Ihren HTTP-Endpunkt bedient: auf einem Host mit mehreren Kerneln den Kernel, der `kernel-resolver` registriert, zusammen mit der `environmentId` des Aufrufs (der eigene Kernel einer Umgebung besitzt keinen Socket). Bei einem einzelnen Kernel betreiben Sie ein HTTP-Server-Plugin, das getRawApp implementiert. Die Aktion wird nicht an diesem Endpunkt vorbei ausgeführt.",
+    action_forward_target_unnamed: 'Endpunkt',
+    own_door_service_unregistered:
+      '{{door}} ist nicht verfügbar: In diesem Kernel ist kein {{slot}}-Dienst registriert. Registriert wird er von {{producer}}.',
+    own_door_member_missing:
+      '{{door}} ist nicht verfügbar: Der registrierte {{slot}}-Dienst implementiert {{member}} nicht.',
+    own_door_print: 'der Endpunkt zum Drucken',
+    own_door_personal_view_delete: 'der Endpunkt zum Löschen persönlicher Ansichten',
+    own_door_attachment_mutate: 'die Endpunkte für Anhänge',
+    own_door_task_note_delete: 'die Endpunkte zum Löschen von Aufgaben und Notizen',
+    own_door_calendar_feed: 'die Endpunkte für das Kalenderabonnement',
+    own_door_service_unregistered_plural:
+      '{{door}} sind nicht verfügbar: In diesem Kernel ist kein {{slot}}-Dienst registriert. Registriert wird er von {{producer}}.',
+    own_door_member_missing_plural:
+      '{{door}} sind nicht verfügbar: Der registrierte {{slot}}-Dienst implementiert {{member}} nicht.',
+    comment_doors_service_unregistered:
+      'Die Endpunkte für Kommentare sind nicht verfügbar: Es ist kein comments-Dienst registriert. Registriert wird er von @objectstack/plugin-audit; binden Sie AuditPlugin in diesen Kernel ein.',
+    comment_doors_member_missing:
+      'Die Endpunkte für Kommentare sind nicht verfügbar: Der registrierte comments-Dienst implementiert handleCommentDoor nicht.',
+    webhook_redeliver_service_unregistered:
+      'Die erneute Zustellung von Webhooks ist nicht verfügbar: Es ist kein webhooks-Dienst registriert. @objectstack/plugin-webhooks registriert ihn, sobald seine Prüfung für erneute Zustellungen installiert ist; dafür werden die Daten-Engine und @objectstack/service-messaging benötigt. Das Startprotokoll nennt, was davon fehlt.',
+    webhook_redeliver_member_missing:
+      'Die erneute Zustellung von Webhooks ist nicht verfügbar: Der registrierte webhooks-Dienst implementiert handleRedeliver nicht.',
+    webhook_test_service_unregistered:
+      'Der Testversand von Webhooks ist nicht verfügbar: Es ist kein webhooks-Dienst registriert. @objectstack/plugin-webhooks registriert ihn, sobald seine Prüfung für erneute Zustellungen installiert ist; dafür werden die Daten-Engine und @objectstack/service-messaging benötigt. Das Startprotokoll nennt, was davon fehlt.',
+    webhook_test_member_missing:
+      'Der Testversand von Webhooks ist nicht verfügbar: Der registrierte webhooks-Dienst implementiert handleTest nicht.',
+    approvals_act_service_unregistered:
+      'Die Seiten zum Entscheiden über Genehmigungen sind nicht verfügbar: Es ist kein approvals-Dienst registriert. Registrieren Sie @objectstack/plugin-approvals, um sie bereitzustellen.',
+    approvals_act_member_missing:
+      'Die Seiten zum Entscheiden über Genehmigungen sind nicht verfügbar: Der registrierte approvals-Dienst implementiert handleActionPage nicht.',
+    automation_hooks_service_unregistered:
+      'Eingehende Automatisierungs-Hooks sind nicht verfügbar: Es ist kein trigger-api-Dienst registriert. Der Trigger für eingehende Hooks (@objectstack/trigger-api) bedient diese Route über diesen Dienst; binden Sie ihn in die Umgebung ein, der der Flow gehört.',
+    automation_hooks_member_missing:
+      'Eingehende Automatisierungs-Hooks sind nicht verfügbar: Der registrierte trigger-api-Dienst implementiert handleInboundHook nicht.',
+    auth_service_unavailable:
+      'Der Authentifizierungsdienst ist nicht verfügbar: Registrieren Sie @objectstack/plugin-auth, um die Authentifizierung zu aktivieren.',
+    i18n_service_unavailable: 'Der i18n-Dienst ist nicht verfügbar.',
+    mcp_server_unavailable: 'Der MCP-Server ist nicht verfügbar.',
+    meta_layered_view_unsupported:
+      'Die geschichtete Metadatenansicht wird von dieser Protokollimplementierung nicht unterstützt.',
+    meta_save_conditions_unsupported:
+      'Dieser Host hat kein saveMetaItem im Protokoll und kann daher If-Match, If-None-Match oder ?mode=draft beim Speichern nicht berücksichtigen. Senden Sie das Speichern ohne diese Angaben, oder speichern Sie über einen Host, dessen Protokoll saveMetaItem implementiert.',
+    meta_save_unsupported: 'Speichern wird nicht unterstützt.',
+    meta_draft_listing_unsupported: 'Das Auflisten von Entwürfen wird nicht unterstützt.',
+    meta_stored_migration_unsupported: 'Die Migration gespeicherter Metadaten wird nicht unterstützt.',
+    packages_draft_publish_unsupported: 'Das Veröffentlichen von Entwürfen wird nicht unterstützt.',
+    packages_draft_discard_unsupported: 'Das Verwerfen von Entwürfen wird nicht unterstützt.',
+    packages_commit_history_unsupported: 'Der Commit-Verlauf wird nicht unterstützt.',
+    packages_commit_revert_unsupported: 'Das Rückgängigmachen eines Commits wird nicht unterstützt.',
+    packages_commit_rollback_unsupported: 'Das Zurücksetzen auf einen Commit wird nicht unterstützt.',
+    packages_move_in_unsupported: 'Das Verschieben loser Elemente in ein Paket wird nicht unterstützt.',
+    packages_duplication_unsupported: 'Das Duplizieren von Paketen wird nicht unterstützt.',
+    packages_customization_ensure_unsupported: 'Das Sicherstellen eines Anpassungspakets wird nicht unterstützt.',
+    automation_connector_credentials_unsupported:
+      'Connector-Zugangsdaten werden vom Automatisierungsdienst dieser Bereitstellung nicht unterstützt: Er implementiert `{{member}}`, ein optionales Mitglied von `IAutomationService`, nicht. Es wurde nichts gelesen oder geändert.',
+    automation_connector_connections_unsupported:
+      'Connector-Verbindungen werden vom Automatisierungsdienst dieser Bereitstellung nicht unterstützt: Er implementiert `{{member}}`, ein optionales Mitglied von `IAutomationService`, nicht. Es wurde nichts gelesen oder geändert.',
+    automation_flow_clone_unsupported:
+      'Das Kopieren von Flows wird nicht unterstützt: Eine Kopie wird in einem Paket abgelegt, und diese Bereitstellung hat kein Metadatenprotokoll, das ein Anpassungspaket sicherstellen und einen Flow darin speichern kann.',
+    automation_resume_unsupported: 'Das Fortsetzen wird nicht unterstützt.',
+    automation_run_cancel_unsupported:
+      'Das Abbrechen eines Laufs wird vom Automatisierungsdienst dieser Bereitstellung nicht unterstützt: Er implementiert `cancelRun`, ein optionales Mitglied von `IAutomationService`, nicht. Es wurde kein Lauf abgebrochen.',
+    automation_run_restore_unsupported:
+      'Das Wiederherstellen einer verbrauchten Unterbrechung wird vom Automatisierungsdienst dieser Bereitstellung nicht unterstützt: Er implementiert `restoreConsumedSuspension`, ein optionales Mitglied von `IAutomationService`, nicht. Es wurde keine Unterbrechung wiederhergestellt.',
+    automation_screen_lookup_unsupported: 'Das Abrufen von Bildschirmen wird nicht unterstützt.',
+    automation_runs_list_unsupported:
+      'Das Auflisten der Läufe eines Flows wird vom Automatisierungsdienst dieser Bereitstellung nicht unterstützt: Er implementiert `listRunsPage`, ein optionales Mitglied von `IAutomationService`, nicht. Es wurden keine Läufe aufgelistet.',
+    automation_run_reads_within_unsupported:
+      'Der Automatisierungsdienst dieser Bereitstellung kann einem Mitglied einer Organisation die Läufe eines Flows nicht bereitstellen: Er implementiert `runReadsWithin`, ein optionales Mitglied von `IAutomationService`, nicht. Es wurden keine Läufe gelesen.',
+    action_activation_ledger_unsupported:
+      'Die Daten-Engine dieser Bereitstellung implementiert das Aktivierungsverzeichnis für Paket-Metadaten (ADR-0126 §8) nicht, daher kann eine Aktion aus einem Paket hier nicht ausgeschaltet werden.',
+    catalog_activation_ledger_missing_on:
+      'Diese Bereitstellung hat kein Aktivierungsverzeichnis ({{table}}, ADR-0126 §4), daher kann Folgendes hier nicht eingeschaltet werden: {{noun}} „{{name}}“.',
+    catalog_activation_ledger_missing_off:
+      'Diese Bereitstellung hat kein Aktivierungsverzeichnis ({{table}}, ADR-0126 §4), daher kann Folgendes hier nicht ausgeschaltet werden: {{noun}} „{{name}}“.',
+    catalog_activation_noun_position: 'Position',
+    catalog_activation_noun_permission: 'Berechtigungssatz',
+    catalog_activation_noun_sharing_rule: 'deklarierte Freigaberegel',
+    catalog_activation_noun_webhook: 'deklarierter Webhook',
+    catalog_activation_noun_queue: 'deklarierte Warteschlange',
+    catalog_activation_noun_assignment_rule: 'deklarierte Zuweisungsregel',
+    catalog_activation_noun_agent: 'KI-Agent',
+    permission_set_clone_pair_unsupported:
+      'Der Berechtigungssatz „{{name}}“ stammt aus dem schreibgeschützten Paket „{{packageId}}“, daher gehört seine Kopie in das zugehörige Anpassungspaket, und das Metadatenprotokoll dieser Bereitstellung kann keines sicherstellen.',
+    permission_set_clone_no_protocol:
+      'Diese Bereitstellung hat kein Metadatenprotokoll, über das die Kopie gespeichert werden könnte, daher kann ein Berechtigungssatz hier nicht kopiert werden.',
+    object_default_visibility_pair_unsupported:
+      'Das Objekt „{{name}}“ stammt aus dem Paket „{{packageId}}“, daher gehört seine angepasste Standardsichtbarkeit in das zugehörige Anpassungspaket, und das Metadatenprotokoll dieser Bereitstellung kann keines sicherstellen. Es wurde nichts gespeichert.',
+    permission_set_adjustment_pair_unsupported:
+      'Der Berechtigungssatz „{{name}}“ stammt aus dem Paket „{{packageId}}“, daher gehört seine Anpassung in das zugehörige Anpassungspaket, und das Metadatenprotokoll dieser Bereitstellung kann keines sicherstellen. Es wurde nichts gespeichert.',
+    security_audience_reopen_unsupported:
+      'Der Sicherheitsdienst dieser Bereitstellung implementiert das erneute Öffnen eines verworfenen Vorschlags zur Zielgruppenbindung nicht, daher bleibt er verworfen.',
+    share_links_unconfigured: 'Die Freigabe ist nicht konfiguriert.',
+    capability_unavailable_install: 'Installieren Sie {{package}}, um dies zu aktivieren.',
+    capability_unavailable_unshipped:
+      'Für den Slot „{{slot}}“ wird keine Implementierung mitgeliefert: Registrieren Sie dort einen Dienst, um ihn zu aktivieren.',
+    capability_unavailable_ui:
+      'Wird vom Protokolldienst bereitgestellt: Registrieren Sie MetadataPlugin (@objectstack/metadata-protocol), um dies zu aktivieren.',
+    capability_unavailable_ai:
+      'Wird von @objectstack/service-ai in ObjectOS Cloud/Enterprise bereitgestellt; im offenen Framework wird keine Implementierung mitgeliefert.',
+    capability_unavailable_search:
+      'Für den Slot „search“ wird keine Implementierung mitgeliefert: Er ist für eine eigene Suchmaschine (Elasticsearch/Meilisearch) vorgesehen; registrieren Sie dort einen Dienst, um ihn zu aktivieren. Die objektübergreifende Suche hängt nicht davon ab: GET {basePath}/search bedient das Protokoll selbst, und ob sie auf diesem Host verfügbar ist, meldet capabilities.search und nicht dieser Slot.',
+    job_run_again_not_found: 'Dieser Hintergrundjob oder diese Ausführung existiert nicht mehr.',
+    job_run_again_inactive:
+      '„{{job}}“ oder das zugehörige Paket ist ausgeschaltet. Schalten Sie es zuerst ein und führen Sie den Job dann erneut aus.',
+    job_run_again_not_loaded:
+      '„{{job}}“ ist auf dem Server, der geantwortet hat, nicht geladen, daher wurde nichts gestartet. Versuchen Sie es erneut; wenn es so bleibt, wenden Sie sich an einen Entwickler.',
+    job_run_again_running:
+      '„{{job}}“ wird gerade ausgeführt, daher wurde nichts gestartet. Das Ergebnis erscheint in den Jobausführungen.',
+    job_run_again_last_run_succeeded:
+      'Die letzte Ausführung von „{{job}}“ war erfolgreich, daher gibt es nichts erneut auszuführen.',
+    job_run_again_never_run:
+      '„{{job}}“ hat noch keine abgeschlossene Ausführung, daher gibt es nichts erneut auszuführen.',
+    job_run_again_newer_run:
+      '„{{job}}“ hat eine neuere Ausführung, gestartet {{startedAt}}, daher wurde von dieser aus nichts gestartet. Wenn auch jene fehlgeschlagen ist, führen Sie den Job von dort erneut aus.',
+    job_run_again_already_delivered:
+      '„{{job}}“ hat seine Arbeit für diesen Zeitraum bereits erledigt und wurde daher nicht erneut ausgeführt. Eine weitere Ausführung würde alles ein zweites Mal senden.',
+    job_run_again_unavailable:
+      'Der Server konnte die Ausführungen dieses Jobs nicht prüfen oder keine neue erfassen, daher wurde nichts gestartet. Versuchen Sie es später erneut.',
+    job_run_again_unsupported:
+      'Jobs können in dieser Bereitstellung nicht erneut ausgeführt werden: Der Jobdienst unterstützt es nicht.',
+  },
+  ko: {
+    permission_denied: '이 작업을 수행할 권한이 없습니다. 액세스가 필요하면 관리자에게 문의하세요.',
+    docs_sign_in_required: '이 문서를 읽으려면 로그인하세요.',
+    docs_permission_set_required: '이 문서는 특정 권한 세트가 있는 사람만 읽을 수 있으며, 귀하에게는 그 권한 세트가 없습니다.',
+    docs_capability_required: '이 문서는 특정 시스템 권한이 있는 사람만 읽을 수 있으며, 귀하에게는 그 시스템 권한이 없습니다.',
+    docs_permission_set_or_capability_required: '이 문서는 특정 권한 세트나 시스템 권한이 있는 사람만 읽을 수 있으며, 귀하에게는 둘 다 없습니다.',
+    record_access_denied: '이 레코드에 대한 액세스 권한이 없습니다. 액세스가 필요하면 레코드 소유자나 관리자에게 문의하세요.',
+    record_change_not_allowed: '입력한 값으로는 이 레코드를 저장할 수 없습니다. 값을 바꿔 다시 시도하거나, 액세스가 필요하면 관리자에게 문의하세요.',
+    company_limit_one: '이 에디션에서는 조직마다 회사를 하나만 둘 수 있습니다. 회사를 더 추가하려면 Enterprise 라이선스가 필요합니다. 기존 회사에는 영향이 없습니다.',
+    company_limit_number:
+      '현재 라이선스로는 조직마다 회사를 {{allowed}}개까지 둘 수 있습니다. 더 추가하려면 더 많은 회사를 허용하는 라이선스가 필요합니다. 기존 회사에는 영향이 없습니다.',
+    company_limit_ended: 'Enterprise 라이선스가 만료되어 회사를 추가할 수 없습니다. 기존 회사에는 영향이 없습니다.',
+    company_limit_unconfirmed: '라이선스를 확인할 수 없어 지금은 회사를 추가할 수 없습니다. 기존 회사에는 영향이 없습니다.',
+    record_write_denied: '이 레코드를 변경하거나 삭제할 액세스 권한이 없습니다. 변경이 필요하면 레코드 소유자나 관리자에게 문의하세요.',
+    approval_recall_not_submitter: '이 승인 요청은 제출한 사람만 회수할 수 있습니다. 회수가 필요하면 제출자나 관리자에게 문의하세요.',
+    approval_delegation_not_delegator: '이 부재 위임은 위임한 본인만 변경할 수 있습니다. 중지하려면 다른 내용은 바꾸지 말고 종료 시각만 앞당기거나 위임을 삭제하세요.',
+    record_owner_change_denied: '이 레코드의 소유자를 변경할 권한이 없습니다. 재할당이 필요하면 관리자에게 문의하세요.',
+    record_owner_assign_denied: '다른 사람이 소유하는 레코드를 만들 권한이 없습니다. 소유자를 비워 두거나 본인으로 지정하거나, 관리자에게 문의하세요.',
+    record_owner_remove_denied: '이 레코드의 소유자를 제거할 권한이 없습니다. 다른 소유자가 필요하면 관리자에게 문의하세요.',
+    record_queue_change_denied: '이 레코드가 속한 대기열을 변경할 권한이 없습니다. 옮겨야 하면 관리자에게 문의하세요.',
+    record_queue_assign_denied: '해당 대기열에 레코드를 만들 권한이 없습니다. 대기열을 비워 두거나 본인이 속한 대기열을 선택하거나, 관리자에게 문의하세요.',
+    record_company_change_denied: '이 레코드를 다른 회사로 옮길 권한이 없습니다. 옮겨야 하면 관리자에게 문의하세요.',
+    record_company_assign_denied:
+      '레코드는 본인이 속한 회사나, 이 종류의 레코드에 대한 권한이 적용되는 회사에만 만들 수 있습니다. 회사를 비워 두거나 다른 회사를 선택하거나, 관리자에게 문의하세요.',
+    record_company_unreached: '레코드는 본인이 속한 회사나, 이 종류의 레코드에 대한 권한이 적용되는 회사 사이에서만 옮길 수 있습니다. 옮겨야 하면 관리자에게 문의하세요.',
+    master_record_edit_denied:
+      '이 레코드가 속한 “{{master}}” 레코드의 편집 권한이 필요합니다. 액세스가 필요하면 해당 “{{master}}” 레코드의 소유자나 관리자에게 문의하세요.',
+    master_record_edit_denied_opaque: '이 레코드가 속한 상위 레코드의 편집 권한이 필요합니다. 액세스가 필요하면 관리자에게 문의하세요.',
+    master_record_read_denied:
+      '이 레코드가 속한 “{{master}}” 레코드의 읽기 권한이 필요합니다. 액세스가 필요하면 해당 “{{master}}” 레코드의 소유자나 관리자에게 문의하세요.',
+    master_record_read_denied_opaque: '이 레코드가 속한 상위 레코드의 읽기 권한이 필요합니다. 액세스가 필요하면 관리자에게 문의하세요.',
+    field_edit_denied: '{{fields}}을(를) 편집할 권한이 없습니다. 해당 변경을 되돌린 뒤 다시 시도하거나, 액세스가 필요하면 관리자에게 문의하세요.',
+    field_edit_denied_opaque: '변경한 필드 중 하나 이상을 편집할 권한이 없습니다. 해당 변경을 되돌린 뒤 다시 시도하거나, 액세스가 필요하면 관리자에게 문의하세요.',
+    field_label_quoted: '“{{label}}”',
+    field_label_list_separator: ', ',
+    cascade_delete_denied:
+      '이 레코드를 삭제할 수 없습니다. 관련 “{{dependentObject}}” 레코드도 함께 삭제되는데, 이를 삭제할 권한이 없습니다. 액세스가 필요하면 관리자에게 문의하세요.',
+    cascade_delete_denied_opaque: '이 레코드를 삭제할 수 없습니다. 관련 레코드도 함께 삭제되는데, 이를 삭제할 권한이 없습니다. 액세스가 필요하면 관리자에게 문의하세요.',
+    delete_restricted:
+      '“{{dependentObject}}” 레코드 {{count}}개가 “{{field}}” 필드로 이 “{{object}}” 레코드를 아직 참조하고 있습니다. 먼저 해당 레코드를 삭제하거나 재할당하세요.',
+    delete_restricted_required:
+      '“{{dependentObject}}” 레코드 {{count}}개가 “{{field}}” 필드로 이 “{{object}}” 레코드를 아직 참조하고 있습니다. 이 필드는 필수라서 비울 수 없습니다. 먼저 해당 레코드를 삭제하거나 재할당하세요.',
+    delete_restricted_opaque:
+      '“{{dependentObject}}” 레코드가 “{{field}}” 필드로 이 “{{object}}” 레코드를 아직 참조하고 있습니다. 먼저 해당 레코드를 삭제하거나 재할당하세요.',
+    delete_restricted_required_opaque:
+      '“{{dependentObject}}” 레코드가 “{{field}}” 필드로 이 “{{object}}” 레코드를 아직 참조하고 있습니다. 이 필드는 필수라서 비울 수 없습니다. 먼저 해당 레코드를 삭제하거나 재할당하세요.',
+    unit_delete_primary_people_named:
+      '이 사업부를 주 사업부로 둔 사용자가 아직 {{count}}명 있습니다: {{names}}. 먼저 이들을 다른 사업부로 옮기거나, 삭제하는 대신 이 사업부를 비활성화하세요.',
+    unit_delete_primary_people: '이 사업부를 주 사업부로 둔 사용자가 아직 {{count}}명 있습니다. 먼저 이들을 다른 사업부로 옮기거나, 삭제하는 대신 이 사업부를 비활성화하세요.',
+    unit_delete_primary_people_opaque: '이 사업부를 주 사업부로 둔 사용자가 아직 있습니다. 먼저 이들을 다른 사업부로 옮기거나, 삭제하는 대신 이 사업부를 비활성화하세요.',
+    delete_cleanup_refused: '“{{dependentObject}}” 레코드가 아직 이 레코드에 의존하고 있어 삭제할 수 없습니다. 관리자에게 문의하세요.',
+    delete_cleanup_refused_opaque: '다른 레코드가 아직 이 레코드에 의존하고 있어 삭제할 수 없습니다. 관리자에게 문의하세요.',
+    duplicate_record: '이 값을 가진 레코드가 이미 있습니다',
+    duplicate_record_field: '“{{field}}” 값이 같은 레코드가 이미 있습니다',
+    duplicate_record_fields: '{{fields}} 값이 모두 같은 레코드가 이미 있습니다',
+    record_locked: '{{object}} “{{title}}”은(는) 승인이 진행 중이어서 잠겨 있으며, 승인이 끝날 때까지 편집할 수 없습니다',
+    record_locked_unlabeled: '“{{title}}”은(는) 승인이 진행 중이어서 잠겨 있으며, 승인이 끝날 때까지 편집할 수 없습니다',
+    record_locked_untitled: '이 “{{object}}” 레코드는 승인이 진행 중이어서 잠겨 있으며, 승인이 끝날 때까지 편집할 수 없습니다',
+    record_locked_opaque: '이 레코드는 승인이 진행 중이어서 잠겨 있으며, 승인이 끝날 때까지 편집할 수 없습니다',
+    record_closed: '{{object}} “{{title}}”은(는) 현재 상태에서 변경하거나 삭제할 수 없으며, 라인 항목도 마찬가지입니다',
+    record_closed_unlabeled: '“{{title}}”은(는) 현재 상태에서 변경하거나 삭제할 수 없으며, 라인 항목도 마찬가지입니다',
+    record_closed_untitled: '이 “{{object}}” 레코드는 현재 상태에서 변경하거나 삭제할 수 없으며, 라인 항목도 마찬가지입니다',
+    record_closed_opaque: '이 레코드는 현재 상태에서 변경하거나 삭제할 수 없으며, 라인 항목도 마찬가지입니다',
+    record_closed_delete_blocked:
+      '{{object}} “{{title}}”을(를) 삭제할 수 없습니다. 삭제하면 현재 상태 때문에 잠긴 관련 “{{blockingObject}}” 레코드나 그 라인 항목도 함께 삭제됩니다',
+    record_closed_delete_blocked_untitled:
+      '이 “{{object}}” 레코드를 삭제할 수 없습니다. 삭제하면 현재 상태 때문에 잠긴 관련 “{{blockingObject}}” 레코드나 그 라인 항목도 함께 삭제됩니다',
+    record_closed_delete_blocked_opaque: '이 레코드를 삭제할 수 없습니다. 삭제하면 현재 상태 때문에 잠긴 관련 레코드나 그 라인 항목도 함께 삭제됩니다',
+    record_closed_unjudged: '이 레코드에 이 작업이 아직 허용되는지 확인할 수 없어 아무 작업도 하지 않았습니다. 계속 발생하면 관리자에게 문의하세요.',
+    record_saved_unanswered: '“{{object}}” 레코드가 저장되었지만 결과를 표시할 수 없습니다. 다시 저장하지 말고 새로 고쳐 확인하세요. 계속 발생하면 관리자에게 문의하세요.',
+    record_saved_unanswered_opaque: '레코드가 저장되었지만 결과를 표시할 수 없습니다. 다시 저장하지 말고 새로 고쳐 확인하세요. 계속 발생하면 관리자에게 문의하세요.',
+    record_deleted_unanswered: '“{{object}}” 레코드가 삭제되었지만 결과를 표시할 수 없습니다. 다시 삭제할 필요는 없습니다. 계속 발생하면 관리자에게 문의하세요.',
+    record_deleted_unanswered_opaque: '레코드가 삭제되었지만 결과를 표시할 수 없습니다. 다시 삭제할 필요는 없습니다. 계속 발생하면 관리자에게 문의하세요.',
+    record_not_found: '이 레코드가 없거나, 레코드에 대한 액세스 권한이 없습니다.',
+    query_field_not_readable: '이 요청은 액세스 권한이 없는 필드로 필터링, 정렬 또는 그룹화합니다. 해당 조건을 제거한 뒤 다시 시도하거나, 액세스가 필요하면 관리자에게 문의하세요.',
+    aggregate_field_not_readable:
+      '이 요청은 액세스 권한이 없는 필드를 합산하거나 개수를 세거나 그룹화합니다. 해당 필드를 제거한 뒤 다시 시도하거나, 액세스가 필요하면 관리자에게 문의하세요.',
+    increment_field_not_readable: '이 요청은 액세스 권한이 없는 필드의 값을 늘리거나 줄입니다. 액세스가 필요하면 관리자에게 문의하세요.',
+    delegation_scope_violation: '이 변경은 관리하도록 위임받은 범위를 벗어납니다. 변경이 필요하면 관리자에게 문의하세요.',
+    print_engine_unconfigured: '레코드를 파일로 인쇄할 수 없습니다. 이 배포에는 인쇄가 설정되어 있지 않습니다. 관리자에게 설정을 요청하세요.',
+    print_engine_unavailable: '지금은 레코드를 파일로 인쇄할 수 없습니다. 인쇄 엔진이 준비되지 않았습니다. 이유는 서버 로그에 기록되어 있습니다.',
+    print_timed_out: '허용된 시간 안에 레코드를 파일로 인쇄하지 못했습니다.',
+    print_failed: '서버 오류로 레코드를 파일로 인쇄하지 못했습니다.',
+    print_caller_unresolved: '이 인쇄를 요청한 사용자를 확인할 수 없습니다.',
+    action_forward_unavailable:
+      "“{{action}}” 액션은 동일 출처의 `type: 'api'` 액션이며, 이 엔드포인트가 프로세스 안에서 해당 `target`({{target}})으로 전달합니다. 그러나 이 배포의 HTTP 서버는 프로세스 내 요청 경로(IHttpServer.getRawApp)를 제공하지 않습니다. 운영자: getRawApp을 구현한 HTTP 서버 플러그인을 실행하세요. 이 엔드포인트를 우회해 액션을 실행하지 않습니다.",
+    action_forward_unavailable_host:
+      "“{{action}}” 액션은 동일 출처의 `type: 'api'` 액션이며, 이 엔드포인트가 프로세스 안에서 해당 `target`({{target}})으로 전달합니다. 그러나 dispatchAction에 전달된 커널은 프로세스 내 요청 경로(IHttpServer.getRawApp)를 제공하지 않습니다. HTTP 엔드포인트를 제공하는 커널을 dispatchAction에 전달하세요. 커널이 여러 개인 호스트에서는 `kernel-resolver`를 등록한 커널을 호출의 `environmentId`와 함께 전달합니다(환경 자체의 커널에는 소켓이 없습니다). 커널이 하나이면 getRawApp을 구현한 HTTP 서버 플러그인을 실행하세요. 이 엔드포인트를 우회해 액션을 실행하지 않습니다.",
+    action_forward_target_unnamed: '엔드포인트',
+    own_door_service_unregistered:
+      '{{door}}를 사용할 수 없습니다. 이 커널에 {{slot}} 서비스가 등록되어 있지 않습니다. 이 서비스는 {{producer}}에서 등록합니다.',
+    own_door_member_missing: '{{door}}를 사용할 수 없습니다. 등록된 {{slot}} 서비스가 {{member}}을(를) 구현하지 않습니다.',
+    own_door_print: '인쇄 엔드포인트',
+    own_door_personal_view_delete: '개인 뷰 삭제 엔드포인트',
+    own_door_attachment_mutate: '첨부 파일 엔드포인트',
+    own_door_task_note_delete: '작업 및 메모 삭제 엔드포인트',
+    own_door_calendar_feed: '캘린더 구독 엔드포인트',
+    own_door_service_unregistered_plural:
+      '{{door}}를 사용할 수 없습니다. 이 커널에 {{slot}} 서비스가 등록되어 있지 않습니다. 이 서비스는 {{producer}}에서 등록합니다.',
+    own_door_member_missing_plural: '{{door}}를 사용할 수 없습니다. 등록된 {{slot}} 서비스가 {{member}}을(를) 구현하지 않습니다.',
+    comment_doors_service_unregistered:
+      '댓글 엔드포인트를 사용할 수 없습니다. comments 서비스가 등록되어 있지 않습니다. 이 서비스는 @objectstack/plugin-audit에서 등록합니다. 이 커널에 AuditPlugin을 구성하세요.',
+    comment_doors_member_missing: '댓글 엔드포인트를 사용할 수 없습니다. 등록된 comments 서비스가 handleCommentDoor를 구현하지 않습니다.',
+    webhook_redeliver_service_unregistered:
+      '웹훅 재전송을 사용할 수 없습니다. webhooks 서비스가 등록되어 있지 않습니다. @objectstack/plugin-webhooks는 재전송 검사를 설치한 뒤 이 서비스를 등록하며, 이를 위해 데이터 엔진과 @objectstack/service-messaging이 필요합니다. 빠진 항목은 시작 로그에 표시됩니다.',
+    webhook_redeliver_member_missing: '웹훅 재전송을 사용할 수 없습니다. 등록된 webhooks 서비스가 handleRedeliver를 구현하지 않습니다.',
+    webhook_test_service_unregistered:
+      '웹훅 테스트 전송을 사용할 수 없습니다. webhooks 서비스가 등록되어 있지 않습니다. @objectstack/plugin-webhooks는 재전송 검사를 설치한 뒤 이 서비스를 등록하며, 이를 위해 데이터 엔진과 @objectstack/service-messaging이 필요합니다. 빠진 항목은 시작 로그에 표시됩니다.',
+    webhook_test_member_missing: '웹훅 테스트 전송을 사용할 수 없습니다. 등록된 webhooks 서비스가 handleTest를 구현하지 않습니다.',
+    approvals_act_service_unregistered:
+      '승인 처리 페이지를 사용할 수 없습니다. approvals 서비스가 등록되어 있지 않습니다. 이 페이지를 제공하려면 @objectstack/plugin-approvals를 등록하세요.',
+    approvals_act_member_missing: '승인 처리 페이지를 사용할 수 없습니다. 등록된 approvals 서비스가 handleActionPage를 구현하지 않습니다.',
+    automation_hooks_service_unregistered:
+      '인바운드 자동화 훅을 사용할 수 없습니다. trigger-api 서비스가 등록되어 있지 않습니다. 인바운드 훅 트리거(@objectstack/trigger-api)가 이 서비스를 통해 이 경로를 제공합니다. 플로우를 소유한 환경에 구성하세요.',
+    automation_hooks_member_missing: '인바운드 자동화 훅을 사용할 수 없습니다. 등록된 trigger-api 서비스가 handleInboundHook을 구현하지 않습니다.',
+    auth_service_unavailable: '인증 서비스를 사용할 수 없습니다. 인증을 사용하려면 @objectstack/plugin-auth를 등록하세요.',
+    i18n_service_unavailable: 'i18n 서비스를 사용할 수 없습니다.',
+    mcp_server_unavailable: 'MCP 서버를 사용할 수 없습니다.',
+    meta_layered_view_unsupported: '현재 프로토콜 구현은 계층별 메타데이터 보기를 지원하지 않습니다.',
+    meta_save_conditions_unsupported:
+      '이 호스트의 프로토콜에는 saveMetaItem이 없어 저장할 때 If-Match, If-None-Match 또는 ?mode=draft를 따를 수 없습니다. 이 조건 없이 저장을 보내거나, 프로토콜이 saveMetaItem을 구현한 호스트를 통해 저장하세요.',
+    meta_save_unsupported: '저장은 지원되지 않습니다.',
+    meta_draft_listing_unsupported: '초안 목록은 지원되지 않습니다.',
+    meta_stored_migration_unsupported: '저장된 메타데이터의 마이그레이션은 지원되지 않습니다.',
+    packages_draft_publish_unsupported: '초안 게시는 지원되지 않습니다.',
+    packages_draft_discard_unsupported: '초안 버리기는 지원되지 않습니다.',
+    packages_commit_history_unsupported: '커밋 기록은 지원되지 않습니다.',
+    packages_commit_revert_unsupported: '커밋 되돌리기는 지원되지 않습니다.',
+    packages_commit_rollback_unsupported: '이전 커밋으로의 롤백은 지원되지 않습니다.',
+    packages_move_in_unsupported: '패키지에 속하지 않은 항목을 패키지로 옮기는 기능은 지원되지 않습니다.',
+    packages_duplication_unsupported: '패키지 복제는 지원되지 않습니다.',
+    packages_customization_ensure_unsupported: '사용자 지정 패키지 확보는 지원되지 않습니다.',
+    automation_connector_credentials_unsupported:
+      '이 배포의 자동화 서비스는 커넥터 자격 증명을 지원하지 않습니다. `IAutomationService`의 선택적 멤버 `{{member}}`을(를) 구현하지 않습니다. 읽거나 변경한 내용은 없습니다.',
+    automation_connector_connections_unsupported:
+      '이 배포의 자동화 서비스는 커넥터 연결을 지원하지 않습니다. `IAutomationService`의 선택적 멤버 `{{member}}`을(를) 구현하지 않습니다. 읽거나 변경한 내용은 없습니다.',
+    automation_flow_clone_unsupported:
+      '플로우 복사는 지원되지 않습니다. 사본은 패키지에 저장되는데, 이 배포에는 사용자 지정 패키지를 확보하고 그 안에 플로우를 저장할 수 있는 메타데이터 프로토콜이 없습니다.',
+    automation_resume_unsupported: '재개는 지원되지 않습니다.',
+    automation_run_cancel_unsupported:
+      '이 배포의 자동화 서비스는 실행 취소를 지원하지 않습니다. `IAutomationService`의 선택적 멤버 `cancelRun`을 구현하지 않습니다. 취소된 실행은 없습니다.',
+    automation_run_restore_unsupported:
+      '이 배포의 자동화 서비스는 이미 사용된 일시 중단의 복원을 지원하지 않습니다. `IAutomationService`의 선택적 멤버 `restoreConsumedSuspension`을 구현하지 않습니다. 복원된 일시 중단은 없습니다.',
+    automation_screen_lookup_unsupported: '화면 조회는 지원되지 않습니다.',
+    automation_runs_list_unsupported:
+      '이 배포의 자동화 서비스는 플로우 실행 목록을 지원하지 않습니다. `IAutomationService`의 선택적 멤버 `listRunsPage`를 구현하지 않습니다. 나열된 실행은 없습니다.',
+    automation_run_reads_within_unsupported:
+      '이 배포의 자동화 서비스는 조직 구성원에게 플로우 실행을 제공할 수 없습니다. `IAutomationService`의 선택적 멤버 `runReadsWithin`을 구현하지 않습니다. 읽은 실행은 없습니다.',
+    action_activation_ledger_unsupported:
+      '이 배포의 데이터 엔진은 패키지 메타데이터의 활성화 대장(ADR-0126 §8)을 구현하지 않으므로, 패키지의 액션을 여기서 끌 수 없습니다.',
+    catalog_activation_ledger_missing_on:
+      '이 배포에는 활성화 대장({{table}}, ADR-0126 §4)이 없어 {{noun}} “{{name}}”을(를) 여기서 켤 수 없습니다.',
+    catalog_activation_ledger_missing_off:
+      '이 배포에는 활성화 대장({{table}}, ADR-0126 §4)이 없어 {{noun}} “{{name}}”을(를) 여기서 끌 수 없습니다.',
+    catalog_activation_noun_position: '직위',
+    catalog_activation_noun_permission: '권한 세트',
+    catalog_activation_noun_sharing_rule: '선언된 공유 규칙',
+    catalog_activation_noun_webhook: '선언된 웹훅',
+    catalog_activation_noun_queue: '선언된 대기열',
+    catalog_activation_noun_assignment_rule: '선언된 배정 규칙',
+    catalog_activation_noun_agent: '에이전트',
+    permission_set_clone_pair_unsupported:
+      '권한 세트 “{{name}}”은(는) 읽기 전용 패키지 “{{packageId}}”에서 제공하므로 사본은 해당 패키지와 짝을 이루는 사용자 지정 패키지에 저장해야 합니다. 그러나 이 배포의 메타데이터 프로토콜은 그 패키지를 확보할 수 없습니다.',
+    permission_set_clone_no_protocol: '이 배포에는 사본을 저장할 메타데이터 프로토콜이 없어 여기서 권한 세트를 복사할 수 없습니다.',
+    object_default_visibility_pair_unsupported:
+      '오브젝트 “{{name}}”은(는) 패키지 “{{packageId}}”에서 제공하므로 조정한 기본 공개 범위는 해당 패키지와 짝을 이루는 사용자 지정 패키지에 저장해야 합니다. 그러나 이 배포의 메타데이터 프로토콜은 그 패키지를 확보할 수 없습니다. 저장된 내용은 없습니다.',
+    permission_set_adjustment_pair_unsupported:
+      '권한 세트 “{{name}}”은(는) 패키지 “{{packageId}}”에서 제공하므로 조정 내용은 해당 패키지와 짝을 이루는 사용자 지정 패키지에 저장해야 합니다. 그러나 이 배포의 메타데이터 프로토콜은 그 패키지를 확보할 수 없습니다. 저장된 내용은 없습니다.',
+    security_audience_reopen_unsupported: '이 배포의 보안 서비스는 닫은 대상 연결 제안을 다시 여는 기능을 구현하지 않으므로 제안은 닫힌 상태로 유지됩니다.',
+    share_links_unconfigured: '공유가 구성되어 있지 않습니다.',
+    capability_unavailable_install: '사용하려면 {{package}}을(를) 설치하세요.',
+    capability_unavailable_unshipped: '“{{slot}}” 슬롯에는 기본 제공 구현이 없습니다. 사용하려면 이 슬롯에 서비스를 등록하세요.',
+    capability_unavailable_ui: '프로토콜 서비스에서 제공합니다. 사용하려면 MetadataPlugin(@objectstack/metadata-protocol)을 등록하세요.',
+    capability_unavailable_ai: 'ObjectOS Cloud/Enterprise의 @objectstack/service-ai에서 제공합니다. 오픈 프레임워크에는 기본 제공 구현이 없습니다.',
+    capability_unavailable_search:
+      '“search” 슬롯에는 기본 제공 구현이 없습니다. 이 슬롯은 전용 검색 엔진(Elasticsearch/Meilisearch)을 위한 것이며, 사용하려면 이 슬롯에 서비스를 등록하세요. 오브젝트 간 검색은 이 슬롯에 의존하지 않습니다. GET {basePath}/search는 프로토콜이 직접 제공하며, 이 호스트에서 제공되는지는 이 슬롯이 아니라 capabilities.search가 알려 줍니다.',
+    job_run_again_not_found: '이 백그라운드 작업이나 이 실행은 더 이상 존재하지 않습니다.',
+    job_run_again_inactive: '“{{job}}” 또는 해당 패키지가 꺼져 있습니다. 먼저 켠 다음 다시 실행하세요.',
+    job_run_again_not_loaded: '응답한 서버에 “{{job}}”이(가) 로드되어 있지 않아 아무것도 시작하지 않았습니다. 다시 시도하고, 계속되면 개발자에게 문의하세요.',
+    job_run_again_running: '“{{job}}”이(가) 지금 실행 중이어서 아무것도 시작하지 않았습니다. 결과는 작업 실행 목록에 표시됩니다.',
+    job_run_again_last_run_succeeded: '“{{job}}”의 마지막 실행이 성공했으므로 다시 실행할 것이 없습니다.',
+    job_run_again_never_run: '“{{job}}”에는 아직 완료된 실행이 없어 다시 실행할 것이 없습니다.',
+    job_run_again_newer_run:
+      '“{{job}}”에는 {{startedAt}}에 시작된 더 최근 실행이 있어 이 실행에서는 아무것도 시작하지 않았습니다. 그 실행도 실패했다면 거기에서 다시 실행하세요.',
+    job_run_again_already_delivered: '“{{job}}”은(는) 이 기간의 작업을 이미 마쳐 다시 실행하지 않았습니다. 한 번 더 실행하면 모든 내용이 다시 전송됩니다.',
+    job_run_again_unavailable: '서버가 이 작업의 실행을 확인하거나 새 실행을 기록할 수 없어 아무것도 시작하지 않았습니다. 나중에 다시 시도하세요.',
+    job_run_again_unsupported: '이 배포에서는 작업을 다시 실행할 수 없습니다. 작업 서비스가 이를 지원하지 않습니다.',
   },
 };
 

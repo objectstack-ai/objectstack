@@ -1670,7 +1670,7 @@ const zh = {
     related: '相关',
     relatedRecords: '{{count}} 条记录',
     relatedRecordOne: '{{count}} 条记录',
-    noRelatedRecords: '暂无相关记录',
+    noRelatedRecords: '没有你可查看的记录',
     loading: '加载中…',
     copyToClipboard: '复制到剪贴板',
     copied: '已复制！',
@@ -3210,6 +3210,7 @@ const zh = {
       none: '此人手上没有你可读取的记录。',
       summary: '你可读取的记录中有 {{total}} 条在此人手上：拥有 {{owned}} 条，被指派 {{assigned}} 条。',
       row: '{{object}} · {{field}}',
+      approvals: '等待此人审批的请求',
       notTransferable: '该字段可填多人，无法在此交接。',
       ownerKept: '不会交接：该对象的记录负责人保持不变（该对象已关闭“更改负责人”）。',
       truncated: '并非所有用户字段都已统计，此人手上可能还有更多记录。',
@@ -4593,7 +4594,7 @@ const zh = {
     yourApps: '我的应用',
     showMoreApps: '更多',
     showLess: '收起',
-    continueEmpty: '你打开过的内容会显示在这里。',
+    continueEmpty: '你打开过的记录会显示在这里。',
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -6372,7 +6373,7 @@ const zh = {
     alreadySubmitted: '上一步已提交成功，流程已进入当前步骤。',
     noLongerWaiting: '这一步可能已经处理完成。请关闭对话框，确认记录后再重试。',
     answerNotUsed: '流程已继续，但您在这里填写的内容没有被使用。',
-    recordsNotCreated: '有记录未能创建：{{total}} 条中的 {{refused}} 条',
+    recordsNotCreated: '有记录未能创建（{{object}}）：{{total}} 条中的 {{refused}} 条',
     firstRefusedRecord: '第一条的原因：{{reason}}',
     savedRecordHidden: '记录已保存，但您没有查看它的权限，因此流程无法继续。请联系管理员。',
     invalidScreenInput: '这一步有些值未被接受。请检查后重试。',

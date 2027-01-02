@@ -51,6 +51,19 @@ export const SysJobRun = ObjectSchema.create({
   // starts nothing and says which run is the newest. `degraded` is offered because a date-based flow that
   // left failed records behind ends so.
   actions: [
+    // The settings of the notice about jobs that keep failing (#45484) open
+    // from this list: they left Setup's menu for it (#47925).
+    // `@objectstack/service-job` registers the page, and takes this action off
+    // where its adapter keeps no runs and there is no such page.
+    {
+      name: 'open_failing_jobs',
+      label: 'Failing Jobs',
+      icon: 'alarm-clock-off',
+      locations: ['list'],
+      type: 'url',
+      target: '/apps/setup/system/settings/failing_jobs',
+      requiredPermissions: ['manage_platform_settings'],
+    },
     {
       name: 'run_again',
       label: 'Run Again',

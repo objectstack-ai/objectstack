@@ -49,6 +49,7 @@ import type { ObjectStackProtocolImplementation, PackagePersistService } from '.
 import { packagePersistFailureError } from './protocol.js';
 import {
     assertDeclaredDependencies,
+    assertPlatformRelease,
     assertProtocolCompat,
     isInstalledOrganizationCustomizationPackage,
     isOrganizationCustomizationManifest,
@@ -447,6 +448,8 @@ export async function installPackage(
     // schema/renderer crash. Packages with no range are grandfathered (warn
     // only); an unparsed range never causes a false rejection.
     assertProtocolCompat(manifest);
+    // `engines.platform` against the running release, beside it.
+    assertPlatformRelease(manifest);
 
     // ADR-0141 D2 — the pre-install dependency check, beside the handshake and
     // as early: every `manifest.dependencies` entry must name a package

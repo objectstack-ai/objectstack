@@ -259,7 +259,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "过期时间",
-        help: "设置后，超过此时间点 resolveToken 将返回 null"
+        help: "到了这个时间，链接不再可用。为空表示不会到期。"
       },
       email_allowlist: {
         label: "邮箱白名单",
@@ -290,11 +290,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "最近使用时间",
-        help: "由 resolveToken 标记；仪表盘据此高亮显示活跃链接"
+        help: "最近一次通过此链接查看共享内容的时间。从未使用过则为空。"
       },
       use_count: {
         label: "使用次数",
-        help: "每次成功解析时由 resolveToken 递增"
+        help: "通过此链接查看共享内容的次数。"
       }
     },
     _views: {
@@ -335,6 +335,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           title: "还没有队列",
           message: "队列是一组共同处理新工作的人：记录在队列中等待，直到其中一人接手。先创建队列，再添加队列成员。"
         }
+      }
+    },
+    _actions: {
+      open_all_members: {
+        label: "全部成员"
       }
     },
     _validations: {

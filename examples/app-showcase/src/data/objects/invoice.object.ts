@@ -343,7 +343,7 @@ export const Invoice = ObjectSchema.create({
     //                   its currency or its date, and stores the rate it used in
     //   amount_rate     (1 home unit = rate units of `currency_code`).
     //
-    // Rates come from Setup → Currency & Units → Exchange Rates
+    // Rates come from Setup → Company Settings → Exchange Rates
     // (`sys_exchange_rate`). A foreign invoice dated before any rate of its
     // currency is REFUSED, naming the currency and the date; nothing converts
     // at 1:1 or at the nearest rate.

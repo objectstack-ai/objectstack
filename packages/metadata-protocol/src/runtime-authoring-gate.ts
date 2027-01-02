@@ -1866,10 +1866,16 @@ export function evaluateRuntimeAuthoringGate(args: {
             args.pending?.objectExtensions,
         )
         : undefined;
+    // A permission set is one package's (ADR-0150 D4), so a draft replaces the
+    // written package's set of its name and no other's, as a skill draft does.
+    // A write bound to no package replaces by name alone, as before.
+    const foldSets = (live: readonly unknown[], drafts: readonly unknown[] | undefined) => (args.packageScope !== undefined
+        ? mergePendingAgentSkills(live, drafts, args.packageScope.packageId)
+        : mergePendingDeclarations(live, drafts));
     // The same for a permission-set write that carries subjects: its stored
     // self is the LIVE set, so a right this draft takes away is its own.
     const subjectPermissions = args.type === 'permission' && subjectFlows !== undefined && subjectFlows.length > 0
-        ? mergePendingDeclarations(args.permissionsInForce ?? args.permissions ?? [], withoutWrittenItem(args.pending?.permissions, args.name))
+        ? foldSets(args.permissionsInForce ?? args.permissions ?? [], withoutWrittenItem(args.pending?.permissions, args.name))
         : undefined;
 
     // [#33378] An object write is judged with its own package's extension
@@ -1898,7 +1904,7 @@ export function evaluateRuntimeAuthoringGate(args: {
         // invisible until an error-severity rule landed on the un-threaded one.
         context: {
             objects,
-            permissions: mergePendingDeclarations(args.permissions ?? [], args.pending?.permissions),
+            permissions: (args.type === 'flow' ? foldSets : mergePendingDeclarations)(args.permissions ?? [], args.pending?.permissions),
             books: mergePendingDeclarations(args.books ?? [], args.pending?.books),
             datasets: mergePendingDeclarations(args.datasets ?? [], args.pending?.datasets),
             ...(subjectFlows !== undefined ? { flows: subjectFlows } : {}),

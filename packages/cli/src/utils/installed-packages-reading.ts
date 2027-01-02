@@ -27,7 +27,7 @@
  * verified run each records vouches for the tables of every installed app, so
  * neither records one while an app could not be read ({@link verifiedRunRefusal}),
  * and neither's dry run suggests that `--apply` then ({@link verifiedRunIncomplete}).
- * One run records it all the same and names the app: {@link InstalledAppsAlone.studioObjects}.
+ * One run is not refused: it does the rest and ends with a failure ({@link dataInUseUnseen}).
  * Their `--apply` boots with {@link rewritingBoot} and {@link flushBeforeWriting}
  * as well, so an installed app's JSON columns are read as JSON there.
  *
@@ -58,10 +58,14 @@
  * ({@link measureInstalledAppsAlone}), and an answer that leaves a table with
  * rows out is incomplete. Where no app object is loaded at all, one sentence
  * says why ({@link refuseWithoutAppObjects}).
+ *
+ * [#46275] The two commands that record a verified run ask the same of a boot
+ * WITH a project ({@link withUnexaminedNamed}). Data in use that the run did not
+ * see closes its gate; a leftover table is named, and the run is recorded.
  */
 
 import chalk from 'chalk';
-import { resolveStackCollection } from '@objectstack/core';
+import { isFederatedObject, resolveStackCollection } from '@objectstack/core';
 import type { InstalledPackageNotRead, InstalledPackagesReading } from '@objectstack/cloud-connection';
 import { customizationBasePackageId } from '@objectstack/spec/kernel';
 import { isMissingTableError, operatorFacingErrorText } from '@objectstack/types';
@@ -351,9 +355,11 @@ export function printInstalledPackages(composition: ReadComposition, missing: st
     for (const line of unread) console.log(chalk.yellow(`      • ${line}`));
   }
   if (composition.installedAppsAlone === undefined) return;
-  printInfo(`${NO_PROJECT_HERE}, so this run covers ${coveredAlone(composition)} alone.`);
+  if (!hasProject(composition)) printInfo(`${NO_PROJECT_HERE}, so this run covers ${coveredAlone(composition)} alone.`);
   const unreached = objectsUnreached(composition);
-  if (unreached !== null) printWarning(`This answer is INCOMPLETE: ${unreached}. ${REACH_THE_DATASOURCES}`);
+  if (unreached !== null) printWarning(`This answer is INCOMPLETE: ${unreached}. ${reachTheDatasources(composition)}`);
+  const external = externalObjects(composition);
+  if (external !== null) printWarning(`This answer is INCOMPLETE: ${external}.`);
   const outside = tablesOutside(composition);
   if (outside !== null) printWarning(`This answer is INCOMPLETE: ${outside}. ${waysOut(composition)}`);
 }
@@ -361,7 +367,14 @@ export function printInstalledPackages(composition: ReadComposition, missing: st
 /** How the two shapes of a missing project are named, for a run and for a refusal. */
 const NO_PROJECT_HERE = 'This directory has no objectstack.config.ts and no compiled artifact';
 
-/** [#46124] What the database of an installs-only boot holds that the boot does not declare ({@link measureInstalledAppsAlone}). */
+/** Was a project composed here: a config, or a compiled artifact? */
+const hasProject = (composition: ReadComposition): boolean => composition.servedBoot?.reason !== 'nothing-to-compose';
+
+/**
+ * [#46124] What the database of an installs-only boot holds that the boot does
+ * not declare ({@link measureInstalledAppsAlone}). [#46275] For the commands that
+ * record a verified run, of a boot with a project too ({@link withUnexaminedNamed}).
+ */
 export interface InstalledAppsAlone {
   /** Tables of an app, with rows in them, that nothing this boot composed declares. */
   readonly undeclared: readonly string[];
@@ -372,17 +385,25 @@ export interface InstalledAppsAlone {
    * made in Studio, or an installed app's own as changed there) is loaded beside
    * the installed apps. A full-scope `--apply` ran here before the installed apps
    * were composed, so it is not refused over what is undeclared, nor over an app
-   * that does not load or whose datasource cannot be connected: its answer says
-   * what was not examined, whether or not the run is recorded.
+   * that does not load or whose datasource cannot be connected: it does the rest,
+   * names what was not examined and records no verified run ({@link dataInUseUnseen}).
    */
   readonly studioObjects: boolean;
   /** The files of the ledger that cannot be read at all: that `--apply` was refused over these before too, and still is. */
   readonly brokenRecords: readonly string[];
-  /** The installed apps' objects kept in a datasource this boot could not connect ({@link unavailableDatasource}): none was examined. */
+  /** The objects kept in a datasource this boot could not connect ({@link unreachedDatasource}): none was examined. */
   readonly outOfReach: readonly ObjectOutOfReach[];
+  /**
+   * Those of {@link outOfReach} that are federated, in a run that is not refused
+   * over them. This boot never connects an external datasource, so each is left
+   * out of the walk and named, and none closes the gate ({@link withUnexaminedNamed}).
+   */
+  readonly external?: readonly string[];
+  /** Those of their datasources that were made in Setup: no `os migrate` boot connects one, reachable or not. */
+  readonly madeInSetup?: readonly string[];
 }
 
-/** One object of an installed app whose datasource could not be connected. */
+/** One object whose datasource could not be connected, and the package it is of. */
 export interface ObjectOutOfReach {
   readonly object: string;
   readonly package: string;
@@ -439,14 +460,108 @@ const DRIVER_TABLES_SQL: Readonly<Record<string, string>> = {
  * empty one stores nothing to check, and other software's tables are not ours.
  * Reads only. A database that cannot be asked is `unread`, never "nothing else".
  */
-export async function measureInstalledAppsAlone(boot: {
+export async function measureInstalledAppsAlone(boot: MeasuredBoot): Promise<InstalledAppsAlone | null> {
+  return hasProject(boot.composition) || !hasInstalledPackages(boot.composition) ? null : measureUnexamined(boot);
+}
+
+/** The parts of a booted stack {@link measureUnexamined} reads. */
+interface MeasuredBoot {
   readonly composition: ReadComposition;
   readonly driver: unknown;
   readonly kernel: { getService(name: string): unknown };
-}): Promise<InstalledAppsAlone | null> {
-  const { composition, driver } = boot;
-  if (composition.servedBoot?.reason !== 'nothing-to-compose' || !hasInstalledPackages(composition)) return null;
-  const registry = (boot.kernel.getService('objectql') as {
+}
+
+/**
+ * [#46275] The boot of a command that records a verified run, with what it does
+ * not examine measured whatever it composes: with a project, and without an
+ * installed app too. Called by those commands alone, so no other answer changes.
+ * Not where the host config could not be loaded: what the project declares is
+ * not known then, and the answer says that instead.
+ *
+ * `covered` answers the objects the command checks, and is the command's own
+ * walk asked with no row: an object without a field it checks is passed over
+ * when its datasource is up, so nothing was missed when it is down. A federated
+ * object does not close the gate either: its schema and its rows are the remote's,
+ * and this boot never tries to connect its datasource, so it is not one that could
+ * not be connected. Without a project it is left out of the walk and named
+ * ({@link InstalledAppsAlone.external}). With one the walk asks for it, as it did:
+ * `value-shapes` fails over one it cannot read. A run that is refused over such an
+ * object ({@link verifiedRunRefusal}, the installed apps alone) still is, so
+ * nothing changes there.
+ *
+ * Reads only: the catalog once, and at most one row of each table that nothing
+ * declares. No declared table is read, so the size of the database does not count.
+ */
+export async function withUnexaminedNamed<S extends {
+  readonly composition: ReadComposition & { installedAppsAlone?: InstalledAppsAlone };
+  readonly driver?: unknown;
+  readonly kernel: { getService(name: string): unknown };
+  shutdown(): Promise<void>;
+}>(stack: S, covered: (engine: any) => Promise<readonly string[]>): Promise<S> {
+  const { composition } = stack;
+  if (composition.hostConfigPath && composition.hostConfigLoaded === false) return stack;
+  try {
+    const measured = composition.installedAppsAlone ?? await measureUnexamined({ composition, driver: stack.driver, kernel: stack.kernel });
+    composition.installedAppsAlone = measured;
+    if (measured.outOfReach.length > 0 && (hasProject(composition) || measured.studioObjects)) {
+      const engine = stack.kernel.getService('objectql') as { registry?: { getObject?: (name: string) => unknown } };
+      const checked = new Set(await covered(engine));
+      const federated = ({ object }: ObjectOutOfReach): boolean => isFederatedObject(engine.registry?.getObject?.(object));
+      const outOfReach = measured.outOfReach.filter((far) => checked.has(far.object) && !(hasProject(composition) && federated(far)));
+      composition.installedAppsAlone = { ...measured, outOfReach, external: outOfReach.filter(federated).map(({ object }) => object) };
+    }
+  } catch (error) {
+    await stack.shutdown();
+    throw error;
+  }
+  return stack;
+}
+
+/**
+ * The datasource `objectName` is kept in while this boot has no connection to
+ * it, whoever declares the object: {@link unavailableDatasource} for an installed
+ * app's, and for any other a binding that the engine has no driver for.
+ */
+function unreachedDatasource(kernel: MeasuredBoot['kernel'], objectName: string): { package: string; datasource: string } | null {
+  const installed = unavailableDatasource(kernel, objectName);
+  if (installed !== null) return installed;
+  const engine = kernel.getService('objectql') as {
+    registry?: InstalledRegistry;
+    resolveEffectiveDatasource?: (name: string) => string | undefined;
+    getDriverForObject?: (name: string) => unknown;
+  } | undefined;
+  const datasource = engine?.resolveEffectiveDatasource?.(objectName);
+  if (datasource === undefined || engine?.getDriverForObject === undefined || engine.getDriverForObject(objectName)) return null;
+  const owner = engine.registry?.getObjectOwner?.(objectName)?.packageId;
+  return { package: typeof owner === 'string' ? owner : 'an unknown package', datasource };
+}
+
+/**
+ * Those of `datasources` that were made in Setup. Such a datasource lives in a
+ * `sys_metadata` row alone, and only the server connects it, at its start
+ * (`DatasourceAdminServicePlugin`): a boot here has no verdict on its connection.
+ * A row that cannot be read names none.
+ */
+async function datasourcesMadeInSetup(kernel: MeasuredBoot['kernel'], datasources: readonly string[]): Promise<string[]> {
+  const service = <T>(name: string): T | undefined => {
+    try { return kernel.getService(name) as T; } catch { return undefined; }
+  };
+  const connection = service<{ getConnectionState?: (name: string) => unknown }>('datasource-connection');
+  const untried = [...new Set(datasources)].filter((name) => connection?.getConnectionState?.(name) === undefined);
+  if (untried.length === 0) return [];
+  try {
+    const rows = await service<{ find?: (object: string, options: object) => Promise<Array<{ name?: unknown }>> }>('objectql')
+      ?.find?.('sys_metadata', { where: { type: 'datasource', state: 'active' }, fields: ['name'], context: { isSystem: true } });
+    const stored = new Set((rows ?? []).map(({ name }) => name));
+    return untried.filter((name) => stored.has(name)).sort();
+  } catch {
+    return [];
+  }
+}
+
+/** What a boot leaves unexamined ({@link InstalledAppsAlone}). */
+async function measureUnexamined({ composition, driver, kernel }: MeasuredBoot): Promise<InstalledAppsAlone> {
+  const registry = (kernel.getService('objectql') as {
     registry?: { getAllObjects?: () => unknown[]; getObjectContributors?: (name: string) => ObjectLayer[] };
   } | undefined)?.registry;
   const objects = registry?.getAllObjects?.() ?? [];
@@ -458,10 +573,11 @@ export async function measureInstalledAppsAlone(boot: {
     .filter((pkg) => pkg.reason === 'unreadable_file').map((pkg) => pkg.file);
   const outOfReach = objects.flatMap((object): ObjectOutOfReach[] => {
     const name = (object as { name?: unknown } | null)?.name;
-    const unavailable = typeof name === 'string' ? unavailableDatasource(boot.kernel, name) : null;
+    const unavailable = typeof name === 'string' ? unreachedDatasource(kernel, name) : null;
     return unavailable === null ? [] : [{ object: name as string, ...unavailable }];
   }).sort((a, b) => (a.object < b.object ? -1 : 1));
-  const unread = (why: string): InstalledAppsAlone => ({ undeclared: [], unread: why, studioObjects, brokenRecords, outOfReach });
+  const madeInSetup = outOfReach.length === 0 ? [] : await datasourcesMadeInSetup(kernel, outOfReach.map(({ datasource }) => datasource));
+  const unread = (why: string): InstalledAppsAlone => ({ undeclared: [], unread: why, studioObjects, brokenRecords, outOfReach, madeInSetup });
   const { buildKnownTableNames, readManagedTableNames, resolvePlannedDriverExec, rotationBaseOf } = await import('./unmanaged-tables.js');
   const { dialectOfDriver } = await import('@objectstack/metadata-core');
   const { hasPlatformObjectPrefix } = await import('@objectstack/spec/system');
@@ -483,7 +599,7 @@ export async function measureInstalledAppsAlone(boot: {
       const quoted = dialect === 'mysql' ? `\`${table.replaceAll('`', '``')}\`` : `"${table.replaceAll('"', '""')}"`;
       if (normalizeRows(await exec(`SELECT 1 AS found FROM ${quoted} LIMIT 1`, [])).length > 0) undeclared.add(base);
     }
-    return { undeclared: [...undeclared].sort(), unread: null, studioObjects, brokenRecords, outOfReach };
+    return { undeclared: [...undeclared].sort(), unread: null, studioObjects, brokenRecords, outOfReach, madeInSetup };
   } catch (error) {
     return unread(error instanceof Error ? error.message : String(error));
   }
@@ -541,7 +657,8 @@ export function refusalWhileUnread(
  * app keeps an object in a datasource that could not be connected
  * ({@link measureInstalledAppsAlone}). Where {@link InstalledAppsAlone.studioObjects}
  * keeps that run open, it is refused over an install record that cannot be read
- * at all and nothing else. `because` completes "…could not be read, so …".
+ * at all and nothing else. With a project it is refused over neither of the two:
+ * {@link dataInUseUnseen} closes its gate instead. `because` completes "…could not be read, so …".
  *
  * `untouched` is the caller's claim about what this run has done to the
  * database so far, and only the caller knows it: "Nothing was written." holds
@@ -559,14 +676,14 @@ export function verifiedRunRefusal(
   if (unloadable !== null) return { error: HOST_CONFIG_UNLOADABLE, message: unloadable };
   const refused = refusalWhileUnread(composition, because, untouched, verifiedRunRefusedOver(composition));
   if (refused !== null) return { error: INSTALLED_PACKAGES_NOT_READ, message: refused };
-  if (composition.installedAppsAlone?.studioObjects === true) return null;
+  if (hasProject(composition) || composition.installedAppsAlone?.studioObjects === true) return null;
   const refuse = (error: string, gap: string, wayOut: string) => ({
     error,
     message: `Refused: ${gap}, and the verified run this records would vouch for them unexamined. `
       + `${untouched} ${wayOut} A run narrowed with --object is not refused: it records nothing.`,
   });
   const unreached = objectsUnreached(composition);
-  if (unreached !== null) return refuse(INSTALLED_PACKAGES_NOT_READ, unreached, `${REACH_THE_DATASOURCES} Then run this again.`);
+  if (unreached !== null) return refuse(INSTALLED_PACKAGES_NOT_READ, unreached, reachTheDatasources(composition, ' Then run this again.'));
   const outside = tablesOutside(composition);
   return outside === null ? null : refuse(TABLES_NOT_DECLARED, outside, waysOut(composition));
 }
@@ -602,7 +719,7 @@ export function verifiedRunIncomplete(
       error: INSTALLED_PACKAGES_NOT_READ,
       answer,
       refused: verifiedRunRefusedOver(composition).length === 0 && refusedOver(composition).length > 0
-        ? NOT_REFUSED_OVER_THEM
+        ? WOULD_NOT_RECORD
         : '--apply is refused until each installed package named above can be read.',
     };
   }
@@ -611,19 +728,29 @@ export function verifiedRunIncomplete(
     return {
       error: INSTALLED_PACKAGES_NOT_READ,
       answer: `${found} in what could be read, but ${unreached}.`,
-      refused: composition.installedAppsAlone?.studioObjects === true
-        ? NOT_REFUSED_OVER_THEM
+      refused: hasProject(composition) || composition.installedAppsAlone?.studioObjects === true
+        ? WOULD_NOT_RECORD
         : '--apply is refused until each datasource named above can be connected.',
     };
   }
   const outside = tablesOutside(composition);
+  const external = externalObjects(composition);
+  if (external !== null && outside === null) {
+    return {
+      error: INSTALLED_PACKAGES_NOT_READ,
+      answer: `${found} in what was examined, but ${external}.`,
+      refused: NOT_REFUSED_OVER_THIS,
+    };
+  }
   return outside === null
     ? null
     : {
         error: TABLES_NOT_DECLARED,
-        answer: `${found} in ${coveredAlone(composition)}, but ${outside}.`,
-        refused: composition.installedAppsAlone?.studioObjects === true
-          ? NOT_REFUSED_OVER_THEM
+        answer: `${found} in ${hasProject(composition) ? 'what is declared here' : coveredAlone(composition)}, but ${outside}.`,
+        refused: hasProject(composition)
+          ? NOT_REFUSED_OVER_THIS
+          : composition.installedAppsAlone?.studioObjects === true
+          ? WOULD_NOT_RECORD
           : composition.installedAppsAlone?.unread != null
             ? '--apply is refused while the tables of this database cannot be listed.'
             : '--apply is refused until every table that holds rows is declared here.',
@@ -637,8 +764,11 @@ export function verifiedRunIncomplete(
  */
 export const TABLES_NOT_DECLARED = 'tables_not_declared';
 
-/** What a dry run says of the `--apply` that {@link InstalledAppsAlone.studioObjects} keeps open. */
-const NOT_REFUSED_OVER_THEM = '--apply is not refused over them, and its verified record would vouch for them unexamined.';
+/** What a dry run says where the run names what it did not examine, and its gate still opens. */
+const NOT_REFUSED_OVER_THIS = '--apply is not refused over this, and records the verified run.';
+
+/** What a dry run says of an `--apply` whose gate {@link dataInUseUnseen} closes. */
+const WOULD_NOT_RECORD = '--apply would do the rest, record NO verified run and end with a failure.';
 
 const hasInstalledPackages = (composition: ReadComposition): boolean => {
   const reading = installedPackagesOf(composition);
@@ -648,11 +778,13 @@ const hasInstalledPackages = (composition: ReadComposition): boolean => {
 /**
  * Those of {@link refusedOver} that a verified run's `--apply` is refused over:
  * all of them, except where {@link InstalledAppsAlone.studioObjects} keeps that
- * run open. A record that cannot be read at all is refused over there too.
+ * run open. A record that cannot be read at all is refused over there too. With a
+ * project nothing keeps it open: the boot that decides before writing measures none.
  */
 function verifiedRunRefusedOver(composition: ReadComposition): InstalledPackageNotRead[] {
   const alone = composition.installedAppsAlone;
-  return refusedOver(composition).filter((pkg) => alone?.studioObjects !== true || alone.brokenRecords.includes(pkg.file));
+  return refusedOver(composition)
+    .filter((pkg) => hasProject(composition) || alone?.studioObjects !== true || alone.brokenRecords.includes(pkg.file));
 }
 
 /** What an installs-only boot covers, as its answers name it. */
@@ -663,28 +795,49 @@ function coveredAlone(composition: ReadComposition): string {
 }
 
 /**
- * [#46124] How an `--apply` that recorded a verified run closes when it did not
- * examine everything, or `null` when it did: the record was made, and these
- * apps, objects and tables were not examined. Never a clean pass. `recorded` says what
- * was recorded.
+ * [#46275] The data in use that a verified run did not see, as a sentence that
+ * says so and what to do, or `null` when there is none: the run does the rest,
+ * its gate does not pass, and it ends with a failure. An object whose datasource
+ * could not be connected is such data, where the command checks a field of it
+ * and the remote does not own its schema ({@link withUnexaminedNamed}). Without a project so is an app that could
+ * not be read and a table that nothing declares: that may be a project's own
+ * data, seen from a wrong directory. With a project such a table is a leftover
+ * ({@link verifiedRunRecordedOver}).
+ *
+ * `null` too where the full `--apply` is refused before it writes
+ * ({@link verifiedRunRefusal}): that refusal is its answer.
  */
-export function verifiedRunRecordedOver(composition: ReadComposition, recorded: string): string | null {
+export function dataInUseUnseen(composition: ReadComposition): string | null {
+  if (verifiedRunRefusal(composition, '', null, '') !== null) return null;
   const notRead = refusedOver(composition);
   const unreached = objectsUnreached(composition);
-  const outside = tablesOutside(composition);
-  if (notRead.length === 0 && unreached === null && outside === null) return null;
+  const outside = hasProject(composition) ? null : tablesOutside(composition);
   const gaps = [
     ...(notRead.length > 0 ? [`${notRead.length} installed package(s) could not be read (${namesOf(notRead)})`] : []),
     ...(unreached === null ? [] : [unreached]),
     ...(outside === null ? [] : [outside]),
   ];
+  if (gaps.length === 0) return null;
   const next = [
     ...(notRead.length > 0 ? ['Install a version of each package that this release loads.'] : []),
-    ...(unreached === null ? [] : [REACH_THE_DATASOURCES]),
     ...(outside === null ? [] : [waysOut(composition)]),
+    // Last: what it says of a datasource made in Setup is no step to take before the next run.
+    ...(unreached === null ? ['Then run this again.'] : [reachTheDatasources(composition, ' Then run this again.')]),
   ];
-  return `${recorded} But ${gaps.join(', and ')}. They were NOT examined, and the record vouches for them all the same. `
-    + `${next.join(' ')} Then run this again.`;
+  return `${gaps.join(', and ')}. They were NOT examined, so this is no verified run. ${next.join(' ')}`;
+}
+
+/**
+ * [#46275] How an `--apply` that recorded a verified run closes when it left
+ * something out that does not close the gate, or `null` when there is nothing: in
+ * a project, rows in a table that nothing declares; without one, an object of an
+ * external datasource. `recorded` says what was recorded.
+ */
+export function verifiedRunRecordedOver(composition: ReadComposition, recorded: string): string | null {
+  const external = externalObjects(composition);
+  if (external !== null) return `${recorded} But ${external}.`;
+  const outside = hasProject(composition) ? tablesOutside(composition) : null;
+  return outside === null ? null : `${recorded} But ${outside}. ${waysOut(composition)}`;
 }
 
 /** `undeclaredTables` and `objectsOutOfReach` of a `--json` document: each where the run left some unexamined ({@link InstalledAppsAlone}). */
@@ -698,26 +851,67 @@ export function unexaminedFields({ installedAppsAlone: alone }: ReadComposition)
   };
 }
 
-/** What an operator does about {@link InstalledAppsAlone.outOfReach}. */
-const REACH_THE_DATASOURCES = 'Make each datasource named here reachable from where this runs.';
+/**
+ * What an operator does about {@link InstalledAppsAlone.outOfReach}, and `then`.
+ * About a datasource made in Setup there is nothing to do: no boot here connects one.
+ */
+function reachTheDatasources({ installedAppsAlone: alone }: ReadComposition, then = ''): string {
+  const kept = (alone?.outOfReach ?? []).filter(({ object }) => !alone?.external?.includes(object)).map(({ datasource }) => datasource);
+  const inSetup = new Set((alone?.madeInSetup ?? []).filter((name) => kept.includes(name)));
+  const reach = (which: string): string => `Make each ${which}datasource named here reachable from where this runs.${then}`;
+  if (inSetup.size === 0) return reach('');
+  const named = [...inSetup].map((name) => `'${name}'`).join(', ');
+  const setup = `Made in Setup: ${named}. This command does not connect a datasource made in Setup, even when its database is up, so what it `
+    + 'holds is not examined here, and no verified run can vouch for it.';
+  return kept.every((name) => inSetup.has(name)) ? setup : `${reach('other ')} ${setup}`;
+}
 
 /**
  * The objects of {@link InstalledAppsAlone.outOfReach}, as an answer names them,
  * or `null` when there is none. `among` keeps those a run narrowed with
  * `--object` named.
  */
-export function objectsUnreached({ installedAppsAlone: alone }: ReadComposition, among?: readonly string[]): string | null {
-  const objects = (alone?.outOfReach ?? []).filter(({ object }) => among === undefined || among.includes(object));
-  if (objects.length === 0) return null;
+export function objectsUnreached(composition: ReadComposition, among?: readonly string[]): string | null {
+  const { installedAppsAlone: alone } = composition;
+  const objects = (alone?.outOfReach ?? [])
+    .filter(({ object }) => (among === undefined || among.includes(object)) && !alone?.external?.includes(object));
+  return objects.length === 0
+    ? null
+    : `${objects.length} object(s)${hasProject(composition) || alone?.studioObjects ? '' : ' of the installed apps'} are kept in a datasource that could not be connected here (${shownOf(objects)})`;
+}
+
+/** The objects of {@link InstalledAppsAlone.external}, as an answer names them, or `null` when there is none. */
+function externalObjects({ installedAppsAlone: alone }: ReadComposition, among?: readonly string[]): string | null {
+  const objects = (alone?.outOfReach ?? [])
+    .filter(({ object }) => (among === undefined || among.includes(object)) && alone?.external?.includes(object));
+  return objects.length === 0
+    ? null
+    : `${objects.length} object(s) are kept in an external datasource, which this command never connects, and were NOT examined (${shownOf(objects)})`;
+}
+
+/** Both of those among the objects a run narrowed with `--object` named, or `null` when it read every one. */
+export function namedNotRead(composition: ReadComposition, among: readonly string[] | undefined): string | null {
+  return [objectsUnreached(composition, among), externalObjects(composition, among)].filter((gap) => gap !== null).join(', and ') || null;
+}
+
+/** The first ten objects, each with its package and datasource. */
+function shownOf(objects: readonly ObjectOutOfReach[]): string {
   const shown = objects.slice(0, 10).map(({ object, package: app, datasource }) => `${object} of ${app} in '${datasource}'`).join(', ');
-  const more = objects.length > 10 ? ` and ${objects.length - 10} more` : '';
-  return `${objects.length} object(s) of the installed apps are kept in a datasource that could not be connected here (${shown}${more})`;
+  return `${shown}${objects.length > 10 ? ` and ${objects.length - 10} more` : ''}`;
 }
 
 /**
+ * {@link objectsUnreached} among the objects a `value-shapes` run covers, in a
+ * project: every such run fails over them, a narrowed one too, as it did when
+ * the scan asked for each and could not read it.
+ */
+export const unreachedInProject = (composition: ReadComposition, among?: readonly string[]): string | null =>
+  hasProject(composition) ? objectsUnreached(composition, among) : null;
+
+/**
  * The engine a verified run walks, without {@link InstalledAppsAlone.outOfReach}:
- * asked for such an object, the engine fails, or reads the primary database in
- * its place, and a conversion would then write there. A walk over every object
+ * asked for such an object, the engine fails, and `files-to-references` passes
+ * over an object it cannot read without a word. A walk over every object
  * leaves them out; one that names such an object finds no row. The run's answer
  * names them.
  */
@@ -743,11 +937,19 @@ export function engineWithinReach<E extends object>(engine: E, { installedAppsAl
 const WAYS_OUT_OF_UNDECLARED_TABLES = 'If this deployment has a project, run this from the project\'s root. If an app that has since been '
   + 'uninstalled left the tables, install it again for this run. Only if their data is no longer needed, back the tables up and remove them.';
 
-/** {@link WAYS_OUT_OF_UNDECLARED_TABLES}, or the one that is left when the tables could not even be listed. */
-const waysOut = ({ installedAppsAlone: alone }: ReadComposition): string =>
-  alone?.unread != null ? 'If this deployment has a project, run this from the project\'s root.' : WAYS_OUT_OF_UNDECLARED_TABLES;
+/** The same in a project: the run is recorded, and whose table it is, nothing here can tell. */
+const WHOSE_TABLES_IS_NOT_KNOWN = 'They were NOT examined. This run cannot know whether an app since uninstalled left them, or whether they belong '
+  + 'to another app on this database, to a plugin this command does not load or to other software. To have such a table checked, '
+  + 'install its app again and run this again.';
 
-/** What an installs-only boot leaves out of its answer ({@link measureInstalledAppsAlone}), or `null` when nothing. */
+/** {@link WAYS_OUT_OF_UNDECLARED_TABLES}, or what is left to say in a project, or when the tables could not even be listed. */
+function waysOut(composition: ReadComposition): string {
+  const unread = composition.installedAppsAlone?.unread != null;
+  if (hasProject(composition)) return unread ? 'Every table that is declared here was examined.' : WHOSE_TABLES_IS_NOT_KNOWN;
+  return unread ? 'If this deployment has a project, run this from the project\'s root.' : WAYS_OUT_OF_UNDECLARED_TABLES;
+}
+
+/** The tables a boot leaves out of its answer ({@link InstalledAppsAlone}), or `null` when nothing. */
 function tablesOutside({ installedAppsAlone: alone }: ReadComposition): string | null {
   if (alone === undefined) return null;
   if (alone.unread !== null) return `the tables of this database could not be listed (${alone.unread.replace(/\.$/, '')}), so any that nothing here declares are not known`;

@@ -240,10 +240,14 @@ function inProcessTransport() {
 }
 
 /** A runtime with the resources bridged over `md`, and a session reading them over JSON-RPC. */
-async function openResources(md: IMetadataService, before?: (runtime: MCPServerRuntime) => void) {
+async function openResources(
+  md: IMetadataService,
+  before?: (runtime: MCPServerRuntime) => void,
+  getRecord?: Parameters<MCPServerRuntime['bridgeResources']>[1],
+) {
   const runtime = new MCPServerRuntime({ name: 'objectstack-test', version: '9.9.9' });
   before?.(runtime);
-  runtime.bridgeResources(md);
+  runtime.bridgeResources(md, getRecord);
   const session = inProcessTransport();
   await runtime.server.connect(session.transport as never);
   await session.rpc('initialize', {
@@ -252,12 +256,13 @@ async function openResources(md: IMetadataService, before?: (runtime: MCPServerR
     clientInfo: { name: 'merged-object-resources', version: '0.0.0' },
   });
   session.notify('notifications/initialized');
-  const read = async (uri: string) => {
+  const readText = async (uri: string) => {
     const frame = await session.rpc('resources/read', { uri });
     expect(frame.error, `resources/read ${uri} failed at the protocol level`).toBeUndefined();
-    return JSON.parse(frame.result.contents[0].text as string);
+    return frame.result.contents[0].text as string;
   };
-  return { runtime, read, close: () => session.transport.close() };
+  const read = async (uri: string) => JSON.parse(await readText(uri));
+  return { runtime, read, readText, close: () => session.transport.close() };
 }
 
 describe('[#25245] the runtime\'s object resources read the view its host gave (setRuntimeObjectView)', () => {
@@ -294,6 +299,24 @@ describe('[#25245] the runtime\'s object resources read the view its host gave (
     expect((await s.read('objectstack://objects')).objects.map((o: { name: string }) => o.name)).toEqual([PKG_GATED]);
     expect(await s.read(`objectstack://objects/${PKG_OPEN}`)).toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
     expect(metadataService.listObjects).toHaveBeenCalled();
+    await s.close();
+  });
+});
+
+describe('a resource is JSON with no indentation, as a tool answer is', () => {
+  it.each([
+    ['objectstack://objects', { totalCount: 1 }],
+    [`objectstack://objects/${PKG_OPEN}`, { name: PKG_OPEN }],
+    [`objectstack://objects/${PKG_OPEN}/records/r1`, { id: 'r1', name: 'One' }],
+    ['objectstack://metadata/types', { types: ['object', 'view'], totalCount: 2 }],
+  ])('%s', async (uri, value) => {
+    const { md } = makeView({ copies: [PACKAGE_OBJECTS[0]] });
+    const typed = Object.assign(md, { getRegisteredTypes: async () => ['object', 'view'] });
+    const s = await openResources(typed, undefined, async (_object, id) => ({ id, name: 'One' }));
+
+    const text = await s.readText(uri);
+    expect(JSON.parse(text)).toMatchObject(value);
+    expect(text).toBe(JSON.stringify(JSON.parse(text)));
     await s.close();
   });
 });

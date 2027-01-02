@@ -266,7 +266,8 @@ come at two severities: **errors** fail the build; **warnings** are advisory
 > **Integer literals in arithmetic are fine.** `record.amount / 100`,
 > `record.price * 2`, `record.total - fee` all work — the engine handles mixed
 > `double × int` arithmetic, so you never need the `100.0` / `2.0` float-literal
-> workaround. Equality against any type is also safe (`record.stage == 5` simply
+> workaround. The result is a number: to join it to a text, write `'N-' + string(3 * 1.5)`.
+> Equality against any type is also safe (`record.stage == 5` simply
 > returns `false`), so only arithmetic/ordering on a genuinely text/boolean
 > field is flagged.
 
@@ -595,8 +596,8 @@ and faults, so ask first: `record.due != null && record.due < today()`. Subtract
 it too, from a date or a date from it, and gives a duration, for a condition to compare
 (`today() - coalesce(record.due, record.start) > duration("72h")`); for a field, count
 the days with `daysBetween(coalesce(record.due, record.start), today())`. No field holds a
-duration: where the save does not see that one is the whole value of a field
-(`today() - coalesce(record.due, record.start)`), the field stays empty. String equality
+duration, so the save refuses one that is the whole value of a field, also where the formula
+computes the date (`today() - coalesce(record.due, record.start)`). String equality
 (`record.d == "2026-06-20"`) was always fine. The coercion is deliberately
 narrow — it requires one side to be a real `Date` and the other an ISO-8601
 date/date-time string — so a non-date string compared against a `Date` still
@@ -786,6 +787,49 @@ is stored at that moment, so `difference` agrees with both fields.
   match. When another save left them with different results, the update is
   refused and nothing is written, as it is whenever one update would compute
   different values: update those records one by one, by `id`.
+
+### Filter and group by the country or city of an address
+
+A list and a report filter and group by a field, not by one part of an
+`address`. Give each part you want to filter by a field of its own, with an
+`expression` that reads it:
+
+```ts
+billing_address: Field.address({ label: 'Billing Address' }),
+billing_country: Field.text({
+  label: 'Billing Country',
+  valueDomain: 'iso_3166_alpha2',
+  expression: F`record.billing_address.?countryCode.orValue(null)`,
+}),
+billing_city: Field.text({
+  label: 'Billing City',
+  expression: F`isBlank(trim(record.billing_address.?city.orValue(""))) ? null : trim(record.billing_address.city)`,
+}),
+```
+
+Every save of the address fills both fields in, from a form, an import, a flow or
+the API. Nobody types them, and a value sent for one is replaced.
+
+- The parts are `street`, `city`, `state`, `postalCode`, `country`, `countryCode`
+  and `formatted`. Group by `countryCode`, which is one value per country.
+  `country` is a name, and may be spelled in several ways.
+- A `.?` read needs an `.orValue(...)` after it. Without one every save
+  of a record is refused, also when the part is filled in.
+- `trim` keeps `Paris` and ` Paris` in one group. A city that was cleared is an
+  empty text, and `isBlank` keeps it in one group with the addresses that have no
+  city. People type the city, so two spellings of one city stay two groups.
+- **Records saved before you added the field** are empty in it until they are
+  computed: run `os migrate stored-expressions` to list them, and again with
+  `--apply` to fill them.
+- **An address without a country code** leaves the country field empty. Older and
+  imported addresses may hold only the name. Open the record, pick the country
+  again and save. The code is not guessed from the name.
+- Lists and filters show the code, such as `FR`, and not the name of the country.
+- `valueDomain` says that the field holds a country code. On a record whose address
+  holds anything else there, such as `fr` in lower case, it refuses every save, also
+  one that changes another field. Leave it out if addresses come from a system that
+  writes such codes.
+- A person who may not read the address is not served these fields either.
 
 ### A stored field that reads a linked record
 

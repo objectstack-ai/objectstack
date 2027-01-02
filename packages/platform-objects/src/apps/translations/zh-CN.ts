@@ -64,8 +64,7 @@ export const zhCN: TranslationData = {
         group_apps_ai: { label: '应用与 AI', keywords: ['应用'] },
         group_routing_approvals: { label: '分派与审批', keywords: ['审批'] },
         group_audit_data: { label: '审计与数据', keywords: ['诊断'] },
-        group_company: { label: '公司设置', keywords: ['配置'] },
-        group_currency_units: { label: '货币与单位' },
+        group_company: { label: '公司设置', keywords: ['配置', '货币与单位'] },
         group_notifications: { label: '消息通知' },
         group_login_security: { label: '登录与安全' },
         group_integrations_dev: { label: '集成与开发', keywords: ['集成', '高级'] },
@@ -85,8 +84,7 @@ export const zhCN: TranslationData = {
 
         nav_sharing_rules: { label: '共享规则' },
         nav_record_shares: { label: '共享明细', keywords: ['记录共享'] },
-        nav_queues: { label: '工作队列', keywords: ['队列'] },
-        nav_queue_members: { label: '队列成员' },
+        nav_queues: { label: '工作队列', keywords: ['队列', '队列成员'] },
         nav_assignment_rules: { label: '分配规则' },
         // Conditionally contributed by `@objectstack/plugin-auth` (only when an
         // external IdP is wired), so `check:app-nav-i18n` cannot see it — see
@@ -112,8 +110,7 @@ export const zhCN: TranslationData = {
         nav_approval_delegations: { label: '审批委派', keywords: ['审批委派（外出）'] },
         nav_settings_localization: { label: '语言与区域', keywords: ['本地化'] },
         nav_exchange_rates: { label: '汇率' },
-        nav_units_of_measure: { label: '计量单位' },
-        nav_standard_unit_settings: { label: '标准单位小数位', keywords: ['标准单位设置'] },
+        nav_units_of_measure: { label: '计量单位', keywords: ['标准单位小数位', '标准单位设置'] },
         nav_work_calendars: { label: '工作日历' },
         nav_work_calendar_exceptions: { label: '节假日与调休', keywords: ['日历例外'] },
         nav_settings_company: { label: '公司信息', keywords: ['公司'] },
@@ -130,8 +127,7 @@ export const zhCN: TranslationData = {
         nav_search_terms: { label: '检索词条' },
         nav_settings_lifecycle: { label: '数据保留', keywords: ['数据生命周期'] },
         nav_recycle_bin: { label: '回收站' },
-        nav_job_runs: { label: '任务执行' },
-        nav_settings_failing_jobs: { label: '任务失败提醒' },
+        nav_job_runs: { label: '任务执行', keywords: ['任务失败提醒'] },
         nav_public_forms: { label: '对外表单' },
         nav_notification_preferences: { label: '通知偏好' },
         nav_notification_templates: { label: '通知模板' },
@@ -309,5 +305,12 @@ export const zhCN: TranslationData = {
     sys_user_detail: { label: '用户' },
     sys_organization_detail: { label: '组织' },
     workbench_home: { label: '首页' },
+  },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: '任务负责人',
+      description: '把每个任务共享给它的负责人，负责人可以查看和编辑该任务。',
+    },
   },
 };

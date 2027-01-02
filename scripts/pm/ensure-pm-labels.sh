@@ -360,7 +360,8 @@ for R in objectstack-ai/objectstack objectstack-ai/objectui objectstack-ai/cloud
   # that enumerates open PRs for landing appends `-label:pm:mailbox`
   # (LEDGER_EXCLUSION, scripts/pm/mailbox-open.mjs, the one opener and closer),
   # and a subscribed thread reads it as "owes no CI". In this per-repo loop
-  # because a lane project may keep its mailbox on any board it works.
+  # because a mailbox opens in the repository that holds its seat's post, and
+  # an epic seat's in its parent card's (references/project-forms.md).
   gh label create pm:mailbox          -R "$R" -c c5def5 -d "A project's cross-account mailbox PR — never merged, owes no CI, excluded from every ledger" 2>/dev/null || true
 done
 
@@ -560,7 +561,8 @@ gh label create repo:hotcrm   -R objectstack-ai/objectstack -c fbca04 -d "Seam c
 # object keeps its current colour and description until `--reconcile` runs
 # (measured 2026-08-20: the colour already matches; the description had drifted
 # to an older wording).
-# A sister-repo seat keeps its post in its own repository — hotcrm's posts
+# A sister-repo seat keeps its post in its own repository, repo:cloud excepted
+# (references/seat-post-protocol.md) — hotcrm's posts
 # live in hotcrm and fleet-roster.mjs reads that repo by default — so the
 # "main repo only" sentence above holds for the domain:* lanes, not for repo
 # lanes. mobile's charter (lanes/mobile.md) puts its seat post in mobile, so

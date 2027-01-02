@@ -259,7 +259,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "到期時間",
-        help: "設定後，超過此時間點 resolveToken 會傳回 null"
+        help: "到了這個時間，連結不再可用。為空表示不會到期。"
       },
       email_allowlist: {
         label: "電子郵件允許清單",
@@ -290,11 +290,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "最近使用時間",
-        help: "由 resolveToken 記錄；儀表板據此醒目標示使用中的連結"
+        help: "最近一次透過此連結檢視共用內容的時間。從未使用過則為空。"
       },
       use_count: {
         label: "使用次數",
-        help: "每次成功解析時由 resolveToken 遞增"
+        help: "透過此連結檢視共用內容的次數。"
       }
     },
     _views: {
@@ -335,6 +335,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           title: "還沒有佇列",
           message: "佇列是一組共同處理新工作的人：記錄在佇列中等待，直到其中一人接手。先建立佇列，再新增佇列成員。"
         }
+      }
+    },
+    _actions: {
+      open_all_members: {
+        label: "全部成員"
       }
     },
     _validations: {

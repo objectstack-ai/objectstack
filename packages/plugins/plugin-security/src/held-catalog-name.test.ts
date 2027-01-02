@@ -426,6 +426,16 @@ describe('a position or permission set that people hold is not deleted', () => {
     expect(await storedRows()).toHaveLength(1);
   });
 
+  it('[#47784] reverting the commit that created a permission set and the position that hands it out removes both', async () => {
+    // The walk goes backwards, so the set is asked first, while the position still names it.
+    await save('position', 'sales_clerk', { mode: 'draft', item: { name: 'sales_clerk', label: 'Clerk', permissionSets: [NAME] } });
+    await save('permission', NAME, { mode: 'draft' });
+    const published = await protocol.publishPackageDrafts({ packageId: PKG } as never) as { commitId?: string; published: Array<{ name: string }> };
+    expect(published.published.map(({ name }) => name)).toEqual(['sales_clerk', NAME]);
+    expect(await protocol.revertCommit({ commitId: published.commitId } as never)).toMatchObject({ success: true, failed: [] });
+    expect([...await storedRows(), ...await storedRows('sales_clerk')]).toHaveLength(0);
+  });
+
   it('uninstalling the package is not judged', async () => {
     await save('position');
     await assign('org_a');

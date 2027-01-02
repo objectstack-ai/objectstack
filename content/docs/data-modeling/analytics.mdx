@@ -331,16 +331,19 @@ measure stays as it is. The widget or the query sets `dateGranularity`:
 - A total that leaves the date out takes the balance at the same end of the whole
   period: `at: 'start'` before its first day, `at: 'end'` through its last. It is
   never the sum of the months.
-- The balance is added up in the same floating-point numbers as every other sum,
-  so a balance of decimals can differ from the total beside it in the last places,
-  far below the decimals a column shows. Compare such numbers with a range, not
-  with equality.
+- A balance of decimals is exact, as every other sum is: it ends on the total
+  beside it. Only numbers of more than about 15 digits can differ from it in the
+  last one.
 - One answer holds at most 250,000 lines, groups times buckets. A larger one is
   refused with `400 DATASET_INVALID`: choose a larger bucket size, a shorter
   period or fewer groups.
 - The date without a bucket size, or in two columns at once, is refused with
-  `400 DATASET_INVALID`. So is a `compareTo` that names a second dimension on the
-  same date: compare on the one the balance is grouped by.
+  `400 DATASET_INVALID`. So are two balances on two dates grouped by both, and a
+  `compareTo` that names a second dimension on the same date: compare on the one
+  the balance is grouped by.
+- `os validate` and the save of a dashboard, report, view, object or page warn of
+  such a grouping (`balance-measure-split-refused`), `compareTo` aside. The item
+  still saves.
 
 ### A sum with the opposite sign
 

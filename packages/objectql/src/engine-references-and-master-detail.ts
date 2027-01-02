@@ -47,8 +47,8 @@ import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { IRealtimeService } from '@objectstack/spec/contracts';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { postureUsesUnionScope } from '@objectstack/spec/security';
 import { EXCHANGE_RATE_OBJECT, RATE_FIELDS, homeAmountsTouched, memoizeHomeAmountServing, namedAmountOf, planHomeAmounts, projectHomeAmounts, refuseHomeCurrencyRate } from './home-amount-projection.js';
+import { answerOfCallersWrite } from './callers-write.js';
 import type { HomeAmountPlanEntry, HomeAmountReads, HomeAmountServing, HomeLocalization, HomeLocalizationResolver } from './home-amount-projection.js';
 import { PARENT_CODE_UNREAD } from './validation/record-currency-code.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
@@ -156,6 +156,11 @@ export class ReferencesAndMasterDetailFacet {
         workspaceLocale: language(languages?.workspaceLocale),
       }),
       homeCurrency: async (organizationId) => (await localizationOf(organizationId))?.currency,
+      currencyToRound: async (organizationId) => {
+        const resolver = this.homeLocalizationResolver;
+        return resolver && await answerOfCallersWrite(resolver, organizationId ?? '', async () => (resolver.currencyAlone
+          ? await resolver.currencyAlone(organizationId) : (await localizationOf(organizationId))?.currency));
+      },
       timezone: async (organizationId) => (await localizationOf(organizationId))?.timezone,
       rateOn: async (organizationId, currency, onOrBefore) => {
         if (!this._registry.getObject(EXCHANGE_RATE_OBJECT)) return undefined;
@@ -284,8 +289,7 @@ export class ReferencesAndMasterDetailFacet {
    * `context` is the CALLER's execution context. The probe runs under
    * {@link ObjectQL.referenceCheckContext} — the same `sudo()`-shaped elevation
    * the pre-delete reference check uses, so the two reference checks share one
-   * spelling: RLS/FLS bypassed, the caller's `tenantId` (and, under the `group`
-   * posture, its membership set) forwarded to the driver by
+   * spelling: RLS/FLS bypassed, the caller's `tenantId` forwarded to the driver by
    * `buildDriverOptions`. A row outside the caller's tenant scope is therefore
    * `false` here, exactly like a row that exists nowhere (#19808).
    *
@@ -293,9 +297,8 @@ export class ReferencesAndMasterDetailFacet {
    * probe spans every organization. {@link inspectDanglingReferences}, which
    * has no caller, passes the SCANNED row's own organization as the context's
    * `tenantId` instead (#19837), and no context only for a row that carries
-   * none or under a union (`group`) posture — so outside `group` the audit
-   * reports a stored reference into another organization, the class this guard
-   * now refuses.
+   * none — so the audit reports a stored reference into another organization,
+   * the class this guard now refuses.
    */
   static async referenceExists(this: Pick<ReferencesAndMasterDetailHost, 'referenceRow'>, target: string, id: unknown, context?: ExecutionContext): Promise<boolean | null> {
     try {
@@ -355,7 +358,7 @@ export class ReferencesAndMasterDetailFacet {
    * organization, or one whose organization the door does not show, is probed
    * as before.
    */
-  static async callerReadableReferenceExists(this: Pick<ReferencesAndMasterDetailHost, '_registry' | 'find' | 'logger' | 'masterDetailHeadersCallerReads' | 'referenceExists' | 'resolveEnginePosture' | 'resolveObjectName'>, target: string, id: unknown, context: ExecutionContext | undefined): Promise<boolean | null> {
+  static async callerReadableReferenceExists(this: Pick<ReferencesAndMasterDetailHost, '_registry' | 'find' | 'logger' | 'masterDetailHeadersCallerReads' | 'referenceExists' | 'resolveObjectName'>, target: string, id: unknown, context: ExecutionContext | undefined): Promise<boolean | null> {
     // [#29029] An unresolvable target fails open here exactly as it does in
     // {@link referenceExists}: an integrity check that cannot run invents no
     // rejection.
@@ -367,7 +370,7 @@ export class ReferencesAndMasterDetailFacet {
     }
     const schema = this._registry.getObject(master);
     if (!schema) return null;
-    const own = organizationTheDoorMustShow(master, schema, context, () => this.resolveEnginePosture());
+    const own = organizationTheDoorMustShow(master, schema, context);
     if (own) {
       const shown = { field: own.field, values: new Map<string, unknown>() };
       const readable = await askedByAWrite(() => masterDetailHeadersCallerReads.call(this, master, [id], context, 'throw', shown));
@@ -457,10 +460,8 @@ export class ReferencesAndMasterDetailFacet {
    * id learned one bit of it per write (`requiredWhen` answered `required` for a
    * `locked` header and `reference_not_found` for an `open` one; `readonlyWhen`
    * dropped or kept the field). With the caller's context spread first,
-   * `buildDriverOptions` forwards its `tenantId` (and, under the `group`
-   * posture, its membership set as `tenantIds`), a header stamped with an
-   * organization outside that scope — another organization, or under `group`
-   * one outside the caller's membership set — is not found, and it binds
+   * `buildDriverOptions` forwards its `tenantId`, a header stamped with another
+   * organization is not found, and it binds
    * exactly as a header that exists nowhere does — absent. The tenancy exemptions stay where they are decided:
    * a `tenancy.enabled: false` or federated master gets no `tenantId`. A
    * header with no organization is no tenant's (ADR-0131 D1): the driver's
@@ -647,9 +648,7 @@ export class ReferencesAndMasterDetailFacet {
   }
 
   /** The body of `ObjectQL#inspectDanglingReferences`; the method's docblock there is its contract. */
-  static async inspectDanglingReferences(this: Pick<ReferencesAndMasterDetailHost, '_registry' | 'find' | 'logger' | 'referenceExists' | 'resolveEnginePosture'>, options?: DanglingReferenceAuditOptions): Promise<DanglingReferenceReport> {
-    // Read once per run, live — the posture IN FORCE, by the engine's one reader.
-    const unionScope = postureUsesUnionScope(this.resolveEnginePosture());
+  static async inspectDanglingReferences(this: Pick<ReferencesAndMasterDetailHost, '_registry' | 'find' | 'logger' | 'referenceExists'>, options?: DanglingReferenceAuditOptions): Promise<DanglingReferenceReport> {
     return auditDanglingReferences(
       {
         objects: () => this._registry.getAllObjects() as unknown as AuditableObject[],
@@ -658,7 +657,7 @@ export class ReferencesAndMasterDetailFacet {
         // the hand-over names the engine contract they are read under.
         find: (object, opts) => this.find(object, opts as EngineQueryOptions) as Promise<Array<Record<string, unknown>>>,
         probe: (target, id, organization) => this.referenceExists(
-          target, id, organization == null || unionScope ? undefined : ({ tenantId: organization } as ExecutionContext),
+          target, id, organization == null ? undefined : ({ tenantId: organization } as ExecutionContext),
         ),
         warn: (msg, meta) => this.logger?.warn?.(msg, meta as any),
       },
@@ -801,8 +800,6 @@ const clearedReferencesMemo = new WeakMap<object, {
  *
  *  - the write names no active organization. (A system write has no read door,
  *    so it is shown nothing and probed.)
- *  - the posture reaches over several organizations (`group`): the scope is the
- *    membership set, not the active organization;
  *  - the target is outside tenancy, has no tenant column, or is federated (its
  *    column may be the registry's own, not the remote's);
  *  - the target stores metadata bodies: a reference check asks those tables for
@@ -812,14 +809,12 @@ function organizationTheDoorMustShow(
   target: string,
   schema: unknown,
   context: ExecutionContext | undefined,
-  posture: () => ReturnType<ReferencesAndMasterDetailHost['resolveEnginePosture']>,
 ): { field: string; organization: string } | undefined {
   const organization = context?.tenantId;
   if (typeof organization !== 'string' || organization === '') return undefined;
   if (isStoredMetadataBodyObject(target) || isFederatedObject(schema)) return undefined;
   const field = resolveTenantFieldName(schema);
-  if (field === null || postureUsesUnionScope(posture())) return undefined;
-  return { field, organization };
+  return field === null ? undefined : { field, organization };
 }
 
 /** The uncached closure: the body {@link ReferencesAndMasterDetailFacet.getCascadeDeleteObjects} memoizes. */

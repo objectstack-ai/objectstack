@@ -33,7 +33,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "Источник",
-        help: "Происхождение запроса — `flow:<flowName|nodeId>` для согласований, запускаемых узлом"
+        help: "Откуда пришёл запрос: `flow:` и имя потока или, если оно неизвестно, ID узла."
       },
       process_package: {
         label: "Приложение-источник",
@@ -128,6 +128,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       unjudged_since: {
         label: "Не оценено с",
         help: "Когда по этому запросу было принято решение, пока то, что следует за решением, ещё не оценено."
+      },
+      resubmitting_since: {
+        label: "Повторная отправка начата",
+        help: "Когда отправитель повторно отправил этот возвращённый на доработку запрос, пока следующий раунд ещё не открыт."
       },
       node_config_json: {
         label: "Конфигурация узла",

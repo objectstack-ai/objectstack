@@ -277,6 +277,83 @@ for (const database of DATABASES) {
       expect(await count(() => ql.delete(TASK, { where: { id: 'd1' }, context: SYSTEM } as never))).toBe(0);
     }, 60_000);
 
+    describe('the totals a write of lines moves (#47769)', () => {
+      const num = (label: string) => ({ type: 'number', label });
+      const sum = (object: string, field: string) => ({ type: 'summary', label: 'Total', summaryOperations: { object, function: 'sum', field } });
+      const link = (reference: string) => ({ type: 'master_detail', label: 'Parent', reference });
+      const withFields = (name: string, fields: Record<string, unknown>) => ({ ...plain(name), fields: { ...plain(name).fields, ...fields } });
+      const LINE = 'every_server_line';
+      const ORDER = 'every_server_order';
+      const PROJECT = 'every_server_project';
+      const OBJECTS = [
+        withFields(PROJECT, { total: sum(ORDER, 'total') }),
+        withFields(ORDER, { project: link(PROJECT), total: sum(LINE, 'amount') }),
+        withFields(LINE, { parent: link(ORDER), amount: num('Amount') }),
+      ];
+      const orders = ['o1', 'o2', 'o3', 'o4', 'o5', 'o6'];
+      const line = (id: string, parent: string, amount = 10) => ({ id, parent, amount, organization_id: ORG });
+      const addLines = (rows: unknown) => t.one.ql.insert(LINE, rows as never, { context: IN_ORG } as never);
+      const documents = async () => {
+        await found();
+        for (const object of OBJECTS) await register(object);
+        await t.create(PROJECT, deal('p1'));
+        for (const id of orders) await t.create(ORDER, { ...deal(id), project: 'p1' });
+      };
+      const largeOnes = { ...KINDS['for people'].rule, object_name: ORDER, criteria_json: '{"total":{"$gte":10}}' };
+      const count = async (write: () => Promise<unknown>) => { t.one.reads.length = 0; await write(); return questions(); };
+
+      it('are asked about together, once for one write, however many there are', async () => {
+        await documents();
+        expect(await count(() => addLines(line('l1', 'o1')))).toBe(2);
+        expect(await count(() => addLines(orders.map((order, i) => line(`m${i}`, order))))).toBe(2);
+        expect(await count(() => t.one.ql.update(LINE, { id: 'l1', amount: 20 }, { context: SYSTEM } as never))).toBe(2);
+        expect((await t.read(PROJECT)).map((row) => row.total)).toEqual([80]);
+      }, 60_000);
+
+      it.each([['alone', false], ['in a transaction', true]])('a rule the other server has stored meanwhile is seen by the next write, and reads the last total · %s', async (_, open) => {
+        await documents();
+        await addLines(line('l1', 'o1', 1));
+        const other = await t.boot();
+        for (const object of OBJECTS) other.ql.registerObject(object as never);
+        await t.rule(largeOnes);
+        await t.evaluate(other);
+        expect(await recordsOf()).toEqual([]);
+        const write = () => addLines([line('l2', 'o1'), line('l3', 'o2'), line('l4', 'o3', 3)]);
+        await (open ? inTransaction(write) : write());
+        expect(await recordsOf()).toEqual(['o1', 'o2']);
+        expect(started[0]!.said('error')).toEqual([]);
+      }, 60_000);
+
+      it('a rule stored after the write was answered, and before its total is, gives the parent its row', async () => {
+        await documents();
+        const other = await t.boot();
+        for (const object of OBJECTS) other.ql.registerObject(object as never);
+        let stored = false;
+        // After the question for the line, and after the first of two totals.
+        t.one.ql.registerHook('beforeUpdate', async (ctx: any) => {
+          if (stored || String(ctx.input.id) !== 'o2') return;
+          stored = true;
+          await t.rule(largeOnes);
+          await t.evaluate(other);
+        }, { object: ORDER, packageId: 'app' } as never);
+        await addLines([line('l1', 'o1'), line('l2', 'o2')]);
+        expect(stored).toBe(true);
+        expect(await recordsOf()).toEqual(['o1', 'o2']);
+      }, 60_000);
+
+      it('a question that fails is said for each object, and the next write asks again', async () => {
+        await documents();
+        await t.rule(largeOnes);
+        t.one.faults.read = (object) => object === 'sys_sharing_rule';
+        await addLines(line('l1', 'o1'));
+        expect(started[0]!.said('error').map((said: string) => /'(\w+)' was written/.exec(said)?.[1]).sort()).toEqual([LINE, ORDER, PROJECT].sort());
+        expect(await recordsOf()).toEqual([]);
+        t.one.faults.read = undefined;
+        await addLines(line('l2', 'o1'));
+        expect(await recordsOf()).toEqual(['o1']);
+      }, 60_000);
+    });
+
     it('a deleted record leaves no row, on an object whose rule only the other server has seen', async () => {
       await found([['d1', 'open'], ['d2', 'open'], ['d3', 'open']]);
       await storedElsewhere({});
@@ -408,7 +485,9 @@ for (const database of DATABASES) {
       const service = (started[0]!.plugin as any).ruleService;
       const withdrawn = vi.spyOn(service, 'revokeRuleGrantsForObject');
       const change = (from: string, stage: string) => t.one.ql.update(TASK, { stage }, { where: { stage: from }, multi: true, context: SYSTEM } as never);
-      await Promise.all([change('open', 'closed'), change('draft', 'open')]);
+      // [#48051] Both run at once, and either may be stored first. So neither may write what the
+      // other asks for: with `draft` to `open` stored first, the first one closed `d2` as well.
+      await Promise.all([change('open', 'closed'), change('draft', 'kept')]);
       expect(withdrawn).not.toHaveBeenCalled();
       expect(await recordsOf()).toEqual(['d2', 'd3']);
       expect((await t.rowsOf()).find((row) => row.record_id === 'd3')).toEqual(kept);

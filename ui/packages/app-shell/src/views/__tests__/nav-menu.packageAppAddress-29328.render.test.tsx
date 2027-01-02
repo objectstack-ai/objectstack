@@ -17,7 +17,7 @@
  */
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 
@@ -55,6 +55,15 @@ const APPS = [
       { id: 'nav_start_hidden', type: 'url', url: '/apps/hr', label: 'Start for others', visible: false },
       { id: 'nav_start', type: 'url', url: '/apps/hr', label: 'Start' },
       { id: 'nav_rules', type: 'url', url: '/apps/hr/page/rules', label: 'Rules' },
+    ],
+  },
+  {
+    name: 'desk',
+    label: 'Desk',
+    contextSelectors: [{ id: 'region', label: 'Region', optionsSource: { endpoint: '/api/v1/data/region' } }],
+    navigation: [
+      { id: 'nav_today', type: 'object', objectName: 'hr_employee', label: 'Due today', filters: { due_date: '{today}' } },
+      { id: 'nav_region', type: 'object', objectName: 'hr_employee', label: 'My region', filters: { region: '{region}' } },
     ],
   },
 ];
@@ -150,5 +159,15 @@ describe("`nav:menu` addresses a package's second app by its own address", () =>
   it('a `url` entry that names its own app links to the app address (objectstack#46233)', () => {
     const menu = renderMenuAt('/apps/com.example.hr');
     expect(menu.getByRole('link', { name: 'Rules' })).toHaveAttribute('href', '/apps/com.example.hr/page/rules');
+  });
+});
+
+describe('`nav:menu` greys an entry that names a value which does not exist (objectstack#47788)', () => {
+  it('draws no link and says why; a declared selector keeps its link', async () => {
+    const menu = renderMenuAt('/apps/desk');
+    const broken = menu.getByRole('button', { name: 'Due today' });
+    expect(broken).toHaveAttribute('aria-disabled', 'true');
+    await waitFor(() => expect(broken).toHaveAccessibleDescription(/“today”, which doesn't exist/));
+    expect(menu.getByRole('link', { name: 'My region' })).toHaveAttribute('href', '/apps/desk/hr_employee/data');
   });
 });

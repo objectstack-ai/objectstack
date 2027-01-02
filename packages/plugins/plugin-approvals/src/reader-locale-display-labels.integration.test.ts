@@ -53,7 +53,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationEngine } from '@objectstack/service-automation';
 import { createMemoryI18n } from '@objectstack/core';
-import { TranslationDataSchema } from '@objectstack/spec/system';
+import { TranslationDataSchema, translateMetadataDocument } from '@objectstack/spec/system';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
@@ -84,8 +84,13 @@ const account = {
   fields: {
     id: { name: 'id', label: 'Id', type: 'text' as const, primaryKey: true },
     name: { name: 'name', label: 'Name', type: 'text' as const },
+    planned_revenue: { name: 'planned_revenue', label: 'Planned Revenue', type: 'number' as const },
+    payment_terms: { name: 'payment_terms', label: 'Payment Terms', type: 'text' as const },
+    region: { name: 'region', label: 'Region', type: 'text' as const },
   },
 };
+/** A customization renames one field; the pack translates the name it replaced. */
+const RENAME = { extend: OBJECT, fieldPatches: { region: { label: 'Sales Territory' } } };
 
 /** Two approval steps; the pack translates the first step and not the second. */
 const FLOW = {
@@ -133,7 +138,9 @@ const GROUP_FLOW = {
 
 /** The app's zh-CN language pack: the flow, its first step, and the subject object. */
 const ZH_PACK = {
-  objects: { [OBJECT]: { label: '客户' } },
+  objects: {
+    [OBJECT]: { label: '客户', fields: { name: { label: '名称' }, planned_revenue: { label: '计划收入' }, region: { label: '地区' } } },
+  },
   flows: {
     account_approval: {
       label: '客户审批',
@@ -142,6 +149,12 @@ const ZH_PACK = {
     account_signoff: { approvals: { signoff: { groups: { finance: '财务' } } } },
   },
 };
+
+/** The snapshot's field labels: `payment_terms` has no translation, `region` is renamed. */
+const FIELDS_AS_SERVED = {
+  name: 'Name', planned_revenue: 'Planned Revenue', payment_terms: 'Payment Terms', region: 'Sales Territory',
+};
+const FIELDS_IN_ZH = { ...FIELDS_AS_SERVED, name: '名称', planned_revenue: '计划收入' };
 
 /** What the door served before: the authored labels, as the request stored them. */
 const AS_STORED = {
@@ -187,7 +200,7 @@ describe('[#24863] the approvals door serves a request\'s labels in the reader\'
   /** Start the flow on a fresh account as the submitter; answer the request it paused on. */
   const submit = async (flow: string = FLOW.name): Promise<any> => {
     const id = `acc_${++seq}`;
-    const record = { id, name: `Acme ${seq}` };
+    const record = { id, name: `Acme ${seq}`, planned_revenue: 100, payment_terms: 'Net 30', region: 'North' };
     await engine.insert(OBJECT, record, { context: SYSTEM } as any);
     const run = await automation.execute(flow, { object: OBJECT, record, userId: SUBMITTER } as any);
     expect(run.status, 'the run paused on its first approval step').toBe('paused');
@@ -213,6 +226,7 @@ describe('[#24863] the approvals door serves a request\'s labels in the reader\'
     for (const def of [sysUser, account, ...(await packageObjects())]) {
       engine.registry.registerObject(def as any, 'approvals-reader-locale-test', 'approvals-reader-locale-test');
     }
+    engine.registry.registerObjectExtension(RENAME as any, 'approvals-reader-locale-test.custom');
     await engine.syncSchemas();
     // A real `single` install's Default Organization: the system writes below
     // derive it (ADR-0131 D9), as a fresh NOT NULL tenant column requires (D1).
@@ -305,6 +319,36 @@ describe('[#24863] the approvals door serves a request\'s labels in the reader\'
         current_step_label: 'Director Review',
         object_label: '客户',
       });
+    });
+  });
+
+  describe('[#46600] the labels of the snapshot\'s fields (`payload_labels`)', () => {
+    /** The labels of the snapshot's labelled fields, on the inbox row and on the get. */
+    const served = async (locale?: string) => {
+      const req = await submit();
+      const inbox = await svc.listRequests({ approverId: MANAGER, status: 'pending' }, reader(MANAGER, locale));
+      const both = [inbox.find((r) => r.id === req.id), await svc.getRequest(req.id, reader(MANAGER, locale))];
+      return both.map((row: any) => Object.fromEntries(
+        Object.keys(FIELDS_AS_SERVED).map((key) => [key, row?.payload_labels?.[key]]),
+      ));
+    };
+    /** What `GET /meta/object` serves as the same fields' labels for a zh-CN request. */
+    const metaLabels = () => {
+      const doc: any = translateMetadataDocument('object', engine.getSchema(OBJECT) as any, { 'zh-CN': ZH_PACK } as any, {
+        locale: 'zh-CN', packagedBase: engine.registry.getPackagedObjectBase(OBJECT),
+      });
+      return Object.fromEntries(Object.keys(FIELDS_AS_SERVED).map((key) => [key, doc.fields[key].label]));
+    };
+
+    it('a zh-CN reader reads them as `/meta` serves them: translated, else as authored, and a renamed field by its rename', async () => {
+      expect(metaLabels()).toEqual(FIELDS_IN_ZH);
+      expect(await served('zh-CN')).toEqual([FIELDS_IN_ZH, FIELDS_IN_ZH]);
+    });
+
+    it('a reader whose locale no pack holds, an en reader and a reader with no locale read the served definition', async () => {
+      for (const locale of ['ja-JP', 'en', undefined]) {
+        expect(await served(locale), String(locale)).toEqual([FIELDS_AS_SERVED, FIELDS_AS_SERVED]);
+      }
     });
   });
 

@@ -24,7 +24,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 
-import { postureEnforcesWall, postureUsesUnionScope, normalizeTenancyPosture } from '@objectstack/spec/security';
+import { postureEnforcesWall, normalizeTenancyPosture } from '@objectstack/spec/security';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import type { ApiKeyLifecyclePolicy } from '@objectstack/spec/contracts';
 
@@ -994,11 +994,6 @@ export async function resolveApiKeyAdmission(
   // Refusal is scoped to the one posture where such a key is provably dead:
   //
   //  - `single`   — no wall exists; an org-less key works, and always did.
-  //  - `group`    — the wall is `organization_id IN accessible_org_ids`, and
-  //                 that set derives from the owner's `sys_member` rows
-  //                 INDEPENDENTLY of the active organization, so an org-less
-  //                 key already reads the union of its owner's orgs. Refusing
-  //                 would break working deployments for no security gain.
   //  - `isolated` — the wall is `organization_id = activeOrganizationId`; with
   //                 no active organization NOTHING can match, which is exactly
   //                 the `200 + total 0` this card was filed for. Refuse, so the
@@ -1040,7 +1035,7 @@ export async function resolveApiKeyAdmission(
   // reaches here as an absent posture.
   if (!tenantId && tenancyPosture) {
     const posture = tenancyPosture;
-    if (postureEnforcesWall(posture) && !postureUsesUnionScope(posture)) {
+    if (postureEnforcesWall(posture)) {
       return {
         outcome: 'refused',
         reason: 'organization_required',

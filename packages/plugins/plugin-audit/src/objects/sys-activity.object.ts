@@ -170,10 +170,11 @@ export const SysActivity = ObjectSchema.create({
      *     in `object.zod.ts` and is forwarded verbatim by `audit-writers.ts`
      *     (`if (milestone.type) activityType = milestone.type`) — a shipped,
      *     documented, author-facing channel into this column.
-     *  3. An app's own server-side action reaches the column directly
-     *     (`ctx.api.object('sys_activity').insert({ type: … })`). No grep of
-     *     THIS repository can see those; both measured sites live in
-     *     objectstack-ai/hotcrm (#11424, read at 5eee1bd).
+     *  3. An app's own server-side action reached the column directly
+     *     (`ctx.api.object('sys_activity').insert({ type: … })`) when this was
+     *     ruled; both measured sites lived in objectstack-ai/hotcrm (#11424,
+     *     read at 5eee1bd). plugin-security now refuses that insert, and the
+     *     rows such code stored before keep their values.
      *
      * So an author — most often an AI writing metadata — who read the option
      * list learned "another value will be rejected", which was false in three
@@ -215,12 +216,7 @@ export const SysActivity = ObjectSchema.create({
       {
         label: 'Type',
         description:
-          'Activity kind. The declared options are the platform BUILT-IN set of an open '
-          + 'vocabulary, not a closed enum: metadata authors may contribute their own values '
-          + '(sanctioned channel: `activityMilestones[].type`, ADR-0052 §5b.2), and an '
-          + 'undeclared value is stored verbatim rather than rejected. Consumers must render '
-          + 'an unknown value instead of assuming this list is exhaustive: the vocabulary is '
-          + 'open by decision, not a gap awaiting enforcement.',
+          'The kind of activity. The options are the built-in kinds; apps can add their own, which are stored as they are.',
         required: true,
         readonly: true,
         searchable: true,
@@ -387,8 +383,9 @@ export const SysActivity = ObjectSchema.create({
     }),
 
     // The activity door (`app-activity-door.ts`) stamps the app code that wrote
-    // an entry here. Every other writer leaves it empty: the platform's own,
-    // and, while it is still taken, an app's insert into this object.
+    // an entry here. The platform's own writers leave it empty, and so did an
+    // app's insert into this object, which is refused now: a row stored before
+    // that has none either.
     origin: Field.text({
       label: 'Origin',
       required: false,
@@ -425,9 +422,7 @@ export const SysActivity = ObjectSchema.create({
       required: false,
       readonly: true,
       description:
-        'For a fired activity milestone, one sorted, comma-joined key of every field the object\'s '
-        + 'activityMilestones declaration watched when it fired; NULL for every other row. Stamped by the '
-        + 'platform at write time and never served: the read rule compares it with the current declaration.',
+        'Only for a milestone activity: the fields the milestone watched when it fired, as one sorted list. Empty for every other activity. The platform fills it in to decide who may read the activity and never returns it.',
       group: 'Context',
     }),
   },

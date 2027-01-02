@@ -31,7 +31,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       two_factor_enabled: {
         label: "المصادقة الثنائية مُفعَّلة",
-        help: "ما إذا كانت المصادقة الثنائية مُفعَّلة لهذا المستخدم. تتولى إضافة `twoFactor` في better-auth صيانة هذه القيمة."
+        help: "ما إذا كان هذا المستخدم قد أعدّ المصادقة الثنائية. يتولى النظام تحديثه."
       },
       role: {
         label: "دور المنصة",
@@ -73,7 +73,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       phone_number: {
         label: "رقم الهاتف",
-        help: "رقم الهاتف المستخدم لتسجيل الدخول (يُوصى بتنسيق E.164). فريد لكل مستخدم؛ يديره better-auth عند تفعيل إضافة phoneNumber."
+        help: "رقم الهاتف الذي يمكن للمستخدم تسجيل الدخول به عند تفعيل تسجيل الدخول بالهاتف. أضف رمز البلد، مثل +966501234567. لا يمكن أن يكون لمستخدمَين الرقم نفسه."
       },
       phone_number_verified: {
         label: "تم التحقق من الهاتف",
@@ -1083,7 +1083,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       positions: {
         label: "المناصب للتعيين",
-        help: "أسماء المناصب التي تُسنَد عند القبول. يجب أن يكون كل مجموعات أذونات المنصب مسموحًا بها في adminScope لمُصدِر الدعوة."
+        help: "المناصب التي يحصل عليها الشخص عند قبول الدعوة. لا يمكن لمن يرسل الدعوة أن يختار إلا المناصب التي يحق له تعيينها؛ وللمسؤول المفوَّض هي المناصب التي تندرج كل مجموعات أذوناتها ضمن «نطاق الإدارة» الخاص به."
       }
     },
     _views: {
@@ -1942,7 +1942,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       client_secret: {
         label: "سر العميل",
-        help: "سر عميل OAuth — يُخزَّن كملخّص SHA-256، ولا يُخزَّن أبدًا كنص صريح (`storeClientSecret` في `@better-auth/oauth-provider`، الذي يكون مُجزَّأً افتراضيًا كلما كانت إضافة jwt مفعّلة؛ موصول في `AuthManager.buildPluginList()` ضمن plugin-auth، فرع oidcProvider). يُعرض مرة واحدة عند التسجيل."
+        help: "السر الذي يثبت به التطبيق هويته. لا يُحفظ إلا تجزئة له، لذلك يُعرض مرة واحدة فقط: عند تسجيل التطبيق أو عند تجديد السر."
       },
       redirect_uris: {
         label: "معرّفات URI لإعادة التوجيه",
@@ -2480,11 +2480,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       oidc_config: {
         label: "تهيئة OIDC",
-        help: "JSON: clientId، clientSecret، endpoints، scopes، mapping، pkce (يديرها better-auth)"
+        help: "إعدادات اتصال OIDC بصيغة JSON: معرّف العميل والعناوين والنطاقات وربط السمات. يُحفظ السر في «سر عميل OIDC». يتولى النظام تحديثها."
       },
       saml_config: {
         label: "تهيئة SAML",
-        help: "JSON: entryPoint، cert، identifierFormat، mapping (يديرها better-auth)"
+        help: "إعدادات اتصال SAML بصيغة JSON: عنوان تسجيل الدخول والشهادة وصيغة معرّف الاسم وربط السمات. يتولى النظام تحديثها."
       },
       allow_idp_initiated: {
         label: "السماح بتسجيل الدخول الذي يبدأ من مزوّد الهوية",
@@ -3040,19 +3040,19 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       display_name: {
         label: "اسم العرض",
-        help: "قيمة displayName في SCIM كما يرسلها مزوّد الهوية"
+        help: "اسم المجموعة كما يرسله موفر الهوية."
       },
       display_name_key: {
         label: "مفتاح اسم العرض",
-        help: "مفتاح تفرّد مشتق لـ displayName بعد توحيد حالة الأحرف يتولى @better-auth/scim صيانته؛ لا تكتب فيه مباشرة."
+        help: "اسم المجموعة دون تمييز بين الأحرف الكبيرة والصغيرة. يستخدمه النظام لمنع تكرار أسماء المجموعات؛ لا تعدّله."
       },
       external_id: {
         label: "المعرّف الخارجي",
-        help: "قيمة externalId التي يُسندها مزوّد الهوية، عندما يرسلها"
+        help: "المعرّف الذي يعطيه موفر الهوية للمجموعة. يكون فارغًا إذا لم يرسل معرّفًا."
       },
       external_id_key: {
         label: "مفتاح المعرّف الخارجي",
-        help: "مفتاح تفرّد مشتق لـ externalId يتولى @better-auth/scim صيانته؛ لا تكتب فيه مباشرة."
+        help: "يُبنى من المعرّف الخارجي. يستخدمه النظام لمنع تكرار المعرّفات الخارجية؛ لا تعدّله."
       },
       order_key: {
         label: "مفتاح الترتيب",
@@ -3122,11 +3122,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "المعرّف الخارجي",
-        help: "قيمة externalId التي أسندها مزوّد الهوية للهوية المحذوفة"
+        help: "المعرّف الذي كان موفر الهوية قد أعطاه للهوية المحذوفة."
       },
       external_id_key: {
         label: "مفتاح المعرّف الخارجي",
-        help: "مفتاح تفرّد مشتق لـ externalId يتولى @better-auth/scim صيانته؛ لا تكتب فيه مباشرة."
+        help: "يُبنى من المعرّف الخارجي. يستخدمه النظام لمنع تكرار المعرّفات الخارجية؛ لا تعدّله."
       },
       user_id: {
         label: "المستخدم",
@@ -3263,11 +3263,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       user_name: {
         label: "اسم المستخدم",
-        help: "قيمة userName في SCIM كما يرسلها مزوّد الهوية"
+        help: "اسم المستخدم كما يرسله موفر الهوية."
       },
       user_name_key: {
         label: "مفتاح اسم المستخدم",
-        help: "مفتاح تفرّد مشتق لـ userName بعد توحيد حالة الأحرف يتولى @better-auth/scim صيانته؛ لا تكتب فيه مباشرة."
+        help: "اسم المستخدم دون تمييز بين الأحرف الكبيرة والصغيرة. يستخدمه النظام لمنع تكرار أسماء المستخدمين؛ لا تعدّله."
       },
       primary_email: {
         label: "البريد الإلكتروني الأساسي"
@@ -3302,11 +3302,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "المعرّف الخارجي",
-        help: "قيمة externalId التي يُسندها مزوّد الهوية، عندما يرسلها"
+        help: "المعرّف الذي يعطيه موفر الهوية للمستخدم. يكون فارغًا إذا لم يرسل معرّفًا."
       },
       external_id_key: {
         label: "مفتاح المعرّف الخارجي",
-        help: "مفتاح تفرّد مشتق لـ externalId يتولى @better-auth/scim صيانته؛ لا تكتب فيه مباشرة."
+        help: "يُبنى من المعرّف الخارجي. يستخدمه النظام لمنع تكرار المعرّفات الخارجية؛ لا تعدّله."
       },
       active: {
         label: "نشط",
@@ -3351,11 +3351,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       group_external_id: {
         label: "المعرّف الخارجي للمجموعة",
-        help: "قيمة externalId للمجموعة كما يرسلها مزوّد الهوية. اضبط هذا الحقل أو اسم العرض، وليس كليهما."
+        help: "معرّف المجموعة كما يرسله موفر الهوية. املأ هذا الحقل أو «اسم عرض المجموعة»، لا كليهما."
       },
       group_display_name: {
         label: "اسم عرض المجموعة",
-        help: "قيمة displayName للمجموعة، بمطابقة تامة. يُستخدم عندما لا يحدد الربط معرّفًا خارجيًا."
+        help: "اسم المجموعة كما يرسله موفر الهوية، ويجب أن يتطابق تمامًا. يُستخدم عندما يكون «المعرّف الخارجي للمجموعة» فارغًا."
       },
       permission_set: {
         label: "مجموعة الأذونات",
@@ -3464,6 +3464,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "الموضوع",
         help: "موضوع الإشعار، مثل task.assigned، collab.mention"
       },
+      title: {
+        label: "العنوان",
+        help: "العنوان الذي أُرسل به الإشعار، أو موضوعه إذا أُرسل بلا عنوان."
+      },
       payload: {
         label: "الحمولة",
         help: "مدخلات القالب المنقولة إلى القنوات (title/body/url/actor/source/…)"
@@ -3545,7 +3549,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_attachment: {
     label: "المرفق",
     pluralLabel: "المرفقات",
-    description: "ربط متعدد الأشكال بين sys_file وأي سجل آخر",
+    description: "يربط ملفًا بالسجل المرفق به.",
     fields: {
       id: {
         label: "معرّف المرفق"
@@ -3995,6 +3999,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "المهام المتعثرة"
+      },
       run_again: {
         label: "تشغيل مرة أخرى",
         confirmText: "هل تريد تشغيل {{ record.job_name }} مرة أخرى الآن؟ لم يُنجز تشغيلها بتاريخ {{ record.started_at | datetime }} كل عملها. تعمل المهمة وفق الوقت الحالي، لا عن يوم ذلك التشغيل. التدفق الذي يمر على السجلات بحسب التاريخ يتجاوز السجلات التي أنجزها. أي مهمة أخرى تبدأ من البداية، فقد تكرر ما أنجزته قبل الفشل.",
@@ -4599,7 +4606,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_secret: {
     label: "السر",
     pluralLabel: "الأسرار",
-    description: "مخزن نصوص مُشفَّرة تكتبه ثلاث جهات منتجة مميَّزة (انظر managedBy)؛ تحتفظ كل منها بمقبضها في عمودها الخاص. لا يحتوي أبدًا على نص صريح.",
+    description: "يحفظ بشكل مشفّر القيم السرية التي تستخدمها الإعدادات والسجلات ومصادر البيانات وسجل التدقيق. لا يحتفظ من يستخدم القيمة إلا بمرجع إليها. لا يُخزَّن هنا أي نص غير مشفّر أبدًا.",
     fields: {
       id: {
         label: "المعرّف",
@@ -4615,7 +4622,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       namespace: {
         label: "مساحة الاسم",
-        help: "تسمية مقيَّدة بنطاق الجهة المنتجة، وليست مساحة اسم إعدادات بالعموم: يكتب `SettingsService` مساحة اسم الإعدادات، ويكتب تشفير حقل `secret` في المحرك اسم الكائن، ويكتب رابط مصدر البيانات النطاق الذي يقدّمه المستدعي (الافتراضي `datasource`). انظر managedBy."
+        help: "أين يُستخدم السر: مساحة أسماء الإعداد، أو كائن الحقل المشفّر أو ختم سجل التدقيق، أو لمصدر البيانات الاسم المحدد عند الحفظ، وهو عادةً «datasource». يساعد مع «المفتاح» في العثور على السر، لكنه لا يبيّن بشكل مؤكد ما الذي يستخدمه."
       },
       key: {
         label: "المفتاح",
@@ -4631,7 +4638,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       version: {
         label: "الإصدار",
-        help: "يزداد في كل مرة تعيد فيها rotateKey() تغليف هذا الصف."
+        help: "يزداد في كل مرة يُعاد فيها تشفير السر."
       },
       ciphertext: {
         label: "النص المُشفَّر",
@@ -4792,7 +4799,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "معرّف الطلب",
-        help: "يربط بـ sys_audit_log / التتبع."
+        help: "معرّف الطلب الذي أجرى التغيير. يكون فارغًا إذا لم يُسجَّل أي معرّف."
       }
     },
     _views: {
@@ -5079,7 +5086,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_key: {
         label: "مفتاح البذرة",
-        help: "المفتاح الطبيعي لصف البذرة: أسماء حقول externalId في مجموعة بياناته مع القيم التي طوبق بها الصف، بترميز JSON (`[[\"name\",\"Acme\"]]`)."
+        help: "يحدد صفًا من البيانات الأولية: الحقول التي استُخدمت لمطابقته وقيمها بصيغة JSON، مثل `[[\"name\",\"Acme\"]]`."
+      },
+      record_id: {
+        label: "معرّف السجل",
+        help: "السجل الذي أنشأته البيانات الأولية. يكون فارغًا إذا كان سجل بالمفتاح نفسه موجودًا من قبل، أو إذا حُمّل قبل بدء حفظ هذه المعلومة."
       },
       organization_id: {
         label: "المؤسسة",
@@ -5213,6 +5224,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           title: "لا توجد وحدات قياس بعد",
           message: "الوحدات القياسية مثل الكيلوغرام (KGM) والقطعة (H87) متاحة بالفعل. أضف وحدة هنا فقط عندما تحتاج مؤسستك إلى وحدة لا تشملها."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "المنازل العشرية للوحدات القياسية"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "المصدر",
-        help: "المصدر كما يسمّيه المستدعون: NAMESPACE-NAME لمصدر حزمة، والاسم المجرد في غير ذلك."
+        help: "اسم المصدر، وهو ما يُكتب حيث يُطلب مصدر معرفة، كما في مصطلح البحث."
       },
       source_label: {
         label: "اسم المصدر",
@@ -5560,7 +5576,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "مصدر المعرفة",
-        help: "مصدر المعرفة الوحيد الذي ينطبق عليه المصطلح، باسمه كما يسميه مستدعوه: NAMESPACE-NAME لمصدر حزمة، والاسم المجرد خلاف ذلك. فارغ: كل مصادر المعرفة في النشر."
+        help: "مصدر المعرفة الوحيد الذي ينطبق عليه المصطلح، بالاسم الظاهر في حقل «المصدر» ضمن «حالة مزامنة المعرفة». فارغ: كل مصادر المعرفة في النشر."
       },
       enabled: {
         label: "مُفعّل",
@@ -5590,7 +5606,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "مصدر المعرفة",
-            helpText: "NAMESPACE-NAME لمصدر الحزمة، وإلا فالاسم وحده. عند تحديده تُطبَّق مصطلحات البحث الخاصة به، وتُحصى فيه المقاطع التي يطابقها كل مصطلح."
+            helpText: "الاسم الظاهر في حقل «المصدر» ضمن «حالة مزامنة المعرفة». عند تحديده تُطبَّق مصطلحات البحث الخاصة بهذا المصدر، وتُحصى فيه المقاطع التي يطابقها كل مصطلح."
           }
         },
         resultDialog: {

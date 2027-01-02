@@ -18,12 +18,13 @@
  * | `avg` over a `rating` of seven 1s and two 2s | `1.222222222222222` | `1.2222222222222223` | the ObjectQL answer |
  * | `sum` / `avg` / `min` / `max` over a `boolean` | `500` | numbers | numbers |
  *
+ * [#47904] Every face has answered the exact `0.3` / `0.15` since.
+ *
  * A group whose aggregand is NULL in every row answered `sum` `0` at this door
  * on both faces already — `DatasetExecutor` fills it — and still does: the
  * native face now folds it too, and the fill is idempotent on a folded row.
  *
- * The expected values are the engine's arithmetic over the fixture rows (JS
- * doubles, in row order), with the card's literals pinned beside them.
+ * The expected values are the engine's arithmetic over the fixture rows, with the card's literals pinned beside them.
  *
  * ## The composition, and the dialect axis of THIS file
  *
@@ -34,6 +35,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { decimalTotal } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AnalyticsServicePlugin, type AnalyticsService } from '@objectstack/service-analytics';
@@ -91,16 +93,16 @@ const DATASET = {
 };
 type Measure = (typeof DATASET.measures)[number]['name'];
 
-/** The rows path's arithmetic: JS doubles, added in row order. */
+/** The rows path's arithmetic. */
 function engineAnswer(measure: Measure, g: Group): number | null {
   const rows = ROWS.filter((r) => r.grp === g);
   if (measure === 'cnt') return rows.length;
   const column = measure.endsWith('frac') ? 'frac' : measure.endsWith('stars') ? 'stars' : 'flag';
   const values = rows.map((r) => r[column]).filter((v) => v !== null).map(Number);
-  const sum = values.reduce((a, b) => a + b, 0);
-  if (measure.startsWith('sum')) return sum;
+  const total = decimalTotal(values);
+  if (measure.startsWith('sum')) return total.sum();
   if (values.length === 0) return null;
-  if (measure.startsWith('avg')) return sum / values.length;
+  if (measure.startsWith('avg')) return total.average();
   return measure.startsWith('min') ? Math.min(...values) : Math.max(...values);
 }
 
@@ -152,8 +154,8 @@ function makeRes() {
 
 describe('[#21042] the oracle reads the card', () => {
   it('the engine arithmetic above answers the card literals', () => {
-    expect(engineAnswer('sum_frac', 'f')).toBe(0.30000000000000004);
-    expect(engineAnswer('avg_frac', 'f')).toBe(0.15000000000000002);
+    expect(engineAnswer('sum_frac', 'f')).toBe(0.3);
+    expect(engineAnswer('avg_frac', 'f')).toBe(0.15);
     expect(engineAnswer('avg_stars', 'i')).toBe(1.2222222222222223);
     expect(engineAnswer('sum_flag', 'i')).toBe(7);
     expect(engineAnswer('avg_flag', 'i')).toBe(0.7777777777777778);

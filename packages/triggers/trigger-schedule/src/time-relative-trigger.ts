@@ -33,12 +33,14 @@ import {
 import type {
     FlowTrigger,
     FlowTriggerBinding,
-    FlowTriggerRunFailure,
+    FlowTriggerCallback,
     JobServiceSurface,
+    ScheduleDispatchClaim,
     ScheduleDispatchOutcome,
     TriggerLogger,
 } from './schedule-trigger.js';
 import { SweepClaims, leftBehindNote, nothingRunNote, type LeftBehind, type LocalClaim, type RecordKeys, type RecordOutcomes } from './time-relative-claims.js';
+import { dispatchKeyPrefixes, pausedRunFailureNote, type PausedRunFailureSource } from './paused-run-failures.js';
 
 /**
  * The slice of the ObjectQL data engine this trigger needs: run a filtered
@@ -97,7 +99,7 @@ export interface TimeRelativeDataEngine {
  * never learns the ledger's table name and takes no build dependency on
  * `@objectstack/service-automation`.
  */
-export interface FlowDispatchClaimSurface {
+export interface FlowDispatchClaimSurface extends PausedRunFailureSource {
     claim(key: string): Promise<boolean>;
     /**
      * [ADR-0150 D8 row R10] The dispatch key's coordinates for the flow (the
@@ -117,9 +119,10 @@ export interface FlowDispatchClaimSurface {
     settleDispatch?(key: string, outcome: ScheduleDispatchOutcome): Promise<void>;
     /**
      * The claims held for `keys`, each with its outcome; a key with no claim is
-     * left out. `null` when they cannot be read. Optional, as above.
+     * left out. `null` when they cannot be read. Optional, as above. A run that
+     * has paused and not ended reads `waiting`.
      */
-    readDispatches?(keys: readonly string[]): Promise<ReadonlyArray<{ key: string; outcome: ScheduleDispatchOutcome | null }> | null>;
+    readDispatches?(keys: readonly string[]): Promise<ReadonlyArray<{ key: string; outcome: ScheduleDispatchClaim['outcome'] }> | null>;
 }
 
 /**
@@ -309,6 +312,12 @@ function organizationScopeIsInertFor(schema: unknown): string | null {
     return null;
 }
 
+/** The claim keys of the records a sweep matched, and of those its own note names as failed. */
+interface SweptKeys {
+    readonly matched: ReadonlySet<string | null>;
+    readonly named: ReadonlySet<string | null>;
+}
+
 function errMessage(err: unknown): string {
     return (err as Error)?.message ?? String(err);
 }
@@ -400,7 +409,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
         this.claims = new SweepClaims(getClaimSurface, this.localClaims, logger);
     }
 
-    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void {
+    start(binding: FlowTriggerBinding, callback: FlowTriggerCallback): void {
         // [#17396] The DEPLOYMENT gate first, for the reason
         // `ScheduleTrigger.start` states: every other verdict in this method
         // describes the flow, and none of them is reached on a deployment that
@@ -551,8 +560,9 @@ export class TimeRelativeTrigger implements FlowTrigger {
             const replay = this.claims.keepsOutcomes() ? pass : undefined;
             let failure: Error | undefined;
             let undone: string | undefined;
+            let swept: SweptKeys | undefined;
             try {
-                const { failed, degraded } = await this.sweep(
+                const { failed, degraded, swept: keys } = await this.sweep(
                     binding.flowName,
                     desc,
                     maxRecords,
@@ -562,6 +572,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     replay,
                 );
                 undone = degraded;
+                swept = keys;
                 // Each failed record has its own log line already.
                 if (failed !== undefined) failure = new Error(failed);
             } catch (err) {
@@ -580,6 +591,10 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     `[time-relative] flow '${binding.flowName}' sweep failed: ${errMessage(err)}`,
                 );
             }
+            // What failed after a pause since the last job run is named on this one, whatever this one does itself.
+            const late = await this.pausedRunFailures(binding.flowName, swept);
+            if (late && failure) failure = new Error(`${failure.message}. ${late}`);
+            else if (late) undone = undone === undefined ? late : `${undone} ${late}`;
             // A failed sweep is a failed job run, said the one way the
             // `JobHandler` contract has: by rejecting. As `ScheduleTrigger`
             // does, and for its reasons.
@@ -706,10 +721,10 @@ export class TimeRelativeTrigger implements FlowTrigger {
          * widening a flow the author scoped would be the defect commit ecdfc9411 fixed, again.
          */
         ownership: ScheduledRunOwnership,
-        callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>,
+        callback: FlowTriggerCallback,
         /** Set on a `replay()`: which claimed records run again is `time-relative-claims.ts`'s table. */
         replay?: { readonly force: boolean },
-    ): Promise<{ failed?: string; degraded?: string }> {
+    ): Promise<{ failed?: string; degraded?: string; swept?: SweptKeys }> {
         const engine = this.getDataEngine();
         if (!engine || typeof engine.find !== 'function') {
             this.logger.warn(
@@ -816,8 +831,9 @@ export class TimeRelativeTrigger implements FlowTrigger {
         let failed = 0;
         let firstFailure = '';
         let deduped = 0;
-        const left: LeftBehind = { failed: [], unsettled: [], unread: [], unrecorded: [], unchecked: [] };
-        const delivered: Array<RecordKeys & { recordName: string }> = [];
+        const left: LeftBehind = { failed: [], waiting: [], unsettled: [], unread: [], unrecorded: [], unchecked: [] };
+        const named = new Set<string | null>();
+        const delivered: Array<RecordKeys & { recordName: string; paused: boolean }> = [];
         const ended = await this.claims.read(
             flowName,
             matched.flatMap(({ claimKey, legacyKey }) => (claimKey != null ? [{ claimKey, legacyKey }] : [])),
@@ -857,6 +873,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     : null);
             const recordName = String((record as { id?: unknown }).id ?? '?');
             let outcome: ScheduleDispatchOutcome = 'succeeded';
+            let paused = false;
             const noteFailure = (error: string) => {
                 outcome = 'failed';
                 if (failed++ === 0) firstFailure = `record '${recordName}': ${error}`;
@@ -878,6 +895,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     this.inFlight.delete(claimKey);
                     deduped++;
                     if (admitted !== 'delivered') left[admitted].push(recordName);
+                    if (admitted === 'failed') for (const key of [claimKey, legacyKey]) named.add(key);
                     continue;
                 }
             }
@@ -925,10 +943,12 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     // the record-change trigger).
                     params: record,
                 };
-                const ran = await callback(ctx);
+                const ran = await callback(ctx, this.claims.dispatchOf(claimKey != null ? { claimKey, legacyKey } : null));
                 // The engine has logged this failure already.
                 if (ran && ran.outcome === 'failed') noteFailure(ran.error);
                 else launched++;
+                // The engine keeps the claims of a paused run, and settles them when it ends.
+                paused = ran?.outcome === 'waiting';
             } catch (err) {
                 noteFailure(errMessage(err));
                 // Error isolation per record: one failing flow run must not stop
@@ -940,8 +960,8 @@ export class TimeRelativeTrigger implements FlowTrigger {
                 );
             }
             if (claimKey != null) {
-                await this.claims.settle(flowName, { claimKey, legacyKey }, outcome);
-                if (outcome === 'succeeded') delivered.push({ claimKey, legacyKey, recordName });
+                if (!paused) await this.claims.settle(flowName, { claimKey, legacyKey }, outcome);
+                if (outcome === 'succeeded') delivered.push({ claimKey, legacyKey, recordName, paused });
                 this.inFlight.delete(claimKey);
             }
         }
@@ -961,15 +981,21 @@ export class TimeRelativeTrigger implements FlowTrigger {
         // that never gives them: nothing was repeated, and nothing is said.
         if (delivered.length > 0 && ended && this.claims.keepsOutcomes()) {
             const kept = await this.claims.read(flowName, delivered);
-            const unproven = delivered.filter((d) => kept?.get(d.claimKey) !== 'succeeded').map((d) => d.recordName);
+            // A run that paused may have ended by now, either way.
+            const proven = (d: (typeof delivered)[number]) => {
+                const says = kept?.get(d.claimKey);
+                return d.paused ? says != null : says === 'succeeded';
+            };
+            const unproven = delivered.filter((d) => !proven(d)).map((d) => d.recordName);
             (kept ? left.unrecorded : left.unchecked).push(...unproven);
         }
         const note = leftBehindNote(left);
+        const swept: SweptKeys = { matched: new Set(matched.flatMap(({ claimKey, legacyKey }) => [claimKey, legacyKey])), named };
         if (failed > 0) {
             const failure = `${failed} of ${launched + failed} records failed; the first was ${firstFailure}`;
-            return { failed: note ? `${failure}. ${note}` : failure };
+            return { failed: note ? `${failure}. ${note}` : failure, swept };
         }
-        return { degraded: note ?? (replay && launched === 0 ? nothingRunNote(matched.length) : undefined) };
+        return { degraded: note ?? (replay && launched === 0 ? nothingRunNote(matched.length) : undefined), swept };
     }
 
     /**
@@ -990,7 +1016,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
         keys: { claimKey: string; legacyKey: string | null },
         ended: RecordOutcomes | null,
         replay: { readonly force: boolean } | undefined,
-    ): Promise<'run' | 'delivered' | 'failed' | 'unsettled' | 'unread'> {
+    ): Promise<'run' | 'delivered' | 'failed' | 'waiting' | 'unsettled' | 'unread'> {
         const outcome = ended?.get(keys.claimKey);
         if (outcome === undefined) {
             if (await this.claimDispatch(flowName, keys.claimKey, keys.legacyKey)) return 'run';
@@ -1000,11 +1026,40 @@ export class TimeRelativeTrigger implements FlowTrigger {
             return ended ? 'unsettled' : 'unread';
         }
         if (outcome === 'succeeded') return 'delivered';
+        // A run may wait for days: a sweep passes it without a word.
+        if (outcome === 'waiting') return replay ? 'waiting' : 'delivered';
         const standing = outcome ?? 'unsettled';
         if (!replay || (standing === 'unsettled' && !replay.force)) return standing;
         const now = (await this.claims.read(flowName, [keys]))?.get(keys.claimKey);
         if (now === 'succeeded') return 'delivered';
+        if (now === 'waiting') return now;
         return now === undefined ? standing : 'run';
+    }
+
+    /**
+     * The note for the runs of this flow that failed after a pause and that no
+     * job run has named ({@link pausedRunFailureNote}), but for those that
+     * `leftBehindNote` names on this one. A run that this sweep started, or
+     * found waiting, can fail before the sweep ends: nothing else names it.
+     * `swept` is `undefined` when the sweep did not get that far.
+     */
+    private pausedRunFailures(flowName: string, swept: SweptKeys | undefined): Promise<string | undefined> {
+        const { packageId, name } = this.dispatchHolder(flowName);
+        return pausedRunFailureNote(
+            this.getClaimSurface(),
+            dispatchKeyPrefixes('time-relative', name ?? flowName, packageId),
+            (rest, key) => {
+                if (swept?.named.has(key)) return undefined;
+                // `DAY:RULE:RECORD_ID`: see `WindowClaimScope.scope`.
+                const [day, , ...id] = rest.split(':');
+                return (
+                    `record '${id.join(':')}' of the window of ${day}` +
+                    (!swept ? '' : swept.matched.has(key)
+                        ? ', which Run Again on this job run runs again, if it is pressed today'
+                        : ', which Run Again on this job run does not reach')
+                );
+            },
+        );
     }
 
     /**

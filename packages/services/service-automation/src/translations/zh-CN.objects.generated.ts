@@ -96,7 +96,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       ref: {
         label: "凭据引用",
-        help: "连接器实例所引用的凭据名称（`auth.credentialRef`），与编写时完全一致。"
+        help: "连接器实例所引用的凭据名称，与编写时完全一致。"
       },
       value: {
         label: "值",
@@ -347,15 +347,20 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "结果",
-        help: "这次启动的结果。“成功”：已经处理完，普通重放不会再做一次。“失败”：流程出错，重放时会再次运行。“成功”之后再失败，不会改变这个结果。按记录日期触发的流程，每条记录都有自己的行。为空表示没有记下结果：还在运行、运行中途断开、结果没能保存，或者这一行是旧版本写入的。这时普通重放会再次运行定时流程；按记录日期触发的流程，则只有强制重放才会再次处理该记录。",
+        help: "这次启动的结果。“等待中”：流程已暂停，在它结束之前不会再启动第二次。“成功”：已经处理完，普通重放不会再做一次。“失败”：流程出错（马上出错，或暂停之后才出错），重放时会再次运行。“成功”之后再失败，不会改变这个结果。按记录日期触发的流程，每条记录都有自己的行。为空表示没有记下结果：还在运行、运行中途断开、结果没能保存，或者这一行是旧版本写入的。这时普通重放会再次运行定时流程；按记录日期触发的流程，则只有强制重放才会再次处理该记录。",
         options: {
+          waiting: "等待中",
           succeeded: "成功",
           failed: "失败"
         }
       },
       settled_at: {
         label: "结果记录时间",
-        help: "流程启动返回后记录结果的时间。“结果”为空时，这里也为空。"
+        help: "记录结果的时间：在这里启动的流程一暂停或一结束就记录。“结果”为空时，这里也为空。"
+      },
+      paused_run_id: {
+        label: "暂停的运行",
+        help: "正在等待的那次运行。如果它后来失败，就会留在这里，直到该流程的下一次作业运行报告了这次失败。其他情况下为空。"
       },
       created_at: {
         label: "创建时间"
@@ -402,7 +407,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source_kind: {
         label: "来源类型",
-        help: "映射声明的来源：“连接器”（`connectorSource`）或“数据源”（`datasourceSource`）。如果同步在读取映射之前就被拒绝，则为空。",
+        help: "映射声明的来源：“连接器”或“数据源”。如果同步在读取映射之前就被拒绝，则为空。",
         options: {
           connector: "连接器",
           datasource: "数据源"
@@ -438,7 +443,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "状态",
-        help: "“已完成”：读到的行全部写入，之前的同步拒绝的行也没有遗留。“降级”：同步已结束，但有些行在写入时被拒绝（见“已拒绝”），或者之前被拒绝的行仍未写入（见“仍未写入的行数”），或者连接器的响应在映射的 `paging.nextPath` 位置上什么也没有，来源可能还有没读到的记录。“失败”：同步被拒绝或中途停止（见“失败原因”）。",
+        help: "“已完成”：读到的行全部写入，之前的同步拒绝的行也没有遗留。“降级”：同步已结束，但有些行在写入时被拒绝（见“已拒绝”），或者之前被拒绝的行仍未写入（见“仍未写入的行数”），或者连接器的响应在映射指定的下一页位置上什么也没有，来源可能还有没读到的记录。“失败”：同步被拒绝或中途停止（见“失败原因”）。",
         options: {
           running: "运行中",
           completed: "已完成",
@@ -476,7 +481,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "已标记删除",
-        help: "此次同步标记为“来源中已删除”的行数：完整的全量读取中没有出现的行，或者带有来源 `deletedField` 值的行。"
+        help: "此次同步标记为“来源中已删除”的行数：完整的全量读取中没有出现的行，或者带有来源删除标记的行。"
       },
       cleared_deleted_count: {
         label: "已取消删除标记",
@@ -484,7 +489,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       deletes: {
         label: "删除处理",
-        help: "此次同步怎样处理来源中已删除的行。`judged`：完整的全量读取，没有读到的行都已标记为删除。`by deletedField`：增量同步，按来源的 `deletedField` 标记。`ignored`：映射设为忽略删除（`deletePolicy: 'ignore'`）。`unjudged, …`：没有判断，后面是全量同步没有把未读到的行标记为删除的原因：`null watermark`（有行的位置字段为空）、`no paging declared`（没有声明分页）、`next page marker not found`（响应在 `paging.nextPath` 位置上什么也没有，路径可能写错了）或 `rows refused`（有行被拒绝）；在连接器同步能读取所有页之前的记录中，还可能是 `pages not followed`（没有读取后续页）。`unjudged, deletedField not seen`：声明了 `deletedField`，但读到的行都不带它，所以都当作未删除；如果全量同步还有上面的某个原因，则记录那个原因。来源只在已删除的行上发送这个标记时，这是正常的；否则说明来源可能去掉了这个字段，“已取消删除标记”不为 0 时尤其如此。同步失败时为空；目标对象没有同步来源列的连接器同步不判断删除，也为空。"
+        help: "此次同步怎样处理来源中已删除的行。`judged`：完整的全量读取，没有读到的行都已标记为删除。`by deletedField`：增量同步，按来源的删除标记来标记。`ignored`：映射设为忽略删除。`unjudged, …`：没有判断，后面是全量同步没有把未读到的行标记为删除的原因：`null watermark`（有行的位置字段为空）、`no paging declared`（没有声明分页）、`next page marker not found`（响应在映射指定的下一页位置上什么也没有，路径可能写错了）或 `rows refused`（有行被拒绝）；在连接器同步能读取所有页之前的记录中，还可能是 `pages not followed`（没有读取后续页）。`unjudged, deletedField not seen`：映射指定了存放删除标记的字段，但读到的行都不带它，所以都当作未删除；如果全量同步还有上面的某个原因，则记录那个原因。来源只在已删除的行上发送这个标记时，这是正常的；否则说明来源可能去掉了这个字段，“已取消删除标记”不为 0 时尤其如此。同步失败时为空；目标对象没有同步来源列的连接器同步不判断删除，也为空。"
       },
       skipped_null_watermark: {
         label: "已跳过（位置字段为空）",
@@ -492,11 +497,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       refused_rows: {
         label: "被拒绝的行",
-        help: "此次同步拒绝的前 50 行，每行列出它在来源中的键、原因代码和字段；总数见“已拒绝”。键是该行的 `upsertKey` 值，可能是个人数据，因此只有管理员可以查看。没有拒绝任何行时为空。"
+        help: "此次同步拒绝的前 50 行，每行列出它在来源中的键、原因代码和字段；总数见“已拒绝”。键是映射用来匹配行的值，可能是个人数据，因此只有管理员可以查看。没有拒绝任何行时为空。"
       },
       open_refused_rows: {
         label: "仍未写入的行",
-        help: "此次或之前的同步拒绝、此后一直没有写入的行，最多 200 行，每行列出它在来源中的键、原因代码、字段，以及最近一次拒绝它的运行和时间；`more: true` 表示还有更多。只保存在持有读取位置的运行上。一行在被同步写入后移出，或在全量同步结束且没有再拒绝它时移出；来源中已删除的行和没有键的行只能以后一种方式移出。`connectorSource` 没有声明 `paging` 时，全量同步只移出它写入的行。键可能是个人数据，因此只有管理员可以查看。"
+        help: "此次或之前的同步拒绝、此后一直没有写入的行，最多 200 行，每行列出它在来源中的键、原因代码、字段，以及最近一次拒绝它的运行和时间；`more: true` 表示还有更多。只保存在持有读取位置的运行上。一行在被同步写入后移出，或在全量同步结束且没有再拒绝它时移出；来源中已删除的行和没有键的行只能以后一种方式移出。连接器来源没有声明分页时，全量同步只移出它写入的行。键可能是个人数据，因此只有管理员可以查看。"
       },
       open_refused_count: {
         label: "仍未写入的行数",
@@ -504,15 +509,15 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "来源字段检查",
-        help: "此次同步是否确认来源仍有映射读取的所有字段。`judged`：字段都在。`unjudged, …`：没有判断，后面是原因：`incremental pull`（连接器同步只读取了变更的内容，而来源没有声明响应结构）、`no rows read`（没有读到行）或 `columns not readable`（读取结果和驱动的结构查询都无法说明）。能判断来源字段的同步也会一并判断 `deletedField` 字段。同步失败时为空；发现缺少字段的同步会失败，见「失败原因」。"
+        help: "此次同步是否确认来源仍有映射读取的所有字段。`judged`：字段都在。`unjudged, …`：没有判断，后面是原因：`incremental pull`（连接器同步只读取了变更的内容，而来源没有声明响应结构）、`no rows read`（没有读到行）或 `columns not readable`（读取结果和驱动的结构查询都无法说明）。能判断来源字段的同步也会一并判断存放删除标记的字段。同步失败时为空；发现缺少字段的同步会失败，见「失败原因」。"
       },
       watermark_field: {
         label: "位置字段",
-        help: "读取位置是哪个字段的值：`datasourceSource.watermark.field`，或连接器来源的 `watermark` 所写入的目标字段。"
+        help: "读取位置是哪个字段的值：映射指定为读取位置的数据源字段，或连接器的读取位置所写入的目标字段。"
       },
       watermark_from: {
         label: "读取起点",
-        help: "此次同步从哪里开始读取：最近一次保存了读取位置的运行所保存的位置；映射声明了要重读的一段（`rereadSeconds` 或 `rereadAmount`）时，再往回退这一段。没有保存的位置时，数据源同步从 `watermark.start` 开始（声明了 `full: true` 的数据源同步总是如此）；连接器同步从来源的开头读取，此处为空。值为 ISO 日期时间、ISO 日期或数字，或者连接器来源的目标字段中的文本。"
+        help: "此次同步从哪里开始读取：最近一次保存了读取位置的运行所保存的位置；映射声明了要重读的一段时，再往回退这一段。没有保存的位置时，数据源同步从映射给出的起始值开始（设为每次全量读取的数据源同步总是如此）；连接器同步从来源的开头读取，此处为空。值为 ISO 日期时间、ISO 日期或数字，或者连接器来源的目标字段中的文本。"
       },
       watermark_committed: {
         label: "已保存的读取位置",
@@ -528,7 +533,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       degraded_reason: {
         label: "降级原因",
-        help: "同步为什么以 `degraded` 结束：拒绝了多少行、还有多少被拒绝的行没有写入，或者来源的响应在哪个 `paging.nextPath` 处没有任何内容。其他状态下为空；增加此字段之前记录的运行也为空。"
+        help: "同步为什么以 `degraded` 结束：拒绝了多少行、还有多少被拒绝的行没有写入，或者来源的响应在哪个下一页位置上没有任何内容。其他状态下为空；增加此字段之前记录的运行也为空。"
       },
       failure_reason: {
         label: "失败原因",

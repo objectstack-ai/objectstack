@@ -64,8 +64,7 @@ export const zhHant: TranslationData = {
         group_apps_ai: { label: '應用程式與 AI', keywords: ['應用程式'] },
         group_routing_approvals: { label: '分派與審批', keywords: ['核准'] },
         group_audit_data: { label: '稽核與資料', keywords: ['診斷'] },
-        group_company: { label: '公司設定', keywords: ['設定'] },
-        group_currency_units: { label: '貨幣與單位' },
+        group_company: { label: '公司設定', keywords: ['設定', '貨幣與單位'] },
         group_notifications: { label: '訊息通知' },
         group_login_security: { label: '登入與安全' },
         group_integrations_dev: { label: '整合與開發', keywords: ['整合', '進階'] },
@@ -85,8 +84,7 @@ export const zhHant: TranslationData = {
 
         nav_sharing_rules: { label: '共用規則' },
         nav_record_shares: { label: '共用明細', keywords: ['記錄共用'] },
-        nav_queues: { label: '工作佇列', keywords: ['佇列'] },
-        nav_queue_members: { label: '佇列成員' },
+        nav_queues: { label: '工作佇列', keywords: ['佇列', '佇列成員'] },
         nav_assignment_rules: { label: '指派規則' },
         // Conditionally contributed by `@objectstack/plugin-auth` (only when an
         // external IdP is wired), so `check:app-nav-i18n` cannot see it — see
@@ -117,8 +115,7 @@ export const zhHant: TranslationData = {
         // as sys_http_delivery's zh-Hant object label does.
         nav_settings_localization: { label: '語言與地區', keywords: ['在地化'] },
         nav_exchange_rates: { label: '匯率' },
-        nav_units_of_measure: { label: '計量單位' },
-        nav_standard_unit_settings: { label: '標準單位小數位數', keywords: ['標準單位設定'] },
+        nav_units_of_measure: { label: '計量單位', keywords: ['標準單位小數位數', '標準單位設定'] },
         nav_work_calendars: { label: '工作日曆' },
         nav_work_calendar_exceptions: { label: '節假日與補班', keywords: ['日曆例外'] },
         nav_settings_company: { label: '公司資訊', keywords: ['公司'] },
@@ -135,8 +132,7 @@ export const zhHant: TranslationData = {
         nav_search_terms: { label: '檢索詞條' },
         nav_settings_lifecycle: { label: '資料保留', keywords: ['資料生命週期'] },
         nav_recycle_bin: { label: '回收站' },
-        nav_job_runs: { label: '任務執行' },
-        nav_settings_failing_jobs: { label: '任務失敗提醒' },
+        nav_job_runs: { label: '任務執行', keywords: ['任務失敗提醒'] },
         nav_public_forms: { label: '對外表單' },
         nav_notification_preferences: { label: '通知偏好設定' },
         nav_notification_templates: { label: '通知範本' },
@@ -313,5 +309,12 @@ export const zhHant: TranslationData = {
     sys_user_detail: { label: '使用者' },
     sys_organization_detail: { label: '組織' },
     workbench_home: { label: '首頁' },
+  },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: '任務負責人',
+      description: '將每個任務共享給其負責人，負責人可以檢視和編輯該任務。',
+    },
   },
 };

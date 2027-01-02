@@ -12,10 +12,9 @@
  *   refusals (#24784, #24821).
  * - `organizationWallRefusal` (cut 6), that scope pre-test itself: which
  *   principal the no-active-organization wall refuses. `canWriteObject` asks
- *   it too, so the two doors share one spelling of the wall. The two
- *   module-level declarations only these bodies read moved with it:
- *   `callerHasOrganizationScope`, and `carriesActiveOrganization`, which the
- *   cut-5 body reads too.
+ *   it too, so the two doors share one spelling of the wall. The module-level
+ *   declaration only these bodies read moved with it:
+ *   `carriesActiveOrganization`, which the cut-5 body reads too.
  * - `writeWallVerdict` (cut 6), the wall's verdict on each row of a write
  *   PREVIEW (#25062), which the engine asks through `registerWriteWallVerdict`.
  *
@@ -23,8 +22,7 @@
  * `SecurityPlugin` method of the same name as it stood, re-indented one level
  * and otherwise unedited: the same pre-test, ordered ahead of the forge guard,
  * the same refusals with the same spellings, the same seam conditions, the
- * same preview answers. The two module-level declarations are as they stood,
- * docblocks included; `carriesActiveOrganization` is again declared without
+ * same preview answers. `carriesActiveOrganization` is again declared without
  * `export`, as before cut 5. Nothing here logs or throws on a refusal, as
  * before: the middleware logs and throws each one (`raiseWriteWallRefusal`),
  * and the write preview answers it as a row's verdict.
@@ -64,9 +62,8 @@
  * imported here by value. It is read only inside a function body, at call
  * time, never while either module evaluates, so the two-way import is safe
  * under ESM, and the published bundle holds one module. `matchesFilterCondition`
- * is imported from `@objectstack/formula`, `postureUsesUnionScope` and
- * `TenancyPosture` from `@objectstack/spec/security` and `PermissionDeniedError`
- * from `errors.js`, as `security-plugin.ts` imported them.
+ * is imported from `@objectstack/formula` and `PermissionDeniedError` from
+ * `errors.js`, as `security-plugin.ts` imported them.
  *
  * Nothing re-exports this module, so the published surface does not move.
  */
@@ -74,8 +71,7 @@
 import { noActiveOrganizationMessage } from '@objectstack/types';
 import type { SecurityPlugin } from './security-plugin.js';
 import { isTenantWallDenial } from './security-plugin.js';
-import type { PermissionSet, TenancyPosture } from '@objectstack/spec/security';
-import { postureUsesUnionScope } from '@objectstack/spec/security';
+import type { PermissionSet } from '@objectstack/spec/security';
 import { isOutsideEveryOrganization } from '@objectstack/core';
 import { matchesFilterCondition } from '@objectstack/formula';
 import { PermissionDeniedError } from './errors.js';
@@ -103,44 +99,17 @@ type WriteWallRefusal = NonNullable<WriteTenantWall['preTest']>;
 type WriteWallRowVerdict = NonNullable<Awaited<ReturnType<SecurityPlugin['writeWallVerdict']>>>[number];
 
 /**
- * [ADR-0123 D2] Does this execution context carry ANY organization scope the
- * tenant wall could enforce with?
- *
- * The answer is posture-shaped, and that is the whole reason this is a function
- * rather than an `if (!ctx.tenantId)` at the call site: under `isolated` the
- * scope is the ACTIVE organization (`tenantId`), under `group` it is the
- * caller's MEMBERSHIP SET (`accessible_org_ids`) and the active organization no
- * longer bounds anything (ADR-0105 D2). Asking only about `tenantId` would
- * refuse every `group` caller who is legitimately scoped by membership; asking
- * only about the set would let an `isolated` caller through on a set the
- * `isolated` wall never reads.
- *
- * This is a cheap PRE-TEST, never the verdict. It exists so the common paths —
- * the `single` posture, and any caller who does have an organization — skip the
- * layered RLS compile entirely. The verdict is always
- * {@link isTenantWallDenial} over the Layer 0 filter, which is the one place
- * that knows about platform-admin exemptions, non-tenant objects and phantom
- * anchors.
- *
- * It answers the SCOPE question only. Under a union-scope posture a caller
- * scoped by membership can still lack the organization a NEW row lands in —
- * the active one ({@link carriesActiveOrganization}) — and step 3.7 judges
- * that separately, on the stored image of an insert.
- */
-function callerHasOrganizationScope(context: any, posture: TenancyPosture): boolean {
-  if (postureUsesUnionScope(posture)) {
-    const orgIds = context?.accessible_org_ids;
-    return Array.isArray(orgIds) && orgIds.length > 0;
-  }
-  return carriesActiveOrganization(context);
-}
-
-/**
  * [ADR-0105 D5 · ADR-0123 D2] Does this execution context carry an ACTIVE
  * organization (`tenantId`)? In every posture that is where a new row lands:
  * the engine stamps an insert's organization from it. Under `isolated` it is
- * also the whole read scope; under `group` the membership set is the read
- * scope and the active organization stays the write target (ADR-0105 D2).
+ * also the whole scope the wall enforces with.
+ *
+ * As the scope question it is a cheap PRE-TEST, never the verdict: it lets the
+ * common paths — the `single` posture, and any caller who does have an
+ * organization — skip the layered RLS compile entirely. The verdict is always
+ * {@link isTenantWallDenial} over the Layer 0 filter, which is the one place
+ * that knows about platform-admin exemptions, non-tenant objects and phantom
+ * anchors.
  */
 function carriesActiveOrganization(context: any): boolean {
   const tenantId = context?.tenantId;
@@ -256,14 +225,10 @@ export async function composeWriteTenantWall(
   // posture and is refused with this same answer, its developer message naming
   // the membership rule.
   // System / boot writes never reach this line at all (`isSystem`
-  // short-circuits the middleware). Under `group`, "no organization scope"
-  // means an EMPTY membership set — ADR-0105 D2's own fail-closed rule.
-  // A member WITH a membership set but no active organization passes this
-  // pre-test and still has nowhere for a NEW row to land; that insert is
-  // refused with this same answer on its stored image, below ([#24784]).
-  // So is the insert of a platform operator crossing the wall with no
-  // active organization: crossing exempts it from this pre-test, not
-  // from needing somewhere to land ([#24821]).
+  // short-circuits the middleware). The insert of a platform operator
+  // crossing the wall with no active organization is refused with this
+  // same answer on its stored image, below: crossing exempts it from this
+  // pre-test, not from needing somewhere to land ([#24821]).
   //
   // The cheap posture/context pre-test comes first on purpose: the common
   // deployment is `single` (Layer 0 inert), and the common caller HAS an
@@ -280,8 +245,8 @@ export async function composeWriteTenantWall(
   // rather than left as an omission).
   //
   // The refusal has ONE spelling, answered from two points: here on the
-  // scope pre-test, and on the stored image of a union-scope insert with
-  // no active organization (below). Only the operator half differs,
+  // scope pre-test, and on the stored image of a crossing operator's insert
+  // with no active organization (below). Only the operator half differs,
   // because the two say different things about the context.
   const refuseNoActiveOrganization = (refused: 'caller' | 'delegator', developerMessage: string): WriteWallRefusal => {
     const principal = refused === 'delegator' ? 'the delegating principal' : 'this session';
@@ -353,13 +318,9 @@ export async function composeWriteTenantWall(
   // below). The `single` posture composes no Layer 0 at all, so it pays
   // for nothing it did not already pay for.
   let tenantParts: Record<string, unknown>[] = [];
-  // The CALLER's own Layer 0 for this write — `null` where the wall does
-  // not apply to it (a non-tenant object, a phantom anchor, a platform
-  // operator crossing on a posture-permitting object, `single`).
-  let callerTenantCheck: Record<string, unknown> | null = null;
-  // Whether that `null` is a platform operator CROSSING the wall on a
-  // posture-permitting object (ADR-0095 D3) — the wall stands for every
-  // other caller on the object.
+  // Whether the caller's own Layer 0 is `null` because it is a platform
+  // operator CROSSING the wall on a posture-permitting object (ADR-0095 D3)
+  // — the wall stands for every other caller on the object.
   let callerCrossesTenantWall = false;
   if (writeRows.some(namesOrganization) || this.orgScopingEnabled) {
     const callerWall = await this.computeWriteTenantWall(
@@ -369,7 +330,6 @@ export async function composeWriteTenantWall(
       context,
     );
     const tenantCheck = callerWall.layer0;
-    callerTenantCheck = tenantCheck;
     callerCrossesTenantWall = callerWall.crossedByPlatformAdmin;
     // [ADR-0090 D10] The post-image must also satisfy the delegator's tenant
     // wall — an on-behalf-of write may not land a row in a tenant the
@@ -412,41 +372,11 @@ export async function composeWriteTenantWall(
         `every organization. System contexts and platform operators on posture-permitting objects are unaffected.`,
     ),
   });
-  // ── [ADR-0123 D2 · ADR-0105 D2/D5 · #24784] A union-scope INSERT with no active organization ──
-  //
-  // Under a union-scope posture (`group`) the scope pre-test above reads
-  // the MEMBERSHIP SET, so a member whose session has no active
-  // organization passes it — rightly, for everything the set bounds:
-  // reads, and updates and deletes, whose rows the membership wall
-  // selected and which keep the organization they already have. An
-  // insert is the one write that needs somewhere NEW to land, and that is
-  // the ACTIVE organization: the engine stamps a new row from `tenantId`
-  // (ADR-0105 D5), and the column is read-only to a session payload. So
-  // that member's row had no organization to land in, and the engine met
-  // it as an organization-less SYSTEM write and refused it
-  // `ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED` with a 500. ADR-0123 D2's
-  // answer for the state is the 403 `isolated` gives the same session;
-  // this gives it here, before the engine is reached.
-  //
-  // Judged on the STORED image (the seam below), not on the payload: the
-  // image is the row after the `beforeInsert` chain, the same rows the
-  // engine's own organization check reads one step later. So the refusal
-  // covers exactly the rows that would have met that 500, and nothing the
-  // store admitted before is refused now. Only the CALLER's own wall
-  // decides whether the object is walled for it — a platform operator
-  // crossing on a posture-permitting object is the arm below — and the
-  // delegator keeps the pre-test's leg, unchanged. `isolated` never
-  // reaches this: its pre-test reads the active organization itself.
-  const insertLacksActiveOrganization =
-    operation === 'insert' &&
-    postureUsesUnionScope(this.tenancyPosture) &&
-    callerTenantCheck != null &&
-    !carriesActiveOrganization(context);
-  // ── [ADR-0123 D2/D4 · ADR-0131 D9 · ADR-0095 D3 · #24821] …and a platform operator's ──
+  // ── [ADR-0123 D2/D4 · ADR-0131 D9 · ADR-0095 D3 · #24821] A platform operator's INSERT with no active organization ──
   //
   // A true `PLATFORM_ADMIN` CROSSES the wall on a posture-permitting
-  // object (ADR-0095 D3): its Layer 0 is `null` there, so neither the
-  // pre-test nor the arm above reaches it, under `isolated` or `group`.
+  // object (ADR-0095 D3): its Layer 0 is `null` there, so the pre-test does
+  // not reach it.
   // Crossing lets the operator read every organization's rows and update
   // them where they are; it does not give a NEW row an organization. The
   // row lands where the session's does — the engine stamps it from
@@ -460,8 +390,10 @@ export async function composeWriteTenantWall(
   // the answer is the member's too: one refusal, one spelling (ADR-0112
   // D3), naming what is missing (ADR-0123 D4).
   //
-  // On the same STORED image as the arm above, for the same reason: a
-  // row a hook places, or one that names its organization where the
+  // Judged on the STORED image (the seam below), not on the payload: the
+  // image is the row after the `beforeInsert` chain, the same rows the
+  // engine's own organization check reads one step later. So a row a hook
+  // places, or one that names its organization where the
   // engine keeps a session's value, carries one and lands as before.
   // Reads and updates by the operator are untouched.
   const operatorInsertLacksActiveOrganization =
@@ -505,18 +437,6 @@ export async function composeWriteTenantWall(
                     `organization, and the caller's context carries no \`tenantId\` while the stored row names no ` +
                     `organization, so this insert has none to land in. It is refused rather than reaching the engine ` +
                     `as an organization-less system write. System contexts are unaffected.`,
-                );
-              }
-              if (insertLacksActiveOrganization && someRowHasNowhereToLand()) {
-                return refuseNoActiveOrganization(
-                  'caller',
-                  `[ADR-0123 D2] Tenant-scoped writes are refused when the execution context carries no active ` +
-                    `organization: tenancy posture '${this.tenancyPosture}' walls '${object}', and the ` +
-                    `caller's context carries no \`tenantId\`. Under this posture the membership set ` +
-                    `(\`accessible_org_ids\`) bounds what the caller reads, while a new row lands in the active ` +
-                    `organization (ADR-0105 D5), so this insert has none to land in. Reads under this state keep ` +
-                    `spanning the membership set; the insert is refused rather than reaching the engine as an ` +
-                    `organization-less system write. System contexts and platform operators are unaffected.`,
                 );
               }
               return null;
@@ -582,7 +502,7 @@ export async function organizationWallRefusal(
   // and the delegator it acts for — is asked on its own context.
   const lacksOrganizationScope = (ctx: any): boolean =>
     this.orgScopingEnabled
-      ? !callerHasOrganizationScope(ctx, this.tenancyPosture)
+      ? !carriesActiveOrganization(ctx)
       : isOutsideEveryOrganization(ctx);
   if (lacksOrganizationScope(context)) {
     const callerWall = await this.computeWriteTenantCheckFilter(permissionSets, object, operation, context);

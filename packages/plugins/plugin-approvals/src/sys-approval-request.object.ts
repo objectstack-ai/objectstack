@@ -275,7 +275,7 @@ export const SysApprovalRequest = ObjectSchema.create({
       label: 'Source',
       required: true,
       maxLength: 100,
-      description: 'Origin of the request — `flow:<flowName|nodeId>` for node-driven approvals',
+      description: 'Where the request comes from: `flow:` followed by the name of the flow or, when that is not known, the ID of the node.',
       group: 'Target',
     }),
 
@@ -617,6 +617,19 @@ export const SysApprovalRequest = ObjectSchema.create({
       required: false,
       readonly: true,
       description: 'When this request was decided, while what follows the decision has not been judged yet.',
+      group: 'State',
+    }),
+
+    // [#43129] The mark of a resubmit: set by the claim it takes on the
+    // returned request, and cleared once the run has gone on, or did not.
+    // While it stands, and for ten minutes at most, the request refuses a
+    // second resubmit and a recall (`approval-service/resubmit-mark.ts`).
+    // Null on every other request.
+    resubmitting_since: Field.datetime({
+      label: 'Resubmitting Since',
+      required: false,
+      readonly: true,
+      description: 'When the submitter sent this returned request back into review, while the next round has not opened yet.',
       group: 'State',
     }),
 

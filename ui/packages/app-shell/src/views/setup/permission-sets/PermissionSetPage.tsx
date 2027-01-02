@@ -399,10 +399,11 @@ export function PermissionSetPage(): React.ReactElement {
   const doorFallback = (status: number) => c('write.failed', { reason: `HTTP ${status}` });
 
   /**
-   * A new set made from this one opens the new set's page, and the re-read before that drops the draft.
-   * So the question is asked here, while staying still means no set was made (objectstack#46994).
+   * Each of these forms ends in a re-read of the catalog, and that re-read drops the draft. So the
+   * question is asked here, while staying still means nothing was made or written
+   * (objectstack#46994, objectstack#47734).
    */
-  function openNewSet(as: 'similar' | 'template') {
+  function openForm(as: 'edit' | 'similar' | 'template') {
     confirmUnsavedLeave(() => setDialog(as));
   }
 
@@ -576,13 +577,13 @@ export function PermissionSetPage(): React.ReactElement {
               </Button>
             )}
             {canWrite && source.kind === 'app' && (
-              <Button size="sm" variant="outline" onClick={() => openNewSet('similar')} data-testid="permission-set-new-similar">
+              <Button size="sm" variant="outline" onClick={() => openForm('similar')} data-testid="permission-set-new-similar">
                 {c('page.newSimilar')}
               </Button>
             )}
             {editable && (
               <>
-                <Button size="sm" variant="outline" onClick={() => setDialog('edit')} data-testid="permission-set-edit">
+                <Button size="sm" variant="outline" onClick={() => openForm('edit')} data-testid="permission-set-edit">
                   {c('page.edit')}
                 </Button>
                 <DropdownMenu>
@@ -593,7 +594,7 @@ export function PermissionSetPage(): React.ReactElement {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => openNewSet('template')} data-testid="permission-set-template">
+                    <DropdownMenuItem onSelect={() => openForm('template')} data-testid="permission-set-template">
                       {c('page.template')}
                     </DropdownMenuItem>
                     <DropdownMenuItem

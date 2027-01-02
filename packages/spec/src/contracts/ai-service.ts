@@ -544,9 +544,10 @@ export interface ActionConfirmationRequiredDetails {
  *      resumes THAT parked run with the values the call carried, as the
  *      approver, who must be the run's owner as today; it never starts a new
  *      run of the flow. The approval is bound to the screen the run was
- *      parked on when the call was handed off (the run's `screenNodeId`):
- *      when the host passes that screen back and the run has moved on to
- *      another one, the resume is refused and the run stays where it is.
+ *      parked on when the call was handed off (the run's `screenNodeId`, and
+ *      its `screenVisitId` for that one showing of it): when the host passes
+ *      them back and the run has moved on to another one, the resume is
+ *      refused and the run stays where it is.
  *    - Handed off, then rejected in the app: nothing runs.
  *    The approve and reject doors of the pending-confirmation service take a
  *    person's signed-in session to the app and nothing else. They refuse an
@@ -797,6 +798,21 @@ export interface ActionConfirmationHandOff {
          * first one the called flow showed; the values are then not used.
          */
         screenNodeId?: string;
+        /**
+         * The one showing of that screen the call was handed off on: its
+         * `visitId` (`ScreenSpec.visitId`, `./automation-service`). Two
+         * screens can have the same node id (a flow and the flow it calls, a
+         * flow that comes back to its form), and {@link screenNodeId} does not
+         * tell them apart. Passed back on approval
+         * (`ActionResumeRequest.screenVisitId`), it holds the approval to this
+         * showing: a run that now shows the screen for an answer of its own is
+         * refused, and nothing resumes. So is a run that shows no screen and
+         * only needs to be continued, unless the called flow showed its first
+         * screen with this id, or that screen was stored without one. Absent when the run showed no screen or
+         * the screen carried no `visitId`; an approval without it is held to
+         * {@link screenNodeId} alone.
+         */
+        screenVisitId?: string;
     };
 }
 
@@ -852,8 +868,8 @@ export const ACTION_CONFIRMATION_SERVICE = 'ai.actionConfirmation';
  * - `tool_input` is that tool call's input, serialised as JSON: on an in-app
  *   item the tool's input ({@link ActionConfirmationHandOff.params}); on a
  *   `run_action` item `actionName`, `objectName`, `namespace`, `recordId` and
- *   `params`; on a `resume_run` item the run's `runId`, `values` and
- *   `screenNodeId`. So the record, the namespace and the run ride in
+ *   `params`; on a `resume_run` item the run's `runId`, `values`,
+ *   `screenNodeId` and `screenVisitId`. So the record, the namespace and the run ride in
  *   `tool_input`, and the row has no column of its own for them.
  * - `object_name` is the action's object
  *   ({@link ActionConfirmationHandOff.objectName}), and the empty string for
@@ -893,9 +909,10 @@ export const ACTION_CONFIRMATION_SERVICE = 'ai.actionConfirmation';
  * `resume_run` gate again: a run no longer paused, or one another person
  * started, is refused. A wizard the first approval moved on to its next
  * screen is still paused under the same run id, so the host passes back the
- * screen the call was handed off on (`run.screenNodeId`, as `screenNodeId`):
- * a run no longer on that screen is refused, `409 RESOURCE_CONFLICT`, and
- * stays where it is. Without it, a second call with the same hand-off
+ * screen the call was handed off on (`run.screenNodeId`, as `screenNodeId`,
+ * and `run.screenVisitId`, as `screenVisitId`): a run no longer on that
+ * showing of it is refused, `409 RESOURCE_CONFLICT`, and stays where it is.
+ * Without the two, a second call with the same hand-off
  * resumes whatever screen the run is on with the values given. Deciding a
  * pending item once is the host's.
  *

@@ -575,7 +575,7 @@ describe('R10 — the boot re-key copies in-retention bare keys to the scoped ke
         for (const r of [
             row(key(ONE_HOLDER), inside, { outcome: 'succeeded', settled_at: inside }),
             row(key(OVERRIDDEN), inside),
-            row(`time-relative:${ONE_HOLDER}:${W}|P1D:rec_1`, inside, { outcome: 'failed', settled_at: inside }),
+            row(`time-relative:${ONE_HOLDER}:${W}|P1D:rec_1`, inside, { outcome: 'failed', settled_at: inside, paused_run_id: 'run_1' }),
             row(key(TWO_HOLDERS), inside),
             row(key(ENV_FLOW), inside),
             row(key(NOBODY), inside),
@@ -596,10 +596,10 @@ describe('R10 — the boot re-key copies in-retention bare keys to the scoped ke
 
         const rows = (await engine.find('sys_flow_dispatch', { where: {}, context: SYSTEM_CTX })) as Array<Record<string, unknown>>;
         const byId = Object.fromEntries(rows.map((r) => [String(r.id), r]));
-        // The scoped copies, with the claim's own dispatched_at, outcome and settled_at.
+        // The scoped copies, with the claim's own dispatched_at, outcome, settled_at and paused run.
         expect(byId[`schedule:${A}:${ONE_HOLDER}:${W}`]).toMatchObject({ outcome: 'succeeded' });
         expect(byId[`schedule:${A}:${ONE_HOLDER}:${W}`].dispatched_at).toEqual(byId[key(ONE_HOLDER)].dispatched_at);
-        expect(byId[`time-relative:${A}:${ONE_HOLDER}:${W}|P1D:rec_1`]).toMatchObject({ outcome: 'failed' });
+        expect(byId[`time-relative:${A}:${ONE_HOLDER}:${W}|P1D:rec_1`]).toMatchObject({ outcome: 'failed', paused_run_id: 'run_1' });
         // An overridden P flow's key is P's (seat ruling Q3).
         expect(byId[`schedule:${P}:${OVERRIDDEN}:${W}`]).toBeDefined();
         // Nothing else was written: 7 seeded + 3 copies, and every bare row is still there.
@@ -795,8 +795,11 @@ describe('no key moves: each table keeps its indexes byte for byte (ADR-0150 D8,
         ]));
     });
 
-    it('sys_flow_dispatch (R10: the key is the primary id; no new index)', () => {
-        expect(JSON.stringify(SysFlowDispatch.indexes)).toBe(JSON.stringify([{ fields: ['created_at'], unique: false }]));
+    it('sys_flow_dispatch (R10: the key is the primary id; no index for the package)', () => {
+        expect(JSON.stringify(SysFlowDispatch.indexes)).toBe(JSON.stringify([
+            { fields: ['created_at'], unique: false },
+            { fields: ['paused_run_id'], unique: false },
+        ]));
     });
 
     it('the new columns are nullable and read-only', () => {

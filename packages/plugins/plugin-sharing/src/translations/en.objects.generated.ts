@@ -259,7 +259,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Expires At",
-        help: "When set, resolveToken returns null after this timestamp"
+        help: "From this time on, the link no longer works. Empty means it does not expire."
       },
       email_allowlist: {
         label: "Email Allowlist",
@@ -290,11 +290,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "Last Used At",
-        help: "Stamped by resolveToken; used by the dashboard to highlight active links"
+        help: "When the shared content was last viewed through this link. Empty if the link was never used."
       },
       use_count: {
         label: "Use Count",
-        help: "Incremented by resolveToken on every successful resolution"
+        help: "How many times the shared content was viewed through this link."
       }
     },
     _views: {
@@ -335,6 +335,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           title: "No queues yet",
           message: "A queue is a group of people who share incoming work: a record waits in the queue until one of them takes it. Create a queue, then add its members."
         }
+      }
+    },
+    _actions: {
+      open_all_members: {
+        label: "All Members"
       }
     },
     _validations: {

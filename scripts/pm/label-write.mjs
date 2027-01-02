@@ -213,7 +213,7 @@
  * ZONE claim, and it is judged against the scope record its `Scope-record:` line cites — the maintainer's words for
  * that zone, written on the seat post when the zone opened (`area-lease.md` 〈开席〉). After the comment is judged and
  * before anything is packed, `zoneScopeGate` (`zone-scope.mjs`, whose header is the authority on the spellings) reads
- * the record by repository and comment id — the cloud seat post lives in another repository — and the seat post itself
+ * the record by repository and comment id — a seat post can live in another repository — and the seat post itself
  * (it must carry `pm:seat` and its title name the claim's own seat) and its later comments for a newer record, then
  * compares the record with step ①'s own read of the card's labels and `parent_issue_url` and with the claim's `Grade:`
  * line. A miss — no record line, not a record, another zone's or account's record, a record off the claim's own seat

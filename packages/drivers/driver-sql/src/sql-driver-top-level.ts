@@ -1104,13 +1104,10 @@ const SQL_AGGREGATE_FUNCTIONS: ReadonlyMap<string, SqlAggregateLowering> = new M
 // `'number'` presenter, so the analytics native-SQL face presents a count or a
 // total with this driver's own rule.
 
-// [#20387, #21042] `AGGREGATE_ACCUMULATION` — what each declared aggregate
-// function ACCUMULATES IN on PostgreSQL and MySQL, the arithmetic half of the
-// one-double policy — lives in `@objectstack/core` (`utils/aggregate-answer.ts`)
-// with its docblock, beside the boolean-aggregand cast and the column-class
-// predicate both read. {@link SqlDriver.aggregate} asks them through
-// `aggregandOperandSql`, so the analytics native-SQL face accumulates the same
-// operand with this driver's own rule.
+// [#20387, #21042, #47904] How each declared aggregate function ADDS lives there
+// too, beside the boolean-aggregand cast and the column-class predicate.
+// {@link SqlDriver.aggregate} writes its calls through `aggregateCallSql`, so
+// the analytics native-SQL face answers the same number.
 
 /**
  * [#5907] The aggregate vocabulary the Query Protocol DECLARES, read from the
@@ -3918,8 +3915,10 @@ export type SqlWindowFunctionQuery = Omit<DriverQuery, 'windowFunctions'> & {
  * text (`presentRecordKey`).
  *
  * `binary_uuid` is a uuid MySQL keeps as 16 bytes: its text (`mysql-binary-uuid.ts`).
+ *
+ * `bits:N` is a MySQL column of N bits: the text of its bits (`external-bit-text.ts`).
  */
-export type ReadPresentationKind = 'datetime' | 'date' | 'time' | 'boolean' | 'number' | 'record_key' | 'audit_timestamp' | 'binary_uuid';
+export type ReadPresentationKind = 'datetime' | 'date' | 'time' | 'boolean' | 'number' | 'record_key' | 'audit_timestamp' | 'binary_uuid' | `bits:${number}`;
 
 /**
  * Journal modes the driver knows how to ask a file-backed SQLite database for.

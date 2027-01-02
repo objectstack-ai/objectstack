@@ -66,6 +66,7 @@ import { waitForServedApp, type ServedApp } from './waitForServedApp.js';
 import { splitPackageSuffix } from './middleTruncate.js';
 import { useInstallRefusal, type InstallRefusal } from './installRefusal.js';
 import { InstallRefusalText, VersionUnfitBadge } from './InstallRefusalNote.js';
+import { rowNeedText } from './platformRelease.js';
 import { ServerTextDisclosure } from './ServerTextDisclosure.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
@@ -79,6 +80,7 @@ import { indexInstalls, offerOf, type InstallIndex } from './installState.js';
 import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
 import { ClosedSetsNote } from './ClosedSetsNote.js';
 import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
+import { FlowAddressesNote, type InstallAdvisories } from './FlowAddressesNote.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
 import {
   confirmationsWith,
@@ -425,6 +427,8 @@ function MarketplacePageBody() {
     openAddresses?: OpenAddress[] | null;
     // The permission sets this update left granting nothing (`closedSets.ts`).
     closedSets?: ClosedPermissionSet[];
+    // objectstack#44414 — the answer's own list: the flows whose short address this install ended.
+    advisories?: InstallAdvisories;
   } | null>(null);
   const [orgDeploy, setOrgDeploy] = useState<OrgDeployState | null>(null);
   // objectstack#43811 — what the control plane's install answer says the app
@@ -658,6 +662,7 @@ function MarketplacePageBody() {
           ...(protocolNote ? { protocolNote } : {}),
           openAddresses: result.openAddresses,
           closedSets: closedSetsOf(result),
+          advisories: result.advisories,
         });
         await load();
         // On `hotLoaded` the runtime registered the package before it answered,
@@ -883,6 +888,7 @@ function MarketplacePageBody() {
               {orgMsg.refusal ? <InstallRefusalText refusal={orgMsg.refusal} /> : orgMsg.text}
               {orgMsg.protocolNote ? <ProtocolCheckSkippedNote text={orgMsg.protocolNote} /> : null}
               <ClosedSetsNote sets={orgMsg.closedSets} />
+              <FlowAddressesNote advisories={orgMsg.advisories} />
               <OpenAddressesNote source={orgMsg} />
               {orgMsg.ok && orgMsg.credentials ? (
                 <ConnectorCredentialsStep
@@ -1034,6 +1040,7 @@ function MarketplacePageBody() {
             const primaryFunction = taxonomy.businessFunctions[0];
             const installEntry = installIndex.installed.get(pkg.manifest_id);
             const { updateTo, unfit } = offerOf(installEntry, pkg.latest_version);
+            const need = unfit ? rowNeedText(t, pkg.latest_version?.protocol_check) : null;
             const loc = localizePackage(pkg, language);
             return (
               <Card
@@ -1117,6 +1124,7 @@ function MarketplacePageBody() {
                       </span>
                     )}
                   </div>
+                  {need && <p className="text-xs leading-xs-prose text-warning-subtle-foreground" data-testid="marketplace-card-platform">{need}</p>}
                 </CardContent>
               </Card>
             );

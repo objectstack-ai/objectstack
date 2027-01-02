@@ -33,7 +33,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "المصدر",
-        help: "مصدر الطلب — `flow:<flowName|nodeId>` للموافقات التي تقودها العُقد"
+        help: "من أين جاء الطلب: `flow:` يليه اسم التدفق، أو معرّف العقدة إذا لم يكن اسم التدفق معروفًا."
       },
       process_package: {
         label: "التطبيق المصدر",
@@ -128,6 +128,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       unjudged_since: {
         label: "غير محسوم منذ",
         help: "وقت البتّ في هذا الطلب، ما دام ما يلي القرار لم يُحسم بعد."
+      },
+      resubmitting_since: {
+        label: "إعادة الإرسال جارية منذ",
+        help: "الوقت الذي أعاد فيه مقدِّم الطلب إرسال هذا الطلب المُعاد للمراجعة، ما دامت الجولة التالية لم تُفتح بعد."
       },
       node_config_json: {
         label: "إعداد العقدة",

@@ -174,7 +174,13 @@ async function callTool(runtime: MCPServerRuntime, bridge: unknown, name: string
 }
 
 const textOf = (block: ToolResult['content'][number]) => (block.type === 'text' ? block.text : '');
-const factsOf = (result: ToolResult) => JSON.parse(textOf(result.content[0]));
+/** The facts block of a `read_file` answer, which carries no indentation whatever the file is. */
+function factsOf(result: ToolResult) {
+  const text = textOf(result.content[0]);
+  const facts = JSON.parse(text);
+  expect(text).toBe(JSON.stringify(facts));
+  return facts;
+}
 
 /** A one-page PDF whose page draws `text` in Helvetica, with a correct cross-reference table. */
 function minimalPdf(text: string): Uint8Array {

@@ -71,8 +71,12 @@ const WEIGHED_NO_DOOR: Record<string, [string, string]> = {
   sys_write_receipt: ['id', 'an id'],
 };
 
-/** Ordinary records the module names as weighed: a person's text, served by the grant and the sharing model alone. */
-const ORDINARY = ['sys_note', 'sys_task'];
+/**
+ * Tables the module names as weighed that carry no rule by name: a person's
+ * text, served by the grant and the sharing model alone, and the two identity
+ * tables, whose middlewares watch writes and are keyed to no object (#47749).
+ */
+const ORDINARY = ['sys_note', 'sys_session', 'sys_task', 'sys_user'];
 
 /** Weighed and left out: table → [the name field weighed, why it holds no value of a record]. */
 const WEIGHED: Record<string, [string, string]> = {
@@ -86,10 +90,8 @@ const WEIGHED: Record<string, [string, string]> = {
   sys_notification_receipt: ['state', 'a word of a closed list'],
   sys_platform_setting: ['key', 'a key the code chose'],
   sys_platform_setting_audit: ['id', 'an id'],
-  sys_session: ['user_id', 'an id'],
   sys_setting: ['key', 'a key the code chose'],
   sys_setting_audit: ['id', 'an id'],
-  sys_user: ['name', 'a person\'s name, the platform\'s label for that person wherever a user is referenced'],
   sys_user_position: ['display_title', 'a formula over a lookup, which the name read never serves for a refused row'],
 };
 
@@ -139,7 +141,7 @@ describe('the own-read-name set against the platform catalogue', () => {
     expect([...OWN_READ_NAME_OBJECTS].filter((name) => !withRule.includes(name) && !noDoor.includes(name)).sort()).toEqual(['sys_email']);
   });
 
-  it('the ordinary records the module names as weighed carry no rule by name and have a data door', () => {
+  it('the other tables the module names as weighed carry no rule by name and have a data door', () => {
     for (const name of ORDINARY) {
       expect(ql.getSchema(name), name).toBeTruthy();
       expect(OWN_READ_NAME_OBJECTS.has(name), name).toBe(false);

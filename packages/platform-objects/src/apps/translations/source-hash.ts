@@ -208,7 +208,7 @@ import type { TranslationData } from '@objectstack/spec/system';
  * off this list would serve a stale translation under a green build — the
  * hole this module exists to close.
  */
-export const HAND_AUTHORED_SECTIONS = ['apps', 'dashboards', 'datasets', 'pages'] as const;
+export const HAND_AUTHORED_SECTIONS = ['apps', 'dashboards', 'datasets', 'pages', 'sharingRules'] as const;
 
 /**
  * The `TranslationData` sections written by `os i18n extract` into

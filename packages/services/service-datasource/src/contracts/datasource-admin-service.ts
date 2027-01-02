@@ -212,10 +212,18 @@ export interface IDatasourceAdminService {
   /**
    * Remove a runtime datasource. Rejects for code-defined ones and while
    * objects are still bound to it; that refusal carries `details`
-   * `{ reason: 'objects_bound', count, objects? }`, `objects` being the bound
-   * objects' names, sorted.
+   * `{ reason: 'objects_bound', count, objects?, packages? }`, `objects` being
+   * the bound objects' names, sorted, and `packages` the packages whose default
+   * datasource it is.
    */
   removeDatasource(name: string): Promise<void>;
+
+  /**
+   * The refusal {@link removeDatasource} would answer about the objects of a
+   * stored datasource, or `undefined`. The metadata door asks it before its own
+   * delete of the same row. Optional: a service without it has nothing judged.
+   */
+  removalRefusal?(name: string): Promise<(Error & { code: string; status: number }) | undefined>;
 
   /**
    * Re-home ONE runtime datasource's stored cleartext credential into the

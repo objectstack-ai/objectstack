@@ -1343,6 +1343,10 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
                     designMode && "relative",
                     tableTileClasses,
                     tablePaperClasses,
+                    // objectstack#47737 — a drawing cannot break over two sheets:
+                    // a chart card cut by the end of a sheet kept its frame there
+                    // and its chart printed over the cards that follow.
+                    "print:has-data-[slot=chart]:break-inside-avoid",
                     selectionClasses
                 )}
                 style={tableHeight === undefined

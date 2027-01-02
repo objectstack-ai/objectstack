@@ -61,6 +61,7 @@ import zhHant from '../../../../../i18n/src/namespaces/marketplace/zh-Hant';
 import { ActiveOrganizationStorage } from '@object-ui/auth';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 import { installRefusalOf } from '../installRefusal';
+import { platformUnmetText } from '../platformRelease';
 import { MarketplacePackagePage } from '../MarketplacePackagePage';
 import { MarketplacePage } from '../MarketplacePage';
 
@@ -88,12 +89,20 @@ const thrown = (code: string, status: number, details?: unknown) =>
   Object.assign(new Error(SERVER), { code, status, ...(details === undefined ? {} : { details }) });
 
 const PROTOCOL_DETAILS = { requiredRange: '^18', rangeSource: 'engines', protocolVersion: '19.1.0', targetMajor: 18 };
+/** An app of two packages whose `engines.platform` this release does not meet (objectstack#47767). */
+const PLATFORM_UNMET = {
+  platformVersion: '19.1.0', minimumVersion: '19.2.0',
+  unmet: [{ packageId: 'com.acme.psa', requiredRange: '>=19.2.0' }, { packageId: 'com.acme.billing', requiredRange: '^19.2' }],
+};
+/** The same where no newer release would do. */
+const PLATFORM_TOO_NEW = { platformVersion: '19.1.0', unmet: [{ packageId: 'com.acme.psa', requiredRange: '<19' }] };
 const holder = (install: string, extra: object = {}) => ({ package: 'com.acme.helper', kind: 'install', install, heldBy: 'x', ...extra });
 
 /** Every sentence the page can pick, by the refusal that picks it: [case, error, key, unfit, options]. */
 const CASES: Array<[string, Error, string, 'version' | 'version-or-installed' | null, { installedHere?: boolean }?]> = [
   ['OS_PROTOCOL_INCOMPATIBLE', thrown('OS_PROTOCOL_INCOMPATIBLE', 422, PROTOCOL_DETAILS), 'refused.platformVersion', 'version'],
   ['OS_PROTOCOL_INCOMPATIBLE without its facts', thrown('OS_PROTOCOL_INCOMPATIBLE', 422), 'refused.unfit', 'version'],
+  ['OS_PLATFORM_INCOMPATIBLE without its facts', thrown('OS_PLATFORM_INCOMPATIBLE', 422), 'refused.unfit', 'version'],
   ...['INVALID_ARTIFACT_PACKAGE_ENTRY', 'INVALID_ARTIFACT_PACKAGES', 'DUPLICATE_ARTIFACT_PACKAGE', 'CYCLIC_ARTIFACT_PACKAGES', 'PLUGIN_MANIFEST_INVALID', 'VALIDATION_ERROR', 'INVALID_METADATA']
     .map((code): (typeof CASES)[number] => [code, thrown(code, 422), 'refused.unfit', 'version']),
   ['a content refusal over an installed copy', thrown('INVALID_ARTIFACT_PACKAGE_ENTRY', 422), 'refused.unfitOrInstalled', 'version-or-installed', { installedHere: true }],
@@ -128,6 +137,15 @@ describe('the sentence comes from the code and its facts', () => {
     expect(refusal.detail).toContain(SERVER);
   });
 
+  it.each([
+    ['names the release to upgrade to', PLATFORM_UNMET, 'platformMinimum'],
+    ['names the range when no newer release would do', PLATFORM_TOO_NEW, 'platformRange'],
+  ])('OS_PLATFORM_INCOMPATIBLE %s, then every package that asks', (_name, details, key) => {
+    const { text, unfit } = installRefusalOf(thrown('OS_PLATFORM_INCOMPATIBLE', 422, details), echo);
+    expect(text).toBe(`«marketplace.install.refused.${key}»\n«marketplace.install.refused.platformAskedBy»`);
+    expect(unfit).toBe('version');
+  });
+
   it('the detail opens with the code and the status, for support', () => {
     expect(installRefusalOf(thrown('FORBIDDEN', 403), echo).detail).toBe(`FORBIDDEN · HTTP 403\n${SERVER}`);
   });
@@ -140,6 +158,19 @@ describe.each(Object.keys(PACKS))('the %s pack', (language) => {
       const { title, text } = installRefusalOf(error, t, options);
       for (const said of [title, text]) {
         expect(said, name).not.toMatch(/«|\{\{|SERVER-ENGLISH|ADR|manifest|objectstack\.config/);
+      }
+    }
+  });
+
+  it('says which ObjectStack release an app needs, which one runs, and every package that asks', () => {
+    const t = translatorOf(PACKS[language]);
+    for (const running of [false, true]) {
+      for (const facts of [PLATFORM_UNMET, PLATFORM_TOO_NEW]) {
+        const text = platformUnmetText(t, facts, { running });
+        expect(text).not.toMatch(/«|\{\{/);
+        for (const said of ['19.1.0', ...(facts === PLATFORM_UNMET ? ['19.2.0'] : ['<19']), ...facts.unmet.map((u) => u.packageId)]) {
+          expect(text).toContain(said);
+        }
       }
     }
   });
@@ -240,6 +271,7 @@ afterEach(() => {
 describe('a version this system cannot run is marked on its page before anyone presses Install', () => {
   it.each([
     ['its platform version', refusalAnswer('OS_PROTOCOL_INCOMPATIBLE', 422, PROTOCOL_DETAILS), '^18'],
+    ['the release it asks for', refusalAnswer('OS_PLATFORM_INCOMPATIBLE', 422, PLATFORM_UNMET), 'com.acme.billing (^19.2)'],
     ['its content', refusalAnswer('INVALID_ARTIFACT_PACKAGE_ENTRY', 422), R.unfit],
   ])('refused for %s: badge, note, and Install disabled with its reason', async (_name, dryRun, said) => {
     await boot({ dryRun });
@@ -304,6 +336,23 @@ describe('a version this system cannot run is marked on its page before anyone p
 
     expect(dryRuns).toEqual([]);
     expect(screen.queryByTestId('version-unfit')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['this release does not meet', { ...installedAt('2.0.0'), platformUnmet: PLATFORM_UNMET }, true],
+    ['it meets', installedAt('2.0.0'), false],
+  ])('an installed app whose asked release %s: its page says so in a sentence, or nothing', async (_name, entry, said) => {
+    await boot({ installed: [entry] });
+    render(<MarketplacePackagePage />);
+    await screen.findByRole('button', { name: words.detail.moreOptions });
+    await act(async () => {});
+
+    expect(screen.queryAllByTestId('platform-unmet')).toHaveLength(said ? 1 : 0);
+    if (said) {
+      const note = screen.getByTestId('platform-unmet');
+      for (const fact of ['19.2.0', '19.1.0', 'com.acme.psa', 'com.acme.billing']) expect(note).toHaveTextContent(fact);
+    }
+    expect(dryRuns).toEqual([]);
   });
 
   it('an answer that comes while the confirm is open holds its Install', async () => {

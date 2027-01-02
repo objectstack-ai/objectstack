@@ -33,7 +33,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "ソース",
-        help: "リクエストの発生元 — ノード駆動の承認では `flow:<flowName|nodeId>`"
+        help: "リクエストの発生元。`flow:` に続けてフローの名前が入ります。フローの名前がわからない場合はノードの ID です。"
       },
       process_package: {
         label: "提供元アプリ",
@@ -128,6 +128,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       unjudged_since: {
         label: "未判定の開始日時",
         help: "この申請が決定された日時。その決定に続く処理がまだ判定されていない間だけ記録されます。"
+      },
+      resubmitting_since: {
+        label: "再提出の開始日時",
+        help: "送信者がこの差し戻された申請を再提出した日時。次のラウンドがまだ開いていない間だけ記録されます。"
       },
       node_config_json: {
         label: "ノード設定",

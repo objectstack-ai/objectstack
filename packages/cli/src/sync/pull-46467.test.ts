@@ -203,6 +203,34 @@ describe('a pull into files that changed too', () => {
     expect(twice.conflicts).toEqual([{ file: 'index.ts', here: ['`name`: "Leave", now "Time off"'], there: ['`name`: "Leave", now "Absence"'] }]);
   });
 
+  it('marks each place that both changed, and no neighbour of it', async () => {
+    const request = 'objects/leave_request.object.ts';
+    const state = synced();
+    const folder = folderWith({ [request]: (t) => swap("label: 'Leave request'", "label: 'Time off'")(swap("label: 'Days', scale: 1", "label: 'Length', scale: 2")(swap("label: 'Type'", "label: 'Kind'")(t))) });
+    const items = saved(state.items, 'object/leave_request', (b) => { b.label = 'Absence'; b.fields.days.label = 'Duration'; b.fields.status.label = 'State'; });
+    const result = await pull({ folder, state, items });
+    expect(result.conflicts).toHaveLength(1);
+    expect(result.files.get(request)!.match(/<<<<<<<[\s\S]*?>>>>>>> the server/g)).toEqual([
+      "<<<<<<< these files\n  label: 'Time off',\n=======\n  label: 'Absence',\n>>>>>>> the server",
+      "<<<<<<< these files\n    days: Field.number({ label: 'Length', scale: 2 }),\n=======\n    days: Field.number({ label: 'Duration', scale: 2 }),\n>>>>>>> the server",
+    ]);
+    for (const text of ["label: 'Kind'", "label: 'State'", '// Half days count as 0.5']) expect(result.files.get(request)).toContain(text);
+  });
+
+  it('a field of one name added on both sides, each in another place, is in the file once', async () => {
+    const request = 'objects/leave_request.object.ts';
+    const state = synced();
+    const folder = folderWith({ [request]: swap('    // Half days', "    stand_in: Field.text({ label: 'Stand-in' }),\n    // Half days") });
+    const added = (label: string) => saved(state.items, 'object/leave_request', (b) => { b.fields.stand_in = { type: 'text', label }; });
+    const times = (files: FolderFiles): number => files.get(request)!.split('stand_in:').length - 1;
+    const same = await pull({ folder, state, items: added('Stand-in') });
+    expect([same.conflicts, times(same.files)]).toEqual([[], 1]);
+    expect(await clean(same.files)).toEqual([]);
+    const other = await pull({ folder, state, items: added('Cover') });
+    expect(other.files.get(request)!.match(/<<<<<<<[\s\S]*?>>>>>>> the server/g)).toEqual(["<<<<<<< these files\n    stand_in: Field.text({ label: 'Stand-in' }),\n=======\n    stand_in: Field.text({ label: 'Cover' }),\n>>>>>>> the server"]);
+    expect(times(other.files)).toBe(2);
+  });
+
   it('marks one object made on both sides', async () => {
     const state = synced();
     const folder = folderWith({

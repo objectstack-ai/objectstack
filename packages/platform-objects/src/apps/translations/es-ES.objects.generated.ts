@@ -31,7 +31,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       two_factor_enabled: {
         label: "Doble factor habilitado",
-        help: "Indica si la autenticación de doble factor está habilitada para este usuario. Lo mantiene el plugin `twoFactor` de better-auth."
+        help: "Indica si este usuario ha configurado la autenticación de dos factores. Lo mantiene el sistema."
       },
       role: {
         label: "Rol de plataforma",
@@ -73,7 +73,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       phone_number: {
         label: "Número de teléfono",
-        help: "Número de teléfono para iniciar sesión (se recomienda E.164). Único por usuario; lo gestiona better-auth cuando el plugin phoneNumber está habilitado."
+        help: "Número de teléfono con el que el usuario puede iniciar sesión cuando está activado el inicio de sesión por teléfono. Incluya el prefijo del país, por ejemplo +34612345678. Dos usuarios no pueden tener el mismo número."
       },
       phone_number_verified: {
         label: "Teléfono verificado",
@@ -1083,7 +1083,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       positions: {
         label: "Puestos de asignación",
-        help: "Nombres de puestos asignados al aceptar. Los conjuntos de permisos de cada puesto deben estar en la lista de permitidos del adminScope de quien emite la invitación."
+        help: "Puestos que recibe la persona al aceptar la invitación. Quien invita solo puede elegir puestos que tiene permiso para asignar; para un administrador delegado, son aquellos cuyos conjuntos de permisos figuran todos en su «Ámbito de administración delegada»."
       }
     },
     _views: {
@@ -1942,7 +1942,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       client_secret: {
         label: "Secreto de cliente",
-        help: "Secreto del cliente OAuth (con hash/cifrado en reposo)."
+        help: "El secreto con el que la aplicación demuestra su identidad. Solo se guarda su hash, por lo que se muestra una única vez: al registrar la aplicación o al renovar el secreto."
       },
       redirect_uris: {
         label: "URI de redirección",
@@ -2480,11 +2480,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       oidc_config: {
         label: "Configuración OIDC",
-        help: "JSON: clientId, clientSecret, endpoints, scopes, mapeo, pkce (gestionado por better-auth)"
+        help: "La configuración de la conexión OIDC, en JSON: ID de cliente, puntos de conexión, ámbitos y asignación de atributos. El secreto se guarda en «Secreto de cliente OIDC». Lo mantiene el sistema."
       },
       saml_config: {
         label: "Configuración SAML",
-        help: "JSON: entryPoint, cert, identifierFormat, mapeo (gestionado por better-auth)"
+        help: "La configuración de la conexión SAML, en JSON: dirección de inicio de sesión, certificado, formato del identificador de nombre y asignación de atributos. Lo mantiene el sistema."
       },
       allow_idp_initiated: {
         label: "Permitir inicio de sesión iniciado por el IdP",
@@ -3040,19 +3040,19 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       display_name: {
         label: "Nombre visible",
-        help: "displayName de SCIM tal como lo envía el IdP."
+        help: "El nombre del grupo tal como lo envía el proveedor de identidad."
       },
       display_name_key: {
         label: "Clave del nombre visible",
-        help: "Clave derivada de unicidad del displayName, sin distinción de mayúsculas, que mantiene @better-auth/scim; no la escribas directamente."
+        help: "El nombre del grupo sin distinguir mayúsculas y minúsculas. El sistema lo usa para evitar nombres de grupo repetidos; no lo modifique."
       },
       external_id: {
         label: "ID externo",
-        help: "externalId asignado por el IdP, cuando el IdP lo envía."
+        help: "El ID que el proveedor de identidad da al grupo. Vacío si no envía ninguno."
       },
       external_id_key: {
         label: "Clave del ID externo",
-        help: "Clave derivada de unicidad del externalId que mantiene @better-auth/scim; no la escribas directamente."
+        help: "Se forma a partir del ID externo. El sistema lo usa para evitar ID externos repetidos; no lo modifique."
       },
       order_key: {
         label: "Clave de orden",
@@ -3122,11 +3122,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "ID externo",
-        help: "externalId asignado por el IdP a la identidad eliminada."
+        help: "El ID que el proveedor de identidad había dado a la identidad eliminada."
       },
       external_id_key: {
         label: "Clave del ID externo",
-        help: "Clave derivada de unicidad del externalId que mantiene @better-auth/scim; no la escribas directamente."
+        help: "Se forma a partir del ID externo. El sistema lo usa para evitar ID externos repetidos; no lo modifique."
       },
       user_id: {
         label: "Usuario",
@@ -3263,11 +3263,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       user_name: {
         label: "Nombre de usuario",
-        help: "userName de SCIM tal como lo envía el IdP."
+        help: "El nombre de usuario tal como lo envía el proveedor de identidad."
       },
       user_name_key: {
         label: "Clave del nombre de usuario",
-        help: "Clave derivada de unicidad del userName, sin distinción de mayúsculas, que mantiene @better-auth/scim; no la escribas directamente."
+        help: "El nombre de usuario sin distinguir mayúsculas y minúsculas. El sistema lo usa para evitar nombres de usuario repetidos; no lo modifique."
       },
       primary_email: {
         label: "Correo principal"
@@ -3302,11 +3302,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "ID externo",
-        help: "externalId asignado por el IdP, cuando el IdP lo envía."
+        help: "El ID que el proveedor de identidad da al usuario. Vacío si no envía ninguno."
       },
       external_id_key: {
         label: "Clave del ID externo",
-        help: "Clave derivada de unicidad del externalId que mantiene @better-auth/scim; no la escribas directamente."
+        help: "Se forma a partir del ID externo. El sistema lo usa para evitar ID externos repetidos; no lo modifique."
       },
       active: {
         label: "Activo",
@@ -3351,11 +3351,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       group_external_id: {
         label: "ID externo del grupo",
-        help: "El externalId del grupo tal como lo envía el proveedor de identidad. Indique este o el nombre visible, no ambos."
+        help: "El ID del grupo tal como lo envía el proveedor de identidad. Rellene este campo o «Nombre visible del grupo», no ambos."
       },
       group_display_name: {
         label: "Nombre visible del grupo",
-        help: "El displayName del grupo, con coincidencia exacta. Se usa cuando la asignación no indica un ID externo."
+        help: "El nombre del grupo tal como lo envía el proveedor de identidad, con coincidencia exacta. Se usa cuando «ID externo del grupo» está vacío."
       },
       permission_set: {
         label: "Conjunto de permisos",
@@ -3464,6 +3464,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Tema",
         help: "Tema de la notificación, p. ej., task.assigned o collab.mention."
       },
+      title: {
+        label: "Título",
+        help: "El título con el que se envió la notificación, o su tema si se envió sin título."
+      },
       payload: {
         label: "Carga útil",
         help: "Entradas de plantilla que se envían a los canales (title/body/url/actor/source/…)."
@@ -3545,7 +3549,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_attachment: {
     label: "Adjunto",
     pluralLabel: "Adjuntos",
-    description: "Vínculo polimórfico entre un sys_file y cualquier otro registro.",
+    description: "Vincula un archivo con el registro al que está adjunto.",
     fields: {
       id: {
         label: "ID de adjunto"
@@ -3995,6 +3999,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Tareas que fallan"
+      },
       run_again: {
         label: "Volver a ejecutar",
         confirmText: "¿Volver a ejecutar {{ record.job_name }} ahora? Su ejecución del {{ record.started_at | datetime }} no hizo todo su trabajo. Se ejecuta con la fecha de ahora, no con la del día de aquella ejecución. Un flujo que recorre registros por fecha omite los que ya procesó. Cualquier otra tarea empieza desde el principio, así que puede repetir lo que hizo antes de fallar.",
@@ -4599,7 +4606,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_secret: {
     label: "Secreto",
     pluralLabel: "Secretos",
-    description: "Almacén cifrado escrito por tres productores privilegiados (véase managedBy); cada uno guarda su identificador en su propia columna. Nunca contiene texto sin formato.",
+    description: "Guarda cifrados los valores secretos que usan los ajustes, los registros, los orígenes de datos y el registro de auditoría. Quien usa un valor solo conserva una referencia. Aquí nunca se guarda texto sin cifrar.",
     fields: {
       id: {
         label: "ID",
@@ -4615,7 +4622,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       namespace: {
         label: "Espacio de nombres",
-        help: "Etiqueta acotada al productor, no un espacio de nombres de ajustes en general: `SettingsService` escribe el espacio de nombres de ajustes, el cifrado de campos `secret` del motor escribe el nombre del objeto y el vinculador de orígenes de datos escribe el ámbito indicado por quien lo llama (por defecto `datasource`). Véase managedBy."
+        help: "Dónde se usa el secreto: el espacio de nombres de un ajuste, el objeto de un campo cifrado o de un sello del registro de auditoría o, en un origen de datos, el nombre indicado al guardarlo, normalmente «datasource». Junto con «Clave» ayuda a encontrar un secreto; no muestra con certeza qué lo usa."
       },
       key: {
         label: "Clave",
@@ -4631,7 +4638,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       version: {
         label: "Versión",
-        help: "Se incrementa cada vez que rotateKey() vuelve a envolver esta fila."
+        help: "Aumenta cada vez que el secreto se vuelve a cifrar."
       },
       ciphertext: {
         label: "Texto cifrado",
@@ -4792,7 +4799,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "ID de solicitud",
-        help: "Se correlaciona con sys_audit_log / tracing."
+        help: "ID de la solicitud que hizo el cambio. Vacío si no se registró ninguno."
       }
     },
     _views: {
@@ -5079,7 +5086,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_key: {
         label: "Clave de semilla",
-        help: "La clave natural de la fila de semilla: los nombres de los campos externalId de su conjunto de datos con los valores con los que se identificó la fila, en JSON (`[[\"name\",\"Acme\"]]`)."
+        help: "Identifica una fila de los datos iniciales: los campos con los que se buscó y sus valores, en JSON, por ejemplo `[[\"name\",\"Acme\"]]`."
+      },
+      record_id: {
+        label: "ID del registro",
+        help: "El registro que crearon los datos iniciales. Vacío si ya existía un registro con la misma clave o si se cargó antes de que se guardara este dato."
       },
       organization_id: {
         label: "Organización",
@@ -5213,6 +5224,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           title: "Aún no hay unidades de medida",
           message: "Las unidades estándar, como el kilogramo (KGM) y la pieza (H87), ya están disponibles. Añada aquí una unidad solo cuando su organización necesite una que no cubran."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Decimales de unidades estándar"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Fuente",
-        help: "La fuente tal como la nombran los llamadores: NAMESPACE-NAME para la fuente de un paquete; si no, el nombre sin más."
+        help: "El nombre de la fuente: es lo que se escribe donde se pide una fuente de conocimiento, por ejemplo en un término de búsqueda."
       },
       source_label: {
         label: "Nombre de la fuente",
@@ -5560,7 +5576,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Fuente de conocimiento",
-        help: "La única fuente de conocimiento a la que se aplica el término, tal como la nombran quienes la llaman: NAMESPACE-NAME para la fuente de un paquete, el nombre sin más en otro caso. Vacío: todas las fuentes de conocimiento de la implementación."
+        help: "La única fuente de conocimiento a la que se aplica el término, con el nombre que muestra el campo «Fuente» de Estado de sincronización del conocimiento. Vacío: todas las fuentes de conocimiento de la implementación."
       },
       enabled: {
         label: "Habilitado",
@@ -5590,7 +5606,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Fuente de conocimiento",
-            helpText: "NAMESPACE-NAME para la fuente de un paquete; si no, el nombre sin más. Si se indica, se aplican sus propios términos de búsqueda y se cuentan allí los pasajes de cada término."
+            helpText: "El nombre que muestra el campo «Fuente» de Estado de sincronización del conocimiento. Si se indica, se aplican los términos de búsqueda propios de esa fuente y se cuentan allí los pasajes de cada término."
           }
         },
         resultDialog: {

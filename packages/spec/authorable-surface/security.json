@@ -117,6 +117,7 @@
     "security/ExplainDecision:operation",
     "security/ExplainDecision:principal",
     "security/ExplainDecision:readFilter",
+    "security/ExplainDecision:reason",
     "security/ExplainDecision:record",
     "security/ExplainDecision:records",
     "security/ExplainLayer:contributors",
