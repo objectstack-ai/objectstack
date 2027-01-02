@@ -299,7 +299,7 @@ describe('RecordDetailView `api` handler — the Undo snapshot never records an 
 describe('RecordDetailView — an Undo refused because the record changed since (objectstack#42809)', () => {
   it('sends the version the action wrote and raises the save-conflict toast', async () => {
     const update = vi.fn(async (_o: string, _id: string, _d: unknown, opts?: { ifMatch?: string }) => {
-      if (opts?.ifMatch) throw Object.assign(new Error('conflict'), { code: 'CONCURRENT_UPDATE' });
+      if (opts?.ifMatch === 'v2') throw Object.assign(new Error('conflict'), { code: 'CONCURRENT_UPDATE' });
       return { id: RECORD_ID, status: 'done', updated_at: 'v2' };
     });
     const { result, undoButton } = await runOnRecordPage(

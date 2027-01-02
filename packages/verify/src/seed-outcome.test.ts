@@ -90,6 +90,21 @@ describe('judgeSeedOutcome — what each seed state adds to the verdict', () => 
     expect(formatSeedReport(report)).toContain('not run at boot (multi-tenant-replay)');
   });
 
+  it('a seed a server setting kept from loading is not run, never loaded, and names the setting', () => {
+    const settled = { pending: 0, inFlight: 0, suppressed: [] };
+    const skipped = outcome({ inserted: 0, notLoadedBy: 'OS_SKIP_SEED_DATA' });
+    const report = judgeSeedOutcome(settled, [skipped]);
+    expect(report).toMatchObject({ status: 'suppressed', suppressed: ['OS_SKIP_SEED_DATA'], sources: [], hardFailures: 0 });
+    expect(formatSeedReport(report)).toContain('not run at boot (OS_SKIP_SEED_DATA)');
+    expect(formatSeedReport(report)).not.toContain('landed');
+
+    // Beside a source that did load, both are said.
+    const both = judgeSeedOutcome(settled, [skipped, outcome({ source: 'pkg.one', marketplace: true, inserted: 2 })]);
+    expect(both.status).toBe('loaded');
+    expect(formatSeedReport(both)).toContain('not run at boot (OS_SKIP_SEED_DATA)');
+    expect(formatSeedReport(both)).toContain('✓ seed: 2 records landed');
+  });
+
   it('an app with no seed adds nothing', () => {
     const report = judgeSeedOutcome(undefined, undefined);
     expect(report.status).toBe('none');

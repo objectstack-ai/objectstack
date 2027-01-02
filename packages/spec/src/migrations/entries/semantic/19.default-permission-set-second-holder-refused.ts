@@ -28,8 +28,13 @@ export const entry: SemanticMigration = {
     'A permission set every member receives by default, and a name grants carry with no package, are read with no '
     + 'package, so their name keeps one holder (ADR-0150 D3), as a name the platform requests by spelling does. '
     + 'Two packages of two namespaces may still each hold an ordinary permission set of one name (ADR-0150 D9). A '
-    + 'deployment that already holds two packages for such a name boots, and the security plugin\'s catalog '
-    + 'reference report names the name and its holders at every boot until one is renamed or uninstalled.',
+    + 'deployment where two installed or configured packages already hold such a name starts, and the security '
+    + 'plugin\'s catalog reference report names the name and its holders at every start until one is renamed or '
+    + 'uninstalled. A deployment where a configured package holds the name and the second holder is a set made in '
+    + 'this system (in the environment, or in a package created there) does not start: the refusal names both '
+    + 'holders. os migrate security-catalog-overlays lists such sets with no server running, and with --apply '
+    + 'deletes them. Before --apply, compare each set made in this system with the package\'s set of the same name: '
+    + 'after the deletion, what names the set with no package uses the package\'s set.',
   acceptanceCriteria:
     'Such an install answers 422 (NAMESPACE_CONFLICT from the registry; PLUGIN_REGISTER_FAILED at install-local) '
     + 'and such a save, publish or restore answers 422 NAMESPACE_CONFLICT, each naming the set\'s name, the package '

@@ -286,7 +286,7 @@ import {
   parseCelToAstWithReason,
   sqlPredicateToCel,
 } from '@objectstack/formula';
-import type { CelBoundsOverrun } from '@objectstack/formula';
+import type { CelBoundsOverrun, CelFilterFieldTypes } from '@objectstack/formula';
 import { RESERVED_RLS_MEMBERSHIP_KEYS } from '@objectstack/spec/contracts';
 import {
   CROSS_FIELD_COMPARISON_CLASSES,
@@ -695,9 +695,39 @@ function baseUserProbe(membership: MembershipKeyContext = NO_MEMBERSHIP_KEYS): U
   return probe;
 }
 
-function compileWithProbe(bridged: string, probe: UserProbe) {
-  return compileCelToFilter(bridged, { variables: { current_user: probe } });
+function compileWithProbe(bridged: string, probe: UserProbe, fields: CelFilterFieldTypes | undefined) {
+  return compileCelToFilter(bridged, { variables: { current_user: probe }, fields });
 }
+
+/**
+ * [#47569] The declared columns of `object`, as the compiler takes them for a
+ * yes/no field that stands alone (`active`, `!record.active`): the authored
+ * fields over the columns the registry injects. `undefined` for an object the
+ * graph does not hold, whose types this check cannot know, so that the compiler
+ * refuses the bare field as it does on a server that does not know them.
+ */
+export function declaredFieldTypes(graph: ObjectGraph, object: string): CelFilterFieldTypes | undefined {
+  const entry = graph.get(object);
+  if (!entry) return undefined;
+  const types = new Map<string, { type: string }>();
+  for (const [name, { type }] of [...entry.injected, ...entry.fields]) {
+    if (type) types.set(name, { type });
+    else types.delete(name);
+  }
+  return types;
+}
+
+/**
+ * [#47569] Every field taken for a yes/no field: what a policy is judged with
+ * that names no object at all. The schema refuses such a policy; only an editor
+ * that judges one clause as it is typed hands one over, and it cannot say what
+ * type a field has. Every other refusal still stands.
+ */
+const NO_OBJECT_TO_JUDGE_BY: CelFilterFieldTypes = new (class extends Map<string, { type: string }> {
+  override get(): { type: string } {
+    return { type: 'boolean' };
+  }
+})();
 
 /**
  * Is this `current_user.<key>` reference in a position only a SCALAR can fill?
@@ -726,10 +756,15 @@ function compileWithProbe(bridged: string, probe: UserProbe) {
  * A key used in BOTH positions in one predicate takes the membership answer and
  * is skipped — the conservative direction for a new rule.
  */
-function userVariableIsScalarPositioned(bridged: string, probe: UserProbe, path: string): boolean {
+function userVariableIsScalarPositioned(
+  bridged: string,
+  probe: UserProbe,
+  path: string,
+  fields: CelFilterFieldTypes | undefined,
+): boolean {
   const scalarProbe: UserProbe = { ...probe };
   setProbePath(scalarProbe, path, PROBE_SCALAR);
-  const res = compileWithProbe(bridged, scalarProbe);
+  const res = compileWithProbe(bridged, scalarProbe, fields);
   if (res.ok) return true;
   // Still unresolved, but about a DIFFERENT variable: this one resolved as a
   // scalar before the compiler reached the next miss.
@@ -768,7 +803,11 @@ function isPreresolvedPath(path: string): boolean {
  * rather than `while (true)`: a linter must terminate on input it did not
  * anticipate, and stopping early only costs a finding.
  */
-function resolveReferences(bridged: string, membership: MembershipKeyContext = NO_MEMBERSHIP_KEYS): {
+function resolveReferences(
+  bridged: string,
+  membership: MembershipKeyContext = NO_MEMBERSHIP_KEYS,
+  fields?: CelFilterFieldTypes,
+): {
   filter: Record<string, unknown> | null;
   unresolvedScalars: string[];
   /**
@@ -793,7 +832,7 @@ function resolveReferences(bridged: string, membership: MembershipKeyContext = N
     refusal,
   });
   for (let pass = 0; pass < 32; pass++) {
-    const res = compileWithProbe(bridged, probe);
+    const res = compileWithProbe(bridged, probe, fields);
     if (res.ok) {
       return { filter: res.filter as Record<string, unknown>, unresolvedScalars, unresolvedMemberships, probe, refusal: null };
     }
@@ -811,7 +850,7 @@ function resolveReferences(bridged: string, membership: MembershipKeyContext = N
     if (!path || !path.startsWith('current_user.') || isPreresolvedPath(path)) {
       return stop();
     }
-    if (userVariableIsScalarPositioned(bridged, probe, path)) {
+    if (userVariableIsScalarPositioned(bridged, probe, path, fields)) {
       unresolvedScalars.push(path);
       setProbePath(probe, path, PROBE_SCALAR);
     } else {
@@ -974,6 +1013,7 @@ function attributeTypeFault(
   bridged: string,
   probe: UserProbe,
   membership: MembershipKeyContext = NO_MEMBERSHIP_KEYS,
+  fields?: CelFilterFieldTypes,
 ): TypeFault | null {
   const swaps: Array<{ variable: string; holds: RuntimeHolding; context: unknown; marker: unknown }> = [];
   // [#25234] A declared key holds a list on every request it resolves, as a
@@ -997,7 +1037,7 @@ function attributeTypeFault(
   swaps.push({ variable: 'current_user', holds: 'context object', context: SWAP_SCALAR, marker: SWAP_SCALAR });
 
   for (const swap of swaps) {
-    const res = compileCelToFilter(bridged, { variables: { current_user: swap.context } });
+    const res = compileWithProbe(bridged, swap.context as UserProbe, fields);
     if (!res.ok) continue;
     const sites = loweredSites(res.filter, (_op, operand) => operand === swap.marker);
     if (sites.length > 0) return { variable: swap.variable, holds: swap.holds, sites };
@@ -1420,6 +1460,7 @@ function engineRefusal(
   bridged: string,
   filter: Record<string, unknown>,
   probe: UserProbe,
+  fields: CelFilterFieldTypes | undefined,
 ): Extract<EngineFilterJudgement, { ok: false }> | null {
   const { probe: judged, rebound } = engineJudgeProbe(probe);
   // A kernel key the reference pass had to re-bind as a nested record (a
@@ -1428,7 +1469,7 @@ function engineRefusal(
   if (!Object.values(judged).every((v) => typeof v === 'string' || Array.isArray(v))) return null;
   let where: Record<string, unknown> = filter;
   if (rebound) {
-    const res = compileWithProbe(bridged, judged);
+    const res = compileWithProbe(bridged, judged, fields);
     if (!res.ok) return null;
     where = res.filter as Record<string, unknown>;
   }
@@ -1531,10 +1572,12 @@ function referenceFindings(
   judge?: FilterJudge,
   /** [#25234] The membership keys the stack and the deployment declare. */
   membership: MembershipKeyContext = NO_MEMBERSHIP_KEYS,
+  /** [#47569] The object's declared columns, for a yes/no field that stands alone. */
+  fields?: CelFilterFieldTypes,
 ): RlsPredicateFinding[] {
   const findings: RlsPredicateFinding[] = [];
   const bridged = sqlPredicateToCel(source);
-  const { filter, unresolvedScalars, unresolvedMemberships, probe, refusal } = resolveReferences(bridged, membership);
+  const { filter, unresolvedScalars, unresolvedMemberships, probe, refusal } = resolveReferences(bridged, membership, fields);
 
   for (const fieldPath of filterFieldPaths(filter)) {
     const verdict = resolveFieldPath(graph, object, fieldPath);
@@ -1605,7 +1648,7 @@ function referenceFindings(
   // [#19951] The refusals the shape check cannot see (the block above
   // {@link attributeTypeFault}). A refusal no single type swap cures — the
   // probe-artefact class — reports nothing.
-  const fault = refusal !== null ? attributeTypeFault(bridged, probe, membership) : null;
+  const fault = refusal !== null ? attributeTypeFault(bridged, probe, membership, fields) : null;
   if (refusal !== null && fault) {
     findings.push({
       severity: 'error',
@@ -1691,7 +1734,7 @@ function referenceFindings(
   // What the refusal costs (every analytics query the read scope reaches) is
   // the `os explain` entry's.
   const refused = judge && filter && findings.length === 0
-    ? engineRefusal(judge, object, bridged, filter, probe)
+    ? engineRefusal(judge, object, bridged, filter, probe, fields)
     : null;
   if (refused) {
     findings.push({
@@ -1716,6 +1759,8 @@ interface PolicySite {
   where: string;
   /** Config path of the policy itself; each clause appends `.using` / `.check`. */
   path: string;
+  /** [#47569] The policy carries no `object` key at all ({@link NO_OBJECT_TO_JUDGE_BY}). */
+  noObjectKey?: boolean;
 }
 
 /** The rule's inputs beyond the stack. */
@@ -1778,12 +1823,14 @@ function judgeClause(
   const where = site.where;
   const path = `${site.path}.${clause}`;
 
-  if (isSupportedRlsExpression(source)) {
+  const fields = site.noObjectKey ? NO_OBJECT_TO_JUDGE_BY : declaredFieldTypes(graph, object);
+
+  if (isSupportedRlsExpression(source, { fields })) {
     // [#16119] The shape is fine, so the REFERENCE pass owns this predicate.
     // Disjoint from everything below by construction: the three shape ids
     // only ever run on predicates this branch has already returned from.
     findings.push(
-      ...referenceFindings(graph, source, clause, where, path, object, judge, membership),
+      ...referenceFindings(graph, source, clause, where, path, object, judge, membership, fields),
     );
     return findings;
   }
@@ -1792,7 +1839,7 @@ function judgeClause(
   // need; the red/green boundary above never consults it. (Both agree by
   // construction — pinned in both directions in this rule's tests.)
   const bridged = sqlPredicateToCel(source);
-  const why = isPushdownableCel(bridged);
+  const why = isPushdownableCel(bridged, { fields });
   const detail = why.ok ? '' : why.detail;
   const parseError = !why.ok && why.reason === 'parse-error';
   // A bounds overrun and a syntax fault both arrive as `parse-error` (the
@@ -1892,8 +1939,8 @@ function membershipKeyContextOf(
  * it for a filter: an empty one. Any `current_user.*` is then unresolved, as it
  * is at runtime, whatever the key.
  */
-function callerValueRead(source: string): string | null {
-  const res = compileCelToFilter(sqlPredicateToCel(source), { variables: { current_user: {} } });
+function callerValueRead(source: string, fields: CelFilterFieldTypes | undefined): string | null {
+  const res = compileWithProbe(sqlPredicateToCel(source), {}, fields);
   if (res.ok || res.reason !== 'unresolved-variable') return null;
   const path = unresolvedVariablePath(res.detail);
   return path && (path === 'current_user' || path.startsWith('current_user.')) ? path : null;
@@ -1934,8 +1981,10 @@ export function validateRlsPredicateEnforceability(
   // object, so a predicate naming a field a sibling package adds resolves.
   // A field two packages write at the same deciding priority (`objectsAsServed`'s
   // `tied`) is kept as the fold keeps it, the last writer: its list-holding and
-  // cross-class questions are answered on that definition, although which one
-  // the registry serves is its registration order.
+  // cross-class questions are answered on that definition, and so is whether it
+  // may stand alone as a yes/no field, although which one the registry serves is
+  // its registration order. Where the served one is no yes/no field, a policy
+  // accepted here matches no row.
   const graph: ObjectGraph = indexServedObjectGraph(cfg);
   // [#25234] The declared membership keys every predicate below is judged
   // against: bound as lists, traced to their targets — see `## Membership keys`.
@@ -1979,6 +2028,7 @@ export function validateRlsPredicateEnforceability(
             `permission set "${psName}" policy "${str(policy.name) || String(pIndex)}"` +
             (object ? ` on object "${object}"` : ''),
           path: `permissions[${psIndex}].rowLevelSecurity[${pIndex}]`,
+          noObjectKey: policy.object === undefined,
         }, options, membership),
       );
     });
@@ -2018,7 +2068,7 @@ export function validateRlsPredicateEnforceability(
       where: `membership key "${decl.key}" of object "${decl.object}"`,
       path: `objects[${decl.objectIndex}].membershipKeys.${decl.key}`,
     };
-    const callerRead = callerValueRead(source);
+    const callerRead = callerValueRead(source, declaredFieldTypes(graph, decl.object));
     if (callerRead) {
       findings.push({
         severity: 'error',
