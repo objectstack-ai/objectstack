@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/objectql': patch
 '@objectstack/driver-turso': patch
 ---
@@ -7,7 +7,7 @@
 feat(objectql): an action can hold the records it reads on a remote Turso database, inside `ctx.api.transaction`
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 A read with `lockRows: true` was refused with 501 on Turso's remote transport, also inside `ctx.api.transaction`, so an action that worked on PostgreSQL and SQLite failed there. With `shortTransactions: true` on the driver:
 
