@@ -120,7 +120,7 @@ const zhHant = {
         purgeKept: '{{count}} 條示例記錄被保留，因為使用者新增的記錄依賴它們。',
         purgeKept_one: '{{count}} 條示例記錄被保留，因為使用者新增的記錄依賴它們。',
         purgeKept_other: '{{count}} 條示例記錄被保留，因為使用者新增的記錄依賴它們。',
-        purgeAuditLogUnread: '稽核日誌記錄了誰新增了記錄，但現在無法讀取。',
+        purgeAuditLogUnread: '審計日誌記錄了誰添加了記錄，但現在無法讀取。',
         purgeUnclear: '{{count}} 條記錄被保留，因為無法確認它們是示例資料還是使用者新增的記錄。',
         purgeUnclear_one: '{{count}} 條記錄被保留，因為無法確認它們是示例資料還是使用者新增的記錄。',
         purgeUnclear_other: '{{count}} 條記錄被保留，因為無法確認它們是示例資料還是使用者新增的記錄。',
