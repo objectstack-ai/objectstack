@@ -39,11 +39,13 @@ export const entry: SemanticMigration = {
     + 'empty. ADR-0032 / ADR-0087.',
   acceptanceCriteria:
     'os validate and os build of this release report no finding that says "an optional value needs a default" or "is an optional read"; '
+    + 'neither judges this in the visibleWhen of a page block, a tab, or a section or field of a form view, nor in the visible of a '
+    + 'navigation entry, so a search of the pages, form views and apps for ".?" finds no such call; '
     + 'POST /api/v1/packages/PKG/publish-drafts publishes the item that carries the expression; a save of a record '
     + 'with the field empty and one with it filled both answer as the rule means. For flows saved in the interface, '
     + 'os migrate meta --stored lists no registerFlow TODO (it exits 0 also with one, so read the list). No command names '
     + 'the objects, rules, hooks, actions, assignment rules, pages, navigation, views and agents saved in the interface: bring a syncable package into '
-    + 'files with os pull and validate those, and look through the others for ".?". The server log has no "an optional '
+    + 'files with os pull and check those the same way, and look through the others for ".?". The server log has no "an optional '
     + 'value needs a default"; what only the browser evaluates (page blocks, tabs, navigation, buttons, a field that is not required) is not in it. For a '
     + 'stored computed field, run os migrate stored-expressions --changed --apply to correct the records that hold '
     + '[OBJECT OPTIONAL].',

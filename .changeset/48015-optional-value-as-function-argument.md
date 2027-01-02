@@ -54,8 +54,9 @@ The last eight give no refusal, so look for them.
 **How to find them.** An older `os validate` does not see them.
 
 - In a project: take this release's packages, and run `os validate` before you deploy.
+- `os validate` does not judge this in the `visibleWhen` of a page block, a tab, or a section or field of a form view, nor in the `visible` of a navigation entry. Search your pages, form views and apps for `.?`.
 - Flows saved in the interface: `os migrate meta --stored` of this release names each one as a `registerFlow` TODO. It exits 0 also when it lists one, so read the list.
-- Objects, rules, hooks, buttons, assignment rules, pages, navigation, views and agents saved in the interface: no command names them. For a syncable package, `os pull` brings what it carries into files, and `os validate` reads those. Look through the others for `.?` before the upgrade.
+- Objects, rules, hooks, buttons, assignment rules, pages, navigation, views and agents saved in the interface: no command names them. For a syncable package, `os pull` brings what it carries into files, and you check those as in a project. Look through the others for `.?` before the upgrade.
 - After the upgrade, the server log of an expression that the server evaluates says `an optional value needs a default`. What only the browser evaluates is not in that log: page blocks, tabs, navigation, buttons, and the `visibleWhen` of a field that is not `required`.
 
 Records that already hold `[OBJECT OPTIONAL]` keep it until they are computed again: after the rewrite, run `os migrate stored-expressions --changed --apply`.
