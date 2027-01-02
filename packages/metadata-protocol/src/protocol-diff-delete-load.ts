@@ -1907,7 +1907,7 @@ export class ProtocolDiffDeleteLoadFacet {
                                 `current spec schema even after conversion` +
                                 (first ? ` (${first.path || '<root>'}: ${first.message})` : '') +
                                 `. Registered anyway so it stays serveable and fixable. ` +
-                                storedSpecInvalidRemedy(normalizedType, record, host.registryAllowsOverlay(normalizedType)),
+                                storedSpecInvalidRemedy(normalizedType, record),
                             );
                         }
                     }

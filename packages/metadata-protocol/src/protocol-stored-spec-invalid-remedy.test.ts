@@ -20,9 +20,9 @@ const stored = (row: Record<string, unknown>, body: Record<string, unknown>) => 
     metadata: JSON.stringify({ name: row.name, ...body }),
 });
 
-async function bootLine(row: Record<string, unknown>): Promise<string> {
+async function bootLine(...rows: Record<string, unknown>[]): Promise<string> {
     const engine = {
-        find: async (table: string) => (table === 'sys_metadata' ? [row] : []),
+        find: async (table: string) => (table === 'sys_metadata' ? rows : []),
         count: async () => 0,
         registry: { registerItem: () => {}, registerObject: () => {}, getItem: () => undefined, listItems: () => [] },
     };
@@ -45,17 +45,24 @@ describe('the start-up line of a stored item that fails the spec schema', () => 
         expect(line).not.toContain('sys_metadata');
     });
 
-    it('a row of no package: the address, and what to do where the door refuses it', async () => {
-        const line = await bootLine(stored({ type: 'dashboard', name: 'acme_board' }, { label: 'B', widgets: 'broken' }));
-        expect(line).toContain('DELETE /api/v1/meta/dashboard/acme_board removes');
-        expect(line).toContain('Where a package ships an item of this name, that delete can be refused.');
-        expect(line).toContain('Do not send the DELETE again after that: it can take the copy.');
+    const CONDITION = 'If it is not needed, and no package ships or holds an item of this name, DELETE /api/v1/meta/';
+    const OTHERWISE = 'Where a package does, do not send it: it can be refused, or remove the item of the package and leave this one.';
+
+    it('a row of no package beside a corrected copy in a package: the condition stands before the address', async () => {
+        const copy = stored({ type: 'dashboard', name: 'acme_board', package_id: 'app.acme.custom' }, { label: 'B', widgets: [] });
+        const line = await bootLine(stored({ type: 'dashboard', name: 'acme_board' }, { label: 'B', widgets: 'broken' }), copy);
+        expect(line).toContain(`${CONDITION}dashboard/acme_board removes this stored item with everything changed in it. ${OTHERWISE}`);
     });
 
-    it('a type that takes no customizations, and a row in a package: nothing said of a refusal', async () => {
-        const row = (type: string, package_id: string | null) => bootLine(stored({ type, name: 'acme_x', package_id }, { label: 'B', widgets: 'broken' }));
-        expect(await row('permission', null)).not.toContain('can be refused');
-        expect(await row('dashboard', 'app.acme')).not.toContain('can be refused');
+    it('a row of no package on a type that takes no customizations: the same condition', async () => {
+        const line = await bootLine(stored({ type: 'flow', name: 'acme_x' }, { label: 5 }));
+        expect(line).toContain(`${CONDITION}flow/acme_x removes this stored item with everything changed in it. ${OTHERWISE}`);
+    });
+
+    it('a row in a package: no such condition', async () => {
+        const line = await bootLine(stored({ type: 'dashboard', name: 'acme_x', package_id: 'app.acme' }, { label: 'B', widgets: 'broken' }));
+        expect(line).toContain('If it is not needed, DELETE ');
+        expect(line).not.toContain(OTHERWISE);
     });
 
     it.each(['permission', 'position'])('a %s: says that the delete changes who has access', async (type) => {
@@ -72,7 +79,7 @@ describe('storedSpecInvalidRemedy', () => {
     });
 
     it('a row in a package: says what to do where that package takes no saves', () => {
-        expect(storedSpecInvalidRemedy('dashboard', { name: 'd', package_id: 'app.acme' }, true))
+        expect(storedSpecInvalidRemedy('dashboard', { name: 'd', package_id: 'app.acme' }))
             .toMatch(/DELETE \S+\?package=app\.acme removes .* Where 'app\.acme' takes no saves .* correct a copy in a package that accepts saves before you delete anything\.$/);
     });
 

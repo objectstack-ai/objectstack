@@ -14,14 +14,13 @@
  * you delete anything" are the words the repair of a stored form uses
  * (`protocol-form-reads.ts`).
  *
- * A row in no package is deleted the same way, but on a type that takes
- * customizations (`takesCustomizations`, the `registryAllowsOverlay` types) the
- * delete door can refuse it: `403 NOT_OVERRIDABLE` where a package ships an item
- * of the name and the row could move into that package's pair (ADR-0146 D11).
- * Once a corrected copy is in the pair, the same address can take the copy. The
- * row and this line stay, because `os migrate packageless-overlays` moves no row
- * that fails the schema. The text says this as a condition and reads no
- * registry: packages installed on a running server register after this load.
+ * For a row in no package the address is true only while no package ships or
+ * holds an item of the name, so that condition stands before it. Where a package
+ * ships one, the delete door can refuse (`403 NOT_OVERRIDABLE`). Where a package
+ * holds a stored row of the name, the address can take that row instead of this
+ * one. The refusal names its own way out, so the text names none. It asks for
+ * no package itself: packages installed on a running server register after this
+ * load.
  */
 
 import { OVERLAY_MEMBER_COLUMN } from './migrations/overlay-index.js';
@@ -31,7 +30,6 @@ import { boundPackageOf } from './protocol-package-bindings.js';
 export function storedSpecInvalidRemedy(
     type: string,
     row: Readonly<Record<string, unknown>>,
-    takesCustomizations = false,
 ): string {
     const packageId = boundPackageOf(row.package_id);
     const member = row[OVERLAY_MEMBER_COLUMN];
@@ -42,11 +40,11 @@ export function storedSpecInvalidRemedy(
     ].join('&');
     const address = `/api/v1/meta/${type}/${encodeURIComponent(String(row.name))}${query === '' ? '' : `?${query}`}`;
     return 'Correct it in Studio, which loses nothing (the read carries the full _diagnostics). '
-        + `If it is not needed, DELETE ${address} removes this stored item with everything changed in it`
+        + `If it is not needed${bound ? '' : ', and no package ships or holds an item of this name'}, DELETE ${address} removes this stored item with everything changed in it`
         + (type === 'object' ? ', and the records of the object are no longer served' : '')
         + (type === 'permission' || type === 'position' ? ', and changes who has access' : '')
         + '.'
-        + (bound ? ` Where '${packageId}' takes no saves (it is read-only, or not installed), correct a copy in a package that accepts saves before you delete anything.` : '')
-        + (!bound && takesCustomizations ? ' Where a package ships an item of this name, that delete can be refused. If the refusal names a package for the changes, '
-            + 'a corrected copy saved there is served in place of this item, though this line stays. Do not send the DELETE again after that: it can take the copy.' : '');
+        + (bound
+            ? ` Where '${packageId}' takes no saves (it is read-only, or not installed), correct a copy in a package that accepts saves before you delete anything.`
+            : ' Where a package does, do not send it: it can be refused, or remove the item of the package and leave this one.');
 }
