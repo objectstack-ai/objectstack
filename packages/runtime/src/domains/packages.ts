@@ -489,13 +489,12 @@ async function servedPackage(deps: DomainHandlerDeps, context: HttpProtocolConte
 /**
  * `defaultDatasourceNotFollowed`, answered to a deployment administrator: the
  * `PLATFORM_ADMIN` rung, the reading of the activation gate
- * (`./activation-gate.ts`), and the system. ⛔ Nobody else is answered it, and
- * no other door has it: the engine keeps it off the package's record
+ * (`./activation-gate.ts`). ⛔ Nobody else is answered it, and no other door
+ * has it: the engine keeps it off the package's record
  * (`packages/objectql/src/package-datasource-placement.ts`).
  */
 function withPlacementAnswer(engine: unknown, context: HttpProtocolContext, row: any): any {
-    const ec: any = context?.executionContext;
-    if (ec?.isSystem !== true && ec?.posture !== 'PLATFORM_ADMIN') return row;
+    if ((context?.executionContext as { posture?: unknown } | undefined)?.posture !== 'PLATFORM_ADMIN') return row;
     const placement = (engine as Record<symbol, any> | null | undefined)?.[Symbol.for('objectstack.objectql.packageDatasourcePlacement')];
     const notFollowed = placement?.notFollowed(row?.manifest?.id);
     return notFollowed === undefined ? row : { ...row, defaultDatasourceNotFollowed: notFollowed };

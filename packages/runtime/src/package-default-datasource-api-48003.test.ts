@@ -357,6 +357,23 @@ describe('[#48003] the default datasource of a package created at runtime', () =
     expect(notFollowed(a.ql)).toMatchObject({ objects: ['own_note', 'own_task'] });
   }, TIMEOUT);
 
+  it('its place is known already, and the default one cannot be read from then on: served as before', async () => {
+    const a = await boot();
+    await a.create();
+    await a.install('own_db');
+    await a.object();
+    await a.add('one');
+    const broken = unreadable(a.main);
+    // A new object asks, and the answer it cannot get changes nothing for what is known.
+    await a.object('own_task');
+    expect(broken.asked()).toBeGreaterThan(0);
+    await expect(a.titles('own_task')).rejects.toMatchObject(refused);
+    expect(a.unread()).toHaveLength(1);
+    expect(await a.titles()).toEqual(['one']);
+    await a.add('two');
+    expect(await stored(own(a.ql))).toEqual(['one', 'two']);
+  }, TIMEOUT);
+
   it('while its place is not known, an install that names another datasource keeps the one it has', async () => {
     const a = await boot();
     await a.install('own_db');
