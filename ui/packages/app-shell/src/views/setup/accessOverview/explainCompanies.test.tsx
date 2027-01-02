@@ -135,6 +135,9 @@ describe('the record\'s company and the reason, in one sentence', () => {
     expect(because({ kind: 'approval' })).toBe('an approval of it is waiting for Ola.');
     expect(because({ kind: 'queue' })).toBe('Ola is a member of the queue it waits in.');
     expect(because({ kind: 'scope', scope: 'unit', permissionSets: ['enc_finance'] })).toBe('the record scope of permission set "Finance" reaches it.');
+    // (#47959) No API name of a rule, and no key of a kind this page does not know.
+    expect(because({ kind: 'sharing_rule', rule: { name: 'enc_rule' } })).toBe('a sharing rule opens it to Ola.');
+    expect(because({ kind: 'by_moonlight' } as never)).toBe('another access setting opens it to Ola.');
   });
 
   it('⭐ a report without companies, without a reason or with a name the reader may not see reads as it did', () => {
