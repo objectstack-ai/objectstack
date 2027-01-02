@@ -1277,6 +1277,12 @@ export interface LocalInstallSeededObject {
   withdrawn: number;
   noRowToUpdate: number;
   errors: number;
+  /**
+   * objectstack#48059 — `false`: rows of datasets the package declares as no
+   * sample data (`sample: false`). An object seeded both ways has an entry for
+   * each. Absent for sample rows.
+   */
+  sample?: false;
 }
 
 /**

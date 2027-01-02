@@ -328,6 +328,7 @@ const ko = {
         atMost: "최대 {{count}}",
         byLanguage: "설치에 쓰이는 언어에 따라 다름",
         sampleNote: "샘플 레코드는 앱과 함께 로드됩니다. 설치 후 이 페이지에서 지울 수 있습니다.",
+        neededRecords: "앱에 필요한 레코드: {{total}}. 샘플 데이터를 불러오지 않아도 항상 추가됩니다: {{objects}}.",
         suggestsEveryone: "설치 후 로그인한 모든 사용자(Everyone 위치)에게 \"{{set}}\"을(를) 부여할 것을 제안합니다. 수락하기 전에는 아무것도 부여되지 않습니다.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: '다시 설치하면 이 패키지가 다음 내용으로 다시 등록됩니다:',

@@ -288,6 +288,7 @@ const zhHant = {
           atMost: "最多 {{count}}",
           byLanguage: "取決於安裝時使用的語言",
           sampleNote: "示例記錄隨應用一起載入，安裝後可在本頁清除。",
+          neededRecords: "應用必需的記錄：{{total}}。不載入示例資料也會裝入：{{objects}}。",
           suggestsEveryone: "安裝後會建議將「{{set}}」授予所有已登入使用者（Everyone 職位）。在你接受之前不會授予任何權限。",
           // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
           reinstallIntro: '重新安裝會再次註冊此軟體包，包含以下內容：',

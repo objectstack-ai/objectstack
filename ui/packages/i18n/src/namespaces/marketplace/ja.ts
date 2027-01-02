@@ -328,6 +328,7 @@ const ja = {
         atMost: "最大 {{count}}",
         byLanguage: "インストール時の言語によって異なります",
         sampleNote: "サンプルレコードはアプリと一緒に読み込まれます。インストール後、このページから削除できます。",
+        neededRecords: "アプリに必要なレコード：{{total}}。サンプルデータを読み込まない場合も必ず追加されます：{{objects}}。",
         suggestsEveryone: "インストール後、サインイン済みの全ユーザー（Everyone ポジション）に「{{set}}」を付与することが提案されます。承認するまで何も付与されません。",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: '再インストールすると、このパッケージが次の内容で再登録されます：',

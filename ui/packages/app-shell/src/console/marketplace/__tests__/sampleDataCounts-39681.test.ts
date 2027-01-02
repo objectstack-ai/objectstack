@@ -52,6 +52,22 @@ describe('with the per-object report', () => {
   });
 });
 
+describe('rows the app needs, which are no sample data (objectstack#48059)', () => {
+  const needed = { ...tally('erp_setting', true, { inserted: 2, existing: 1 }), sample: false as const };
+
+  it('are in neither number', () => {
+    const seeded: LocalInstallSeeded = { mode: 'inline', inserted: 5, updated: 0, skipped: 1, objects: [needed, tally('erp_product', true, { inserted: 3 })] };
+    expect(sampleRecordsLoaded({ seeded })).toBe(3);
+    expect(sampleDataOutcome({ seeded })).toMatchObject({ written: 3, kept: 0 });
+  });
+
+  it('alone leave nothing to say about sample data', () => {
+    const seeded: LocalInstallSeeded = { mode: 'inline', inserted: 2, updated: 0, skipped: 1, objects: [needed] };
+    expect(sampleRecordsLoaded({ seeded })).toBeNull();
+    expect(sampleDataOutcome({ seeded })).toBeNull();
+  });
+});
+
 describe('CONTROL: an older runtime sends no per-object report', () => {
   it('reads the run\'s totals as before', () => {
     const seeded: LocalInstallSeeded = { mode: 'inline', inserted: 486, updated: 0, skipped: 1 };

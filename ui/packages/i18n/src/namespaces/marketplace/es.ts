@@ -342,6 +342,7 @@ const es = {
         atMost: "hasta {{count}}",
         byLanguage: "depende del idioma de la instalación",
         sampleNote: "Los registros de ejemplo se cargan con la aplicación. Puedes borrarlos desde esta página después de instalar.",
+        neededRecords: "Registros que la aplicación necesita: {{total}}. Se cargan siempre, también sin los datos de ejemplo: {{objects}}.",
         suggestsEveryone: "Después sugerirá conceder «{{set}}» a todos los usuarios con sesión iniciada (la posición Everyone). No se concede nada hasta que lo aceptes.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'La reinstalación vuelve a registrar este paquete, con lo siguiente:',

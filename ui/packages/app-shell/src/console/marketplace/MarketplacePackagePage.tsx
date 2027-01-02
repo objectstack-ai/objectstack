@@ -114,6 +114,7 @@ import { InstallRefusalText, PlatformUnmetNote, VersionUnfitBadge, VersionUnfitN
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
 import { OpenAddressesNote } from './OpenAddressesNote.js';
+import { NeededRecordsNote } from './NeededRecordsNote.js';
 import { extensionsBeyondPackage, installPreviewOf, sampleRecordsForLocale, suggestedGrantLabel, type InstallPreview } from './installPreview.js';
 import { languageName, seedLanguageDiffers, useInstallConfirmReadings } from './installConfirmReadings.js';
 import {
@@ -2575,6 +2576,10 @@ function MarketplacePackagePageBody() {
               {localPreviewRead.preview.sampleRecords > 0 && (
                 <p className="text-muted-foreground">{t('marketplace.install.preview.sampleNote')}</p>
               )}
+              <NeededRecordsNote
+                preview={localPreviewRead.preview}
+                locale={confirmReadings.seedLocale === 'reading' || confirmReadings.seedLocale === null ? undefined : confirmReadings.seedLocale.locale}
+              />
               {localPreviewRead.preview.suggestedGrants.some((set) => !confirmReadings.acceptedGrants.has(set)) && (
                 <ul className="space-y-1" data-testid="install-preview-suggestions">
                   {localPreviewRead.preview.suggestedGrants.filter((set) => !confirmReadings.acceptedGrants.has(set)).map((set) => (
@@ -2809,6 +2814,11 @@ function MarketplacePackagePageBody() {
               )}
             </div>
           )}
+
+          {/* objectstack#48059 — what comes whether or not the box above is ticked,
+              for a copy the environment's own install door makes. What a managed
+              hosted install loads is the control plane's to say. */}
+          {!envsError && !dialogUpdate && hostedInstallMode === 'unmanaged' && <NeededRecordsNote preview={localPreviewRead?.preview} />}
 
           {/* objectstack#31542 — every package, not only code: the existing
               objects it changes, platform objects flagged and acknowledged. */}
