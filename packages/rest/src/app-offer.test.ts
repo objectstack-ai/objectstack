@@ -114,6 +114,17 @@ describe('the answer', () => {
     });
 });
 
+describe('a person who reads particular records of an object only', () => {
+    // A pending approver, or a delegated administrator of business units: the
+    // security service admits the read, but not by a grant.
+    const security = { canReadObject: async (_object: string, _context: unknown, question?: { byGrant?: boolean }) => question?.byGrant !== true };
+
+    it('has no list to open, so the object entry does not count; another entry does', async () => {
+        expect(await isOffered([DEAL], { services: { security } })).toBe(false);
+        expect(await isOffered([DEAL, LINK], { services: { security } })).toBe(true);
+    });
+});
+
 describe('when it cannot tell', () => {
     it('a read check that throws is a no', async () => {
         const security = { canReadObject: async () => { throw new Error('store down'); } };
