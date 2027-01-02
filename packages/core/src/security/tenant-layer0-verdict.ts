@@ -2,7 +2,6 @@
 
 import {
   postureEnforcesWall,
-  postureUsesUnionScope,
   type TenancyPosture,
   type TenantLayer0Verdict,
 } from '@objectstack/spec/security';
@@ -17,8 +16,8 @@ import {
  *   the verdict onto the `where` predicate it AND-composes first, and records
  *   it on the operation (`OperationContext.tenantLayer0Verdict`, #15813);
  * - **the engine** (`@objectstack/objectql`, `buildDriverOptions`) projects the
- *   same verdict onto `DriverOptions.tenantId` / `tenantIds`, the driver's
- *   native read scope — the recorded verdict where the wall ran, this function
+ *   same verdict onto `DriverOptions.tenantId`, the driver's native
+ *   read scope — the recorded verdict where the wall ran, this function
  *   over the engine's own facts where it did not (a system context, a by-id
  *   write, a composition with no security layer).
  *
@@ -39,7 +38,6 @@ export interface TenantLayer0Input {
    * - `single`   → no wall between organizations; only the organization's own
    *                wall, for a caller {@link outsideEveryOrganization}
    *                (ADR-0093 D8.1, as amended)
-   * - `group`    → `organization_id IN accessibleOrgIds` (union / MOAC)
    * - `isolated` → `organization_id = organizationId` (the hard wall)
    *
    * A degraded deployment (a wall requested but not enforceable) already
@@ -50,21 +48,12 @@ export interface TenantLayer0Input {
   /** The resolved authz context's active organization id (`ExecutionContext.tenantId`). */
   organizationId?: string;
   /**
-   * [ADR-0105 D2] The caller's org access set
-   * (`ExecutionContext.accessible_org_ids`) — every organization they hold a
-   * currently-valid membership in. Read ONLY under the `group` posture, where
-   * it is the wall. An empty/absent set there denies (fail closed): a principal
-   * with no membership has no group data reach.
-   */
-  accessibleOrgIds?: readonly string[];
-  /**
    * [ADR-0093 D8.1, as amended] The caller is a PERSON who holds no current
    * membership in any organization ({@link isOutsideEveryOrganization}). The
    * rule is the same under every posture — a person's data access requires a
    * current membership in the organization, judged on each request — and only
-   * `single` reads this field: the walled postures already deny such a caller
-   * (no active organization under `isolated`, an empty access set under
-   * `group`). Under `single` it is the organization's one wall: such a caller
+   * `single` reads this field: `isolated` already denies such a caller (no
+   * active organization). Under `single` it is the organization's one wall: such a caller
    * reaches none of the organization's tenant rows. Omitted or `false`,
    * nothing changes.
    *
@@ -144,19 +133,13 @@ const LAYER0_DENY: TenantLayer0Verdict = Object.freeze({ kind: 'deny' as const }
  *
  * The decision ladder is the wall's own, in the wall's own order: every exit
  * that answers `null` as a filter answers `none` here, every fail-closed exit
- * answers `deny`, and the two walled shapes answer the organization(s) they
- * name. The `group` set is DEDUPLICATED here (`accessible_org_ids` is a
- * membership list; a repeated membership names one organization once), so a
- * reader may test `organizationIds.length === 1` and read no further.
+ * answers `deny`, and the wall answers the organization it names.
  *
  * - `none` → the wall contributes nothing (`single` posture for a caller who
  *   holds a membership; non-tenant object; or an exempt platform admin).
  * - `organization` → the `isolated` wall, `organization_id = <id>`.
- * - `organizations` → the `group` union wall, `organization_id IN <set>`
- *   (ADR-0105 D2).
  * - `deny` → a walled posture on a tenant object, but the context carries no
- *   organization scope to enforce with (no active org under `isolated`, empty
- *   access set under `group`); or a walled posture on an external object that
+ *   active organization to enforce with; or a walled posture on an external object that
  *   states no organization scope (ADR-0015 §10); or, under `single`, a tenant
  *   object — or an external object that states no organization scope — read
  *   or written by a person outside every organization (ADR-0093 D8.1, as
@@ -169,15 +152,14 @@ export function computeTenantLayer0Verdict(input: TenantLayer0Input): TenantLaye
   // [ADR-0093 D8.1, as amended] …but the organization keeps its own wall: a
   // person's data access requires a current membership in the organization,
   // judged on each request, under every posture. A person outside every
-  // organization therefore reaches none of the tenant rows here, exactly as the
-  // walled postures already answer such a person below (no active organization,
-  // an empty access set). The platform operator is never outside: platform
+  // organization therefore reaches none of the tenant rows here, exactly as
+  // `isolated` already answers such a person below (no active organization). The platform operator is never outside: platform
   // standing is the deployment's, not a membership (ADR-0131 D5), and
   // {@link isOutsideEveryOrganization} says so.
   //
   // For that person the object's own rungs are the walled ladder's, asked in
   // the walled ladder's order, so the object classes answer as they do under
-  // `isolated` and `group`: an object outside tenancy contributes nothing; an
+  // `isolated`: an object outside tenancy contributes nothing; an
   // external object that states no organization scope is denied ahead of the
   // column question (ADR-0015 §10 — its `organization_id` may be the
   // registry's anchor, not a column of its own); an object with no
@@ -210,17 +192,6 @@ export function computeTenantLayer0Verdict(input: TenantLayer0Input): TenantLaye
   // that merely holds the superuser bit (Finding 2 / #2937). Layer 1's superuser
   // bypass no longer implies Layer 0's.
   if (input.isPlatformAdmin && input.posturePermitsCrossTenant) return LAYER0_NONE;
-
-  // [ADR-0105 D2] `group`: union access over the caller's memberships (MOAC).
-  // The ACTIVE organization no longer bounds reads here — membership does — so
-  // a group-HQ analyst sees every plant they belong to on one screen without
-  // context switching, and a plant admin still sees only their own plants.
-  // An empty access set is the fail-closed case: no membership, no reach.
-  if (postureUsesUnionScope(input.tenancyPosture)) {
-    const orgIds = input.accessibleOrgIds;
-    if (!orgIds || orgIds.length === 0) return LAYER0_DENY;
-    return { kind: 'organizations', organizationIds: [...new Set(orgIds)] };
-  }
 
   // `isolated`: the hard wall. Missing active org → fail closed.
   if (!input.organizationId) return LAYER0_DENY;
@@ -261,9 +232,8 @@ export function computeTenantLayer0Verdict(input: TenantLayer0Input): TenantLaye
  * context that carries no set at all is not judged here: an in-process caller
  * that builds a person context by hand and leaves the set out keeps the rules
  * it had — under `single` the organization's own wall does not judge it, and
- * under the walled postures the wall's own rungs still do (no active
- * organization under `isolated`, an absent or empty access set under
- * `group`). A builder of a person context carries the set.
+ * under `isolated` the wall's own rung still does (no active organization). A
+ * builder of a person context carries the set.
  *
  * An active organization on the context does not make a caller a member: the
  * resolver keeps a claim only while a current membership backs it

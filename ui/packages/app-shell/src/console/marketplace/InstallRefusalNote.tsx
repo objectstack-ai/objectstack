@@ -13,6 +13,7 @@ import { AlertTriangle } from 'lucide-react';
 import { Badge } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import type { InstallRefusal } from './installRefusal.js';
+import { platformUnmetText, readPlatformUnmet } from './platformRelease.js';
 import { ServerTextDisclosure } from './ServerTextDisclosure.js';
 
 export function InstallRefusalText({ refusal, tone = 'destructive' }: { refusal: InstallRefusal; tone?: 'destructive' | 'warning' }) {
@@ -51,10 +52,27 @@ export function VersionUnfitNote({ refusal }: { refusal: InstallRefusal }) {
     <div
       role="status"
       data-testid="version-unfit"
-      className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-subtle p-3 text-sm text-warning-subtle-foreground"
+      className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-subtle p-3 text-sm leading-sm-prose text-warning-subtle-foreground"
     >
       <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
       <InstallRefusalText refusal={refusal} tone="warning" />
+    </div>
+  );
+}
+
+/** An installed app that runs on a release it does not declare (objectstack#47767); nothing when the listing names none. */
+export function PlatformUnmetNote({ platformUnmet }: { platformUnmet: unknown }) {
+  const { t } = useObjectTranslation();
+  const unmet = readPlatformUnmet(platformUnmet);
+  if (!unmet) return null;
+  return (
+    <div
+      role="status"
+      data-testid="platform-unmet"
+      className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-subtle p-3 text-sm leading-sm-prose text-warning-subtle-foreground"
+    >
+      <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
+      <p className="min-w-0 whitespace-pre-wrap break-words">{platformUnmetText(t, unmet, { running: true })}</p>
     </div>
   );
 }

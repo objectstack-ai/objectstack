@@ -337,6 +337,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      open_all_members: {
+        label: "Tous les membres"
+      }
+    },
     _validations: {
       queue_name_shape: {
         message: "Le nom API doit commencer par une lettre minuscule et ne contenir que des lettres minuscules, des chiffres et des tirets bas, par exemple after_sales. Les enregistrements, les règles d’attribution, les approbations et les règles de partage désignent la file d’attente par ce nom."

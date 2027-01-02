@@ -33,6 +33,10 @@
  * cannot read. The handshake's own verdicts do not move. ⛔ No fourth range
  * reader: `parseRangeFloor` and `SemanticVersionManager` are the other two,
  * and neither has both the grammar and the granularity.
+ *
+ * `engines.platform` is also judged against the running RELEASE, minor and
+ * patch included, in `platform-release.ts`, through that same reader. Here it
+ * stays the stand-in for a missing `engines.protocol`, read by major.
  */
 
 import { PROTOCOL_VERSION } from '@objectstack/spec/kernel';
@@ -746,8 +750,8 @@ function boundAdmits(bound: VersionBound, version: ExactVersion): boolean {
   }
 }
 
-/** One `||` alternative at exact-version granularity: the AND of its comparators' bounds. */
-function alternativeAdmitsVersion(r: string, version: ExactVersion): boolean | null {
+/** The bounds of one `||` alternative, all of which must hold; `null` when it cannot be read. */
+function alternativeVersionBounds(r: string): VersionBound[] | null {
   if (r === '') return null;
   // An operator separated from its version by spaces (`>= 6.1.0`) reads as
   // one token. The class is a fixed literal set, so the replace is linear.
@@ -768,7 +772,13 @@ function alternativeAdmitsVersion(r: string, version: ExactVersion): boolean | n
       bounds = bounds.concat(tokenBounds);
     }
   }
-  return bounds.every((bound) => boundAdmits(bound, version));
+  return bounds;
+}
+
+/** One `||` alternative at exact-version granularity: the AND of its comparators' bounds. */
+function alternativeAdmitsVersion(r: string, version: ExactVersion): boolean | null {
+  const bounds = alternativeVersionBounds(r);
+  return bounds === null ? null : bounds.every((bound) => boundAdmits(bound, version));
 }
 
 /**
@@ -797,6 +807,33 @@ export function rangeAdmitsVersion(range: string, version: string): boolean | nu
     if (admits === null) verdict = null;
   }
   return verdict;
+}
+
+/**
+ * The lowest version above `version` that `range` admits, or `null` when there
+ * is none (the range ends below it) or either side cannot be read. It is what a
+ * refusal names as "X or later". Same grammar and bounds as
+ * {@link rangeAdmitsVersion}; the admitted set of an alternative is one
+ * interval, so its lowest member is its floor.
+ */
+export function lowestAdmittedVersionAbove(range: string, version: string): string | null {
+  const exact = readExactVersion(version);
+  const r = range.trim();
+  if (exact === null || r.length > MAX_RANGE_LENGTH) return null;
+  let lowest: ExactVersion | null = null;
+  for (const alternative of rangeAlternatives(r)) {
+    const bounds = alternativeVersionBounds(alternative);
+    if (bounds === null) continue;
+    let floor: ExactVersion = [0, 0, 0];
+    for (const { op, v } of bounds) {
+      if (op !== '>=' && op !== '>') continue;
+      const from: ExactVersion = op === '>' ? [v[0], v[1], v[2] + 1] : v;
+      if (compareVersions(from, floor) > 0) floor = from;
+    }
+    if (compareVersions(floor, exact) <= 0 || !bounds.every((bound) => boundAdmits(bound, floor))) continue;
+    if (lowest === null || compareVersions(floor, lowest) < 0) lowest = floor;
+  }
+  return lowest === null ? null : lowest.join('.');
 }
 
 // ==========================================================================

@@ -84,8 +84,7 @@ export const ptBR: TranslationData = {
 
         nav_sharing_rules: { label: 'Regras de compartilhamento' },
         nav_record_shares: { label: 'Detalhes de compartilhamento', keywords: ['Compartilhamentos de registros'] },
-        nav_queues: { label: 'Filas de trabalho', keywords: ['Filas'] },
-        nav_queue_members: { label: 'Membros da fila' },
+        nav_queues: { label: 'Filas de trabalho', keywords: ['Filas', 'Membros da fila'] },
         nav_assignment_rules: { label: 'Regras de atribuição' },
         // Conditionally contributed by `@objectstack/plugin-auth` (only when an
         // external IdP is wired), so `check:app-nav-i18n` cannot see it — see
@@ -118,8 +117,7 @@ export const ptBR: TranslationData = {
         // Entregas, as sys_http_delivery's pt-BR object label does.
         nav_settings_localization: { label: 'Idioma e região', keywords: ['Localização'] },
         nav_exchange_rates: { label: 'Taxas de câmbio' },
-        nav_units_of_measure: { label: 'Unidades de medida' },
-        nav_standard_unit_settings: { label: 'Casas decimais das unidades padrão', keywords: ['Configurações de unidades padrão'] },
+        nav_units_of_measure: { label: 'Unidades de medida', keywords: ['Casas decimais das unidades padrão', 'Configurações de unidades padrão'] },
         nav_work_calendars: { label: 'Calendários de trabalho' },
         nav_work_calendar_exceptions: { label: 'Feriados e dias úteis compensados', keywords: ['Exceções de calendário'] },
         nav_settings_company: { label: 'Informações da empresa', keywords: ['Empresa'] },
@@ -136,8 +134,7 @@ export const ptBR: TranslationData = {
         nav_search_terms: { label: 'Termos de pesquisa' },
         nav_settings_lifecycle: { label: 'Retenção de dados', keywords: ['Ciclo de vida dos dados'] },
         nav_recycle_bin: { label: 'Lixeira' },
-        nav_job_runs: { label: 'Execuções de tarefas' },
-        nav_settings_failing_jobs: { label: 'Tarefas com falha' },
+        nav_job_runs: { label: 'Execuções de tarefas', keywords: ['Tarefas com falha'] },
         nav_public_forms: { label: 'Formulários públicos' },
         nav_notification_preferences: { label: 'Preferências de notificação' },
         nav_notification_templates: { label: 'Modelos de notificação' },

@@ -31,9 +31,9 @@
  * is removed. Both run inside the restore's unit of work, so a throw undoes it.
  * The entry goes last because a restore over two datasources has no transaction:
  * a throw then undoes write by write, and an entry that still stands needs no
- * undo. Roll-ups and `data.record.restored` follow the unit, as they follow
- * `afterInsert` on an insert, so nothing is announced for a restore that a hook
- * undid.
+ * undo. Roll-ups follow `afterRestore`, as they follow `afterInsert` on an insert
+ * (in the unit's transaction where there is one), and `data.record.restored`
+ * follows the unit, so nothing is announced for a restore that a hook undid.
  */
 
 import { isDeepStrictEqual } from 'node:util';

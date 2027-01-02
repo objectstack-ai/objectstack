@@ -17,6 +17,7 @@ import { NodeMetadataManager } from './node-metadata-manager.js';
 import { MemoryLoader } from './loaders/memory-loader.js';
 import { endpointPackageRegistryOf, handOverEndpointPackageRegistry } from './package-endpoints.js';
 import { restoreWithheldSeedDatasets, withholdRetiredSeedModes, type WithheldSeedDataset } from './artifact-retired-seed-modes.js';
+import { isAmbiguousMetadataStemError } from './loaders/ambiguous-metadata-stem.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, bundleEntryKey, carriesPlatformStamp, isBundledStoreType, isPlatformOrigin, storedItemPackageId } from './package-slotted-store.js';
 import { DEFAULT_METADATA_TYPE_REGISTRY, judgeCollectionItemOwnerStamp, OWNER_STAMP_JUDGED_COLLECTIONS } from '@objectstack/spec/kernel';
 import type { MetadataPluginConfig } from '@objectstack/spec/kernel';
@@ -1885,6 +1886,9 @@ export class MetadataPlugin implements Plugin {
                     totalLoaded += items.length;
                 }
             } catch (e: any) {
+                // Two files that name one item stop the start: swallowed here,
+                // the server started without any item of this type.
+                if (isAmbiguousMetadataStemError(e)) throw e;
                 ctx.logger.debug(`No ${entry.type} metadata found`, { error: e.message });
             }
         }

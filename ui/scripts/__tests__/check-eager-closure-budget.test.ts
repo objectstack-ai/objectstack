@@ -28,10 +28,12 @@ import {
   evaluateClosureBudget,
   evaluateHeadroomSensitivity,
   evaluateLazyChatChunks,
+  evaluateLazyStudioText,
   evaluatePerChunkBudgets,
   evaluatePerChunkMembership,
   extractCeilingDeclarations,
   LAZY_CHAT_CHUNKS,
+  LAZY_STUDIO_TEXT_CHUNKS,
   RECOGNISED_HALF_STATUSES,
   foldHalfStatuses,
   main,
@@ -1125,6 +1127,8 @@ function passingMembership(overrides: Record<string, unknown> = {}) {
   // absence from the eager closure (objectstack#37572).
   directories['plugin-chatbot'] = { src: { 'plugin-chatbot': 51, 'plugin-chatbot-core': 6 } };
   directories['plugin-markdown'] = { src: { 'plugin-markdown': 6 } };
+  // Studio's text, one chunk per language, for the same reason (objectstack#48101).
+  directories.i18n = { src: { 'i18n-locale-en': 1, 'i18n-ns-studio-en': 1, 'i18n-ns-studio-zh': 1 } };
   return {
     membershipReportVersion: 2,
     totalChunkCount: 2_000,
@@ -2797,6 +2801,80 @@ describe('chat chunks stay lazy (objectstack#37572)', () => {
     expect(unmatched).toEqual([]);
     expect(test.test(path.join(srcDir, 'core.ts'))).toBe(true);
     for (const chunk of Object.keys(LAZY_CHAT_CHUNKS)) expect(viteConfig).toContain(`{ name: '${chunk}',`);
+  });
+});
+
+/**
+ * Studio's text stays off the first load (objectstack#48101): one import of
+ * `metadata-admin/i18n.ts` in a module registered at startup put the whole
+ * English catalogue, 100,029 gzipped bytes on `63a5c22f2`, in front of every page.
+ */
+describe('Studio text stays lazy (objectstack#48101)', () => {
+  const reportWith = (names: string[]) => ({
+    files: [
+      { fileName: 'assets/index-A.js', name: 'index', bytes: 3_000, gzipBytes: 1_000 },
+      ...names.map((name) => ({ fileName: `assets/${name}-X.js`, name, bytes: 300_000, gzipBytes: 100_000 })),
+    ],
+  });
+
+  it('passes when the catalogues exist in the build and none is eager', () => {
+    const result = evaluateLazyStudioText({ report: reportWith(['i18n-locale-en']), membership: passingMembership() });
+    expect(result.status).toBe('pass');
+  });
+
+  it.each(Object.keys(LAZY_STUDIO_TEXT_CHUNKS))('fails when `%s` is in the eager closure, and names the import to look for', (chunk) => {
+    const result = evaluateLazyStudioText({ report: reportWith([chunk]), membership: passingMembership() });
+    expect(result.status).toBe('fail');
+    expect(result.message).toContain(`\`${chunk}\``);
+    expect(result.message).toContain('metadata-admin/i18n.ts');
+  });
+
+  it.each(Object.keys(LAZY_STUDIO_TEXT_CHUNKS))('refuses a verdict when the build holds no `%s`', (chunk) => {
+    const membership = passingMembership();
+    delete (membership.packages as Record<string, Record<string, number>>).i18n[chunk];
+    const result = evaluateLazyStudioText({ report: reportWith([]), membership });
+    expect(result.status).toBe('error');
+    expect(result.message).toContain('LAZY_STUDIO_TEXT_CHUNKS');
+  });
+
+  it('turns an eager catalogue into exit 1 through main', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'closure-studio-'));
+    const reportPath = path.join(dir, 'eager-closure.json');
+    const files = Object.entries(PER_CHUNK_BASELINE).map(([name, gzipBytes]) => ({
+      fileName: `assets/${name}-hash.js`,
+      name,
+      bytes: 0,
+      gzipBytes: gzipBytes as number,
+    }));
+    const rest = BASELINE.gzipBytes - files.reduce((n, f) => n + f.gzipBytes, 0);
+    const write = (list: typeof files) =>
+      fs.writeFileSync(
+        reportPath,
+        JSON.stringify(
+          report({
+            entryChunks: ['assets/index-A.js'],
+            files: list,
+            eagerChunkCount: list.length,
+            eagerGzipBytes: list.reduce((n, f) => n + f.gzipBytes, 0),
+            eagerRawBytes: 0,
+          }),
+        ),
+      );
+    try {
+      fs.writeFileSync(path.join(dir, 'chunk-membership.json'), JSON.stringify(passingMembership()));
+      const healthy = [...files, { fileName: 'assets/index-A.js', name: 'index', bytes: 0, gzipBytes: rest }];
+      write(healthy);
+      expect(main(['--report', reportPath], {})).toBe(0);
+      write([...healthy, { fileName: 'assets/i18n-ns-studio-en-X.js', name: 'i18n-ns-studio-en', bytes: 0, gzipBytes: 1 }]);
+      expect(main(['--report', reportPath], {})).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('names the chunks the build config names', () => {
+    const viteConfig = fs.readFileSync(viteConfigPath, 'utf8');
+    for (const chunk of Object.keys(LAZY_STUDIO_TEXT_CHUNKS)) expect(viteConfig).toContain(`{ name: '${chunk}',`);
   });
 });
 

@@ -25,8 +25,8 @@
  * so the driver below applies the SQL driver's tenant wall to the rows it
  * holds, keyed off exactly the input `SqlDriver.applyTenantScope` keys off:
  * `DriverOptions.tenantId` (early return when `undefined | null | ''`), the
- * `organization_id` column, `OR organization_id IS NULL`, and the `group`
- * posture's `tenantIds` union. Every call's options are recorded as well, so
+ * `organization_id` column, `OR organization_id IS NULL`, and the
+ * `tenantIds` set. Every call's options are recorded as well, so
  * the cases that matter pin both the behaviour AND the option the engine
  * decided.
  *
@@ -363,21 +363,6 @@ describe('[#19808] the lookup existence probe is scoped to the caller\'s organiz
     expect(observed.filter((c) => c.object === 'rts_account')).toEqual([]);
   });
 
-  it('the `group` posture: the probe reaches the caller\'s whole membership set, as its reads do', async () => {
-    // The spread carries `accessible_org_ids`, which `buildDriverOptions`
-    // widens into `tenantIds` under `group` (ADR-0105 D2). A hand-picked
-    // `{ isSystem, tenantId }` would drop it and refuse a reference the
-    // caller can legitimately read.
-    engine.setTenancyPostureProvider(() => 'group');
-    const GROUP_MEMBER = { ...MEMBER_X, accessible_org_ids: [ORG_X, ORG_Y] } as unknown as ExecutionContext;
-
-    const readable = await engine.find('rts_account', { where: { id: 'acc_y' }, context: GROUP_MEMBER });
-    expect(readable.map((r: any) => r.id)).toEqual(['acc_y']);
-
-    await engine.insert('rts_contact', { id: 'ct_grp', title: 'g', account: 'acc_y' }, { context: GROUP_MEMBER } as any);
-    expect(storeFor('rts_contact').get('ct_grp')?.account).toBe('acc_y');
-  });
-
   // ── [#19837] The dangling-reference audit asks the same question the guard
   // above now asks: each scanned row's reference is probed under that row's
   // OWN organization (claim-seat ruling, option B). It used to probe under the
@@ -386,8 +371,7 @@ describe('[#19808] the lookup existence probe is scoped to the caller\'s organiz
   it('[#19837] the audit REPORTS a stored cross-organization reference — probed under the row\'s own organization', async () => {
     // Written before #19808, or by an `isSystem` write: the guard never saw it.
     storeFor('rts_contact').set('ct_cross', { id: 'ct_cross', title: 'legacy', account: 'acc_y', organization_id: ORG_X });
-    // Named, not inherited from the environment: the per-row probe is the
-    // non-union postures' behaviour (see the `group` case below).
+    // Named, not inherited from the environment.
     engine.setTenancyPostureProvider(() => 'isolated');
     observed.length = 0;
 
@@ -418,35 +402,6 @@ describe('[#19808] the lookup existence probe is scoped to the caller\'s organiz
     expect(out.scanned).toBe(5);
     expect(out.undetermined).toBe(0);
     expect(out.dangling.map((d) => d.recordId)).toEqual(['ct_gone']);
-  });
-
-  it('[#19837] `group` posture: a cross-organization reference to an EXISTING row is not reported — the probe stays unscoped', async () => {
-    // Claim-seat decision completing option B: under a union posture the
-    // guard's reach is the WRITER's membership set, which the stored row does
-    // not record, so a per-row probe would be STRICTER than the rule and fire
-    // on healthy group data every sweep. The probe stays unscoped there.
-    engine.setTenancyPostureProvider(() => 'group');
-    const GROUP_MEMBER = { ...MEMBER_X, accessible_org_ids: [ORG_X, ORG_Y] } as unknown as ExecutionContext;
-    await engine.insert('rts_contact', { id: 'ct_grp', title: 'g', account: 'acc_y' }, { context: GROUP_MEMBER } as any);
-    expect(storeFor('rts_contact').get('ct_grp')).toMatchObject({ account: 'acc_y', organization_id: ORG_X });
-    // The lit half: the same run still reports what resolves nowhere.
-    storeFor('rts_contact').set('ct_gone', { id: 'ct_gone', title: 'g', account: 'acc_nowhere', organization_id: ORG_X });
-    observed.length = 0;
-
-    const out = await engine.inspectDanglingReferences({ objects: ['rts_contact'] });
-
-    expect(out.undetermined).toBe(0);
-    expect(out.dangling.map((d) => d.recordId)).toEqual(['ct_gone']);
-    // Unscoped: no probe of `rts_account` carried a tenant.
-    const probe = observed.filter((c) => c.object === 'rts_account' && c.method === 'findOne');
-    expect(probe.length).toBeGreaterThan(0);
-    expect(probe.every((c) => c.options?.tenantId === undefined)).toBe(true);
-
-    // Lit control: the SAME stored rows under `isolated` — the per-row probe applies.
-    engine.setTenancyPostureProvider(() => 'isolated');
-    const isolated = await engine.inspectDanglingReferences({ objects: ['rts_contact'] });
-
-    expect(isolated.dangling.map((d) => d.recordId)).toEqual(['ct_grp', 'ct_gone']);
   });
 });
 
@@ -689,35 +644,6 @@ describe('[#19837] the master-detail parent binding is scoped to the caller\'s o
     const read = observed.filter((c) => c.object === 'pb_gheader' && c.method === 'find');
     expect(read).toHaveLength(3);
     for (const r of read) expect(r.options?.tenantId).toBeUndefined();
-  });
-
-  it('`group` posture: a header inside the caller\'s membership set binds — the union reaches the header read', async () => {
-    // The spread carries `accessible_org_ids`, which `buildDriverOptions` widens
-    // into `tenantIds` under `group` (ADR-0105 D2) — the caller's read reach, so
-    // the header binds wherever the caller could read it, and nowhere else.
-    engine.setTenancyPostureProvider(() => 'group');
-    const GROUP_MEMBER = { ...MEMBER_X, accessible_org_ids: [ORG_X, ORG_Y] } as unknown as ExecutionContext;
-    observed.length = 0;
-
-    const inside = await refusalOf(() =>
-      engine.insert('pb_line', { id: 'ln_grp', header: 'hy_locked' }, { context: GROUP_MEMBER } as any));
-
-    expect(envelopeOf(inside)).toEqual({ status: 400, code: 'VALIDATION_FAILED', fields: [{ field: 'note', code: 'required' }] });
-    // Each of the write's header reads reaches the union: the binding's two
-    // (#22519: the caller's read door, then the elevated read) and the
-    // reference check's read door (#29029).
-    const read = observed.filter((c) => c.object === 'pb_header' && c.method === 'find');
-    expect(read).toHaveLength(3);
-    for (const r of read) expect([...(r.options?.tenantIds ?? [])].sort()).toEqual([ORG_X, ORG_Y].sort());
-
-    // Lit control: a member whose set is org X alone cannot see the org-Y
-    // header, so the write answers as an absent header does (#29029: the
-    // reference check, before the record's rules).
-    const ONLY_X = { ...MEMBER_X, accessible_org_ids: [ORG_X] } as unknown as ExecutionContext;
-    const outside = await refusalOf(() =>
-      engine.insert('pb_line', { id: 'ln_x_only', header: 'hy_locked' }, { context: ONLY_X } as any));
-
-    expect(envelopeOf(outside)).toEqual({ status: 400, code: 'VALIDATION_FAILED', fields: [{ field: 'header', code: 'reference_not_found' }] });
   });
 
   it('the header read asks the caller\'s read door first, then runs ELEVATED and TENANT-SCOPED — the two halves of `{ ...context, isSystem: true }`', async () => {

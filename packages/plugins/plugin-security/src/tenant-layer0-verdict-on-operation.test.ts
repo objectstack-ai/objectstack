@@ -166,9 +166,7 @@ const SCHEMAS: Record<string, Record<string, unknown>> = {
  * [#15887 / ADR-0090 D10] Seed for the on-behalf-of leg: the `sys_*` rows the
  * delegator resolution reads (`resolveDelegatorContext` -> `buildContextForUser`
  * -> core's `resolveUserAuthzGrants`). `memberOf` becomes `sys_member` rows,
- * which is where the delegator's OWN `accessible_org_ids` come from — and that
- * set is the one Layer 0 input a delegated context does NOT inherit from the
- * live principal, so it is the only way the two walls can differ at all.
+ * which is where the delegator's OWN `accessible_org_ids` come from.
  * An empty `memberOf` still seeds the `sys_user` row: a MISSING delegator is a
  * different contract (a fail-closed refusal before any wall is composed).
  */
@@ -344,22 +342,6 @@ describe('[#15813] the middleware records the Layer 0 verdict it composed — on
     await middleware(opCtx, engineTerminal(opCtx));
     expect(opCtx.tenantLayer0Verdict).toEqual({ kind: 'organization', organizationId: 'org-1' });
     expect(injectedOrgWall(opCtx)).toBe('org-1');
-  });
-
-  it('`group`: `organizations` is the membership SET, and the injected wall is the same set', async () => {
-    const { middleware } = await boot({ tenancy: { posture: 'group' } });
-    const opCtx = sweep('crm_task', 'update', { ...MEMBER_CTX, accessible_org_ids: ['org-1', 'org-2'] });
-    await middleware(opCtx, engineTerminal(opCtx));
-    expect(opCtx.tenantLayer0Verdict).toEqual({ kind: 'organizations', organizationIds: ['org-1', 'org-2'] });
-    expect(injectedOrgWall(opCtx)).toEqual({ $in: ['org-1', 'org-2'] });
-  });
-
-  it('`group` with a repeated membership records the organization ONCE — a set, so a reader may test length === 1', async () => {
-    const { middleware } = await boot({ tenancy: { posture: 'group' } });
-    const opCtx = sweep('crm_task', 'update', { ...MEMBER_CTX, accessible_org_ids: ['org-1', 'org-1'] });
-    await middleware(opCtx, engineTerminal(opCtx));
-    expect(opCtx.tenantLayer0Verdict).toEqual({ kind: 'organizations', organizationIds: ['org-1'] });
-    expect(injectedOrgWall(opCtx)).toEqual({ $in: ['org-1'] });
   });
 
   it('`single`: `none` — the wall ran and contributed nothing; nothing is injected', async () => {
@@ -554,84 +536,57 @@ describe('[#15887 / ADR-0090 D10] the on-behalf-of INTERSECTION is recorded at t
   // What had no pin is the LINE that calls it: that after a delegated pass the
   // recorded verdict is the intersection of the two walls the middleware
   // AND-composed — not the caller's half, which is what the site would record
-  // if that call were ever dropped. These cases therefore assert something
-  // NEITHER wall states on its own, which a re-run of the unit assertion in
-  // this file could not do.
+  // if that call were ever dropped. The two halves differ where the caller is a
+  // platform operator crossing the wall on a private object and the delegator
+  // is a member, whom the wall holds to the active organization.
   const DELEGATOR = 'u2';
-  // `group` is the only posture in which the two walls can differ: the
-  // delegator's `accessible_org_ids` are resolved from ITS OWN memberships and
-  // are deliberately not inherited, while `tenantId` is (so under `isolated`
-  // both halves resolve to the same organization by construction).
-  const GROUP = { posture: 'group' };
-  const CALLER_ORGS = ['org-1', 'org-2', 'org-3'];
-  // [#25063] The delegator is a member of the live organization (`org-1`,
-  // `MEMBER_CTX.tenantId`): a delegated context whose active organization the
-  // delegator's membership does not back is refused at the prologue, before
-  // any wall is composed (pinned in `delegated-organization-membership.test.ts`).
-  // Its other memberships still differ from the caller's, so the intersection
-  // below is a set neither wall names alone.
-  const DELEGATOR_ORGS = ['org-1', 'org-3', 'org-9'];
+  const SECRET_MEMBER = {
+    ...PLAIN_MEMBER,
+    objects: { ...PLAIN_MEMBER.objects, crm_secret: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } },
+  } as PermissionSet;
+  const OPERATOR = { ...MEMBER_CTX, permissions: [ADMIN_FULL_ACCESS], posture: 'PLATFORM_ADMIN' };
+  const bootFor = (memberOf: string[]) => boot({
+    tenancy: { posture: 'isolated' },
+    sets: [SECRET_MEMBER, ADMIN_SET as PermissionSet],
+    delegator: { userId: DELEGATOR, memberOf },
+  });
 
-  it('the recorded verdict is the INTERSECTION — an organization set neither wall names alone', async () => {
-    const { middleware } = await boot({
-      tenancy: GROUP,
-      delegator: { userId: DELEGATOR, memberOf: DELEGATOR_ORGS },
-    });
-    const opCtx = sweep('crm_task', 'update', {
-      ...MEMBER_CTX,
-      accessible_org_ids: CALLER_ORGS,
-      onBehalfOf: { userId: DELEGATOR },
-    });
+  it('the recorded verdict is the INTERSECTION — the delegator\'s wall, where the caller crosses its own', async () => {
+    const { middleware } = await bootFor(['org-1', 'org-9']);
+    const opCtx = sweep('crm_secret', 'update', { ...OPERATOR, onBehalfOf: { userId: DELEGATOR } });
     await middleware(opCtx, engineTerminal(opCtx));
-
-    // Both walls really were composed onto this one operation, in order.
-    expect(injectedOrgWalls(opCtx)).toEqual([
-      { $in: ['org-1', 'org-2', 'org-3'] },
-      { $in: ['org-1', 'org-3', 'org-9'] },
-    ]);
-    // And the recorded verdict is what a row must satisfy to clear BOTH — a
-    // set that is neither injected clause. Dropping the intersection at the
-    // call site records the caller's three organizations while the composed
-    // predicate admits two: the recorded verdict would then over-state the
-    // batch's reach, on a wall the middleware itself narrowed.
-    expect(opCtx.tenantLayer0Verdict).toEqual({ kind: 'organizations', organizationIds: ['org-1', 'org-3'] });
+    expect(injectedOrgWalls(opCtx)).toEqual(['org-1']);
+    expect(opCtx.tenantLayer0Verdict).toEqual({ kind: 'organization', organizationId: 'org-1' });
   });
 
   it('the SAME fixture without the delegation link records the caller\'s half — the link is what moves the answer', async () => {
-    // Identical boot and identical caller, minus `onBehalfOf`: the case above
-    // is a reading about the intersection, not about the `group` posture.
-    const { middleware } = await boot({
-      tenancy: GROUP,
-      delegator: { userId: DELEGATOR, memberOf: DELEGATOR_ORGS },
-    });
-    const opCtx = sweep('crm_task', 'update', { ...MEMBER_CTX, accessible_org_ids: CALLER_ORGS });
+    const { middleware } = await bootFor(['org-1', 'org-9']);
+    const opCtx = sweep('crm_secret', 'update', OPERATOR);
     await middleware(opCtx, engineTerminal(opCtx));
-    expect(injectedOrgWalls(opCtx)).toEqual([{ $in: ['org-1', 'org-2', 'org-3'] }]);
-    expect(opCtx.tenantLayer0Verdict).toEqual({ kind: 'organizations', organizationIds: CALLER_ORGS });
+    expect(injectedOrgWalls(opCtx)).toEqual([]);
+    expect(opCtx.tenantLayer0Verdict).toEqual({ kind: 'none' });
   });
 
-  it('a delegator with NO membership makes the recorded verdict `deny` — the composed wall fails closed, the caller\'s half does not', async () => {
+  it('two members: both walls are composed, and the recorded verdict is the organization they share', async () => {
+    const { middleware } = await bootFor(['org-1', 'org-9']);
+    const opCtx = sweep('crm_task', 'update', { ...MEMBER_CTX, onBehalfOf: { userId: DELEGATOR } });
+    await middleware(opCtx, engineTerminal(opCtx));
+    expect(injectedOrgWalls(opCtx)).toEqual(['org-1', 'org-1']);
+    expect(opCtx.tenantLayer0Verdict).toEqual({ kind: 'organization', organizationId: 'org-1' });
+  });
+
+  it('a delegator with NO membership and no active organization makes the recorded verdict `deny` — the caller\'s half does not', async () => {
     // A READ (see `readSweep`): the write twin is refused by the ADR-0123 D2
-    // check before the wall is composed, so the write shape cannot observe this
-    // at all. The caller's own half names three organizations; the delegator's
-    // empty access set denies; the AND of the two admits no row, and the
-    // recorded verdict says so rather than naming an organization.
-    //
-    // [#25063] The caller carries NO active organization. A delegator with no
-    // membership backs no organization, so a context with one is refused at
-    // the prologue before any wall is composed (`delegated-organization-
-    // membership.test.ts`); with none, the prologue has nothing to vet and the
-    // composed wall is what decides — the subject of this case.
-    const { tenantId: _activeOrganization, ...callerWithNoActiveOrganization } = MEMBER_CTX;
-    const { middleware } = await boot({
-      tenancy: GROUP,
-      delegator: { userId: DELEGATOR, memberOf: [] },
-    });
-    const opCtx = readSweep('crm_task', {
-      ...callerWithNoActiveOrganization,
-      accessible_org_ids: CALLER_ORGS,
-      onBehalfOf: { userId: DELEGATOR },
-    });
+    // check before the wall is composed, so the write shape cannot observe this.
+    // [#25063] No active organization: with one, a delegator it does not belong
+    // to is refused at the prologue, before any wall is composed
+    // (`delegated-organization-membership.test.ts`).
+    const { tenantId: _activeOrganization, ...operatorWithNoOrganization } = OPERATOR;
+    const { middleware } = await bootFor([]);
+    const alone = readSweep('crm_secret', operatorWithNoOrganization);
+    await middleware(alone, engineTerminal(alone));
+    expect(alone.tenantLayer0Verdict).toEqual({ kind: 'none' });
+    const opCtx = readSweep('crm_secret', { ...operatorWithNoOrganization, onBehalfOf: { userId: DELEGATOR } });
     await middleware(opCtx, engineTerminal(opCtx));
     expect(opCtx.tenantLayer0Verdict).toEqual({ kind: 'deny' });
   });

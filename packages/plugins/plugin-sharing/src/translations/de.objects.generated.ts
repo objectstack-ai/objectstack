@@ -337,6 +337,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      open_all_members: {
+        label: "Alle Mitglieder"
+      }
+    },
     _validations: {
       queue_name_shape: {
         message: "Der API-Name muss mit einem Kleinbuchstaben beginnen und darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten, z. B. after_sales. Datensätze, Zuweisungsregeln, Genehmigungen und Freigaberegeln verweisen über ihn auf die Warteschlange."

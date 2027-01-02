@@ -120,7 +120,6 @@ export const en: TranslationData = {
         nav_sharing_rules: { label: 'Sharing Rules' },
         nav_record_shares: { label: 'Sharing Details' },
         nav_queues: { label: 'Work Queues' },
-        nav_queue_members: { label: 'Queue Members' },
         nav_assignment_rules: { label: 'Assignment Rules' },
         // `nav_sso_providers` is contributed by `@objectstack/plugin-auth` only
         // when the external-IdP RP is wired (`OS_SSO_ENABLED`, or the cloud
@@ -159,7 +158,6 @@ export const en: TranslationData = {
         nav_settings_localization: { label: 'Language & Region' },
         nav_exchange_rates: { label: 'Exchange Rates' },
         nav_units_of_measure: { label: 'Units of Measure' },
-        nav_standard_unit_settings: { label: 'Standard Unit Decimals' },
         nav_work_calendars: { label: 'Working Calendars' },
         nav_work_calendar_exceptions: { label: 'Holidays & Workday Swaps' },
         nav_settings_company: { label: 'Company Information' },
@@ -177,7 +175,6 @@ export const en: TranslationData = {
         nav_settings_lifecycle: { label: 'Data Retention' },
         nav_recycle_bin: { label: 'Recycle Bin' },
         nav_job_runs: { label: 'Job Runs' },
-        nav_settings_failing_jobs: { label: 'Failing Jobs' },
         nav_public_forms: { label: 'Public Forms' },
         // Notifications (contributed by @objectstack/service-messaging)
         nav_notification_preferences: { label: 'Notification Preferences' },

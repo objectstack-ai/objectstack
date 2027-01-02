@@ -69,7 +69,7 @@ function matches(row: Row, where: any): boolean {
 
 describe('[#46524] how often a reference check reads the referenced row', () => {
   let engine: ObjectQL;
-  let posture: 'single' | 'group' | 'isolated';
+  let posture: 'single' | 'isolated';
   let stores: Map<string, Map<string, Row>>;
   /** The reads of a referenced object, `door` or `elevated`, with what the door was asked for. */
   let reads: string[];
@@ -189,12 +189,6 @@ describe('[#46524] how often a reference check reads the referenced row', () => 
     expect(reads).toEqual(['door', 'elevated']);
     reads.length = 0;
     await expect(create({ party: 'other' })).rejects.toMatchObject(refused);
-    expect(reads).toEqual(['door', 'elevated']);
-  });
-
-  it('the `group` posture keeps the second look, whose scope is the membership set', async () => {
-    posture = 'group';
-    await create({ party: 'own' });
     expect(reads).toEqual(['door', 'elevated']);
   });
 

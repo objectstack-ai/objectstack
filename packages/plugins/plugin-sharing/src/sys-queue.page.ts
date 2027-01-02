@@ -8,7 +8,7 @@ import type { Page } from '@objectstack/spec/ui';
  *
  * **Audience**: an administrator managing an organization's own queue in
  * Setup → Queues, who needs to see and change who is in it without switching
- * to the separate Queue Members list.
+ * to the separate list of all members.
  *
  * ## The members list, keyed by NAME
  *
@@ -22,8 +22,8 @@ import type { Page } from '@objectstack/spec/ui';
  *
  * Declared queues are out: a package's queue is a registry item with no
  * `sys_queue` row (ADR-0131 D6, regime C), so it has no record page. An
- * organization's member rows under a declared queue's name are listed on the
- * Queue Members list, as before.
+ * organization's member rows under a declared queue's name are on the list
+ * that All Members opens from Work Queues.
  *
  * ## The nodes
  *
