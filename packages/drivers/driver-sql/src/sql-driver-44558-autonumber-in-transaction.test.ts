@@ -19,6 +19,7 @@ import type { Knex } from 'knex';
 import type { DriverOptions } from '@objectstack/spec/data';
 import { isUniqueViolationError } from '@objectstack/types';
 import { SqlDriver } from './index.js';
+import { autonumberConnection } from './sql-driver-autonumber-pool.js';
 import { DIALECT_CELLS, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const SEQUENCES_TABLE = '_objectstack_sequences';
@@ -217,6 +218,60 @@ for (const cell of DIALECT_CELLS) {
         }
         expect((await inTransaction((o) => driver.create(INV.name, { organization_id: ORG, title: 'b' }, o))).code).toBe(code(2));
         expect(await knex()(INV.name).where({ title: 'a' })).toEqual([]);
+      });
+
+      it.skipIf(!cell.live)('the repair of a counter that is behind is refused the same way while another transaction holds it', async () => {
+        await behind(INV.name);
+        const inner = driver as unknown as { autonumberWaitMs: number; autoNumberValueExists: (...a: unknown[]) => Promise<boolean> };
+        inner.autonumberWaitMs = 300;
+        // The other writer takes the row between this save's number and its repair.
+        const look = inner.autoNumberValueExists.bind(driver);
+        let other: Knex.Transaction | undefined;
+        inner.autoNumberValueExists = async (...a) => {
+          const taken = await look(...a);
+          if (!other) {
+            other = await knex().transaction();
+            await other(SEQUENCES_TABLE).where({ object: INV.name }).forUpdate().select('last_value');
+          }
+          return taken;
+        };
+        try {
+          await expect(inTransaction((o) => driver.create(INV.name, { organization_id: ORG, title: 'a' }, o)))
+            .rejects.toMatchObject({ code: 'LOCK_CONFLICT', status: 409 });
+        } finally {
+          await other?.rollback();
+        }
+      });
+
+      // The main pool waits for the saves in flight; the counter's pool has to outlast them, and then go too.
+      it.skipIf(!cell.live)('disconnect lets the saves in flight finish, also those waiting for a number, and leaves no pool open', async () => {
+        const config = cell.config();
+        const closing = new SqlDriver({ ...config, pool: { ...config.pool, min: 0, max: 5 } });
+        await closing.initObjects(OBJECTS);
+        await closing.create(INV.name, { organization_id: ORG, title: 'warm' });
+        const main = (closing as unknown as { knex: Knex }).knex;
+        const open = await Promise.all(Array.from({ length: 5 }, () => main.transaction()));
+        const save = (trx: Knex.Transaction, title: string) =>
+          closing.create(INV.name, { organization_id: ORG, title }, { transaction: trx } as DriverOptions);
+
+        const other = await knex().transaction();
+        await other(SEQUENCES_TABLE).where({ object: INV.name }).forUpdate().select('last_value');
+        const waiting = open.slice(0, 4).map(async (trx, i) => {
+          const row = await save(trx, `w${i}`);
+          await trx.commit();
+          return row.code;
+        });
+        const closed = closing.disconnect();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await other.commit();
+        const codes = await Promise.all(waiting);
+        const late = await save(open[4]!, 'late');
+        const pool = autonumberConnection(main, open[4]!) as Knex;
+        await open[4]!.commit();
+        await closed;
+        expect([...codes, late.code].sort()).toEqual([2, 3, 4, 5, 6].map(code));
+        // A destroyed knex has no pool left.
+        expect(pool.client.pool).toBeUndefined();
       });
     });
   });

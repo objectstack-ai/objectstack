@@ -2604,7 +2604,9 @@ export class SqlDriver implements IDataDriver {
     // [#25521 cut 11] The body moved to `sql-driver-autonumber.ts` (see `AutonumberHost`).
     const readKnex = () => this.knex;
     const readSequencesHasKeyHash = () => this.sequencesHasKeyHash;
+    const readAutonumberWaitMs = () => this.autonumberWaitMs;
     const host: ThisParameterType<typeof resyncSequenceToDataMax> = {
+      get autonumberWaitMs() { return readAutonumberWaitMs(); },
       ensureSequencesTable: (...a) => this.ensureSequencesTable(...a),
       get knex() { return readKnex(); },
       resolveSequenceTenantId: (...a) => this.resolveSequenceTenantId(...a),

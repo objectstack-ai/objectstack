@@ -66,8 +66,7 @@ import { StorageNameMapping } from '@objectstack/spec/system';
 import { isUniqueViolationError, uniqueViolationColumn } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { GLOBAL_TENANT } from './schema-drift.js';
-import { autonumberConnection } from './sql-driver-autonumber-pool.js';
-import { lockConflictRefusal, lockWaitConflict } from './sql-driver-lock-conflict.js';
+import { autonumberConnection, boundedCounterWrite, counterWriteRefusal } from './sql-driver-autonumber-pool.js';
 import { AUTONUMBER_COLLISION_RETRIES } from './sql-driver-top-level.js';
 import type { AutoNumberReservation, SqlDriver } from './sql-driver.js';
 import { SEQUENCES_TABLE } from './sql-driver.js';
@@ -147,13 +146,9 @@ export async function getNextSequenceValue(this: Pick<AutonumberHost, 'autonumbe
   // rows it has written and not committed are counted.
   const counter = autonumberConnection(this.knex, parentTrx);
 
-  // A save that waits here holds its own locks where the database cannot see
-  // that it waits, so a cycle through the counter would never be broken. No
-  // writer of this version holds the row longer than one statement; a server of
-  // an earlier version in a rolling upgrade holds it to its commit. So the wait
-  // is bounded, and then the save is refused with a conflict it can retry.
+  // A wait for the row is bounded there, and then the save is refused with a conflict it can retry.
   const bounded = <Q extends { timeout(ms: number, options: { cancel: boolean }): Q }>(statement: Q): Q =>
-    parentTrx && counter !== parentTrx ? statement.timeout(this.autonumberWaitMs, { cancel: true }) : statement;
+    boundedCounterWrite(statement, counter, parentTrx, this.autonumberWaitMs);
 
   /** One statement, so it needs no transaction of its own and holds its lock for one round trip. */
   const advance = async (): Promise<number | undefined> => {
@@ -217,8 +212,7 @@ export async function getNextSequenceValue(this: Pick<AutonumberHost, 'autonumbe
   try {
     return await (counter === parentTrx ? issue() : retryingDeadlocks(issue));
   } catch (error) {
-    const waited = (error as { name?: unknown } | null)?.name === 'KnexTimeoutError' && parentTrx !== undefined;
-    throw waited ? lockWaitConflict(error) : (lockConflictRefusal(error) ?? error);
+    throw counterWriteRefusal(error, parentTrx);
   }
 }
 
@@ -441,7 +435,7 @@ export async function collidingAutoNumberReservations(this: Pick<AutonumberHost,
 }
 
 /** The body of `SqlDriver#resyncSequenceToDataMax`; the method's docblock there is its contract. */
-export async function resyncSequenceToDataMax(this: Pick<AutonumberHost, 'ensureSequencesTable' | 'knex' | 'resolveSequenceTenantId' | 'scanMaxNumericTail' | 'sequenceKeyHash' | 'sequencesHasKeyHash'>, reservation: AutoNumberReservation, parentTrx?: Knex.Transaction): Promise<void> {
+export async function resyncSequenceToDataMax(this: Pick<AutonumberHost, 'autonumberWaitMs' | 'ensureSequencesTable' | 'knex' | 'resolveSequenceTenantId' | 'scanMaxNumericTail' | 'sequenceKeyHash' | 'sequencesHasKeyHash'>, reservation: AutoNumberReservation, parentTrx?: Knex.Transaction): Promise<void> {
   await this.ensureSequencesTable(parentTrx);
   const resolvedTenantId = this.resolveSequenceTenantId(
     reservation.tenantField,
@@ -466,8 +460,14 @@ export async function resyncSequenceToDataMax(this: Pick<AutonumberHost, 'ensure
     resolvedTenantId === GLOBAL_TENANT ? null : resolvedTenantId,
     reservation.suffix,
   );
-  await autonumberConnection(this.knex, parentTrx)(SEQUENCES_TABLE)
+  const counter = autonumberConnection(this.knex, parentTrx);
+  const raise = counter(SEQUENCES_TABLE)
     .where(key)
     .where('last_value', '<', observedMax)
     .update({ last_value: observedMax, updated_at: this.knex.fn.now() });
+  try {
+    await boundedCounterWrite(raise, counter, parentTrx, this.autonumberWaitMs);
+  } catch (error) {
+    throw counterWriteRefusal(error, parentTrx);
+  }
 }

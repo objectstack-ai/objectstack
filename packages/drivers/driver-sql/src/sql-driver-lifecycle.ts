@@ -427,6 +427,10 @@ export class LifecycleFacet {
 
   /** The body of `SqlDriver#disconnect`; the method's docblock there is its contract. */
   static async disconnect(this: Pick<LifecycleHost, 'knex'>): Promise<void> {
-    await Promise.all([this.knex.destroy(), closeAutonumberPool(this.knex)]);
+    try {
+      await this.knex.destroy();
+    } finally {
+      await closeAutonumberPool(this.knex);
+    }
   }
 }

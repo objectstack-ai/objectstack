@@ -16,8 +16,9 @@
  * main pool on every dialect.
  */
 
-import { knex, type Knex } from 'knex';
+import knex, { type Knex } from 'knex';
 import { ClassHeadFacet, withReportedConnectFailure } from './sql-driver-class-head.js';
+import { lockConflictRefusal, lockWaitConflict } from './sql-driver-lock-conflict.js';
 
 /**
  * The most connections the counter's pool opens, beside the main pool. Each is
@@ -48,7 +49,35 @@ export function autonumberConnection(main: Knex, parentTrx?: Knex.Transaction): 
   return pool;
 }
 
-/** Close the counter's pool of `main`, if one was opened. */
+/**
+ * A counter write, its wait for the row bounded by `waitMs` when it runs on the
+ * counter's own pool.
+ *
+ * A save that waits there holds its own locks where the database cannot see
+ * that it waits, so a cycle through the counter would never be broken. No
+ * writer of this version holds the row longer than one statement; a server of
+ * an earlier version in a rolling upgrade holds it to its commit.
+ */
+export function boundedCounterWrite<Q extends { timeout(ms: number, options: { cancel: boolean }): Q }>(
+  statement: Q,
+  on: Knex | Knex.Transaction,
+  parentTrx: Knex.Transaction | undefined,
+  waitMs: number,
+): Q {
+  return parentTrx && on !== parentTrx ? statement.timeout(waitMs, { cancel: true }) : statement;
+}
+
+/** What a failed counter write answers: a `LOCK_CONFLICT` for a wait that reached its bound or a lock another writer won, else the error itself. */
+export function counterWriteRefusal(error: unknown, parentTrx: Knex.Transaction | undefined): unknown {
+  const waited = (error as { name?: unknown } | null)?.name === 'KnexTimeoutError' && parentTrx !== undefined;
+  return waited ? lockWaitConflict(error) : (lockConflictRefusal(error) ?? error);
+}
+
+/**
+ * Close the counter's pool of `main`, if one was opened. ⚠️ After `main` has
+ * closed: that waits for the saves in flight, and one of them may still ask for
+ * a number, which needs this pool or opens it.
+ */
 export async function closeAutonumberPool(main: Knex): Promise<void> {
   const pool = pools.get(main);
   pools.delete(main);
