@@ -60,6 +60,19 @@ const WHOLE_VALUE: ReadonlySet<string> = new Set(['$eq', '$ne', '$in', '$nin']);
 const LIST_MEMBER: ReadonlySet<string> = new Set(['$contains', '$notContains']);
 /** The operators a reference field is judged for besides {@link WHOLE_VALUE}: on an id, each looks for a piece of one. */
 const TEXT_PIECE: ReadonlySet<string> = new Set([...LIST_MEMBER, '$icontains', '$startsWith', '$endsWith']);
+/**
+ * [#48317] The placeholder that stands for an id a reference field is judged
+ * by: the caller's own login. ⛔ Resolved here by nobody: the read is handed it
+ * as sent, and the engine resolves it there as it did for the query
+ * (`resolveFilterTokens`). `{current_org_id}` stands for an id too and is not
+ * judged: it is compared with the organization, an object the object tools
+ * serve to nobody, so a right filter would be answered with a doubt. Every
+ * other token is a day, an instant or a week key.
+ */
+const isCallerIdToken = (value: unknown): boolean => {
+  const token = classifyFilterToken(value);
+  return token?.kind === 'context' && token.token === 'current_user_id';
+};
 
 /**
  * The entries for `filters`, one per field in the order first named, or `[]`.
@@ -107,6 +120,7 @@ export function filterValuesNotAnOption(
  * the filter spells, in the order first named. Judged as
  * {@link filterValuesNotAnOption} judges, and {@link TEXT_PIECE} on every
  * reference field: a piece of a name looked for in an id finds nothing either.
+ * [#48317] The one token judged is the caller's own id ({@link isCallerIdToken}).
  * A condition nested on the related record (`{ owner: { name: … } }`) compares
  * that record's own field, so it is not read.
  */
@@ -117,7 +131,7 @@ export function referenceValuesCompared(
   const found = new Map<string, SentValue[]>();
   forEachCondition(filters, (key, comparand) => {
     if (!isReference(key)) return;
-    const values = [...new Set([...(found.get(key) ?? []), ...comparedValues(comparand, TEXT_PIECE)])];
+    const values = [...new Set([...(found.get(key) ?? []), ...comparedValues(comparand, TEXT_PIECE, isCallerIdToken)])];
     if (values.length > 0) found.set(key, values);
   });
   return found;
@@ -142,8 +156,12 @@ export interface ReferenceValueReading {
 
 /** One target object, as {@link readReferenceValues} reads it: every read AS THE CALLER. */
 export interface ReferenceTargetReads {
-  /** The records matching `condition`, one row per combination of `groupBy`, each row with its count in `_c`. */
-  rowsBy(groupBy: string[], condition: Record<string, unknown>): Promise<Record<string, unknown>[]>;
+  /**
+   * The records matching `condition`, one row per combination of `groupBy`, each row with its count in `_c`,
+   * and in `_m` the count of those that match `mark` too, when there is one. Either may hold a placeholder,
+   * which the read resolves for the caller.
+   */
+  rowsBy(groupBy: string[], condition: Record<string, unknown>, mark?: Record<string, unknown>): Promise<Record<string, unknown>[]>;
   /** The declared type of the object's `id`. */
   idType?: unknown;
   /** The field whose value names a record. Unset: no record is looked for by name, and no id is offered. */
@@ -161,6 +179,10 @@ export interface ReferenceTargetReads {
  * has is read: so a name that many records share costs one row, not one row a
  * record. The name is an offer, never the judgement: a caller who may not read
  * it is refused that read and gets no offer.
+ *
+ * [#48317] `{current_user_id}` among the values is asked about as sent, and
+ * `_m` marks the row it matched: so it is judged as its id written out is, in
+ * the same reads, and that id is known here only as a row's own value.
  */
 export async function readReferenceValues(
   values: readonly string[],
@@ -169,9 +191,16 @@ export async function readReferenceValues(
   // A numeric key (an external table's) is no name's, and a database refuses
   // the comparison, so a value that reads as no number is not asked about.
   const askable = NUMERIC_VALUE_TYPES.has(String(idType)) ? values.filter((value) => NUMERIC_STRING_PATTERN.test(value.trim())) : values;
-  let found: ReadonlySet<unknown>;
+  const token = values.find(isCallerIdToken);
+  const readMatching = (groupBy: string[], field: string, among: readonly string[]) => (
+    rowsBy(groupBy, { [field]: { $in: [...among] } }, token !== undefined && among.includes(token) ? { [field]: token } : undefined)
+  );
+  const marked = (row: Record<string, unknown>) => Number(row._m ?? 0) > 0;
+  let found: Set<unknown>;
   try {
-    found = new Set((askable.length > 0 ? await rowsBy(['id'], { id: { $in: [...askable] } }) : []).map((row) => row.id));
+    const rows = askable.length > 0 ? await readMatching(['id'], 'id', askable) : [];
+    found = new Set(rows.map((row) => row.id));
+    if (rows.some(marked)) found.add(token);
   } catch (e) {
     if (isRefusal(e)) return { refused: true, ids: new Set(), idByName: new Map() };
     throw e;
@@ -183,12 +212,15 @@ export async function readReferenceValues(
   const names = values.filter((value) => !ids.has(value));
   if (names.length === 0 || nameField === undefined) return { ids, idByName };
   try {
-    const once = (await rowsBy([nameField], { [nameField]: { $in: names } }))
-      .filter((row) => Number(row._c) === 1)
-      .map((row) => row[nameField])
-      .filter((name): name is string => typeof name === 'string' && names.includes(name));
+    const named = (await readMatching([nameField], nameField, names)).filter((row) => Number(row._c) === 1);
+    const once = named
+      .filter((row) => typeof row[nameField] === 'string' && (marked(row) || names.includes(row[nameField])))
+      .map((row) => String(row[nameField]));
+    const ofToken = named.find(marked)?.[nameField];
     for (const row of once.length > 0 ? await rowsBy(['id', nameField], { [nameField]: { $in: once } }) : []) {
-      if (row.id != null) idByName.set(String(row[nameField]), String(row.id));
+      if (row.id == null) continue;
+      idByName.set(String(row[nameField]), String(row.id));
+      if (token !== undefined && row[nameField] === ofToken) idByName.set(token, String(row.id));
     }
   } catch (e) {
     if (!isRefusal(e)) nameReadFailed(e);
@@ -370,8 +402,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date);
 }
 
-/** The scalars one condition compares a stored value with ({@link WHOLE_VALUE} and `also`), less those that name no value. */
-function comparedValues(comparand: unknown, also?: ReadonlySet<string>): SentValue[] {
+/**
+ * The scalars one condition compares a stored value with ({@link WHOLE_VALUE} and `also`), less those that name no
+ * value: a `{token}` among them, unless `judged` takes it.
+ */
+function comparedValues(comparand: unknown, also?: ReadonlySet<string>, judged?: (token: string) => boolean): SentValue[] {
   const compared = isRecord(comparand)
     ? Object.entries(comparand).flatMap(([op, value]) => (
       WHOLE_VALUE.has(op) || also?.has(op) ? value : []
@@ -379,7 +414,7 @@ function comparedValues(comparand: unknown, also?: ReadonlySet<string>): SentVal
     : [comparand].flat();
   return compared.filter((value): value is SentValue => (
     typeof value === 'number' || typeof value === 'boolean'
-    || (typeof value === 'string' && value.trim() !== '' && classifyFilterToken(value) === null)
+    || (typeof value === 'string' && value.trim() !== '' && (classifyFilterToken(value) === null || judged?.(value) === true))
   ));
 }
 

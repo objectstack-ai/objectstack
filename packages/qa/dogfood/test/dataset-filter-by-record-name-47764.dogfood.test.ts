@@ -20,7 +20,11 @@
 //   4. [#47902] `query_records` and `aggregate_records` give the note
 //      `query_dataset` gives, word for word, on the HTTP and the stdio door, and
 //      hold the same line on a hidden record;
-//   5. [#47902] so does the preview of `delete_records`, and it deletes nothing.
+//   5. [#47902] so does the preview of `delete_records`, and it deletes nothing;
+//   6. [#48317] `{current_user_id}` on a field that holds an employee record is
+//      noted as the login id written out is, on every tool and both doors, and a
+//      field that holds the login stays without a note, for a caller with no
+//      grant on the user object too.
 //
 // CONTROL: the hidden record is there at rest, and rows hold its id.
 
@@ -48,7 +52,7 @@ const app = defineStack({
     named('rfn_department', 'Department', { hidden: Field.boolean({ label: 'Hidden' }) }),
     named('rfn_vault', 'Vault'),
     named('rfn_client', 'Client'),
-    named('rfn_employee', 'Employee', { department: Field.lookup('rfn_department', { label: 'Department' }) }),
+    named('rfn_employee', 'Employee', { department: Field.lookup('rfn_department', { label: 'Department' }), user: Field.user({ label: 'User' }) }),
     named('rfn_expense', 'Expense', {
       amount: Field.number({ label: 'Amount' }),
       unit: Field.lookup('rfn_department', { label: 'Unit' }),
@@ -62,6 +66,7 @@ const app = defineStack({
     dimensions: [
       { name: 'unit', label: 'Unit', field: 'unit', type: 'lookup' },
       { name: 'department', label: 'Department', field: 'employee.department', type: 'lookup' },
+      { name: 'claimant', label: 'Claimant', field: 'employee', type: 'lookup' },
       { name: 'person', label: 'Person', field: 'owner_id', type: 'lookup' },
       { name: 'home_unit', label: 'Home unit', field: 'owner_id.primary_business_unit_id', type: 'lookup' },
       { name: 'vault', label: 'Vault', field: 'vault', type: 'lookup' },
@@ -185,7 +190,7 @@ describe('[#47764] query_dataset says that a filter value is no record the calle
     await insert('hidden', 'rfn_department', { name: 'Night shift', hidden: true });
     await insert('vault', 'rfn_vault', { name: 'North vault' });
     await insert('client', 'rfn_client', { name: 'Acme' });
-    await insert('employee', 'rfn_employee', { name: '林晓', department: id.sales });
+    await insert('employee', 'rfn_employee', { name: '林晓', department: id.sales, user: id.owner });
     await insert('home', 'sys_business_unit', { name: 'Home unit 7', kind: 'department' });
     await ql.update('sys_user', { id: id.owner, primary_business_unit_id: id.home }, SYS);
     await insert('paid', 'rfn_expense', {
@@ -219,7 +224,7 @@ describe('[#47764] query_dataset says that a filter value is no record the calle
     // Two records of one name: no id is chosen.
     expect((await ask(admin, { unit: 'Twin' })).note).toEqual([{ field: 'unit', values: [{ value: 'Twin' }], reference: 'rfn_department' }]);
     expect((await ask(admin, { person: 'nobody' })).note).toEqual([{ field: 'person', values: [{ value: 'nobody' }], reference: 'sys_user' }]);
-    // The caller's own id, as a token, is no value to judge.
+    // The caller's own id, as a token, on a field that holds the login.
     expect((await ask(admin, { person: '{current_user_id}' })).note).toBeUndefined();
   });
 
@@ -313,5 +318,42 @@ describe('[#47764] query_dataset says that a filter value is no record the calle
       }
     }
     expect(await kept()).toEqual(before);
+  });
+
+  it('[#48317] {current_user_id} is judged as the login id written out, on every tool and both doors, and shown as sent', async () => {
+    const TOKEN = '{current_user_id}';
+    const memberId = String((await ql.findOne('sys_user', { where: { email: MEMBER }, ...SYS })).id);
+    for (const [token, login] of [[admin, id.owner], [member, memberId]]) {
+      for (const [door, call] of await doorsOf(token)) {
+        const askAll = async (where: Record<string, unknown>) => {
+          const { total, note, sentence } = await ask(token, where);
+          const preview = await call('delete_records', { objectName: 'rfn_expense', where });
+          return [
+            { tool: 'query_dataset', total, note, sentence },
+            ...await askObjectTools(call, where),
+            { tool: 'delete_records', total: preview.matched, note: preview.notAnOption, sentence: preview.ifNotAnOption },
+          ];
+        };
+        for (const filterOf of [(value: string) => ({ employee: value }), (value: string) => ({ employee: { $ne: value } }), (value: string) => ({ vault: value })]) {
+          const where = JSON.stringify(filterOf(TOKEN));
+          const placeholder = await askAll(filterOf(TOKEN));
+          for (const { tool, note, sentence } of placeholder) {
+            // The member may not read vaults at all, so that object is not named.
+            const reference = where.includes('vault') ? (token === admin ? { reference: 'rfn_vault' } : {}) : { reference: 'rfn_employee' };
+            expect(note, `${door} ${tool} ${where}`).toEqual([{ field: Object.keys(filterOf(TOKEN))[0], values: [{ value: TOKEN }], ...reference }]);
+            expect(sentence, `${door} ${tool} ${where}`).toContain('you can read no record with the value sent as its id');
+          }
+          expect(JSON.stringify(placeholder), `${door} ${where}`).toBe(JSON.stringify(await askAll(filterOf(login))).replaceAll(login, TOKEN));
+        }
+        // A field that does hold the login, and the employee found through the login: the member has no grant on sys_user.
+        for (const value of [TOKEN, login]) {
+          for (const where of [{ owner_id: value }, { owner_id: { $ne: value } }, { employee: { user: value } }]) {
+            for (const { tool, note } of await askAll(where)) expect(note, `${door} ${tool} ${JSON.stringify(where)}`).toBeUndefined();
+          }
+        }
+      }
+    }
+    expect((await ask(admin, { claimant: TOKEN })).note).toEqual([{ field: 'claimant', values: [{ value: TOKEN }], reference: 'rfn_employee' }]);
+    expect((await ask(admin, { employee: { user: TOKEN } })).total).toBe(10);
   });
 });

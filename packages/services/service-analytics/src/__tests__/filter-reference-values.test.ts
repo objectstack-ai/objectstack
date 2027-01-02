@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { withServedLabelTargets, type DimensionLabelDeps, type NotAnOptionRequest } from '../dimension-labels.js';
-import { REFERENCE_VALUES_MAX } from '@objectstack/core';
+import { REFERENCE_VALUES_MAX, resolveFilterTokens } from '@objectstack/core';
 import { answerReferenceValues, createReferenceValueReader } from '../filter-reference-values.js';
 import { AnalyticsServicePlugin } from '../plugin.js';
 import { AnalyticsService } from '../analytics-service.js';
@@ -33,13 +33,15 @@ const DEPARTMENTS = [{ id: 'd1', name: 'Sales' }, { id: 'd2', name: 'Twin' }, { 
 
 type Aggregate = Parameters<typeof createReferenceValueReader>[0]['aggregate'];
 /** An engine over `rows` that groups by what it is asked, as the real one answers. */
-const engineOver = (rows: Array<Record<string, unknown>>) => vi.fn<Aggregate>(async (_target, { groupBy, filter }) => {
-  const [[column, { $in }]] = Object.entries(filter) as Array<[string, { $in: unknown[] }]>;
+const engineOver = (rows: Array<Record<string, unknown>>) => vi.fn<Aggregate>(async (_target, { groupBy, aggregations, filter, context }) => {
+  const resolved = <T>(one: T): T => resolveFilterTokens(one, { userId: context?.userId });
+  const mark = Object.entries(resolved(aggregations.find(({ alias }) => alias === '_m')?.filter ?? {}));
+  const [[column, { $in }]] = Object.entries(resolved(filter)) as Array<[string, { $in: unknown[] }]>;
   const groups = new Map<string, Record<string, unknown>>();
   for (const row of rows.filter((r) => $in.includes(r[column]))) {
     const key = JSON.stringify(groupBy.map((name) => row[name]));
-    const group = groups.get(key) ?? { ...Object.fromEntries(groupBy.map((name) => [name, row[name]])), _c: 0 };
-    groups.set(key, { ...group, _c: Number(group._c) + 1 });
+    const group = groups.get(key) ?? { ...Object.fromEntries(groupBy.map((name) => [name, row[name]])), _c: 0, _m: 0 };
+    groups.set(key, { ...group, _c: Number(group._c) + 1, _m: Number(group._m) + Number(mark.some(([name, value]) => row[name] === value)) });
   }
   return [...groups.values()];
 });
@@ -59,9 +61,10 @@ describe('[#47764] answerReferenceValues', () => {
     mayTell = async () => true,
     serves = () => true,
     warn,
+    context,
   }: {
     aggregate?: Aggregate; entries?: NotAnOptionRequest['entries']; mayTell?: (path: string) => Promise<boolean>;
-    serves?: (target: string) => boolean; warn?: Warn;
+    serves?: (target: string) => boolean; warn?: Warn; context?: { userId: string };
   } = {}) => {
     const request: NotAnOptionRequest = { filter, locale: 'en', entries };
     const deps = withServedLabelTargets({
@@ -76,7 +79,7 @@ describe('[#47764] answerReferenceValues', () => {
         dimensions: [{ name: 'department', field: 'owner.home' }, { name: 'title', field: 'unit' }],
         columnObjectOfField: (field) => (field.includes('.') ? 'sys_user' : 'expense'),
       },
-      deps, undefined, undefined, mayTell, { warn },
+      deps, undefined, context as never, mayTell, { warn },
     );
     return request.entries;
   };
@@ -84,7 +87,7 @@ describe('[#47764] answerReferenceValues', () => {
   it('reads nothing for a filter that compares no reference field, nor for one that names no value', async () => {
     const aggregate = engineOver(DEPARTMENTS);
     // `title` is a field of the object, so the dimension of that name is not what the key reads.
-    for (const filter of [undefined, { title: 'Sales' }, { stage: 'Open' }, { unit: null }, { unit: { name: 'Sales' } }, { owner: '{current_user_id}' }]) {
+    for (const filter of [undefined, { title: 'Sales' }, { stage: 'Open' }, { unit: null }, { unit: { name: 'Sales' } }, { unit: '{today}' }, { owner: '{current_org_id}' }]) {
       expect(await judge(filter, { aggregate }), JSON.stringify(filter)).toBeUndefined();
     }
     expect(aggregate).not.toHaveBeenCalled();
@@ -102,6 +105,18 @@ describe('[#47764] answerReferenceValues', () => {
     // The ids, the names counted, the id of the one name that one record has.
     expect(aggregate).toHaveBeenCalledTimes(4);
     expect(aggregate.mock.calls[3][1].filter).toEqual({ name: { $in: ['Sales'] } });
+  });
+
+  it('[#48317] {current_user_id} is judged as the id it resolves to for this caller, and shown as sent', async () => {
+    const context = { userId: 'usr_mei' };
+    for (const rows of [DEPARTMENTS, [...DEPARTMENTS, { id: 'usr_mei', name: 'Mei' }]]) {
+      const aggregate = engineOver(rows);
+      const placeholder = await judge({ department: { $ne: '{current_user_id}' }, unit: 'd1' }, { aggregate, context });
+      const written = await judge({ department: { $ne: 'usr_mei' }, unit: 'd1' }, { aggregate: engineOver(rows), context });
+      expect(JSON.stringify(placeholder)).toBe(JSON.stringify(written)?.split('usr_mei').join('{current_user_id}'));
+      expect(placeholder).toEqual(rows === DEPARTMENTS ? [{ field: 'department', values: [{ value: '{current_user_id}' }], reference: 'department' }] : undefined);
+      expect(aggregate.mock.calls.length).toBeLessThanOrEqual(3);
+    }
   });
 
   it('keeps the choice fields\' entries, ahead of its own', async () => {
