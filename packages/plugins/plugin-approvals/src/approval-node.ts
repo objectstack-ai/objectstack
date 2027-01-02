@@ -33,6 +33,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
   RUN_STATUS_LIVENESS, type ApprovalRecordRun, type ApprovalResumeSurface, type ApprovalRootRun, type ApprovalService,
 } from './approval-service.js';
+import { registerApprovalReassignNode } from './approval-reassign-node.js';
 import { registerApprovalReviseNode } from './approval-revise-node.js';
 import type { ResumingRun } from './approval-service/flow-after-approval.js';
 import { ApprovalStoppedError, StepNotJudgedError } from './approval-service/stopped-approval.js';
@@ -79,6 +80,12 @@ export interface ApprovalAutomationSurface {
   resume?(runId: string, signal?: { output?: Record<string, unknown>; branchLabel?: string }): Promise<unknown>;
   /** [#31696] The key the run `context`'s flow is filed under (`AutomationEngine.flowKeyOfRun`). */
   flowKeyOfRun?(context: unknown): string | undefined;
+  /** [#47724] The identity the run `context` acts under (`AutomationEngine.dataContextOf`). */
+  dataContextOf?(context: unknown): unknown;
+  /** [#47724] A CEL value envelope evaluated in the run's scope (`AutomationEngine.evaluateValueEnvelope`). */
+  evaluateValueEnvelope?(
+    envelope: { dialect?: string; source?: string }, variables: Map<string, unknown>, where: string, context?: unknown,
+  ): unknown;
   /**
    * [ADR-0162 Execution item 7] The root run of the run `context` belongs to
    * (`AutomationEngine.rootRunOf`): the run its tree was started on, at any
@@ -254,6 +261,7 @@ export function registerApprovalNode(
 ): void {
   // [#40803] The service closes a request whose run ends in the revise window.
   registerApprovalReviseNode(automation, logger, service);
+  registerApprovalReassignNode(automation, service);
   automation.registerNodeExecutor({
     type: APPROVAL_NODE_TYPE,
     descriptor: defineActionDescriptor({

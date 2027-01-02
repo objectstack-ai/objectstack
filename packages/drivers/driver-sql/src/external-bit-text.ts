@@ -11,8 +11,11 @@
  * answers what it answers over a text column: `'101'` and `'5'` are no value of a
  * `bit(8)`, and match no row. A record's key is compared bare where the record is
  * changed or deleted by it, so its index is used. A read that filters by the key
- * compares the text, as any filter does, and uses no index: on PostgreSQL once the
- * table's types are read, which a filter by a key of digits alone does not do.
+ * compares the text, as any filter does, and uses no index.
+ *
+ * [#47867] A write sends the digits, on both databases, and is refused before the
+ * statement where it sends anything else: on MySQL here, on PostgreSQL by
+ * `assertBitTexts` of `sql-driver-federated-key-text.ts`.
  *
  * A field already declared a boolean or a number over such a column keeps what it
  * did (`sql-driver-federated-key-text.ts`, "A yes/no over a wider bit column").
@@ -27,7 +30,7 @@
 
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { Knex } from 'knex';
-import { isNoTextColumn, wideBitsOf } from './sql-driver-federated-key-text.js';
+import { isNoTextColumn, takesBits, wideBitsOf, type WideBits } from './sql-driver-federated-key-text.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /** What tells how a field of an external object reads its column. */
@@ -37,8 +40,8 @@ export interface BitTextHost {
   readonly knex: SqlDriver['knex'];
 }
 
-/** The bits column behind `field`, where the field reads it as text; `width` is absent where PostgreSQL gives none. */
-export function textBitsOf(host: BitTextHost, object: string | null | undefined, field: string, column: string): { readonly width?: number } | undefined {
+/** The bits column behind `field`, where the field reads it as text. */
+export function textBitsOf(host: BitTextHost, object: string | null | undefined, field: string, column: string): WideBits | undefined {
   if (!object) return undefined;
   const bits = wideBitsOf(host.knex.client, object, column);
   if (bits === undefined || host.booleanFields[object]?.includes(field) || host.numericFields[object]?.includes(field)) return undefined;
@@ -77,6 +80,12 @@ export function writtenBits(field: string, value: unknown, width: number): unkno
 /** A record's key as MySQL compares it with the bare column: the number its bits spell, and no row for a text that is not `width` of them. */
 export function bitsComparand(knex: Knex, value: unknown, width: number): unknown {
   return isBitsOf(value, width) ? knex.raw(BigInt(`0b${value}`).toString()) : knex.raw('NULL');
+}
+
+/** [#47867] A record's key as PostgreSQL compares it with the bare column: as it is, and no row for a text the column does not hold. */
+export function bitsKeyComparand(host: BitTextHost, object: string, field: string, column: string, value: string): unknown {
+  const bits = textBitsOf(host, object, field, column);
+  return bits === undefined || takesBits(bits, value) ? value : host.knex.raw('NULL');
 }
 
 /** `column` read as the text of its bits, as `filterColumnExpr` answers an expression. */

@@ -55,6 +55,7 @@ import { t as tr, translateNodeLabel, translateNodeHint } from '../i18n.js';
 import { NODE_W, NODE_H, type Point, type LabeledRegion, type FlowDesignerNode } from './flow-canvas-layout.js';
 import { FlowRegionView } from './flow-region-view.js';
 import { EXPANDED_REGION_MAX_W, NODE_REGION_GAP, REGION_PANEL_PAD } from './flow-region-metrics.js';
+import { newNotifyStepTopic } from './flow-notify-topic.js';
 import { useFlowPaletteRecents } from '../../../context/FlowPaletteRecentsProvider.js';
 import { recordTriggerObjectName } from '../inspectors/flow-scope.js';
 
@@ -430,9 +431,11 @@ export function flowEdgeDisplayName(
  * `flow-canvas-seeds.spec-parse.test.tsx` (#3316).
  *
  * `nodes` is the draft the node joins: on a record-triggered flow an
- * `update_record` node starts on the trigger's object (objectstack#27834).
+ * `update_record` node starts on the trigger's object (objectstack#27834), and a
+ * `notify` node starts on a topic of its own, from `flowName`
+ * (`flow-notify-topic.ts`).
  */
-export function defaultNodeExtras(type: string, nodes?: readonly unknown[]): Record<string, unknown> {
+export function defaultNodeExtras(type: string, nodes?: readonly unknown[], flowName?: string): Record<string, unknown> {
   switch (type) {
     case 'update_record': {
       const objectName = recordTriggerObjectName(nodes);
@@ -463,10 +466,12 @@ export function defaultNodeExtras(type: string, nodes?: readonly unknown[]): Rec
       // `approve` / `reject` out-edges are drawn by the canvas when it inserts
       // the node (`approvalOutcomes`, objectstack#34818 item 4).
       return { config: { approvers: [{ type: 'manager' }], behavior: 'first_response', lockRecord: true } };
-    case 'notify':
+    case 'notify': {
       // Seed a sensible notify node: inbox channel + one empty recipient slot,
       // matching the built-in node's defaults (framework#1895).
-      return { config: { channels: ['inbox'], recipients: [] } };
+      const topic = newNotifyStepTopic(flowName, nodes);
+      return { config: { channels: ['inbox'], recipients: [], ...(topic !== undefined ? { topic } : {}) } };
+    }
     case 'http':
       return { config: { method: 'GET' } };
     case 'script':

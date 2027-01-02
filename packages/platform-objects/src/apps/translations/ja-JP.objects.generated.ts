@@ -1438,7 +1438,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "ビジネスユニット内の職能",
-        help: "`lead` は日常の責任者、`deputy` は承認ルーティングでリードの代理を務める場合があります。",
+        help: "このビジネスユニットでの役割です。「リード」は日常の責任者、「代理担当」はそれに次ぐ責任者、それ以外の人は「メンバー」です。",
         options: {
           member: "メンバー",
           lead: "リード",
@@ -3464,6 +3464,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "トピック",
         help: "通知トピック（例: task.assigned、collab.mention）"
       },
+      title: {
+        label: "タイトル",
+        help: "通知が送信されたときのタイトルです。タイトルなしで送信された通知はトピックを表示します。"
+      },
       payload: {
         label: "ペイロード",
         help: "チャネルに渡されるテンプレート入力（title/body/url/actor/source など）"
@@ -3647,7 +3651,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "エラー",
-        help: "status=failed 時のトランスポートエラーメッセージ"
+        help: "メールが失敗した理由。送信時のエラー、または配信前に拒否した検証です。"
       },
       attempt_count: {
         label: "試行回数",
@@ -3655,7 +3659,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "送信日時",
-        help: "ステータスが \"sent\" に遷移したときに設定されます"
+        help: "メールが送信された日時。送信されるまでは空です。"
       },
       related_object: {
         label: "関連オブジェクト",
@@ -3733,7 +3737,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "エラー",
-        help: "status=failed 時のトランスポートエラーメッセージ"
+        help: "メールが失敗した理由。送信時のエラー、または配信前に拒否した検証です。"
       },
       attempt_count: {
         label: "試行回数",
@@ -3741,7 +3745,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "送信日時",
-        help: "ステータスが \"sent\" に遷移したときに設定されます"
+        help: "メールが送信された日時。送信されるまでは空です。"
       },
       related_object: {
         label: "関連オブジェクト",
@@ -3995,6 +3999,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "ジョブ失敗の通知"
+      },
       run_again: {
         label: "再実行",
         confirmText: "{{ record.job_name }} を今すぐ再実行しますか？{{ record.started_at | datetime }} の実行では、処理がすべては完了していません。再実行は現在の日時で行われ、その日の分をさかのぼって処理するものではありません。日付でレコードを順に処理するフローは、処理済みのレコードを飛ばします。それ以外のジョブは最初からやり直すため、失敗前に行った処理が重複することがあります。",
@@ -4506,7 +4513,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "ユーザー",
-        help: "scope=user の場合のオーナーユーザー。それ以外は null。"
+        help: "「スコープ」が「ユーザー」の場合に、この設定が属するユーザー。それ以外は空です。"
       },
       value: {
         label: "値",
@@ -4970,7 +4977,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "ステータス",
-        help: "有効（`active`）なキーはプラグインの署名を検証します。失効済み（`revoked`）のキーは名指しで拒否され、再び有効になることはありません。",
+        help: "「有効」のキーはプラグインの署名を検証します。「失効済み」のキーは名指しで拒否され、再び有効になることはありません。",
         options: {
           active: "有効",
           revoked: "失効済み"
@@ -5081,13 +5088,17 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "シードキー",
         help: "初期データの 1 行を識別する値。照合に使った項目とその値を JSON で示します。例：`[[\"name\",\"Acme\"]]`。"
       },
+      record_id: {
+        label: "レコード ID",
+        help: "シードデータが作成したレコード。同じキーのレコードがすでにあった場合と、この情報を記録する前に投入された場合は空です。"
+      },
       organization_id: {
         label: "組織",
         help: "シード行を投入した組織。組織を削除すると、その行も削除されます。"
       },
       created_at: {
         label: "投入日時",
-        help: "シードローダーがこの組織でこのキーを最初に記録した日時。"
+        help: "初期データの読み込みが、この組織でこのキーのレコードを最後に作成した日時、または既にあったレコードを最初に見つけた日時。"
       }
     }
   },
@@ -5213,6 +5224,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           title: "計量単位はまだありません",
           message: "キログラム（KGM）や個（H87）などの標準単位はすでに使えます。標準単位にない単位が組織で必要な場合にのみ、ここに追加してください。"
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "標準単位の小数桁数"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "ソース",
-        help: "呼び出し側が使うソース名:パッケージのソースは NAMESPACE-NAME、それ以外は名前そのもの。"
+        help: "ソースの名前。検索語など、ナレッジソースの入力を求められる場所ではこの名前を入力します。"
       },
       source_label: {
         label: "ソース名",
@@ -5560,7 +5576,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "ナレッジソース",
-        help: "この語を適用する 1 つのナレッジソース。呼び出し側が使う名前で指定します：パッケージのソースは NAMESPACE-NAME、それ以外は名前のみ。空の場合：デプロイメントのすべてのナレッジソース。"
+        help: "この語を適用する 1 つのナレッジソース。「ナレッジ同期状況」の「ソース」に表示される名前で指定します。空の場合：デプロイメントのすべてのナレッジソース。"
       },
       enabled: {
         label: "有効",
@@ -5590,7 +5606,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "ナレッジソース",
-            helpText: "パッケージのソースは NAMESPACE-NAME、それ以外は名前のみ。指定すると、そのソース独自の検索語が適用され、各語に一致するパッセージ数がそこで数えられます。"
+            helpText: "「ナレッジ同期状況」の「ソース」に表示される名前を入力します。指定すると、そのソース独自の検索語が適用され、各語に一致するパッセージ数がそこで数えられます。"
           }
         },
         resultDialog: {

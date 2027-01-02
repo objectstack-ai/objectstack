@@ -131,8 +131,8 @@ import {
 import { zeroDecimalsFor, type ZeroDecimals } from './zero-rows.js';
 import { measureDrillScopes, type MeasureSource } from './drill-scope.js';
 import { nestRelationshipPaths } from './strategies/cross-object-where.js';
-import type { GroupCountRequest } from './dataset-group-count.js';
-import { noteRowRestriction, type RowRestrictionRequest } from './dataset-row-restriction.js';
+import { groupCountRequestOf, withGroupCountRequest, type GroupCountRequest } from './dataset-group-count.js';
+import { noteRowRestriction, type RelatedReach, type RowRestrictionRequest } from './dataset-row-restriction.js';
 import {
   resolveDimensionLabels,
   createOrderLabelResolver,
@@ -144,6 +144,7 @@ import {
   type FilterOptionLabelRequest,
   type NotAnOptionRequest,
 } from './dimension-labels.js';
+import { answerReferenceValues } from './filter-reference-values.js';
 import { evaluateAnalyticsQueryOverRows, lowerPreviewRowFilters } from './preview-evaluator.js';
 import { assertDatasetGroupColumnsDistinct } from './dataset-group-column-door.js';
 import { assertDatasetDateBucketsTemporal, assertDatasetGroupTargetsStored } from './dataset-date-bucket-door.js';
@@ -1920,7 +1921,7 @@ interface CubeScope {
    * which keep their ad-hoc members and their hint.
    */
   readonly datasetDoor?: boolean;
-  /** [#42678] Where this call's queries record whether a row restriction applied; absent when nobody asked. */
+  /** [#42678] Where this call's queries record whether a row restriction kept anything back; absent when nobody asked. */
   readonly rowRestriction?: RowRestrictionRequest;
 }
 
@@ -2126,8 +2127,8 @@ export class AnalyticsService implements IAnalyticsService {
     this.labelResolver = config.labelResolver && (declarations || packageDisabled)
       ? withServedLabelTargets(
         config.labelResolver,
-        (target) => packageDisabled?.(target) !== true
-          && (!declarations || servesLabelTarget(target, declarations, this.logger)),
+        (target, operation) => packageDisabled?.(target) !== true
+          && (!declarations || servesLabelTarget(target, declarations, this.logger, operation)),
       )
       : config.labelResolver;
     this.getObjectDatasource = config.getObjectDatasource;
@@ -2544,8 +2545,13 @@ export class AnalyticsService implements IAnalyticsService {
     // provider may be async (the production `security.getReadFilter` bridge).
     // The strategy then reads each object's filter synchronously from the map.
     const scopes = await this.resolveReadScopes(objects, context);
+    // [#47765] Where only the read can tell, the strategy answers it, and
+    // `queryIn` records the verdict.
+    let relatedReach: RelatedReach | undefined;
     if (scope.rowRestriction) {
-      noteRowRestriction(scope.rowRestriction, await this.rowRestrictionApplies(query, scope, scopes, context));
+      const applies = await this.rowRestrictionApplies(query, scope, scopes, context);
+      if (typeof applies === 'boolean') noteRowRestriction(scope.rowRestriction, applies);
+      else relatedReach = { dimensions: applies };
     }
     return {
       ...this.baseCtx,
@@ -2556,6 +2562,7 @@ export class AnalyticsService implements IAnalyticsService {
       // [#20933] …and the set itself, for the strategy that looks at the scopes
       // before it compiles (`NativeSQLStrategy`'s cross-field decline).
       readScopedObjects: [...objects],
+      relatedReach,
     };
   }
 
@@ -2686,20 +2693,30 @@ export class AnalyticsService implements IAnalyticsService {
    * host cannot say that of: a read gate there narrows inside the engine
    * (`sys_audit_log`'s, in `@objectstack/plugin-audit`) and no read scope
    * names it. Whether it narrowed for this caller is not known here.
+   *
+   * [#47765] Answers the grouped dimensions to ask the read about, instead of
+   * yes, when a restricted object supplies nothing but their values. Such a rule
+   * leaves every record of the base object in the figures, and can only merge
+   * groups. An object that a filter, a measure or a date window reads too can
+   * leave records out, and is answered yes here.
    */
   private async rowRestrictionApplies(
     query: AnalyticsQuery,
     scope: CubeScope,
     scopes: ReadonlyMap<string, FilterCondition>,
     context: ExecutionContext | undefined,
-  ): Promise<boolean> {
+  ): Promise<boolean | ReadonlySet<string>> {
     const cube = query.cube ? scope.getCube(query.cube) : undefined;
     if (!cube) return scopes.size > 0;
     const datasetScope = this.cubeReads(scope).getDatasetScope(query.cube!);
-    const read = this.namedObjects(query, cube, datasetScope);
-    if (typeof cube.sql === 'string' && cube.sql.trim()) read.add(cube.sql.trim());
     const mayNarrow = (object: string) => this.baseCtx.hasObjectMiddleware?.(object) !== false;
-    if ([...read].some((object) => scopes.has(object) || mayNarrow(object))) return true;
+    const restricted = (object: string) => scopes.has(object) || mayNarrow(object);
+    const grouped = new Set(query.dimensions ?? []);
+    // An order key that names a grouped dimension reads nothing the group does not.
+    const order = Object.fromEntries(Object.entries(query.order ?? {}).filter(([key]) => !grouped.has(key)));
+    const read = this.namedObjects({ ...query, dimensions: [], order }, cube, datasetScope);
+    if (typeof cube.sql === 'string' && cube.sql.trim()) read.add(cube.sql.trim());
+    if ([...read].some(restricted)) return true;
     for (const target of this.relationTargets(query, cube, datasetScope)) {
       if (mayNarrow(target)) return true;
       try {
@@ -2708,7 +2725,10 @@ export class AnalyticsService implements IAnalyticsService {
         return true;
       }
     }
-    return false;
+    const labelled = [...grouped].filter((dimension) => (
+      [...this.namedObjects({ cube: query.cube, measures: [], dimensions: [dimension] }, cube, undefined)].some(restricted)
+    ));
+    return labelled.length > 0 && new Set(labelled);
   }
 
   /**
@@ -3452,6 +3472,9 @@ export class AnalyticsService implements IAnalyticsService {
     assertBalanceApplied(query, scope.getCompiledDataset(query.cube!)?.balances);
     assertReverseSignApplied(query, scope.getCompiledDataset(query.cube!)?.reversedSigns);
     const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
+    // [#47765] The strategy answers over every group, which a windowed statement
+    // has only as a count.
+    const asked = ctx.relatedReach && !groupCountRequestOf(query) ? withGroupCountRequest(query, {}) : query;
     let skip: Set<AnalyticsStrategy> | undefined;
     for (;;) {
       const strategy = this.resolveStrategy(query, ctx, skip);
@@ -3475,7 +3498,8 @@ export class AnalyticsService implements IAnalyticsService {
         // [#21044] …and with the `type` the dataset door's one rule gives a
         // `min` / `max` over a temporal column (`time`), read off the cube
         // measure and the column's declaration, never off the rows.
-        const result = await strategy.execute(query, ctx);
+        const result = await strategy.execute(asked, ctx);
+        if (ctx.relatedReach && scope.rowRestriction) noteRowRestriction(scope.rowRestriction, ctx.relatedReach.every !== true);
         const cube = scope.getCube(query.cube!);
         return this.applySqlEchoPolicy(
           withMeasureResultTypes(
@@ -3494,6 +3518,8 @@ export class AnalyticsService implements IAnalyticsService {
           (skip ??= new Set()).add(strategy);
           continue;
         }
+        // No read answered, so nothing was shown to be complete.
+        if (ctx.relatedReach && scope.rowRestriction) noteRowRestriction(scope.rowRestriction, true);
         throw e;
       }
     }
@@ -3958,19 +3984,24 @@ export class AnalyticsService implements IAnalyticsService {
    * "backing object unavailable" answer count nothing.
    *
    * [#42678] `options.rowRestriction` asks whether a row-level restriction
-   * applied to what the answer was computed from (`dataset-row-restriction.ts`).
+   * kept anything back from the answer, or may have (`dataset-row-restriction.ts`).
    * The draft-preview read leaves it unset.
+   *
+   * [#47780] `options.labelLocale` is the language the answer's texts are in:
+   * option labels and the label sort, standard unit names, column headers and
+   * the no-value label. Absent, the context's. It decides nothing else.
    *
    * [#45042] `options.filterOptionLabels` asks for the option labels of fields
    * the selection's filter names (`dimension-labels.ts`), answered once the
    * query ran, for the fields this caller may be told of. [#45413] So does
-   * `options.notAnOption`, for the filter's values that are none of their field's options.
+   * `options.notAnOption`, for the filter's values that are none of their field's options or, [#47764] on a
+   * reference field, the id of no record this caller can read (`filter-reference-values.ts`).
    */
   async queryDataset(
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest; labelLocale?: string },
   ): Promise<AnalyticsResult> {
     // [#47076] As in {@link query}.
     assertDateRangesInOrder(selection?.timeDimensions);
@@ -4001,7 +4032,7 @@ export class AnalyticsService implements IAnalyticsService {
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest; labelLocale?: string },
   ): Promise<AnalyticsResult> {
     // The generic-exit gate's object half, then the read admission, on every
     // object the dataset declares, before it is judged or compiled and before
@@ -4245,7 +4276,7 @@ export class AnalyticsService implements IAnalyticsService {
         // whether a pending seed draft existed — and preview is what an author
         // is looking at WHILE authoring the dataset, which is when column
         // metadata matters most.
-        this.enrichResultColumns(previewResult, dataset, selection, context);
+        this.enrichResultColumns(previewResult, dataset, selection, context, options?.labelLocale);
         // ⛔ What stays skipped here, deliberately, is dimension VALUE label
         // resolution — turning a stored lookup id into the related record's
         // display name. Drafted seed rows reference lookups by NAME (the seed
@@ -4292,6 +4323,7 @@ export class AnalyticsService implements IAnalyticsService {
           labelDeps,
           resolveScope,
           context,
+          options?.labelLocale,
         )
       : undefined;
 
@@ -4623,13 +4655,13 @@ export class AnalyticsService implements IAnalyticsService {
           // `context` rides alongside `resolveScope` — the label lookup's SECOND
           // belt. `resolveScope` is this layer's own predicate; the context lets
           // the engine's middleware scope the same per-record read itself.
-          await resolveDimensionLabels(dataset.object, dims, result.rows, labelDeps, resolveScope, context);
+          await resolveDimensionLabels(dataset.object, dims, result.rows, labelDeps, resolveScope, context, options?.labelLocale);
           // Totals rows (#1753) carry dimension values too (a row subtotal is
           // keyed by its row bucket) — resolve each grouping's own subset.
           for (const total of result.totals ?? []) {
             const subset = dims.filter((d) => total.dimensions.includes(d.name));
             if (subset.length) {
-              await resolveDimensionLabels(dataset.object, subset, total.rows, labelDeps, resolveScope, context);
+              await resolveDimensionLabels(dataset.object, subset, total.rows, labelDeps, resolveScope, context, options?.labelLocale);
             }
           }
         } catch (e) {
@@ -4648,10 +4680,13 @@ export class AnalyticsService implements IAnalyticsService {
       await answerFilterOptionLabels(options.filterOptionLabels, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
     }
     if (labelDeps && options?.notAnOption) {
-      await answerNotAnOption(options.notAnOption, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
+      const columns = { baseObject: dataset.object, dimensions: dataset.dimensions, columnObjectOfField };
+      await answerNotAnOption(options.notAnOption, columns, labelDeps, mayTell, this.logger);
+      // [#47764] …and those that are the id of no record the caller can read.
+      await answerReferenceValues(options.notAnOption, columns, labelDeps, resolveScope, context, mayTell, this.logger);
     }
 
-    this.enrichResultColumns(result, dataset, selection, context);
+    this.enrichResultColumns(result, dataset, selection, context, options?.labelLocale);
     return result;
   }
 
@@ -4671,7 +4706,9 @@ export class AnalyticsService implements IAnalyticsService {
    * The currency chain of one measure column, whose rules the comment above its
    * call in {@link enrichResultColumns} states: `currency`, one code for the
    * column, or `currencyField`, the selected dimension that holds each row's
-   * code. Neither for a measure that is not money.
+   * code. Neither for a measure that is not money. `organization` marks an
+   * amount with no currency of its own, which is in the organization's default
+   * one, whether or not the request carries it.
    */
   private measureCurrency(
     m: DatasetMeasure,
@@ -4679,7 +4716,7 @@ export class AnalyticsService implements IAnalyticsService {
     selection: DatasetSelection,
     currencies: ReturnType<typeof measureCurrencyResolver>,
     context: ExecutionContext | undefined,
-  ): { currency?: string; currencyField?: string } {
+  ): { currency?: string; currencyField?: string; organization?: true } {
     const declared = (m as { currency?: string }).currency;
     const meta = m.field ? this.sourceFieldMeta?.(dataset.object, m.field) : undefined;
     const amount = AMOUNT_AGGREGATES.has(m.aggregate ?? '');
@@ -4692,7 +4729,24 @@ export class AnalyticsService implements IAnalyticsService {
     const derivedCode = m.derived ? currencies.fixedCodeOf(m) : undefined;
     const monetary = !!declared || (amount && amountCurrencyOf(meta) !== undefined)
       || derivedCode !== undefined || currencies.inTenantCurrency(m);
-    return { currency: monetary ? declared ?? meta?.defaultCurrency ?? derivedCode ?? context?.currency : undefined };
+    if (!monetary) return {};
+    const own = declared ?? meta?.defaultCurrency ?? derivedCode;
+    return own !== undefined ? { currency: own } : { currency: context?.currency, organization: true };
+  }
+
+  /**
+   * [#47750] The selected measures that are amounts in the organization's
+   * default currency, by name: the ones whose result column carries no
+   * `currency` when the organization has set none. `query_dataset` asks, so
+   * that it can say so; the column alone cannot tell such an amount from a
+   * number that is no money.
+   */
+  measuresInOrganizationCurrency(dataset: Dataset, selection: DatasetSelection): string[] {
+    const currencies = measureCurrencyResolver(dataset, this.declaredCurrency);
+    return (dataset.measures ?? [])
+      .filter((m) => selection.measures.includes(m.name)
+        && this.measureCurrency(m, dataset, selection, currencies, undefined).organization === true)
+      .map((m) => m.name);
   }
 
   /** The decimal places each measure is zero at (`zero-rows.ts`), for a selection that leaves zero rows out. */
@@ -4742,13 +4796,15 @@ export class AnalyticsService implements IAnalyticsService {
     dataset: Dataset,
     selection: DatasetSelection,
     context: ExecutionContext | undefined,
+    labelLocale: string | undefined,
   ): void {
     // [#6761] The audience's language for THIS request, and the only locale
     // either field-label enrichment site below is entitled to use.
     //
     // `ExecutionContext.locale` is the BCP-47 tag `resolveExecutionContext`
     // resolves per request — the caller's `Accept-Language` when it expressed a
-    // preference, else the workspace `localization` setting. It is the same
+    // preference, else the workspace `localization` setting, unless the caller
+    // of `queryDataset` named another (`labelLocale`, #47780). It is the same
     // context field the currency chain a few lines down already reads, so both
     // display decisions in this response answer to one request identity.
     //
@@ -4757,7 +4813,7 @@ export class AnalyticsService implements IAnalyticsService {
     // resolver documents nullish as "no locale known" and answers `en`, the
     // platform's source language. Choosing a different default in this file
     // would be this service disagreeing with the renderer about the same map.
-    const requestLocale = context?.locale;
+    const requestLocale = labelLocale ?? context?.locale;
 
     // ADR-0021 — enrich measure columns with their display `label` + `format`
     // so presentations show "Tasks" / "$616,000" instead of the raw measure

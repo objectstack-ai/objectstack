@@ -53,6 +53,7 @@ import {
 } from '@objectstack/spec/data';
 import { bucketDateKey, bucketKeyToCalendarRange, filterValuesNotAnOption, isBucketGranularity } from '@objectstack/core';
 import type { MayTellOfField } from './field-read-admission.js';
+import type { ReferenceValueReader } from './filter-reference-values.js';
 
 /** The minimal field shape this resolver needs. */
 export interface FieldMetaLite {
@@ -159,6 +160,13 @@ export interface DimensionLabelDeps {
     scope?: Record<string, unknown>,
     context?: ExecutionContext,
   ): Promise<Map<unknown, string>>;
+  /**
+   * [#47764] Which of the values a filter compares a reference field with are
+   * records of the target object the caller can read: `scope` and `context` are
+   * {@link fetchRecordLabels}' two belts (`filter-reference-values.ts`).
+   * Without it no reference value is judged.
+   */
+  readReferenceValues?: ReferenceValueReader;
 }
 
 /**
@@ -329,6 +337,9 @@ export async function answerFilterOptionLabels(
  * are none of their field's options (`filterValuesNotAnOption`,
  * `@objectstack/core`), the options in `locale`. The slot stays unset where no
  * query ran against the live source, or the options could not be read.
+ *
+ * [#47764] The same slot takes the reference fields compared with a value that
+ * is no record the caller can read, after these (`filter-reference-values.ts`).
  */
 export interface NotAnOptionRequest {
   readonly filter: unknown;
@@ -336,29 +347,54 @@ export interface NotAnOptionRequest {
   entries?: readonly NotAnOption[];
 }
 
+/** Where a filter key's column is declared, by the query's own reading of the key. */
+export interface FilterKeyColumns {
+  baseObject: string;
+  /** The dataset's dimensions: a key that is no field of the base object names one. */
+  dimensions: ReadonlyArray<{ name: string; field?: string }> | undefined;
+  /** The object a field path's column lives on ({@link LabelDimension.columnObject}). */
+  columnObjectOfField: (field: string) => string;
+}
+
+/**
+ * The field or field path each filter key names: a field of the base object or
+ * a path first, and a dimension only when it is neither
+ * (`dataset-filter-field-binding.ts`).
+ */
+export function fieldOfFilterKey(
+  { baseObject, dimensions }: Pick<FilterKeyColumns, 'baseObject' | 'dimensions'>,
+  deps: Pick<DimensionLabelDeps, 'getObjectFields'>,
+): (key: string) => string {
+  const ownFields = deps.getObjectFields(baseObject);
+  return (key) => (key.includes('.') || ownFields?.[key] ? key : dimensions?.find((d) => d.name === key)?.field ?? key);
+}
+
 /**
  * Answer `request`, once the query ran. A field is read off the registry's own
  * declaration, as {@link answerFilterOptionLabels} reads it, so each one is put
  * to `mayTell` before it is named: the slot holds only fields this caller may
  * read and query on. No record is read, and a fault is logged and leaves the
- * answer as it was.
+ * answer as it was. [#47902] A key that is a dimension's name is judged as the
+ * field behind it, and named as the filter spells it.
  */
 export async function answerNotAnOption(
   request: NotAnOptionRequest,
-  baseObject: string,
-  columnObjectOfField: (field: string) => string,
+  columns: FilterKeyColumns,
   deps: DimensionLabelDeps,
   mayTell: MayTellOfField,
   logger?: { warn?(message: string): void },
 ): Promise<void> {
+  const { baseObject, columnObjectOfField } = columns;
   try {
-    const found = filterValuesNotAnOption([request.filter], (field) => {
+    const fieldOfKey = fieldOfFilterKey(columns, deps);
+    const found = filterValuesNotAnOption([request.filter], (key) => {
+      const field = fieldOfKey(key);
       const { object, column, meta } = dimensionFieldMeta(baseObject, { name: field, field, columnObject: columnObjectOfField(field) }, deps);
       if (!Array.isArray(meta?.options)) return undefined;
       return { ...meta, options: deps.translateSelectOptions?.(object, column, meta.options, request.locale) ?? meta.options };
     });
     const told: NotAnOption[] = [];
-    for (const entry of found) if (await mayTell(entry.field)) told.push(entry);
+    for (const entry of found) if (await mayTell(fieldOfKey(entry.field))) told.push(entry);
     request.entries = told;
   } catch (e) {
     logger?.warn?.(`[Analytics] the options a filter on "${baseObject}" is judged by could not be read: ${String((e as Error)?.message ?? e)}`);
@@ -426,6 +462,7 @@ async function unitCodeLabels(
   deps: DimensionLabelDeps,
   resolveScope?: LabelScopeResolver,
   context?: ExecutionContext,
+  locale: string | undefined = context?.locale,
 ): Promise<Map<unknown, string>> {
   const codes = [...values].filter((v) => typeof v === 'string' && v.trim() !== '');
   if (codes.length === 0) return new Map();
@@ -440,7 +477,7 @@ async function unitCodeLabels(
     }
   }
   for (const [code, name] of Object.entries(STANDARD_UNIT_NAMES)) {
-    units.set(code, deps.translateStandardUnit?.(code, context?.locale) ?? name);
+    units.set(code, deps.translateStandardUnit?.(code, locale) ?? name);
   }
 
   // Compared as a reader sees them: without case or outer spaces.
@@ -507,6 +544,7 @@ export function createOrderLabelResolver(
   deps: DimensionLabelDeps,
   resolveScope?: LabelScopeResolver,
   context?: ExecutionContext,
+  locale: string | undefined = context?.locale,
 ): OrderLabelResolver {
   const dimByName = new Map(dims.map((d) => [d.name, d]));
   // A relationship-path dimension's meta is its column's, on the object the
@@ -531,7 +569,7 @@ export function createOrderLabelResolver(
       // [#22178] Sort by the label the display pass renders. Sorting by the
       // authored label while rendering the translated one ordered a localized
       // grid, and windowed its `limit`, by text the user never sees.
-      const optionLabels = optionLabelsOf(col, deps, context?.locale);
+      const optionLabels = optionLabelsOf(col, deps, locale);
       if (optionLabels) return optionLabels;
       const target = referenceLabelTarget(meta);
       if (target) {
@@ -545,7 +583,7 @@ export function createOrderLabelResolver(
         }
         return deps.fetchRecordLabels(target, values, scope ?? undefined, context);
       }
-      if (col.holdsUnitCode) return unitCodeLabels(values, deps, resolveScope, context);
+      if (col.holdsUnitCode) return unitCodeLabels(values, deps, resolveScope, context, locale);
       return undefined;
     },
   };
@@ -591,6 +629,8 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
     fetchOrganizationUnitLabels: deps.fetchOrganizationUnitLabels
       ? (scope, context) => (unitLabels ??= deps.fetchOrganizationUnitLabels!(scope, context))
       : undefined,
+    // Asked once per target object already (`answerReferenceValues`).
+    readReferenceValues: deps.readReferenceValues,
     translateStandardUnit: deps.translateStandardUnit
       ? (code, locale) => deps.translateStandardUnit!(code, locale)
       : undefined,
@@ -624,7 +664,7 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
  */
 export function withServedLabelTargets(
   deps: DimensionLabelDeps,
-  serves: (targetObject: string) => boolean,
+  serves: (targetObject: string, operation?: 'get' | 'list') => boolean,
 ): DimensionLabelDeps {
   return {
     getObjectFields: (objectName) => deps.getObjectFields(objectName),
@@ -638,6 +678,13 @@ export function withServedLabelTargets(
       ? async (scope, context) => (serves(ORGANIZATION_UNIT_OBJECT)
           ? deps.fetchOrganizationUnitLabels!(scope, context)
           : new Map())
+      : undefined,
+    // [#47764] No record of a target this door does not serve is one the caller can read here,
+    // and a target that serves no `list` is not searched by name.
+    readReferenceValues: deps.readReferenceValues
+      ? async (targetObject, values, scope, context) => (serves(targetObject)
+          ? deps.readReferenceValues!(targetObject, values, scope, context, serves(targetObject, 'list'))
+          : { refused: true, ids: new Set(), idByName: new Map() })
       : undefined,
     translateStandardUnit: deps.translateStandardUnit
       ? (code, locale) => deps.translateStandardUnit!(code, locale)
@@ -737,6 +784,8 @@ export function formatDateBucket(value: unknown, granularity?: DateGranularity |
  *   {@link DimensionLabelDeps.fetchRecordLabels} so the engine's own middleware
  *   scopes the per-record label read too — the second belt beside `resolveScope`
  *   (#3602)
+ * @param locale - [#47780] the language option labels and standard unit names
+ *   are read in; the context's unless the caller names another
  */
 export async function resolveDimensionLabels(
   baseObject: string,
@@ -745,6 +794,7 @@ export async function resolveDimensionLabels(
   deps: DimensionLabelDeps,
   resolveScope?: LabelScopeResolver,
   context?: ExecutionContext,
+  locale: string | undefined = context?.locale,
 ): Promise<void> {
   if (!rows.length || !dims.length) return;
   if (!deps.getObjectFields(baseObject)) return;
@@ -777,7 +827,7 @@ export async function resolveDimensionLabels(
     // the authored label when no translation is available (no i18n service
     // configured, nothing for this locale, or the option's value carries no
     // bundle entry at all).
-    const labelByValue = optionLabelsOf(col, deps, context?.locale);
+    const labelByValue = optionLabelsOf(col, deps, locale);
     if (labelByValue) {
       if (labelByValue.size === 0) continue;
       for (const row of rows) {
@@ -824,7 +874,7 @@ export async function resolveDimensionLabels(
 
     // ── unit code: code → the unit's label ────────────────────────────
     if (unitCodes) {
-      const labelByCode = await unitCodeLabels(new Set(rows.map((r) => r[dim.name])), deps, resolveScope, context);
+      const labelByCode = await unitCodeLabels(new Set(rows.map((r) => r[dim.name])), deps, resolveScope, context, locale);
       for (const row of rows) {
         const label = labelByCode.get(row[dim.name]);
         if (label != null) row[dim.name] = label;

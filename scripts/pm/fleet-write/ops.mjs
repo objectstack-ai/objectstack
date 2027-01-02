@@ -168,7 +168,8 @@
  * Read from GitHub's own permission ledger for server-to-server tokens
  * (`github/docs`, `src/github-apps/data/fpt-2022-11-28/server-to-server-permissions.json`):
  * every `/issues/**` write here is `issues: write` — `pr_create`'s assignees
- * and labels legs spend it as `alsoSpends`; `/pulls/**` and the
+ * and labels legs spend it as `alsoSpends`; a comment on a pull request was
+ * refused with that grant and `pull-requests: read` (#48086); `/pulls/**` and the
  * ready / draft GraphQL mutations are `pull-requests: write`; the two
  * auto-merge mutations (`enablePullRequestAutoMerge` /
  * `disablePullRequestAutoMerge`) additionally require `contents: write` —
@@ -472,8 +473,12 @@
  * leaves; a comment whose mutation then fails says so on the run's row.
  *
  * The grant: `merge-queues: write`, minted for this stroke alone through
- * `STROKE_SCOPED_PERMISSIONS`, as for the jump; `contents` and `issues` (the
- * audit comment) are its literal `alsoSpends`. Whether `dequeuePullRequest`
+ * `STROKE_SCOPED_PERMISSIONS`, as for the jump; `contents`, `issues` and
+ * `pull-requests` are its literal `alsoSpends`, the last two for the audit
+ * comment: on a pull request a token with `issues: write` and
+ * `pull-requests: read` answered it 403 (#48086). The two workflows that take a
+ * pull out by themselves (`merge-queue-eject.yml`, `merge-queue-lost-machine.yml`)
+ * mint what this row spends, and their self-tests pin it. Whether `dequeuePullRequest`
  * needs the merge-queue grant at all, or what an App token without it
  * answers, is NOT MEASURED until the first live stroke — nor is the reading
  * that an entry's `headCommit { statusCheckRollup }` is its merge-group
@@ -4338,11 +4343,12 @@ export const OPS = Object.freeze({
     requests: (a) => [{ verb: 'POST', path: '/graphql', graphql: { mutation: 'enqueuePullRequest', query: ENQUEUE_FRONT_MUTATION, pull: a.pull }, enqueueFront: { pull: a.pull, expectedHeadSha: a.expected_head_sha, approvalComment: a.approval_comment ?? null } }],
   }),
   // The one row that takes a pull out of the merge queue — see the header. `merge-queues` is minted for its stroke
-  // alone; `contents` as the two auto-merge rows spend it, `issues` for the ONE audit comment. The fences on the pull,
-  // its queue and the cause are the executor's, on its own reads before the comment; the queue is read back.
+  // alone; `contents` as the two auto-merge rows spend it, `issues` and `pull-requests` for the ONE audit comment, which
+  // stands on a pull request. The fences on the pull, its queue and the cause are the executor's, on its own reads
+  // before the comment; the queue is read back.
   pr_dequeue: Object.freeze({
     permission: 'merge-queues',
-    alsoSpends: Object.freeze(['contents', 'issues']),
+    alsoSpends: Object.freeze(['contents', 'issues', 'pull-requests']),
     alone: true,
     required: Object.freeze(['pull', 'expected_head_sha', 'cause', 'reason']),
     optional: Object.freeze([]),

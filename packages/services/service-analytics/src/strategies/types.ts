@@ -19,6 +19,7 @@ import type { FilterCondition, FixedReadLeaf, ValueShapeFieldDef } from '@object
 import type { IObjectQLEngine, StrategyContext } from '@objectstack/spec/contracts';
 import type { JsonColumnFieldClass } from '@objectstack/core';
 import type { DATASET_DURATION_AGGREGATES, DatasetDurationUnit } from '@objectstack/spec/ui';
+import type { RelatedReach } from '../dataset-row-restriction.js';
 
 /**
  * [#19995] The engine's judge-only `where` admission, as the contract declares
@@ -132,6 +133,13 @@ export interface DatasetScopedStrategyContext extends StrategyContext {
    * reason `getDatasetScope` is: nothing about it is an authorable surface.
    */
   readScopedObjects?: readonly string[];
+  /**
+   * [#47765] The grouped dimensions whose related object a read rule restricts,
+   * for the strategy to say whether the rule kept a related record from the
+   * caller (`dataset-row-restriction.ts`). Absent when nobody asked, or when
+   * the rules alone settled the question.
+   */
+  relatedReach?: RelatedReach;
   /**
    * [#20986] The object `field` on `objectName` DECLARES as its target — a
    * relationship field's `reference` — or `undefined` when the host cannot

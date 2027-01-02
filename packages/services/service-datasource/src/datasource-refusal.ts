@@ -26,7 +26,7 @@
  *    line does.
  *
  * Further `details` members carry what the reason is about, as data
- * (`count` and `objects` for `objects_bound`, `keys` for `undeclared_key`).
+ * (`count`, `objects` and `packages` for `objects_bound`, `keys` for `undeclared_key`).
  *
  * ## The envelope is declared here, so the route relays it
  *
@@ -61,6 +61,8 @@ export type DatasourceRefusalReason =
   | 'code_defined'
   /** No `driver` was sent. */
   | 'driver_required'
+  /** The driver is one the platform no longer opens (MongoDB, the in-memory engine). */
+  | 'driver_retired'
   /** `config` fails the driver's own config schema. */
   | 'invalid_config'
   /** The record as it would be stored fails `DatasourceSchema`. */

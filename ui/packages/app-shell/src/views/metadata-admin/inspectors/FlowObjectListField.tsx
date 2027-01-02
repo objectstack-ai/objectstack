@@ -42,6 +42,7 @@ import { flowEdgeDisplayName, flowNodeDisplayName } from '../previews/flow-canva
 import { t, useMetadataLocale } from '../i18n.js';
 import { ReferenceCombobox, resolveRefKind, type FlowReferenceContext } from './FlowReferenceField.js';
 import { FlowStringListField } from './FlowStringListField.js';
+import { FlowReferenceListField } from './FlowReferenceListField.js';
 import { VariableTextInput } from './VariableTextInput.js';
 import type { ScopeGroup } from './useFlowScope.js';
 import { FlowExprIssue } from './FlowExprIssue.js';
@@ -802,6 +803,26 @@ export function FlowObjectListField({
                 if (col.kind === 'stringList' || col.kind === 'numberList') {
                   const raw = row.values[col.key];
                   const arr = Array.isArray(raw) ? raw : [];
+                  const entryRef = resolveRefKind(col.ref, (k) => row.values[k]);
+                  if (entryRef) {
+                    return (
+                      <div key={col.key} className="border-s-2 border-muted/60 ps-2">
+                        <FlowReferenceListField
+                          label={col.label}
+                          value={arr}
+                          onCommit={(v) => commitCell(row.id, col.key, v ?? [])}
+                          disabled={disabled}
+                          addLabel={addLabel}
+                          itemLabel={itemLabel ?? col.label}
+                          removeLabel={removeLabel}
+                          emptyLabel={emptyLabel}
+                          resolved={entryRef}
+                          context={context}
+                        />
+                        {col.help && <FlowFieldHelp text={col.help} />}
+                      </div>
+                    );
+                  }
                   return (
                     <div key={col.key} className="border-s-2 border-muted/60 ps-2">
                       <FlowStringListField

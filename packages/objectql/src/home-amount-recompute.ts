@@ -1000,7 +1000,7 @@ export function formatHomeAmountRecomputeReport(report: HomeAmountRecomputeRepor
     }
     if (report.skippedTruncated) lines.push(`  … and ${report.skippedTotal - report.skipped.length} more`);
     const remedies: string[] = [];
-    if (report.skippedByReason.rate_missing > 0) remedies.push('rate_missing: add the exchange rate (Setup → Currency & Units → Exchange Rates) and re-run');
+    if (report.skippedByReason.rate_missing > 0) remedies.push('rate_missing: add the exchange rate (Setup → Company Settings → Exchange Rates) and re-run');
     if (report.skippedByReason.code_blank > 0) {
       const followed = report.fields.filter((f) => recordCurrencyPathOf(f.codeField) !== undefined);
       if (followed.length < report.fields.length) {

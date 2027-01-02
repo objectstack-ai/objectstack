@@ -701,6 +701,30 @@ describe('[ADR-0146 D2/D9] a declared customization stands where the object carr
         expect((engine.registry.getArtifactItem('object', 'crm_a') as any).actions).toMatchObject([{ label: 'far shipped', requiredPermissions: ['a', 'b'] }]);
     });
 
+    it('on an object that does not carry the action itself, it stands where its package ships it among actions of equal `order`', async () => {
+        const body = () => ({
+            id: PKG, name: 'crm', namespace: 'crm', objects: [{ name: 'crm_a', label: 'A', fields: {} }],
+            actions: [url('one', { objectName: 'crm_a' }), url('two', { objectName: 'crm_a' }), url('last', { objectName: 'crm_a', order: 1 }), url('three', { objectName: 'crm_a' })],
+        } as any);
+        const { engine } = await hostWith([]);
+        engine.registerApp(body());
+        customize(engine, 'one');
+        const customized = ['one customized', 'two shipped', 'three shipped', 'last shipped'];
+        expect(own(engine.registry.getObject('crm_a'))).toEqual(customized);
+        // Installed again, with the stored row read before the package and after it.
+        engine.registerApp(body());
+        expect(own(engine.registry.getObject('crm_a'))).toEqual(customized);
+        engine.registry.removePackageOverlaySlots('action', 'one', undefined, (id) => id === PAIR);
+        customize(engine, 'one');
+        expect(own(engine.registry.getObject('crm_a'))).toEqual(customized);
+        // An action no package ships keeps its own place, and a declared `order` still wins.
+        engine.registry.registerItem('action', { ...url('env'), objectName: 'crm_a', _provenance: 'org' } as any, 'name' as never);
+        customize(engine, 'two', { order: 2 });
+        expect(own(engine.registry.getObject('crm_a'))).toEqual(['one customized', 'three shipped', 'env shipped', 'last shipped', 'two customized']);
+        engine.registry.removePackageOverlaySlots('action', 'one', undefined, (id) => id === PAIR);
+        expect(own(engine.registry.getObject('crm_a'))).toEqual(['one shipped', 'three shipped', 'env shipped', 'last shipped', 'two customized']);
+    });
+
     it('withheld with the package it launches into, it leaves the object, and the shipped entry does not come back in its place', async () => {
         const { engine } = await hostWith([
             shipping(PKG, 'crm', [url('go')]),

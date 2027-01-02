@@ -52,7 +52,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useHref, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { ChevronRight } from 'lucide-react';
 import {
@@ -66,6 +66,8 @@ import {
   Skeleton,
 } from '@object-ui/components';
 import type { FieldContainerLike } from '@object-ui/core';
+import { confirmUnsavedLeave, hasUnsavedEdits } from '../chrome/unsavedEdits.js';
+import { documentHref } from './documentHref.js';
 import { AssistantIcon } from '../layout/assistantIcon.js';
 import { useChatDockControl } from '../layout/chatDockControl.js';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
@@ -863,6 +865,21 @@ function readFromPathname(state: unknown): string | undefined {
 }
 
 /**
+ * Leave the record page from one of its own buttons: with no question while
+ * nothing is unsaved, else once the page's question is answered
+ * (objectstack#47735).
+ *
+ * The question waits for the press to end. A field edited in place saves on a
+ * press outside it, and on a touch screen that save starts only after the
+ * button's own click: asked at once, the user would be warned about a value
+ * that this same press saves.
+ */
+export function leaveRecordPage(go: () => void, href: string): void {
+  if (!hasUnsavedEdits()) go();
+  else setTimeout(() => confirmUnsavedLeave(go, href), 0);
+}
+
+/**
  * The record page's list provenance (objectstack#35854) and its step set
  * (objectstack#27524, Target 7; objectstack#35853). A page a list opened — the
  * record's name, the drawer's ⤢, a record link — carries that list in its
@@ -872,13 +889,19 @@ function readFromPathname(state: unknown): string | undefined {
  * returns to the list's URL, where the list's own scroll memory puts the
  * reader back. A page opened any other way — a direct link, a notification, a
  * search, a new tab — carries none: no counter, no ↓ ↑.
+ *
+ * Each of them leaves the record from a button, so each asks the page's own
+ * question first while it holds an unsaved edit (objectstack#47735).
  */
 export function useRecordPageReturn(recordId: string | undefined): RecordPageReturn {
   const location = useLocation();
   const navigate = useNavigate();
+  const rootHref = useHref('/');
   return useMemo<RecordPageReturn>(() => {
     const listPath = readFromPathname(location.state);
-    const toList = listPath ? () => navigate(listPath) : undefined;
+    const toList = listPath
+      ? () => leaveRecordPage(() => navigate(listPath), documentHref(rootHref, listPath))
+      : undefined;
     const siblings = readFromSiblings(location.state);
     const scope = readFromScope(location.state);
     const total = readFromTotal(location.state);
@@ -893,7 +916,10 @@ export function useRecordPageReturn(recordId: string | undefined): RecordPageRet
         nextId,
       );
       if (step === null) return;
-      navigate(step.to, { replace: true, state: step.state });
+      leaveRecordPage(
+        () => navigate(step.to, { replace: true, state: step.state }),
+        documentHref(rootHref, `${step.to.pathname}${step.to.search}`),
+      );
     };
     return {
       ...(toList ? { toList } : {}),
@@ -906,7 +932,7 @@ export function useRecordPageReturn(recordId: string | undefined): RecordPageRet
         ...(scope ? { scope } : {}),
       },
     };
-  }, [location.state, location.pathname, location.search, recordId, navigate]);
+  }, [location.state, location.pathname, location.search, recordId, navigate, rootHref]);
 }
 
 /**

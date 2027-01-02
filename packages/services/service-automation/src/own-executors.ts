@@ -27,7 +27,7 @@ import type { NodeExecutor } from './engine-node-contract.js';
 type Executors = ReadonlyMap<string, NodeExecutor>;
 
 /** The known types that a plugin of the platform brings. */
-const OF_THE_APPROVALS_PLUGIN: ReadonlySet<string> = new Set(['approval', 'approval_revise']);
+const OF_THE_APPROVALS_PLUGIN: ReadonlySet<string> = new Set(['approval', 'approval_revise', 'approval_reassign']);
 
 /** The first executor of each type, for each engine's table of executors. */
 const first = new WeakMap<Executors, Map<string, NodeExecutor>>();

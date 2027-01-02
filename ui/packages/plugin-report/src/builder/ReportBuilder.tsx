@@ -388,8 +388,8 @@ export function ReportBuilder({
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        {/* The live picture. */}
-        <main className="min-h-0 min-w-0 flex-1 overflow-auto bg-muted/5 p-4 sm:p-6" data-testid="report-builder-preview">
+        {/* The live picture. Stacked on a phone it keeps a share of the height of its own and the settings scroll under it, so a setting is changed with the report in sight (objectstack#47698). */}
+        <main className="h-2/5 min-h-48 min-w-0 shrink-0 overflow-auto bg-muted/5 p-4 sm:p-6 md:h-auto md:min-h-0 md:flex-1" data-testid="report-builder-preview">
           {banner}
           <div className="rounded-lg border bg-background p-4 shadow-sm sm:p-6">
             {dataset && membersLoading && !measure ? (
@@ -421,7 +421,7 @@ export function ReportBuilder({
 
         {/* The five settings, and the reader's filters. */}
         <aside
-          className="flex w-full shrink-0 flex-col gap-5 overflow-auto border-t p-4 md:w-80 md:border-s md:border-t-0"
+          className="flex min-h-0 w-full flex-1 flex-col gap-5 overflow-auto border-t p-4 md:w-80 md:flex-none md:border-s md:border-t-0"
           aria-label={tt('report.builder.settings', 'Report settings')}
           data-testid="report-builder-settings"
         >

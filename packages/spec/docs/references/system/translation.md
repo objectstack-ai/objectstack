@@ -208,6 +208,7 @@ Platform translation data — the per-app groups plus the platform-only `setting
 | **positions** | `Record<string, { label?: string; description?: string }>` | optional | Position translations keyed by position name |
 | **permissions** | `Record<string, { label?: string; description?: string }>` | optional | Permission-set translations keyed by permission-set name |
 | **capabilities** | `Record<string, { label?: string; description?: string }>` | optional | Capability translations keyed by capability name |
+| **sharingRules** | `Record<string, { label?: string; description?: string }>` | optional | Sharing-rule translations keyed by rule name |
 | **queues** | `Record<string, { label?: string; description?: string }>` | optional | Ownership-queue translations keyed by queue name |
 | **knowledgeSources** | `Record<string, { label?: string; description?: string }>` | optional | Knowledge-source translations keyed by source name |
 | **books** | `Record<string, { label?: string; description?: string; groups?: Record<string, object> }>` | optional | Doc-book translations keyed by book name |
@@ -359,6 +360,13 @@ Translation data for a single object
 | **label** | `string` | optional | Translated capability label — overlays the capability's own `label` |
 | **description** | `string` | optional | Translated capability description — overlays the capability's own `description` |
 
+### Nested Shape: `PlatformTranslationData.sharingRules[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | optional | Translated sharing-rule label — overlays the rule's own `label` |
+| **description** | `string` | optional | Translated sharing-rule description — overlays the rule's own `description` |
+
 ### Nested Shape: `PlatformTranslationData.queues[string]`
 
 | Property | Type | Required | Description |
@@ -446,6 +454,7 @@ Served translation data — the platform groups the browser reads, without the s
 | **positions** | `Record<string, { label?: string; description?: string }>` | optional | Position translations keyed by position name |
 | **permissions** | `Record<string, { label?: string; description?: string }>` | optional | Permission-set translations keyed by permission-set name |
 | **capabilities** | `Record<string, { label?: string; description?: string }>` | optional | Capability translations keyed by capability name |
+| **sharingRules** | `Record<string, { label?: string; description?: string }>` | optional | Sharing-rule translations keyed by rule name |
 | **queues** | `Record<string, { label?: string; description?: string }>` | optional | Ownership-queue translations keyed by queue name |
 | **knowledgeSources** | `Record<string, { label?: string; description?: string }>` | optional | Knowledge-source translations keyed by source name |
 | **books** | `Record<string, { label?: string; description?: string; groups?: Record<string, object> }>` | optional | Doc-book translations keyed by book name |
@@ -595,6 +604,13 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated capability label — overlays the capability's own `label` |
 | **description** | `string` | optional | Translated capability description — overlays the capability's own `description` |
+
+### Nested Shape: `ServedTranslationData.sharingRules[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | optional | Translated sharing-rule label — overlays the rule's own `label` |
+| **description** | `string` | optional | Translated sharing-rule description — overlays the rule's own `description` |
 
 ### Nested Shape: `ServedTranslationData.queues[string]`
 
@@ -746,6 +762,7 @@ Per-app translation data for objects, apps, and UI messages
 | **positions** | `Record<string, { label?: string; description?: string }>` | optional | Position translations keyed by position name |
 | **permissions** | `Record<string, { label?: string; description?: string }>` | optional | Permission-set translations keyed by permission-set name |
 | **capabilities** | `Record<string, { label?: string; description?: string }>` | optional | Capability translations keyed by capability name |
+| **sharingRules** | `Record<string, { label?: string; description?: string }>` | optional | Sharing-rule translations keyed by rule name |
 | **queues** | `Record<string, { label?: string; description?: string }>` | optional | Ownership-queue translations keyed by queue name |
 | **knowledgeSources** | `Record<string, { label?: string; description?: string }>` | optional | Knowledge-source translations keyed by source name |
 | **books** | `Record<string, { label?: string; description?: string; groups?: Record<string, object> }>` | optional | Doc-book translations keyed by book name |
@@ -896,6 +913,13 @@ Translation data for a single object
 | **label** | `string` | optional | Translated capability label — overlays the capability's own `label` |
 | **description** | `string` | optional | Translated capability description — overlays the capability's own `description` |
 
+### Nested Shape: `TranslationData.sharingRules[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | optional | Translated sharing-rule label — overlays the rule's own `label` |
+| **description** | `string` | optional | Translated sharing-rule description — overlays the rule's own `description` |
+
 ### Nested Shape: `TranslationData.queues[string]`
 
 | Property | Type | Required | Description |
@@ -1004,6 +1028,7 @@ One locale of translations — the `translation` metadata type
 | **positions** | `Record<string, { label?: string; description?: string }>` | optional | Position translations keyed by position name |
 | **permissions** | `Record<string, { label?: string; description?: string }>` | optional | Permission-set translations keyed by permission-set name |
 | **capabilities** | `Record<string, { label?: string; description?: string }>` | optional | Capability translations keyed by capability name |
+| **sharingRules** | `Record<string, { label?: string; description?: string }>` | optional | Sharing-rule translations keyed by rule name |
 | **queues** | `Record<string, { label?: string; description?: string }>` | optional | Ownership-queue translations keyed by queue name |
 | **knowledgeSources** | `Record<string, { label?: string; description?: string }>` | optional | Knowledge-source translations keyed by source name |
 | **books** | `Record<string, { label?: string; description?: string; groups?: Record<string, object> }>` | optional | Doc-book translations keyed by book name |
@@ -1164,6 +1189,13 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated capability label — overlays the capability's own `label` |
 | **description** | `string` | optional | Translated capability description — overlays the capability's own `description` |
+
+### Nested Shape: `TranslationItem.sharingRules[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | optional | Translated sharing-rule label — overlays the rule's own `label` |
+| **description** | `string` | optional | Translated sharing-rule description — overlays the rule's own `description` |
 
 ### Nested Shape: `TranslationItem.queues[string]`
 

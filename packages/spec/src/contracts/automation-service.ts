@@ -189,7 +189,8 @@ export interface AutomationContext {
      */
     email?: string;
     /**
-     * The language of the person who started the run (BCP-47, e.g. `zh-CN`):
+     * The language of the person who started the run, or on a resumed leg of
+     * the person who sent the resume, when it names one (BCP-47, e.g. `zh-CN`):
      * the door's already-resolved `ExecutionContext.locale`, forwarded as-is.
      * It is never resolved a second time here. The request's own
      * `Accept-Language` wins over the user's and the workspace's `localization`
@@ -213,12 +214,15 @@ export interface AutomationContext {
      * (`flowScreenCopyKey`, #22507). With no locale, or no translation, the
      * authored template renders.
      *
-     * It lives as long as the run: it is persisted with a suspended run, so a
-     * resumed leg renders in the STARTER's locale whoever resumes it (a resume
-     * carries no locale of its own), and a `subflow` / `map` child inherits it
-     * with the rest of the parent's context. Absent on a run no person started:
-     * a record-change, schedule or webhook trigger, or code calling `execute`
-     * directly. Such a run renders the authored templates.
+     * It lives as long as the run: it is persisted with a suspended run, and a
+     * `subflow` / `map` child inherits it with the rest of the parent's
+     * context. A leg a resume runs carries the language of whoever sent it
+     * ({@link ResumeSignal.locale}) in its place, so a node of that leg reads
+     * the sender's here; the run keeps the starter's for the leg after it, and
+     * a resume that names none (a timer) renders in it. Absent on a run no
+     * person started: a record-change, schedule or webhook trigger, or code
+     * calling `execute` directly. Such a run renders the authored templates
+     * until a person resumes it.
      *
      * Presentation, not authorization: no security middleware keys on it.
      */
@@ -543,7 +547,8 @@ export interface ScreenSpec {
     visitId?: string;
     /**
      * The heading, rendered: `config.title`, or the node label when the screen
-     * declares none, with its `{{ }}` holes filled — in the run's language. The
+     * declares none, with its `{{ }}` holes filled — in the language of the person
+     * it answers, and of the person who started the run when it is read later. The
      * engine picks the translated template (`flowScreenCopyKey`, #22507) in
      * {@link AutomationContext.locale} before it renders, so a client draws
      * this as served and ⛔ never overlays a translation on it: the holes are
@@ -890,7 +895,9 @@ export interface AutomationResult {
      * show a meaningful toast instead of a generic "Done" / the raw error.
      * `successMessage` is set on terminal success, `errorMessage` on failure.
      * Each is the flow's `{{ }}` template already rendered over the run's
-     * variables, in the run's locale (#28054), so a runner draws it as served.
+     * variables, in the language of the person it answers: whoever started the
+     * run, or sent the resume that ended it ({@link AutomationContext.locale},
+     * #28054), so a runner draws it as served.
      */
     successMessage?: string;
     errorMessage?: string;
@@ -1269,6 +1276,26 @@ export interface ResumeSignal {
      * every other member says.
      */
     screenVisitId?: string;
+    /**
+     * The language of the person who sent this resume and reads its answer
+     * (BCP-47, e.g. `zh-CN`): the door's already-resolved
+     * `ExecutionContext.locale`, forwarded as-is. The nodes this resume runs
+     * render in it, up to the next pause or the end: a refusal, the run's
+     * closing message, the next screen. Of a run that waits for a run it
+     * called, and of the run that waits for this one, the same.
+     *
+     * It moves no later leg: the run keeps its own
+     * {@link AutomationContext.locale}, and stores it with the next pause, as
+     * it does the texts of the screen it waits at. What this leg words is
+     * recorded as it was told: the sentence of a refusing `end`, and a
+     * refused write's message in the run's error and step log, stay on the
+     * run's record in this language, for every later reader. Absent when nobody waits for the answer (a
+     * timer, a sweep), and then the leg renders in the run's own.
+     *
+     * Presentation, not authorization: who the run acts for and what it may
+     * read do not move with it. No request body sets it.
+     */
+    locale?: string;
     /**
      * The user whose decision this resume is the tail of — the decider of an
      * approval (approve or reject). On a `runAs: 'user'` run the nodes after
@@ -2302,14 +2329,15 @@ export interface FlowDryRunWriteStep extends FlowDryRunStepBase {
 
 /**
  * A node with an effect outside the data: `notify`, `http`,
- * `connector_action`, `script` and `save_notice`. ⛔ Nothing was sent or
- * called.
+ * `connector_action`, `script`, `save_notice` and the approvals plugin's
+ * `approval_reassign`. ⛔ Nothing was sent, called or moved.
  */
 export interface FlowDryRunOutboundStep extends FlowDryRunStepBase {
     kind: 'outbound';
     /**
      * What the node would send, as it computed it: the message, the request,
-     * the connector input, or (`script`) the function name and its inputs.
+     * the connector input, (`script`) the function name and its inputs, or
+     * (`approval_reassign`) the step's keys, evaluated. A `from` left out stays out.
      */
     payload: unknown;
 }
@@ -3168,11 +3196,16 @@ export interface IAutomationService {
      * that holds an answer to the screen it was given on asks this. A `map`
      * item's screen is never the run's own, so there it is `false`.
      *
+     * With `screenVisitId`, also whether it is that one showing of the screen
+     * (`ScreenSpec.visitId`), where an earlier form had the same node id. A
+     * screen stored without a `visitId` is judged by `screenNodeId` alone, and
+     * so is every screen by a service that does not read this argument.
+     *
      * `false` for every other paused run, and when no run is suspended under
      * `runId`. Read-only and durable, like {@link getSuspendedScreen}; a store
      * that cannot be read throws.
      */
-    isSuspendedRunReadyToContinue?(runId: string, screenNodeId?: string): Promise<boolean>;
+    isSuspendedRunReadyToContinue?(runId: string, screenNodeId?: string, screenVisitId?: string): Promise<boolean>;
 
     /**
      * The organization a paused run belongs to: the one it is stored under.

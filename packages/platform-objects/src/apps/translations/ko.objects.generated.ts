@@ -1438,7 +1438,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "사업부 내 기능",
-        help: "`lead`는 일상 업무의 책임자이며, `deputy`는 승인 라우팅에서 리더를 대신할 수 있습니다.",
+        help: "이 사람이 사업부에서 맡은 역할입니다. \"리더\"는 일상 업무를 책임지고, \"대리\"는 그다음 책임자이며, 나머지는 모두 \"구성원\"입니다.",
         options: {
           member: "구성원",
           lead: "리더",
@@ -3464,6 +3464,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "주제",
         help: "알림 주제(예: task.assigned, collab.mention)"
       },
+      title: {
+        label: "제목",
+        help: "알림을 보낼 때의 제목입니다. 제목 없이 보낸 알림은 주제를 표시합니다."
+      },
       payload: {
         label: "페이로드",
         help: "채널로 전달되는 템플릿 입력(title/body/url/actor/source/…)"
@@ -3655,7 +3659,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "보낸 시각",
-        help: "상태가 \"sent\"로 바뀔 때 설정됩니다"
+        help: "메시지를 보낸 시각입니다. 보내기 전에는 비어 있습니다."
       },
       related_object: {
         label: "관련 객체",
@@ -3741,7 +3745,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "보낸 시각",
-        help: "상태가 \"sent\"로 바뀔 때 설정됩니다"
+        help: "메시지를 보낸 시각입니다. 보내기 전에는 비어 있습니다."
       },
       related_object: {
         label: "관련 객체",
@@ -3995,6 +3999,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "작업 실패 알림"
+      },
       run_again: {
         label: "다시 실행",
         confirmText: "{{ record.job_name }}을(를) 지금 다시 실행할까요? {{ record.started_at | datetime }}의 실행은 작업을 모두 끝내지 못했습니다. 현재 시점을 기준으로 실행되며, 그날의 작업을 소급하여 처리하지 않습니다. 날짜별로 레코드를 처리하는 플로는 이미 처리한 레코드를 건너뜁니다. 그 밖의 작업은 처음부터 다시 시작하므로, 실패 전에 한 일이 반복될 수 있습니다.",
@@ -4506,7 +4513,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "사용자",
-        help: "scope=user일 때의 소유 사용자이며, 그 외에는 null입니다."
+        help: "\"범위\"가 \"사용자\"일 때 이 설정이 속한 사용자입니다. 그 외에는 비어 있습니다."
       },
       value: {
         label: "값",
@@ -4970,7 +4977,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "상태",
-        help: "활성(`active`) 키는 플러그인 서명을 검증합니다. 취소됨(`revoked`) 키는 이름으로 거부되며 다시 활성화되지 않습니다.",
+        help: "\"활성\" 키는 플러그인 서명을 검증합니다. \"취소됨\" 키는 이름으로 거부되며 다시 활성화되지 않습니다.",
         options: {
           active: "활성",
           revoked: "취소됨"
@@ -5081,13 +5088,17 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "시드 키",
         help: "초기 데이터의 한 행을 식별하는 값입니다. 행을 찾을 때 쓴 필드와 값을 JSON으로 나타냅니다. 예: `[[\"name\",\"Acme\"]]`."
       },
+      record_id: {
+        label: "레코드 ID",
+        help: "시드 데이터가 만든 레코드입니다. 같은 키의 레코드가 이미 있었거나 이 정보를 기록하기 전에 넣은 레코드이면 비어 있습니다."
+      },
       organization_id: {
         label: "조직",
         help: "시드 행이 반영된 조직입니다. 조직을 삭제하면 해당 행도 삭제됩니다."
       },
       created_at: {
         label: "반영 시각",
-        help: "시드 로더가 이 조직에서 이 키를 처음 기록한 시각입니다."
+        help: "초기 데이터 로드가 이 조직에서 이 키의 레코드를 마지막으로 만든 시각 또는 이미 있던 레코드를 처음 찾은 시각입니다."
       }
     }
   },
@@ -5213,6 +5224,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           title: "아직 측정 단위 없음",
           message: "킬로그램(KGM), 개(H87) 같은 표준 단위는 이미 사용할 수 있습니다. 표준 단위에 없는 단위가 조직에 필요할 때만 여기에 추가하세요."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "표준 단위 소수 자릿수"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "소스",
-        help: "호출자가 부르는 소스 이름: 패키지의 소스는 NAMESPACE-NAME, 그 밖에는 이름 그대로."
+        help: "소스의 이름입니다. 검색어처럼 지식 소스를 입력해야 하는 곳에는 이 이름을 입력합니다."
       },
       source_label: {
         label: "소스 이름",
@@ -5560,7 +5576,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "지식 소스",
-        help: "단어가 적용되는 하나의 지식 소스이며 호출자가 부르는 이름으로 지정합니다: 패키지의 소스는 NAMESPACE-NAME, 그 외에는 이름만. 비어 있으면 배포의 모든 지식 소스입니다."
+        help: "단어가 적용되는 하나의 지식 소스이며, ‘지식 동기화 상태’의 ‘소스’에 표시되는 이름으로 지정합니다. 비어 있으면 배포의 모든 지식 소스입니다."
       },
       enabled: {
         label: "사용",
@@ -5590,7 +5606,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "지식 소스",
-            helpText: "패키지의 소스는 NAMESPACE-NAME, 그 외에는 이름만 씁니다. 지정하면 그 소스의 검색어가 적용되고 각 단어가 일치하는 구절 수를 그 소스에서 셉니다."
+            helpText: "‘지식 동기화 상태’의 ‘소스’에 표시되는 이름을 입력합니다. 지정하면 그 소스의 검색어가 적용되고 각 단어가 일치하는 구절 수를 그 소스에서 셉니다."
           }
         },
         resultDialog: {

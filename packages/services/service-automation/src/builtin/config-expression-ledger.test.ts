@@ -291,12 +291,13 @@ describe('configSchema ↔ expression-ledger reconciliation (#4027)', () => {
   it('every channel-required slot outside the predicate role is refused absent by flowNodeConfigRefusals (#20316)', () => {
     const requiredElsewhere = declaredEverywhere().filter((d) => d.required && d.role !== 'predicate');
     expect(requiredElsewhere.map(key).sort()).toEqual([
-      'loop.collection (value)', 'map.collection (value)', 'notify.recipients (value)',
+      'approval_reassign.to (value)', 'loop.collection (value)', 'map.collection (value)', 'notify.recipients (value)',
     ]);
     const WHOLE: Record<string, Record<string, unknown>> = {
       loop: { body: { nodes: [{ id: 'b', type: 'assignment', label: 'B' }], edges: [] } },
       map: { flowName: 'child_flow' },
       notify: { title: 'T' },
+      approval_reassign: { comment: 'C' },
     };
     for (const slot of requiredElsewhere) {
       const refusals = flowNodeConfigRefusals(slot.nodeType, WHOLE[slot.nodeType]);

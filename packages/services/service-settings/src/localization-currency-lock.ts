@@ -336,7 +336,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
       'It can change again only once no exchange rate is recorded and no record is stored in an object with a home-currency amount, the recycle bin included.',
     unread: (current, labels) =>
       `The default currency stays ${current} for now: ${labels} could not be read, so it cannot be told whether amounts are stored in it. Try again once the data can be read.`,
-    clearRates: 'Exchange rates, sample rows included, are deleted under Currency & Units → Exchange Rates.',
+    clearRates: 'Exchange rates, sample rows included, are deleted under Company Settings → Exchange Rates.',
     clearObjects:
       "An object's home-currency amount is declared by the app that defines the object. Once such amounts are stored, " +
       'uninstall that app together with its data to free the currency.',
@@ -372,7 +372,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
       '只有在不再有任何汇率记录，且带本位币金额的对象中不再存有任何记录（包括回收站）之后，才能修改。',
     unread: (current, labels) =>
       `默认货币暂时保持为 ${current}：无法读取${labels}，因此无法判断是否已有金额以该币种存储。请在数据可以读取后重试。`,
-    clearRates: '汇率记录（包括示例数据）可在「货币与单位 → 汇率」中删除。',
+    clearRates: '汇率记录（包括示例数据）可在「公司设置 → 汇率」中删除。',
     clearObjects:
       '对象的本位币金额由定义该对象的应用声明。一旦存有这类金额，需要将该应用连同其数据一起卸载，才能解除锁定。',
     sentenceGap: '',
@@ -403,7 +403,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
       '為替レートが 1 件もなく、基準通貨の金額を持つオブジェクトにレコードが 1 件も残っていない（ごみ箱を含む）場合にのみ変更できます。',
     unread: (current, labels) =>
       `既定の通貨は当面 ${current} のままです。${labels}を読み取れなかったため、この通貨で保存された金額があるかどうかを判断できません。データを読み取れるようになってから、もう一度お試しください。`,
-    clearRates: '為替レートは、サンプルデータも含めて「通貨と単位 → 為替レート」で削除できます。',
+    clearRates: '為替レートは、サンプルデータも含めて「会社設定 → 為替レート」で削除できます。',
     clearObjects:
       'オブジェクトの基準通貨の金額は、そのオブジェクトを定義するアプリが宣言しています。この金額が保存された後にロックを解除するには、そのアプリをデータごとアンインストールしてください。',
     sentenceGap: '',
@@ -439,7 +439,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
       'Solo podrá cambiarse cuando no quede ningún tipo de cambio ni ningún registro, tampoco en la papelera, en un objeto con importe en la moneda principal.',
     unread: (current, labels) =>
       `La moneda predeterminada sigue siendo ${current} por ahora: no se pudo leer ${labels}, así que no se sabe si hay importes guardados en ella. Inténtelo de nuevo cuando los datos puedan leerse.`,
-    clearRates: 'Los tipos de cambio, incluidos los de ejemplo, se eliminan en Monedas y unidades → Tipos de cambio.',
+    clearRates: 'Los tipos de cambio, incluidos los de ejemplo, se eliminan en Configuración de la empresa → Tipos de cambio.',
     clearObjects:
       'El importe en la moneda principal de un objeto lo declara la aplicación que define el objeto. Una vez guardados esos importes, desinstale esa aplicación junto con sus datos para liberar la moneda.',
     sentenceGap: ' ',
@@ -474,7 +474,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
       '只有在不再有任何匯率紀錄，且帶本位幣金額的物件中不再存有任何紀錄（包括資源回收筒）之後，才能修改。',
     unread: (current, labels) =>
       `預設貨幣暫時維持為 ${current}：無法讀取${labels}，因此無法判斷是否已有金額以該幣別儲存。請在資料可以讀取後重試。`,
-    clearRates: '匯率紀錄（包括範例資料）可在「貨幣與單位 → 匯率」中刪除。',
+    clearRates: '匯率紀錄（包括範例資料）可在「公司設定 → 匯率」中刪除。',
     clearObjects:
       '物件的本位幣金額由定義該物件的應用程式宣告。一旦存有這類金額，需要將該應用程式連同其資料一起解除安裝，才能解除鎖定。',
     sentenceGap: '',
@@ -508,7 +508,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
       'لا يمكن تغييرها مجددًا إلا عندما لا يبقى أي سعر صرف مسجّل ولا أي سجل، حتى في سلة المحذوفات، في كائن له مبلغ بالعملة الأساسية.',
     unread: (current, labels) =>
       `تبقى العملة الافتراضية ${current} في الوقت الحالي: تعذّرت قراءة ${labels}، لذا لا يمكن معرفة ما إذا كانت هناك مبالغ مخزّنة بها. أعد المحاولة عندما تصبح البيانات قابلة للقراءة.`,
-    clearRates: 'تُحذف أسعار الصرف، بما فيها أسعار الأمثلة، من العملات والوحدات → أسعار الصرف.',
+    clearRates: 'تُحذف أسعار الصرف، بما فيها أسعار الأمثلة، من إعدادات الشركة → أسعار الصرف.',
     clearObjects:
       'يعلن التطبيق الذي يعرّف الكائن عن مبلغه بالعملة الأساسية. وبعد تخزين هذه المبالغ، أزل تثبيت ذلك التطبيق مع بياناته لتحرير العملة.',
     sentenceGap: ' ',
@@ -545,7 +545,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
       'Elle ne pourra changer à nouveau qu’une fois qu’aucun taux de change n’est enregistré et qu’aucun enregistrement, corbeille comprise, ne subsiste dans un objet comportant un montant en devise principale.',
     unread: (current, labels) =>
       `La devise par défaut reste ${current} pour l’instant : ${labels} n’a pas pu être lu, on ne peut donc pas savoir si des montants y sont stockés. Réessayez lorsque les données seront lisibles.`,
-    clearRates: 'Les taux de change, exemples compris, se suppriment dans Devises et unités → Taux de change.',
+    clearRates: 'Les taux de change, exemples compris, se suppriment dans Paramètres de l’entreprise → Taux de change.',
     clearObjects:
       'Le montant en devise principale d’un objet est déclaré par l’application qui définit cet objet. Une fois de tels montants enregistrés, désinstallez cette application avec ses données pour libérer la devise.',
     sentenceGap: ' ',
@@ -584,7 +584,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
       'Ela só poderá ser alterada novamente quando não houver nenhuma taxa de câmbio registrada nem nenhum registro, inclusive na lixeira, em um objeto com valor na moeda principal.',
     unread: (current, labels) =>
       `A moeda padrão continua sendo ${current} por enquanto: não foi possível ler ${labels}, então não se sabe se há valores armazenados nela. Tente novamente quando os dados puderem ser lidos.`,
-    clearRates: 'As taxas de câmbio, inclusive as de exemplo, são excluídas em Moedas e unidades → Taxas de câmbio.',
+    clearRates: 'As taxas de câmbio, inclusive as de exemplo, são excluídas em Configurações da empresa → Taxas de câmbio.',
     clearObjects:
       'O valor na moeda principal de um objeto é declarado pelo aplicativo que define o objeto. Depois que esses valores são armazenados, desinstale esse aplicativo junto com os dados dele para liberar a moeda.',
     sentenceGap: ' ',
@@ -623,7 +623,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
       'Изменить её снова можно будет только тогда, когда не останется ни одного записанного обменного курса и ни одной записи, включая корзину, в объектах с суммой в базовой валюте.',
     unread: (current, labels) =>
       `Валюта по умолчанию пока остаётся ${current}: не удалось прочитать ${labels}, поэтому нельзя определить, хранятся ли в ней суммы. Повторите попытку, когда данные станут доступны для чтения.`,
-    clearRates: 'Обменные курсы, включая примеры, удаляются в разделе «Валюты и единицы → Курсы валют».',
+    clearRates: 'Обменные курсы, включая примеры, удаляются в разделе «Настройки компании → Курсы валют».',
     clearObjects:
       'Сумму в базовой валюте объявляет приложение, которое определяет объект. Если такие суммы уже сохранены, удалите это приложение вместе с его данными, чтобы снять блокировку.',
     sentenceGap: ' ',
@@ -660,7 +660,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
       'Sie kann erst wieder geändert werden, wenn kein Wechselkurs mehr erfasst ist und in keinem Objekt mit einem Betrag in der Hauswährung mehr ein Datensatz liegt, auch nicht im Papierkorb.',
     unread: (current, labels) =>
       `Die Standardwährung bleibt vorerst ${current}: ${labels} konnte nicht gelesen werden, daher lässt sich nicht feststellen, ob Beträge in ihr gespeichert sind. Versuchen Sie es erneut, sobald die Daten lesbar sind.`,
-    clearRates: 'Wechselkurse, auch Beispieldaten, löschen Sie unter Währungen & Einheiten → Wechselkurse.',
+    clearRates: 'Wechselkurse, auch Beispieldaten, löschen Sie unter Unternehmenseinstellungen → Wechselkurse.',
     clearObjects:
       'Den Betrag in der Hauswährung deklariert die App, die das Objekt definiert. Sind solche Beträge gespeichert, deinstallieren Sie diese App mitsamt ihren Daten, um die Währung freizugeben.',
     sentenceGap: ' ',
@@ -696,7 +696,7 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
       '기록된 환율이 하나도 없고 기본 통화 금액이 있는 오브젝트에 레코드가 휴지통을 포함해 하나도 남아 있지 않아야 다시 변경할 수 있습니다.',
     unread: (current, labels) =>
       `기본 통화는 당분간 ${current}(으)로 유지됩니다. ${labels}을(를) 읽을 수 없어 이 통화로 저장된 금액이 있는지 알 수 없습니다. 데이터를 읽을 수 있게 되면 다시 시도하세요.`,
-    clearRates: '예시 데이터를 포함한 환율은 "통화 및 단위 → 환율"에서 삭제할 수 있습니다.',
+    clearRates: '예시 데이터를 포함한 환율은 "회사 설정 → 환율"에서 삭제할 수 있습니다.',
     clearObjects:
       '오브젝트의 기본 통화 금액은 그 오브젝트를 정의하는 앱이 선언합니다. 이러한 금액이 저장된 뒤에는 해당 앱을 데이터와 함께 제거해야 잠금이 해제됩니다.',
     sentenceGap: ' ',

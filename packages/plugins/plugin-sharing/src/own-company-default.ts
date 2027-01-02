@@ -19,8 +19,6 @@
  *    this way, the people of the group's top included.
  *  - An organization with fewer than two companies has nothing to keep apart:
  *    own company is everyone there, an agent acting for one of them included.
- *  - A request that reads several organizations (posture `group`) judges each
- *    record by its own.
  *  - An external member and a guest get nothing by it, however many companies
  *    there are.
  *
@@ -61,18 +59,16 @@ export type OwnCompanyReach = CompanyReach | 'every' | null;
 /** What the arm reads of the service it belongs to, each read live. */
 export interface OwnCompanyHost {
   readonly engine: PostCompaniesEngine & { readonly writeEpoch?: { readonly current: number } };
-  readonly tenancy?: () => { readonly posture?: unknown; defaultOrgId?(): Promise<string | null> } | null | undefined;
+  readonly tenancy?: () => { defaultOrgId?(): Promise<string | null> } | null | undefined;
   readonly logger?: { warn?: (message: string, meta?: Record<string, unknown>) => void };
 }
 
 const text = (value: unknown): string | null => (value === undefined || value === null || value === '' ? null : String(value));
 
-/** The person's companies in every organization the request reads. */
+/** The person's companies in the organization the request reads. */
 interface Membership {
   readonly companies: readonly string[];
-  /** The organizations with fewer than two companies. */
-  readonly whole: readonly string[];
-  /** Is that every organization the request reads? */
+  /** Has that organization fewer than two companies? */
   readonly every: boolean;
 }
 
@@ -116,18 +112,14 @@ export class OwnCompanyDefault {
     if (membership.every) return 'every';
     // A transfer rests on another right than being of the record's company.
     const companies = withheld === 'transfer' && opClass === 'write' ? [] : membership.companies;
-    const reach: CompanyReach = {
-      companies,
-      withoutCompany: false,
-      // A company's id is of one organization, so the marks need no organization beside them.
-      ...(membership.whole.length > 0 && recordsNameAnOrganization(schema) ? { wholeOrganizations: membership.whole } : {}),
-    };
+    // A company's id is of one organization, so the marks need no organization beside them.
+    const reach: CompanyReach = { companies, withoutCompany: false };
     return reachesNoCompany(reach) ? null : reach;
   }
 
   private membershipOf(userId: string, context: ExecutionContext): Promise<Membership | null> {
-    const organizations = this.organizationsRead(context);
-    const key = JSON.stringify([userId, organizations]);
+    const active = text(context.tenantId);
+    const key = JSON.stringify([userId, active]);
     const epoch = this.host.engine.writeEpoch?.current;
     // The list of set addresses is one object per resolution of a person's grants, and survives the copies
     // of a context that one operation makes.
@@ -135,7 +127,7 @@ export class OwnCompanyDefault {
     const known = this.memo.get(anchor);
     // Without an epoch nothing says when a unit changed, so nothing is kept.
     if (known && epoch !== undefined && known.epoch === epoch && known.key === key) return known.answer;
-    const answer = this.read(userId, organizations).catch((error: unknown) => {
+    const answer = this.read(userId, active).catch((error: unknown) => {
       this.host.logger?.warn?.(
         '[sharing] the companies a person belongs to could not be read, so a default visibility of "own company" adds no records to this request',
         { userId, error: error instanceof Error ? error.message : String(error) },
@@ -146,26 +138,13 @@ export class OwnCompanyDefault {
     return answer;
   }
 
-  /** The active organization first (`null` where the request names none), then the others a `group` request reads. */
-  private organizationsRead(context: ExecutionContext): (string | null)[] {
-    const active = text(context.tenantId);
-    let posture: unknown;
-    try { posture = this.host.tenancy?.()?.posture; } catch { posture = undefined; }
-    const accessible = posture === 'group' && Array.isArray(context.accessible_org_ids) ? context.accessible_org_ids : [];
-    const others = [...new Set(accessible.map(text))].filter((id): id is string => id !== null && id !== active).sort();
-    return [active, ...others];
-  }
-
-  private async read(userId: string, organizations: readonly (string | null)[]): Promise<Membership> {
+  private async read(userId: string, active: string | null): Promise<Membership> {
     // A request that names no organization in an installation with one is that organization's.
-    const named = organizations[0] ?? await this.onlyOrganization();
-    const read = [...new Set([named, ...organizations.slice(1)])];
-    const answers = await Promise.all(read.map((organizationId) =>
-      resolvePostCompanies(this.host.engine, { userId, organizationId, posts: [{ unit: null }] })));
+    const organizationId = active ?? await this.onlyOrganization();
+    const answer = await resolvePostCompanies(this.host.engine, { userId, organizationId, posts: [{ unit: null }] });
     return {
-      companies: [...new Set(answers.flatMap((answer) => [...answer.reach({ unit: null }).companies]))].sort(),
-      whole: read.filter((id, i): id is string => id !== null && answers[i]!.fewerThanTwoCompanies).sort(),
-      every: answers.every(({ fewerThanTwoCompanies }) => fewerThanTwoCompanies),
+      companies: [...new Set(answer.reach({ unit: null }).companies)].sort(),
+      every: answer.fewerThanTwoCompanies,
     };
   }
 

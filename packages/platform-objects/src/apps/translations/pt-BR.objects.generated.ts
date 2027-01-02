@@ -1438,11 +1438,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "Função na unidade de negócios",
-        help: "`lead` é o responsável no dia a dia; `deputy` pode substituir o responsável no roteamento de aprovações.",
+        help: "O que esta pessoa faz na unidade de negócios. \"Líder\" a dirige no dia a dia, \"Substituto\" é a segunda pessoa no comando e \"Membro\" são todas as outras.",
         options: {
-          member: "membro",
-          lead: "líder",
-          deputy: "substituto"
+          member: "Membro",
+          lead: "Líder",
+          deputy: "Substituto"
         }
       },
       is_primary: {
@@ -3464,6 +3464,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Tópico",
         help: "Tópico da notificação, por exemplo task.assigned, collab.mention"
       },
+      title: {
+        label: "Título",
+        help: "O título com que a notificação foi enviada, ou o tópico dela quando foi enviada sem título."
+      },
       payload: {
         label: "Conteúdo",
         help: "Entradas do modelo levadas aos canais (title/body/url/actor/source/…)"
@@ -3655,7 +3659,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Enviado em",
-        help: "Definido quando o status muda para \"sent\""
+        help: "Quando a mensagem foi enviada. Vazio até então."
       },
       related_object: {
         label: "Objeto relacionado",
@@ -3741,7 +3745,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Enviado em",
-        help: "Definido quando o status muda para \"sent\""
+        help: "Quando a mensagem foi enviada. Vazio até então."
       },
       related_object: {
         label: "Objeto relacionado",
@@ -3995,6 +3999,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Tarefas com falha"
+      },
       run_again: {
         label: "Executar novamente",
         confirmText: "Executar {{ record.job_name }} novamente agora? A execução de {{ record.started_at | datetime }} não fez todo o trabalho. Ela usa a data de agora, não a do dia daquela execução. Um fluxo que percorre registros por data deixa de fora os que já processou. Qualquer outra tarefa começa do início, então pode repetir o que fez antes de falhar.",
@@ -4506,7 +4513,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "Usuário",
-        help: "Usuário proprietário quando scope=user; nulo caso contrário."
+        help: "O usuário a quem esta configuração pertence, quando \"Escopo\" é \"Usuário\". Vazio caso contrário."
       },
       value: {
         label: "Valor",
@@ -4970,7 +4977,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "Chaves ativas (`active`) verificam assinaturas de plugins; uma chave revogada (`revoked`) é recusada pelo nome e nunca é reativada.",
+        help: "Chaves com status \"Ativa\" verificam assinaturas de plugins. Uma chave com status \"Revogada\" é recusada pelo nome e nunca é reativada.",
         options: {
           active: "Ativa",
           revoked: "Revogada"
@@ -5081,13 +5088,17 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Chave de seed",
         help: "Identifica uma linha dos dados iniciais: os campos usados para encontrá-la e seus valores, em JSON, por exemplo `[[\"name\",\"Acme\"]]`."
       },
+      record_id: {
+        label: "ID do registro",
+        help: "O registro que os dados iniciais criaram. Vazio quando já havia um registro com a mesma chave ou quando ele foi carregado antes de esta informação ser guardada."
+      },
       organization_id: {
         label: "Organização",
         help: "A organização em que a linha de seed foi carregada. Excluir a organização exclui suas linhas."
       },
       created_at: {
         label: "Carregada em",
-        help: "Quando o carregador de seed registrou esta chave pela primeira vez nesta organização."
+        help: "Quando um carregamento dos dados iniciais criou pela última vez o registro desta chave nesta organização, ou o encontrou ali pela primeira vez."
       }
     }
   },
@@ -5213,6 +5224,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           title: "Nenhuma unidade de medida ainda",
           message: "Unidades padrão como quilograma (KGM) e peça (H87) já estão disponíveis. Adicione uma unidade aqui apenas quando a sua organização precisar de uma que elas não cubram."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Casas decimais das unidades padrão"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Fonte",
-        help: "A fonte como os chamadores a nomeiam: NAMESPACE-NAME para a fonte de um pacote; caso contrário, o nome simples."
+        help: "O nome da fonte: é ele que se informa onde uma fonte de conhecimento é pedida, por exemplo em um termo de pesquisa."
       },
       source_label: {
         label: "Nome da fonte",
@@ -5560,7 +5576,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Fonte de conhecimento",
-        help: "A única fonte de conhecimento à qual o termo se aplica, como quem a chama a nomeia: NAMESPACE-NAME para a fonte de um pacote, o nome simples caso contrário. Vazio: todas as fontes de conhecimento da implantação."
+        help: "A única fonte de conhecimento à qual o termo se aplica, pelo nome mostrado no campo “Fonte” de Status de sincronização do conhecimento. Vazio: todas as fontes de conhecimento da implantação."
       },
       enabled: {
         label: "Habilitado",
@@ -5590,7 +5606,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Fonte de conhecimento",
-            helpText: "NAMESPACE-NAME para a fonte de um pacote; caso contrário, o nome simples. Informada, seus próprios termos de pesquisa se aplicam e os trechos de cada termo são contados nela."
+            helpText: "O nome mostrado no campo “Fonte” de Status de sincronização do conhecimento. Se informado, os termos de pesquisa próprios dessa fonte se aplicam e os trechos de cada termo são contados nela."
           }
         },
         resultDialog: {

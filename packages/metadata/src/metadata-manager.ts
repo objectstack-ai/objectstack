@@ -4375,6 +4375,11 @@ export class MetadataManager implements IMetadataService {
             for (const item of items) gathered.push({ item: this.servedLoaderBody(loader, item), loader });
             this.reportLoaderReadRecovered(loader.contract.name);
         } catch (e) {
+            // PROPAGATE, as `list()` and `listNames()` do: two files that name
+            // one item are an authoring error, not an outage. Absorbed here it
+            // answered without every item this loader holds, and the log line
+            // sent the author to a datasource.
+            if (isAmbiguousMetadataStemError(e)) throw e;
             // [#5108] Same seam, same verdict as `list()` — see
             // {@link reportLoaderReadFailure}. Two adjacent plural reads
             // reporting one storage outage at two different levels is how the
@@ -4476,6 +4481,8 @@ export class MetadataManager implements IMetadataService {
         await this.admitKeyedLoaderItems<T>(loader, type, items, options);
         this.reportLoaderReadRecovered(loader.contract.name);
       } catch (e) {
+        // An ambiguous name is an authoring error: re-raised, as in `loadMany`.
+        if (isAmbiguousMetadataStemError(e)) throw e;
         // Same seam, same verdict as `loadMany` and `list()`.
         this.reportLoaderReadFailure(loader.contract.name, type, e);
       }
@@ -4511,6 +4518,7 @@ export class MetadataManager implements IMetadataService {
         }
         this.reportLoaderReadRecovered(loader.contract.name);
       } catch (e) {
+        if (isAmbiguousMetadataStemError(e)) throw e; // as in `loadMany`
         this.reportLoaderReadFailure(loader.contract.name, type, e);
       }
     }

@@ -232,6 +232,19 @@ describe('#22450 — a door-started run carries its locale into a resumed leg', 
         expect(resumed.refusalMessage).toBe('已拒绝:Acme Corp 是已确认的重复记录');
     });
 
+    it('a resume sent in another language: the run\'s record keeps the sentence its sender was told', async () => {
+        const { engine } = engineWith(i18nWith({ 'zh-CN': REVIEW_ZH }));
+        installBuiltinNodes(engine, { logger: createTestLogger(), getService: () => undefined } as never);
+        engine.registerFlow('review', reviewFlow() as never);
+        const paused = await engine.execute('review', doorContext('en'));
+
+        const resumed = await engine.resume(paused.runId!, { variables: { ok: true }, locale: 'zh-CN' });
+
+        const told = '已拒绝:Acme Corp 是已确认的重复记录';
+        expect(resumed).toMatchObject({ status: 'refused', refusalMessage: told });
+        expect(await engine.getRun(paused.runId!)).toMatchObject({ status: 'refused', refusalMessage: told });
+    });
+
     it('a cold resume — a second engine over the same store — reads the locale persisted with the run', async () => {
         const i18n = i18nWith({ 'zh-CN': REVIEW_ZH });
         const first = engineWith(i18n);

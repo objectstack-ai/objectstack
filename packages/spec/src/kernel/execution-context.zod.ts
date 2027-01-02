@@ -226,7 +226,9 @@ export const ExecutionContextSchema = lazySchema(() => z.object({
   /**
    * Active locale (BCP-47, e.g. `en-US`). The request's own `Accept-Language`
    * wins (its highest-priority tag, `preferredLocaleFromHeader`); without one,
-   * it is resolved from the `localization` settings alongside `timezone`. The
+   * it is resolved from the `localization` settings alongside `timezone`, and
+   * where nobody set a language there, it is the app's declared
+   * `i18n.defaultLocale` before the platform's built-in `en-US`. The
    * precedence lives in the shared assembler (`assembleExecutionContextOrGuest`
    * in `@objectstack/core`), so the REST and MCP faces cannot disagree. Unset
    * for an anonymous caller.
@@ -238,7 +240,8 @@ export const ExecutionContextSchema = lazySchema(() => z.object({
 
   /**
    * The workspace default locale alone (BCP-47), resolved from the
-   * `localization` settings: the value `locale` falls back to when the request
+   * `localization` settings (else, for a request that names no language, the
+   * app's declared default): the value `locale` falls back to when the request
    * names none. `locale` is the fold of the two, so once a request names a
    * locale the workspace default is gone from it; a producer of user-facing
    * text needs it as the second rung of its ladder (the request's locale, else

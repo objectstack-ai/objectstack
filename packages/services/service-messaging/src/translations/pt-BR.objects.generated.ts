@@ -155,6 +155,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Chave de resumo",
         help: "Chave de agrupamento recipient|channel|window para entregas em lote (resumo); null para envios normais."
       },
+      title: {
+        label: "Título da notificação",
+        help: "O título com que a notificação foi enviada, ou o tópico dela quando foi enviada sem título."
+      },
       payload: {
         label: "Carga útil",
         help: "Instantâneo do conteúdo renderizado da notificação para o envio."

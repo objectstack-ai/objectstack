@@ -9,7 +9,7 @@
       "title": "The first-run authoring loop closes: package → object → record → app → publish → end-user, zero code, zero restarts",
       "since": "v16",
       "status": "active",
-      "revision": 20,
+      "revision": 21,
       "priority": "P0",
       "surface": "mixed",
       "personas": ["admin (seeded admin@objectos.ai)", "end user (same account driving the published app)"],
@@ -27,20 +27,20 @@
       },
       "steps": [
         "boot the showcase example (objectstack dev --ui --seed-admin -p <port> -d file:/tmp/<run>/data.db), sign in as admin@objectos.ai/admin123, and note the boot timestamp in the server log (the zero-restart clause reads it later). Run steps[0] to [8] once per locale leg (fixtures.requires[0]): the en leg, then the zh-CN leg, each switched with the avatar-menu language switcher right after sign-in",
-        "the app switcher (the sidebar's app menu) → Add app → 'New blank app' (新建空白应用) opens a dialog over the page you are on that asks for a name and nothing else (#42543); open it, read it and cancel. The full New package form, which this item needs because the later steps name an id and a namespace, is in Studio's package switcher (New package) and in Setup → Installed Apps. There is no Home build chip on this path: the platform home page is retired from 768 px up (objectstack#36732), and objectstack#36908 took 'Build with AI' off that menu. Create a NEW writable package in the full form (维修中心 / com.example.repairs, namespace repairs), leaving 'Also create an app' unticked: steps[5] creates the app. Type the identifier yourself: since #29734 a Chinese display name derives its id through pinyin (维修中心 gives com.ORG.weixiu-zhongxin, deriveCreatePackageId in ui/packages/app-shell/src/views/metadata-admin/PackageFormDialog.tsx), which is not the id the later steps name, and the namespace derives from the id you type. A sign-in without Setup access (setup.access + manage_platform_settings) is sent to Studio's All metadata area instead, which creates no package; use the dev admin. The create lands in Studio on the new package's Overview (/_console/studio/com.example.repairs/overview, QA runs #41870 and #41871, at ce0c0e20; QA run #38417, at ff69bcab, read …/metadata/object before the in-place dialog); open its objects from there",
+        "the app switcher (the sidebar's app menu) → Add app → 'New blank app' (新建空白应用) opens a dialog over the page you are on that asks for a name and nothing else (#42543); open it, read it and cancel. The full New package form, which this item needs because the later steps name an id and a namespace, is in Studio's package switcher (New package) and in Setup → Installed Apps. There is no Home build chip on this path: the platform home page is retired from 768 px up (objectstack#36732), and objectstack#36908 took 'Build with AI' off that menu. Create a NEW writable package in the full form (维修中心 / com.example.repairs, namespace repairs), unticking 'Also create an app', which is ticked by default: steps[5] creates the app. Type the identifier yourself: since #29734 a Chinese display name derives its id through pinyin (维修中心 gives com.ORG.weixiu-zhongxin, deriveCreatePackageId in ui/packages/app-shell/src/views/metadata-admin/PackageFormDialog.tsx), which is not the id the later steps name, and the namespace derives from the id you type. A sign-in without Setup access (setup.access + manage_platform_settings) is sent to Studio's All metadata area instead, which creates no package; use the dev admin. The create lands in Studio on the new package's Overview (/_console/studio/com.example.repairs/overview, QA runs #41870 and #41871, at ce0c0e20; QA run #38417, at ff69bcab, read …/metadata/object before the in-place dialog); open its objects from there",
         "in App Studio's left menu, New object 'Repair Ticket' (the identifier auto-suggests repair_ticket from the display name, and the dialog PREFIXES it with the package namespace, so the object is named repairs_repair_ticket — the name every later step and clause uses, framework#2694). The dialog also carries an OWD (sharing model) choice, pre-selected to the platform's recommended baseline: confirm or change it, then click 'Create' (创建), the dialog's confirm (engine.studio.createLive), which writes the object as a draft and publishes it at once, a PUT …?mode=draft followed by POST …/publish (ui/packages/app-shell/src/views/metadata-admin/MetadataListCreateDialog.tsx, publishSavedItem); the dialog has no 'Save as draft' confirm any more. Then add a picklist field Status with 3 values. The object opens on its own tabs, Records / Field layout (字段布局) / Advanced / … (engine.studio.data.tab.*; there is no menu entry named Data pillar); Add field is the Field layout tab's button (the Records grid's add-column header carries it too). Each option's stored value derives from its label as you type it — 'In Repair' stores in_repair (ui/packages/app-shell/src/views/metadata-admin/inspectors/ObjectFieldInspector.tsx OptionsEditor) — so overwrite the value wherever the run wants a different one (a short code such as wip), and note the three stored values: acceptance[1] and acceptance[2] read them. The designer does not autosave: the page's Save, drawn in the item header while an edit is unsaved, writes each edited item's draft and then that item's own publish (ui/packages/app-shell/src/views/studio-design/studioSaveBar.tsx), and it refuses, naming what is missing, while a picklist field has no option; so add the field, fill its options, then press Save",
         "confirm what is live. On this path nothing is left to publish: the object dialog's Create and the page's Save each publish the item they write, so there is no Changes panel and no 'Publish all' review sheet to drive (QA run #38417, at ff69bcab, met neither). Read the publish from the server, never from a toast: steps[7]'s GET /api/v1/meta/object/repairs_repair_ticket serves the object with its Status options",
         "create a record in the runtime-faithful Records grid with a Status value chosen",
         "create the app 'Repair Center': App Studio's Application → New opens the generic metadata form (Name / Label / Description / Active / Is Default), which has no 'Add this package's objects as menu items' option, so the app is born with an empty navigation and its save answers the advisory app-navigation-empty. Active is on by default (the App schema's active defaults to true, packages/spec/src/ui/app.zod.ts; QA runs #41870 and #41871, at ce0c0e20 found it on, where QA run #38417 found it off): confirm it is on, and save. The form's Save button is titled 'Save (⌘S)' (ui/packages/app-shell/src/views/metadata-admin/ResourceEditPage.tsx), so a locator matching the exact name 'Save' can miss it; then wire the entry by hand in the app's Preview → 'Add nav item' (engine.inspector.add.nav), type Object → Repair Ticket, and save again: that publish carries a navigation entry bound to repairs_repair_ticket",
         "open the app switcher (the sidebar's app menu): it must list Repair Center beside Showcase and Setup (on a desktop the platform home page and its launcher are retired, objectstack#36732, so the switcher is where a new app shows); open it and drive the end-user list (/_console/apps/com.example.repairs/repairs_repair_ticket)",
         "verify server truth after each publish: GET /api/v1/meta/object/repairs_repair_ticket, GET /api/v1/data/repairs_repair_ticket, GET /api/v1/meta/app?id=<the new app NAME, e.g. repair_center> — ?id= matches the App document name, NOT the package id com.example.repairs; fetch /api/v1/meta/app with no query first to read the name the wizard actually minted",
-        "negative probe: on the READ-ONLY com.example.showcase package no gesture writes into the base — New Object is offered there, but it creates in the base's customization pair (com.example.showcase.custom, ADR-0146 D3; ui/packages/app-shell/src/views/studio-design/StudioMetadataArea.tsx pairCreate), and a packaged object's designer saves nothing into the base — so the probe is a FORGED request: send the authoring write the gesture would have made straight to the metadata write door against that package, and capture the server response (QA run #21056 read 422 WRITABLE_PACKAGE_REQUIRED and 403 ITEM_LOCKED)"
+        "negative probe: on the READ-ONLY com.example.showcase package no gesture writes into the base — New Object is offered there, but it creates in the base's customization pair (com.example.showcase.custom, ADR-0146 D3; ui/packages/app-shell/src/views/studio-design/StudioMetadataArea.tsx pairCreate), and a packaged object's designer saves nothing into the base — so the probe is a FORGED request: send the authoring write the gesture would have made straight to the metadata write door against that package, with a body the door would otherwise accept (an object body declares sharingModel, or the security-owd-unset rule refuses it first), and capture the server response (QA run #21056 read 422 WRITABLE_PACKAGE_REQUIRED and 403 ITEM_LOCKED)"
       ],
       "acceptance": [
         {
           "clause": "package create round-trips and the package switcher lists the new writable package without a page reload",
           "oracle": "network",
-          "verify": "the create POST succeeds and the switcher shows the package in the same session. Drive it by hand: create the package through the switcher's New package dialog (testids studio-pkg-chip, package-form-id-input and package-form-submit, declared in ui/packages/app-shell, PackageSwitcher.tsx and PackageFormDialog.tsx), and confirm that the surface moved into the new package and that the switcher lists it by name with no reload. No pin covers it: the e2e test F1 that did was retired by #36501. Note the new-package wizard's own state, objectui#11327",
+          "verify": "the create POST succeeds and the switcher shows the package in the same session. Drive it by hand: create the package through the switcher's New package dialog (testids studio-pkg-switcher, package-form-id-input and package-form-submit, declared in ui/packages/app-shell, StudioPackageSwitcher.tsx and PackageFormDialog.tsx), and confirm that the surface moved into the new package and that the switcher lists it by name with no reload. No pin covers it: the e2e test F1 that did was retired by #36501. Note the new-package wizard's own state, objectui#11327",
           "evidence": "the create request/response + switcher screenshot"
         },
         {
@@ -121,7 +121,8 @@
           "date": "2026-12-22",
           "change": "steps[1]: New blank app opens a dialog that asks for a name only (#42543), so the package with an id and a namespace of the run's choosing is created from the full New package form, in Studio's package switcher or Setup → Installed Apps. QA records #42725 and #42740 met it. acceptance[0].verify: the e2e test F1 it cited was retired by #36501, so the clause is driven by hand. QA record #42827 read it. Not re-run",
           "ref": "#42853"
-        }
+        },
+        { "revision": 21, "date": "2027-01-01", "change": "acceptance[0], steps[1], steps[8]: the package switcher's test id is studio-pkg-switcher; 'Also create an app' starts ticked; the forged object declares sharingModel, so that the package refusal is the one read. Read in ui/packages/app-shell/src/views/studio-design/StudioPackageSwitcher.tsx and ui/packages/app-shell/src/views/metadata-admin/PackageFormDialog.tsx. Not re-run.", "ref": "#46637" }
       ]
     },
     {
@@ -486,7 +487,7 @@
       "title": "Metadata draft→publish lifecycle: drafts staged not served, publish flips visibility atomically, conflicts and invalid drafts refused, and the history/audit/diff/rollback forensics tell the truth",
       "since": "v16",
       "status": "active",
-      "revision": 17,
+      "revision": 18,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["admin (authors drafts)", "end user (must not see drafts)"],
@@ -554,7 +555,7 @@
           "evidence": "the refused publish + follow-up GET"
         },
         {
-          "clause": "Studio chrome tells the truth: the item header's 'Unpublished draft' chip and the pending-count pill on the left menu's Overview entry while pending, cleared after publish",
+          "clause": "Studio chrome tells the truth: the item header's draft chip ('Unpublished draft · N pending' on the generic item page, where N counts this item's changed keys; 'Draft · N unpublished' where the header reads the package's ledger, and there N is the package's pending count: ui/packages/app-shell/src/views/studio-design/studioItemDraftStatus.ts) and the pending-count pill on the left menu's Overview entry while pending, cleared after publish",
           "oracle": "screenshot",
           "verify": "for a draft staged in a writable package (an env-wide draft is counted in no package scope, so it shows no pill): the draft chip and the pill visible pre-publish, both gone post-publish and after a reload. A publish made outside Studio (the REST publish of steps[3]) shows in an open Studio tab without a reload: at once on switching back to the tab, or within the poll interval while the tab stays visible (ui/packages/app-shell/src/preview/usePendingDrafts.ts#PENDING_DRAFTS_POLL_MS); Studio's own 'Publish all' — on the Overview's Pending tab (draft-changes-publish), which releases every pending draft of the package together — clears them at once (QA run #24604) (the audit found this model 'reads consistently everywhere')",
           "evidence": "before/after Studio screenshots"
@@ -634,7 +635,8 @@
           "date": "2026-12-22",
           "change": "fixtures.requires[0] and steps[0]: the dashboard is drafted into the writable package steps[2] and steps[6] already use, from the first save. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), so the package-less, env-wide draft steps[2] spoke of cannot be made. Not re-run",
           "ref": "#42853"
-        }
+        },
+        { "revision": 18, "date": "2027-01-01", "change": "acceptance[6]: names both wordings of the draft chip and what each counts. Read in ui/packages/app-shell/src/views/metadata-admin/ResourceEditPage.tsx and ui/packages/app-shell/src/views/studio-design/studioItemDraftStatus.ts. Not re-run.", "ref": "#46637" }
       ]
     },
     {
@@ -1036,14 +1038,14 @@
       "title": "Permission-matrix editor UX: field-filter + bulk apply to EXACTLY the visible fields, and the Bulk column never clips at narrow widths",
       "since": "v16",
       "status": "active",
-      "revision": 15,
+      "revision": 16,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["admin"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "a writable permission set to edit in the Permission Matrix editor (one no package holds, on the cross-package item page) — a read-only source-loaded set can be opened to verify the read-only gate but not to exercise bulk writes",
+          "a writable permission set to edit in the Permission Matrix editor (one no package holds, on the cross-package item page). No door makes such a set any more: a PUT that names no package answers 422 WRITABLE_PACKAGE_REQUIRED, so plant its sys_metadata row on a file database before the boot, or record the clauses that need it blocked(fixture) — a read-only source-loaded set can be opened to verify the read-only gate but not to exercise bulk writes",
           "an object with MORE THAN 6 fields to expand in the matrix, so the field sub-table's filter renders (FieldsSubTable shows the filter only when fields.length > 6) — a stock showcase object with a wide field set (showcase_account / showcase_invoice) on the environment door, for a set no package holds (a package's set opens on its Access page, which draws no matrix)",
           "a narrow viewport for the Bulk-column clip check (B3)",
           "the objects the set is edited over are PUBLISHED before it is opened"
@@ -1059,7 +1061,7 @@
         "on a different filtered set click 'Read-only all' (perm.field.bulk.readable) → it revokes write on the visible fields only; click 'Clear' → it drops the explicit overrides so the visible fields fall back to the object's grant (drawn as data-field-rule=\"inherited\": readable, and editable too where the object grants edit; FieldRuleBox in PermissionMatrixEditor.tsx)",
         "Save; GET /api/v1/meta/permission/<name> (or the package draft read) and assert the fields map (keyed `${object}.${field}`) carries overrides for ONLY the fields that were visible when each bulk fired — never a filter-hidden field",
         "B3 clip: shrink the viewport to a narrow width; the matrix keeps its floor (min-w-[1304px]) and its overflow-auto container SCROLLS horizontally. The bulk control of each row stays reachable, not clipped off the right edge",
-        "read-only gate: open a read-only package/type set; confirm Save is hidden, every checkbox is disabled, the field sub-table's bulk buttons (Read-only all / Write all / Clear) are ABSENT — FieldsSubTable renders them only while the set is writable — and the object row's Read / CRUD / All / None, which Studio shows only on the row under the pointer or with keyboard focus, are disabled when they show; the read-only badge names package-vs-type as the reason",
+        "read-only gate: open a read-only package/type set; confirm Save is hidden, every checkbox is disabled, the field sub-table's bulk buttons (Read-only all / Write all / Clear) are ABSENT — FieldsSubTable renders them only while the set is writable — and the object row's Read / CRUD / All / None, which Studio shows only on the row under the pointer or with keyboard focus, are disabled when they show; the page says why it is read-only: on a packaged set's Access page that is the line [data-testid=studio-access-read-only], in the matrix editor itself the read-only badge",
         "the grant→access flip (a flipped verb actually changing a persona's API access) is access-security.permission-matrix-edit-loop — cite a pass there; this item does NOT re-prove that a saved grant changes access",
         "B5 field boxes under a sideways scroll: at a pane narrower than the matrix floor (a 1000 px pane, and a narrower one), expand an object, scroll the matrix container right in steps (0, 80, 200 px and its far end); at each offset read document.elementFromPoint at the centre of every field row's Read and Edit box, and at the field name"
       ],
@@ -1095,9 +1097,9 @@
           "evidence": "the narrow-viewport screenshot(s) before and after the scroll + the scrollWidth / clientWidth reading"
         },
         {
-          "clause": "the read-only gate holds: a read-only set hides Save, offers no field bulk at all and no operating object-row bulk, and disables every checkbox; the read-only badge names WHICH gate holds",
+          "clause": "the read-only gate holds: a read-only set hides Save, offers no field bulk at all and no operating object-row bulk, and disables every checkbox; the read-only line or badge names WHICH gate holds",
           "oracle": "screenshot",
-          "verify": "on the read-only set Save is absent, every checkbox is disabled, the field bulk buttons (Read-only all / Write all / Clear) are absent — not merely disabled (PermissionMatrixEditor.tsx FieldsSubTable renders them only while writable) — and an operating bulk control is the FAIL. The badge names the gate that holds; the console distinguishes FOUR (objectui PermissionMatrixEditor.tsx at the pin): the package gate (engine.studio.pkg.readonly — Studio on a read-only package), the artifact gate (perm.readOnly.artifact, 'Read-only (this set is provided by a code package)' — a set a code package ships, in the metadata admin), the wall (perm.readOnly.walled — the security catalog under isolated/group tenancy) and the type gate (perm.readOnly — a type with no runtime write channel). On a stock boot only the package and artifact gates are reachable — the wall needs a walled tenancy posture and the type gate a permission type with no write channel, which stock does not have — so score those two on the packaged showcase_contributor set (Studio Access and the metadata admin) and record the other two as not reachable on stock. A badge that blames the wrong gate is the FAIL",
+          "verify": "on the read-only set Save is absent, every checkbox is disabled, the field bulk buttons (Read-only all / Write all / Clear) are absent — not merely disabled (PermissionMatrixEditor.tsx FieldsSubTable renders them only while writable) — and an operating bulk control is the FAIL. The reason names the gate that holds. On the packaged showcase_contributor set, which opens on Studio's Access page, it is the line [data-testid=studio-access-read-only] with data-reason=\"code\", 'This package is declared in code and is read-only here. Change it in the code.' (ui/packages/app-shell/src/views/studio-design/access/StudioAccessSetsSection.tsx#StudioAccessReadOnlyLine), and no Read-only badge is drawn there: score the live half on that line. The matrix editor's own badge distinguishes FOUR gates (objectui PermissionMatrixEditor.tsx at the pin): the package gate (engine.studio.pkg.readonly — Studio on a read-only package), the artifact gate (perm.readOnly.artifact, 'Read-only (this set is provided by a code package)' — a set a code package ships, in the metadata admin), the wall (perm.readOnly.walled — the security catalog under isolated/group tenancy) and the type gate (perm.readOnly — a type with no runtime write channel). On a stock boot none of the four is reachable live: the package and the artifact gate need a packaged set in this editor, while every address of one, the cross-package address included, lands on the set's Access page; the wall needs a walled tenancy posture and the type gate a permission type with no write channel, which stock does not have. Cite PermissionMatrixEditor.readonly.test.tsx for the package gate and PermissionMatrixEditor.artifactTier.test.tsx for the artifact gate, and record the other two as not reachable on stock. A line or a badge that blames the wrong gate is the FAIL",
           "evidence": "the read-only screenshot"
         },
         {
@@ -1196,7 +1198,8 @@
           "change": "acceptance[4], negative[1], steps[2], steps[3] and steps[5]: the matrix has two renderings. Studio's folds below 1304 px of pane (ui/packages/app-shell/src/views/metadata-admin/permissionMatrixFold.ts, #35061 / #36744: four CRUD boxes, a More permissions row and one pinned Bulk menu), so it fits a 700 px pane and scrolls only below that; the item page's keeps the 1304 px floor and scrolls. Write all adds no rule for a field that already reads and edits (#26597), so the bulk check starts with Read-only all. QA record #42812 read it at 1184, 744, 700 and 480 px. Not re-run",
           "ref": "#42853"
         },
-        { "revision": 15, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. The matrix is the editor of a set no package holds; its folded Studio rendering retired, so steps[0], steps[5], acceptance[4], negative[1] and fixtures.requires[1] read the one rendering left." }
+        { "revision": 15, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. The matrix is the editor of a set no package holds; its folded Studio rendering retired, so steps[0], steps[5], acceptance[4], negative[1] and fixtures.requires[1] read the one rendering left." },
+        { "revision": 16, "date": "2027-01-01", "change": "fixtures.requires[0], steps[6], acceptance[5] (clause, verify): a set no package holds can only be planted, and a packaged set opens on its Access page from every address. That page gives its reason in one line (studio-access-read-only, data-reason code) and draws no badge, so the live half reads the line, and the matrix editor's package and artifact badges are read from their pins. Read in ui/packages/app-shell/src/views/studio-design/access/StudioAccessSetsSection.tsx, ui/packages/app-shell/src/views/studio-design/StudioMetadataArea.tsx, packages/metadata-protocol/src/package-writability.ts and the QA record of 2026-12-31 (#46585). Not re-run.", "ref": "#46637" }
       ]
     },
     {
@@ -1204,7 +1207,7 @@
       "title": "Declarative custom pages render their real block COMPOSITION (not just 'no error'): each declared block resolves its renderer and binds its data source, data-bound blocks show seeded rows (API cross-check), and a block that cannot bind degrades VISIBLY, never to a blank region",
       "since": "v16",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["admin (seeded admin@objectos.ai) driving the published showcase app as an end user"],
@@ -1228,7 +1231,7 @@
         "object-grid (待审核列表 work queue) bound to showcase_task: the grid's rows and its columns (title/project/status/priority/due_date) match GET /api/v1/data/showcase_task filtered to status = in_review, the queue's own filter (IN_REVIEW, examples/app-showcase/src/ui/pages/command-center.page.ts)",
         "My Work: open /_console/apps/showcase_app/page/showcase_my_work — the personal object-grid is filtered `owner_id = {current_user_id}`; cross-check its rows against GET /api/v1/data/showcase_task filtered to the signed-in user's id, and confirm the page:card 'Leadership View' (visible: user.email == 'admin@objectos.ai') renders for admin",
         "Project Workspace: open /_console/apps/showcase_app/page/showcase_project_workspace — the object-master-detail-form renders the showcase_project parent form AND the inline Tasks child (the block composes parent + children, not a bare error)",
-        "Active Projects (type:'list', interfaceConfig): open /_console/apps/showcase_app/page/showcase_active_projects — the always-on base filterBy (status != completed) hides completed rows, the default sort (budget desc) orders them, and the grid/kanban visualization switch (since objectui#12423 the Layout row, Grid / Kanban, inside the list toolbar's Display popover, not a toolbar control) + health/status userFilters render",
+        "Active Projects (type:'list', interfaceConfig): open /_console/apps/showcase_app/page/showcase_active_projects — the always-on base filterBy (status != completed) hides completed rows, the default sort (budget desc) orders them, and the grid/kanban visualization switch (since objectui#12423 the Layout row, Grid / Kanban, inside the list toolbar's View settings popover, not a toolbar control) + health/status userFilters render",
         "degradation probe (scratch page, no shipped file touched): PUT /api/v1/meta/page/qa_page_probe?mode=draft&package=com.example.showcase.custom a type:'app' page with (a) an object-grid whose objectName is showcase_custom_probe, an object that does not exist yet, and (b) a component whose `type` is a bogus string; publish it (POST /api/v1/meta/page/qa_page_probe/publish) and check that the answer is 422 INVALID_METADATA with rule page-object-outside-closure naming that object. To reach the state the block draws, save the object showcase_custom_probe, with the fields the grid's columns name, into the same package (PUT /api/v1/meta/object/showcase_custom_probe?package=com.example.showcase.custom, 200), publish the page again (200), then DELETE the object at the same address (200); open /_console/apps/showcase_app/page/qa_page_probe and screenshot — neither bad block may leave a silently blank region: in the app the bogus-`type` block shows one sentence for the page's users, 'This part of the page can’t be shown.' in the reader's language (`data-testid` `component-unavailable`, with no type and no JSON), and the grid whose object is gone shows its own error state ('数据加载失败' in the Chinese interface, with 'Metadata not found for object: showcase_custom_probe'). Then open the same page on Studio's design canvas (/_console/studio/com.example.showcase.custom/metadata/page/qa_page_probe) and screenshot: there the bogus-`type` block shows the builder's panel, 'Unknown component type: <t>' with the block's JSON, and the grid shows the same error state as in the app",
         "capture the server log across the whole sweep (the render-clean and no-restart baseline)"
       ],
@@ -1302,7 +1305,8 @@
         { "revision": 3, "date": "2026-11-04", "change": "fixtures.requires (a planted foreign-owned task), steps[4], [7] and [8], acceptance[1].clause and acceptance[4].clause corrected from QA run #29893 (W5-STUDIO, at 589049b0): the work queue is filtered status = in_review; acceptance[3] needs a task the admin does not own, which the stock seed lacks; the grid/kanban switch is Display › Layout since objectui#12423; the probe page publishes through POST /api/v1/meta/page/NAME/publish. Read at base f68b47ca", "ref": "#29906" },
         { "revision": 4, "date": "2026-12-22", "change": "fixtures.requires[1] and steps[8]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). Not re-run", "ref": "#42853" },
         { "revision": 5, "date": "2026-12-23", "change": "title, steps[8], acceptance[0], acceptance[6], negative[0] and source[3]: a block of an unknown type has two renderings (ui/packages/react/src/UnknownComponentPanel.tsx). The published app shows its users one sentence, data-testid component-unavailable, with no type, no JSON and no role=alert; the 'Unknown component type' panel stays on Studio's canvas and previews and in a development build. As written, a correct build failed acceptance[6], and acceptance[0] passed over a shipped page whose block shows the new notice. The probe also opens the page on Studio's canvas. Not re-run", "ref": "#43572" },
-        { "revision": 6, "date": "2026-12-24", "change": "steps[8] and acceptance[6]: publishing a page whose block names an object outside its package's closure answers 422 page-object-outside-closure since #44031 (packages/lint/src/validate-page-object-bindings.ts), so the probe can no longer publish its grid on an object that does not exist. The step now checks that refusal, then saves the object, publishes and deletes the object, and reads the grid's own error state. Measured on the showcase on the #44031 branch: object save, publish and object delete each 200, and the error state drawn in the app and on Studio's canvas", "ref": "#44031" }
+        { "revision": 6, "date": "2026-12-24", "change": "steps[8] and acceptance[6]: publishing a page whose block names an object outside its package's closure answers 422 page-object-outside-closure since #44031 (packages/lint/src/validate-page-object-bindings.ts), so the probe can no longer publish its grid on an object that does not exist. The step now checks that refusal, then saves the object, publishes and deletes the object, and reads the grid's own error state. Measured on the showcase on the #44031 branch: object save, publish and object delete each 200, and the error state drawn in the app and on Studio's canvas", "ref": "#44031" },
+        { "revision": 7, "date": "2027-01-01", "change": "The list toolbar's popover is now called View settings. Read in ui/packages/plugin-list/src/components/ViewSettingsPopover.tsx and ui/packages/i18n/src/locales/en.ts. Not re-run.", "ref": "#46637" }
       ]
     },
     {
@@ -1499,7 +1503,7 @@
       "title": "App Studio's flow page on a read-only package: a packaged flow is NOT editable in place — New Flow lands in the base's .custom pair, nothing is saved against the base (no Save is offered until Customize), the header switch is the activation-ledger switch (a toggle, no metadata write), and inspector edits are inert or announced, never silently discarded",
       "since": "v17",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P1",
       "surface": "browser",
       "personas": ["admin (opens Studio on the read-only package)"],
@@ -1511,7 +1515,7 @@
         ],
         "knownGaps": [
           "FIXED at objectui 1fb1ced36243 (objectui#11124), recorded so runs don't re-derive it: the flow node inspector on a read-only package receives the page's REAL readOnly flag, threaded as the object designer threads it, so its inputs are disabled, and nothing saves while the lock holds (ui/packages/app-shell/src/views/studio-design/AutomationsPillar.tsx editLocked; the flow autosave is gone since the Save bar — an edit is written by the header's Save, which a locked flow is not given). The pre-fix shape — inspector edits that took locally and vanished on reload — is gone; meeting it again is a regression FAIL, not a standing finding",
-          "CHANGED SHAPE (ADR-0146 D3/D4, #28572 and #28148; QA run #29002 at 7fa9873f, card note 6570476620): on a read-only package (1) New Flow is OFFERED on the base's Flow list and creates the flow in the base's customization pair com.example.showcase.custom (ui/packages/app-shell/src/views/metadata-admin/MetadataListCreateDialog.tsx createTarget, which asks ensureCustomizationPackage on a read-only base), never in the base; (2) the header switch over a packaged flow is the activation-ledger switch (FlowLedgerSwitch, data-testid auto-ledger-switch): a click is POST /api/v1/automation/NAME/toggle, answered 200 with the definition unchanged. The disabled definition switch the 11124 pin asserts is what the page draws only when no _status row is served for the flow — that pin answers the _status probe 404 — so ui/packages/app-shell/src/views/studio-design/AutomationsPillar.ledgerSwitch-28148.test.tsx is the pin for the live shape",
+          "CHANGED SHAPE (ADR-0146 D3/D4, #28572 and #28148; QA run #29002 at 7fa9873f, card note 6570476620): on a read-only package (1) New Flow is OFFERED on the base's Flow list and creates the flow in the base's customization pair com.example.showcase.custom (ui/packages/app-shell/src/views/metadata-admin/MetadataListCreateDialog.tsx createTarget, which asks ensureCustomizationPackage on a read-only base), never in the base; (2) the header switch over a packaged flow is the activation-ledger switch (FlowLedgerSwitch, data-testid auto-ledger-switch): a click is POST /api/v1/automation/NAMESPACE/NAME/toggle (ui/packages/app-shell/src/views/studio-design/packages-io.ts#flowDoorPath), answered 200 with the definition unchanged. The disabled definition switch the 11124 pin asserts is what the page draws only when no _status row is served for the flow — that pin answers the _status probe 404 — so ui/packages/app-shell/src/views/studio-design/AutomationsPillar.ledgerSwitch-28148.test.tsx is the pin for the live shape",
           "OUT OF SCOPE HERE — Customize (ADR-0146 D9, #28570): a packaged flow's editors stay read-only until the author presses Customize (data-testid studio-customize), which opens them onto a declared override saved in the pair. This item does not press it; every clause below is about the base staying unedited without it. The override journey is its own item",
           "pins: ui/packages/app-shell/src/views/studio-design/StudioDesignSurface.automationsReadOnly-11124.test.tsx ('opens the flow inspector read-only: the node inputs are disabled'; no canvas edit handles; and, with no _status row, 'disables the header \"Enabled\" switch, and a click on it saves nothing') + AutomationsPillar.ledgerSwitch-28148.test.tsx ('binds the switch to the ledger, not the definition, and a flip posts the toggle and saves no draft'). They are jsdom unit tests, so the item stays browser-driven end to end; run them from this checkout to cite them beside the live read — FROM ui/, against the ui/ workspace config: `cd ui && pnpm exec vitest run --root . --maxWorkers=2 packages/app-shell/src/views/studio-design/StudioDesignSurface.automationsReadOnly-11124.test.tsx packages/app-shell/src/views/studio-design/AutomationsPillar.ledgerSwitch-28148.test.tsx`. app-shell has no vitest config of its own (its `test` script is `vitest run --root ../.. packages/app-shell/`), so `pnpm --filter @object-ui/app-shell exec vitest run FILE` from the package misses the ui/ setup; QA run #26715 read 10/10 only the ui/ way"
         ]
@@ -1521,7 +1525,7 @@
         "pin the precondition: GET /api/v1/packages must report com.example.showcase writable:false — the page's readOnly gate is writable===false as the package list reports it (ui/packages/app-shell/src/views/studio-design/StudioMetadataArea.tsx, over useListedPackageWritable) and an UNKNOWN writability (fetch failed / still loading) deliberately leaves the page ungated, so a race here fakes a gate failure (hydration-race)",
         "baseline the server truth: GET /api/v1/meta/flow/showcase_urgent_task_alert (full body) — every later clause diffs against this read",
         "affordance sweep with the network panel recording: record the list's New Flow (data-testid metadata-list-create) — offered on the read-only base since ADR-0146 D3 — and open its dialog. It names no target package, so prove where a New lands by creating one. It opens on the preset 'When a record is created' and refuses to save until an Object is chosen, so pick 'When a button or another automation starts it' for the scratch flow (QA run #33861): confirm a scratch flow (e.g. qa_lock_probe) and read the requests it sends (POST /api/v1/packages/com.example.showcase/ensure-customization, then PUT /api/v1/meta/flow/qa_lock_probe?mode=draft&package=com.example.showcase.custom and POST /api/v1/meta/flow/qa_lock_probe/publish?package=com.example.showcase.custom) and GET /api/v1/meta/flow/qa_lock_probe?package=com.example.showcase.custom — the create publishes, so the flow is read live and its ?state=draft read answers 404 NO_DRAFT; the created flow opens on the pair's own address (/_console/studio/com.example.showcase.custom/metadata/flow/qa_lock_probe). Delete the scratch flow at teardown; then open the packaged flow from the base's list (do NOT press Customize), touch the canvas and wait a few seconds — the header offers no Save, and no flow save naming the base may leave the browser",
-        "click the header switch (data-testid auto-ledger-switch, reading 'Switched on for this deployment') and capture everything: the request it fires (POST /api/v1/automation/showcase_urgent_task_alert/toggle {\"enabled\": false}, expected 200), that no metadata write (PUT /meta/flow…, a draft save) accompanies it, and the switch's new reading; then flip it back on",
+        "click the header switch (data-testid auto-ledger-switch, reading 'Switched on for this deployment') and capture everything: the request it fires (POST /api/v1/automation/showcase/showcase_urgent_task_alert/toggle {\"enabled\": false}, expected 200), that no metadata write (PUT /meta/flow…, a draft save) accompanies it, and the switch's new reading; then flip it back on",
         "select a flow node and edit a property in the inspector (Customize NOT pressed); record whether the edit visibly takes on the canvas/draft, and whether any affordance announces a read-only or will-not-persist state",
         "reload the page and re-inspect: record whether the inspector edit survived or vanished, and whether its discard was ever announced",
         "forge the write the client gate withholds, both spellings: PUT /api/v1/meta/flow/showcase_urgent_task_alert?mode=draft&package=com.example.showcase and the same PUT without ?package=, each with a modified body — capture each status and code (the top-level `code` of the flat { error, code } refusal body). Then close out: GET /api/v1/meta/flow/showcase_urgent_task_alert again and diff against the baseline — byte-identical"
@@ -1540,9 +1544,9 @@
           "evidence": "the before/after meta reads, diffed + each refusal body"
         },
         {
-          "clause": "the header switch over a packaged flow is the activation-ledger switch and produces NO metadata write: a click toggles the deployment's ledger row through POST /api/v1/automation/NAME/toggle and leaves the flow definition byte-identical",
+          "clause": "the header switch over a packaged flow is the activation-ledger switch and produces NO metadata write: a click toggles the deployment's ledger row through POST /api/v1/automation/NAMESPACE/NAME/toggle and leaves the flow definition byte-identical",
           "oracle": "network",
-          "verify": "click auto-ledger-switch: the trace carries POST /api/v1/automation/showcase_urgent_task_alert/toggle (200) and no PUT /meta/flow or draft save; the step-8 meta read diffs byte-identical to the baseline (FlowLedgerSwitch.tsx 'never the definition's status'; AutomationsPillar.tsx toggleLedger; QA run #29002: toggle 200, definition unchanged). Where the deployment's posture walls the caller the switch draws disabled with the console's sentence (auto-ledger-walled-reason) and nothing is sent — record which. A click that sends a draft save flipping status active↔obsolete is the pre-ADR-0146 D4 shape and FAILS this clause; a 2xx on that write escalates to clause 2's hard FAIL",
+          "verify": "click auto-ledger-switch: the trace carries POST /api/v1/automation/showcase/showcase_urgent_task_alert/toggle (200) and no PUT /meta/flow or draft save; the step-8 meta read diffs byte-identical to the baseline (FlowLedgerSwitch.tsx 'never the definition's status'; AutomationsPillar.tsx toggleLedger; QA run #29002: toggle 200, definition unchanged). Where the deployment's posture walls the caller the switch draws disabled with the console's sentence (auto-ledger-walled-reason) and nothing is sent — record which. A click that sends a draft save flipping status active↔obsolete is the pre-ADR-0146 D4 shape and FAILS this clause; a 2xx on that write escalates to clause 2's hard FAIL",
           "evidence": "the click's network capture + the switch's data-reading before and after"
         },
         {
@@ -1596,7 +1600,8 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended; the Automations pillar and its rail went with #36903): the flow is opened from the package's Flow list on its own full-screen address, New is the list's New Flow, and the citations name the files that hold the symbols today (StudioDesignSurface.tsx no longer does). The save model changed under the item and the text follows it: a flow has no autosave any more, an edit is written by the header's Save, and a locked packaged flow is given no Save at all — so the first clause now reads 'nothing is saved against the base' instead of 'autosave never fires'. Measured on the showcase at 54f3450e (card #36910): GET /api/v1/packages reports com.example.showcase writable:false; New Flow on the base sent POST …/ensure-customization, PUT …/meta/flow/qa_lock_probe?mode=draft&package=com.example.showcase.custom (200) and its publish (200), landed on /studio/com.example.showcase.custom/metadata/flow/qa_lock_probe, the pair's live read 200 and its draft read 404 NO_DRAFT (step 3 read ?state=draft before); the packaged flow's header shows Customize, no Save/Cancel, and auto-ledger-switch reading 'Switched on for this deployment' (was 'On for this deployment'); a click sent POST /api/v1/automation/showcase_urgent_task_alert/toggle (200) and no /meta write, and again on the flip back; with a node selected all 17 inspector controls are disabled; the two forged PUTs answered 403 ITEM_LOCKED (package named) and 403 NOT_OVERRIDABLE (none), top-level code; the base read stayed byte-identical.",
           "ref": "#40018"
-        }
+        },
+        { "revision": 11, "date": "2027-01-01", "change": "fixtures.knownGaps[1], steps[4], acceptance[2]: the switch posts to NAMESPACE/NAME, no longer to the bare name. Read in ui/packages/app-shell/src/views/studio-design/packages-io.ts#flowDoorPath. Not re-run.", "ref": "#46637" }
       ]
     },
     {
@@ -1708,7 +1713,7 @@
       "title": "The metadata governance sweep: GET /meta/diagnostics reports every STORED item failing spec validation with located errors, refuses outages and bad spellings loudly instead of answering '0 problems', and the Studio diagnostics page + directory tile badges paint the same numbers",
       "since": "v16",
       "status": "active",
-      "revision": 13,
+      "revision": 14,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["admin (the governance surface is Studio's)"],
@@ -1726,7 +1731,7 @@
       },
       "steps": [
         "boot the showcase on its own port and DB (dogfood §0); sign in as the dev admin",
-        "GET /api/v1/meta/diagnostics on the live REST server and record the BARE body — { entries, total, scannedTypes, scannedItems, stats } with NO { success, data } envelope on this surface (rest-route-ledger.ts); ⛔ the route is REST-server-only, so a simulated dispatch is not an oracle here",
+        "GET /api/v1/meta/diagnostics on the live REST server and record the BARE body — { entries, total, scannedTypes, scannedItems, stats } with NO { success, data } envelope on this surface (rest-route-ledger.ts); record GET /api/v1/meta/types from the same boot beside it, for acceptance[0]; ⛔ the route is REST-server-only, so a simulated dispatch is not an oracle here",
         "stats parity probe: for two or three types (object, view, flow), GET /api/v1/meta/<type> and compare stats[<type>].count against the list's item count and stats[<type>].packages against the sorted distinct _packageId set of those items",
         "package scoping: GET /api/v1/meta/diagnostics?package=com.example.showcase and record how stats narrows; then open Studio's metadata directory at Studio's own door, /studio/com.example.showcase/metadata (the /apps/<app>/metadata?package= door only redirects into Studio) and compare the tile counts against the scoped stats (DirectoryPage feeds its tiles from the package-scoped sweep)",
         "severity mechanism: GET /api/v1/meta/diagnostics?severity=warning — capture that it answers 200 and that the error entries are unchanged (no warning producer exists at head; see knownGaps)",
@@ -1737,10 +1742,10 @@
       ],
       "acceptance": [
         {
-          "clause": "the sweep contract holds on the live server: the bare body carries entries/total/scannedTypes/scannedItems/stats, total === entries.length, and scannedTypes covers every registered metadata type (#42003): a type with no Zod schema (object_extension, picklist_extension, position_extension, permission_extension, external_catalog) is scanned and counted in stats, and contributes no entry, because it has nothing to validate against",
+          "clause": "the sweep contract holds on the live server: the bare body carries entries/total/scannedTypes/scannedItems/stats, total === entries.length, and scannedTypes covers every registered metadata type (#42003) and every live type GET /api/v1/meta/types serves, the plugin-registered kinds included (#44060), `package` apart: a type with no Zod schema (object_extension, picklist_extension, position_extension, permission_extension, external_catalog) is scanned and counted in stats, and contributes no entry, because it has nothing to validate against",
           "oracle": "api",
-          "verify": "the recorded body parses against GetMetaDiagnosticsResponseSchema's shape (protocol.zod.ts); total equals the entries length; scannedTypes equals the number of entries in DEFAULT_METADATA_TYPE_REGISTRY (packages/spec/src/kernel/metadata-plugin.zod.ts; the sweep walks it as targetTypes, packages/metadata-protocol/src/protocol-meta-diagnostics.ts), and stats carries object_extension; no entry has one of the five schema-less types",
-          "evidence": "the /meta/diagnostics body"
+          "verify": "the recorded body parses against GetMetaDiagnosticsResponseSchema's shape (protocol.zod.ts); total equals the entries length; scannedTypes equals the size of one set: the types of DEFAULT_METADATA_TYPE_REGISTRY (packages/spec/src/kernel/metadata-plugin.zod.ts) together with the types GET /api/v1/meta/types answers on the same boot, in the singular, each once, without `package` (targetTypes, packages/metadata-protocol/src/protocol-meta-diagnostics.ts). Compare with that set, never with a number from an earlier record; name a type only one side has. stats carries object_extension, and webhook and connector on the showcase; no entry has one of the five schema-less types",
+          "evidence": "the /meta/diagnostics body, the /meta/types answer and the two type sets compared"
         },
         {
           "clause": "stats tell the directory's truth: per sampled type, stats[type].count equals the type's own list length and stats[type].packages equals the sorted distinct _packageId set — the one-round-trip aggregate the Studio directory tiles render from",
@@ -1819,7 +1824,13 @@
         { "revision": 10, "date": "2026-11-01", "change": "negative[4] moved to source[7]: it was a scope note naming the items that own the neighbouring surfaces, which no run can decide, so it could only score skipped. Its text is unchanged except the SCOPE: label, which now reads cross-ref:, the spelling the sibling source rows use. Ruling 6545938831 item ① on #28345 (scope notes leave negative[], which keeps only decidable entries; the #27651 precedent). No clause changed. Wave anchor #27377", "ref": "#28345" },
         { "revision": 11, "date": "2026-11-08", "change": "steps[3] and steps[6] name Studio's door, /studio/PKG/metadata and /studio/PKG/metadata/_diagnostics, not /apps/APP/metadata?package=; steps[8] says a planted view's sweep entry is named after its expanded container (OBJECT.default). Checklist-accuracy finding of QA run #31486 (owed:weekly, at 0647dabb). Read at base 4894cfe1", "ref": "#31499" },
         { "revision": 12, "date": "2026-11-15", "change": "fixtures.knownGaps[0] recipe: the plant edits list.columns[0] (how the row is stored), the sweep reports config.columns.0, and the planted row appears within about a minute because of the cache (QA run #33861, comment 6894395705; ledger 6896511848 of #33761 row 171). The clauses are unchanged. Read at base 895783a1", "ref": "#33981" },
-        { "revision": 13, "date": "2026-12-22", "change": "acceptance[0]: scannedTypes is every registered metadata type. Since #42003 the sweep counts the types that have no schema too (the four extension types and external_catalog), so stats lists their items, and validation alone stays schema-gated (packages/metadata-protocol/src/protocol-meta-diagnostics.ts targetTypes). QA record #42812 read it: 38 types on three boots. Not re-run", "ref": "#42853" }
+        { "revision": 13, "date": "2026-12-22", "change": "acceptance[0]: scannedTypes is every registered metadata type. Since #42003 the sweep counts the types that have no schema too (the four extension types and external_catalog), so stats lists their items, and validation alone stays schema-gated (packages/metadata-protocol/src/protocol-meta-diagnostics.ts targetTypes). QA record #42812 read it: 38 types on three boots. Not re-run", "ref": "#42853" },
+        {
+          "revision": 14,
+          "date": "2027-01-01",
+          "change": "steps[1] and acceptance[0] (clause, verify, evidence): since #44060 the sweep walks the static registry together with the live types GET /meta/types serves, without `package` (protocol-meta-diagnostics.ts targetTypes), so a plugin-registered kind (webhook, connector, analytics_cube) is counted and the registry's own length is no longer the expected number. QA record #46585 read 42 against 38. The clause compares with the set the same boot serves. acceptance[2] is unchanged: the scoped count that record failed is a product defect. Read from source at 1307ad9a. Not re-run",
+          "ref": "#46637"
+        }
       ]
     },
     {
@@ -1827,7 +1838,7 @@
       "title": "A doc on the app menu follows the reader's audience: an admin authors a doc and puts it (or its book) on an app menu; a member who may read it sees it and opens it in its book; a member outside its audience does not see the entry and gets a refusal — never \"not found\", never a blank page — on the direct route",
       "since": "v17.5",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -1840,7 +1851,7 @@
         "requires": [
           "a book with audience { permissionSet: SET } claiming one doc, an org book claiming another, and a book claiming none — all in ONE package, so the flat /docs/DOC permalink has to pick the CLAIMING book rather than the package's first book by label",
           "an app whose navigation carries one doc entry of each shape — { doc }, { book }, { book, doc } — over the gated and the open corpus",
-          "a session per persona, each signed in through the form in its own browser context; the member holding SET gets it through a sys_user_permission_set row (a stock set such as showcase_auditor serves as SET)",
+          "a session per persona, each signed in through the form in its own browser context; the member holding SET gets it through a sys_user_permission_set row with a valid_until in the future and a reason, which the door requires (packages/plugins/plugin-security/src/grant-exception-terms.ts) (a stock set such as showcase_auditor serves as SET)",
           "a console bundle carrying objectui PR 11258 (menu pruning, direct-route refusal, claiming-book permalink) and PR 11241 (the doc editor)"
         ],
         "knownGaps": [
@@ -1925,7 +1936,8 @@
           "date": "2026-11-15",
           "change": "steps[5]: the app-scoped docs route is keyed by the package id, /apps/PKG/docs; /apps/APP/… redirects there (QA run #33861, comment 6894395705; ledger 6896511848 of #33761 row 162). The clause is unchanged. Read at base 895783a1",
           "ref": "#33981"
-        }
+        },
+        { "revision": 12, "date": "2027-01-01", "change": "fixtures.requires: a direct grant carries valid_until and reason. Read in packages/plugins/plugin-security/src/grant-exception-terms.ts. Not re-run.", "ref": "#46637" }
       ]
     },
     {
@@ -2353,7 +2365,7 @@
       "title": "The metadata save door runs the build's authoring rules on v18 — a page with an unknown component prop, a page with the retired slots.tabs, a second default record page, a chart list view with no dataset, an object predicate that does not compile, a `protection` block or a lock change, and a non-http(s) URL target are each refused 4xx at PUT (drafts still admitted where the rule says so)",
       "since": "v18",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -2372,7 +2384,7 @@
         "PUT a second isDefault:true record page for showcase_task",
         "PUT /api/v1/meta/view/showcase_task.qa_chart_view as a chart list view with no dataset binding",
         "PUT an object with an option visibleWhen reading `parent` and a validation condition `sqrt(record.amount)`; then the same with ?mode=draft",
-        "PUT any item with a `protection` block; PUT with _lock:\"full\" on an unlocked item",
+        "PUT an item of a type whose schema declares `protection` (app or dashboard, for example) with a `protection` block: on any other type the key is unknown and the parse judges it (packages/metadata-protocol/src/protocol-authoring-refusals.ts#protectionBlockRefusal); PUT with _lock:\"full\" on an unlocked item",
         "PUT /api/v1/meta/action/qa_bad_url with target `javascript:alert(1)`"
       ],
       "acceptance": [
@@ -2458,6 +2470,12 @@
           "date": "2026-12-22",
           "change": "fixtures.requires[1]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), asked after the schema check, the authoring rules and the authoring gate (packages/metadata-protocol/src/protocol-save.ts), so without a package a body the rules pass meets that refusal instead of being stored. The object leg uses a scratch package whose namespace prefixes the object. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 8,
+          "date": "2027-01-01",
+          "change": "steps[5]: the protection refusal is asked only of a type whose schema declares the key. Read in packages/metadata-protocol/src/protocol-authoring-refusals.ts#protectionBlockRefusal. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -2466,7 +2484,7 @@
       "title": "Studio asks before an unsent edit is left behind: a held (incomplete) or unsaved edit on an item page survives the left menu, ‹ ›, ×, ⌘K, the package switcher, the back button and a reload — or is discarded only after the author confirms",
       "since": "v18",
       "status": "active",
-      "revision": 14,
+      "revision": 15,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -2482,7 +2500,7 @@
       "steps": [
         "open Studio on the writable package (/_console/studio/PKG, which lands on its Overview; the left menu's Data → Object entry is the object list, /_console/studio/PKG/metadata/object) with the network panel recording; register a Playwright dialog handler BEFORE each departure (page.on('dialog')) so a native confirm or a beforeunload prompt is recorded and answered deliberately, never auto-dismissed",
         "Object, held choice field: open an object from the list → Field layout tab (字段布局) → Add field: the popover takes a label and a type. Type Picklist, a fresh label no earlier run saved on this object (e.g. 'QA Priority 2': a label already taken leaves Create disabled with no error, and 'Priority' collides with any earlier run that saved it), Create, and give it no option. The line under the item header (data-testid studio-held) reads 'Not ready to save: the field “LABEL” needs at least one option. Your changes are kept here; fill it in, then Save.', the item header draws Cancel and Save (data-testid studio-cancel, studio-save), and no PUT for it leaves the browser. Pressing Save in that state sends nothing and toasts 'Not saved: the field “LABEL” needs at least one option. Your changes are kept on the page.'",
-        "from that held state drive each departure on a fresh held edit: (a) another entry of the left menu (e.g. Automation → Flow, or Overview); (b) the item header's › (data-testid studio-detail-next) and its × (studio-detail-close); (c) the package switcher → another package; (d) the top left's back button (data-testid studio-package-back, 'Leave App Studio and go back to …'); (e) a tab reload; (f) ⌘K → another item of the package. For each, record whether the confirm 'You have unsaved changes. Leave this page anyway?' (engine.edit.unsavedLeaveConfirm) or the browser's leave-site prompt appeared. Answer Stay / Cancel first and check the field is still on screen; then repeat and answer Leave",
+        "from that held state drive each departure on a fresh held edit: (a) another entry of the left menu (e.g. Automation → Flow, or Overview); (b) the item header's › (data-testid studio-detail-next) and its × (studio-detail-close), which the permission set page does not draw; (c) the package switcher → another package; (d) the top left's back button (data-testid studio-package-back, 'Leave App Studio and go back to …'); (e) a tab reload; (f) ⌘K → another item of the package. For each, record whether the confirm 'You have unsaved changes. Leave this page anyway?' (engine.edit.unsavedLeaveConfirm) or the browser's leave-site prompt appeared. Answer Stay / Cancel first and check the field is still on screen; then repeat and answer Leave",
         "Object, held relationship: Add field, type Lookup, with no target — the held line names 'the field “…” needs the object it links to'; repeat departures (a) and (e)",
         "Flow, held step: open a flow from the left menu's Automation → Flow list, add a step whose required input is empty — the held line names '{input} on the step “{step}” needs a value'; repeat departures (a), (b) and (e)",
         "generic item page, unsaved form edit: open a type that has no designer of its own on its create or item page (e.g. All types → Capability → New, /_console/studio/PKG/metadata/capability/new; a skill draws its create page only where an AI service runs) and type a Label without pressing Save (data-testid resource-save); repeat departures (a), (b)'s ×, (d) and (f). Dashboard widgets and an app's navigation are not edited in Studio any more: the Interfaces pillar that held them retired with #36502 and they are edited in the running app's design mode, which asks its own leave question, so this item drives neither",
@@ -2493,7 +2511,7 @@
         {
           "clause": "every in-app departure from an item page holding a held OR an unsaved edit asks first — the same native confirm on the object designer, the flow designer, the permission set page and the generic item page — and a departure from a clean page asks nothing",
           "oracle": "dom",
-          "verify": "per departure cell (menu entry, ‹ › and ×, package switcher, back button, ⌘K), the dialog event fired with the engine.edit.unsavedLeaveConfirm text while an edit was held or unsaved, and did not fire on the clean control; read after a screenshot confirms the page rendered",
+          "verify": "per departure cell (menu entry, ‹ › and ×, package switcher, back button, ⌘K), the dialog event fired with the engine.edit.unsavedLeaveConfirm text, or on the permission set page with its own 'There are unsaved changes. Leave and drop them?' (ui/packages/app-shell/src/views/studio-design/access/studioAccessCopy.ts), while an edit was held or unsaved, and did not fire on the clean control; read after a screenshot confirms the page rendered",
           "evidence": "the departure × page matrix: dialog fired / not fired, its text"
         },
         {
@@ -2600,7 +2618,13 @@
           "change": "the item follows the App Studio shell (ADR-0084 as amended; epic #37424): the pillars, their rails, the top bar's home button and the Studio landing are gone, so the departures are now the left menu, the item header's ‹ › and ×, ⌘K, the package switcher, the back button and a reload, and the title, steps and acceptance name pages instead of pillars. The Interfaces legs (a held widget, a navigation rename) leave the item: that pillar retired with #36502 and both are edited in the running app's design mode; steps[5] drives the generic item page in their place. Pages save on Save alone (#36511, #36902), so steps[6] drops the 1.5 s autosave window and steps[7] and acceptance[2] read the Save's PUT and publish. The held line's text is the one shipped today (engine.studio.held.lineExplicit). Measured on the showcase at 54f3450e for the object designer (held picklist: menu entry, Overview, ×, ›, ⌘K, package switcher, back button each asked once, reload raised beforeunload, Save while held sent nothing), the permission matrix (unsaved tick: menu entry, ×, back button, ⌘K asked, reload raised beforeunload, a clean page asked nothing, Leave left the drafts read unchanged) and the permission set create page; the flow leg and the Lookup leg were not re-measured and keep their clauses. source[0] names the files the guard lives in since the move-only split of StudioDesignSurface.tsx (#36893, #37553); source[3] drops the deleted heldWidgetLeave pin. Card #36910.",
           "ref": "#40018"
         },
-        { "revision": 14, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. steps[5] takes a type that still has the generic create page, and steps[6] drives the Access page and its save bar." }
+        { "revision": 14, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. steps[5] takes a type that still has the generic create page, and steps[6] drives the Access page and its save bar." },
+        {
+          "revision": 15,
+          "date": "2027-01-01",
+          "change": "steps[2], acceptance[0]: the permission set page asks with its own sentence and draws no next or close button. It still asks on every departure. Read in ui/packages/app-shell/src/views/studio-design/access/StudioAccessSetPage.tsx and studioAccessCopy.ts. Not re-run.",
+          "ref": "#46637"
+        }
       ]
     },
     {
@@ -2810,7 +2834,7 @@
       "title": "Flow edges are authored in Studio as the spec types them — Normal, Fault, Conditional and Back-edge write default / fault / conditional / back with their label, condition and default-branch flag — and an invalid edge condition is flagged before publish, not only by it",
       "since": "v18",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -2830,7 +2854,7 @@
         "open the flow's page, /_console/studio/PKG/metadata/flow/NAME (from the package's Flow list); select the edge Decision → End A; in the Edge inspector set Type to Conditional, untick Default branch, give a Branch label and the Condition `record.status == 'open'`; press Save (the item header's Save, data-testid studio-save)",
         "select Decision → End B and mark it Default branch; select the faulting node's outgoing error edge and set Type to Fault; on the fixture's cycle-closing edge set Type to Back-edge (and watch the cycle diagnostic clear); press Save after each",
         "GET /api/v1/meta/flow/NAME?package=PKG — Save publishes what it writes, so the edges are read live and the draft read answers 404 NO_DRAFT — and read each edge's type, label, condition and isDefault",
-        "invalid condition: set one conditional edge's Condition to `record.name ==`; untick 'Default branch (else)' first, since the Condition is disabled while it is ticked, and reach the Condition input by its placeholder 'CEL expression — taken when it evaluates true', since it has no accessible label (VariableTextInput in FlowEdgeInspector.tsx); read the inspector and the Problems tab (the edit is unsaved, so the server holds nothing of it yet)",
+        "invalid condition: set one conditional edge's Condition to `record.name ==`; untick 'Default branch (else)' first, since the Condition is disabled while it is ticked; where the Condition opens as field / operator / value rows, press Formula (data-testid flow-edge-condition-to-formula) to type the text, and reach the Condition input by its placeholder 'CEL expression — taken when it evaluates true', since it has no accessible label (VariableTextInput in FlowEdgeInspector.tsx); read the inspector and the Problems tab (the edit is unsaved, so the server holds nothing of it yet)",
         "press Save; capture the refusal (the Save's publish is refused and the draft it wrote is taken back, so nothing goes live); fix the condition and Save again"
       ],
       "acceptance": [
@@ -2920,6 +2944,12 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the flow opens on its own page and is saved by the item header's Save, which writes the draft and publishes it in one stroke; there is no autosave, no Publish button and no 'Publish all' sheet on this path. steps[0] to [4] and the five clauses follow: the edges are read live after Save, the invalid condition is judged before it is saved, and the refusal is the Save's own publish (publishSavedItem, studioSaveBar.tsx: a refused publish takes back the draft the Save wrote). The server half of acceptance[3] is kept as an API read. Reworded from source at 54f3450e; the edge legs were not re-driven in this round, so the refusal's exact body and code are for the first run to record.",
           "ref": "#40018"
+        },
+        {
+          "revision": 8,
+          "date": "2027-01-01",
+          "change": "steps[3]: the condition opens as rows when its guard can be written so; the text input is behind Formula. Read in ui/packages/app-shell/src/views/metadata-admin/inspectors/FlowEdgeInspector.tsx#EdgeConditionEditor. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -3150,7 +3180,7 @@
       "title": "Validation rules authored in Studio's Validations tab — the presets and all six rule types — save spec-valid, hold until their condition is given, and enforce on the write path once published, severity and the active switch included",
       "since": "v18",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -3163,17 +3193,16 @@
           "a writable package with one published object carrying two date fields, a number field, a text field, a status picklist (with option values) and a long-text field for JSON — the fields the presets and the six types bind to"
         ],
         "knownGaps": [
-          "Studio's Validations tab has no initialStates input: a state_machine rule authored there carries its field and transitions only, and publish refuses it while it runs on Create (state-machine-no-initial-states, #42829), so the tab can only land one set to run on Update (ui/packages/app-shell/src/views/studio-design/ObjectValidationsPanel.tsx; the metadata previews only display initialStates, ValidationPreview.tsx). initialStates is written through the API only (packages/spec/src/data/validation.zod.ts, the state_machine rule's initialStates), so the insert-time invalid_initial_state refusal is not part of this item: acceptance[3] does not name it, and its runtime code is records-forms.validation-rule-type-matrix's (variants[0], showcase_project's project_status_flow)",
           "acceptance[2], the Advanced rule types authored through the editors: no pin covers them. QA run #31486 (owed:weekly, at 0647dabb) authored the presets and the condition in Studio but wrote the five Advanced rule types through the draft door (partial). A run drives the editors by hand until a pin lands"
         ]
       },
       "steps": [
         "open /_console/studio/PKG/metadata/object/OBJ (the object's designer) → Validations → New: read the menu — a few presets in plain words first, the six rule types folded under Advanced",
         "presets: pick 'End date on or after start date' and 'Number can't be negative' (each written at once on the author's own fields, as editable rows); pick 'Reject the save when…' — it is held, not written, and opens with the condition focused; type a condition and watch it save",
-        "Advanced: author one rule of each remaining type with real settings — state_machine on the status field (one allowed transition; the tab has no initial-state input, fixtures.knownGaps[0]; the rule is written as soon as it has a field and a message, with transitions {}, and the transition row comes after it, through 'Add transition'), format on the text field, json_schema on the long-text field, cross_field on the two dates, conditional wrapping a script rule — each with a message; set one rule's severity to warning and switch another rule off (active false)",
+        "Advanced: author one rule of each remaining type with real settings — state_machine on the status field (one allowed transition and one starting state; the rule is held, with no request, while it has no field, no message, or, as it runs on Create, no state ticked under 'Starting states' ([data-testid=rule-starting-states]); once it has all three it is written with transitions {}, and the transition row comes after it, through 'Add transition'), format on the text field, json_schema on the long-text field, cross_field on the two dates, conditional wrapping a script rule — each with a message; set one rule's severity to warning and switch another rule off (active false)",
         "CEL: type an invalid condition into one rule and read the live verdict, then fix it",
         "press Save (the item header's Save, data-testid studio-save, which writes the draft and publishes it at once), and GET /api/v1/meta/object/OBJ: validations[] holds every rule as authored",
-        "write path: for each rule POST or PATCH /api/v1/data/OBJ with the violating payload, then its happy-path twin; for the warning rule send a matching payload; for the inactive rule send the payload it would reject"
+        "write path: for each rule POST or PATCH /api/v1/data/OBJ with the violating payload, then its happy-path twin; the state_machine rule's twins start in a ticked state (the refusal of a create outside the ticked states, invalid_initial_state, is records-forms.validation-rule-type-matrix's); for the warning rule send a matching payload; for the inactive rule send the payload it would reject"
       ],
       "acceptance": [
         {
@@ -3191,7 +3220,7 @@
         {
           "clause": "every authored rule is spec-valid and published as authored",
           "oracle": "api",
-          "verify": "the object PUTs answer 200 and the live validations[] carries each rule's type, fields, message, severity and active flag",
+          "verify": "the object PUTs answer 200 and the live validations[] carries each rule's type, fields, message, severity and active flag, and the state_machine rule's initialStates as ticked",
           "evidence": "the live object read"
         },
         {
@@ -3266,6 +3295,12 @@
           "date": "2026-12-22",
           "change": "fixtures.knownGaps[0]: publish refuses an insert-time state machine without initialStates (packages/lint/src/validate-inert-object-declarations.ts), so the rule authored in the tab must leave Create unticked until the tab has the input. The clause the record failed on it (acceptance[2], #42829) is unchanged. QA record #42827 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 8,
+          "date": "2027-01-01",
+          "change": "fixtures.knownGaps[0] removed, steps[2], steps[5] and acceptance[2].verify: the tab has a 'Starting states' control since #42829 (ui/packages/app-shell/src/views/studio-design/StartingStatesField.tsx), and a rule that runs on Create is held until one is ticked (stateMachineEntry.ts owesStartingStates). The refusal of a create outside the ticked states stays with records-forms.validation-rule-type-matrix, as before, and no clause changed. QA records #46585 and #47535 read the control. Read from source at 1307ad9a. Not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -3935,7 +3970,7 @@
       "title": "A package dashboard renders every widget type the spec declares — those Studio offers and those written through the API — and every global-filter type renders its control and re-scopes the widgets bound to it; Studio's two widget-type entries offer the same set",
       "since": "v18",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -3950,12 +3985,12 @@
         ]
       },
       "steps": [
-        "open the dashboard in the running app's design mode (DashboardInPageEditor; Studio's Interfaces pillar, where this was read before, retired with #36502); read the Add-widget menu's type list and, on one widget, the Type picker's list. Re-measure on the first run whether the in-app editor offers the same lists, and record the difference if not",
+        "open the dashboard in the running app's design mode (DashboardInPageEditor; Studio's Interfaces pillar, where this was read before, retired with #36502); read the 'Add card' menu's type list (the Add-widget menu of the other steps) and, on one widget, the Type picker's list. Re-measure on the first run whether the in-app editor offers the same lists, and record the difference if not",
         "add one widget of every type the Add menu offers, bound to the dataset (a dimension and a measure each); the menu offers every ChartTypeSchema member except five left out on purpose: gauge (Gauge), solid-gauge (Solid gauge) and bullet (Bullet chart), which draw a plain number today, column (Column chart), which draws what bar draws, and kpi (KPI), which shows the number metric shows (ui/packages/app-shell/src/views/metadata-admin/previews/widget-types.ts, the rows with offered: false). Write one widget of each of the five into the same dashboard draft with PUT /api/v1/meta/dashboard/NAME?mode=draft&package=PKG (keep the Studio-authored widgets in the body). Any other type the menu does not list is a finding: record it, and write it the same way",
         "global filters: add one filter of each type — text, select (with options or optionsFrom), date, number, lookup (with optionsFrom {object, valueField, labelField}: a lookup filter draws the same select control and, with no options or optionsFrom, offers no choices — ui/packages/plugin-dashboard/src/DashboardFilterBar.tsx) — and bind each to at least one widget through that widget's filter mapping; leave one widget unbound, which means filterBindings { NAME: false } for EVERY filter on it. A widget with no filterBindings entry is not unbound: it inherits each filter on that filter's own field (ui/packages/core/src/utils/dashboard-filters.ts resolveBoundField: an explicit binding, then targetWidgets, then the filter's field; read from source, not driven live)",
         "publish; open the board in the app; screenshot it settled",
         "change each filter on the rendered board in turn (a text or number filter commits only on Enter or when the input loses focus, ui/packages/plugin-dashboard/src/DashboardFilterBar.tsx TextFilter, so press Enter before reading the network); record which widgets re-query (network) and how their values change; reset",
-        "in Studio add a global filter with Add item and leave it incomplete: once with its Field empty, and once with the Field filled and Options From begun (an object chosen, its value and label fields not yet; the wave-4 shape, #29006, held since #29300); press Save, read the refusal and reload",
+        "in Studio add a global filter with Add item and leave it incomplete: once with its Field empty, and once with the Field filled and Options From begun (an object chosen, its value and label fields not yet; the wave-4 shape, #29006, held since #29300); press Save, read the refusal (in design mode it is in the bar's 'Last save' popover, ui/packages/app-shell/src/layout/DesignModeBar.tsx) and reload",
         "open the published board in design mode again: it now stores a gauge, a solid-gauge, a bullet, a column and a kpi widget. Note what each one shows, select each and read its Type picker, change the title of one of them, Save, then reload the board and read the five stored types with GET /api/v1/meta/dashboard/NAME"
       ],
       "acceptance": [
@@ -4066,7 +4101,13 @@
         { "revision":  8, "date":  "2026-11-24", "change":  "steps[0] reads the widget lists in the running app's design mode, since Studio's Interfaces pillar retired with #36502 (marked for re-measure); acceptance[4](b)'s jsdom ref names the pin that retired with the pillar and the helper pin that stays. No clause changed", "ref":  "#36502" },
         { "revision": 9, "date": "2026-12-22", "change": "steps[5], acceptance[4]: a dashboard is edited in design mode, where nothing is written before Save, so an incomplete filter blocks the Save and is never autosaved. QA record #42827 read all four cases. Not re-run", "ref": "#42853" },
         { "revision": 10, "date": "2026-12-24", "change": "steps[1], acceptance[1] and the variants row name the three types Studio leaves out on purpose since PR #44050 (#43810): gauge, solid-gauge and bullet. steps[6] and acceptance[5] are new: a dashboard that already stores one of them shows its value, saves and publishes with the type unchanged. Read from source (widget-types.ts widgetTypeChoices, read by both pickers), not re-run", "ref": "#39768" },
-        { "revision": 11, "date": "2026-12-24", "change": "steps[1], steps[6], acceptance[1], acceptance[5] and the variants row name two more types Studio leaves out on purpose: column, which draws what bar draws, and kpi, which shows the number metric shows. A dashboard that already stores one keeps it. Read from source (widget-types.ts) and from the rendered pickers, not re-run as a checklist run", "ref": "#44774" }
+        { "revision": 11, "date": "2026-12-24", "change": "steps[1], steps[6], acceptance[1], acceptance[5] and the variants row name two more types Studio leaves out on purpose: column, which draws what bar draws, and kpi, which shows the number metric shows. A dashboard that already stores one keeps it. Read from source (widget-types.ts) and from the rendered pickers, not re-run as a checklist run", "ref": "#44774" },
+        {
+          "revision": 12,
+          "date": "2027-01-01",
+          "change": "steps[0], steps[5]: the button reads 'Add card', and design mode shows the refusal in the 'Last save' popover. Read in ui/packages/app-shell/src/views/DashboardInPageEditor.tsx and ui/packages/app-shell/src/layout/DesignModeBar.tsx. Not re-run.",
+          "ref": "#46637"
+        }
       ]
     },
     {
@@ -4172,7 +4213,7 @@
       "title": "App and menu-entry keys reach the running app: branding, areas and context selectors render; an entry's viewName, recordId / recordMode, filters, badge, requiresObject and visible each change what the entry does or who sees it; hidden takes an app off the switcher and nothing else — and Studio's menu-entry inspector edits them",
       "since": "v18",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -4195,7 +4236,7 @@
         "as admin and as the member (each in its own context, identity proved with GET /api/v1/auth/get-session), open the app (no dialog opens over it: a fresh organization's first-run checklist is a non-modal card on Home only, RUNNER environment facts) and read the chrome colours and logo, the areas switcher, the context selector, and click each entry",
         "GET /api/v1/meta/app?id=APP as each persona and list the entries each receives",
         "set hidden: true on a second app of the package (through the API) and publish; as the member read the App Switcher, the Home launcher, the avatar menu and GET /api/v1/meta/app?id=SECOND; open its URL directly",
-        "open the app in the running console, turn on design mode, and open each entry in the menu editor (DesignModeMenu; Studio's Interfaces pillar and its nav-item inspector, where this was read before, retired with #36502). The app's top-level navigation must hold at least one entry carrying each key acceptance[5] names; re-measure on the first run which of those keys the in-app menu editor offers a control for, and record the rest as metadata-only (editable on the app's All-metadata item page, /_console/studio/PKG/metadata/app/NAME); the area entries' runtime effect is read in acceptance[0]–[3], not here"
+        "open the app in the running console, turn on design mode, and open each entry in the menu editor (DesignModeMenu; Studio's Interfaces pillar and its nav-item inspector, where this was read before, retired with #36502). The app's top-level navigation must hold at least one entry carrying each key acceptance[5] names; the in-app menu editor moves, renames, adds and removes an entry and sets its icon (ui/packages/app-shell/src/layout/DesignModeMenu.tsx); every other key is metadata-only (editable on the app's All-metadata item page, /_console/studio/PKG/metadata/app/NAME); the area entries' runtime effect is read in acceptance[0]–[3], not here"
       ],
       "acceptance": [
         {
@@ -4300,7 +4341,13 @@
           "ref": "#30876"
         },
         { "revision":  9, "date":  "2026-11-24", "change":  "steps[4], acceptance[5] and source[2] read the menu-entry keys in the running app's design-mode menu editor (or the app's All-metadata item page where it offers no control): Studio's Interfaces pillar and its nav-item inspector retired with #36502. Which keys the in-app editor offers is marked for re-measure. The clause's subject (an editable control per key, saved into the app draft) is unchanged", "ref":  "#36502" },
-        { "revision": 10, "date": "2026-12-22", "change": "steps[0], acceptance[5], fixtures.knownGaps[0]: the app's item page now has a control for requiresObject too, so the gap is closed; an app that declares areas draws the areas' entries and not its top-level ones. QA record #42827 read both. Not re-run", "ref": "#42853" }
+        { "revision": 10, "date": "2026-12-22", "change": "steps[0], acceptance[5], fixtures.knownGaps[0]: the app's item page now has a control for requiresObject too, so the gap is closed; an app that declares areas draws the areas' entries and not its top-level ones. QA record #42827 read both. Not re-run", "ref": "#42853" },
+        {
+          "revision": 11,
+          "date": "2027-01-01",
+          "change": "steps[4]: says which edits the design-mode menu offers, so the first run need not measure it. Read in ui/packages/app-shell/src/layout/DesignModeMenu.tsx. acceptance[5] is unchanged. Not re-run.",
+          "ref": "#46637"
+        }
       ]
     },
     {
@@ -4395,7 +4442,7 @@
       "title": "Permission sets are created, found and locked honestly in App Studio: the create dialog derives the identifier and refuses one already taken — published or draft — the list searches and shows its empty states, and on a read-only package New lands in its .custom pair while the packaged set offers no edit and the server refuses the forged write, and Save as new on a packaged set copies it under a new name into that pair",
       "since": "v18",
       "status": "active",
-      "revision": 13,
+      "revision": 14,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -4412,7 +4459,7 @@
       "steps": [
         "open /_console/studio/PKG/metadata/permission?package=PKG (All types → Permission Set) on a package with no set: read the empty state ('No Permission Set items registered', engine.list.emptyType, over the line that points at New)",
         "New Permission Set (data-testid metadata-list-create) opens the create dialog of the Access group's list, /_console/studio/PKG/access-sets?new=1 (data-testid studio-access-new-dialog; the same dialog as New on Access → Permission sets): type the name 'Project Editor' and open 'System name' to read the identifier it derived, SETNAME below; press Create (data-testid studio-access-new-create). The create is one draft save (PUT /api/v1/meta/permission/SETNAME?mode=draft&package=PKG, no publish) and lands on the set's page, marked a draft; GET /api/v1/meta/permission/SETNAME?package=PKG answers 404 and its ?state=draft read holds the set. Then publish the package (its Overview page, Pending) and read it live",
-        "a name a draft holds: seed one that exists only as a draft (PUT /api/v1/meta/permission/qa_draft_only?mode=draft&package=PKG, no publish), then open the create dialog again and create with the system name qa_draft_only: capture the refusal and the network",
+        "a name a draft holds: seed one that exists only as a draft (PUT /api/v1/meta/permission/qa_draft_only?mode=draft&package=PKG, no publish), then open the create dialog again and create with the system name qa_draft_only: capture the refusal (data-testid studio-access-new-taken: the dialog names a taken identifier as it is typed, before any request) and the network",
         "a name a published set holds: open the create dialog once more and create with the system name SETNAME (published by steps[1], and by now carrying a grant — add one on its page, save and publish first, so an overwrite is visible): capture what happens, and GET /api/v1/meta/permission/SETNAME?package=PKG (live) and ?state=draft",
         "list search: in the list's search box (data-testid metadata-list-search) type part of the label, part of the identifier, then a string nothing matches",
         "read-only: open /_console/studio/com.example.showcase/metadata/permission?package=com.example.showcase; read the read-only mark (data-testid studio-pkg-readonly) and open a packaged set — its page (studio-access-set-page) carries the read-only line (studio-access-read-only), no Save, and every checkbox disabled (do not press Save as new yet — steps[6] drives it); then New Permission Set on the read-only package: it opens the create dialog on the pair's own address (/_console/studio/com.example.showcase.custom/access-sets?new=1); give it a fresh name, create, and capture the network — POST /api/v1/packages/com.example.showcase/ensure-customization (expected 201 on the first use, 200 once the pair exists) followed by the create into com.example.showcase.custom (PUT …?mode=draft, no publish); GET /api/v1/meta/permission/NAME?state=draft&package=com.example.showcase.custom; delete that set at teardown. Then forge PUT /api/v1/meta/permission/showcase_contributor?mode=draft&package=com.example.showcase with a modified body, and a brand-new name into the same package; GET showcase_contributor before and after",
@@ -4548,7 +4595,13 @@
           "change": "steps[6], acceptance[5].verify: the copy dialog has a Description field and the clone body carries it (ui/packages/app-shell/src/views/metadata-admin/permission-set-clone.ts). QA record #42827 read it. Not re-run",
           "ref": "#42853"
         },
-        { "revision": 13, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a create or a save there is a draft that takes effect when the package is published. The create and page steps, acceptance[0] and [1], automated.ref and source[0] follow; what acceptance[0] reads live is now read after a publish." }
+        { "revision": 13, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a create or a save there is a draft that takes effect when the package is published. The create and page steps, acceptance[0] and [1], automated.ref and source[0] follow; what acceptance[0] reads live is now read after a publish." },
+        {
+          "revision": 14,
+          "date": "2027-01-01",
+          "change": "steps[2]: the dialog refuses a taken name on its own, before a request. Read in ui/packages/app-shell/src/views/studio-design/access/StudioAccessSetsSection.tsx. acceptance[1] is unchanged. Not re-run.",
+          "ref": "#46637"
+        }
       ]
     },
     {
@@ -4556,7 +4609,7 @@
       "title": "The permission set page's facet tabs author what the runtime enforces: a system function switched on grants the capability a gated action checks, a record rule (with its Test dry-run) scopes a member's reads and writes, and App visibility hides an app — from the member's app list and from the launcher alike",
       "since": "v18",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -4568,7 +4621,7 @@
         "requires": [
           "a fresh boot of the showcase on its own port and DB (dogfood §0) with OS_PORT exported, signed in as the seeded admin, and a console built from this tree with `pnpm console:build` — the root `pnpm build` does not refresh packages/console/dist (QA run #26715 needed the console build on every card)",
           "a writable package with two or three PUBLISHED objects and records owned by different users, and an app in that package whose navigation reaches OBJ: acceptance[0]'s record half opens an OBJ record in the package's app, and with no app the console answers 'This app can't be opened' for /apps/PKG/…, so the gated action cannot be read on a record (QA run #33861 scored that half on the action door only). Published because M reads their records; the set page's Add object lists an unpublished object too, marked Unpublished",
-          "a permission set S of the package granting M read and write on one object OBJ, with S assigned to M (a sys_user_permission_set row), and a package action on OBJ, authored INLINE on OBJ's actions[] (Studio Data › the object › Actions), declaring locations ['record_page'] and requiredPermissions [CAP]. CAP is a DECLARED capability that none of M's sets grants: on the showcase, showcase.restricted_ops (examples/app-showcase/src/security/capabilities.ts declares it and grants it to no permission set). ⛔ Not an invented name such as qa_cap: a capability is a code-only kind, so declaring one at runtime answers 403 NOT_CREATABLE (QA run #27441). ⛔ Not a standalone runtime `action` item carrying objectName: QA run #27441 saw one render on no surface of OBJ, so the gated button this item reads never appears",
+          "a permission set S of the package granting M read and write on one object OBJ, with S assigned to M (a sys_user_permission_set row naming user_id, permission_set, a valid_until in the future and a reason: without the last two the door answers 400 VALIDATION_FAILED, packages/plugins/plugin-security/src/grant-exception-terms.ts), and a package action on OBJ, authored INLINE on OBJ's actions[] (Studio Data › the object › Actions), declaring locations ['record_page'] and requiredPermissions [CAP]. CAP is a DECLARED capability that none of M's sets grants: on the showcase, showcase.restricted_ops (examples/app-showcase/src/security/capabilities.ts declares it and grants it to no permission set). ⛔ Not an invented name such as qa_cap: a capability is a code-only kind, so declaring one at runtime answers 403 NOT_CREATABLE (QA run #27441). ⛔ Not a standalone runtime `action` item carrying objectName: QA run #27441 saw one render on no surface of OBJ, so the gated button this item reads never appears",
           "a member persona M: POST /api/v1/auth/admin/create-user sending mustChangePassword: false (the door defaults it to true), signed in through the form in its own browser context, identity proved with GET /api/v1/auth/get-session before each persona leg (auth-state-leak)"
         ],
         "knownGaps": [
@@ -4679,7 +4732,13 @@
           "change": "acceptance[4], steps[4] and fixtures.knownGaps[0]: /home opens an app since #39872, so the console lists a member's apps in the app switcher's menu and no launcher page of tiles is drawn; that menu is the surface to read. fixtures.requires[2]: the inline action declares location record_page (protocol 19). QA record #42812 read it: /me/apps and the switcher menu both omit the hidden app. Not re-run",
           "ref": "#42853"
         },
-        { "revision": 9, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. steps[1], steps[4], source[1] and source[2] read the Access page, where each edit is saved as a draft and then published; the title uses its tab names. Its Add object lists unpublished objects, so fixtures.requires[1] publishes OBJ for its records alone." }
+        { "revision": 9, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. steps[1], steps[4], source[1] and source[2] read the Access page, where each edit is saved as a draft and then published; the title uses its tab names. Its Add object lists unpublished objects, so fixtures.requires[1] publishes OBJ for its records alone." },
+        {
+          "revision": 10,
+          "date": "2027-01-01",
+          "change": "fixtures.requires[2]: a direct grant carries valid_until and reason. Read in packages/plugins/plugin-security/src/grant-exception-terms.ts. Not re-run.",
+          "ref": "#46637"
+        }
       ]
     },
     {
@@ -4687,7 +4746,7 @@
       "title": "App Studio's Default sharing page and sharing suggestions do what they say: the OWD panel lists every package object, saves only the changed one and offers controlled-by-parent only with a master; a package's suggested set is granted to Everyone, revoked or dismissed on the set's page, with immediate effect",
       "since": "v18",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -4699,7 +4758,7 @@
         "requires": [
           "a fresh boot of the showcase on its own port and DB (dogfood §0) with OS_PORT exported, signed in as the seeded admin, and a console built from this tree with `pnpm console:build` — the root `pnpm build` does not refresh packages/console/dist (QA run #26715 needed the console build on every card)",
           "a writable package with two or three PUBLISHED objects and records owned by different users, one of them a master-detail child of another. Published because the personas read their records; the set page's Add object lists an unpublished object too, marked Unpublished",
-          "a package permission set marked isDefault: true (written through PUT /api/v1/meta/permission/NAME?mode=draft&package=PKG — Studio has no control for it) granting read on one object, so that publishing it raises an Everyone suggestion (ADR-0090 D5: package-level default sets become suggestions an admin confirms)",
+          "a package permission set marked isDefault: true (the 'Suggest for everyone' switch on the set's Access page, ui/packages/app-shell/src/views/studio-design/access/StudioAccessSetPage.tsx, or PUT /api/v1/meta/permission/NAME?mode=draft&package=PKG) granting read on one object, so that publishing it raises an Everyone suggestion (ADR-0090 D5: package-level default sets become suggestions an admin confirms)",
           "a member persona M: POST /api/v1/auth/admin/create-user sending mustChangePassword: false (the door defaults it to true), signed in through the form in its own browser context, identity proved with GET /api/v1/auth/get-session before each persona leg (auth-state-leak), holding no set of the package"
         ],
         "knownGaps": [
@@ -4805,7 +4864,13 @@
           "change": "steps[3], steps[4], steps[5], acceptance[2] and acceptance[3] quote the suggestion strip as Studio words it (ui/packages/i18n/src/namespaces/studio/en.ts engine.studio.access.suggest*): 'Suggested: every member gets …', Grant by default, Dismiss, Stop granting by default. The doors and the statuses are unchanged. QA record #42812 read it. Not re-run",
           "ref": "#42853"
         },
-        { "revision": 9, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. steps[3] opens the set at its Access address. The set page's Add object lists unpublished objects, so fixtures.requires[1] publishes for the records alone." }
+        { "revision": 9, "date": "2026-12-25", "change": "objectstack#45242: a package's permission sets and positions are edited on the Access group's pages from every door, and a save there is a draft that takes effect when the package is published. steps[3] opens the set at its Access address. The set page's Add object lists unpublished objects, so fixtures.requires[1] publishes for the records alone." },
+        {
+          "revision": 10,
+          "date": "2027-01-01",
+          "change": "fixtures.requires[2]: Studio now has a control for isDefault, the 'Suggest for everyone' switch. Read in ui/packages/app-shell/src/views/studio-design/access/StudioAccessSetPage.tsx. Not re-run.",
+          "ref": "#46637"
+        }
       ]
     },
     {
@@ -5237,7 +5302,7 @@
       "title": "Customize a read-only base's view, dashboard or report in Studio: the edit lands in <base>.custom as a declared override, every read serves it, the pair's export carries the declaration, and 'Restore package original' brings the base back",
       "since": "v18",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -5260,8 +5325,8 @@
       "steps": [
         "record the shipped base first, for each variant: GET /api/v1/meta/TYPE/NAME, the same with ?package=com.example.showcase, GET /api/v1/meta/TYPE/NAME/layers, and GET /api/v1/packages/com.example.showcase/export — the restore clause diffs against these",
         "dashboard leg: open showcase_ops_dashboard's All metadata item page, /_console/studio/com.example.showcase/metadata/dashboard/showcase_ops_dashboard (the door since #36502 retired the Interfaces pillar; StudioBundleItemEditor with the type's registered designer). It opens in the app's design mode, editable at once, with no Customize button (#36906, #39375); a packaged list view's item page (step 8) is the one that is read-only behind Customize (data-testid studio-customize), and pressing it sends no write. Record the network panel while the page opens: no write is sent (the dashboard preview may re-run its analytics dataset query on the unlock re-render, POST /api/v1/analytics/dataset/query/batch, a read; QA run #33861)",
-        "edit the dashboard's Description in design mode and press Save: capture POST /api/v1/packages/com.example.showcase/ensure-customization and the PUT /api/v1/meta/dashboard/showcase_ops_dashboard?mode=draft&package=com.example.showcase.custom that follows; GET /api/v1/meta/dashboard/showcase_ops_dashboard?state=draft&package=com.example.showcase.custom",
-        "publish through the surface's Pending / Publish, which act on the pair (POST /api/v1/packages/com.example.showcase.custom/publish-drafts); reload the item page and read the header badge (data-testid studio-override-chip)",
+        "edit the dashboard's Description in design mode and press Save: capture POST /api/v1/packages/com.example.showcase/ensure-customization and the PUT /api/v1/meta/dashboard/showcase_ops_dashboard?mode=draft&package=com.example.showcase.custom that follows. In design mode Save also publishes that one item at once (POST /api/v1/meta/dashboard/showcase_ops_dashboard/publish?package=com.example.showcase.custom, ui/packages/app-shell/src/views/runtime-metadata-persistence.ts#saveInPlace), so read the live item, GET /api/v1/meta/dashboard/showcase_ops_dashboard?package=com.example.showcase.custom; its ?state=draft read answers 404 NO_DRAFT",
+        "where the variant's Save leaves a draft (the view's item page), publish it there or through the pair's Pending (POST /api/v1/packages/com.example.showcase.custom/publish-drafts); a dashboard or report saved in design mode is live already. Reload the item page and read the header badge (data-testid studio-override-chip)",
         "the reads after publish: GET /api/v1/meta/dashboard/showcase_ops_dashboard with no package, with ?package=com.example.showcase, its /layers, and the list GET /api/v1/meta/dashboard; then open the dashboard in the showcase app as the end user (client reload only, no server restart)",
         "export: GET /api/v1/packages/com.example.showcase.custom/export and GET /api/v1/packages/com.example.showcase/export. A standalone view sits in the export's `viewItems` collection, not `views` (packages/metadata-protocol/src/package-unmanaged-install.ts, the assembled viewItems channel)",
         "Restore: open the override chip's popover and press its Restore (data-testid studio-override-restore), read the confirmation (studio-restore-original-dialog) and confirm with studio-restore-original-confirm (StudioCustomizeControls.tsx); capture DELETE /api/v1/meta/dashboard/showcase_ops_dashboard?state=draft&package=com.example.showcase.custom then DELETE …?package=com.example.showcase.custom; repeat step 5's reads and render",
@@ -5272,7 +5337,7 @@
           "clause": "Customize unlocks the item and writes nothing; the first saved edit asks the ensure door once and writes the item's draft into com.example.showcase.custom, declaring overrides: { package: 'com.example.showcase', basedOn: '0.1.0' }, while the base's own item is untouched",
           "oracle": "network",
           "verify": "step 2 sends no write; step 3 sends exactly one ensure POST (201 on the run's first customization, 200 after), once per editing session: the editor keeps the door's answer only while it is mounted (StudioBundleItemEditor.tsx), so a fresh page load of the same item asks the ensure door again (200) on its first edit and then the draft PUT naming package=com.example.showcase.custom whose body carries the overrides block and none of the read's `_` keys (overrideDraftBody, StudioCustomizeControls.tsx). No write names com.example.showcase. A draft written into com.example.showcase, or a package-less write, is the FAIL",
-          "evidence": "the network trace of steps 2–3 + the pair's draft read"
+          "evidence": "the network trace of steps 2–3 + the pair's read (the draft where Save leaves one, else the live item)"
         },
         {
           "clause": "after publish every read of the base's name serves the override — the read naming no package, the read naming the base, the layered read (code = the base's document, overlay and effective = the override) and the list — so the three reads the epic names show one column set",
@@ -5387,6 +5452,12 @@
           "date": "2026-12-22",
           "change": "steps[1], steps[2], acceptance[0].verify, negative[0]: a packaged dashboard or report opens from Studio in the app's design mode, which is editable at once and has no Customize button (#36906, #39375); its Save asks the ensure door and writes the pair. The view leg keeps its Customize step. QA record #42827 read all three variants. The clauses the record failed for dashboards and reports (the override mark and Restore, #42831) are left as they are. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 9,
+          "date": "2027-01-01",
+          "change": "steps[2], steps[3], acceptance[0].evidence: a dashboard or a report saved in design mode is published by the same Save, so it leaves no draft to read or to publish. The clause still asks for one ensure and one write into the pair. Read in ui/packages/app-shell/src/views/runtime-metadata-persistence.ts#saveInPlace. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -5875,7 +5946,7 @@
       "title": "A `row-table` block draws the rows a page `api` binding answers: columns in authored order, enum values through the label map, datetimes in the display zone, a missing value as \"—\", the empty label, and an error panel for rows that are not a list or a format it does not draw",
       "since": "v18.4",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -5892,7 +5963,7 @@
       "steps": [
         "open /_console/apps/showcase_app/page/qa_rows_page with the network panel recording; wait for the table, then screenshot",
         "read the header cells and the cells of each body row of qa_inquiries",
-        "read qa_empty, qa_bad_rows and qa_bad_format"
+        "read qa_empty, qa_bad_rows and qa_bad_format, and the browser console's warnings; then open the page in Studio and read the two panels on the design canvas"
       ],
       "acceptance": [
         {
@@ -5914,10 +5985,10 @@
           "evidence": "the element text"
         },
         {
-          "clause": "rows that resolve to a non-list, and a column format the block does not draw, draw the error panel and never the empty state or the table",
+          "clause": "rows that resolve to a non-list, and a column format the block does not draw, draw the error panel and never the empty state or the table; the panel tells the reader of the page that the data could not be read, and the sentence that names the wrong member goes to whoever builds the page",
           "oracle": "dom",
-          "verify": "qa_bad_rows draws [data-testid=row-table-datasource-error] with role alert, saying 'rows resolved to' and 'not a list of rows'; qa_bad_format's panel says 'columns[1].format \"currency\" is not one of text, datetime, enum, badge.' (ui/packages/app-shell/src/console/blocks/productBlocks.tsx#readRowTable)",
-          "evidence": "both panel texts"
+          "verify": "on the app page qa_bad_rows and qa_bad_format each draw [data-testid=row-table-datasource-error] with role alert reading only 'This component’s API data source could not be read', in the page's language. The browser console carries one '[ObjectUI] row-table: …' warning for each: 'rows resolved to a number, not a list of rows.' and 'columns[1].format \"currency\" is not one of text, date, datetime, enum, badge.'; the page's design canvas in Studio draws the same two sentences in the panels (ui/packages/app-shell/src/console/blocks/productBlocks.tsx#readRowTable, #BlockReadError)",
+          "evidence": "both panel texts on the app page, the two console warnings, and both panels on the design canvas"
         }
       ],
       "negative": [
@@ -5950,6 +6021,12 @@
           "date": "2026-12-22",
           "change": "fixtures.requires[1]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). acceptance[3].verify: the block draws a fourth column format, badge (ui/packages/app-shell/src/console/blocks/productBlocks.tsx, ROW_TABLE_FORMATS), so its refusal lists four. QA record #42827 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 3,
+          "date": "2027-01-01",
+          "change": "steps[2] and acceptance[3] (clause, verify, evidence): since #45498 the error panel on the app page says only that the data could not be read, and the sentence naming the wrong member goes to the browser console and to the design canvas (productBlocks.tsx BlockReadError). The clause now reads all three places, so a panel that loses the reason for the page's builder still fails. The format list has `date` too (ROW_TABLE_FORMATS). QA record #46628 read it. Read from source at 1307ad9a. Not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -6149,7 +6226,7 @@
       "title": "Add fields to Users and Organizations in Studio: the organization customization package's object list holds the two, each opens on the object page an installed app's object has, and what would stop sign-up is refused at the save",
       "since": "v19",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -6182,7 +6259,7 @@
         {
           "clause": "A field of each kind, a rule and a new label are saved into the organization customization package, never into a .custom pair or the object's own body",
           "oracle": "network",
-          "verify": "steps 2–4: each Save sends PUT /api/v1/meta/object_extension/sys_user?mode=draft&package=com.objectstack.organization-customization and its publish, all 200; every added field ends in __c; the label is under fieldPatches; no object or ensure-customization request is sent",
+          "verify": "steps 2–4: each Save sends PUT /api/v1/meta/object_extension/sys_user?mode=draft&package=com.objectstack.organization-customization and its publish, all 200; every added field ends in __c; the label is under fieldPatches; no object write and no POST /api/v1/packages/ID/ensure-customization is sent; the POST /api/v1/packages/ensure-organization-customization the Save sends first is the organization package's own door (ui/packages/app-shell/src/views/studio-design/platformObjectCustomization.ts)",
           "evidence": "the network trace"
         },
         {
@@ -6238,6 +6315,12 @@
           "date": "2026-12-29",
           "change": "a label typed in another language than the source language is saved as that language's translation in the same package (it was the field's own text): one step and one clause added, the later steps renumbered, and the clause on the save no longer says that no translation is sent",
           "ref": "#46672"
+        },
+        {
+          "revision": 3,
+          "date": "2027-01-01",
+          "change": "acceptance[1]: the Save asks POST /packages/ensure-organization-customization, another door than the ensure-customization the clause forbids. Read in ui/packages/app-shell/src/views/studio-design/platformObjectCustomization.ts. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -6246,7 +6329,7 @@
       "title": "Save a shared view on a list of Setup: it goes into the organization customization package, every member who can see the list sees it, and only an administrator is offered it",
       "since": "v19",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -6257,14 +6340,14 @@
         "app": "crm",
         "requires": [
           "a fresh boot of the CRM example on its own port and DB (dogfood §0), signed in as the seeded admin (admin@objectos.ai / admin123), and a console from this tree",
-          "a second user without manage_metadata"
+          "a second user without manage_metadata who holds a permission set that grants setup.access: without it no Setup list opens"
         ]
       },
       "steps": [
-        "on Setup → Users change a filter or a column, then Save as a new view, Shared; capture every write",
+        "on Setup → Users change a filter or a column, open the view switcher's 'Add view', give a name, choose Shared (beside My views) and create; capture every write",
         "rename the view under Manage views, then delete a second one made the same way",
         "on a list of the CRM app save a shared view the same way",
-        "as the member, open a Setup list the member can see, read the views and the Save menu, and send the view PUT of step 1"
+        "as the member, open a Setup list the member can see, read the switcher's views and its 'Add view' card, and send the view PUT of step 1"
       ],
       "acceptance": [
         {
@@ -6288,7 +6371,7 @@
         {
           "clause": "A member sees the view, is offered no Shared, and the server refuses the write",
           "oracle": "api",
-          "verify": "step 4: the view is listed, the menu offers My view only, the PUT answers 403",
+          "verify": "step 4: the view is listed, the card offers no Shared, the PUT answers 403",
           "evidence": "the screenshot and the answer"
         }
       ],
@@ -6313,6 +6396,12 @@
           "date": "2026-12-24",
           "change": "new item: shared views on the lists of an app the platform ships (#42766, #42776). Run once on the tree that adds it",
           "ref": "#42780"
+        },
+        {
+          "revision": 2,
+          "date": "2027-01-01",
+          "change": "steps[0], steps[3], acceptance[3], fixtures.requires[1]: a shared view is made with 'Add view' in the view switcher, and the member needs setup.access to open a Setup list. Read in ui/packages/i18n/src/locales/en.ts, ui/packages/app-shell/src/views/objectViewSwitcherMenu.tsx and the QA record of 2026-12-31 (#46585). Not re-run.",
+          "ref": "#46637"
         }
       ]
     }

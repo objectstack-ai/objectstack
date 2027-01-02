@@ -234,6 +234,24 @@ describe('[#6409] TursoDriver remote — aggregate vocabulary conformance', () =
     expect(seen).toEqual([]);
   });
 
+  /** [#47904] The remote statement is this package's own, so the exact sum is pinned on it too. */
+  it('sum and avg of amounts answer the exact number, over all rows and per group', async () => {
+    const object = { name: 'exact_sums', fields: { id: { type: 'string' }, region: { type: 'string' }, amount: { type: 'currency' }, stars: { type: 'rating' } } };
+    await driver.syncSchema(object.name, object);
+    const lines: Array<[string, number | null, number]> = [['a', 0.1, 1], ['a', 0.2, 2], ['b', 0.7, 1], ['b', 0.1, 1], ['b', null, 3], ['c', null, 5]];
+    for (const [i, [region, amount, stars]] of lines.entries()) await driver.create(object.name, { id: String(i), region, amount, stars });
+    const aggregations = (['sum', 'avg', 'min', 'max', 'count'] as const).map((fn) => ({ function: fn, field: 'amount', alias: fn }));
+    const ask = (over: Partial<QueryAST>) => driver.aggregate(object.name, { object: object.name, aggregations, ...over } as QueryAST);
+
+    expect(await ask({ groupBy: ['region'] })).toEqual([
+      { region: 'a', sum: 0.3, avg: 0.15, min: 0.1, max: 0.2, count: 2 },
+      { region: 'b', sum: 0.8, avg: 0.4, min: 0.1, max: 0.7, count: 2 },
+      { region: 'c', sum: 0, avg: null, min: null, max: null, count: 0 },
+    ]);
+    expect((await ask({}))[0]).toMatchObject({ sum: 1.1, avg: 0.275 });
+    expect(await ask({ aggregations: [{ function: 'sum', field: 'stars', alias: 'n' }] as QueryAST['aggregations'] })).toEqual([{ n: 13 }]);
+  });
+
   /** The control: `count` with no field still means `COUNT(*)`. */
   it('count with no field still means COUNT(*)', async () => {
     const ast = {

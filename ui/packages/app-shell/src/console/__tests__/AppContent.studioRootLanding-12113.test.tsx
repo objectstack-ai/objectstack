@@ -33,7 +33,7 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation, useParams } from 'react-router-dom';
 
 // AGENTS.md §测试纪律 — the lazy page modules are stubbed so no unbounded
@@ -129,6 +129,11 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   useMutationInvalidationBridge: () => {},
 }));
 
+// The source under test reaches these on first use: pay their load at collection.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { AppContent } from '../AppContent';
 
 function LocationProbe() {
@@ -262,5 +267,22 @@ describe('AppContent — the Studio app root lands on its first navigation entry
     expect(screen.getByRole('status')).toHaveAttribute('data-reason', 'menu-only');
     expect(screen.queryByTestId('component-nav-view')).not.toBeInTheDocument();
     expect(screen.queryByTestId('metadata-directory-page')).not.toBeInTheDocument();
+  });
+});
+
+describe('AppContent: an entry that names a value which does not exist is no landing (objectstack#47788)', () => {
+  it('the root lands on the next entry, not on the whole list', async () => {
+    metadataApps = [
+      {
+        name: 'desk',
+        label: 'Desk',
+        navigation: [
+          { id: 'nav_today', type: 'object', objectName: 'task', label: 'Due today', filters: { due_date: '{today}' } },
+          { id: 'nav_tools', type: 'component', label: 'Tools', componentRef: 'developer:api-console' },
+        ],
+      },
+    ];
+    renderConsoleAt('/apps/desk');
+    await waitFor(() => expect(screen.getByTestId('component-nav-view')).toHaveTextContent('developer:api-console'));
   });
 });

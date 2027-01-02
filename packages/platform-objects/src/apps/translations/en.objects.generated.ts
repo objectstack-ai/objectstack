@@ -1438,11 +1438,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "Function in Business Unit",
-        help: "`lead` is the day-to-day head; `deputy` may stand in for the lead in approval routing.",
+        help: "What this person does in the business unit. “Lead” heads it day to day, “Deputy” is second in charge, and “Member” is everyone else.",
         options: {
-          member: "member",
-          lead: "lead",
-          deputy: "deputy"
+          member: "Member",
+          lead: "Lead",
+          deputy: "Deputy"
         }
       },
       is_primary: {
@@ -3464,6 +3464,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Topic",
         help: "Notification topic, e.g. task.assigned, collab.mention"
       },
+      title: {
+        label: "Title",
+        help: "The title the notification was sent with, or its topic when it was sent without one."
+      },
       payload: {
         label: "Payload",
         help: "Template inputs carried to channels (title/body/url/actor/source/…)"
@@ -3655,7 +3659,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Sent At",
-        help: "Set when status transitions to \"sent\""
+        help: "When the message was sent. Empty until then."
       },
       related_object: {
         label: "Related Object",
@@ -3741,7 +3745,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Sent At",
-        help: "Set when status transitions to \"sent\""
+        help: "When the message was sent. Empty until then."
       },
       related_object: {
         label: "Related Object",
@@ -3995,6 +3999,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Failing Jobs"
+      },
       run_again: {
         label: "Run Again",
         confirmText: "Run {{ record.job_name }} again now? Its run of {{ record.started_at | datetime }} did not do all of its work. It runs as of now, not for the day of that run. A flow that goes through records by date leaves out the records it has already done. Any other job starts from the beginning, so it may repeat what it did before it failed.",
@@ -4506,7 +4513,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "User",
-        help: "Owning user when scope=user; null otherwise."
+        help: "The user this setting belongs to, when “Scope” is “User”. Empty otherwise."
       },
       value: {
         label: "Value",
@@ -4970,7 +4977,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "`active` keys verify plugin signatures; a `revoked` key is refused by name and never re-activated.",
+        help: "“Active” keys verify plugin signatures. A “Revoked” key is refused by name and never becomes active again.",
         options: {
           active: "Active",
           revoked: "Revoked"
@@ -5081,13 +5088,17 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Seed Key",
         help: "Identifies a row of the seed data: the fields it was matched by and their values, as JSON, for example `[[\"name\",\"Acme\"]]`."
       },
+      record_id: {
+        label: "Record ID",
+        help: "The record the seed data created for the key. Empty when a record with the same key was already there, and for records loaded before this was kept."
+      },
       organization_id: {
         label: "Organization",
         help: "The organization the seed row landed in. Deleting the organization deletes its rows."
       },
       created_at: {
         label: "Landed At",
-        help: "When the seed loader first recorded the key in this organization."
+        help: "When a load of seed data last created the record of this key in this organization, or first found it there."
       }
     }
   },
@@ -5213,6 +5224,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           title: "No units of measure yet",
           message: "Standard units such as kilogram (KGM) and piece (H87) are available already. Add a unit here only when your organization needs one they do not cover."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Standard Unit Decimals"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Source",
-        help: "The source as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise."
+        help: "The source's name: what to enter where a knowledge source is asked for, such as on a search term."
       },
       source_label: {
         label: "Source Name",
@@ -5560,7 +5576,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Knowledge Source",
-        help: "The one knowledge source the term applies to, as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise. Empty: every knowledge source of the deployment."
+        help: "The one knowledge source the term applies to, by the name shown in the Source field of Knowledge Sync Status. Empty: every knowledge source of the deployment."
       },
       enabled: {
         label: "Enabled",
@@ -5590,7 +5606,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Knowledge Source",
-            helpText: "NAMESPACE-NAME for a package's source, the bare name otherwise. Named, its own search terms apply and each term's passages are counted there."
+            helpText: "The name shown in the Source field of Knowledge Sync Status. When set, that source's own search terms apply and each term's passages are counted there."
           }
         },
         resultDialog: {

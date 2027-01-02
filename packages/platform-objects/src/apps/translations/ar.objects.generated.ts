@@ -1438,7 +1438,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "الوظيفة في وحدة الأعمال",
-        help: "`lead` هو الرئيس في العمل اليومي؛ أما `deputy` فيمكنه أن ينوب عن الرئيس في توجيه الموافقات.",
+        help: "ما يقوم به هذا الشخص في وحدة الأعمال. «رئيس» يديرها في العمل اليومي، و«نائب» هو الثاني بعده، و«عضو» هو كل مَن سواهما.",
         options: {
           member: "عضو",
           lead: "رئيس",
@@ -3464,6 +3464,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "الموضوع",
         help: "موضوع الإشعار، مثل task.assigned، collab.mention"
       },
+      title: {
+        label: "العنوان",
+        help: "العنوان الذي أُرسل به الإشعار، أو موضوعه إذا أُرسل بلا عنوان."
+      },
       payload: {
         label: "الحمولة",
         help: "مدخلات القالب المنقولة إلى القنوات (title/body/url/actor/source/…)"
@@ -3655,7 +3659,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "وقت الإرسال",
-        help: "يُعيَّن عند انتقال الحالة إلى \"sent\""
+        help: "وقت إرسال الرسالة. يبقى فارغًا حتى ذلك الحين."
       },
       related_object: {
         label: "الكائن المرتبط",
@@ -3741,7 +3745,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "وقت الإرسال",
-        help: "يُعيَّن عند انتقال الحالة إلى \"sent\""
+        help: "وقت إرسال الرسالة. يبقى فارغًا حتى ذلك الحين."
       },
       related_object: {
         label: "الكائن المرتبط",
@@ -3995,6 +3999,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "المهام المتعثرة"
+      },
       run_again: {
         label: "تشغيل مرة أخرى",
         confirmText: "هل تريد تشغيل {{ record.job_name }} مرة أخرى الآن؟ لم يُنجز تشغيلها بتاريخ {{ record.started_at | datetime }} كل عملها. تعمل المهمة وفق الوقت الحالي، لا عن يوم ذلك التشغيل. التدفق الذي يمر على السجلات بحسب التاريخ يتجاوز السجلات التي أنجزها. أي مهمة أخرى تبدأ من البداية، فقد تكرر ما أنجزته قبل الفشل.",
@@ -4506,7 +4513,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "المستخدم",
-        help: "المستخدم المالك عندما يكون scope=user؛ وفارغ في غير ذلك."
+        help: "المستخدم الذي يعود إليه هذا الإعداد عندما يكون «النطاق» هو «المستخدم». ويكون فارغًا في غير ذلك."
       },
       value: {
         label: "القيمة",
@@ -4970,7 +4977,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "الحالة",
-        help: "المفاتيح النشطة (`active`) تتحقق من توقيعات الإضافات؛ أما المفتاح المُلغى (`revoked`) فيُرفض بالاسم ولا يُعاد تفعيله أبدًا.",
+        help: "المفاتيح ذات الحالة «نشط» تتحقق من توقيعات الإضافات. أما المفتاح ذو الحالة «مُلغى» فيُرفض بالاسم ولا يُعاد تفعيله أبدًا.",
         options: {
           active: "نشط",
           revoked: "مُلغى"
@@ -5081,13 +5088,17 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "مفتاح البذرة",
         help: "يحدد صفًا من البيانات الأولية: الحقول التي استُخدمت لمطابقته وقيمها بصيغة JSON، مثل `[[\"name\",\"Acme\"]]`."
       },
+      record_id: {
+        label: "معرّف السجل",
+        help: "السجل الذي أنشأته البيانات الأولية. يكون فارغًا إذا كان سجل بالمفتاح نفسه موجودًا من قبل، أو إذا حُمّل قبل بدء حفظ هذه المعلومة."
+      },
       organization_id: {
         label: "المؤسسة",
         help: "المؤسسة التي حُمِّل فيها صف البذرة. حذف المؤسسة يحذف صفوفها."
       },
       created_at: {
         label: "تاريخ التحميل",
-        help: "متى سجّل محمّل البذور هذا المفتاح لأول مرة في هذه المؤسسة."
+        help: "متى أنشأ تحميل للبيانات الأولية سجل هذا المفتاح في هذه المؤسسة آخر مرة، أو متى وجده فيها لأول مرة."
       }
     }
   },
@@ -5213,6 +5224,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           title: "لا توجد وحدات قياس بعد",
           message: "الوحدات القياسية مثل الكيلوغرام (KGM) والقطعة (H87) متاحة بالفعل. أضف وحدة هنا فقط عندما تحتاج مؤسستك إلى وحدة لا تشملها."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "المنازل العشرية للوحدات القياسية"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "المصدر",
-        help: "المصدر كما يسمّيه المستدعون: NAMESPACE-NAME لمصدر حزمة، والاسم المجرد في غير ذلك."
+        help: "اسم المصدر، وهو ما يُكتب حيث يُطلب مصدر معرفة، كما في مصطلح البحث."
       },
       source_label: {
         label: "اسم المصدر",
@@ -5560,7 +5576,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "مصدر المعرفة",
-        help: "مصدر المعرفة الوحيد الذي ينطبق عليه المصطلح، باسمه كما يسميه مستدعوه: NAMESPACE-NAME لمصدر حزمة، والاسم المجرد خلاف ذلك. فارغ: كل مصادر المعرفة في النشر."
+        help: "مصدر المعرفة الوحيد الذي ينطبق عليه المصطلح، بالاسم الظاهر في حقل «المصدر» ضمن «حالة مزامنة المعرفة». فارغ: كل مصادر المعرفة في النشر."
       },
       enabled: {
         label: "مُفعّل",
@@ -5590,7 +5606,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "مصدر المعرفة",
-            helpText: "NAMESPACE-NAME لمصدر الحزمة، وإلا فالاسم وحده. عند تحديده تُطبَّق مصطلحات البحث الخاصة به، وتُحصى فيه المقاطع التي يطابقها كل مصطلح."
+            helpText: "الاسم الظاهر في حقل «المصدر» ضمن «حالة مزامنة المعرفة». عند تحديده تُطبَّق مصطلحات البحث الخاصة بهذا المصدر، وتُحصى فيه المقاطع التي يطابقها كل مصطلح."
           }
         },
         resultDialog: {

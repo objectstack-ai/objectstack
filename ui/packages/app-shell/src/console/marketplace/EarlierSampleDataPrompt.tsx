@@ -38,6 +38,7 @@ import {
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { Database, Loader2 } from 'lucide-react';
+import { keptSampleTexts } from './keptSampleTexts.js';
 import type { EarlierSampleData, LocalSampleDataNotLoaded } from './marketplaceApi.js';
 
 /** The installer's answer. */
@@ -95,7 +96,7 @@ export function EarlierSampleDataPrompt({
             {languages
               ? t('marketplace.earlierSampleData.bodyInLanguages', { count, name, languages })
               : t('marketplace.earlierSampleData.body', { count, name })}
-            {kept > 0 ? <span className="mt-2 block">{t('marketplace.detail.purgeKept', { count: kept })}</span> : null}
+            {keptSampleTexts(t, earlier?.kept).map((text) => <span key={text} className="mt-2 block">{text}</span>)}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="flex flex-col gap-2">

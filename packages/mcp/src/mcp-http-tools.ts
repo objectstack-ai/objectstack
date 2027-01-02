@@ -63,6 +63,13 @@ import { pickSentenceLocale, recordNotFoundError } from '@objectstack/core';
 import type { ObjectQuerySource } from '@objectstack/spec/ai';
 import { composeObjectQuerySource, servedLabelsOf, type ExecutedObjectRead } from './object-query-source.js';
 import {
+  AMOUNT_AGGREGATE_FUNCTIONS,
+  aggregateCurrencies,
+  pageCurrencies,
+  withCurrencies,
+  type OrganizationCurrency,
+} from './amount-currencies.js';
+import {
   declaredFieldNamesOf,
   groupKeyColumnsOf,
   localizedDefinitionOf,
@@ -71,6 +78,7 @@ import {
   VALUE_LABEL_SUFFIX,
   withNotAnOption,
   withOptionValueLabels,
+  type RecordReads,
 } from './option-value-labels.js';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { NAMESPACE_PATTERN } from '@objectstack/spec/kernel';
@@ -447,6 +455,17 @@ export interface McpDataBridge {
    * `en`.
    */
   userTextLocales?(): Promise<readonly string[]>;
+  /**
+   * [#47750] The default currency of the caller's organization
+   * (`localization.currency`), the one an amount with no currency of its own is
+   * in: `null` when the organization has set none, `undefined` when that could
+   * not be read. `query_records` and `aggregate_records` name it beside such an
+   * amount, and ask only when their answer holds one (`amount-currencies.ts`).
+   *
+   * OPTIONAL: for a bridge that omits it, or whose answer throws, nothing is
+   * said about such an amount's currency.
+   */
+  organizationCurrency?(): Promise<OrganizationCurrency>;
   /**
    * [ADR-0149 D2] `list_datasets`: the governed datasets this caller may
    * query, each with its dimensions and measures, their business vocabulary,
@@ -1234,7 +1253,7 @@ async function actionDetails(
       return row;
     });
     const refusedFaces = faced.refusedFaces.filter((r) => indexes.some((i) => visible[i].face === r.face));
-    return compactResult({ actions, totalCount: actions.length, ...(refusedFaces.length > 0 ? { refusedFaces } : {}) });
+    return textResult({ actions, totalCount: actions.length, ...(refusedFaces.length > 0 ? { refusedFaces } : {}) });
   }
   const where = (objectName !== undefined ? ` on object "${objectName}"` : '')
     + (namespace !== undefined ? ` in namespace "${namespace}"` : '');
@@ -1244,11 +1263,6 @@ async function actionDetails(
     message: `list_actions lists no action${name !== undefined ? ` named "${name}"` : ''}${where} for you. `
       + 'Call it with no arguments for every action you may run.',
   });
-}
-
-/** A tool answer in compact JSON, for an answer whose size is what it is judged by. */
-function compactResult(value: unknown) {
-  return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] };
 }
 
 function textResult(value: unknown) {
@@ -1550,45 +1564,6 @@ async function recordNamesAsCaller(
   } catch {
     return undefined;
   }
-}
-
-/**
- * [#35138] The aggregate functions whose value is an amount in the field's
- * currency: the ones that read the amount (ADR-0144 Open item 10, the set
- * `@objectstack/objectql`'s `record-currency-aggregate-door.ts` judges).
- * `count` reads no amount and `count_distinct` counts values, so neither
- * answers a currency.
- */
-const AMOUNT_AGGREGATE_FUNCTIONS: ReadonlySet<string> = new Set(['sum', 'avg', 'min', 'max']);
-
-/**
- * [#35138] The currency of each amount column whose field has ONE currency,
- * by the column's alias: a served field whose `currencyConfig` is
- * `currencyMode: 'fixed'` answers its `defaultCurrency`. Empty when no
- * column has one.
- *
- * The other two modes answer nothing here. A `record`-mode amount is
- * answered by the engine only grouped by its own currency code field
- * (`record-currency-aggregate-door.ts`, ADR-0144 D6), so each group's code is
- * already in its row. A `dynamic`-mode amount has no currency of its own: it
- * displays in the tenant default currency, which the served schema does not
- * carry.
- */
-function fixedAmountCurrencies(
-  aggregations: NonNullable<EngineAggregateOptions['aggregations']>,
-  fields: Record<string, unknown>,
-): Record<string, string> {
-  const currencies: Record<string, string> = {};
-  for (const aggregation of aggregations) {
-    if (!AMOUNT_AGGREGATE_FUNCTIONS.has(aggregation.function)) continue;
-    const config = servedFieldOf(fields, aggregation.field)?.currencyConfig;
-    if (config === null || typeof config !== 'object') continue;
-    const { currencyMode, defaultCurrency } = config as { currencyMode?: unknown; defaultCurrency?: unknown };
-    if (currencyMode === 'fixed' && typeof defaultCurrency === 'string' && defaultCurrency !== '') {
-      currencies[aggregation.alias] = defaultCurrency;
-    }
-  }
-  return currencies;
 }
 
 /**
@@ -2112,10 +2087,12 @@ function dataDoorErrorResult(
 }
 
 /**
- * [#35138] What a record read's refusal says about data the caller's app does
- * not record: `notRecorded` names it, as the caller sent it, and
- * `ifNotRecorded` tells the model, in the caller's language, to say so rather
- * than answer around a bare not-found. Rendered beside the coded refusal
+ * [#35138] What a record read's refusal says about data the caller's schema
+ * does not show: `notRecorded` names it, as the caller sent it, and
+ * `ifNotRecorded` tells the model, in the caller's language, to say that the
+ * user cannot see it here and it may be hidden ([#47686]: the schema cannot
+ * tell hidden from absent, so nobody is told it is not recorded) rather than
+ * answer around a bare not-found. Rendered beside the coded refusal
  * (`{ error, notRecorded, ifNotRecorded }`), whose `error` is unchanged.
  *
  * - `{ object }`: the caller's schema shows no object by the name they sent,
@@ -2135,16 +2112,17 @@ const NOT_RECORDED_LOCALES = ['en', 'zh-Hans', 'zh-Hant', 'ja'] as const;
 /**
  * [#35138, ADR-0149 M1] The `ifNotRecorded` sentence, one per language, in
  * the executor: the spec fixes no wording. ⛔ One sentence for every case the
- * member is served on, naming nothing: what is not recorded is the
+ * member is served on, naming nothing: the names are the
  * `notRecorded` member's, built from the caller's own words.
  */
 const NOT_RECORDED_SENTENCE: Readonly<Record<(typeof NOT_RECORDED_LOCALES)[number], string>> = {
   en:
-    'What notRecorded names is not recorded here, so nothing was read: tell the user this data is not recorded, '
-    + 'never report 0 or an empty result for it, and do not answer with another object or field in its place.',
-  'zh-Hans': 'notRecorded 所列的内容在这里没有记录，因此没有读取任何数据：请告诉用户这项数据没有记录，不要为它报告 0 或空结果，也不要用其他对象或字段代替回答。',
-  'zh-Hant': 'notRecorded 所列的內容在這裡沒有記錄，因此沒有讀取任何資料：請告訴使用者這項資料沒有記錄，不要為它回報 0 或空結果，也不要用其他物件或欄位代替回答。',
-  ja: 'notRecorded に挙げたものはここに記録されていないため、何も読み取っていません：このデータは記録されていないとユーザーに伝え、0 や空の結果を報告せず、別のオブジェクトやフィールドで代わりに答えないでください。',
+    'You cannot see what notRecorded names here, so nothing was read: tell the user you cannot see this data and it may '
+    + 'be hidden from you, never that it is not recorded. Never report 0 or an empty result for it, and do not answer '
+    + 'with another object or field in its place.',
+  'zh-Hans': '你在这里看不到 notRecorded 所列的内容，因此没有读取任何数据：请告诉用户你看不到这项数据、它可能对你隐藏，不要说它没有记录，也不要为它报告 0 或空结果，也不要用其他对象或字段代替回答。',
+  'zh-Hant': '你在這裡看不到 notRecorded 所列的內容，因此沒有讀取任何資料：請告訴使用者你看不到這項資料、它可能對你隱藏，不要說它沒有記錄，也不要為它回報 0 或空結果，也不要用其他物件或欄位代替回答。',
+  ja: 'notRecorded に挙げたものはここでは見えないため、何も読み取っていません：このデータは見えず非表示の可能性があるとユーザーに伝え、記録されていないとは言わず、0 や空の結果を報告せず、別のオブジェクトやフィールドで代わりに答えないでください。',
 };
 
 /**
@@ -2342,20 +2320,20 @@ const PREFIXED_OBJECT_SENTENCE: Readonly<Record<
   en: (names, more) =>
     `Nothing was read. Objects you can see whose name is the sent one with a prefix: ${names.join(', ')}`
     + `${more ? ', and more (call list_objects)' : ''}. If one holds what the user asked for, call again with its full `
-    + 'name, and do not say this data is not recorded. If none does, tell the user this data is not recorded, and never '
-    + 'report 0 or an empty result for it.',
+    + 'name. If none does, tell the user you cannot see this data and it may be hidden from you, never that it is not '
+    + 'recorded, and never report 0 or an empty result for it.',
   'zh-Hans': (names, more) =>
     `没有读取任何数据。你能看到的对象中，名称为所发名称加前缀的有：${names.join('、')}`
-    + `${more ? '，还有更多（请调用 list_objects）' : ''}。如果其中有用户要的数据，请用完整名称重新调用，不要说这项数据没有记录；`
-    + '如果都不是，请告诉用户这项数据没有记录，不要为它报告 0 或空结果。',
+    + `${more ? '，还有更多（请调用 list_objects）' : ''}。如果其中有用户要的数据，请用完整名称重新调用；`
+    + '如果都不是，请告诉用户你看不到这项数据、它可能对你隐藏，不要说它没有记录，也不要为它报告 0 或空结果。',
   'zh-Hant': (names, more) =>
     `沒有讀取任何資料。你能看到的物件中，名稱為所送名稱加前綴的有：${names.join('、')}`
-    + `${more ? '，還有更多（請呼叫 list_objects）' : ''}。如果其中有使用者要的資料，請用完整名稱重新呼叫，不要說這項資料沒有記錄；`
-    + '如果都不是，請告訴使用者這項資料沒有記錄，不要為它回報 0 或空結果。',
+    + `${more ? '，還有更多（請呼叫 list_objects）' : ''}。如果其中有使用者要的資料，請用完整名稱重新呼叫；`
+    + '如果都不是，請告訴使用者你看不到這項資料、它可能對你隱藏，不要說它沒有記錄，也不要為它回報 0 或空結果。',
   ja: (names, more) =>
     `何も読み取っていません。あなたに見えるオブジェクトのうち、送信された名前に接頭辞を付けた名前のもの：${names.join('、')}`
-    + `${more ? '（ほかにもあります。list_objects を呼び出してください）' : ''}。ユーザーが求めるデータがその中にあれば、完全な名前で呼び出し直し、`
-    + 'このデータは記録されていないと伝えないでください。どれも違う場合は、このデータは記録されていないとユーザーに伝え、0 や空の結果を報告しないでください。',
+    + `${more ? '（ほかにもあります。list_objects を呼び出してください）' : ''}。ユーザーが求めるデータがその中にあれば、完全な名前で呼び出し直してください。`
+    + 'どれも違う場合は、このデータは見えず非表示の可能性があるとユーザーに伝え、記録されていないとは言わず、0 や空の結果を報告しないでください。',
 };
 
 /**
@@ -3280,13 +3258,35 @@ const OBJECT_QUERY_SOURCE_DESCRIPTION =
   'Quote the answer\'s source.line as the source of any figure you give from it.';
 
 /**
+ * [#47686] What a schema, a catalogue or a refusal that lacks something means:
+ * it holds what the caller may read, so what is missing may be hidden, and
+ * nobody is told that the app does not record it. Carried by
+ * `describe_object`'s description and the open server's `initialize` text; the
+ * `no_measure` note of `list_datasets` closes with it (`notHereTail`,
+ * `dataset-next-step.ts`, `@objectstack/service-analytics`), pinned equal.
+ * ⛔ One fixed sentence for every caller and every object (ruling record
+ * 6977609191): it never says whether anything is hidden.
+ */
+export const VISIBLE_ONLY_SENTENCE =
+  'These tools show only what you may read: when something is in none of them, say you cannot see it and it '
+  + 'may be hidden from you, never that it is not recorded.';
+
+/**
+ * [#47771] The two object query tools' line on a question about the asker's own
+ * records; `query_dataset` and the `initialize` rule say it for a selection.
+ */
+const OWN_RECORDS_DESCRIPTION =
+  'You may read other people\'s records too: for "my" or "me", filter the field that holds the person as a user, '
+  + '{"person":"{current_user_id}"}, or {"employee":{"user":"{current_user_id}"}} through a related record. ';
+
+/**
  * [#35138] The one line `query_records`, `aggregate_records` and `get_record`
  * describe the `notRecorded` / `ifNotRecorded` members with
  * ({@link NotRecordedMembers}): read up front, so a refusal that carries them
  * is never read as an empty answer. It names nothing; the members do.
  */
 const NOT_RECORDED_DESCRIPTION =
-  'A refusal that carries notRecorded means what it names is not recorded in this app: '
+  'A refusal that carries notRecorded means you cannot see what it names here: '
   + 'follow its ifNotRecorded, and never report 0 or empty for it.';
 
 /**
@@ -3411,9 +3411,10 @@ function withWithheldFields(value: unknown, withheld: readonly string[]): unknow
   return { result: value, ...member };
 }
 
+/** A tool answer's text: JSON with no indentation, which a client would pay for and no reader needs. */
 function jsonText(value: unknown): string {
   try {
-    return JSON.stringify(value, null, 2);
+    return JSON.stringify(value);
   } catch {
     return String(value);
   }
@@ -4575,6 +4576,12 @@ export function registerObjectTools(
    */
   const readGuard = async (objectName: string): Promise<string | undefined> =>
     (await readGuardRefusal(objectName))?.message;
+  /** [#47902] The reads behind the note on a lookup filtered by a name: this door's, behind {@link readGuard}. */
+  const recordReads: RecordReads = {
+    bridge,
+    admitsRead: async (objectName) => (await readGuard(objectName)) === undefined,
+    warn: (line) => (faultLogger ?? console).warn(`[MCP] ${line}`),
+  };
   /**
    * [#32442] The listed objects this surface serves: a system object is listed
    * only where the bridge attests its read opt-in, the same admission
@@ -4665,7 +4672,8 @@ export function registerObjectTools(
           + 'validations; the enabled features; the object\'s uiReadonlyWhen where set (while true no person edits '
           + 'the record at the console, but a field listing its own uiReadonly / uiReadonlyWhen is judged by that, '
           + 'which may lock it too; use an action; your write may still set every field). '
-          + 'readonly is the schema\'s, not your edit permission.',
+          + 'readonly is the schema\'s, not your edit permission. '
+          + VISIBLE_ONLY_SENTENCE,
         inputSchema: strictToolInput(
           { surface: 'this describe_object call', aliases: { ...OBJECT_NAME_ALIASES, name: 'objectName' } },
           { objectName: z.string().describe('The object/table name, e.g. "task"') },
@@ -4924,7 +4932,8 @@ export function registerObjectTools(
           'Name an option value by its <field>__label. ' +
           OBJECT_QUERY_SOURCE_DESCRIPTION + ' ' +
           NOT_RECORDED_DESCRIPTION + ' ' +
-          'A filter value "{current_user_id}" stands for you, e.g. approvals waiting on you: objectName ' +
+          OWN_RECORDS_DESCRIPTION +
+          'Approvals waiting on you: objectName ' +
           '"sys_approval_request", where {"status":"pending","pending_approvers":{"$contains":"{current_user_id}"}}. ' +
           // [ruling B] A person field holds a user id; names repeat, so email.
           'A person field takes a user id: find it on objectName "sys_user", where {"email":"..."}. ' +
@@ -5056,17 +5065,23 @@ export function registerObjectTools(
           // [#35138] …and the source of the page, composed from the read
           // that ran: object, filter, order, cut, expanded lookups, the
           // one-per-group reading, and the door's counted total.
-          const sourced = withObjectQuerySource(withheld, await objectQuerySourceOf(bridge, {
+          // [#47750] …with the currency of the amounts on the page, beside the
+          // records and in the line.
+          const { currencies, stated } = await pageCurrencies(
+            withheld, fieldMapOf(servedDef), expanded !== undefined, async () => bridge.organizationCurrency?.(),
+          );
+          const sourced = withObjectQuerySource(withCurrencies(withheld, currencies), await objectQuerySourceOf(bridge, {
             object: objectName,
             where,
+            amounts: stated,
             orderBy,
             limit: page,
             ...(expanded !== undefined ? { related: expanded } : {}),
             ...(latestPer !== undefined ? { latestPer: { by: latestPer.by, orderBy: latestPer.orderBy } } : {}),
             records: countedTotalOf(result),
           }, labelDef));
-          // [#45413] …and the filter's values that are none of their field's options.
-          const answer = await withNotAnOption(sourced, [where], labelDef, () => sentenceLocalesOf(bridge));
+          // [#45413] …and the filter's values that are none of their field's options, [#47902] or no record.
+          const answer = await withNotAnOption(sourced, [where], labelDef, () => sentenceLocalesOf(bridge), recordReads);
           if (!diagnosed?.narrowed || !diagnosed.statement) return textResult(answer);
           return textResult(withDelegationNotice(answer, diagnosed.statement));
         } catch (err) {
@@ -5091,6 +5106,7 @@ export function registerObjectTools(
             'its currency code field. Name a lookup or option group by its <key>__label, never by the id or stored value. ' +
             OBJECT_QUERY_SOURCE_DESCRIPTION + ' ' +
             NOT_RECORDED_DESCRIPTION + ' ' +
+            OWN_RECORDS_DESCRIPTION +
             // [#42284] A forbidden refusal may name withheldFields (#42105).
             WITHHELD_FIELDS_DESCRIPTION + ' ' +
             // [aggregate order and cut] A ranking question ("the top five
@@ -5192,8 +5208,8 @@ export function registerObjectTools(
           if (bad) return codedErrorResult(bad);
           try {
             // [#35138] Read off the object as the caller is served it: the
-            // declared option order of a select group key, and the one
-            // currency of a fixed-currency amount. Only when the call has a
+            // declared option order of a select group key, and the
+            // currency of an amount. Only when the call has a
             // group key or an amount column to read it for.
             // [#35138] The definition itself is read on every call, for the
             // labels the `source` line names fields by; the facts above are
@@ -5213,7 +5229,7 @@ export function registerObjectTools(
             // [#35138] The source of the figures, composed from the aggregate
             // that ran: object, filter, measures, grouping, the caller's own
             // order and the cut beside it, and the records the groups cover.
-            const sourceOf = (read: Pick<ExecutedObjectRead, 'orderBy' | 'limit' | 'records'>) => objectQuerySourceOf(bridge, {
+            const sourceOf = (read: Pick<ExecutedObjectRead, 'orderBy' | 'limit' | 'records' | 'currencies'>) => objectQuerySourceOf(bridge, {
               object: objectName,
               where,
               groupBy,
@@ -5221,9 +5237,9 @@ export function registerObjectTools(
               ...read,
             }, labelDef);
             // [#45413] The answer with the values of its filters that are none
-            // of their field's options noted beside it.
+            // of their field's options, [#47902] or no record, noted beside it.
             const noted = (answer: unknown) => withNotAnOption(
-              answer, [where, ...aggregations.map((a) => a.filter)], labelDef, () => sentenceLocalesOf(bridge),
+              answer, [where, ...aggregations.map((a) => a.filter)], labelDef, () => sentenceLocalesOf(bridge), recordReads,
             );
             // [#35138] Each lookup key's record named beside it, read as the
             // caller, for the groups served only: one rule for both paths,
@@ -5269,11 +5285,11 @@ export function registerObjectTools(
               });
               const groups = Array.isArray(answer?.rows) ? answer.rows : [];
               const cut = groups.length > cap;
-              const currencies = fields ? fixedAmountCurrencies(aggregations, fields) : {};
+              const currencies = await aggregateCurrencies(aggregations, fields, async () => bridge.organizationCurrency?.());
               // The groups after the cut are not all of them, so the records
               // they cover are not stated; the cut is, beside the caller's
               // own order (an order the tool supplied is not the caller's).
-              const source = await sourceOf({ orderBy, limit: cap });
+              const source = await sourceOf({ orderBy, limit: cap, currencies });
               return textResult(await noted(withObjectQuerySource({
                 rows: await labelServed(cut ? groups.slice(0, cap) : groups, fields),
                 totalGroups: answer.totalGroups,
@@ -5289,14 +5305,14 @@ export function registerObjectTools(
             })) ?? [];
             const fields = await readServedFields();
             const groups = fields ? inDeclaredOptionOrder(rows, groupBy, fields) : rows;
-            const currencies = fields ? fixedAmountCurrencies(aggregations, fields) : {};
+            const currencies = await aggregateCurrencies(aggregations, fields, async () => bridge.organizationCurrency?.());
             // Group count is unbounded (a high-cardinality groupBy can return
             // thousands of rows) — cap the tool output like query_records does.
             const truncated = groups.length > maxLimit;
             const servedGroups = truncated ? groups.slice(0, maxLimit) : groups;
             // Every group came back, so a bare count summed over them is the
             // records the figures cover, the groups past the cap included.
-            const source = await sourceOf({ records: aggregateRecordsOf(rows, aggregations) });
+            const source = await sourceOf({ records: aggregateRecordsOf(rows, aggregations), currencies });
             return textResult(await noted(withObjectQuerySource({
               rows: await labelServed(servedGroups, fields),
               totalGroups: rows.length,
@@ -5429,7 +5445,7 @@ export function registerObjectTools(
           }));
           return textResult({ record: served, related: lists });
         } catch (err) {
-          // [#35138] …and an object the caller's schema does not show is said to be not recorded.
+          // [#35138] …and an object the caller's schema does not show is named in `notRecorded`.
           return recordReadErrorResult(bridge, err, 'get_record', refusedOn ?? objectName, [], faultLogger, listedNames);
         }
       },
@@ -5709,8 +5725,10 @@ export function registerObjectTools(
                 deleteRecordsRefusalMessage(objectName, resolved),
               );
               // [#45413] A label in `where` selects other records than the
-              // person means, so the preview says so. The confirmed call reads
-              // no definition and carries no note.
+              // person means, so the preview says so. [#47902] So does a
+              // record's name on a reference field: negated, it matches every
+              // record. The confirmed call reads no definition and no record
+              // for it, and carries no note.
               const preview = where === undefined
                 ? deleteRecordsPreview(objectName, resolved)
                 : await withNotAnOption(
@@ -5718,6 +5736,7 @@ export function registerObjectTools(
                   [where],
                   (await localizedDefinitionOf(bridge, objectName, undefined)) ?? (await servedDefinitionOf(bridge, objectName)),
                   () => sentenceLocalesOf(bridge),
+                  recordReads,
                 );
               return {
                 content: [{
@@ -5845,7 +5864,7 @@ export function registerActionTools(
         }
         // [ADR-0150 D6, Q3] A face two listed actions derive is refused once.
         const faced = faceListOfActions(visible);
-        return compactResult({
+        return textResult({
           ...(faced.actions.length > 0 ? { note: SHORT_LIST_NOTE } : {}),
           actions: shortActionRows(faced.actions),
           totalCount: faced.actions.length,

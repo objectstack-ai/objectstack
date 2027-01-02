@@ -115,7 +115,7 @@ import { PermissionLockReasonControl, PermissionLockReasonScope } from './Permis
 import { PermissionAdvancedFacets, rlsClauseFindingCount } from './PermissionAdvancedFacets.js';
 import { CelPredicateField } from './CelPredicateField.js';
 import type { CelLintIssue } from './celAuthoring.js';
-import { useRegisterUnsavedEdits } from '../../chrome/unsavedEdits.js';
+import { confirmUnsavedLeave, useRegisterUnsavedEdits } from '../../chrome/unsavedEdits.js';
 import { AssignedUsersSection } from './AssignedUsersSection.js';
 import { SetupAssignmentsLink } from './SetupAssignmentsLink.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
@@ -758,6 +758,13 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // layer): a name nobody has saved yet, which this editor's first Save creates.
   // `null` until a load lands, and after a failed read, which says nothing.
   const [existsOnServer, setExistsOnServer] = React.useState<boolean | null>(null);
+  // objectstack#46635 — in Studio's metadata area an address names a set that
+  // exists: a new one is made on the area's create page. A name with no layer
+  // and no draft is then a wrong address, and the page says so in place of an
+  // empty matrix whose Save the server refuses, as it names no package. A page
+  // outside the area keeps its first Save (objectui#7611).
+  const inMetadataArea = areaHost !== null;
+  const [setMissing, setSetMissing] = React.useState(false);
   // objectstack#32537 — which holder of the name this editor shows, where more
   // than one package holds it (`holdingOfRead`): the assignment section and the
   // active switch below read and write that holder's grants and state, never
@@ -1001,6 +1008,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     setCodeIsArtifact(false);
     setServedEditable(undefined);
     setExistsOnServer(null);
+    setSetMissing(false);
     setAssignmentsHolding(undefined);
     // Same reason: a notice raised by the previous set's save must not survive
     // into a set that is about to be read fresh (objectui#9484).
@@ -1131,7 +1139,20 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
         // objectui#7611 — `MetadataClient.layered` answers a 404 as an envelope
         // with every layer null; a rejected read was caught to `null` above and
         // decides nothing.
-        setExistsOnServer(lay ? lay.effective != null || lay.code != null || lay.overlay != null : null);
+        const held = lay ? lay.effective != null || lay.code != null || lay.overlay != null : null;
+        setExistsOnServer(held);
+        if (inMetadataArea && held === false && !pendingDraft) {
+          // `/layers` answers 404 for a set that is only a draft too, and the
+          // area's page reads no draft: ask before calling the set missing. A
+          // refused or failed read says nothing.
+          const draftOnly = await readDraftForSave(client, type, name, layeredPackageId);
+          if (cancelled) return;
+          if (draftOnly.answer === null && !('refused' in draftOnly) && !('failed' in draftOnly)) {
+            forgetSetVersion();
+            setSetMissing(true);
+            return;
+          }
+        }
         // Read decorations do NOT seed the editor (objectui#8181). `doSave`
         // below re-bases on a fresh RAW `layered` read, which drops them — but
         // its `.catch(() => null)` arm falls back to this very body and
@@ -1204,7 +1225,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     return () => {
       cancelled = true;
     };
-  }, [client, type, name, packageId, layeredPackageId, publishNonce, resetDraftBaseline, reloadNonce, recordSetRead, forgetSetVersion]);
+  }, [client, type, name, packageId, layeredPackageId, publishNonce, resetDraftBaseline, reloadNonce, recordSetRead, forgetSetVersion, inMetadataArea]);
 
   /* ── Lazy-load fields when an object is expanded ─────────── */
   async function ensureFields(objectName: string) {
@@ -1902,8 +1923,11 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // objectui#5987 — one element, two seats: the header slot Save would occupy
   // when the artifact tier locks the surface, and the refused-save strip when a
   // save reached the server anyway. Same label, same hint, same dialog.
+  // objectstack#47735 — the routed copy opens in place of this set, so an
+  // unsaved edit is asked about here, while staying still means nothing was made.
+  const openClone = () => (embedded ? setCloneOpen(true) : confirmUnsavedLeave(() => setCloneOpen(true)));
   const cloneButton = (
-    <Button size="sm" onClick={() => setCloneOpen(true)} disabled={cloneOpen} title={t('perm.clone.hint')}>
+    <Button size="sm" onClick={openClone} disabled={cloneOpen} title={t('perm.clone.hint')}>
       <Copy className="h-4 w-4 me-1" />
       {t('perm.clone.action')}
     </Button>
@@ -2361,6 +2385,16 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     );
   }
 
+  if (setMissing) {
+    return (
+      <PageShell entry={entry} itemName={name} embedded={embedded} readOnly={readOnly}>
+        <p role="status" className="p-6 text-sm text-muted-foreground" data-testid="perm-set-not-found">
+          {tFormat('engine.position.sets.notFound', locale, { name })}
+        </p>
+      </PageShell>
+    );
+  }
+
   if (draftRefusedEl) {
     return (
       <PageShell entry={entry} itemName={name} embedded={embedded} readOnly={readOnly}>
@@ -2398,7 +2432,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
               onClick={() =>
                 embedded
                   ? setHistoryOpen(true)
-                  : navigate(`./history?type=${encodeURIComponent(type)}`)
+                  : confirmUnsavedLeave(() => navigate(`./history?type=${encodeURIComponent(type)}`))
               }
             >
               <HistoryIcon className="h-4 w-4 me-1" /> {t('engine.edit.history')}

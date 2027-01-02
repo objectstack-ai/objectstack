@@ -1438,7 +1438,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "業務單位內職能",
-        help: "`lead` 表示日常負責人；`deputy` 可在核准路由中代替負責人。",
+        help: "此人在該業務單位中承擔的職能。「負責人」負責日常管理，「副負責人」是第二負責人，其他人都是「成員」。",
         options: {
           member: "成員",
           lead: "負責人",
@@ -3464,6 +3464,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "主題",
         help: "通知主題，例如 task.assigned、collab.mention"
       },
+      title: {
+        label: "標題",
+        help: "傳送這則通知時的標題；傳送時沒有標題的，顯示其主題。"
+      },
       payload: {
         label: "承載",
         help: "傳遞給各通道的範本輸入（title/body/url/actor/source/…）"
@@ -3647,7 +3651,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "錯誤",
-        help: "status=failed 時的傳輸錯誤資訊"
+        help: "郵件寄送失敗的原因：傳輸錯誤，或投遞前未通過的驗證。"
       },
       attempt_count: {
         label: "嘗試次數",
@@ -3655,7 +3659,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "寄送時間",
-        help: "當狀態切換為 `sent` 時設定"
+        help: "郵件的寄送時間。寄出之前為空。"
       },
       related_object: {
         label: "關聯物件",
@@ -3733,7 +3737,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "錯誤",
-        help: "status=failed 時的傳輸錯誤資訊"
+        help: "郵件寄送失敗的原因：傳輸錯誤，或投遞前未通過的驗證。"
       },
       attempt_count: {
         label: "嘗試次數",
@@ -3741,7 +3745,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "寄送時間",
-        help: "當狀態切換為 `sent` 時設定"
+        help: "郵件的寄送時間。寄出之前為空。"
       },
       related_object: {
         label: "關聯物件",
@@ -3995,6 +3999,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "任務失敗提醒"
+      },
       run_again: {
         label: "重新執行",
         confirmText: "現在重新執行 {{ record.job_name }} 嗎？它在 {{ record.started_at | datetime }} 的那次執行沒有完成全部工作。重新執行以目前時間為準，不會補做那一天的工作。依日期逐筆處理記錄的流程會略過已處理好的記錄；其他任務從頭開始，失敗前已做過的部分可能會重複。",
@@ -4506,7 +4513,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "使用者",
-        help: "當 scope=user 時對應所屬使用者；否則為 null。"
+        help: "「範圍」為「使用者」時，這項設定所屬的使用者；否則為空。"
       },
       value: {
         label: "值",
@@ -4970,7 +4977,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "狀態",
-        help: "啟用（`active`）的金鑰用於驗證外掛簽章；已撤銷（`revoked`）的金鑰會被依名稱拒絕，且不會重新啟用。",
+        help: "「啟用」的金鑰用於驗證外掛簽章。「已撤銷」的金鑰會被依名稱拒絕，且不會重新啟用。",
         options: {
           active: "啟用",
           revoked: "已撤銷"
@@ -5081,13 +5088,17 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "種子鍵",
         help: "用來識別一筆初始資料：比對時所用的欄位和值，JSON 格式，例如 `[[\"name\",\"Acme\"]]`。"
       },
+      record_id: {
+        label: "記錄 ID",
+        help: "種子資料建立的那筆記錄。如果同名的記錄原本就在，或者記錄是在開始保存此資訊之前寫入的，則為空。"
+      },
       organization_id: {
         label: "組織",
         help: "種子列寫入的組織。刪除該組織會同時刪除其列。"
       },
       created_at: {
         label: "寫入時間",
-        help: "種子載入器首次在本組織中記錄該鍵的時間。"
+        help: "載入初始資料時，最近一次在本組織中建立該鍵的記錄的時間，或首次發現它已存在的時間。"
       }
     }
   },
@@ -5213,6 +5224,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           title: "還沒有計量單位",
           message: "公斤（KGM）、件（H87）等標準單位已可直接使用。僅當組織需要標準單位未涵蓋的單位時，才在此新增。"
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "標準單位小數位數"
       }
     },
     _validations: {
@@ -5406,7 +5422,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "知識來源",
-        help: "呼叫方使用的知識來源名稱:套件內的知識來源為 NAMESPACE-NAME,否則為裸名稱。"
+        help: "知識來源的名稱。別處要填知識來源時（例如檢索詞條），就填這個名稱。"
       },
       source_label: {
         label: "知識來源名稱",
@@ -5560,7 +5576,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "知識來源",
-        help: "詞條只適用的那一個知識來源，依呼叫方的稱呼：套件內知識來源為 NAMESPACE-NAME，否則為裸名稱。為空：部署中的所有知識來源。"
+        help: "詞條只適用的那一個知識來源，填「知識庫同步狀態」裡「知識來源」顯示的名稱。為空：部署中的所有知識來源。"
       },
       enabled: {
         label: "啟用",
@@ -5590,7 +5606,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "知識來源",
-            helpText: "套件內的知識來源為 NAMESPACE-NAME，否則為裸名稱。填寫後，該知識來源自己的詞條生效，並在其中統計每個詞命中的段落數。"
+            helpText: "填「知識庫同步狀態」裡「知識來源」顯示的名稱。填寫後，該知識來源自己的詞條生效，並在其中統計每個詞命中的段落數。"
           }
         },
         resultDialog: {
