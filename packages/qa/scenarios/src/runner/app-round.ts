@@ -294,21 +294,14 @@ function checkoutOf(file: string): string | undefined {
   }
 }
 
-/** Why these flags cannot run these app cards, or `undefined`. Refused before anything is started or written. */
-export function appRoundRefusal(args: Pick<CliArgs, 'modes' | 'driver' | 'record' | 'work' | 'createVersion' | 'packages' | 'template' | 'templateSampleData' | 'schemaMasking' | 'details' | 'askRepeats'>, apps: readonly LoadedAppCard[] = []): string | undefined {
+/** Why these flags cannot run these app cards, or `undefined`. Refused before anything is started or written; `parseArgs` has refused a live round without --template. */
+export function appRoundRefusal(args: Pick<CliArgs, 'modes' | 'driver' | 'record' | 'work' | 'createVersion' | 'packages' | 'schemaMasking' | 'details'>, apps: readonly LoadedAppCard[] = []): string | undefined {
   if (args.modes.length !== 1 || args.modes[0] !== 'ask') return 'an app card holds questions alone: run it with --modes ask';
   const replay = args.driver.startsWith('recorded:');
-  const unused = (
-    replay
-      ? ([['--record', args.record], ['--work', args.work], ['--create-version', args.createVersion], ['--packages', args.packages === 'workspace' ? true : undefined], ['--template-sample-data', args.templateSampleData], ['--schema-masking', args.schemaMasking]] as const)
-      : ([['--template-sample-data', args.templateSampleData]] as const)
-  ).filter(([, v]) => v !== undefined).map(([f]) => f);
-  if (unused.length > 0) {
-    const why = replay ? 'judging a recording of an app card starts no app' : 'a real app is started with the rows its own build holds';
-    return `${unused.join(', ')}: ${why}, so ${unused.length === 1 ? 'this flag has' : 'these flags have'} nothing to set`;
-  }
-  if (!replay) {
-    if (args.template === undefined) return 'asking a real app starts its built file: name it with --template (the app\u2019s dist/objectstack.json)';
+  if (replay) {
+    const unused = ([['--record', args.record], ['--work', args.work], ['--create-version', args.createVersion], ['--packages', args.packages === 'workspace' ? true : undefined], ['--schema-masking', args.schemaMasking]] as const).filter(([, v]) => v !== undefined).map(([f]) => f);
+    if (unused.length > 0) return `${unused.join(', ')}: judging a recording of an app card starts no app, so ${unused.length === 1 ? 'this flag has' : 'these flags have'} nothing to set`;
+  } else {
     const bare = apps.filter((a) => !a.card.app.setup).map((a) => a.card.id);
     if (bare.length > 0) return `${bare.join(', ')}: the card names no \`app.setup\`, so nothing creates its people or their keys`;
   }

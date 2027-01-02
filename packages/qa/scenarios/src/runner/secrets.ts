@@ -57,8 +57,8 @@ export class SecretFilter {
 
   text(s: string): string {
     let out = s;
-    for (const { secret, as, whole } of this.secrets) {
-      out = out.replace(whole, () => as);
+    for (const { as, whole } of this.secrets) out = out.replace(whole, () => as);
+    for (const { secret, as } of this.secrets) {
       for (let n = secret.length - 1; n >= MIN_PIECE; n--) {
         if (out.startsWith(secret.slice(-n))) out = as + out.slice(n);
         if (out.endsWith(secret.slice(0, n))) out = out.slice(0, -n) + as;
