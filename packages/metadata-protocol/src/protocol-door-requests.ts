@@ -113,6 +113,16 @@ type SaveMetaItemRequest = {
      */
     plannedObjectNames?: readonly string[],
     /**
+     * [#48246] The datasets this item may bind whatever its package declares,
+     * stated by the same doors: every dataset the same install writes, and,
+     * where the body is a stored one the door carries to another address, the
+     * datasets it already binds (`boundDatasetNames`). Read by the publish gate
+     * on a `dashboard`, `report`, `view` and `object` write only.
+     * Additive only: a name can let a binding through, never refuse one. Set by
+     * server code only; no HTTP door forwards it.
+     */
+    plannedDatasetNames?: readonly string[],
+    /**
      * [#32656] The locales the findings' user sentences are composed in, in
      * ladder order: the request's locale, then the workspace default
      * (`SaveMetaItemRequestSchema.userTextLocales`). Stated by the door.

@@ -116,6 +116,7 @@ import { validatePageFieldBindings } from './validate-page-field-bindings.js';
 import { validatePageObjectBindings } from './validate-page-object-bindings.js';
 import { validatePageVisualizationBindings } from './validate-page-visualization-bindings.js';
 import { validateChartBindings } from './validate-chart-bindings.js';
+import type { DatasetReadRefusal } from './validate-widget-bindings.js';
 import { validateReportDateRange } from './validate-report-date-range.js';
 import { validateReportUserFilters } from './validate-report-user-filters.js';
 import { validateReportRuntimeFilters } from './validate-report-runtime-filter.js';
@@ -714,7 +715,12 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // `listViews` in the four example apps and platform-objects, of which two
   // list views chart (showcase `task` and `project`), 0 findings. A lit
   // synthetic probe is refused at each door.
-  { name: 'validateChartBindings', runtimeTypes: ['flow', 'report', 'view', 'object'], run: validateChartBindings },
+  {
+    name: 'validateChartBindings',
+    runtimeTypes: ['flow', 'report', 'view', 'object'],
+    run: (stack, ctx) =>
+      validateChartBindings(stack, ctx?.datasetReadRefusals ? { datasetReadRefusals: ctx.datasetReadRefusals } : {}),
+  },
   // [#26548] The same report, one key on: `dateRange.dimension` resolved
   // against the bound dataset's `type: 'date'` dimensions (named, or the ONE
   // candidate when omitted). Directly after its sibling because the two read
@@ -1171,6 +1177,12 @@ export interface ReferenceIntegrityRunOptions {
    * `AuthoringRuleContext.undeclaredFieldTargets`.
    */
   undeclaredFieldTargets?: ReadonlyMap<string, string>;
+  /**
+   * [#48246] The datasets the written item newly binds and its reader is
+   * refused; spells the same key as `AuthoringRuleContext.datasetReadRefusals`.
+   * Read by `validateChartBindings`.
+   */
+  datasetReadRefusals?: ReadonlyMap<string, DatasetReadRefusal>;
   /**
    * [#46695] On an object extension write, the extension that is live today;
    * spells the same key as `AuthoringRuleContext.liveObjectExtension`. Read by

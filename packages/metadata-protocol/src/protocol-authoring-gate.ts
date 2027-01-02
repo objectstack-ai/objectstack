@@ -80,6 +80,7 @@ import { fieldsServedAfterWrite } from './filter-judge-over-write.js';
 import { bootTenancyPostureOf } from './external-object-scope-gaps.js';
 import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 import { accessInForce } from './adjusted-access-definitions.js';
+import { datasetReadRefusals } from './protocol-dataset-read-refusals.js';
 import { heldNameCreateRefusal, type HeldNameHost } from './protocol-held-name.js';
 import { permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
 import { positionAdjustmentDoorRefusal } from './protocol-position-adjustment-judge.js';
@@ -571,6 +572,11 @@ export async function judgeRuntimeAuthoringRules(
      */
     pending?: RuntimePendingDeclarations;
     /**
+     * [#48246] The datasets this item may bind whatever its package declares
+     * (`plannedDatasetNames`, `protocol-door-requests.ts`).
+     */
+    plannedDatasetNames?: readonly string[];
+    /**
      * [#20611] How to learn the positions in `body` that this write's
      * carry-forward will fill from the stored row — the credentials the read
      * path withheld, which a body saved back after a read arrives without.
@@ -958,6 +964,17 @@ export async function judgeRuntimeAuthoringRules(
         ? platformCredentialNamesOf(singular, await liveServedBody.call(this, { type: singular, name: evt.name, body: evt.body, packageId: replacedPackageId }))
         : undefined;
 
+    // [#48246] The datasets this item newly binds and its reader is refused,
+    // asked of the resolution the dataset doors answer by.
+    const readRefusals = await datasetReadRefusals(this, {
+        type: singular,
+        body: evt.body,
+        packageId: evt.packageId ?? null,
+        batchDatasets: evt.pending?.datasets,
+        planned: evt.plannedDatasetNames,
+        liveBody: () => liveServedBody.call(this, { type: singular, name: evt.name, body: evt.body, packageId: replacedPackageId }),
+    });
+
     // [#26188] Is a hierarchy resolver mounted — a host fact of the same kind,
     // read here per publish and passed in so the gate stays pure.
     const hierarchyResolverMounted = this.hierarchyResolverMounted();
@@ -1072,6 +1089,7 @@ export async function judgeRuntimeAuthoringRules(
         ...(inForce !== undefined ? { servedPositions: inForce.positions } : {}),
         ...(packageScope !== undefined ? { packageScope } : {}),
         ...(summaryJudge !== undefined ? { summaryReadRefusal: summaryJudge } : {}),
+        ...(readRefusals !== undefined ? { datasetReadRefusals: readRefusals } : {}),
         orgWallEnforced: this.orgWallEnforced(),
         // [#21476] The posture IN FORCE, for the public-form intake
         // advisory — a separate input from the requested one above, on
@@ -1171,7 +1189,7 @@ async function liveBodyAt(
  */
 async function liveServedBody(
     this: Pick<RuntimeRulesHost, 'engine' | 'getOverlayRepo'>,
-    write: { readonly type: 'flow' | 'connector'; readonly name: string; readonly body: unknown; readonly packageId: string | null },
+    write: { readonly type: string; readonly name: string; readonly body: unknown; readonly packageId: string | null },
 ): Promise<unknown> {
     const live = await liveBodyAt.call(this, { type: write.type, name: write.name, packageId: write.packageId });
     if (live !== undefined) return live;

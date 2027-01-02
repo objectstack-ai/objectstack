@@ -27,6 +27,7 @@
 
 import { touchedByRollback } from './action-lock-object.js';
 import { carriedFieldTargets } from './carried-field-targets.js';
+import { boundDatasetNames } from './protocol-dataset-read-refusals.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { ImportUnmanagedPackageRequestSchema } from '@objectstack/spec/api';
@@ -854,6 +855,8 @@ export class ProtocolPackageCommitsFacet {
                     ...(singular === 'object' || singular === 'object_extension'
                         ? { plannedObjectNames: [...plannedObjectNames, ...carriedFieldTargets(rewritten)] }
                         : {}),
+                    // [#48246] A dataset the source binds is copied as it stands.
+                    plannedDatasetNames: boundDatasetNames(rewritten),
                     ...(request.actor ? { actor: request.actor } : {}),
                 });
                 if (calls.length > 0) {
@@ -1306,6 +1309,10 @@ export class ProtocolPackageCommitsFacet {
             const plannedObjectNames = prepared
                 .filter((p) => (PLURAL_TO_SINGULAR[p.type] ?? p.type) === 'object')
                 .map((p) => p.name);
+            // [#48246] …and every dataset, for the charts written before theirs.
+            const plannedDatasetNames = prepared
+                .filter((p) => (PLURAL_TO_SINGULAR[p.type] ?? p.type) === 'dataset')
+                .map((p) => p.name);
             // [#45379] The items are saved as one batch of audit rows, and each
             // object's table is asked for once (`unmanaged-import-saves.ts`).
             const storage = new ImportedObjectStorage(host.engine);
@@ -1326,6 +1333,7 @@ export class ProtocolPackageCommitsFacet {
                             // permission sets are new writes and every grant is judged.
                             ...((PLURAL_TO_SINGULAR[item.type] ?? item.type) === 'flow' ? { copyPlanFlowNames } : {}),
                             plannedObjectNames,
+                            plannedDatasetNames,
                             ...(actor ? { actor } : {}),
                         });
                         copied.push({ type: item.type, name: item.name });

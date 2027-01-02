@@ -234,6 +234,7 @@ import {
   datasetUnverifiedWording,
   indexArtifactDatasetResolution,
   type ArtifactDatasetResolution,
+  type DatasetReadRefusal,
 } from './validate-widget-bindings.js';
 
 function strName(v: unknown): string | undefined {
@@ -451,8 +452,13 @@ type UnjudgedDataset = (dsName: string, declared: Iterable<string>) => { message
  * `unjudged` is asked before a name that resolves NOWHERE is refused; an answer
  * is reported as a `warning` in place of the refusal.
  */
-function createBindingJudge(stack: AnyRec, findings: ChartBindingFinding[], unjudged?: UnjudgedDataset) {
-  const resolution = indexArtifactDatasetResolution(stack);
+function createBindingJudge(
+  stack: AnyRec,
+  findings: ChartBindingFinding[],
+  unjudged?: UnjudgedDataset,
+  readRefusals?: ReadonlyMap<string, DatasetReadRefusal>,
+) {
+  const resolution = indexArtifactDatasetResolution(stack, readRefusals);
   const datasets = indexDatasets(resolution);
 
   /**
@@ -733,11 +739,15 @@ export function reactChartBindingJudge(
   };
 }
 
-export function validateChartBindings(stack: AnyRec): ChartBindingFinding[] {
+export function validateChartBindings(
+  stack: AnyRec,
+  options: { datasetReadRefusals?: ReadonlyMap<string, DatasetReadRefusal> } = {},
+): ChartBindingFinding[] {
   const findings: ChartBindingFinding[] = [];
   if (!stack || typeof stack !== 'object') return findings;
 
-  const { datasets, resolveDataset, checkAgainst, check } = createBindingJudge(stack, findings);
+  const { datasets, resolveDataset, checkAgainst, check } =
+    createBindingJudge(stack, findings, undefined, options.datasetReadRefusals);
   if (datasets.size === 0 && !stack.reports && !stack.views && !stack.objects && !stack.pages) return findings;
 
   // ── 1. Report charts (report.chart on a non-joined report) + every report
