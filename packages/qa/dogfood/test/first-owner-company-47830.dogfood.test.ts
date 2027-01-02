@@ -21,17 +21,22 @@
 //   foc_open   its default is "own company, read and write";
 //   foc_ruled  private, with a rule that shares each record with the managers of
 //              its own company (`withinRecordCompany`);
-//   foc_quote  private, made from a lead (`owningCompany.inheritFrom`).
+//   foc_quote  private, made from a lead (`owningCompany.inheritFrom`);
+//   foc_case   private; each new one asks for an approval of the managers and of
+//              the position `foc_signer`, which `mate` holds in East, `seller` in
+//              South, and nobody at the top of a group when the step opens.
 //
 // The rule itself, both kinds of driver and the cost: `first-owner-company.test.ts`
 // in `@objectstack/objectql`.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ApprovalsServicePlugin } from '@objectstack/plugin-approvals';
 import { AuditPlugin } from '@objectstack/plugin-audit';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 import { defineStack } from '@objectstack/spec';
 import { Field, ObjectSchema } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
+import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 
 type Row = Record<string, any>;
@@ -40,6 +45,8 @@ const LEAD = 'foc_lead';
 const OPEN = 'foc_open';
 const RULED = 'foc_ruled';
 const QUOTE = 'foc_quote';
+const CASE = 'foc_case';
+const SIGNER = 'foc_signer';
 const OBJECTS = [LEAD, OPEN, RULED] as const;
 const MANAGER = 'foc_manager';
 const QUEUE = 'foc_intake';
@@ -52,7 +59,7 @@ const quote = ObjectSchema.create({
   name: QUOTE, label: QUOTE, sharingModel: 'private', owningCompany: { inheritFrom: ['lead'] },
   fields: { name: Field.text({ label: 'Name', required: true }), lead: Field.lookup(LEAD, { label: 'Lead' }) },
 });
-const setOf = (name: string, bits: Row, objects: readonly string[] = [...OBJECTS, QUOTE]) => PermissionSetSchema.parse({
+const setOf = (name: string, bits: Row, objects: readonly string[] = [...OBJECTS, QUOTE, CASE]) => PermissionSetSchema.parse({
   name, label: name, objects: Object.fromEntries(objects.map((object) => [object, bits])),
 });
 const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
@@ -72,17 +79,31 @@ const flow = {
   edges: [{ id: 'a', source: 'start', target: 'route' }, { id: 'b', source: 'route', target: 'end' }],
 };
 
+const approval = {
+  name: 'foc_case_approval', label: 'Case approval', type: 'autolaunched', status: 'active',
+  nodes: [
+    { id: 'start', type: 'start', label: 'On create', config: { objectName: CASE, triggerType: 'record-after-create' } },
+    { id: 'ask', type: 'approval', label: 'Ask', config: {
+      approvers: [{ type: 'position', value: MANAGER }, { type: 'position', value: SIGNER }], behavior: 'first_response', lockRecord: false } },
+    { id: 'yes', type: 'end', label: 'Yes' }, { id: 'no', type: 'end', label: 'No' },
+  ],
+  edges: [
+    { id: 'a', source: 'start', target: 'ask' },
+    { id: 'b', source: 'ask', target: 'yes', label: 'approve' }, { id: 'c', source: 'ask', target: 'no', label: 'reject' },
+  ],
+};
+
 const app = defineStack({
   manifest: { id: 'com.dogfood.first-owner-company', namespace: 'foc', version: '0.0.0', type: 'app', name: 'First owner company' },
-  requires: ['automation'],
-  objects: [objectOf(LEAD, 'private'), objectOf(OPEN, 'company_read_write'), objectOf(RULED, 'private'), quote],
+  requires: ['automation', 'triggers'],
+  objects: [objectOf(LEAD, 'private'), objectOf(OPEN, 'company_read_write'), objectOf(RULED, 'private'), quote, objectOf(CASE, 'private')],
   permissions: [managing],
-  positions: [{ name: MANAGER, label: 'Manager', permissionSets: [managing.name] }, { name: 'foc_told', label: 'Told', permissionSets: [] }],
+  positions: [{ name: MANAGER, label: 'Manager', permissionSets: [managing.name] }, { name: 'foc_told', label: 'Told', permissionSets: [] }, { name: SIGNER, label: 'Signer', permissionSets: [] }],
   sharingRules: [{
     name: 'foc_within', label: 'Within', type: 'criteria', object: RULED, condition: "record.name != ''", accessLevel: 'read',
     sharedWith: { type: 'position', value: 'foc_told', withinRecordCompany: true },
   }],
-  flows: [flow],
+  flows: [flow, approval],
 } as never);
 
 /** The unit each person belongs to, and the unit their post is at. */
@@ -90,7 +111,7 @@ const PEOPLE: Record<string, { unit?: string; post?: string }> = {
   rep: { unit: 'foc_east' }, mate: { unit: 'foc_east' }, seller: { unit: 'foc_south' },
   east: { unit: 'foc_east', post: 'foc_east' }, south: { unit: 'foc_south', post: 'foc_south' },
   apex: { unit: 'foc_apex', post: 'foc_apex' }, delta: { unit: 'foc_delta', post: 'foc_delta' },
-  desk: {},
+  desk: {}, clerk: {},
 };
 const NAMES = Object.keys(PEOPLE);
 
@@ -117,6 +138,8 @@ describe('[#47830] the first owner of a record brings its company', () => {
   /** A record waiting in the queue, as a web form leaves it. */
   const waiting = async (object: string = LEAD, more: Row = {}) =>
     String((await ql.insert(object, { name: `web ${++made}`, queue: QUEUE, organization_id: organization, ...more }, SYS)).id);
+  const signs = (person: string, unit: string) => ql.insert(
+    'sys_user_position', { user_id: id[person], position: SIGNER, business_unit_id: unit, organization_id: organization }, SYS);
   const stored = async (recordId: string, object: string = LEAD) => {
     const row = await ql.findOne(object, { where: { id: recordId }, ...SYS });
     return [NAMES.find((name) => id[name] === row.owner_id) ?? null, row.owning_company_id ?? null];
@@ -130,7 +153,7 @@ describe('[#47830] the first owner of a record brings its company', () => {
 
   beforeAll(async () => {
     stack = await bootStack(app as never, {
-      companies: 'any-number', extraPlugins: [new AuditPlugin()],
+      companies: 'any-number', extraPlugins: [new AuditPlugin(), new RecordChangeTriggerPlugin(), new ApprovalsServicePlugin()],
       security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, baseline, giving], fallbackPermissionSet: baseline.name }),
     });
     await stack.signIn();
@@ -154,6 +177,8 @@ describe('[#47830] the first owner of a record brings its company', () => {
     for (const person of ['rep', 'seller']) {
       await ql.insert('sys_queue_member', { queue: QUEUE, recipient_type: 'user', recipient_id: id[person], ...own }, SYS);
     }
+    await signs('mate', 'foc_east');
+    await signs('seller', 'foc_south');
     await ql.insert('sys_user_permission_set', { user_id: id.desk, permission_set: giving.name, ...own }, SYS);
   }, 240_000);
 
@@ -253,4 +278,43 @@ describe('[#47830] the first owner of a record brings its company', () => {
     expect(await stored(recordId, QUOTE)).toEqual(['rep', 'foc_south']);
     expect(await whoReads(QUOTE, recordId)).toEqual(['rep', 'south', 'apex']);
   }, 60_000);
+
+  it('an approval that runs keeps the people it asked; the slot of a position goes to the holders of the new company', async () => {
+    const pending = async () => {
+      const recordId = await waiting(CASE);
+      const [request] = await ql.find('sys_approval_request', { where: { record_id: recordId, status: 'pending' }, ...SYS });
+      return { recordId, request: String(request.id) };
+    };
+    const asked = async (request: string) => {
+      const row = await ql.findOne('sys_approval_request', { where: { id: request }, ...SYS });
+      return String(row.pending_approvers).split(',').map((slot) => NAMES.find((name) => id[name] === slot) ?? slot).sort();
+    };
+    const mayAct = async (request: string) => {
+      const who: string[] = [];
+      for (const person of NAMES) {
+        const { status, json } = await call(person, 'GET', `/approvals/requests/${request}`);
+        if (status === 200 && (json?.data ?? json).viewer.can_act) who.push(person);
+      }
+      return who;
+    };
+    const approve = async (person: string, request: string) => (await call(person, 'POST', `/approvals/requests/${request}/approve`, {})).status;
+    const SLATE = ['apex', 'delta', `position:${SIGNER}`];
+
+    const [first, second] = [await pending(), await pending()];
+    // Somebody at the top of a group gets the position while the record has no company.
+    await signs('clerk', 'foc_delta');
+    for (const { request } of [first, second]) {
+      expect(await asked(request)).toEqual(SLATE);
+      expect(await mayAct(request)).toEqual(['apex', 'delta', 'clerk']);
+    }
+    for (const { recordId, request } of [first, second]) {
+      expect((await take('rep', recordId, CASE)).status).toBe(200);
+      expect(await stored(recordId, CASE)).toEqual(['rep', 'foc_east']);
+      expect(await asked(request)).toEqual(SLATE);
+      expect(await mayAct(request)).toEqual(['mate', 'apex', 'delta']);
+    }
+    for (const person of ['clerk', 'seller', 'east']) expect([403, 404]).toContain(await approve(person, first.request));
+    expect(await approve('mate', first.request)).toBe(200);
+    expect(await approve('delta', second.request)).toBe(200);
+  }, 120_000);
 });
