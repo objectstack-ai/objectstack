@@ -286,6 +286,7 @@ describe('[#46638] one os migrate apply retires the narrower key of sys_user_pos
       const apply = await run(MigrateApply, file, '--yes');
       expect(apply.document.builtIndexes).toEqual([]);
       expect(apply.document).not.toHaveProperty('retiredIndexes');
+      expect(apply.document.notRetiredIndexes).toEqual([OLD]);
       expect(names(file)).toEqual([OLD]);
     } finally {
       SqlDriver.prototype.execute = execute;
@@ -319,6 +320,44 @@ describe('[#46638] one os migrate apply retires the narrower key of sys_user_pos
     for (const { guard, old } of pairs) {
       expect(local(file, (db) => db.prepare('SELECT name FROM sqlite_master WHERE name IN (?, ?)').all(guard, old))).toEqual([{ name: guard }]);
     }
+    expect((await run(MigrateApply, file, '--yes')).document.message).toBe('in_sync');
+  }, CASE_TIMEOUT_MS);
+
+  it('the drop itself fails: the document names the index that stays', async () => {
+    const file = await upgraded('drop-fails.db');
+    const driver = SqlDriver.prototype as unknown as { dropIndexIfExists: (table: string, name: string) => Promise<void> };
+    const { dropIndexIfExists } = driver;
+    driver.dropIndexIfExists = async function (table, name) {
+      if (name === OLD) throw new Error('other objects depend on it');
+      return dropIndexIfExists.call(this, table, name);
+    };
+    try {
+      const apply = await run(MigrateApply, file, '--yes');
+      expect(apply.document).toMatchObject({ builtIndexes: [GUARD], notRetiredIndexes: [OLD] });
+      expect(apply.document).not.toHaveProperty('retiredIndexes');
+      expect(names(file)).toEqual([GUARD, OLD].sort());
+    } finally {
+      driver.dropIndexIfExists = dropIndexIfExists;
+    }
+  }, CASE_TIMEOUT_MS);
+
+  it('a grant table from before the package column: the run that adds it leaves the old key and says so, the next drops it', async () => {
+    const file = join(dir, 'no-package-column.db');
+    await run(MigrateApply, file, '--yes');
+    const old = buildIndexName('sys_user_permission_set', ['user_id', 'permission_set', 'organization_id'], true);
+    const stands = () => local(file, (db) => db.prepare('SELECT name FROM sqlite_master WHERE name = ?').all(old)).length === 1;
+    local(file, (db) => {
+      const keyed = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'sys_user_permission_set' AND sql LIKE '%permission_set_package%'").all() as Array<{ name: string }>;
+      for (const { name } of keyed) db.exec(`DROP INDEX "${name}"`);
+      db.exec('ALTER TABLE sys_user_permission_set DROP COLUMN permission_set_package');
+      db.exec(`CREATE UNIQUE INDEX ${old} ON sys_user_permission_set (user_id, permission_set, organization_id)`);
+    });
+    const first = await run(MigrateApply, file, '--yes');
+    expect(first.document.notRetiredIndexes).toEqual([old]);
+    expect(JSON.stringify(first.document.schemaSyncIndexes)).not.toContain('"retires"');
+    expect(stands()).toBe(true);
+    await run(MigrateApply, file, '--yes');
+    expect(stands()).toBe(false);
     expect((await run(MigrateApply, file, '--yes')).document.message).toBe('in_sync');
   }, CASE_TIMEOUT_MS);
 });

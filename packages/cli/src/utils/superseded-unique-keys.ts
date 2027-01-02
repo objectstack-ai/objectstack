@@ -67,25 +67,53 @@ export async function nameRetiredKeys(steps: SchemaSyncIndexStep[], engineOf: ()
   }));
 }
 
-/** Retire the named indexes whose guard this run has built. Answers the names it dropped and the ones that stay. */
+/** What became of the superseded indexes, by name. All but `retired` still stand. */
+export interface SupersededKeys {
+  retired: string[];
+  /** The drop was sent and did not go through: the driver's log says why. */
+  failed: string[];
+  /** The guard was not built, or the differ does not let the index go yet. */
+  stay: string[];
+  /** Not named in the plan, so left: the next run drops it. */
+  nextRun: string[];
+}
+
+/**
+ * Retire the named indexes whose guard this run has built.
+ *
+ * A guard over a column this run adds reads `unreadable` in the plan, which
+ * then names no index for it. What the second reading finds on such a table is
+ * reported as `nextRun` and not applied, since nobody confirmed it.
+ */
 export async function retireSupersededKeys(
   stack: Pick<SchemaStack, 'detectManagedDrift' | 'applyMigrationEntries'>,
   planned: readonly SchemaSyncIndexStep[],
   built: readonly SchemaSyncIndexStep[],
   applied: readonly ManagedDriftEntry[],
-): Promise<{ retired: string[]; stay: string[] }> {
+): Promise<SupersededKeys> {
   const names = planned.flatMap((step) => step.retires ?? []);
-  if (names.length === 0) return { retired: [], stay: [] };
+  const unread = new Set(planned.filter((step) => step.status === 'unreadable' && step.rowScope !== null).map((step) => step.table));
+  if (names.length === 0 && unread.size === 0) return { retired: [], failed: [], stay: [], nextRun: [] };
   const droppedBy = (entries: readonly ManagedDriftEntry[]): string[] =>
     entries.flatMap((d) => (d.op.type === 'replace_unique_index' ? d.op.dropIndexNames : []));
-  const before = droppedBy(applied);
-  const waiting = new Set(built.flatMap((step) => step.retires ?? []).filter((name) => !before.includes(name)));
-  let after: string[] = [];
-  if (waiting.size > 0) {
-    const due = (await stack.detectManagedDrift()).filter((d) =>
-      d.op.type === 'replace_unique_index' && d.category === 'safe' && d.op.dropIndexNames.every((name) => waiting.has(name)));
-    if (due.length > 0) after = droppedBy((await stack.applyMigrationEntries(due, { allowDestructive: false })).applied);
+  const gone = droppedBy(applied);
+  const waiting = new Set(built.flatMap((step) => step.retires ?? []).filter((name) => !gone.includes(name)));
+  let failed: string[] = [];
+  let nextRun: string[] = [];
+  if (waiting.size > 0 || unread.size > 0) {
+    const safe = (await stack.detectManagedDrift()).filter((d) => d.op.type === 'replace_unique_index' && d.category === 'safe');
+    nextRun = droppedBy(safe.filter((d) => unread.has(d.table)));
+    const due = safe.filter((d) => droppedBy([d]).every((name) => waiting.has(name)));
+    if (due.length > 0) {
+      const now = droppedBy((await stack.applyMigrationEntries(due, { allowDestructive: false })).applied);
+      gone.push(...now);
+      failed = droppedBy(due).filter((name) => !now.includes(name));
+    }
   }
-  const retired = names.filter((name) => before.includes(name) || after.includes(name));
-  return { retired, stay: names.filter((name) => !retired.includes(name)) };
+  return {
+    retired: names.filter((name) => gone.includes(name)),
+    failed,
+    stay: names.filter((name) => !gone.includes(name) && !failed.includes(name)),
+    nextRun,
+  };
 }
