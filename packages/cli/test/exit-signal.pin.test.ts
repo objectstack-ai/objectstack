@@ -156,6 +156,21 @@ import PackagePublish from '../src/commands/package/publish.js';
 import PluginSign from '../src/commands/plugin/sign.js';
 import Init from '../src/commands/init.js';
 
+// Pay the first load of what the commands `import()` at the point of use,
+// outside any clocked case (`pnpm check:test-source-alias`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-automation';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
+import '@objectstack/spec/migrations';
+
 // ---------------------------------------------------------------------------
 // Seams for the driven halves. Replaced, never value-imported: the commands'
 // own control flow is what runs.
