@@ -30,12 +30,12 @@ export const salesUser = definePermissionSet({
 - **A detail under a record a group's companies share** (quotes under one customer):
   `sharing: { controlledByParent: { withinRecordCompany: true } }` holds each row to its
   company: read when the master is and the posts giving the reader this object's
-  `allowRead` cover its company (a right held without a post: every unit they belong
-  to), or they own it; unread is unwritable. Inert under two companies: declare it from
+  `allowRead` cover its company (a post without a unit: every unit they belong
+  to), or they own it; unread is unwritable. Inert with one company: declare it from
   the start; its own details (the quote's lines) declare nothing. Beside it
   `owningCompany: { inheritFrom: ['opportunity'] }`, else a quote takes the customer's
-  company. ⛔ No `readScope: 'org'` on it for a salesperson: it lifts the rule (head
-  office only). A row with no company: its owner and the group's top only, so fill older
+  company. ⛔ No `readScope: 'org'` or View All on it for a salesperson: it lifts the rule (head
+  office only). A row with no company: its owner and the group's top only, so fill old
   rows first. Refused off `controlled_by_parent` or where records name no company.
 - `allowDelete` removes only the caller's rows, `public_read_write` included: ⚠️ not a
   creator no longer owning it; no `edit` share widens it. `writeScope: 'org'` beside

@@ -2570,14 +2570,14 @@ export const CEILINGS = new Map([
   // 6108 -> 6320: § Object-level permissions says how a `controlled_by_parent` detail under a
   // record the companies of a group share is held to its own company
   // (`sharing.controlledByParent.withinRecordCompany`): who then reads a row, that it is inert
-  // under two companies, `owningCompany.inheritFrom` beside it, what `readScope: 'org'` does there,
+  // with one company, `owningCompany.inheritFrom` beside it, what `readScope: 'org'` does there,
   // rows with no company, and the two refusals. A rule the file did not state. Raise path the
   // standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN
   // FIRST: nothing could be; CHECKED: the file was read whole, no sentence restates another of
   // this file, and the new bullet leaves whose company a record takes to
-  // `references/examples-objects.md`. 24429 -> 25278 bytes; the measured remainder, pinned AT the
+  // `references/examples-objects.md`. 24429 -> 25279 bytes; the measured remainder, pinned AT the
   // measurement.
-  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(25278 / 4)
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(25279 / 4)
   ['skills/objectstack-data/rules/security.md', 6320],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
