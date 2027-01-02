@@ -158,9 +158,10 @@ export interface ProjectOps {
   /**
    * `objectstack dev` in `dir`. `options.authoringDoor` (door mode) boots it
    * with the OAuth authorization server on (`OS_OIDC_PROVIDER_ENABLED`), which
-   * the draft door's tokens come from.
+   * the draft door's tokens come from. `options.artifact` (a real app's round)
+   * runs that built file in place of the project's own.
    */
-  boot(dir: string, options?: { authoringDoor?: boolean }): Promise<BootedApp>;
+  boot(dir: string, options?: { authoringDoor?: boolean; artifact?: string }): Promise<BootedApp>;
   harness(url: string): AppHarness;
   /** The `namespace` the scaffolded project's manifest declares; checked against the card's own before a build. */
   namespace?(dir: string): string | undefined;
