@@ -1779,109 +1779,6 @@ jobs:
         run: node scripts/ci/scheduled-full-run.mjs --release-gate --release-commit "$VERSION_COMMIT"
 
   # ══════════════════════════════════════════════════════════════════════════
-  # DOWNSTREAM SMOKE — the about-to-publish @objectstack/spec against hotcrm's
-  # latest release. Advisory; never publishes, and could not.
-  # ══════════════════════════════════════════════════════════════════════════
-  downstream-smoke:
-    name: Downstream smoke against hotcrm (advisory)
-    # WHY A JOB OF ITS OWN (ADR-0125, the amendment for #48232). The smoke
-    # installs hotcrm, and that install runs lifecycle scripts of packages this
-    # repository does not choose. In `publish` they shared the runner with the
-    # identity npm publishes every package for, and with the tree about to be
-    # packed. ⛔ So no job that holds `id-token: write` runs it, and this one
-    # holds `contents: read` alone, no environment and no secret:
-    # `snapshot-next.mjs --self-test` reads both.
-    #
-    # Pre-publish check (#2035): the about-to-publish spec should not break a
-    # real third-party consumer pinned to a published release. The deterministic
-    # in-repo floor is @objectstack/downstream-contract, which blocks; this is
-    # the live ceiling, and it is ADVISORY by ruling (#25770, D10 = A,
-    # 2026-10-25): a failure warns. So nothing `needs:` this job, which keeps it
-    # from blocking or delaying a publish, and `continue-on-error` keeps a red
-    # setup or a time-out here from turning the release run red. Making it
-    # blocking is a new-gate decision for the maintainer.
-    #
-    # Same `needs:` and same predicate as `publish`, verbatim, so every stable
-    # release run shows the result. It waits for no approval, so the result is
-    # normally there before the reviewer decides.
-    needs: [release-integrity, full-battery]
-    if: >-
-      success() &&
-      (needs.release-integrity.outputs.publish-pending == 'true' ||
-       (github.event_name == 'workflow_dispatch' && inputs.force &&
-        !inputs.refresh_version_pr && !inputs.snapshot_next))
-    continue-on-error: true
-    runs-on: ubuntu-latest
-    # The smoke itself took 13 s on 18.1.0 (run 40078805767); the install and the
-    # spec build before it are a few minutes.
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      # The version commit, the tree `publish` builds. No credential is left in
-      # the checkout for hotcrm's install to find.
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: '500000'
-          GIT_HTTP_LOW_SPEED_TIME: '120'
-        with:
-          ref: ${{ needs.release-integrity.outputs.version-commit }}
-          persist-credentials: false
-
-      # .nvmrc's Node must also satisfy hotcrm: its pnpm install aborts with
-      # ERR_PNPM_UNSUPPORTED_ENGINE outside that release's engines.node.
-      - name: Setup workspace
-        uses: ./.github/actions/setup-workspace
-        with:
-          save-store: 'false'
-
-      - name: Build the spec (all the smoke overlays)
-        run: pnpm --filter @objectstack/spec build
-
-      # The ref is hotcrm's LATEST PUBLISHED RELEASE, read at run time, so the
-      # check runs against the consumer as it ships today. ⛔ Never hard-code a
-      # tag here: a hand pin once sat four majors behind and warned on every
-      # publish. The read is fail-soft: an unresolvable tag (network error,
-      # non-200, empty or malformed `tag_name`) is a `::notice::` and a skip.
-      # A step apart from the smoke, so hotcrm's scripts never inherit the token.
-      - name: Resolve hotcrm's latest published release
-        id: hotcrm
-        env:
-          # Read-only use: the releases API for a public repo. Authenticated so
-          # the call is not subject to the anonymous per-IP rate limit shared
-          # across hosted runners.
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          api='https://api.github.com/repos/objectstack-ai/hotcrm/releases/latest'
-          body="$(mktemp)"
-          code="$(curl -sS --max-time 30 --retry 2 -o "$body" -w '%{http_code}' \
-            -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer ${GH_TOKEN}" "$api")" || true
-          tag=''
-          if [ "$code" = '200' ]; then
-            tag="$(jq -r '.tag_name // empty' "$body" 2>/dev/null || true)"
-          fi
-          rm -f "$body"
-          if ! printf '%s' "$tag" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._/-]*'; then
-            echo "::notice::could not resolve hotcrm's latest published release from ${api} (HTTP ${code:-none}, no usable tag_name) — skipping the advisory downstream smoke. The publish does not depend on it."
-            exit 0
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "Resolved hotcrm's latest published release: ${tag}"
-
-      - name: Downstream backward-compat smoke (live hotcrm)
-        if: steps.hotcrm.outputs.tag != ''
-        timeout-minutes: 10
-        env:
-          HOTCRM_REF: ${{ steps.hotcrm.outputs.tag }}
-        run: |
-          if bash scripts/downstream-smoke.sh; then
-            echo "::notice::hotcrm@${HOTCRM_REF} is compatible with the about-to-publish @objectstack/spec."
-            exit 0
-          fi
-          echo "::warning::hotcrm@${HOTCRM_REF} (hotcrm's latest release) is incompatible with the about-to-publish @objectstack/spec. ADVISORY ONLY — the publish does not wait for this; the in-repo @objectstack/downstream-contract floor is the blocking check."
-
-  # ══════════════════════════════════════════════════════════════════════════
   # HUMAN LANE — the ONLY job in this repository that publishes a STABLE
   # version (the `next` snapshot lane at the end of this file is the other
   # publish, held at the same environment).
@@ -2361,6 +2258,109 @@ jobs:
   # Runtime image — fed by either lane. Building an image for a version that is
   # already on npm cannot mint anything, so the push lane may request it.
   # ══════════════════════════════════════════════════════════════════════════
+  # ══════════════════════════════════════════════════════════════════════════
+  # DOWNSTREAM SMOKE — the about-to-publish @objectstack/spec against hotcrm's
+  # latest release. Advisory; never publishes, and could not.
+  # ══════════════════════════════════════════════════════════════════════════
+  downstream-smoke:
+    name: Downstream smoke against hotcrm (advisory)
+    # WHY A JOB OF ITS OWN (ADR-0125, the amendment for #48232). The smoke
+    # installs hotcrm, and that install runs lifecycle scripts of packages this
+    # repository does not choose. In `publish` they shared the runner with the
+    # identity npm publishes every package for, and with the tree about to be
+    # packed. ⛔ So no job that holds `id-token: write` runs it, and this one
+    # holds `contents: read` alone, no environment and no secret:
+    # `snapshot-next.mjs --self-test` reads both.
+    #
+    # Pre-publish check (#2035): the about-to-publish spec should not break a
+    # real third-party consumer pinned to a published release. The deterministic
+    # in-repo floor is @objectstack/downstream-contract, which blocks; this is
+    # the live ceiling, and it is ADVISORY by ruling (#25770, D10 = A,
+    # 2026-10-25): a failure warns. So nothing `needs:` this job, which keeps it
+    # from blocking or delaying a publish, and `continue-on-error` keeps a red
+    # setup or a time-out here from turning the release run red. Making it
+    # blocking is a new-gate decision for the maintainer.
+    #
+    # Same `needs:` and same predicate as `publish`, verbatim, so every stable
+    # release run shows the result. It waits for no approval, so the result is
+    # normally there before the reviewer decides.
+    needs: [release-integrity, full-battery]
+    if: >-
+      success() &&
+      (needs.release-integrity.outputs.publish-pending == 'true' ||
+       (github.event_name == 'workflow_dispatch' && inputs.force &&
+        !inputs.refresh_version_pr && !inputs.snapshot_next))
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    # The smoke itself took 13 s on 18.1.0 (run 40078805767); the install and the
+    # spec build before it are a few minutes.
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      # The version commit, the tree `publish` builds. No credential is left in
+      # the checkout for hotcrm's install to find.
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+          GIT_HTTP_LOW_SPEED_TIME: '120'
+        with:
+          ref: ${{ needs.release-integrity.outputs.version-commit }}
+          persist-credentials: false
+
+      # .nvmrc's Node must also satisfy hotcrm: its pnpm install aborts with
+      # ERR_PNPM_UNSUPPORTED_ENGINE outside that release's engines.node.
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          save-store: 'false'
+
+      - name: Build the spec (all the smoke overlays)
+        run: pnpm --filter @objectstack/spec build
+
+      # The ref is hotcrm's LATEST PUBLISHED RELEASE, read at run time, so the
+      # check runs against the consumer as it ships today. ⛔ Never hard-code a
+      # tag here: a hand pin once sat four majors behind and warned on every
+      # publish. The read is fail-soft: an unresolvable tag (network error,
+      # non-200, empty or malformed `tag_name`) is a `::notice::` and a skip.
+      # A step apart from the smoke, so hotcrm's scripts never inherit the token.
+      - name: Resolve hotcrm's latest published release
+        id: hotcrm
+        env:
+          # Read-only use: the releases API for a public repo. Authenticated so
+          # the call is not subject to the anonymous per-IP rate limit shared
+          # across hosted runners.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          api='https://api.github.com/repos/objectstack-ai/hotcrm/releases/latest'
+          body="$(mktemp)"
+          code="$(curl -sS --max-time 30 --retry 2 -o "$body" -w '%{http_code}' \
+            -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer ${GH_TOKEN}" "$api")" || true
+          tag=''
+          if [ "$code" = '200' ]; then
+            tag="$(jq -r '.tag_name // empty' "$body" 2>/dev/null || true)"
+          fi
+          rm -f "$body"
+          if ! printf '%s' "$tag" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._/-]*'; then
+            echo "::notice::could not resolve hotcrm's latest published release from ${api} (HTTP ${code:-none}, no usable tag_name) — skipping the advisory downstream smoke. The publish does not depend on it."
+            exit 0
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Resolved hotcrm's latest published release: ${tag}"
+
+      - name: Downstream backward-compat smoke (live hotcrm)
+        if: steps.hotcrm.outputs.tag != ''
+        timeout-minutes: 10
+        env:
+          HOTCRM_REF: ${{ steps.hotcrm.outputs.tag }}
+        run: |
+          if bash scripts/downstream-smoke.sh; then
+            echo "::notice::hotcrm@${HOTCRM_REF} is compatible with the about-to-publish @objectstack/spec."
+            exit 0
+          fi
+          echo "::warning::hotcrm@${HOTCRM_REF} (hotcrm's latest release) is incompatible with the about-to-publish @objectstack/spec. ADVISORY ONLY — the publish does not wait for this; the in-repo @objectstack/downstream-contract floor is the blocking check."
+
   docker:
     name: Docker image
     needs: [release-integrity, publish]
