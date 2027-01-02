@@ -104,7 +104,7 @@ batch would do so twice. It also cannot assign positions or permission sets.
 - an object in `objects` that the package neither declares nor extends;
 - a write to an object that `objects` does not list.
 
-The checks on fields and writes read the names written out in the code. A computed name is not
+The checks on fields and writes read the names written out in the calls. A computed name is not
 found there, and fails when the script runs.
 
 `os build` also writes the first platform release that runs scripts, `>=19.2.0`, into
@@ -117,10 +117,15 @@ Keep a script in the package after its release. A customer on 7.2 may upgrade to
 7.4 directly, and needs the script of 7.3.
 
 For the same reason, **keep every object and field a script uses declared for as long as the
-script is there**, even if nothing else uses it any more. The build refuses the package when an object
-the script writes is gone, or a field of the package's own object that the script names. It does not check the
-rest: an object a script only reads, a field added to another package's object, and a computed name.
-Without those the script fails when it runs.
+script is there**, even if nothing else uses it any more. The build refuses the package when an object in
+`objects` is gone, or a field of the package's own object that it finds named in a call on that object: in a
+condition, in `fields`, in the order, or in the data of a write. It does not find every name.
+
+- Do not count on it for an object a script only reads, a field added to another package's object, a computed
+  name or a name handed to a function. Without one of those the script fails when it runs.
+- Do not count on it either for a field the script only takes from a record it has read, and there the script
+  does not fail: the field is empty, and the script may finish with its work not done. Name a field of your own
+  object in `fields`, and the build finds it.
 
 A script that has finished in an organization is not run there again, even if its
 text changes. For new work, write a new script under a new name.
