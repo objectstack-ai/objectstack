@@ -23,7 +23,7 @@ Only Chromium was tried. **Firefox, Safari and phones were not.**
 | A declared read answers what the viewer may read, field by field; the rest is refused | **Yes** | [3](#3-data) |
 | A message from another frame or window is ignored | **Yes** | [4](#4-messages) |
 | The Console still answers while the frame loops | **Yes** with a process of its own, **no** without | [5](#5-an-endless-loop) |
-| Time to first content | 155 ms cold, 123 ms warm (medians) | [6](#6-time) |
+| Time to first content | 155 ms cold, 122 ms warm (medians) | [6](#6-time) |
 
 ## What was built
 
@@ -68,7 +68,7 @@ A `srcdoc` frame does inherit the Console's policy, as the card supposed. An add
 | A frame inside the frame, by address or `srcdoc` | fails | arrives |
 | Form posted to another host | fails | arrives |
 | The frame navigates itself to another host, or to a `data:` or `blob:` document | fails | arrives |
-| New window, navigating the whole tab, download, `alert` | fails | happens |
+| New window, navigating the whole tab, download, `alert`, writing to the clipboard | fails | happens |
 | `import()` from another host, script given **by its hash** | fails | arrives |
 | `import()` from another host, script given **by a nonce** | **gets out** | |
 | WebRTC | **gets out** | |
@@ -112,10 +112,10 @@ The page ran `for (;;) {}` after a click. The Console asked the frame for a sign
 
 | Browser | Frame in its own process | The Console | The frame |
 |:--|:--|:--|:--|
-| Chromium | yes | answers, slowest picture 20 ms | removed after about 5 s; a click in the Console works |
+| Chromium | yes | answers, slowest picture 19 ms | removed after about 5 s; a click in the Console works |
 | Chromium, without the check for life | yes | answers | loops on, one processor busy |
 | Chromium, isolation of sandboxed frames turned off | no | **hangs** | never removed: the check hangs too |
-| The same, frame served from **another site** | yes | answers, slowest picture 19 ms | removed after about 5 s |
+| The same, frame served from **another site** | yes | answers, slowest picture 20 ms | removed after about 5 s |
 | Chromium's headless shell, which does not isolate the frame | no | **hangs** | never removed |
 
 Two things together stop it: a process of its own, and a check that removes the frame. Serving the frame from another site gave it a process where the sandbox did not. Whether that holds in Firefox and Safari was not tried. The check also ends an honest calculation that takes longer than its limit.
@@ -126,8 +126,8 @@ From the moment the Console puts the frame in the page, on a local server, 15 ru
 
 | | First content | Rows of a list read through the Console |
 |:--|:--|:--|
-| Cold, empty browser cache | 155 ms (140–248) | 173 ms (141–330) |
-| Warm, second visit in the same tab | 123 ms (106–138) | 99 ms (89–135) |
+| Cold, empty browser cache | 155 ms (130–228) | 176 ms (150–245) |
+| Warm, second visit in the same tab | 122 ms (112–146) | 100 ms (79–113) |
 
 About 50 ms of it passes inside the frame: compiling, and the first picture. First content is counted when the Console hears of it, two pictures later, so on a warm visit the rows can be there first. A network would add the download of 118 KB once. A slow device was not measured: the browser's throttle slows the Console and not a frame in another process.
 
@@ -146,7 +146,7 @@ About 50 ms of it passes inside the frame: compiling, and the first picture. Fir
 
 - **Firefox, Safari, Chrome on Android, and the mobile app.** No answer here carries over to them.
 - **Name lookups** (`dns-prefetch`, `preconnect`): the control did not leave either, so nothing is known. A lookup can carry data in the host name.
-- **Clipboard and location:** refused in the control too.
+- **Location:** refused in the control too. **Reading the clipboard:** no attempt was made.
 - A page that floods the Console with messages, or fills the memory.
 - Two framed pages at once, and whether one that loops stops the other.
 - The Console with S3 storage or the sign-up challenge on, and an app behind a proxy.
