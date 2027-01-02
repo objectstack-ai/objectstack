@@ -1,7 +1,7 @@
 ---
-'@objectstack/objectql': minor
-'@objectstack/core': minor
-'@objectstack/spec': minor
+'@objectstack/objectql': patch
+'@objectstack/core': patch
+'@objectstack/spec': patch
 ---
 
 feat(objectql)!: a record is not given to a person who may not read its object

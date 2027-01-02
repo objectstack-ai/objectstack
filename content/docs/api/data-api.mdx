@@ -663,6 +663,8 @@ written and nobody is notified. Re-enable the package to change owners again.
 - `ownerId`: the new owner. A user the caller cannot read, or one that does
   not exist, is refused `404 RESOURCE_NOT_FOUND`; a banned user `400
   VALIDATION_ERROR`. Both name `ownerId` in `details.fields`.
+  A user who may not read the object is refused `400 VALIDATION_FAILED`, and
+  the message says so.
 - `queue`: an ownership queue's name. The record is written with no owner and
   that queue; an object without a `queue` column refuses it `400`.
 - `notify` (default `false`): send the new owner one notification under the
