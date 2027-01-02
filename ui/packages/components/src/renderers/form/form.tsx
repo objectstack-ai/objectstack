@@ -73,6 +73,9 @@ function refusalContent(refusal: string | string[]): React.ReactNode {
   );
 }
 
+/** What a submit answers when nothing was written: `OCC_SAVE_KEPT_EDITING` of `@object-ui/plugin-form`, which this package cannot import. */
+const SAVE_KEPT_EDITING = Symbol.for('objectui.form.occSaveKeptEditing');
+
 /** The warning tone of a banner that asks to try again: nothing entered is wrong. */
 const NOTICE_TONE = 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground [&>svg]:text-warning-subtle-foreground';
 
@@ -3833,7 +3836,10 @@ ComponentRegistry.register('form',
         }
 
         if (onSubmitProp && typeof onSubmitProp === 'function') {
-          await onSubmitProp(formData);
+          // `ObjectForm` answers this when nothing was written because the person
+          // goes on editing: what they typed stays (objectstack#48224).
+          const answer: unknown = await onSubmitProp(formData);
+          if (answer === SAVE_KEPT_EDITING) return;
         }
 
         if (resetOnSubmit) {

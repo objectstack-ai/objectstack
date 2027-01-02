@@ -78,6 +78,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { useFormCompanyField } from './formCompanyField';
 import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
+import { useFormSaveQuestion } from './formSaveQuestion';
 import {
   NO_LOAD_FAILURES,
   RecordNotFoundError,
@@ -532,6 +533,8 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
     startTransition(() => setCollapsedSections((prev) => ({ ...prev, [key]: next })));
   // OCC-guarded edit save + its conflict dialog (see occSave.tsx).
   const { saveWithOcc, conflictDialog } = useOccSave();
+  // The host's question before a save (objectstack#48224), if it has one.
+  const { mayBeSaved, saveQuestionDialog } = useFormSaveQuestion();
   // Whether the pending close came from the explicit Cancel button (so we fire
   // schema.onCancel) versus a backdrop/Escape/X dismissal (which historically
   // did not). Kept in a ref so it survives the confirm round-trip.
@@ -1000,6 +1003,13 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
         ? createWritePayload(payload, formData, schema.objectName, owner, objectSchema)
         : dirtyEditPayload(payload, snapshot, schema, owner);
 
+      if (!await mayBeSaved({
+        objectName: schema.objectName,
+        mode: schema.mode === 'create' ? 'create' : 'edit',
+        values: writePayload,
+        before: loadedRecordRef.current?.record ?? null,
+      })) return;
+
       if (schema.submitHandler) {
         // The host owns persistence (e.g. MasterDetailForm batching the parent
         // + its child collections into ONE atomic transaction). The form
@@ -1058,7 +1068,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
     } finally {
       setIsSubmitting(false);
     }
-  }, [schema, dataSource, objectSchema, perms, saveWithOcc, formData, uploadGate.uploading, uploadGate.reason, recordSaved, loadStoredRecord, createMoreOn, startNextRecord]);
+  }, [schema, dataSource, objectSchema, perms, saveWithOcc, mayBeSaved, formData, uploadGate.uploading, uploadGate.reason, recordSaved, loadStoredRecord, createMoreOn, startNextRecord]);
 
   // Actually close the modal, firing onCancel only when the close originated
   // from the explicit Cancel button.
@@ -1763,6 +1773,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
             the Dialog content the conflict alert stacks as the topmost Radix
             layer, so its buttons receive clicks while the modal stays open. */}
         {conflictDialog}
+        {saveQuestionDialog}
         {maximizeButton}
       </MobileDialogContent>
     </Dialog>
