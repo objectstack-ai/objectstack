@@ -55,9 +55,11 @@ import {
   ACTION_CONFIRMATION_SERVICE,
   AI_ACTION_CONFIRMATION_CAPABILITY,
   AI_ACTION_CONFIRMATION_MEMBER,
+  SINGLE_DELETE_CONFIRMATION_WINDOW,
   type AIActionConfirmation,
   type ActionConfirmationHandOff,
   type ActionConfirmationPending,
+  type ConfirmationHandOff,
   type ActionConfirmationRefusalReason,
   type ActionConfirmationRequiredDetails,
   type IActionConfirmationService,
@@ -287,7 +289,7 @@ describe('action-confirmation contract, as amended: a person confirms, elicited 
     };
     expect(runWithoutValues.run?.runId).toBe('run_7');
     const service: IActionConfirmationService = {
-      submit: async (h) => ({ pendingId: h.run ? `pc_resume_${h.run.runId}` : `pc_${h.actionName}` }),
+      submit: async (h) => ({ pendingId: h.kind === 'record_delete' ? 'pd' : h.run ? `pc_resume_${h.run.runId}` : `pc_${h.actionName}` }),
       list: async () => [],
       get: async () => null,
       approve: async () => ({ status: 'executed' }),
@@ -325,6 +327,24 @@ describe('action-confirmation contract, as amended: a person confirms, elicited 
       /and the empty string for an action that runs on no object/,
     );
     await expect(service.submit(resumeHandOff, {} as never)).resolves.toEqual({ pendingId: 'pc_resume_run_7' });
+  });
+
+  it('[#48181] the hand-off takes a record delete, and a service says that it does', () => {
+    const records = [{ id: 'r1', version: '2027-01-02T03:04:05.678Z', name: 'Acme' }, { id: 'r2' }];
+    const handOff: ConfirmationHandOff = { kind: 'record_delete', toolName: 'delete_records', objectName: 'crm_account', records, more: true, matched: 250, permanent: false, door: 'mcp' };
+    // The arms tell themselves apart by `kind`; an action's may leave it out, as every hand-off did.
+    const action: ConfirmationHandOff = { actionName: 'close', params: {}, door: 'mcp' } as ActionConfirmationHandOff;
+    expect([handOff, action].map((h) => (h.kind === 'record_delete' ? h.records.length : h.actionName))).toEqual([2, 'close']);
+
+    const submit: IActionConfirmationService['submit'] = async () => ({ pendingId: 'p' });
+    const before: Pick<IActionConfirmationService, 'submit' | 'accepts'> = { submit };
+    const after: Pick<IActionConfirmationService, 'submit' | 'accepts'> = { submit, accepts: ['record_delete'] };
+    expect([before.accepts?.includes('record_delete') ?? false, after.accepts?.includes('record_delete')]).toEqual([false, true]);
+    // @ts-expect-error every service takes actions: `action` is no value here.
+    const wrong: IActionConfirmationService['accepts'] = ['action'];
+    expect(wrong).toHaveLength(1);
+
+    expect(SINGLE_DELETE_CONFIRMATION_WINDOW).toEqual({ deletes: 5, minutes: 10 });
   });
 
   it('the amendment keeps ONE refusal code: no second code is registered for it', () => {
