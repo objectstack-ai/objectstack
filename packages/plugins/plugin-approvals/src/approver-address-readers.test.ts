@@ -88,6 +88,8 @@ const SERVICE = 'approval-service.ts';
 const ACTORS = 'approval-service/approval-actors.ts';
 /** The module `ApprovalService` asks who an approver slot resolves to (the empty-lookup fallback writer lives there). */
 const RESOLVER = 'approval-service/approver-resolver.ts';
+/** The module that reads which slots a position or a person stands for. */
+const HOLDERS = 'approval-service/approver-holders.ts';
 /** The module `ApprovalService` asks how a request and its rows read to a reader (the action-row render lives there). */
 const DISPLAY = 'approval-service/approval-display.ts';
 
@@ -109,6 +111,7 @@ const READERS: ReadonlyArray<{ reader: string; method: string; reads: string; fi
   { reader: 'the requests reached by such a slot', method: 'requestsAt', reads: 'heldPositionAt' },
   { reader: 'decision slot test — reassign', method: 'reassign', reads: 'takenSlot' },
   { reader: 'own-slot test — reassign moves only a slot the named actor holds', method: 'reassign', reads: 'actorAddresses' },
+  { reader: 'the slots a person named by id or email can hold — a flow step\'s reassign', method: 'personSlotAddresses', reads: 'actingAddresses', file: HOLDERS },
   { reader: 'decision slot test — request info', method: 'requestInfo', reads: 'slotTakenOn' },
   { reader: 'decision slot test — comment', method: 'comment', reads: 'slotTakenOn' },
 ];
@@ -139,6 +142,20 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
   'approval-service.ts · reassign · pending.includes(from)': {
     role: 'slot-vs-slot',
     why: '`from` names the slot being moved (the taken slot by default); outside the override it must also be one of actorAddresses(the named actor), the own-slot reader in READERS',
+  },
+  'approval-service.ts · reassign · pending.includes(String(input.from))': {
+    role: 'slot-vs-slot',
+    why: '[#47724] is the slot a flow step took off the slate still on it, on the slate the write is claimed on: '
+      + '`from` is that slot\'s own stored text, and the step found it by person (below)',
+  },
+  'approval-service/step-reassign.ts · reassignWaitingOnRecord · pending.includes(named)': {
+    role: 'slot-vs-slot',
+    why: '[#47724] `from` of a flow step, written as the slate spells the slot — no caller identity involved',
+  },
+  'approval-service/step-reassign.ts · reassignWaitingOnRecord · pending.includes(address)': {
+    role: 'slot-vs-slot',
+    why: '[#47724] the same `from`, by every address the person it names can hold a slot under '
+      + '(`personSlotAddresses`, the reader in READERS) — no caller identity involved',
   },
   'approval-service.ts · reassign · pending.filter((a) => !next.includes(a))': {
     role: 'slot-vs-slot',

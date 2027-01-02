@@ -3,6 +3,7 @@
 import { z } from 'zod';
 
 import { APPROVAL_NODE_TYPE, APPROVAL_REVISE_NODE_TYPE } from '../automation/approval.zod';
+import { APPROVAL_REASSIGN_NODE_TYPE } from '../automation/approval-reassign.zod';
 import { FlowNodeAction } from '../automation/flow.zod';
 import { SEMVER_2_0_0_VERSION_PATTERN } from '../kernel/version-grammar';
 import { lazySchema } from '../shared/lazy-schema';
@@ -10,15 +11,16 @@ import { strictObject } from '../shared/strict-object';
 
 /**
  * The plugin node types whose contracts the spec itself declares
- * (`automation/approval.zod.ts`): the ADR-0019 approval node and its ADR-0044
- * revise window, both registered by `plugin-approvals`. Not engine built-ins,
+ * (`automation/approval.zod.ts`, `automation/approval-reassign.zod.ts`): the
+ * ADR-0019 approval node, its ADR-0044 revise window and the step that
+ * reassigns a waiting approval, all registered by `plugin-approvals`. Not engine built-ins,
  * so not {@link FlowNodeAction} ids; whether an environment runs them depends
  * on whether it installs that plugin. A profile that states plugin composition
  * lists them only when the environment runs that plugin; the open profile a
  * self-hosted runtime serves lists them on every kernel and states no plugin
  * composition (see the `allowedFlowNodeTypes` reader rules).
  */
-const SPEC_DECLARED_PLUGIN_NODE_TYPES = [APPROVAL_NODE_TYPE, APPROVAL_REVISE_NODE_TYPE] as const;
+const SPEC_DECLARED_PLUGIN_NODE_TYPES = [APPROVAL_NODE_TYPE, APPROVAL_REVISE_NODE_TYPE, APPROVAL_REASSIGN_NODE_TYPE] as const;
 
 /**
  * The flow node types a restriction profile can list in
@@ -28,8 +30,8 @@ const SPEC_DECLARED_PLUGIN_NODE_TYPES = [APPROVAL_NODE_TYPE, APPROVAL_REVISE_NOD
  * - every {@link FlowNodeAction} id, the engine's built-in seed set
  *   (`FLOW_BUILTIN_NODE_TYPES` is the same list), so a built-in the registry
  *   gains is listable the release it lands; and
- * - the plugin node types whose contracts the spec declares: `approval` and
- *   `approval_revise`, which a hosted plan or a self-hosted kernel runs only
+ * - the plugin node types whose contracts the spec declares: `approval`,
+ *   `approval_revise` and `approval_reassign`, which a hosted plan or a self-hosted kernel runs only
  *   when it installs the approvals plugin.
  *
  * `FlowNodeAction` itself is not widened: it is the set of executors the
@@ -47,7 +49,7 @@ export const RestrictionProfileNodeType = z.enum([
   ...SPEC_DECLARED_PLUGIN_NODE_TYPES,
 ]).describe(
   'Flow node types a restriction profile can list: every FlowNodeAction id plus the spec-declared plugin node '
-  + 'types approval and approval_revise',
+  + 'types approval, approval_revise and approval_reassign',
 );
 export type RestrictionProfileNodeType = z.input<typeof RestrictionProfileNodeType>;
 
@@ -198,7 +200,7 @@ export const RestrictionProfileSchema = lazySchema(() => strictObject(
      * The flow node types a flow may use, from the profile's own vocabulary
      * ({@link RestrictionProfileNodeType}): every built-in
      * {@link FlowNodeAction} id plus the plugin node types whose contracts the
-     * spec declares (`approval`, `approval_revise`). A type in the vocabulary
+     * spec declares (`approval`, `approval_revise`, `approval_reassign`). A type in the vocabulary
      * that is not listed is forbidden; a type the vocabulary does not name is
      * refused here.
      *
@@ -220,11 +222,11 @@ export const RestrictionProfileSchema = lazySchema(() => strictObject(
      * - A `script` node calls a registered function, so it is also subject to
      *   `allowCode`: under `allowCode: false` it is refused by `allowCode`
      *   alone, and under `allowCode: true` by this list.
-     * - `approval` / `approval_revise` are in this vocabulary, so this list
+     * - `approval` / `approval_revise` / `approval_reassign` are in this vocabulary, so this list
      *   judges them, and by this list alone. A profile that states plugin
      *   composition lists them only when the environment runs the approvals
      *   plugin. The open profile a self-hosted runtime serves lists the whole
-     *   vocabulary and states no plugin composition, so there a listed pair
+     *   vocabulary and states no plugin composition, so there a listed type
      *   does not mean the approvals plugin is installed: a reader that allows
      *   an approval node by that list has not checked that the kernel has an
      *   executor for it.
@@ -236,8 +238,8 @@ export const RestrictionProfileSchema = lazySchema(() => strictObject(
     allowedFlowNodeTypes: z
       .array(RestrictionProfileNodeType)
       .describe(
-        'Flow node types a flow may use (FlowNodeAction ids plus the spec-declared plugin node types approval and '
-        + 'approval_revise); a type of that vocabulary not listed is forbidden. The open profile a self-hosted '
+        'Flow node types a flow may use (FlowNodeAction ids plus the spec-declared plugin node types approval, '
+        + 'approval_revise and approval_reassign); a type of that vocabulary not listed is forbidden. The open profile a self-hosted '
         + 'runtime serves lists the whole vocabulary and does not state which plugins the runtime runs',
       ),
 

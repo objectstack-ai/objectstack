@@ -104,7 +104,15 @@ const objects = [
     fields: { full_name: { type: 'text', label: 'Full name' }, email: { type: 'email', label: 'Email' } },
   },
   { name: 'crm_account', label: 'Account', fields: { name: { type: 'text', label: 'Name' } } },
-  { name: 'crm_note', label: 'Note', fields: {} },
+  {
+    name: 'crm_note',
+    label: 'Note',
+    nameField: 'title',
+    fields: {
+      bank_name: { type: 'text', label: 'Bank' },
+      title: { type: 'formula', label: 'Title', returnType: 'text', expression: "record.employee.?name.orValue('')" },
+    },
+  },
   { name: 'sys_user', label: 'User', fields: {} },
 ];
 const metadata = {
@@ -238,6 +246,20 @@ describe('Setup → Recycle bin: one object (objectstack#30239)', () => {
     expect(adapter.find).toHaveBeenCalledTimes(1);
     expect(adapter.find).toHaveBeenCalledWith('sys_user', { $filter: { id: { $in: ['u_1'] } }, $top: 1 });
     expect(screen.queryByRole('button', { name: pack.recycleBin.page.loadMore })).toBeNull();
+  });
+
+  it('names two entries that share every stored text by the name field the listing computed (objectstack#48102)', async () => {
+    const named = (n: number, name?: string) => entry(n, {
+      object: 'crm_note',
+      rows: [{ object: 'crm_note', id: `l_${n}`, values: { id: `l_${n}`, bank_name: 'First Bank', ...(name ? { title: name } : {}) } }],
+    });
+    bin = [named(1, 'Ada'), named(2, 'Grace'), named(3)];
+    renderPage('en', MANAGER, '?object=crm_note');
+    const rows = await screen.findAllByTestId('recycle-bin-entry');
+    expect(within(rows[0]).getByText('Ada')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Grace')).toBeInTheDocument();
+    // No name served (its related record is gone, or is not this reader's to see): the next text, as a list shows it.
+    expect(within(rows[2]).getByText('First Bank')).toBeInTheDocument();
   });
 
   it('Load more reads the next page at offset 50 and appends it, until the door says there is no more', async () => {

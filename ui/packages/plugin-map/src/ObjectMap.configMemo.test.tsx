@@ -22,8 +22,8 @@
  * The defect is about IDENTITY, so it is measured as identity — at the two
  * module boundaries this component actually crosses:
  *
- *  - `getRecordDisplayName` (`@object-ui/core`) is called once per record from
- *    INSIDE the marker memo, so its call count is a direct read of how many
+ *  - the title function of `recordTitleResolver` (`@object-ui/core`) is called
+ *    once per record from INSIDE the marker memo, so its call count is a direct read of how many
  *    times that memo evaluated. This is the memo the card names.
  *  - `initialViewState` is handed to `MapGL` as a prop, and it sits at the tail
  *    of the cascade (`markers` → `filteredMarkers` → `markerBounds` →
@@ -53,9 +53,12 @@ vi.mock('@object-ui/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/core')>();
   return {
     ...actual,
-    getRecordDisplayName: (...args: Parameters<typeof actual.getRecordDisplayName>) => {
-      probe.displayNameCalls += 1;
-      return actual.getRecordDisplayName(...args);
+    recordTitleResolver: (...args: Parameters<typeof actual.recordTitleResolver>) => {
+      const titleOf = actual.recordTitleResolver(...args);
+      return (record: unknown) => {
+        probe.displayNameCalls += 1;
+        return titleOf(record);
+      };
     },
   };
 });

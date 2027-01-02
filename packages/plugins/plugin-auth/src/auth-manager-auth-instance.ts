@@ -74,6 +74,7 @@ import {
   refuseImplicitAccountLink,
   refuseSsoAddressChangeOutsideProvenDomain,
 } from './implicit-account-linking.js';
+import { refuseHeldSignIn } from './directory-hold.js';
 import { linkByIdentityProviderIds, refuseLinkAcrossAddresses } from './identity-link.js';
 import { isPlaceholderEmail } from './placeholder-email.js';
 import { logAfterResponseSendFailure, sendAfterResponseOnPublicDoor } from './run-after-response.js';
@@ -399,6 +400,9 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
         stageSsoSignInProvider(data, ctx);
         const contradicted = refuseSamlAccountKeyContradiction(data, this.config.logger);
         if (contradicted) return contradicted;
+        // ADR-0166 D8 rule 10: a binding a directory sync holds signs nobody in.
+        const held = await refuseHeldSignIn(data, this.config.dataEngine as never, this.config.logger);
+        if (held) return held;
         const provenDomain = {
           verificationEnabled: () => this.isSsoDomainVerificationEnabled(),
           reader: this.config.dataEngine ? (withSystemReadContext(this.config.dataEngine) as never) : undefined,

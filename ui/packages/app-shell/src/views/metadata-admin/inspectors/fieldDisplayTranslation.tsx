@@ -463,9 +463,12 @@ export function useRoutedFieldLabel(options: {
   readonly fieldName: string;
   readonly sourceLabel: string;
   readonly locale: SupportedLocale;
+  /** The host's own sink, for the host itself: it stands above the context it provides. */
+  readonly sink?: FieldDisplayTranslationSink;
 }): RoutedFieldLabel | null {
   const { active, objectName, fieldName, sourceLabel, locale } = options;
-  const sink = React.useContext(FieldDisplayTranslationContext);
+  const provided = React.useContext(FieldDisplayTranslationContext);
+  const sink = options.sink ?? provided;
   const { fieldLabel } = useSafeFieldLabel();
   const { i18n } = useObjectTranslation();
   const translated = objectName && fieldName ? fieldLabel(objectName, fieldName, '') : '';

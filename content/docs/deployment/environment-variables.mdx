@@ -23,6 +23,7 @@ read at startup unless noted otherwise. Boolean variables accept `true` / `false
 | Variable | Type | Default | Description |
 |:---|:---|:---|:---|
 | `OS_PORT` | number | `3000` | HTTP listener port for `os serve` / `os dev` / `os start`. Resolution: `--port` › `OS_PORT` › `PORT` › `3000`. |
+| `OS_HTTP_MAX_BODY_BYTES` | number | `10485760` (10 MiB) | The largest request body the server reads, in bytes; a larger one is refused with `413 PAYLOAD_TOO_LARGE`. Package installs (`POST /api/v1/marketplace/install-local`) accept up to 32 MiB, or up to this value when it is higher. File uploads have their own limit. |
 | `OS_BASE_URL` | url | `http://localhost:<OS_PORT>`, or `https://localhost:<OS_PORT>` when `os dev` terminates TLS (`--cert` / `--key`) | The public address of this deployment, and the only address setting it needs. Sign-in callbacks and every link that leaves the Console (invitation, password reset, approval, e-mail templates, connector sign-in) are built under it. Set it in production or behind a proxy. It names where the deployment is reached, not what the process bound, so it is used as written whatever the listener speaks. |
 | `OS_HOME` | path | `$HOME/.objectstack` | ObjectStack config / state directory. |
 | `OS_MODE` | enum | `standalone` | Runtime mode. `standalone` \| `cloud`. |

@@ -28,12 +28,11 @@ import { startAndConnect } from './outside-connects.fixture.js';
 type Declared = { driver: string; config: Record<string, unknown> };
 type Row = Declared & { name: string };
 
-/** The four keys that name a file, each as `(file) => the datasource that names it`. */
+/** The three keys that name a file, each as `(file) => the datasource that names it`. */
 const KEYS: Array<[string, string, (file: string) => Declared]> = [
   ['sqlite', 'config.filename', (file) => ({ driver: 'sqlite', config: { filename: file } })],
   ['sqlite-wasm', 'config.filename', (file) => ({ driver: 'sqlite-wasm', config: { filename: file } })],
   ['turso', 'config.url', (file) => ({ driver: 'turso', config: { url: `file:${file}` } })],
-  ['memory', 'config.persistence.path', (file) => ({ driver: 'memory', config: { persistence: { type: 'file', path: file } } })],
 ];
 
 const DATA = join('.objectstack', 'data');
@@ -165,7 +164,7 @@ describe.each(KEYS)('%s: the file `%s` names', (driver, key, on) => {
     });
 
     it.each(places)('%s: Save refuses it, on create and on update', async (_what, file) => {
-      const { admin, records } = await boot([{ name: 'kept', driver, config: driver === 'turso' ? { url: 'libsql://db.example.com' } : driver === 'memory' ? { persistence: false } : { filename: ':memory:' } }]);
+      const { admin, records } = await boot([{ name: 'kept', driver, config: driver === 'turso' ? { url: 'libsql://db.example.com' } : { filename: ':memory:' } }]);
       const draft = on(file());
       expect(await refusalOf(admin.createDatasource({ name: 'draft', ...draft }, undefined, { package: TEST_PACKAGE }))).toMatch(KEPT);
       expect(records.has('draft')).toBe(false);
@@ -304,50 +303,6 @@ describe('the in-memory database', () => {
   });
 });
 
-describe('a memory datasource and a file that exists', () => {
-  const on = (path: string) => ({ driver: 'memory', config: { persistence: { type: 'file', path } } });
-
-  it('does not replace a file it did not write', async () => {
-    const file = join(elsewhere, 'settings.json');
-    for (const text of ['{"port": 3000}', '[]', 'plain text', '']) {
-      writeFileSync(file, text);
-      const { ql } = await boot([{ name: 'stored', ...on(file) }]);
-      expect(ql.getDriverByName('stored')).toBeUndefined();
-      expect(readFileSync(file, 'utf-8')).toBe(text);
-    }
-  });
-
-  it('nor a file it did not write under the name it saves through', async () => {
-    const file = join(elsewhere, 'state.json');
-    writeFileSync(`${file}.tmp`, 'plain text');
-    expect((await boot([{ name: 'stored', ...on(file) }])).ql.getDriverByName('stored')).toBeUndefined();
-    expect(readFileSync(`${file}.tmp`, 'utf-8')).toBe('plain text');
-    symlinkSync(join(project, '.env'), join(elsewhere, 'other.json.tmp'));
-    expect((await boot([{ name: 'stored', ...on(join(elsewhere, 'other.json')) }])).ql.getDriverByName('stored')).toBeUndefined();
-    // A save that was cut short is its own.
-    writeFileSync(`${file}.tmp`, '{\n  "task": [\n    {\n      "id"');
-    expect((await boot([{ name: 'stored', ...on(file) }])).ql.getDriverByName('stored')).toBeDefined();
-  });
-
-  it('is judged at Test by the default file its name gives it', async () => {
-    const { admin } = await boot();
-    const config = { persistence: 'file' };
-    mkdirSync(DATA, { recursive: true });
-    writeFileSync(join(DATA, 'memory-taken.json'), 'plain text');
-    expect(await admin.testConnection({ name: 'taken', driver: 'memory', config })).toMatchObject({ ok: false, error: expect.stringMatching(KEPT) });
-    expect(await admin.testConnection({ name: 'free', driver: 'memory', config })).toMatchObject({ ok: true });
-  });
-
-  it('opens the file it wrote again, and its own default file', async () => {
-    const file = join(elsewhere, 'state.json');
-    writeFileSync(file, '{"task": [{"id": "1"}]}');
-    const { ql } = await boot([{ name: 'stored', ...on(file) }, { name: 'plain', driver: 'memory', config: {} }]);
-    expect(ql.getDriverByName('stored')).toBeDefined();
-    expect(ql.getDriverByName('plain')).toBeDefined();
-    expect(await declare({ driver: 'memory', config: {} }, 'package')).toMatchObject({ status: 'connected' });
-  });
-});
-
 describe('every database the project declares is kept, connected or not', () => {
   const at = (name: string, file: string, more = {}) => ({ name, driver: 'sqlite', autoConnect: true, config: { filename: file }, ...more });
 
@@ -403,11 +358,11 @@ describe('a file is named by its path', () => {
 describe('a default database of another engine', () => {
   const draft = (file: string) => ({ name: 'draft', driver: 'sqlite', config: { filename: file } });
 
-  it('in memory with a file to save to: that file is kept', async () => {
+  it('a driver a host supplies, in memory with a file to save to: that file is kept', async () => {
     const file = join(elsewhere, 'state.json');
-    const first = await boot();
-    await first.connection.connectDeclared({ datasources: [{ name: 'primary', driver: 'memory', autoConnect: true, config: { persistence: { type: 'file', path: file } } }] });
-    const { admin } = await boot([], { hostDriver: first.ql.getDriverByName('primary') });
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    (driver as unknown as { config: unknown }).config = { persistence: { type: 'file', path: file } };
+    const { admin } = await boot([], { hostDriver: driver });
     expect(await admin.testConnection(draft(file))).toMatchObject({ ok: false, error: expect.stringMatching(KEPT) });
   });
 

@@ -55,7 +55,7 @@ async function assemble(opts: {
   // Order matters for START: the default datasource must connect before
   // ObjectQLPlugin.start() runs boot schema-sync.
   await kernel.use(new DefaultDatasourcePlugin(
-    { driver: opts.driver ?? 'memory' },
+    { driver: opts.driver ?? 'sqlite', config: { filename: ':memory:' } },
     opts.factory ? { factory: opts.factory } : {},
   ));
   await kernel.use(new ObjectQLPlugin());
@@ -86,7 +86,8 @@ describe('DefaultDatasourcePlugin — the default datasource as a declaration (#
     const kernel = await assemble({
       bundle: {
         manifest: { id: 'com.test.default-ds', name: 'Default DS', version: '1.0.0' },
-        objects: [{ name: 'note', label: 'Note', fields: { title: { type: 'text' } } }],
+        // No organization column: this writes outside any organization.
+        objects: [{ name: 'note', label: 'Note', tenancy: { enabled: false }, fields: { title: { type: 'text' } } }],
       },
     });
     try {
@@ -337,7 +338,7 @@ describe('DefaultDatasourcePlugin — the default datasource as a declaration (#
       bundle: {
         manifest: { id: 'com.test.reserved', name: 'Reserved', version: '1.0.0' },
         objects: [{ name: 'note', label: 'Note', fields: { title: { type: 'text' } } }],
-        datasources: [{ name: 'default', driver: 'memory', config: {} }],
+        datasources: [{ name: 'default', driver: 'sqlite', config: { filename: ':memory:' } }],
       },
     });
     const err = await kernel.bootstrap().then(

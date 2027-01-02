@@ -24,6 +24,7 @@ import {
   type InstalledAppsAlone,
   type InstalledPackagesProbe,
 } from './installed-packages-reading.js';
+import { readSavedChanges } from './saved-changes-reading.js';
 import {
   describeInstalledPluginLeftOut,
   describeRefusedInstalledPlugin,
@@ -2667,6 +2668,11 @@ export function refuseWhenHostConfigUnloadable(
  * installing it again re-plans nothing (see
  * {@link installDeploymentPlatformGlobalObjects}).
  *
+ * [#47834] `start()` reads `sys_metadata` into the registry next, so this pass
+ * does too, through the same method of the same plugin (`readSavedChanges`,
+ * `./saved-changes-reading.ts`). A host with an engine of its own was otherwise
+ * planned without one field or object that people added in Studio.
+ *
  * ⛔ And it must NOT run on a boot that did not defer: the same call would then
  * take the DDL path and a "plan" would create tables. The caller passes
  * `deferred` rather than this function deducing it — a capability that appears
@@ -2721,6 +2727,10 @@ export async function measureComposedCoverage(
   // the injected-columns plan's input, so it is installed before one object
   // is bound. See this function's docblock.
   notes.push(...installDeploymentPlatformGlobalObjects(kernel, engine?.registry));
+  // [#47834] …then what people saved in Studio, which that suppressed `start()`
+  // reads next. Without it every field they added is undeclared here, and a
+  // healthy database is told to drop its column. A no-op where `start()` ran.
+  await readSavedChanges(engine);
   // The STORAGE layer's objects: a disabled package's `objectExtensions`
   // folded in. The DDL-free binding below installs each one as the driver's
   // managed field set, so a served fold here would make the drift report

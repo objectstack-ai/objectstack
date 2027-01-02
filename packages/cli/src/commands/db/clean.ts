@@ -47,7 +47,22 @@ export default class DbClean extends Command {
       : resolveProjectDatabaseUrl({ env: process.env, projectRoot: process.cwd() });
     if (resolved?.notice) console.log(chalk.yellow(`⚠ ${resolved.notice}`));
     const raw = flags.database?.trim() || resolved?.url || '';
+    // A retired engine is refused in the words every boot uses, naming the
+    // scheme alone: the rest of the URL may hold a password.
+    const retired = /^(mongodb(?:\+srv)?|memory|mingo):\/\//i.exec(raw)?.[0];
+    if (retired) {
+      const { retiredMemoryEngineMessage, retiredMongodbDriverMessage } = await import('@objectstack/runtime');
+      const refusal = /^mongodb/i.test(retired) ? retiredMongodbDriverMessage : retiredMemoryEngineMessage;
+      printError(refusal(`A database URL with the "${retired}" scheme`));
+      this.exit(1);
+      return;
+    }
     const primary = raw.replace(/^file:/i, '').replace(/^sqlite:/i, '');
+
+    // What the messages below call it. A connection string may carry credentials,
+    // so one is named by its kind; a file is named by its path.
+    const kind = /^[a-z][a-z0-9+.-]+:/i.exec(primary)?.[0];
+    const shown = kind ? `a ${kind} address` : primary;
 
     if (!primary || primary === ':memory:' || primary.startsWith(':')) {
       printError('No file-backed SQLite database to clean (in-memory databases reclaim nothing).');
@@ -55,7 +70,7 @@ export default class DbClean extends Command {
       return;
     }
     if (!/\.(db|sqlite3|sqlite)$/i.test(primary) && !existsSync(primary)) {
-      printError(`Not a SQLite database path: ${primary}`);
+      printError(`Not a SQLite database path: ${shown}`);
       this.exit(1);
       return;
     }
@@ -69,7 +84,7 @@ export default class DbClean extends Command {
       (p): p is string => !!p && existsSync(p),
     );
     if (targets.length === 0) {
-      printError(`Database file not found: ${primary}`);
+      printError(`Database file not found: ${shown}`);
       this.exit(1);
       return;
     }

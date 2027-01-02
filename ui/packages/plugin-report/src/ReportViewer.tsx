@@ -53,6 +53,21 @@ function groupData(data: any[], groupBy: ReportGroupBy[], emptyLabel: string): G
 }
 
 /**
+ * The total of decimal numbers: `0.1` and `0.2` are `0.3`. The exact sum has no
+ * more decimal places than the number that has the most, so what the addition
+ * leaves beyond them is noise. The rule the server adds by (`decimalTotal` in
+ * `@objectstack/core`, which the browser does not load).
+ */
+function decimalSum(values: number[]): number {
+  const places = values.reduce((most, v) => {
+    const [mantissa, exponent = '0'] = String(v).split('e');
+    return Math.max(most, (mantissa.split('.')[1]?.length ?? 0) - Number(exponent));
+  }, 0);
+  const sum = values.reduce((total, v) => total + v, 0);
+  return places > 100 ? sum : Number(sum.toFixed(places)) + 0;
+}
+
+/**
  * Compute one summary value for a report column. Covers every
  * `ReportAggregationType` member (`@object-ui/types/reports.ts`) — `distinct`
  * used to fall into `default: return ''` and render a blank cell while the
@@ -69,9 +84,9 @@ export function computeReportAggregation(
   const values = data.map((item: Record<string, any>) => Number(item[fieldName]) || 0);
   switch (aggregation) {
     case 'count': return data.length;
-    case 'sum': return values.reduce((sum: number, v: number) => sum + v, 0);
+    case 'sum': return decimalSum(values);
     case 'avg': return values.length > 0
-      ? (values.reduce((sum: number, v: number) => sum + v, 0) / values.length).toFixed(2)
+      ? (decimalSum(values) / values.length).toFixed(2)
       : 0;
     case 'min': return values.length > 0 ? Math.min(...values) : 0;
     case 'max': return values.length > 0 ? Math.max(...values) : 0;

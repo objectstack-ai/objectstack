@@ -8,7 +8,7 @@ import type { ConnectorCredentialHandle } from '@objectstack/types';
  * from a connection spec (ADR-0015 Addendum §3.5).
  *
  * The framework deliberately ships no universal "driver-by-id" registry —
- * concrete drivers (`SqlDriver`, `MongoDBDriver`, `TursoDriver`, …) are
+ * concrete drivers (`SqlDriver`, `TursoDriver`, …) are
  * constructed by the host stack and registered as live connections. The
  * runtime-datasource lifecycle (`IDatasourceAdminService`) needs to build a
  * driver from an *unsaved* draft — to probe a connection before "Save", and to
@@ -28,7 +28,7 @@ import type { ConnectorCredentialHandle } from '@objectstack/types';
 export interface DatasourceConnectionSpec {
   /** Datasource name, when building for an existing/named datasource. */
   name?: string;
-  /** Driver id (e.g. `'postgres'`, `'sqlite'`, `'mongodb'`). */
+  /** Driver id (e.g. `'postgres'`, `'sqlite'`, `'turso'`). */
   driver: string;
   /** Driver-specific connection config (host, port, database, …). No secrets. */
   config: Record<string, unknown>;

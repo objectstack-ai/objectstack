@@ -90,6 +90,9 @@ const DATASET = {
     { name: 'max_amount', aggregate: 'max', field: 'amount' },
     { name: 'small', aggregate: 'sum', field: 'amount', filter: { amount: { $lt: 0.25 } } },
     { name: 'small_avg', aggregate: 'avg', field: 'amount', filter: { amount: { $lt: 0.25 } } },
+    { name: 'rest', derived: { op: 'difference', of: ['sum_amount', 'min_amount'] } },
+    { name: 'both', derived: { op: 'sum', of: ['rest', 'sum_amount'] } },
+    { name: 'times', derived: { op: 'product', of: ['sum_amount', 'min_amount'] } },
   ],
 };
 
@@ -187,6 +190,16 @@ for (const cell of CELLS) {
           timeDimensions: [{ dimension: 'day', dateRange: ['2026-02-01', '2026-02-28'] }], compareTo: { kind: 'previousPeriod' },
         });
         expect(compared.rows[0].sum_amount).toBe(0.4);
+      });
+
+      it('[#48120] measures derived from the amounts, per group and in the totals', async () => {
+        const { rows, totals } = await ask(face, {
+          dimensions: ['kind'], measures: ['rest', 'both', 'times'], runtimeFilter: { kind: { $in: ['two', 'card', 'parts'] } }, totals: { groupings: [[]] },
+        });
+        expect(byKind(rows, 'rest')).toEqual({ two: 0.2, card: 20.06, parts: 130.06 });
+        expect(byKind(rows, 'both')).toEqual({ two: 0.5, card: 40.13, parts: 360.42 });
+        expect(byKind(rows, 'times')).toEqual({ two: 0.03, card: 0.2007, parts: 23105.108 });
+        expect(totals[0].rows[0]).toMatchObject({ rest: 250.72, both: 501.45, times: 2.5073 });
       });
     });
 
