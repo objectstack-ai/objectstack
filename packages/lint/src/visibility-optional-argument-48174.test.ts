@@ -3,8 +3,9 @@
 /**
  * #48174 — a display condition that hands a library function an optional value
  * with no default is an error at the save door and in `os validate`, on a page
- * component's, a form section's and a form field's `visibleWhen` and on an app
- * navigation entry's `visible`. Before, both doors said nothing there, while an
+ * component's, a page tab's, a form section's and a form field's `visibleWhen`,
+ * on an app navigation entry's `visible` and on the other conditions inside a
+ * page component's `properties`. Before, both doors said nothing there, while an
  * action's `visible` refused it.
  */
 import { describe, expect, it } from 'vitest';
@@ -24,6 +25,10 @@ const SITES: readonly Site[] = [
     name: 'qa_page', label: 'P', type: 'app',
     regions: [{ name: 'main', components: [{ type: 'page:header', properties: { title: 'P' }, visibleWhen }] }],
   }), 'pages[0].regions[0].components[0]', 'the component is hidden from every viewer'],
+  ['one tab of a page', 'page', (visibleWhen) => ({
+    name: 'qa_page', label: 'P', type: 'app',
+    regions: [{ name: 'main', components: [{ type: 'page:tabs', properties: { items: [{ label: 'A', visibleWhen, children: [] }] } }] }],
+  }), 'pages[0].regions[0].components[0].properties.items[0].visibleWhen', 'the tab is hidden from every viewer'],
   ['a form section', 'form', (visibleWhen) => form({ visibleWhen, fields: ['name'] }),
     'forms[0].sections[0]', 'the element always renders'],
   ['a form field', 'form', (visibleWhen) => form({ fields: [{ field: 'name', visibleWhen }] }),
@@ -46,7 +51,7 @@ const onEverySite = <T>(rows: readonly T[]) => SITES.flatMap((site) => rows.map(
 const REFUSED = {
   'isBlank(record.?a)': '`record.?a.orValue(null)`',
   'coalesce(record.?a, 0) > 1': '`record.?a.orValue(null)`',
-  'upper(record.?a) == "X"': '`has(record.a) && record.a != null && (…)`, or give it a default, `record.?a.orValue(<default>)`',
+  'upper(record.?a) == "X"': '`has(record.a) && record.a != null && (…)`, or give it a default, `coalesce(record.?a.orValue(null), <default>)`',
   'has(record.a) || isBlank(record.?a)': '`record.?a.orValue(null)`',
   'isBlank(optional.of(1))': '.orValue(null)',
   'isBlank(optional.of("{x}"))': '.orValue(null)',
@@ -83,6 +88,26 @@ describe('#48174 — an optional value handed to a function with no default', ()
   it.each(onEverySite(ACCEPTED))('%s on %s is accepted at both doors', (source, _name, [, type, body]) => {
     expect(atDoor(type, body(source))).toEqual([]);
     expect(atBuild(type, body(source))).toEqual([]);
+  });
+
+  // The other conditions inside a page component's `properties` have a rule of their own (#47847).
+  const banner = (visible: string) => ({
+    name: 'qa_page', label: 'P', type: 'app',
+    regions: [{ name: 'main', components: [{ type: 'record:alert', properties: { title: 'x', visible } }] }],
+  });
+  it.each(Object.entries(REFUSED))('%s on a banner is refused, and not as a condition that never evaluates', (source, remedy) => {
+    const found = runRuntimeAuthoringRules({ type: 'page', item: banner(source), context: { objects: [] } }).errors;
+    expect(found.map((f) => [f.rule, f.path]))
+      .toEqual([['page-predicate-never-evaluates', 'pages[0].regions[0].components[0].properties.visible']]);
+    const { message, hint } = found[0]!;
+    expect(message).toContain('hands a function an optional value');
+    expect(message).not.toContain('never');
+    expect(hint).toContain(remedy);
+    for (const line of [message, hint!]) expect(line.length, line).toBeLessThanOrEqual(200);
+  });
+
+  it.each(ACCEPTED)('%s on a banner is accepted', (source) => {
+    expect(runRuntimeAuthoringRules({ type: 'page', item: banner(source), context: { objects: [] } }).errors).toEqual([]);
   });
 
   it('a fault the engine has on every evaluation still says so', () => {
