@@ -200,7 +200,6 @@ export async function introspectColumns(this: Pick<IntrospectionHost, 'introspec
   let catalog = this.knex(tableName);
   if (schema !== undefined) catalog = catalog.withSchema(schema);
   const columnInfo = (facts ? Object.fromEntries(facts) : await catalog.columnInfo()) as Record<string, any>;
-  const columns: IntrospectedColumn[] = [];
 
   // #11163: emit in DECLARED order, not the `columnInfo()` object's
   // key-insertion order (alphabetical on MySQL — see
@@ -223,20 +222,31 @@ export async function introspectColumns(this: Pick<IntrospectionHost, 'introspec
   const maybeJson = !this.isSqlite && orderedNames.some((name) => columnInfo[name].type === 'longtext');
   const jsonColumns = maybeJson ? await mariadbJsonColumns(this.knex, tableName, schema) : undefined;
 
-  for (const colName of orderedNames) {
+  return columnsOfFacts(orderedNames, columnInfo, this, jsonColumns);
+}
+
+/** The columns named in `names`, from their catalog facts: what {@link introspectColumns} answers, for one table or many. */
+export function columnsOfFacts(
+  names: readonly string[],
+  columnInfo: Record<string, any>,
+  dialect: Pick<IntrospectionHost, 'isMysql' | 'isSqlite'>,
+  jsonColumns?: ReadonlySet<string>,
+): IntrospectedColumn[] {
+  const columns: IntrospectedColumn[] = [];
+  for (const colName of names) {
     const info = columnInfo[colName];
     let type = 'string';
     // Raw as knex reports it: a number on some dialects, a STRING on SQLite
     // (measured: `"255"`) — see the `maxLength` note on IntrospectedColumn.
     let maxLength: number | string | undefined;
 
-    if (this.isSqlite) {
+    if (dialect.isSqlite) {
       type = info.type?.toLowerCase() || 'string';
     } else {
       type = jsonColumns?.has(colName) ? 'json' : info.type || 'string';
       // [#43516] The width tells a uuid kept as bytes, `binary(16)`, from other
       // bytes, and the type matrix reads only the type.
-      if (this.isMysql && type === 'binary' && info.maxLength) type = `binary(${info.maxLength})`;
+      if (dialect.isMysql && type === 'binary' && info.maxLength) type = `binary(${info.maxLength})`;
       // [#45994] Likewise a column of several bits, which is no yes/no. One of one bit is a `bit`, as before.
       if (info.bits > 1) type = `bit(${info.bits})`;
     }
@@ -932,6 +942,35 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
   return { tables, dialect: this.dialectName, introspectedAt };
 }
 
+/** One table's indexes from its `pg_index` rows, and the names of those that are INVALID. */
+export function postgresIndexesOf(rows: readonly any[]): { indexes: PhysicalIndex[]; invalid: Set<string> } {
+  const invalid = new Set<string>();
+  const indexes = rows.map((r) => {
+    const entry: PhysicalIndex = { name: r.index_name, columns: [], unique: r.is_unique === true, primary: r.is_primary === true };
+    if (r.is_valid === false) invalid.add(entry.name);
+    if (r.is_partial === true) entry.partial = true;
+    const parsed = parseIndexDdl(r.indexdef);
+    if (parsed) applyIndexKeyParts(entry, parsed.keyParts);
+    return entry;
+  });
+  return { indexes, invalid };
+}
+
+/** One table's indexes from its `information_schema.STATISTICS` rows, one row per key part. */
+export function mysqlIndexesOf(rows: readonly any[]): PhysicalIndex[] {
+  const byName = new Map<string, PhysicalIndex>();
+  for (const r of rows) {
+    let entry = byName.get(r.INDEX_NAME);
+    if (!entry) {
+      entry = { name: r.INDEX_NAME, columns: [], unique: Number(r.NON_UNIQUE) === 0, primary: r.INDEX_NAME === 'PRIMARY' };
+      byName.set(entry.name, entry);
+    }
+    if (r.COLUMN_NAME != null) entry.columns.push(r.COLUMN_NAME);
+    else if (r.EXPRESSION != null) applyIndexKeyParts(entry, [String(r.EXPRESSION)]);
+  }
+  return [...byName.values()];
+}
+
 /** The body of `SqlDriver#introspectIndexes`; the method's docblock there is its contract. */
 export async function introspectIndexes(
   this: Pick<IntrospectionHost, 'isMssql' | 'isMysql' | 'isPostgres' | 'isSqlite' | 'knex' | 'resolveHashShadowKeys'>,
@@ -1005,14 +1044,8 @@ export async function introspectIndexes(
             ORDER BY i.relname`,
         postgresRelationSpellings(tableName),
       );
-      const invalid = new Set<string>();
-      for (const r of res.rows) {
-        const entry = upsert(r.index_name, r.is_unique === true, r.is_primary === true);
-        if (r.is_valid === false) invalid.add(entry.name);
-        if (r.is_partial === true) entry.partial = true;
-        const parsed = parseIndexDdl(r.indexdef);
-        if (parsed) applyIndexKeyParts(entry, parsed.keyParts);
-      }
+      const { indexes, invalid } = postgresIndexesOf(res.rows);
+      for (const index of indexes) byName.set(index.name, index);
       // #47036: an INVALID index is still listed; the drift report reads the mark.
       await markInvalidIndexes((sql, bindings) => this.knex.raw(sql, (bindings ?? []) as any), tableName, byName.values(), invalid);
     } else if (this.isMysql) {
@@ -1034,11 +1067,7 @@ export async function introspectIndexes(
       } catch {
         res = await statisticsQuery('INDEX_NAME, NON_UNIQUE, COLUMN_NAME');
       }
-      for (const r of res[0]) {
-        const entry = upsert(r.INDEX_NAME, Number(r.NON_UNIQUE) === 0, r.INDEX_NAME === 'PRIMARY');
-        if (r.COLUMN_NAME != null) entry.columns.push(r.COLUMN_NAME);
-        else if (r.EXPRESSION != null) applyIndexKeyParts(entry, [String(r.EXPRESSION)]);
-      }
+      for (const index of mysqlIndexesOf(res[0])) byName.set(index.name, index);
       await this.resolveHashShadowKeys(tableName, [...byName.values()]);
     }
   } catch (e) {

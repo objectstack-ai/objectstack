@@ -31,6 +31,7 @@
  * evaluation cycle. `index.ts` re-exports nothing from this module.
  */
 
+import type { TableReading } from './schema-reading.js';
 import { buildIndexName, implicitReferenceIndexes, nullSafeKeyPartSql, UNIQUE_PROBE_GROUP_LIMIT, uniqueIndexesFromFields } from './schema-drift.js';
 import type { SqlDialectName } from './schema-drift.js';
 import type { Knex } from 'knex';
@@ -178,7 +179,7 @@ export class ManagedDriftFacet {
   }
 
   /** The body of `SqlDriver#syncTableIndexes`; the method's docblock there is its contract. */
-  static async syncTableIndexes(this: Pick<ManagedDriftHost, 'syncDeclaredIndexes' | 'uniqueIndexesFromFields'>, tableName: string, fields: Record<string, any>, declaredIndexes: any[] | undefined, tenantField: string | null, physicalColumns: Set<string>, options?: { existingTable?: boolean }): Promise<void> {
+  static async syncTableIndexes(this: Pick<ManagedDriftHost, 'syncDeclaredIndexes' | 'uniqueIndexesFromFields'>, tableName: string, fields: Record<string, any>, declaredIndexes: any[] | undefined, tenantField: string | null, physicalColumns: Set<string>, options?: { existingTable?: boolean; kept?: TableReading }): Promise<void> {
     const fromFields = this.uniqueIndexesFromFields(tableName, fields, tenantField);
     const declared = Array.isArray(declaredIndexes) ? declaredIndexes : [];
     // [#31882] The implicit `(column)` index on each authored single-valued

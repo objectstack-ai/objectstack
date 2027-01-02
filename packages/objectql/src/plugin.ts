@@ -471,11 +471,11 @@ export interface ObjectQLPluginOptions {
   /**
    * Override the kernel's default plugin-start timeout for this plugin.
    * Defaults to 120000 (120s). Schema sync to a remote SQL backend
-   * (Neon/Postgres/Turso) is latency-bound — the SQL driver currently
-   * does NOT support `batchSchemaSync`, so it issues one round-trip per
-   * registered object × twice (Phase 1 + Phase 3 in `start()`). On a
-   * cold remote DB with N tables this can blow past the kernel's
-   * default 30s easily, even though everything is healthy.
+   * (Neon/Postgres/Turso) is latency-bound. A driver that declares
+   * `batchSchemaSync` reads the catalog once per pass (Phase 1 + Phase 3 in
+   * `start()`), but a table that is created or altered still costs its own
+   * round-trips, so the first boot on an empty remote DB with N tables can
+   * blow past the kernel's default 30s even though everything is healthy.
    */
   startupTimeout?: number;
   /**

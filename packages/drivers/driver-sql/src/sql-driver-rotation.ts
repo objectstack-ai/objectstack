@@ -37,6 +37,7 @@ import type { AutonumberToken } from '@objectstack/spec/data';
 import { aggregandColumnClass } from '@objectstack/core';
 import { StorageNameMapping, SystemObjectName } from '@objectstack/spec/system';
 import { ExistingTableAdoptionRefusal } from './existing-table-refusal.js';
+import type { SchemaReading, TableReading } from './schema-reading.js';
 import { fieldHasColumn, implicitReferenceIndexes, indexedKeyColumns, isUniqueScopeDeclared } from './schema-drift.js';
 import { applyExactTextCollation, resolveExactTextCollation } from './mysql-text-collation.js';
 import { warnTextCollationDriftAtBoot } from './mysql-text-collation-drift.js';
@@ -75,6 +76,16 @@ async function addsRowSensitiveColumnToPopulatedTable(
   if (!addsRowSensitive) return false;
   const rows = await knex(table).select(knex.raw('1 as one')).limit(1);
   return rows.length > 0;
+}
+
+/**
+ * [#48589] Would a sync of `fields` change the columns of the table a batch read
+ * ahead: a declared column it lacks, or the `_id`-keyed shape the sync rebuilds?
+ */
+function addsColumnTo(kept: TableReading, fields: Record<string, any> | undefined): boolean {
+  const present = new Set(kept.columns?.map((c) => c.name));
+  if (!present.has('id')) return true;
+  return Object.entries(fields ?? {}).some(([name, field]) => !present.has(name) && fieldHasColumn(field));
 }
 
 /**
@@ -504,7 +515,7 @@ export class RotationFacet {
   }
 
   /** The body of `SqlDriver#initObjects`; the method's docblock there is its contract. */
-  static async initObjects(this: Pick<RotationHost, 'assertSchemaMutable' | 'autoNumberFields' | 'backfillCanonicalBooleans' | 'backfillCanonicalDatetimes' | 'backfillCanonicalJsonEncoding' | 'backfillCanonicalTimes' | 'carryDeclaredRenames' | 'createAuditTimestampColumn' | 'createColumn' | 'dateFields' | 'dateFieldsOnInstantColumn' | 'deferredDdl' | 'deferredSchemaObjects' | 'dialectName' | 'ensureDatabaseExists' | 'ensureRotation' | 'ensureSequencesTable' | 'introspectColumns' | 'isMysql' | 'knex' | 'logger' | 'migrateMysqlDatetimeColumns' | 'migrateMysqlTimeColumns' | 'reconcileAndWarnDrift' | 'registerObjectMetadata' | 'resolveFileColumnsMoved' | 'rethrowWithRowSizeExplanation' | 'retireIndexesNamedForOldKeys' | 'supportsRotation' | 'syncTableIndexes' | 'tablesCreatedHere' | 'tablesFoundExisting' | 'tablesWithTimestamps' | 'tenantFieldByTable' | 'warnBuiltinColumnCollisions'>, objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[]; lifecycle?: any }>): Promise<void> {
+  static async initObjects(this: Pick<RotationHost, 'assertSchemaMutable' | 'autoNumberFields' | 'backfillCanonicalBooleans' | 'backfillCanonicalDatetimes' | 'backfillCanonicalJsonEncoding' | 'backfillCanonicalTimes' | 'carryDeclaredRenames' | 'createAuditTimestampColumn' | 'createColumn' | 'dateFields' | 'dateFieldsOnInstantColumn' | 'deferredDdl' | 'deferredSchemaObjects' | 'dialectName' | 'ensureDatabaseExists' | 'ensureRotation' | 'ensureSequencesTable' | 'introspectColumns' | 'isMysql' | 'knex' | 'logger' | 'migrateMysqlDatetimeColumns' | 'migrateMysqlTimeColumns' | 'reconcileAndWarnDrift' | 'registerObjectMetadata' | 'resolveFileColumnsMoved' | 'rethrowWithRowSizeExplanation' | 'retireIndexesNamedForOldKeys' | 'supportsRotation' | 'syncTableIndexes' | 'tablesCreatedHere' | 'tablesFoundExisting' | 'tablesWithTimestamps' | 'tenantFieldByTable' | 'warnBuiltinColumnCollisions'>, objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[]; lifecycle?: any }>, reading?: SchemaReading): Promise<void> {
     // The ADR-0104 media arm, resolved BEFORE registration because
     // `registerObjectMetadata` below freezes `isJsonField`'s answer into
     // `jsonFields` for every media column it sees. Memoized, and every failure
@@ -544,7 +555,8 @@ export class RotationFacet {
     // clears `deferredDdl` BEFORE re-entering this method with the deferred
     // objects, so the confirmed `os migrate apply` still ensures the database
     // ahead of the first `CREATE TABLE`.
-    if (!this.deferredDdl) await this.ensureDatabaseExists();
+    // [#48589] A batch that read the tables ahead has asked already.
+    if (!this.deferredDdl && !reading) await this.ensureDatabaseExists();
 
     for (const obj of objects) {
       // Re-read what the registration above recorded, rather than recomputing:
@@ -576,7 +588,15 @@ export class RotationFacet {
         continue;
       }
 
-      let exists = await this.knex.schema.hasTable(tableName);
+      // [#48589] What a batch read of this table ahead, taken once: a second
+      // object over the same table reads it as the first one left it. It is
+      // used only when nothing is to be added; anything else asks the database
+      // as if nothing had been read.
+      let kept = reading?.get(tableName);
+      reading?.delete(tableName);
+      if (kept && addsColumnTo(kept, obj.fields)) kept = undefined;
+
+      let exists = kept !== undefined || (await this.knex.schema.hasTable(tableName));
       // Recorded BEFORE the legacy-`_id` rebuild below can flip `exists`: a
       // table that was here when we arrived stays "found" even if we then drop
       // and recreate it (or refuse it). Re-syncing a table we made ourselves this boot — boot
@@ -595,7 +615,7 @@ export class RotationFacet {
       let columns: IntrospectedColumn[] | undefined;
 
       if (exists) {
-        columns = await this.introspectColumns(tableName);
+        columns = kept?.columns ?? (await this.introspectColumns(tableName));
         const existingColumns = columns.map((c) => c.name);
 
         // A table keyed by `_id` with no `id` (the ObjectQL driver's storage
@@ -678,6 +698,7 @@ export class RotationFacet {
         // table (`declared-rename.ts`). Idempotent: once carried there is
         // nothing to plan. No-op, and no read, for an object declaring none.
         const carried = await this.carryDeclaredRenames(tableName, obj);
+        if (carried.length > 0) kept = undefined;
         if (columns === undefined || carried.length > 0) columns = await this.introspectColumns(tableName);
         const existingColumns = columns.map((c) => c.name);
         const typeOf = new Map(columns.map((c) => [c.name, c.type]));
@@ -765,12 +786,12 @@ export class RotationFacet {
           physicalColumns,
           // #31901: a table that was already there builds its missing indexes
           // CONCURRENTLY on PostgreSQL; one this call just created stays plain.
-          { existingTable: exists },
+          { existingTable: exists, kept },
         );
         // [cloud#3652 D3] A carried column is keyed twice now: under the index
         // name of its old key and under the one the declaration names. Drop
         // the first once the second holds the same key.
-        if (exists) await this.retireIndexesNamedForOldKeys(tableName, obj, tenantField);
+        if (exists && (await this.retireIndexesNamedForOldKeys(tableName, obj, tenantField)).length > 0) delete kept?.indexes;
       }
 
       // #2186: the additive sync above only ever ADDs tables/columns/indexes.
@@ -780,7 +801,11 @@ export class RotationFacet {
       // index dimension too (a legacy global unique that is now tenant-scoped,
       // a redefined or orphaned index).
       if (exists) {
-        await this.reconcileAndWarnDrift(tableName, obj.fields ?? {}, declaredIndexes, columns);
+        // [#48589] Columns a batch read ahead go along only beside the indexes
+        // read with them, which is what makes a finding on them be checked again.
+        // Once an index step dropped those, the table is read here.
+        const columnsNow = kept && !kept.indexes ? undefined : columns;
+        await this.reconcileAndWarnDrift(tableName, obj.fields ?? {}, declaredIndexes, columnsNow, kept?.indexes);
         // [#41874] And, on MySQL, a table still on a folding text collation:
         // the finding `os migrate plan` shows, warned once, never converted.
         await warnTextCollationDriftAtBoot(this.knex, this.logger, tableName);
@@ -799,9 +824,11 @@ export class RotationFacet {
       // 'false' cells on SQLite become 1 / 0, the form every write now takes.
       await this.backfillCanonicalBooleans(tableName, exists);
       // #3942: the MySQL twin — widen legacy `TIMESTAMP` columns to `DATETIME(3)`.
-      if (exists) await this.migrateMysqlDatetimeColumns(tableName, obj.fields ?? {});
+      // [#48589] Neither asks about a table whose kept reading has no such column.
+      const mayHold = (type: string) => !kept?.columns || kept.columns.some((c) => c.type === type);
+      if (exists && mayHold('timestamp')) await this.migrateMysqlDatetimeColumns(tableName, obj.fields ?? {});
       // #3994: widen legacy MySQL `TIME` columns to `TIME(3)`.
-      if (exists) await this.migrateMysqlTimeColumns(tableName, obj.fields ?? {});
+      if (exists && mayHold('time')) await this.migrateMysqlTimeColumns(tableName, obj.fields ?? {});
     }
 
     // Pre-create the auto_number counter table now, while we hold a fresh pooled

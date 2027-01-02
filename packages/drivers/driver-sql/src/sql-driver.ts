@@ -165,6 +165,7 @@ import {
 import { applyDeclaredColumnDefault, applyDriftOpInPlace, applyIndexDriftOp, applyMigrationEntries, applyMigrationEntriesKeepingDeferral, applyNullSafeUniquePreflight, applyPublishedColumnChanges, backfillCanonicalBooleans, backfillCanonicalDatetimes, backfillCanonicalJsonEncoding, backfillCanonicalTimes, convergeJsonColumn, countNonTemporalTextRows, createNullSafeUniqueIndex, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS, detectManagedDrift, detectTableDrift, detectTableIndexDrift, ensureRotation, legacyMysqlTimeColumns, legacyMysqlTimestampColumns, nowColumnDefault, planMediaColumnMove, previewBooleanConvergence, previewDatetimeConvergence, previewDeferredSchemaWork, previewTimeConvergence, rebuildSqliteTablePatched, reconcileAndWarnDrift, registerExternalObject, relaxDeclaredNotNull, restoreBareIndexAfterFailedTighten, rotationColumnList, rotationShardKey, runWideningAlters, syncDeclaredIndexes, warnBuiltinColumnCollisions } from './sql-driver-schema-sync.js';
 import { upcomingUniqueConflicts, type UpcomingObject, type UpcomingUniqueConflict } from './upcoming-unique-conflicts.js';
 import type { ConcurrentIndexDeferral } from './pg-concurrent-index.js';
+import type { SchemaReading, TableReading } from './schema-reading.js';
 // [#25521 cut 11] The autonumber sequence path (`getNextSequenceValue`, `fillAutoNumberFields`,
 // `issueAutonumbers`, `maxAutonumberCounter`, and the #5495 collision re-seed `collidingAutoNumberReservations`
 // and `resyncSequenceToDataMax`); the methods of the same names below hand each body the members it reads
@@ -368,10 +369,9 @@ export class SqlDriver implements IDataDriver {
       // (see fillAutoNumberFields / getNextSequenceValue). The engine defers
       // autonumber generation to this driver — it is the single source of truth.
       autonumber: true,
-      // No syncSchemasBatch() here: the engine calls syncSchema() per object.
-      // Subclasses whose transport batches (Turso) implement the method AND
-      // flip this bit — the engine requires both.
-      batchSchemaSync: false,
+      // [#48589] `syncSchemasBatch` saves catalog round trips; SQLite, answered
+      // in process, has none to save. TursoDriver's batch is its own.
+      batchSchemaSync: this.isPostgres || this.isMysql,
       // [#18063] knex transactions are real here, so this stays false — spelled
       // rather than left absent for the same reason `batchSchemaSync` is: this
       // literal is the baseline subclasses SPREAD, and the bit is the only way
@@ -4208,6 +4208,11 @@ export class SqlDriver implements IDataDriver {
     return SchemaSyncSectionFacet.syncSchema.call(schemaSyncSectionHost.of(this), object, schema, _options);
   }
 
+  /** {@link syncSchema} for each of `schemas`, in order, the catalog read once for all of them: see the body. */
+  syncSchemasBatch(schemas: Array<{ object: string; schema: unknown }>, _options?: DriverOptions): Promise<void> {
+    return SchemaSyncSectionFacet.syncSchemasBatch.call(schemaSyncSectionHost.of(this), schemas);
+  }
+
   dropTable(object: string, _options?: DriverOptions): Promise<void> {
     // [#29520 codemod] The body moved to `sql-driver-schema-sync-section.ts` (see `SchemaSyncSectionHost`).
     return SchemaSyncSectionFacet.dropTable.call(schemaSyncSectionHost.of(this), object, _options);
@@ -4637,23 +4642,13 @@ export class SqlDriver implements IDataDriver {
   // `computeAndRecordTenantField` both had it), so a caller spelling the key
   // correctly was rejected by the type while the driver read it regardless.
   //
-  // `indexes` is the same story, one key over, and it went undeclared here for
-  // longer: `registerManagedObjectMetadata` fills `managedObjectIndexes` from
-  // it, and that map is what `syncDeclaredIndexes` renders every declared
-  // UNIQUE from — so the whole index-sync path was driven by a key this
-  // signature said did not exist, reached through an `as any`. The sibling
-  // `detectManagedDrift` on this class had always declared it, so the two
-  // halves disagreed about the shape of the same input. Nothing tripped over
-  // it because TypeScript's excess-property check fires on a FRESH object
-  // literal and not on one bound to a variable first, and every caller here
-  // happened to bind first — a green that held for a reason unrelated to
-  // correctness. `src/sql-driver-16570-init-objects-indexes-param.test.ts`
-  // pins the fresh-literal form so it cannot silently go back.
+  // `indexes` is the same story, one key over: it drives the whole index-sync
+  // path (`managedObjectIndexes`, from which `syncDeclaredIndexes` renders every
+  // declared UNIQUE). Only a FRESH literal trips the excess-property check, so
+  // `src/sql-driver-16570-init-objects-indexes-param.test.ts` pins that form.
   //
-  // `lifecycle` was the third instance, and the one that made the card behind commit 7862fb711 file the
-  // CLASS rather than a fourth single-key card: the loop below reads
-  // `obj.lifecycle?.storage` to decide whether a table is time-sharded, while
-  // the sibling `rotateShards` on this same class had always declared the key.
+  // `lifecycle` was the third instance (commit 7862fb711): the loop below reads
+  // `obj.lifecycle?.storage` to decide whether a table is time-sharded.
   // Dropping it does not fail — it leaves the ADR-0057 rotation policy unarmed,
   // silently, exactly as dropping `indexes` leaves a declared UNIQUE unsynced.
   // `scripts/check-object-def-param-keys.mjs` now holds the whole class,
@@ -4662,9 +4657,10 @@ export class SqlDriver implements IDataDriver {
   // (`TursoDriver.initObjects` shadowed #4311's `tenancy` fix for five weeks).
   initObjects(
     objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[]; lifecycle?: any }>,
+    reading?: SchemaReading, // what `syncSchemasBatch` read ahead; each entry is used once
   ): Promise<void> {
     // [#29520 codemod] The body moved to `sql-driver-rotation.ts` (see `RotationHost`).
-    return RotationFacet.initObjects.call(rotationHost.of(this), objects);
+    return RotationFacet.initObjects.call(rotationHost.of(this), objects, reading);
   }
 
   /**
@@ -5479,7 +5475,7 @@ export class SqlDriver implements IDataDriver {
   }
 
   /**
-   * Diff one table's metadata (fields + indexes) against its physical schema: `columns` when the caller holds a current read, else a fresh one.
+   * Diff one table's metadata (fields + indexes) against its physical schema: `columns` and `indexes` when the caller holds a read of them, else fresh ones.
    *
    * `declaredIndexes` is authoritative and complete: `undefined` means the
    * object declares none, NOT "look it up". Every caller already holds the
@@ -5489,7 +5485,7 @@ export class SqlDriver implements IDataDriver {
   protected detectTableDrift(
     tableName: string,
     fields: Record<string, any>,
-    declaredIndexes?: any[], columns?: IntrospectedColumn[],
+    declaredIndexes?: any[], columns?: IntrospectedColumn[], indexes?: PhysicalIndex[],
   ): Promise<ManagedDriftEntry[]> {
     // [#25521 cut 10] The body moved to `sql-driver-schema-sync.ts` (see `SchemaSyncHost`).
     const readDialectName = () => this.dialectName;
@@ -5502,7 +5498,7 @@ export class SqlDriver implements IDataDriver {
       resolveTenantField: (...a) => this.resolveTenantField(...a),
       varcharColumnChars: (...a) => this.varcharColumnChars(...a),
     };
-    return detectTableDrift.call(host, tableName, fields, declaredIndexes, columns);
+    return detectTableDrift.call(host, tableName, fields, declaredIndexes, columns, indexes);
   }
 
   /**
@@ -5522,7 +5518,7 @@ export class SqlDriver implements IDataDriver {
     fields: Record<string, any>,
     declaredIndexes: any[] | undefined,
     physicalColumns: Set<string>,
-    tenantColumnNotNull = false,
+    tenantColumnNotNull = false, indexes?: PhysicalIndex[],
   ): Promise<ManagedDriftEntry[]> {
     // [#25521 cut 10] The body moved to `sql-driver-schema-sync.ts` (see `SchemaSyncHost`).
     const readLogger = () => this.logger;
@@ -5535,7 +5531,7 @@ export class SqlDriver implements IDataDriver {
       resolveTenantField: (...a) => this.resolveTenantField(...a),
       get runtimeCreatedIndexes() { return readRuntimeCreatedIndexes(); },
     };
-    return detectTableIndexDrift.call(host, tableName, fields, declaredIndexes, physicalColumns, tenantColumnNotNull);
+    return detectTableIndexDrift.call(host, tableName, fields, declaredIndexes, physicalColumns, tenantColumnNotNull, indexes);
   }
 
   /**
@@ -5704,7 +5700,7 @@ export class SqlDriver implements IDataDriver {
   protected reconcileAndWarnDrift(
     tableName: string,
     fields: Record<string, any>,
-    declaredIndexes?: any[], columns?: IntrospectedColumn[],
+    declaredIndexes?: any[], columns?: IntrospectedColumn[], indexes?: PhysicalIndex[],
   ): Promise<void> {
     // [#25521 cut 10] The body moved to `sql-driver-schema-sync.ts` (see `SchemaSyncHost`).
     const readAutoMigrate = () => this.autoMigrate;
@@ -5724,7 +5720,7 @@ export class SqlDriver implements IDataDriver {
       get logger() { return readLogger(); },
       get schemaMode() { return readSchemaMode(); },
     };
-    return reconcileAndWarnDrift.call(host, tableName, fields, declaredIndexes, columns);
+    return reconcileAndWarnDrift.call(host, tableName, fields, declaredIndexes, columns, indexes);
   }
 
   /**
@@ -6215,8 +6211,8 @@ export class SqlDriver implements IDataDriver {
     declaredIndexes: any[] | undefined,
     tenantField: string | null,
     physicalColumns: Set<string>,
-    /** See {@link syncDeclaredIndexes}: `existingTable` selects the PostgreSQL concurrent build (#31901). */
-    options?: { existingTable?: boolean },
+    /** See {@link syncDeclaredIndexes}: `existingTable` selects the PostgreSQL concurrent build (#31901), `kept` is a batch's read-ahead. */
+    options?: { existingTable?: boolean; kept?: TableReading },
   ): Promise<void> {
     // [#29520 codemod] The body moved to `sql-driver-managed-drift.ts` (see `ManagedDriftHost`).
     return ManagedDriftFacet.syncTableIndexes.call(managedDriftHost.of(this), tableName, fields, declaredIndexes, tenantField, physicalColumns, options);
@@ -6291,9 +6287,9 @@ export class SqlDriver implements IDataDriver {
      * `os migrate apply` index op). On PostgreSQL the missing indexes of such a
      * table are built `CONCURRENTLY`, so writes are not blocked during the
      * build. Absent or false keeps the plain path, which an empty table the
-     * sync just created takes at no cost.
+     * sync just created takes at no cost. `kept`: see the body (#48589).
      */
-    options?: { existingTable?: boolean },
+    options?: { existingTable?: boolean; kept?: TableReading },
   ): Promise<void> {
     // [#25521 cut 9] The body moved to `sql-driver-schema-sync.ts` (see `SchemaSyncHost`).
     const readKnex = () => this.knex;
@@ -9892,7 +9888,11 @@ export class SqlDriver implements IDataDriver {
     }));
     schemaSyncSectionHost.install((driver) => ({
       assertSchemaMutable: (...a) => driver.assertSchemaMutable(...a),
+      get deferredDdl() { return driver.deferredDdl; },
+      ensureDatabaseExists: (...a) => driver.ensureDatabaseExists(...a),
       initObjects: (...a) => driver.initObjects(...a),
+      get isMysql() { return driver.isMysql; },
+      get isPostgres() { return driver.isPostgres; },
       get isSqlite() { return driver.isSqlite; },
       get knex() { return driver.knex; },
     }));

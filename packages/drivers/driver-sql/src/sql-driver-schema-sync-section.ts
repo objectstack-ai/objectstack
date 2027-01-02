@@ -29,6 +29,7 @@
  */
 
 import type { DriverOptions } from '@objectstack/spec/data';
+import { readTablesTogether, type SchemaReading } from './schema-reading.js';
 import { reclaimBetterSqlite3 } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 
@@ -41,7 +42,11 @@ import type { SqlDriver } from './sql-driver.js';
  */
 export interface SchemaSyncSectionHost {
   assertSchemaMutable: SqlDriver['assertSchemaMutable'];
+  readonly deferredDdl: SqlDriver['deferredDdl'];
+  ensureDatabaseExists: SqlDriver['ensureDatabaseExists'];
   initObjects: SqlDriver['initObjects'];
+  readonly isMysql: SqlDriver['isMysql'];
+  readonly isPostgres: SqlDriver['isPostgres'];
   readonly isSqlite: SqlDriver['isSqlite'];
   readonly knex: SqlDriver['knex'];
 }
@@ -55,6 +60,34 @@ export class SchemaSyncSectionFacet {
     // the def's `name` to ensure DDL targets the physical table even if the
     // schema's `name` is the canonical object name (e.g. 'account').
     await this.initObjects([{ ...objectDef, name: object }]);
+  }
+
+  /**
+   * The body of `SqlDriver#syncSchemasBatch`: `syncSchema` for each of `schemas`,
+   * in order, with the catalog read once for all of their tables (#48589).
+   *
+   * What each object's sync does is unchanged. The read ahead only answers "is
+   * there anything to do?": a table it finds something missing or different in
+   * is read again before anything is altered, refused or reported
+   * (`schema-reading.ts`). Stops at the first object that fails, and throws its
+   * error: the engine then syncs the objects one by one and names each failure.
+   */
+  static async syncSchemasBatch(
+    this: Pick<SchemaSyncSectionHost, 'assertSchemaMutable' | 'deferredDdl' | 'ensureDatabaseExists' | 'initObjects' | 'isMysql' | 'isPostgres' | 'knex'>,
+    schemas: ReadonlyArray<{ object: string; schema: unknown }>,
+  ): Promise<void> {
+    this.assertSchemaMutable('syncSchemasBatch');
+    const dialect = this.isPostgres ? 'postgres' : this.isMysql ? 'mysql' : undefined;
+    let reading: SchemaReading | undefined;
+    // Deferred DDL asks the database nothing per table, so there is nothing to read ahead.
+    if (dialect && !this.deferredDdl && schemas.length > 0) {
+      await this.ensureDatabaseExists();
+      reading = await readTablesTogether(this.knex, dialect, schemas.map((s) => s.object));
+    }
+    for (const { object, schema } of schemas) {
+      const objectDef = schema as { name: string; fields?: Record<string, any> };
+      await this.initObjects([{ ...objectDef, name: object }], reading);
+    }
   }
 
   /** The body of `SqlDriver#dropTable`; the method's docblock there is its contract. */

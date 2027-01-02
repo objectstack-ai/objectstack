@@ -1184,6 +1184,7 @@ export const REMOTE_FACE_ANSWERS = {
   getKnex: 'refused',
   // Schema doors.
   syncSchema: 'remote',
+  syncSchemasBatch: 'remote',
   dropTable: 'remote',
   initObjects: 'remote',
   // The `PRAGMA incremental_vacuum` the local face issues, sent to the remote
@@ -2036,8 +2037,8 @@ export class TursoDriver extends SqlDriver {
 
       // Turso/libSQL batches DDL over one round-trip — see `syncSchemasBatch`.
       // The engine ANDs this bit with that method's presence, which is why the
-      // bit is load-bearing rather than inferable: this class inherits the
-      // method shape from SqlDriver, whose transport genuinely cannot batch.
+      // bit is load-bearing rather than inferable: SqlDriver has the method
+      // too, and declares `false` for the SQLite dialect this class extends.
       batchSchemaSync: true,
 
       // Remote transport does NOT do native date bucketing. SqlDriver's
