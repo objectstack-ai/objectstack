@@ -1867,8 +1867,6 @@ describe('visibility-predicate-has-argument (#25281)', () => {
     it('a bare name: the field on the root this layer binds', () => {
       expect(hasArgFindings(formStack('has(status)'))[0].hint)
         .toBe("`has()` tests a field on a namespace: write `has(record.status)` or `'status' in record`");
-      expect(hasArgFindings(formStack('has(status)'), { layer: 'metadata' })[0].hint)
-        .toContain("`has(data.status)` or `'status' in data`");
     });
 
     it('a bare ROOT: a field of it, never `record.record`', () => {
@@ -1893,8 +1891,6 @@ describe('visibility-predicate-has-argument (#25281)', () => {
 
     it('anything else: the one form, with the layer root', () => {
       expect(hasArgFindings(formStack('has(upper(record.x))'))[0].hint).toContain('`has(record.<field>)`');
-      expect(hasArgFindings(formStack('has(upper(data.x))'), { layer: 'metadata' })[0].hint)
-        .toContain('`has(data.<field>)`');
     });
 
     it('repeats no null-guard advice (`validate-null-guards` owns it), and every line is one line of ≤ 200', () => {
@@ -1962,6 +1958,59 @@ describe('visibility-predicate-has-argument (#25281)', () => {
       };
       expect(hasArgFindings(stack).map((f) => f.path)).toEqual(['forms[0].sections[0].fields[0]']);
     });
+  });
+});
+
+// #47957 — the console reads a metadata-editing form with its own small reader,
+// which knows no function, no index and no `'x' in path`. What each remedy names
+// is run through that reader in `metadata-admin/predicate.test.ts` (app-shell).
+describe('on a metadata-editing form each remedy is one that form can read (#47957)', () => {
+  const schemaForm = (visibleWhen: string) => ({
+    views: [{ name: 'f', data: { provider: 'schema', schemaId: 'object' }, sections: [{ fields: [{ field: 'n', visibleWhen }] }] }],
+  });
+  const only = (visibleWhen: string) => {
+    const findings = validateVisibilityPredicates(schemaForm(visibleWhen));
+    expect(findings, visibleWhen).toHaveLength(1);
+    return findings[0];
+  };
+
+  it.each([
+    ['has(status)', 'This form does not read `has()`: write `data.status != null`'],
+    ['has(type)', 'This form does not read `has()`: write `data.type != null`'],
+    ['has(data)', 'This form does not read `has()`: write `data.<field> != null`'],
+    ['has(page)', 'This form does not read `has()`: write `data.<field> != null`'],
+    ['has(current_user)', 'This form does not read `has()`: write `current_user.<field> != null`'],
+    ["has(data.config['kind'])", 'This form does not read `has()`: write `data.config.kind != null`'],
+    ['has(data.?status)', 'This form does not read `has()`: write `data.status != null`'],
+  ])('%s', (predicate, hint) => {
+    expect(only(predicate)).toMatchObject({ severity: 'error', rule: VISIBILITY_PREDICATE_HAS_ARGUMENT, hint });
+  });
+
+  it.each(['has(data.fields[0])', "has(data['a b'])", 'has(data.fields[0].?name)', 'has(upper(data.x))', 'has(1)'])(
+    '%s names no path, so the remedy shows the form only', (predicate) => {
+      const { rule, hint } = only(predicate);
+      expect(rule).toBe(VISIBILITY_PREDICATE_HAS_ARGUMENT);
+      expect(hint).toBe(
+        'This form reads neither `has()` nor another call, and no index: test a field by its name, e.g. `data.<field> != null`',
+      );
+    },
+  );
+
+  it('the other remedies of the family name no function, no `record.` and no formula field', () => {
+    for (const [predicate, rule] of [
+      ['bogusFn(data.x)', VISIBILITY_PREDICATE_UNKNOWN_FUNCTION],
+      ["data.type === 'grid'", VISIBILITY_PREDICATE_SYNTAX],
+      ["data.a == 'x' and data.b == 'y'", VISIBILITY_PREDICATE_SYNTAX],
+      ['data.type <', VISIBILITY_PREDICATE_SYNTAX],
+      [OVER_AST_NODES, VISIBILITY_PREDICATE_OVER_BUDGET],
+    ] as const) {
+      const finding = validateVisibilityPredicates(schemaForm(predicate)).find((f) => f.rule === rule);
+      expect(finding, `${rule} on ${predicate.slice(0, 40)}`).toBeDefined();
+      expect(finding!.severity).toBe('error');
+      expect(finding!.hint).toContain('data.');
+      expect(finding!.hint).not.toMatch(/record\.|CEL_STDLIB_FUNCTIONS|formula/);
+      expect(finding!.hint.length, finding!.hint).toBeLessThanOrEqual(200);
+    }
   });
 });
 

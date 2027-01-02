@@ -35,7 +35,8 @@ export const VISIBILITY_PREDICATE_OVER_BUDGET_EXPLANATION: RuleExplanation = {
       'a long `record.f == \'a\' || record.f == \'b\'` chain into one `record.f in [\'a\', \'b\']`, which is ' +
       'far fewer AST nodes (`maxListElements` is 64, so a very large set needs the next option), or ' +
       'precompute the heavy part into a formula or roll-up field and test that one field. The finding ' +
-      'does not echo the predicate; its `path` locates it.',
+      'does not echo the predicate; its `path` locates it. A metadata-editing form edits no record, so there ' +
+      'the one rewrite is the shorter predicate, `data.f in [\'a\', \'b\']`.',
     'Logic genuinely this large is not element visibility: compute it once on the record rather than ' +
       're-deriving it in every predicate that needs it.',
     'An app navigation entry\'s `visible` is judged the same way, and there the cost is the opposite ' +
@@ -87,7 +88,8 @@ export const VISIBILITY_PREDICATE_UNKNOWN_FUNCTION_EXPLANATION: RuleExplanation 
       'often an unrelated function. It is a NAME fault, so re-spelling the predicate will not fix it. ' +
       'The callable names advertised for authoring are the `functions` list `introspectScope` returns ' +
       '(`CEL_STDLIB_FUNCTIONS`); pick one of those, or precompute the value into a formula field on the ' +
-      'object and test that field.',
+      'object and test that field. A metadata-editing form reads no function at all: compare a field with a ' +
+      'literal there, `data.type == \'grid\'` or `data.type in [\'grid\', \'list\']`.',
     'An app navigation entry\'s `visible` is judged the same way. Its gate falls CLOSED too: the entry is ' +
       'hidden from every viewer. So is one tab of a `page:tabs`.',
   ],
@@ -104,10 +106,12 @@ export const VISIBILITY_PREDICATE_HAS_ARGUMENT_EXPLANATION: RuleExplanation = {
       'the record holds. On a form section or field the console then falls OPEN and the element ' +
       'renders unconditionally, exactly like one carrying no predicate at all. A page component falls ' +
       'CLOSED: it is hidden from every viewer.',
-    'Write the test the definition admits: `has(record.status)` or `\'status\' in record` for a field ' +
-      '(`data` instead of `record` on a metadata-editing form), and `size(record.items) > 0` to ask whether ' +
-      'a list has a first element. `has()` over a selection whose receiver is indexed or called, such as ' +
+    'Write the test the definition admits: `has(record.status)` or `\'status\' in record` for a field, ' +
+      'and `size(record.items) > 0` to ask whether a list has a first element. `has()` over a selection whose receiver is indexed or called, such as ' +
       '`has(record.items[0].name)`, is accepted.',
+    'A metadata-editing form is the exception. The console reads its conditions with a small reader of its ' +
+      'own, which knows no `has()`, no `size()`, no index and no `\'status\' in data`, and shows the element ' +
+      'when it meets one. Write `data.status != null` there: it is false while the field is missing or null.',
     'An app navigation entry\'s `visible` is judged the same way, and there the entry is hidden from every ' +
       'viewer. It binds no `record`: `has(data.total)` tests a field of what its `dataSource` reads. One tab of a ' +
       '`page:tabs` is judged as the component is, and that tab is hidden from every viewer.',
