@@ -10671,7 +10671,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             try {
                 if (before === undefined) this.ledger.remove(manifestId);
                 else this.ledger.writeText(manifestId, before);
-            } catch { /* the next start takes the file from the table */ }
+            } catch { /* the next start settles it: the table's record, or this file where it is a later install */ }
             throw cause;
         }
     };

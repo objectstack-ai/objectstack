@@ -1888,7 +1888,10 @@ export default class Serve extends Command {
    * (`PACKAGE_STATE_STORE_PLUGIN_NAME`, `@objectstack/runtime`): every store's
    * plugin carries this one name, so a host that brought its own keeps it.
    */
-  static readonly PACKAGE_STATE_IDENTITIES: readonly string[] = ['com.objectstack.package-state-store'];
+  static readonly PACKAGE_STATE_IDENTITIES: readonly string[] = [
+    'com.objectstack.package-state-store',
+    'SharedPackageStatePlugin',
+  ];
 
   /**
    * Identities of the server-pushed runtime-config surface

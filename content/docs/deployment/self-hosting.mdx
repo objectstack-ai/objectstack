@@ -665,8 +665,9 @@ package somebody switched off, are records of the default database
 replica needs no volume for them. Each replica also keeps a copy of the install
 records under its `OS_HOME`. It brings that copy up to date when it starts, so a
 new container with an empty disk loads the same apps. `OS_HOME` must be writable:
-a server that cannot write the copy does not load the app, and logs an error that
-names it. A project that mounts its own database driver plugin, instead of
+a server that cannot write the copy does not load the app, one that cannot delete
+the copy of a removed app still loads it, and both log an error that names the
+app. A project that mounts its own database driver plugin, instead of
 `OS_DATABASE_URL`, keeps the switched-off packages in a file under `OS_HOME`; the
 server logs a warning about it at every start. On a SQLite file the
 files under `OS_HOME` are the only record: keep that directory on a volume, as

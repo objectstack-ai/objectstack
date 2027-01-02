@@ -309,7 +309,7 @@ describe('#7652: declared identities match what the provider packages register',
  * The bare identity lists on `Serve` — the ones carrying no `pkg`/`export`
  * metadata to derive from — mapped to the export each one is a claim about.
  * The coverage test re-derives the `*_IDENTITIES` statics from `Serve` itself,
- * so a fifth list cannot be added without landing here.
+ * so a new list cannot be added without landing here.
  */
 const IDENTITY_LISTS: Record<string, { list: readonly string[]; pkg: string; export: string }> = {
   INSTALL_LOCAL_IDENTITIES: {
@@ -333,6 +333,12 @@ const IDENTITY_LISTS: Record<string, { list: readonly string[]; pkg: string; exp
     list: Serve.CLOUD_CONNECTION_IDENTITIES,
     pkg: '@objectstack/cloud-connection',
     export: 'CloudConnectionPlugin',
+  },
+  PACKAGE_STATE_IDENTITIES: {
+    // The seam's own name, which every store's plugin carries; the class is the one `os serve` mounts.
+    list: Serve.PACKAGE_STATE_IDENTITIES,
+    pkg: '@objectstack/cloud-connection',
+    export: 'SharedPackageStatePlugin',
   },
 };
 
