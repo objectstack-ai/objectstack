@@ -14,6 +14,7 @@ An author can keep a field's value out of a copy of its record
 
 Clause-②: yes
 Metadata-protocol: added
+Skills-docs: follow-up #48636
 
 Some fields tell the story of one record alone: when this customer asked, which articles solved the question. Set `clone: false` on such a field, and a copy starts there as a new record does, with the field's `defaultValue` or empty. Without the key, or with `true`, nothing changes.
 
