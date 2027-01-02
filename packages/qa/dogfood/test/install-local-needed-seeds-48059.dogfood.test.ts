@@ -194,8 +194,10 @@ describe('dogfood: seed rows an app needs are no sample data', () => {
 
   it('the key on an object the package does not define', async () => {
     await boot();
-    const error = await call('POST', BASE, erp('1.0.0', [settings(['default']), { ...settings(['Ops']), object: 'sys_team' }]), 422);
-    expect(error).toMatchObject({ code: 'VALIDATION_ERROR', details: { refusals: [{ path: 'data[1].sample' }] } });
+    for (const installMode of ['managed', 'unmanaged']) {
+      const body = erp('1.0.0', [settings(['default']), { ...settings(['Ops']), object: 'sys_team' }]);
+      expect(await call('POST', BASE, { ...body, installMode }, 422)).toMatchObject({ code: 'VALIDATION_ERROR', details: { refusals: [{ path: 'data[1].sample' }] } });
+    }
     expect(await listed()).toBeUndefined();
   }, LIMIT_MS);
 

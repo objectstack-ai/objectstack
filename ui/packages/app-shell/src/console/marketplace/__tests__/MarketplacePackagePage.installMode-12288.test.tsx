@@ -908,10 +908,10 @@ describe('the hosted install dialog says which existing objects the install chan
     expect(dialogInstall(dialog)).toBeEnabled();
   });
 
-  it('the records the app needs are named, with the sample data left out (objectstack#48059)', async () => {
-    serveManifest({ ...flatBody(), data: [{ object: 'crm_lead', sample: false, records: [{}, {}] }] });
+  it.each([[['unmanaged'], 1], [['managed'], 0], [undefined, 0]])('the records the app needs are named for an unmanaged copy only: installModes %j (objectstack#48059)', async (installModes, drawn) => {
+    serveManifest({ ...flatBody(installModes ? { installModes } : {}), data: [{ object: 'crm_lead', sample: false, records: [{}, {}] }] });
     const dialog = await openHostedDialog({ object_extensions: [] });
-    expect(within(dialog).getByTestId('install-needed-records')).toHaveTextContent('marketplace.install.preview.neededRecords');
+    expect(within(dialog).queryAllByTestId('install-needed-records')).toHaveLength(drawn);
   });
 
   it('`[]`: no extension section', async () => {

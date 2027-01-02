@@ -2807,8 +2807,10 @@ function MarketplacePackagePageBody() {
             </div>
           )}
 
-          {/* objectstack#48059 — what comes whether or not the box above is ticked. */}
-          {!envsError && <NeededRecordsNote preview={localPreviewRead?.preview} />}
+          {/* objectstack#48059 — what comes whether or not the box above is ticked,
+              for a copy the environment's own install door makes. What a managed
+              hosted install loads is the control plane's to say. */}
+          {!envsError && !dialogUpdate && hostedInstallMode === 'unmanaged' && <NeededRecordsNote preview={localPreviewRead?.preview} />}
 
           {/* objectstack#31542 — every package, not only code: the existing
               objects it changes, platform objects flagged and acknowledged. */}

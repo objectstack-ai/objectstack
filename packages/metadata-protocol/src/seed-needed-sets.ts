@@ -19,10 +19,10 @@ export function isNeededSeed(dataset: unknown): boolean {
 const SAMPLES_LEFT_OUT = new WeakMap<object, readonly unknown[]>();
 
 /**
- * `needed`, as the datasets of a load that leaves `samples` out. The loader
- * then knows such a row when a link names one (`samplesLeftOutOf`): the link
- * stays empty, and is no error of the load. Each is a copy, so a load of the
- * same datasets with their samples is told nothing.
+ * `needed`, marked as the datasets of a load that leaves `samples` out; it
+ * filters nothing. The loader then knows such a row when a link names one
+ * (`samplesLeftOutOf`): the link stays empty, and is no error of the load. Each
+ * is a copy, so a load of the same datasets with their samples is told nothing.
  */
 export function withoutSamples<T>(needed: readonly T[], samples: readonly unknown[]): T[] {
   return needed.map((dataset) => {

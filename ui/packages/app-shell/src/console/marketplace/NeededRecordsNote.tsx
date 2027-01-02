@@ -4,8 +4,8 @@
  * The records a package brings in any case, with how many and for which
  * objects, before the install (objectstack#48059): a package marks the data of
  * its own objects the app needs (`sample: false`), and an install without the
- * sample data loads it too. Drawn by the local install's confirm and by the
- * hosted install dialog, beside the choice of sample data. Nothing is drawn
+ * sample data loads it too. Drawn by the local install's confirm and, for
+ * an unmanaged copy, by the hosted install dialog, beside the choice of sample data. Nothing is drawn
  * for a package without such data.
  */
 

@@ -460,9 +460,9 @@ export const SeedSchema = lazySchema(() => strictObject({
    *
    * An app the server starts itself loads them too with `OS_SKIP_SEED_DATA=1`.
    *
-   * A package marks as needed only data of its own objects: `os build` and the
-   * install refuse the key on a dataset whose object the package does not
-   * define. The marketplace's install preview names what comes in any case.
+   * A package marks as needed only data of its own objects: `os validate`,
+   * `os lint`, `os build` and the install refuse the key on a dataset whose
+   * object the package does not define.
    *
    * Everything else is the dataset's other keys', `env`, `locale` and `mode`
    * included: a row a person deleted stays deleted on the next load.

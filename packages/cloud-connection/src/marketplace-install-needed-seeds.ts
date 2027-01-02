@@ -9,11 +9,12 @@
  * artifact of an older build, or of none, arrives unjudged.
  *
  * Each `packages[]` body is judged by its own objects, then the top level by
- * the top level's, which in a composed artifact are all of them.
+ * the top level's: a composed artifact that carries a top-level `data` carries
+ * every object there as well.
  */
 
 import { artifactPackageId } from '@objectstack/core';
-import { foreignNeededSeeds } from '@objectstack/lint';
+import { foreignNeededSeeds } from '@objectstack/lint/runtime';
 
 type Rec = Record<string, any>;
 const isRec = (v: unknown): v is Rec => v !== null && typeof v === 'object' && !Array.isArray(v);

@@ -142,6 +142,7 @@ describe('the local Install confirms what it adds first (objectstack#30325)', ()
     await boot({ status: 200, body: BUNDLE });
     const dialog = await openConfirm();
 
+    expect(within(dialog).queryByTestId('install-needed-records')).not.toBeInTheDocument();
     expect(within(dialog).getByText('«marketplace.install.preview.title|name=Acme CRM»')).toBeInTheDocument();
     expect(within(dialog).getByText('«marketplace.install.preview.intro»')).toBeInTheDocument();
     expect(within(dialog).getByTestId('install-preview-objects')).toHaveTextContent('3');

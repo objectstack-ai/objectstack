@@ -311,16 +311,19 @@ has the key has no sample data to purge.
   from before purges were remembered is not known, so there the rows come back
   only when the sample data is loaded again.
 - **Name only needed rows from a needed row.** When a needed row links to a
-  sample row that is not there, the load leaves an optional link empty, which is no
-  error, and refuses a row whose link is required. `os validate` warns about such a link. A sample row
-  may name a needed one.
+  sample row, a load after a purge and a load without the sample data leave an
+  optional link empty, which is no error, and refuse a row whose link is required.
+  With `mode: 'ignore'`, the default, the link stays empty when the sample data
+  loads later. `os validate` warns about such a link. A sample row may name a
+  needed one.
 - **Only for the package's own objects.** A package marks as needed only data of
   its own objects. On a dataset of a platform object, of another package's object,
-  or of one the package only extends, `os validate`, `os build` and the install
-  refuse the key. Leave it away there: the rows then load as sample data.
+  or of one the package only extends, `os validate`, `os lint`, `os build` and the
+  install refuse the key. Leave it away there: the rows then load as sample data.
 - **The installer sees them.** Before an install from the marketplace, the preview
   names what comes without asking: how many records, and for which objects, also
-  when the sample data is left out.
+  when the sample data is left out. In the install dialog for a cloud environment it
+  does so for an unmanaged copy only.
 - **Removing the key** in a later version makes the rows sample data again, so the
   next purge deletes them.
 - **"Load sample data" loads these rows too.** It brings back one that a person
