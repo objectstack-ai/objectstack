@@ -60,7 +60,7 @@
  * the same artifact folded in ({@link indexFieldTypes}).
  */
 
-import { deriveFieldGroupLayout, FILE_REFERENCE_TYPES } from '@objectstack/spec/data';
+import { COMPUTED_VALUE_TYPES, deriveFieldGroupLayout, FILE_REFERENCE_TYPES } from '@objectstack/spec/data';
 import { isPublicFormServedField } from '@objectstack/spec/security';
 import { anonymousFormIntakeSlug } from '@objectstack/spec/ui';
 
@@ -134,10 +134,23 @@ function fieldNameOf(entry: unknown): string | undefined {
 }
 
 /**
- * object name → group key → the group's fields a public form can collect, in
- * display order: the members `deriveFieldGroupLayout` gives the group on the
- * object as served, without the fields the public form route strips
- * (`isPublicFormServedField`) and the file fields this rule refuses.
+ * Whether a visitor can fill the field in: not one the public form route strips
+ * (`isPublicFormServedField`), not a file field, which this rule refuses, and
+ * not one whose value no writer supplies (computed, read-only, system). Studio's
+ * public form editor offers by the same reading (`isFillableField`).
+ */
+function isCollectable(name: string, field: AnyRec): boolean {
+  if (field.readonly === true || field.system === true) return false;
+  const type = strName(field.type);
+  if (type && (COMPUTED_VALUE_TYPES.has(type) || FILE_REFERENCE_TYPES.has(type))) return false;
+  return isPublicFormServedField(name, field);
+}
+
+/**
+ * object name → group key → the group's fields a visitor can fill in
+ * ({@link isCollectable}), in display order: the members
+ * `deriveFieldGroupLayout` gives the group on the object as served, which
+ * leaves hidden fields out.
  */
 function collectableFieldsByGroup(stack: AnyRec): Map<string, Map<string, string[]>> {
   const out = new Map<string, Map<string, string[]>>();
@@ -153,11 +166,7 @@ function collectableFieldsByGroup(stack: AnyRec): Map<string, Map<string, string
     const byGroup = new Map<string, string[]>();
     for (const section of deriveFieldGroupLayout({ fieldGroups: groups.get(name), fields }) ?? []) {
       if (section.key === undefined) continue;
-      byGroup.set(section.key, section.fields.filter((fieldName) => {
-        const type = fields[fieldName]?.type;
-        return isPublicFormServedField(fieldName, fields[fieldName])
-          && !(typeof type === 'string' && FILE_REFERENCE_TYPES.has(type));
-      }));
+      byGroup.set(section.key, section.fields.filter((fieldName) => isCollectable(fieldName, fields[fieldName])));
     }
     out.set(name, byGroup);
   }

@@ -7,7 +7,7 @@ feat(lint)!: a public form whose section names a field group is refused, and the
 
 Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: follow-up owed #48110
+Skills-docs: follow-up #48110
 
 <!-- adr-0087: registered public-form-section-group-refused -->
 

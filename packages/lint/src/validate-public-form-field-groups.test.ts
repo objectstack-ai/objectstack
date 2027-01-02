@@ -78,6 +78,35 @@ describe('a public form section that names a field group', () => {
       .toContain("`fields: ['company', 'message', 'budget']`");
   });
 
+  it('offers no field a visitor cannot fill in, and every one they can', () => {
+    const group = 'request';
+    const object = {
+      ...inquiry,
+      fields: {
+        plain: { type: 'text', group },
+        required: { type: 'email', required: true, group },
+        picked: { type: 'select', options: [{ label: 'A', value: 'a' }], group },
+        formula: { type: 'formula', expression: 'record.plain', group },
+        rollup: { type: 'summary', group },
+        number: { type: 'autonumber', group },
+        read_only: { type: 'text', readonly: true, group },
+        system: { type: 'text', system: true, group },
+        hidden: { type: 'text', hidden: true, group },
+        file: { type: 'file', group },
+        image: { type: 'image', group },
+        lookup: { type: 'lookup', reference: 'account', group },
+        parent: { type: 'master_detail', reference: 'account', group },
+        person: { type: 'user', group },
+        owner_id: { type: 'text', group },
+        created_at: { type: 'datetime', group },
+      },
+    };
+    expect(judge(formOf([{ group }]), [object])[0].hint).toContain("`fields: ['plain', 'required', 'picked']`");
+
+    const { plain: _p, required: _r, picked: _k, ...rest } = object.fields;
+    expect(judge(formOf([{ group }]), [{ ...object, fields: rest }])[0].hint).toContain('Remove this section');
+  });
+
   it('says to remove the section when no field of the group can be filled in', () => {
     expect(judge(formOf([{ group: 'internal' }]))[0].hint).toContain('Remove this section');
   });
