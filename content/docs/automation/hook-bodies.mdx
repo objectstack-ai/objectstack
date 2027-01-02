@@ -148,12 +148,15 @@ A production plan, a material requirement or a project schedule counts working d
 
 ```js
 // capabilities: ['calendar.read', 'api.read', 'api.write']
-const { days } = await ctx.workCalendar.workingDays({ from: '2027-01-01', through: '2027-12-31' });
+// The action declares:
+//   refusals: { PLAN_OUT_OF_RANGE: { message: 'The plan reaches outside {{ from }} to {{ through }}.', params: ['from', 'through'] } }
+const span = { from: '2027-01-01', through: '2027-12-31' };
+const { days } = await ctx.workCalendar.workingDays(span);
 
 /** The working day `n` working days before `date`. */
 const before = (date, n) => {
   const at = days.findLastIndex((day) => day < date) - (n - 1);
-  if (at < 0) throw { code: 'PLAN_OUT_OF_RANGE' }; // declared in the action's `refusals`
+  if (date < span.from || date > span.through || at < 0) throw { code: 'PLAN_OUT_OF_RANGE', params: span };
   return days[at];
 };
 ```
