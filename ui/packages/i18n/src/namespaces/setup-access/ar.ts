@@ -1347,6 +1347,8 @@ const ar = {
         celOptionalNullTest: "اكتب \u2066{{nullTest}}\u2069.",
         celOptionalGuard: "يمكنك التحقق أولًا من وجود قيمة: \u2066{{guarded}}\u2069. ضع التعبير الأصلي بين القوسين، واستبدل فيه \u2066{{reference}}\u2069 بـ \u2066{{plain}}\u2069.",
         celOptionalDefault: "يمكنك تحديد قيمة افتراضية: \u2066{{defaulted}}\u2069. تُستخدم القيمة الافتراضية عند عدم وجود قيمة، وكذلك عندما يحتوي الحقل على \u2066null\u2069.",
+        celOptionalUnresolved: "لن تنجح هنا أي صيغة أخرى أيضًا: \u2066{{unresolvedReference}}\u2069 مرجع، ولا يُحمَّل السجل المرتبط به هنا. قارن \u2066{{unresolvedReference}}\u2069 نفسه بمعرّف سجل.",
+        celOptionalFilter: "يُحوَّل هذا الشرط إلى عامل تصفية للاستعلام، ولا يمكن ذلك بالقراءة العادية أيضًا. قارن حقلًا من السجل نفسه بقيمة: \u2066{{filterComparison}}\u2069.",
       },
     },
     sharingRule: {

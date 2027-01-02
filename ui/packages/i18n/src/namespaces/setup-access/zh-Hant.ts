@@ -1159,6 +1159,8 @@ const zhHant = {
         celOptionalNullTest: "請寫成 {{nullTest}}。",
         celOptionalGuard: "可以先判斷有沒有值：{{guarded}}，括號裡填原來的表示式，並把其中的 {{reference}} 改成 {{plain}}。",
         celOptionalDefault: "帶預設值的寫法是：{{defaulted}}。沒有值，或者欄位裡存的是 null，都用預設值。",
+        celOptionalUnresolved: "在這裡換別的寫法也讀不到：{{unresolvedReference}} 是引用欄位，這裡不會帶出它關聯的記錄。請直接用 {{unresolvedReference}} 與一個記錄 ID 比較。",
+        celOptionalFilter: "這個條件要轉換成查詢篩選，改成一般讀取也轉換不了。請用記錄自己的欄位與一個值比較：{{filterComparison}}。",
       },
     },
     sharingRule: {

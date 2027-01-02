@@ -1162,6 +1162,8 @@ const zh = {
         celOptionalNullTest: "请写成 {{nullTest}}。",
         celOptionalGuard: "可以先判断有没有值：{{guarded}}，括号里填原来的表达式，并把其中的 {{reference}} 改成 {{plain}}。",
         celOptionalDefault: "带默认值的写法是：{{defaulted}}。没有值，或者字段里存的是 null，都用默认值。",
+        celOptionalUnresolved: "在这里换别的写法也读不到：{{unresolvedReference}} 是引用字段，这里不会带出它关联的记录。请直接用 {{unresolvedReference}} 与一个记录 ID 比较。",
+        celOptionalFilter: "这个条件要转换成查询筛选，改成普通读取也转换不了。请用记录自己的字段与一个值比较：{{filterComparison}}。",
       },
     },
     sharingRule: {

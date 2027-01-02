@@ -13,7 +13,7 @@ import { render, cleanup, waitFor } from '@testing-library/react';
 import { validateExpression } from '@objectstack/formula';
 import { CelPredicateField } from './CelPredicateField';
 import { validateExpressionClient } from './inspectors/expression-validate';
-import { celRefusalRows } from './celRefusalWords';
+import { celRefusalRows, celRefusalText } from './celRefusalWords';
 import { t } from './i18n';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // Loaded here so that no case pays for them while its timeout runs: the field
@@ -101,7 +101,25 @@ describe('the advice for an operator on an optional read', () => {
     }
   });
 
-  it('a read the site takes no spelling for has no row, so the engine sentence is shown', () => {
+  /** [the site, the source, what the sentence names, its first words] The two sites where no spelling works (objectstack#47898). */
+  it.each([
+    ['a reference the site does not resolve', { fieldTypes: { owner: 'lookup' } }, "record.?owner.name == 'x'", 'record.owner', '在这里换别的写法也读不到：record.owner 是引用字段'],
+    ['a condition that compiles to a query filter', { filterCompiled: true }, '!record.?a', 'record.<field> == <value>', '这个条件要转换成查询筛选'],
+  ] as const)('%s: the Chinese sentence says why, and what to compare', (_site, hint, source, named, why) => {
+    const [refusal] = validateExpression('predicate', source, { scope: 'record', ...hint }).errors;
+    expect(refusal.code).toBe('cel-optional-read');
+    expect(refusal.message).toContain(`\`${named}\``);
+
+    const rows = celRefusalRows(refusal);
+    const zh = celRefusalText(rows, (key) => t(key, 'zh-CN'))!;
+    expect(zh).toMatch(/^“record\.\?/);
+    expect(zh).toContain(why);
+    expect(zh).toContain(named);
+    expect(zh).not.toMatch(/[{}]|engine\./);
+    expect(rows).toHaveLength(2);
+  });
+
+  it('a read with neither a spelling nor a reason has no row, so the engine sentence is shown', () => {
     expect(celRefusalRows({ code: 'cel-optional-read', params: { operator: '!', reads: [{ reference: 'record.?a' }] } })).toBeUndefined();
   });
 });

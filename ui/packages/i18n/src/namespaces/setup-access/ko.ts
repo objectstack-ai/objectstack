@@ -1182,6 +1182,8 @@ const ko = {
         celOptionalNullTest: "{{nullTest}}(으)로 쓰세요.",
         celOptionalGuard: "먼저 값이 있는지 확인할 수 있습니다: {{guarded}}. 괄호 안에 원래 표현식을 넣고 그 안의 {{reference}}을(를) {{plain}}(으)로 바꾸세요.",
         celOptionalDefault: "기본값을 줄 수 있습니다: {{defaulted}}. 기본값은 값이 없을 때와 필드에 null이 들어 있을 때 모두 쓰입니다.",
+        celOptionalUnresolved: "여기서는 다르게 써도 읽을 수 없습니다. {{unresolvedReference}}은(는) 참조이며, 연결된 레코드는 여기서 불러오지 않습니다. {{unresolvedReference}} 자체를 레코드 ID와 비교하세요.",
+        celOptionalFilter: "이 조건은 쿼리 필터로 변환되는데, 일반 읽기로 바꿔도 변환할 수 없습니다. 레코드 자체의 필드를 값과 비교하세요: {{filterComparison}}.",
       },
     },
     sharingRule: {

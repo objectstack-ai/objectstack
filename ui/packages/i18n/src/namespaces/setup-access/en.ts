@@ -1214,6 +1214,8 @@ const en = {
         celOptionalNullTest: "Write {{nullTest}}.",
         celOptionalGuard: "You can check for a value first: {{guarded}}. Put the original expression in the parentheses, with {{reference}} changed to {{plain}}.",
         celOptionalDefault: "You can give it a default: {{defaulted}}. The default is used where there is no value, and also where the field holds null.",
+        celOptionalUnresolved: "No other spelling works here either: {{unresolvedReference}} is a reference, and its related record is not loaded here. Compare {{unresolvedReference}} itself with a record ID.",
+        celOptionalFilter: "This condition is turned into a query filter, and that fails with the plain read too. Compare a field of the record itself with a value: {{filterComparison}}.",
       },
     },
     // The sharing-rule form: the two choices that read the business unit off the record, and what such a rule does.

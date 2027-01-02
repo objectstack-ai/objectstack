@@ -1263,6 +1263,8 @@ const fr = {
         celOptionalNullTest: "Écrivez {{nullTest}}.",
         celOptionalGuard: "Vous pouvez d’abord vérifier qu’il y a une valeur : {{guarded}}. Mettez l’expression d’origine entre les parenthèses, en y remplaçant {{reference}} par {{plain}}.",
         celOptionalDefault: "Vous pouvez lui donner une valeur par défaut : {{defaulted}}. Elle sert s’il n’y a pas de valeur, et aussi si le champ contient null.",
+        celOptionalUnresolved: "Aucune autre écriture ne fonctionne ici non plus : {{unresolvedReference}} est une référence, et l’enregistrement lié n’est pas chargé ici. Comparez {{unresolvedReference}} directement à un identifiant d’enregistrement.",
+        celOptionalFilter: "Cette condition est convertie en filtre de requête, et cela échoue aussi avec la lecture simple. Comparez un champ de l’enregistrement lui-même à une valeur : {{filterComparison}}.",
       },
     },
     sharingRule: {

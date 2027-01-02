@@ -42,8 +42,13 @@ type RowsOf = (params: Readonly<Record<string, string>>, raw: Readonly<Record<st
 const suggestionRow = (p: Readonly<Record<string, string>>): CelRefusalRow[] =>
   p.suggestion ? [{ key: 'engine.celRefusal.didYouMean', vars: { suggestion: p.suggestion } }] : [];
 
-/** One optional read of a `cel-optional-read` refusal: its spellings, each present when the engine prescribes it. */
-type OptionalRead = Partial<Record<'reference' | 'plain' | 'guarded' | 'defaulted' | 'nullTest', string>>;
+/**
+ * One optional read of a `cel-optional-read` refusal: its spellings, each present when the engine
+ * prescribes it, or the one of the last two that says why none works.
+ */
+type OptionalRead = Partial<
+  Record<'reference' | 'plain' | 'guarded' | 'defaulted' | 'nullTest' | 'unresolvedReference' | 'filterComparison', string>
+>;
 
 const ROWS: Readonly<Record<string, RowsOf>> = {
   'unknown-field': (p) => {
@@ -91,17 +96,19 @@ const ROWS: Readonly<Record<string, RowsOf>> = {
           },
         ]
       : undefined,
-  // A read with no spelling that works (a site no Studio surface declares) has
-  // no row: the engine's sentence says why.
+  // A read that carries neither a spelling nor a reason (an engine older than
+  // the reasons) has no row: the engine's sentence says why.
   'cel-optional-read': ({ operator }, { reads }) => {
     if (!operator || !Array.isArray(reads) || reads.length === 0) return undefined;
     const rows: CelRefusalRow[] = [];
-    for (const { reference, plain, guarded, defaulted, nullTest } of reads as OptionalRead[]) {
-      if (!reference || !(nullTest || guarded || defaulted)) return undefined;
+    for (const { reference, plain, guarded, defaulted, nullTest, unresolvedReference, filterComparison } of reads as OptionalRead[]) {
+      if (!reference || !(nullTest || guarded || defaulted || unresolvedReference || filterComparison)) return undefined;
       rows.push({ key: 'engine.celRefusal.optionalRead', vars: { reference, operator } });
       if (nullTest) rows.push({ key: 'engine.celRefusal.optionalReadNullTest', vars: { nullTest } });
       if (guarded && plain) rows.push({ key: 'engine.celRefusal.optionalReadGuarded', vars: { guarded, reference, plain } });
       if (defaulted) rows.push({ key: 'engine.celRefusal.optionalReadDefault', vars: { defaulted } });
+      if (unresolvedReference) rows.push({ key: 'engine.celRefusal.optionalReadUnresolved', vars: { unresolvedReference } });
+      if (filterComparison) rows.push({ key: 'engine.celRefusal.optionalReadFilter', vars: { filterComparison } });
     }
     return rows;
   },

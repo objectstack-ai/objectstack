@@ -82,11 +82,13 @@ const WORDS: Readonly<Record<string, SetupAccessKey<'assignmentRule'>>> = {
   'engine.celRefusal.optionalReadNullTest': 'condition.celOptionalNullTest',
   'engine.celRefusal.optionalReadGuarded': 'condition.celOptionalGuard',
   'engine.celRefusal.optionalReadDefault': 'condition.celOptionalDefault',
+  'engine.celRefusal.optionalReadUnresolved': 'condition.celOptionalUnresolved',
+  'engine.celRefusal.optionalReadFilter': 'condition.celOptionalFilter',
 };
 
 /** Each hole filled with itself: the expression editor fills these sentences later. */
 const HOLES = Object.fromEntries(
-  ['identifier', 'canonical', 'field', 'objectName', 'suggestion', 'name', 'receiver', 'ref', 'detail', 'reference', 'operator', 'answer', 'rewrite', 'plain', 'guarded', 'defaulted', 'nullTest']
+  ['identifier', 'canonical', 'field', 'objectName', 'suggestion', 'name', 'receiver', 'ref', 'detail', 'reference', 'operator', 'answer', 'rewrite', 'plain', 'guarded', 'defaulted', 'nullTest', 'unresolvedReference', 'filterComparison']
     .map((hole) => [hole, `{${hole}}`]),
 );
 

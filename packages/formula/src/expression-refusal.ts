@@ -26,7 +26,9 @@
  *    object name) are optional params: present exactly when the English
  *    message carries that clause.
  *  - Codes are kebab-case and never change once published. A new refusal is a
- *    new code; a reworded message keeps its code.
+ *    new code; a reworded message keeps its code, except where it leaves a
+ *    catch-all: a template served under a broader code may move, once, to a code
+ *    of its own, as `cel-optional-read` left `invalid-cel`.
  *  - Params are the interpolated values, not their rendering: a list is an
  *    array (the consumer joins it), a quoted reference is the bare text (the
  *    consumer quotes it), and a phrase chosen from a closed set is a token.
@@ -112,6 +114,19 @@ export interface OptionalReadSpelling {
   readonly defaulted?: string;
   /** What replaces the author's whole null test (`== null`), or the read handed to a function that takes null (`isBlank()`): `record.?a.orValue(null)`. */
   readonly nullTest?: string;
+  /**
+   * [#47898] The reference the read goes through, `record.owner`, where the site
+   * does not resolve it to the related record. No spelling works there, and the
+   * message says to compare this value itself with an id. Present without any of
+   * the spellings above.
+   */
+  readonly unresolvedReference?: string;
+  /**
+   * [#47898] What the message says to write where the condition compiles to a
+   * query filter, and does not compile with the plain read either:
+   * `record.<field> == <value>`. Present without any of the spellings above.
+   */
+  readonly filterComparison?: string;
 }
 
 /** Code → the params its message interpolates. The keys ARE the closed set. */
@@ -160,7 +175,8 @@ export interface ExpressionRefusalParams {
    * no operator takes, and no function either (#48015): `operator` is then the
    * call, `upper()`. `reads` are the optional reads among its operands, each
    * once, with the spellings that work (#46194). A read for which the site
-   * takes none carries its `reference` alone, and the message says why. Served
+   * takes none carries, in their place, `unresolvedReference` or
+   * `filterComparison`, one for each reason the message gives (#47898). Served
    * as `invalid-cel` until this code gave the sentence its own name; `celCode`
    * and `pos` are the same LOCATOR params as there.
    */

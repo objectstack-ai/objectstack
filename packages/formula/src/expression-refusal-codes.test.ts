@@ -238,16 +238,28 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         '`has(record.b) && record.b != null ? (…) : <default>`, or `coalesce(record.?b.orValue(null), <default>)`.',
     },
     {
-      // A query filter that lowers with no spelling: the read alone.
+      // A query filter that lowers with no spelling: the comparison the message names, in their place.
       produce: () => onlyError('predicate', '!record.?a', { scope: 'record', filterCompiled: true }),
       params: {
         role: 'predicate', detail: celDetail('!record.?a'), celCode: 'no_such_overload', pos: { start: 0, end: 10 }, operator: '!',
-        reads: [{ reference: 'record.?a' }],
+        reads: [{ reference: 'record.?a', filterComparison: 'record.<field> == <value>' }],
       },
       message:
         `invalid CEL predicate: ${celDetail('!record.?a')} — \`record.?a\` is an optional read, and \`!\` cannot be applied to one. ` +
         'The condition compiles to a query filter, and it does not compile with the plain read either: compare a field of the record ' +
         'itself with a value, `record.<field> == <value>`.',
+    },
+    {
+      // A reference the site does not resolve: the reference to compare, in the place of a spelling.
+      produce: () => onlyError('predicate', "record.?owner.name == 'x'", { scope: 'record', fieldTypes: { owner: 'lookup' } }),
+      params: {
+        role: 'predicate', detail: celDetail("record.?owner.name == 'x'"), celCode: 'no_such_overload', pos: { start: 0, end: 25 }, operator: '==',
+        reads: [{ reference: 'record.?owner.name', unresolvedReference: 'record.owner' }],
+      },
+      message:
+        `invalid CEL predicate: ${celDetail("record.?owner.name == 'x'")} — \`record.?owner.name\` is an optional read, and \`==\` cannot ` +
+        'be applied to one. No other spelling reads it here either: `record.owner` is a reference, and this site does not resolve it ' +
+        'to the related record. Compare `record.owner` itself with an id.',
     },
   ],
   'cel-too-large': [
