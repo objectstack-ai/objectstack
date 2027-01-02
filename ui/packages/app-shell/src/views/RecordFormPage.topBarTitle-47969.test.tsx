@@ -16,8 +16,10 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-// Loaded here, so the page's own first load of it is not on a test's clock.
+// Loaded here, so the page's own first load of them is not on a test's clock.
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@object-ui/i18n/namespaces/studio';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
