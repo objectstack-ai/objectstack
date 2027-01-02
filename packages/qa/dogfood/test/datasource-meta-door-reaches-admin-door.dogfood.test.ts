@@ -40,6 +40,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import showcaseStack, { onEnable } from '@objectstack/example-showcase';
 import { registerDatasourceAdminRoutes } from '@objectstack/service-datasource';
+import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -101,7 +102,10 @@ describe('[#21923] the metadata door and the admin door agree on a runtime datas
     },
   });
   const boot = async () => {
-    stack = await bootShowcase({ databaseFile: join(dir, 'showcase.db'), extraPlugins: [routes()] });
+    stack = await bootShowcase({ databaseFile: join(dir, 'showcase.db'), extraPlugins: [
+      routes(),
+      new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: join(dir, 'installed-packages') }),
+    ] });
     token = await stack.signIn();
     // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
     await ensurePair(stack, token, 'com.example.showcase');
@@ -259,6 +263,22 @@ describe('[#21923] the metadata door and the admin door agree on a runtime datas
     expect(refusal(answer), JSON.stringify(answer.json)).toEqual(post);
     expect({ status: post.status, code: post.code }).toEqual({ status: 400, code: 'DATASOURCE_ADMIN_ERROR' });
     expect(JSON.stringify(answer.json)).toContain('"path":"config.filename"');
+    expect(await storedRows(name)).toEqual([]);
+  });
+
+  it('an editable package that holds such a datasource is not imported, and the answer names the setting and the reason', async () => {
+    const name = 'dskref_data';
+    const answer = await call('POST', '/marketplace/install-local', {
+      installMode: 'unmanaged',
+      manifest: {
+        id: 'com.dogfood.disk-refuses', version: '0.1.0', name: 'Disk refuses', type: 'app', namespace: 'dskref', installModes: ['unmanaged'],
+        datasources: [{ name, label: 'Disk refuses', driver: 'sqlite', config: { filename: join(dir, 'plain-file', 'x.db') } }],
+      },
+    });
+    const { status, code, message } = refusal(answer);
+    expect({ status, code }, JSON.stringify(answer.json)).toEqual({ status: 400, code: 'DATASOURCE_ADMIN_ERROR' });
+    expect(message).toContain(`datasource '${name}'`);
+    expect(message).toContain(`config.filename: SQLite database file '${join(dir, 'plain-file', 'x.db')}'`);
     expect(await storedRows(name)).toEqual([]);
   });
 

@@ -1,4 +1,5 @@
 ---
+'@objectstack/metadata-protocol': patch
 '@objectstack/service-datasource': patch
 ---
 
@@ -8,10 +9,12 @@ Clause-②: no (narrowing)
 Metadata-protocol: none
 Skills-docs: none — no published skill says what a save answers for a file the disk refuses
 
-<!-- adr-0087: not-required (no-migration-prescription) No key of any schema is added, removed, renamed or re-shaped, and no value is refused for what it says: the same path is accepted on a server whose disk can hold the file. A stored datasource loads and lists as before, and a save that keeps its file is accepted, so there is nothing at rest for a migration to rewrite. -->
+<!-- adr-0087: not-required (no-migration-prescription) No key of any schema is added, removed, renamed or re-shaped, and no value is refused for what it says: the same path is accepted on a server whose disk can hold the file. A stored datasource loads and lists as before, and a save that keeps the file of a published one is accepted, so there is nothing at rest for a migration to rewrite. -->
 
-**BREAKING** `PUT /api/v1/meta/datasource/:name` answers `400 DATASOURCE_ADMIN_ERROR` for a `sqlite` or `sqlite-wasm` datasource whose `config.filename` is a path the server can neither open nor create: a path under a regular file, a directory it may not write, a read-only disk, or a broken symbolic link. The setting is in `issues[].path` and the operating system's reason in `issues[].message`, and nothing is stored. Before, the answer was 200 and only the datasource's status said that it could not be opened. `POST /api/v1/datasources` already refused the same datasource with the same message.
+**BREAKING** `PUT /api/v1/meta/datasource/:name` answers `400 DATASOURCE_ADMIN_ERROR` for a `sqlite` or `sqlite-wasm` datasource whose `config.filename` is a path the server can neither open nor create: for a file that is not there yet, a path under a regular file, in a directory the server may not write or on a read-only disk, or a symbolic link into a directory that does not exist. The setting is in `issues[].path` and the operating system's reason in `issues[].message`, and nothing is stored. Before, the answer was 200 and only the datasource's status said that it could not be opened. `POST /api/v1/datasources` already refused the same datasource with the same message.
 
-The same is asked of a draft, of a version that is restored, and of an editable package that is imported: such an import is refused as a whole and names the datasource.
+Every write that goes through the metadata save is asked the same, among them a draft, a restored version, the copy of a package and the import of an editable package. Such an import is refused as a whole. Its answer now names the setting and the reason, for this refusal and for every other one that only counted its issues.
 
-A file that exists, and a path where the file can still be created, are saved as before, and the save creates nothing to find out. A stored datasource whose file cannot be opened at the moment is still loaded and listed, and a save that leaves its file as it is, to rename it or switch it off, is accepted.
+**The way out.** Name a path the server can open or create, or make its directory writable, and save or import again.
+
+A file that exists, and a path where the file can still be created, are saved as before, and the save creates nothing to find out. A published datasource whose file cannot be opened at the moment is still loaded and listed, and a save that leaves its path as it is written, to give it another label or to switch it off, is accepted. A datasource that exists only as a draft has no such exemption.

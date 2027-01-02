@@ -9,8 +9,8 @@ const IN_MEMORY = ':memory:';
  * [#30331] Why a SQLite datasource's `config.filename` names no database the
  * datasource can use, or `undefined` when it does. The value is either exactly
  * `:memory:` or a file path that exists or can be created; anything else is
- * refused with the value and the reason. Precondition: `config` already
- * passed its driver contract (see "Which arms live here").
+ * refused with the value and the reason. A caller judges `config` by its
+ * driver contract first (see "Which arms live here").
  *
  * Judged where the test, the create and the update doors all judge `config`
  * (`DatasourceAdminService.assertValidConfig`), so a draft that tests red is
@@ -53,8 +53,8 @@ const IN_MEMORY = ':memory:';
  * `SqliteConfigSchema.filename` / `SqliteWasmConfigSchema.filename` (#30400),
  * so the build door and `PUT /api/v1/meta/datasource/:name` refuse them too.
  * `assertValidConfig` runs that driver-contract parse first and calls this only
- * when it is clean, so those two values arrive here never: ⛔ do not restate
- * them; the spec is the one copy.
+ * when it is clean. A restored version reaches this unparsed, and the two
+ * values get no answer here. ⛔ Do not restate them; the spec is the one copy.
  */
 export async function sqliteDatabaseFilenameIssue(driver: string, config: unknown): Promise<string | undefined> {
   const id = resolveDriverId(driver);

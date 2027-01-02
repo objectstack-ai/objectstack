@@ -937,6 +937,27 @@ describe('importUnmanagedPackage — the verb', () => {
         expect(writes).toEqual([]);
     });
 
+    describe('the rollback sentence says why an item was refused', () => {
+        const MESSAGE = "SQLite database file '/etc/hosts/x.db' cannot be opened or created: ENOTDIR: not a directory";
+        const refusedWith = async (refusal: Record<string, unknown>, message = '1 issue(s) found.'): Promise<string> => {
+            const { protocol } = makeProtocol();
+            protocol.registerAuthoringGate('view', () => { throw Object.assign(new Error(message), refusal); });
+            return String((await refusalOf(() => protocol.importUnmanagedPackage({ manifest: crmBody() }))).message);
+        };
+        const issue = { path: 'config.filename', message: MESSAGE, code: 'custom' };
+
+        it('a refusal that only counts its issues is quoted with the first one, its setting and its reason', async () => {
+            expect(await refusedWith({ code: 'X_REFUSED', status: 400, issues: [issue] })).toContain(`found: config.filename: ${MESSAGE}. `);
+            expect(await refusedWith({ code: 'X_REFUSED', status: 400, issues: [issue, issue, issue] })).toContain(`${MESSAGE} (and 2 more). `);
+        });
+
+        it('a refusal that says it already is not told twice, and a fault keeps its issues to the server log', async () => {
+            const told = await refusedWith({ code: 'X_REFUSED', status: 400, issues: [issue] }, `config.filename: ${MESSAGE}`);
+            expect(told.split(MESSAGE)).toHaveLength(2);
+            expect(await refusedWith({ status: 500, issues: [issue] })).not.toContain(MESSAGE);
+        });
+    });
+
     it('a write that fails mid-copy deletes the base: no package record, no row, the item\'s own refusal thrown', async () => {
         const { protocol, table, packages, ddl } = makeProtocol();
         const err = await refusalOf(() => protocol.importUnmanagedPackage({
