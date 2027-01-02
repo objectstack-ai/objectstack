@@ -305,9 +305,8 @@ export const MemoryConfigSchema = lazySchema(() => strictObject(
         + 'bound here was never enforced and the store grew unbounded regardless. Drop it and bound '
         + 'the data you load, or use a driver with real storage limits.',
       filename:
-        '`filename` is a sqlite key. For a memory datasource that survives restarts set '
-        + "`persistence: 'file'` (the file is scoped per datasource); for a real file-backed SQL "
-        + "database set `driver: 'sqlite'`.",
+        "`filename` is a sqlite key. For a database in a file set `driver: 'sqlite'`; the platform no "
+        + 'longer opens the memory driver.',
       schemaMode: SCHEMA_MODE_BELONGS_ON_DATASOURCE,
       readOnly: READ_ONLY_BELONGS_ON_DATASOURCE,
     },
@@ -424,7 +423,7 @@ export const getMemoryConfigJsonSchema = driverConfigJsonSchema(MemoryConfigSche
 export const MemoryDriverSpec = {
   id: 'memory',
   label: 'In-Memory',
-  description: 'High-performance in-memory driver powered by Mingo (MongoDB-compatible query engine). Supports filtering, aggregation pipelines, sorting, projection.',
+  description: 'In-memory driver, removed in 19.2: the platform no longer opens it. For a database in memory, use SQLite with the filename :memory:.',
   icon: 'memory',
   get configSchema() {
     return getMemoryConfigJsonSchema();
