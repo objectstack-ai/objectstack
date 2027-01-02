@@ -405,7 +405,7 @@ export const TryCatchErrorValueSchema = lazySchema(() => z.object({
     code: ErrorCode.describe('The refusal\'s code in its wire spelling, the one a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`, where `$error.code` reads `DUPLICATE_RECORD`)'),
     message: z.string().describe('The refusal\'s own text, verbatim, without the step and operation prefixes `$error.message` carries'),
   }).optional()
-    .describe('The refusal that ended the try region: the write was refused by a rule, a state machine, a hook, a permission or a duplicate. Absent when the failure was not a refusal, such as a crash; never made up from `message`'),
+    .describe('The refusal that ended the try region: a data step\'s read or write refused (by a rule, a state machine, a hook, a permission or a duplicate, for instance), a `script` step\'s function not resolved, or a child flow the run may not start. Absent when the failure was not a refusal, such as a crash; never made up from `message`'),
   iteration: z.number().int().min(0).optional()
     .describe('Zero-based iteration of the enclosing loop when the failure happened inside a loop body; absent outside a loop'),
   item: z.unknown().optional()

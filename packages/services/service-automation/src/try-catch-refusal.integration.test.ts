@@ -14,6 +14,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { ObjectKernel, type PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { PermissionDeniedError } from '@objectstack/plugin-security';
 import { TryCatchErrorValueSchema, type TryCatchErrorValue } from '@objectstack/spec/automation';
 import { AutomationServicePlugin } from './plugin.js';
 import type { AutomationEngine } from './engine.js';
@@ -41,7 +42,7 @@ const sandboxed = (inner: string, wrapped: string, declared: Record<string, unkn
   Object.assign(new Error(`hook 'guard' threw: ${wrapped}`), { name: 'SandboxError', innerMessage: inner, ...declared });
 
 /** The expression `content/docs/automation/flows.mdx` shows. */
-const REASON = "has(caught.userMessage) ? caught.userMessage : has(caught.innerRefusal) ? caught.innerRefusal.message : 'This record could not be saved.'";
+const REASON = "has(caught.userMessage) ? caught.userMessage : !has(caught.innerRefusal) ? 'This record could not be saved.' : caught.innerRefusal.code == 'PERMISSION_DENIED' ? 'You may not change this record.' : caught.innerRefusal.message";
 
 const flow = (name: string, fields: Record<string, unknown>, retry?: Record<string, unknown>) => ({
   name, label: name, type: 'autolaunched', runAs: 'system',
@@ -99,6 +100,10 @@ describe('a catch region reads the refusal its try region met', () => {
           throw sandboxed('Beacon is closed.', 'Error: Beacon is closed.');
         case 'crash':
           throw crash();
+        case 'not_permitted':
+          throw new PermissionDeniedError("[Security] Access denied: operation 'update' on object 'tcr_deal' is not permitted");
+        case 'crash_then_refused':
+          throw hookCalls === 1 ? crash() : sandboxed('Beacon is closed.', 'Error: Beacon is closed.');
         case 'refused_then_crash':
           throw hookCalls === 1 ? sandboxed('Beacon is closed.', 'Error: Beacon is closed.') : crash();
       }
@@ -145,6 +150,19 @@ describe('a catch region reads the refusal its try region met', () => {
     expect(caught.innerRefusal).toEqual({ code, message: sentence });
     expect(caught).not.toHaveProperty('userMessage');
     expect(reason).toBe(sentence);
+  });
+
+  it('a permission refusal: the code tells it apart, so the flow shows its own sentence and not the diagnostic line', async () => {
+    const { caught, reason } = await run('tcr_permission', { name: 'not_permitted' });
+    expect(caught.innerRefusal?.code).toBe('PERMISSION_DENIED');
+    expect(caught).not.toHaveProperty('userMessage');
+    expect(reason).toBe('You may not change this record.');
+  });
+
+  it('a retry whose last attempt was refused carries that refusal, even after a crashed attempt', async () => {
+    const { caught } = await run('tcr_retry_refused', { name: 'crash_then_refused' }, { maxRetries: 1, backoffMs: 0 });
+    expect(hookCalls).toBe(2);
+    expect(caught.innerRefusal).toEqual({ code: 'HOOK_ABORTED', message: 'Beacon is closed.' });
   });
 
   it('a crash carries neither, and none of the engine\'s own marks', async () => {
