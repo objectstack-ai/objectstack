@@ -273,3 +273,23 @@ export type { PlacementJob, PlacementSlot } from './extension-placement-order.js
 // the rules `os pull` and `os sync` merge the files and the environment by, and
 // Studio an edit and what went live since its editor was opened.
 export { ORDERED_MAPS, isOrderedMap, mergeValues, sameValue, valueText, type Side } from './merge-values.js';
+
+// [#48423] The reading of an action, hook or job body's code, sunk here from
+// `@objectstack/lint` (which depends on this package) so that the engine, which
+// must not depend on a linter, asks with the same reading whether a `before*`
+// hook holds the records it reads. By-name: what the two of them use.
+export {
+  ASKS_TO_HOLD,
+  bodyHoldsRecords,
+  closeParen,
+  contextRoots,
+  escapeIdentifier,
+  leavesOf,
+  maskBodySource,
+  memberLeafSites,
+  memberReceivers,
+  objectLeafCalls,
+  objectLeafSites,
+  scanDeclarations,
+} from './body-source-reading.js';
+export type { ApiCallSite, DeclarationScan } from './body-source-reading.js';
