@@ -244,6 +244,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-turso/src/turso-driver.ts',
   'packages/drivers/driver-sql/src/sql-driver-aggregate-having.ts',
   'packages/drivers/driver-sql/src/sql-driver-aggregation.ts',
+  'packages/drivers/driver-sql/src/sql-driver-autonumber-pool.ts',
   'packages/drivers/driver-sql/src/sql-driver-autonumber.ts',
   'packages/drivers/driver-sql/src/sql-driver-balanced-group.ts',
   'packages/drivers/driver-sql/src/sql-driver-boolean-text-cell.ts',
