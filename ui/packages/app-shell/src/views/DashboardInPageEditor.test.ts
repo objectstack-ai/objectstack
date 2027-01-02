@@ -254,6 +254,7 @@ describe('the bar\'s Save holds an unfinished dashboard, writing nothing (object
   const fakeClient = () => ({
     getDraft: vi.fn(async () => null),
     layered: vi.fn(async () => ({ code: null, effective: null })),
+    list: vi.fn(async () => []),
     save: vi.fn(async () => ({ success: true })),
     publish: vi.fn(async () => ({ success: true })),
     reset: vi.fn(async () => ({ success: true })),

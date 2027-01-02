@@ -124,7 +124,8 @@ const mockClient = vi.hoisted(() => ({
     if (opts.packageId === PAIR && srv.pairDraft) {
       return { type, name, item: clone(srv.pairDraft), version: `v${srv.version}` };
     }
-    throw Object.assign(new Error(`No pending draft exists for ${type}/${name}.`), { code: 'NO_DRAFT', status: 404 });
+    // The client answers the server's 404 `NO_DRAFT` so.
+    return null;
   }),
   save: vi.fn(async (_type: string, name: string, item: unknown, opts: Record<string, unknown> = {}) => {
     srv.saves.push({ name, body: clone(item) as Record<string, unknown>, opts: clone(opts) });
@@ -175,6 +176,9 @@ import '@objectstack/lint';
 // The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
 // fields); it is paid at collection as well (`check:test-source-alias`).
 import '@objectstack/metadata-core';
+// And the evaluator and the formula reader, both loaded on first use.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import { AutomationsPillar, type StudioBaseCustomization } from './StudioDesignSurface';
 import { ensureCustomizationPackage } from './packages-io';
 import { StudioEntryPermissionsProvider } from './studioEntryPermissions';

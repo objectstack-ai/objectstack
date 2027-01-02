@@ -154,6 +154,13 @@ export const MEASURE_RECORD_MODE_UNGROUPED_REFUSED_EXPLANATION: RuleExplanation 
       'other measures included, stops answering. This rule makes the same refusal where the author is standing. ' +
       'A measure along an `include` path is judged on the object the path reaches: a sum of `order.amount` needs ' +
       'a dimension over `order.currency_code`, and a dimension over the base object\'s own code does not group it.',
+    'A react page\'s `<ObjectChart objectName aggregate={{…}}>` asks the server for the same total with no dataset ' +
+      'between, and the query is refused with `400 INVALID_FIELD`, so the chart fails when the page is opened. ' +
+      '`os validate`, `os lint` and `os build` refuse it under this id too, when `aggregate.groupBy` is not the code ' +
+      'or unit field. To keep another category, such as a status, aggregate the amount\'s home field, or chart a ' +
+      'dataset with a dimension over the code and one over the category. Not judged: an aggregate the page computes ' +
+      'when it runs, a chart with a `{...spread}`, `data` or a `dataset`, a field reached by a path, and an object ' +
+      'another package defines. A page saved on a server is not judged for it.',
   ],
 };
 

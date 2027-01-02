@@ -110,7 +110,7 @@ export interface OptionalReadSpelling {
   readonly guarded?: string;
   /** The read with a default, `record.?a.orValue(<default>)`, which a stored null passes through. */
   readonly defaulted?: string;
-  /** The whole null test that replaces the author's, where the operator compares with `null`. */
+  /** What replaces the author's whole null test (`== null`), or the read handed to a function that takes null (`isBlank()`): `record.?a.orValue(null)`. */
   readonly nullTest?: string;
 }
 
@@ -157,7 +157,8 @@ export interface ExpressionRefusalParams {
   };
   /**
    * [#46898] An `operator` applied to an optional read (`record.?a > 1`), which
-   * no operator takes. `reads` are the optional reads among its operands, each
+   * no operator takes, and no function either (#48015): `operator` is then the
+   * call, `upper()`. `reads` are the optional reads among its operands, each
    * once, with the spellings that work (#46194). A read for which the site
    * takes none carries its `reference` alone, and the message says why. Served
    * as `invalid-cel` until this code gave the sentence its own name; `celCode`

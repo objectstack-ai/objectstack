@@ -50,6 +50,16 @@ import {
   refusalWhileUnread,
   unreadInstalledPackages,
 } from '../../utils/installed-packages-reading.js';
+import {
+  describeUnreadSavedChanges,
+  incompleteSavedChanges,
+  limitDestructiveWhileChangesUnread,
+  refusalWhileChangesUnread,
+  savedChangesOf,
+  syncKeepingUnread,
+  withoutDropCommand,
+} from '../../utils/saved-changes-reading.js';
+import { keepUnservedFields, printKeptSavedFields } from '../../utils/saved-field-columns.js';
 import { reserveStdoutForJson } from '../../utils/json-stdout.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy } from '../../utils/sqlite-occupancy.js';
@@ -308,7 +318,11 @@ export default class MigrateApply extends Command {
       // `telemetry` sibling, each entry applied where it was found. [#44990] Less
       // the columns of installed apps (`installed-app-columns.ts`), as in the
       // plan: what is kept never reaches the driver.
-      const { drift, kept } = keepInstalledAppColumns(stack, await stack.detectManagedDrift());
+      const { drift: notInstalled, kept } = keepInstalledAppColumns(stack, await stack.detectManagedDrift());
+
+      // [#47834] …and the fields that only a saved record not in effect declares, the same way.
+      const savedChanges = savedChangesOf(stack.kernel);
+      const { drift, kept: keptSaved } = keepUnservedFields(savedChanges, notInstalled);
 
       // [#22581] The database this run reconciles and who named it, on every
       // payload below — the in-sync and refusal paths included, since "nothing
@@ -331,6 +345,9 @@ export default class MigrateApply extends Command {
         // run drops: never in `skipped`, never counted.
         installedPackages: installedPackagesOf(stack.composition),
         keptInstalledColumns: kept,
+        // [#47834] …and whether every definition saved in Studio was read.
+        savedChanges,
+        keptSavedFields: keptSaved,
       };
 
       // What the object set was composed from (#12938) — printed BEFORE the
@@ -346,8 +363,11 @@ export default class MigrateApply extends Command {
         if (schemaSyncSkipped) printWarning(SKIPPED_SCHEMA_SYNC_NOTE);
         for (const note of stack.composition.notes.filter((n) => n !== reported.localDatabaseNote)) console.log(chalk.dim(`      ${note}`));
         printInstalledPackages(stack.composition, 'Its own tables are not examined, and a column it adds to another app\'s table is kept only where its install record declares it.');
+        const unreadChanges = describeUnreadSavedChanges(savedChanges);
+        if (unreadChanges !== null) printWarning(unreadChanges);
         console.log('');
         printKeptInstalledColumns(kept);
+        printKeptSavedFields(keptSaved);
       }
 
       const grouped = groupByCategory(drift);
@@ -403,7 +423,8 @@ export default class MigrateApply extends Command {
               ...target, applied: [], skipped: [], created: [],
               // [#42938] A listed index here is refused or unread, so this is no "in sync".
               message: unexamined > 0 || schemaSyncSkipped || indexSteps.length > 0
-                || unreadInstalledPackages(stack.composition) > 0 ? 'in_sync_partial' : 'in_sync',
+                || unreadInstalledPackages(stack.composition) > 0
+                || incompleteSavedChanges(savedChanges, '') !== null ? 'in_sync_partial' : 'in_sync',
               ...indexPayload,
               ...compositionPayload,
             },
@@ -435,9 +456,11 @@ export default class MigrateApply extends Command {
           printWarning(unsettled);
           return;
         }
-        const incomplete = incompleteAnswer(stack.composition, 'Nothing to apply');
+        const incomplete = incompleteAnswer(stack.composition, 'Nothing to apply')
+          ?? incompleteSavedChanges(savedChanges, 'Nothing to apply');
         if (incomplete !== null) printWarning(incomplete);
         else if (kept.length > 0) printSuccess(`Nothing to apply. ${kept.length} column(s) of installed apps are kept (see above).`);
+        else if (keptSaved.length > 0) printSuccess(`Nothing to apply. ${keptSaved.length} column(s) and index(es) of saved fields are kept (see above).`);
         else printSuccess('Physical schema is already in sync with metadata — nothing to apply.');
         return;
       }
@@ -452,6 +475,8 @@ export default class MigrateApply extends Command {
       if (!flags.json) await addRefusedTableLimits(limits, drift, pending);
       // [#44990] …and every destructive entry while an installed package is unread (refused below).
       if (!flags.json) limitDestructiveWhileUnread(limits, drift, stack.composition);
+      // [#47834] …and while a definition saved in Studio is unread (refused below).
+      if (!flags.json) limitDestructiveWhileChangesUnread(limits, drift, savedChanges);
       // [#24958] Each drop gate below reads at most once per run: the listing
       // and the gate share that read, so they cannot answer differently.
       const gateReads = new DropGateReads();
@@ -478,7 +503,7 @@ export default class MigrateApply extends Command {
         // apply performs them in. Without it the prompt below under-reports DDL
         // the confirmed run then sends.
         for (const line of renderSchemaSyncIndexes(indexSteps)) console.log(line);
-        renderPlan(drift, await describeDriftEntries(limits, gateHeld));
+        renderPlan(drift, withoutDropCommand(await describeDriftEntries(limits, gateHeld), savedChanges));
         if (pending.length > 0) printInfo(await summarizePendingSchemaWork(pending));
         // Only the indexes: "0 change(s)" under a listed step would contradict it.
         if (drift.length > 0 || pending.length > 0) printInfo(summarize(drift));
@@ -584,6 +609,27 @@ export default class MigrateApply extends Command {
           return;
         }
         printError(destructiveRefused);
+        this.exit(1);
+        return;
+      }
+
+      // ── [#47834] …AND WHILE A DEFINITION SAVED IN STUDIO IS UNREAD ──
+      //
+      // The same rule in the same place. A field added in Studio is declared by
+      // its saved row alone, so an unread row makes its column look undeclared,
+      // and the drop would delete the values people entered.
+      const changesRefused = allowDestructive && grouped.destructive.length > 0
+        ? refusalWhileChangesUnread(savedChanges)
+        : null;
+      if (changesRefused !== null) {
+        if (flags.json) {
+          await emitJson({
+            ...target, created: [], applied: [], skipped: drift, pending,
+            message: 'refused_saved_changes_not_read', detail: changesRefused,
+          }, 1, { compact: true });
+          return;
+        }
+        printError(changesRefused);
         this.exit(1);
         return;
       }
@@ -827,7 +873,9 @@ export default class MigrateApply extends Command {
       // `id`, holding rows) comes back beside the work performed, never in a
       // throw: every other table still got its DDL. It is not performed work,
       // so it is never counted in `created`; it is named, and the run is PARTIAL.
-      const { performed: created, refused } = await splitRefusedSchemaWork(await stack.flushSchemaDdl());
+      const { performed: created, refused } = await splitRefusedSchemaWork(
+        await syncKeepingUnread(stack.drivers, savedChanges, keptSaved, () => stack.flushSchemaDdl()),
+      );
       // …and no drift entry on a refused table reaches the driver either: its
       // `_id` column reads as an orphaned column, and with --allow-destructive
       // the driver would drop it from the table the sync just left alone.

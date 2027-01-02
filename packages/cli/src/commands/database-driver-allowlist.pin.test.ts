@@ -50,9 +50,23 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Parser } from '@oclif/core';
 import type { Interfaces } from '@oclif/core';
+import { retiredMemoryEngineMessage, retiredMongodbDriverMessage } from '@objectstack/runtime';
 import Start from './start.js';
 import Dev from './dev.js';
 import { resolveStorageDefinition, UnsupportedDriverError } from '../utils/storage-driver.js';
+// Loaded here, not inside a timed case: the source under test imports them lazily.
+import '@objectstack/service-settings';
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata-protocol';
+import '@objectstack/metadata';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/service-datasource';
+import '@objectstack/rest';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/spec/migrations';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STORAGE_DRIVER_SRC = path.join(HERE, '..', 'utils', 'storage-driver.ts');
@@ -189,16 +203,28 @@ describe('#6860 — --database-driver allowlist agrees with resolveStorageDefini
         await expect(parseDriverFlag(flags, 'not-a-driver')).rejects.toThrow(/expected .*not-a-driver.* to be one of/i);
       });
 
-      // The in-memory engine was withdrawn from the spec's selection face, so the
-      // derived allowlist refuses its spellings at PARSE time — before the
-      // command body, and so before `os dev` prints a Database row for a store
-      // its serve child would never open. The wording is oclif's (the allowlist
-      // is derived, never subtracted here); it lists the legal kinds, sqlite
-      // among them.
-      it('refuses the withdrawn in-memory spellings at parse time', async () => {
-        for (const spelling of ['memory', 'mingo', 'in-memory']) {
-          await expect(parseDriverFlag(flags, spelling), `--database-driver ${spelling}`)
-            .rejects.toThrow(/to be one of: .*sqlite/i);
+      // Both retired drivers left the spec's selection face, so the derived
+      // allowlist does not offer them and they are refused at PARSE time, before
+      // `os dev` prints a Database row for a store its serve child would never
+      // open. In the platform's words, not oclif's list: the operator has to
+      // learn what replaces the driver, and for MongoDB how the data moves.
+      it.each(['mongodb', 'mongo', 'MongoDB'])('refuses `%s` at parse time, as OS_DATABASE_DRIVER does', async (spelling) => {
+        expect(allowlistOf(flags)).not.toContain(spelling);
+        await expect(parseDriverFlag(flags, spelling)).rejects.toThrow(
+          retiredMongodbDriverMessage(`--database-driver "${spelling}"`),
+        );
+      });
+
+      it.each(['memory', 'mingo', 'in-memory'])('refuses `%s` at parse time, naming the SQLite replacements', async (spelling) => {
+        expect(allowlistOf(flags)).not.toContain(spelling);
+        await expect(parseDriverFlag(flags, spelling)).rejects.toThrow(
+          retiredMemoryEngineMessage(`--database-driver "${spelling}"`),
+        );
+      });
+
+      it('CONTROL: a spelling that was never offered keeps the list of the offered kinds', async () => {
+        for (const spelling of ['sqlite3', 'oracle', 'pg']) {
+          await expect(parseDriverFlag(flags, spelling), spelling).rejects.toThrow(/to be one of: sqlite, /);
         }
       });
     });

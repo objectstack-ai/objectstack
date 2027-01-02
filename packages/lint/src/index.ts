@@ -366,7 +366,7 @@ export {
 export type { FormItemFinding, FormObjectBindingOptions, StackForm } from './validate-form-items.js';
 
 // A form open to anonymous intake that declares a file field (ruling C on #25572).
-export { validatePublicFormFileFields, PUBLIC_FORM_FILE_FIELD } from './validate-public-form-file-fields.js';
+export { validatePublicFormFileFields, PUBLIC_FORM_FILE_FIELD, PUBLIC_FORM_SECTION_GROUP } from './validate-public-form-file-fields.js';
 export type { PublicFormFileFieldFinding } from './validate-public-form-file-fields.js';
 export {
   validateRequiredInGatedSections,
@@ -385,6 +385,7 @@ export {
   VISIBILITY_PREDICATE_OVER_BUDGET,
   VISIBILITY_PREDICATE_UNKNOWN_FUNCTION,
   VISIBILITY_PREDICATE_HAS_ARGUMENT,
+  VISIBILITY_PREDICATE_TYPE_FAULT,
   VISIBILITY_PAGE_VARIABLE_UNDECLARED,
 } from './validate-visibility-predicates.js';
 export type {
@@ -1004,6 +1005,13 @@ export {
   PAGE_PREDICATE_OVER_BUDGET,
 } from './validate-page-predicate-bounds.js';
 export type { PagePredicateBoundsFinding } from './validate-page-predicate-bounds.js';
+
+// #46579 — a condition of a page-written line grid column that the grid cannot evaluate.
+export {
+  validatePageGridColumnConditions,
+  PAGE_GRID_COLUMN_CONDITION_INVALID,
+} from './validate-page-grid-column-conditions.js';
+export type { PageGridColumnConditionFinding } from './validate-page-grid-column-conditions.js';
 
 export {
   validateChartBindings,

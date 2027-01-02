@@ -24,7 +24,7 @@ import { resolveArtifactPackageEntries, artifactPackageId, declaredDependencyIds
 // [ADR-0130 D4] The residual rule's decision half — which top-level items of a
 // multi-package stack no body declares, and the id they take. See
 // `unclaimedTopLevelObjects` below.
-import { unclaimedTopLevel, type UnclaimedTopLevel } from '@objectstack/metadata';
+import { isAmbiguousMetadataStemError, unclaimedTopLevel, type UnclaimedTopLevel } from '@objectstack/metadata';
 // [ADR-0130 D4] The residual-picklist refusal: which lists, and the words —
 // one judgement with `os validate` / `os build`. See `unreferencedResidualPicklistRefusal`.
 import { unreferencedResidualPicklists } from '@objectstack/metadata/picklist-references';
@@ -42,7 +42,8 @@ import { residualNamespacePackageOf } from './namespace-co-owner-names.js';
 // and are judged as a body's are.
 import { equalByValue, objectExtensionContribution } from './engine-registration.js';
 import { StorageNameMapping } from '@objectstack/spec/system';
-import { applyProtection } from '@objectstack/spec/shared';
+import { applyProtection, pluralToSingular } from '@objectstack/spec/shared';
+import { isMissingTableError } from '@objectstack/metadata/errors';
 import { describeAtRestFinding } from '@objectstack/spec/automation';
 import { DATASOURCE_CONNECTING_SLOT, connectingInKernel } from './connecting-datasources.js';
 // [#21777] The ONE "is this schema the remote's?" predicate, shared with `ObjectQL.syncSchemas`.
@@ -128,6 +129,55 @@ interface AuthoredActionRows {
   readonly standalone: ReadonlyArray<{ readonly row: unknown; readonly action: any }>;
 }
 
+/** One `sys_metadata` row, by its address. */
+export interface SavedMetadataRow {
+  type: string;
+  name: string;
+  packageId: string | null;
+}
+
+/**
+ * [#47834] How much of what people saved in Studio this kernel has read.
+ * `notRead` lists the rows it did not read. It can be empty beside
+ * `'record_not_read'`, where the protocol counts the rows and does not name them.
+ *
+ * `not_asked`: this kernel does not read them, and there are some. `reason` says why.
+ */
+export interface SavedMetadataReading {
+  state: 'read' | 'record_not_read' | 'store_not_read' | 'not_asked';
+  notRead: SavedMetadataRow[];
+  /**
+   * Beside `not_asked`. `hydration_off`: no `hydrateMetadataFromDb`. `no_protocol`: no protocol service to read
+   * them. `protocol_does_not_say`: one of an earlier release, which does not name the rows it left out.
+   */
+  reason?: 'hydration_off' | 'no_protocol' | 'protocol_does_not_say';
+  /**
+   * The object rows an earlier release stored over an object a package ships:
+   * read, and not in effect, with the fields each declares.
+   */
+  unservedObjects: UnservedObjectRow[];
+}
+
+/** [#47834] See {@link SavedMetadataReading.unservedObjects}. */
+export interface UnservedObjectRow {
+  name: string;
+  packageId: string | null;
+  fields: string[];
+}
+
+/**
+ * [#47834] Where `os migrate` finds that reading: on the engine, before it calls
+ * a column undeclared. `read()` takes the step for a boot that suppressed this
+ * plugin's `start()`; a boot that took it is not read twice.
+ *
+ * ⚠️ An internal arrangement with `@objectstack/cli`
+ * (`utils/saved-changes-reading.ts`), not an API: change both sides together.
+ */
+const SAVED_METADATA_SLOT = Symbol.for('objectstack.objectql.savedMetadata');
+
+/** The saved rows that decide which columns a table has. A view or a flow that cannot be read does not. */
+const DECLARES_COLUMNS: ReadonlySet<string> = new Set(['object', 'object_extension']);
+
 /**
  * Protocol extension for DB-based metadata hydration.
  * `loadMetaFromDb` is implemented by ObjectStackProtocolImplementation but
@@ -152,6 +202,10 @@ interface ProtocolWithDbRestore {
      * verdict it could express before.
      */
     storeUnavailable?: boolean;
+    /** [#47834] The rows whose content is not in the registry after the load. Absent on a protocol of an earlier release. */
+    notRead?: SavedMetadataRow[];
+    /** [#47834] The object rows no read serves. Absent as `notRead` is. */
+    unservedObjects?: UnservedObjectRow[];
     /**
      * Answers the one line about stored row rules, views and flows that name a
      * field the platform no longer adds. Absent when no row names one.
@@ -697,8 +751,8 @@ export class ObjectQLPlugin implements Plugin {
   /** Serializes reload-time schema syncs so overlapping reloads can't race DDL. */
   private reloadSchemaSync: Promise<void> = Promise.resolve();
   private hydrateMetadataFromDb = false;
-  /** [#46638] The host said `hydrateMetadataFromDb: false`: what Studio saved stays unread. */
-  private hydrationDeclined = false;
+  /** [#47834] `undefined` until this kernel reached the step. See {@link SAVED_METADATA_SLOT}. */
+  private savedMetadata: SavedMetadataReading | undefined;
   /** [#46638] Open over the boot's two schema syncs. See `authored-fields-drift-hold.ts`. */
   private authoredFieldsDrift: AuthoredFieldsDriftHold | undefined;
   private registerProtocol = true;
@@ -797,7 +851,6 @@ export class ObjectQLPlugin implements Plugin {
         ? opts.skipSchemaSync
         : process.env.OS_SKIP_SCHEMA_SYNC === '1';
     this.hydrateMetadataFromDb = opts.hydrateMetadataFromDb === true;
-    this.hydrationDeclined = opts.hydrateMetadataFromDb === false;
     this.registerProtocol = opts.registerProtocol !== false;
     this.lifecycleOptions = opts.lifecycle;
     this.recycleBinRetention = opts.recycleBinRetention;
@@ -1095,6 +1148,12 @@ export class ObjectQLPlugin implements Plugin {
     (this.ql as unknown as Record<symbol, unknown>)[OWNERSHIP_QUEUE_SOURCE_SLOT] = () => ctx.getService(OWNERSHIP_QUEUE_SERVICE);
     // The routing asks which datasources are still connecting the same way: read per request.
     (this.ql as unknown as Record<symbol, unknown>)[DATASOURCE_CONNECTING_SLOT] = (datasource: string) => connectingInKernel(ctx, datasource);
+
+    // [#47834] What this kernel read of `sys_metadata`, for a command that drops columns.
+    (this.ql as unknown as Record<symbol, unknown>)[SAVED_METADATA_SLOT] = {
+      reading: () => this.savedMetadata,
+      read: () => this.readSavedMetadata(ctx),
+    };
 
     // Register as provider for Core Kernel Services
     ctx.registerService('objectql', this.ql);
@@ -1478,6 +1537,7 @@ export class ObjectQLPlugin implements Plugin {
             this.subscribeToMetadataEvents(metadataService, ctx);
         }
     } catch (e: any) {
+        if (isAmbiguousMetadataStemError(e)) throw e; // [#47381] stops the start, see `loadMetadataFromService`
         ctx.logger.debug('No external metadata service to sync from');
     }
 
@@ -1573,8 +1633,8 @@ export class ObjectQLPlugin implements Plugin {
         // {@link reconcileFederatedBindings}.
         await this.reconcileFederatedBindings(ctx);
         await this.buildHeldUniqueIndexes(ctx);
-        await this.resyncAuthoredHooks(ctx);
-        await this.resyncAuthoredActions(ctx);
+        await this.resyncAuthoredHooks(ctx, { atStart: true });
+        await this.resyncAuthoredActions(ctx, { atStart: true });
         // [ADR-0126 §8] Apply the packaged-ACTION activation ledger to the
         // registry that re-sync just finalized.
         //
@@ -1983,16 +2043,9 @@ export class ObjectQLPlugin implements Plugin {
       // guard, hooks, relationships) silently degrades. Safe because each engine
       // owns its registry (no cross-kernel leakage) and hydration tolerates a
       // missing table.
-      let savedChanges: SavedChangesReading = 'read';
-      if (this.environmentId === undefined || this.hydrateMetadataFromDb) {
-          savedChanges = await this.restoreMetadataFromDb(ctx);
-          // A `.custom` row whose body does not parse is served closed and not
-          // counted as an error, and the fields it adds are missing all the same.
-          if (savedChanges === 'read' && this.holdsUnreadableExtension()) savedChanges = 'failed';
-      } else {
-          if (this.hydrationDeclined) savedChanges = 'not-asked';
-          ctx.logger.info('Project kernel — skipping sys_metadata hydration (metadata sourced from artifact)');
-      }
+      this.savedMetadata = undefined; // A second start of this plugin reads again.
+      const savedMetadata = await this.readSavedMetadata(ctx);
+      const savedChanges = this.savedFieldsIn(savedMetadata);
 
       // [ADR-0048 N.3, ruling letter A on #22307] The environment catalog is in
       // the registry now, and every package registered before it: a package-held
@@ -2010,7 +2063,7 @@ export class ObjectQLPlugin implements Plugin {
       // changed since, or was refused. See `schema-sync-coverage.ts`.
       this.authoredFieldsDrift.secondPass();
       await this.installRegisteredSchemas(ctx, { onlyUncovered: true });
-      await this.authoredFieldsDrift.settle(savedChanges);
+      await this.authoredFieldsDrift.settle(savedChanges, this.tablesWithUnservedFields(savedMetadata));
     } finally {
       this.authoredFieldsDrift?.release();
       this.authoredFieldsDrift = undefined;
@@ -3575,26 +3628,26 @@ export class ObjectQLPlugin implements Plugin {
    * ({@link sysMetadataHasNoStorage}): the storage remedies when no datasource
    * is declared and no driver is registered, the datasource remedy when one is.
    */
-  private async restoreMetadataFromDb(ctx: PluginContext): Promise<SavedChangesReading> {
+  private async restoreMetadataFromDb(ctx: PluginContext): Promise<SavedMetadataReading> {
     // Phase 1: Resolve protocol service (separate from DB I/O for clearer diagnostics)
     let protocol: ProtocolWithDbRestore;
     try {
       const service = ctx.getService('protocol');
       if (!service || !hasLoadMetaFromDb(service)) {
         ctx.logger.debug('Protocol service does not support loadMetaFromDb, skipping DB restore');
-        return 'read'; // No such service, so nothing can have been saved through it.
+        return await this.savedRowsNotRead('no_protocol');
       }
       protocol = service;
     } catch (e: unknown) {
       ctx.logger.debug('Protocol service unavailable, skipping DB restore', {
         error: e instanceof Error ? e.message : String(e),
       });
-      return 'read';
+      return await this.savedRowsNotRead('no_protocol');
     }
 
     // Phase 2: DB hydration (loads into SchemaRegistry)
     try {
-      const { loaded, errors, invalid = 0, storeUnavailable = false, retiredFieldNotice, sealedOverlayReport } = await protocol.loadMetaFromDb({ holdSealedOverlayReport: true });
+      const { loaded, errors, invalid = 0, storeUnavailable = false, notRead, unservedObjects = [], retiredFieldNotice, sealedOverlayReport } = await protocol.loadMetaFromDb({ holdSealedOverlayReport: true });
       this.retiredFieldNotice = retiredFieldNotice;
       this.sealedOverlayReport = sealedOverlayReport;
 
@@ -3642,25 +3695,75 @@ export class ObjectQLPlugin implements Plugin {
         // Reachable store, nothing in it — the ordinary empty/first-boot case.
         ctx.logger.debug('No persisted metadata found in database');
       }
-      return storeUnavailable || errors > 0 ? 'failed' : 'read';
+      if (storeUnavailable) return { state: 'store_not_read', notRead: [], unservedObjects: [] };
+      if (notRead === undefined) return await this.savedRowsNotRead('protocol_does_not_say');
+      return { state: errors > 0 || notRead.length > 0 ? 'record_not_read' : 'read', notRead, unservedObjects };
     } catch (e: unknown) {
       // Non-fatal: first-run or in-memory driver may not have sys_metadata yet
       ctx.logger.debug('DB metadata restore failed (non-fatal)', {
         error: e instanceof Error ? e.message : String(e),
       });
-      return 'failed';
+      return { state: 'store_not_read', notRead: [], unservedObjects: [] };
     }
   }
 
   /**
-   * [#46638] Whether an object carries an extension whose stored body could not
-   * be read: `serveUnreadableStoredObjectExtension` (`@objectstack/metadata-protocol`)
-   * registers it marked `_unreadableBody`, with none of its fields.
+   * Hydrate the registry from `sys_metadata` where this kernel does so, once,
+   * and keep what came of it. The step `start()` takes between its two schema
+   * syncs, and the one `os migrate` takes where `start()` does not run.
    */
-  private holdsUnreadableExtension(): boolean {
-    const registry = this.ql?.registry;
-    return registry?.getAllObjects().some((object) => registry.getObjectContributors(object.name)
-      .some(({ definition }) => (definition as { _unreadableBody?: unknown })._unreadableBody === true)) ?? false;
+  private async readSavedMetadata(ctx: PluginContext): Promise<SavedMetadataReading> {
+    if (this.savedMetadata !== undefined) return this.savedMetadata;
+    if (this.environmentId === undefined || this.hydrateMetadataFromDb) {
+      return this.savedMetadata = await this.restoreMetadataFromDb(ctx);
+    }
+    ctx.logger.info('Project kernel — skipping sys_metadata hydration (metadata sourced from artifact)');
+    return this.savedMetadata = await this.savedRowsNotRead('hydration_off');
+  }
+
+  /**
+   * What a kernel that hydrates nothing leaves unread: the saved objects and
+   * object extensions in its own `sys_metadata`. With none there, nothing is
+   * missing. A table this kernel does not have holds none.
+   */
+  private async savedRowsNotRead(reason: NonNullable<SavedMetadataReading['reason']>): Promise<SavedMetadataReading> {
+    const nothing = { notRead: [], unservedObjects: [] };
+    if (!this.ql || this.sysMetadataHasNoStorage()) return { state: 'read', ...nothing };
+    try {
+      const rows = (await this.ql.find('sys_metadata', {
+        // Both spellings of each type: an old row can hold the plural.
+        where: { type: { $in: [...DECLARES_COLUMNS].flatMap((type) => [type, `${type}s`]) }, state: 'active' },
+        context: { isSystem: true },
+      })) as Array<{ id?: unknown; type?: unknown; name?: unknown; package_id?: unknown }>;
+      const legacy = await this.legacyOrganizationRowIds(); // [ADR-0131 D6/D7] The environment's rows only.
+      const notRead = rows
+        .filter((row) => !legacy.has(String(row.id)))
+        .map((row) => ({
+          type: pluralToSingular(String(row.type)), name: String(row.name),
+          packageId: typeof row.package_id === 'string' && row.package_id !== '' ? row.package_id : null,
+        }));
+      return notRead.length === 0 ? { state: 'read', ...nothing } : { state: 'not_asked', reason, notRead, unservedObjects: [] };
+    } catch (e: unknown) {
+      return { state: isMissingTableError(e, 'sys_metadata') ? 'read' : 'store_not_read', ...nothing };
+    }
+  }
+
+  /** What a reading says about the saved FIELDS, as {@link AuthoredFieldsDriftHold} asks it. */
+  private savedFieldsIn({ state, notRead }: SavedMetadataReading): SavedChangesReading {
+    if (state === 'read') return 'read';
+    if (state === 'not_asked') return 'not-asked';
+    const bearing = state === 'store_not_read' || notRead.length === 0 || notRead.some((row) => DECLARES_COLUMNS.has(row.type));
+    return bearing ? 'failed' : 'read';
+  }
+
+  /** [#47834] The tables with a field that only a stored object row no read serves declares. */
+  private tablesWithUnservedFields({ unservedObjects }: SavedMetadataReading): ReadonlySet<string> {
+    return new Set(unservedObjects
+      .filter(({ name, fields }) => {
+        const served = this.ql?.registry.getObject(name)?.fields ?? {};
+        return fields.some((field) => !(field in served));
+      })
+      .map(({ name }) => StorageNameMapping.resolveTableName(this.ql?.registry.getObject(name) ?? { name })));
   }
 
   /**
@@ -4693,17 +4796,34 @@ export class ObjectQLPlugin implements Plugin {
    * exactly as before.
    *
    * Best-effort: when BOTH sources are unavailable the resync is a no-op —
-   * it never tears down live hooks on a failed read.
+   * it never tears down live hooks on a failed read. Two files that claim one
+   * hook are not a failed read: see {@link refuseAmbiguousResync}.
    */
-  private resyncAuthoredHooks(ctx: PluginContext): Promise<void> {
-    const run = this.authoredHookResyncChain.then(() => this.resyncAuthoredHooksNow(ctx));
+  private resyncAuthoredHooks(ctx: PluginContext, options?: { atStart?: boolean }): Promise<void> {
+    const run = this.authoredHookResyncChain.then(() => this.resyncAuthoredHooksNow(ctx, options?.atStart === true));
     // The chain itself must never hold a rejection (it would poison every
     // later resync); callers still see the failure through `run`.
     this.authoredHookResyncChain = run.catch(() => undefined);
     return run;
   }
 
-  private async resyncAuthoredHooksNow(ctx: PluginContext): Promise<void> {
+  /**
+   * [#47381] The re-read of `type` met two metadata files that claim one item,
+   * so the service answered none. Going on with "no items" would unbind every
+   * file-authored one. At the start that stops the boot, naming both files. On
+   * a running server nothing is re-bound: what was bound last stays, and the
+   * next re-read after the files are corrected binds again.
+   */
+  private refuseAmbiguousResync(ctx: PluginContext, type: 'hook' | 'action', error: Error, atStart: boolean): void {
+    if (atStart) throw error;
+    ctx.logger.error(
+      `[ObjectQLPlugin] ${type}s were NOT re-synced: two metadata files claim one ${type}. The ${type}s bound before stay `
+        + `in force, and no ${type} saved since takes effect until the files are corrected. ${error.message}`,
+      error,
+    );
+  }
+
+  private async resyncAuthoredHooksNow(ctx: PluginContext, atStart: boolean): Promise<void> {
     const ql: any = this.ql;
     if (!ql || typeof ql.bindHooks !== 'function') return;
 
@@ -4713,7 +4833,11 @@ export class ObjectQLPlugin implements Plugin {
       if (metadataService && typeof metadataService.loadMany === 'function') {
         serviceHooks = (await metadataService.loadMany('hook')) ?? [];
       }
-    } catch {
+    } catch (e) {
+      if (isAmbiguousMetadataStemError(e)) {
+        this.refuseAmbiguousResync(ctx, 'hook', e, atStart);
+        return;
+      }
       serviceHooks = null; // no metadata service on this kernel
     }
 
@@ -5295,8 +5419,8 @@ export class ObjectQLPlugin implements Plugin {
    * re-registered, so edits re-register and deleted rows unregister.
    * Best-effort: when BOTH sources are unreadable the resync is a no-op.
    */
-  private resyncAuthoredActions(ctx: PluginContext): Promise<void> {
-    const run = this.authoredActionResyncChain.then(() => this.resyncAuthoredActionsNow(ctx));
+  private resyncAuthoredActions(ctx: PluginContext, options?: { atStart?: boolean }): Promise<void> {
+    const run = this.authoredActionResyncChain.then(() => this.resyncAuthoredActionsNow(ctx, options?.atStart === true));
     // The chain must never hold a rejection (it would poison every later
     // resync); callers still see the failure through `run`.
     this.authoredActionResyncChain = run.catch(() => undefined);
@@ -5367,7 +5491,7 @@ export class ObjectQLPlugin implements Plugin {
     return run;
   }
 
-  private async resyncAuthoredActionsNow(ctx: PluginContext): Promise<void> {
+  private async resyncAuthoredActionsNow(ctx: PluginContext, atStart: boolean): Promise<void> {
     const ql: any = this.ql;
     if (!ql
         || typeof ql.registerAction !== 'function'
@@ -5381,7 +5505,11 @@ export class ObjectQLPlugin implements Plugin {
       if (metadataService && typeof metadataService.loadMany === 'function') {
         serviceActions = (await metadataService.loadMany('action')) ?? [];
       }
-    } catch {
+    } catch (e) {
+      if (isAmbiguousMetadataStemError(e)) {
+        this.refuseAmbiguousResync(ctx, 'action', e, atStart);
+        return;
+      }
       serviceActions = null; // no metadata service on this kernel
     }
 
@@ -5571,6 +5699,9 @@ export class ObjectQLPlugin implements Plugin {
                 }
             }
         } catch (e: any) {
+            // [#47381] Two files that claim one item are an authoring error,
+            // not a missing type: the start stops and names both.
+            if (isAmbiguousMetadataStemError(e)) throw e;
             // Type might not exist in metadata service - that's ok
             ctx.logger.debug(`No ${type} metadata found or error loading`, { 
                 error: e.message 

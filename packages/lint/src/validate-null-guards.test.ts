@@ -351,9 +351,9 @@ describe('a null test on the optional read guards nothing (#44585)', () => {
     expect(find(plain)).toEqual([]);
   });
 
-  it('CONTROL: a plain test beside the optional one guards, and `orValue` makes no claim', () => {
+  it('CONTROL: a plain test beside the optional one guards; `orValue` is no guard, and its default is judged (#46878)', () => {
     expect(find('!isBlank(record.?a) && record.a != null && record.a > 1')).toEqual([]);
-    expect(find('record.?a.orValue(0) > 1')).toEqual([]);
+    expect(find('record.?a.orValue(0) > 1')).toEqual([expect.objectContaining({ operand: 'record.a', operator: '>' })]);
   });
 
   it('an operator on the optional read itself is still found: it faults on every record', () => {
@@ -375,12 +375,13 @@ describe('a null test on the optional read guards nothing (#44585)', () => {
     expect(message('record.a > 1')).not.toContain('.?');
   });
 
-  it('[#46194] never advises `!= null` for an operator on the optional read, and names both ways out', () => {
+  it('[#46194] never advises `!= null` for an operator on the optional read, and names both ways out; `.orValue()` is not one (#46878)', () => {
     const message = (source: string) => nullGuardMessage("validation rule 'r'", 'qa_order', find(source)[0]!);
     for (const source of ['record.?a > 1', '1 < record.?a', '-record.?a < 0']) {
       expect(message(source), source).not.toContain(NULL_GUARD_HINT);
       expect(message(source), source).toContain('the plain read `record.a` behind its guard: `has(record.a) && record.a != null && (…)`');
-      expect(message(source), source).toContain('`record.?a.orValue(<default>)`');
+      expect(message(source), source).toContain('`coalesce(record.a, <default>)`');
+      expect(message(source), source).toContain('`record.?a.orValue(<default>)` does not repair it');
     }
     // `has(previous.a)` is false on an insert, so the `previous` clause is not owed.
     expect(message('previous.?a > 1')).toContain('`has(previous.a) && previous.a != null && (…)`');

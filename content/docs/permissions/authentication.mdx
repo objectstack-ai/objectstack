@@ -2021,6 +2021,8 @@ curl -X POST http://localhost:3000/api/v1/auth/admin/scim/mint-credential \
   existed show none, and none can be added: the token is not stored.
 - While SCIM is off the mint is refused `503 SERVICE_UNAVAILABLE`: a credential
   nothing can verify is not issued.
+- While a [directory sync](/docs/permissions/sso#a-directory-sync-behind-such-a-provider) is on
+  the mint is refused `409 RESOURCE_CONFLICT`: both would create an account for the same person.
 
 `POST /api/v1/auth/admin/scim/revoke-credential` with `{ "credentialId": "…" }`
 switches that credential off: the identity provider's next SCIM request with it

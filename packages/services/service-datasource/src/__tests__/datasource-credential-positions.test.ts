@@ -13,7 +13,7 @@ import { describe, it, expect } from 'vitest';
 // (`check:test-source-alias`).
 import '@objectstack/driver-sql';
 import type { StoredDatasource } from '../datasource-admin-service.js';
-import { mongoResolved, mountDoor, mysqlResolved } from './admin-door.fixture.js';
+import { mountDoor, mysqlResolved } from './admin-door.fixture.js';
 
 const SECRET = 'fixture-secret';
 const MYSQL = 'mysql://app@db.internal:3306/app';
@@ -99,7 +99,9 @@ describe('mysql `?ssl=` with key material', () => {
   });
 });
 
-describe('mongodb `options`: a secret with no slot is accepted, withheld and kept', () => {
+// A MongoDB datasource is no longer created or connected; one stored before
+// 19.2 is still read, so its credentials are still withheld from that read.
+describe('a stored mongodb row, `options`: a secret is withheld and kept', () => {
   const url = 'mongodb://app@db.internal:27017/app';
   const options = {
     replicaSet: 'rs0',
@@ -144,10 +146,7 @@ describe('mongodb `options`: a secret with no slot is accepted, withheld and kep
     'options.autoEncryption.tlsOptions.aws:one.tlsCertificateKeyFilePassword', 'options.pfx',
   ];
 
-  it('created, read back, and saved untouched', async () => {
-    const { call, records } = mountDoor();
-    expect((await call('POST', '', create('mongodb', { url, options }))).status).toBe(201);
-    expect(records[0]!.config).toEqual({ url, options });
+  it('read back and saved untouched', async () => {
     await expectWithheldAndKept(stored('mongodb', { url, options }), { url, options: servedOptions }, withheld);
   });
 
@@ -163,23 +162,10 @@ describe('mongodb `options`: a secret with no slot is accepted, withheld and kep
     expect(records[0]!.config).toEqual({ url, options: kept });
   });
 
-  it('`pfx` is read by the client from `options`', async () => {
-    expect((await mongoResolved(url, { pfx: SECRET })).pfx).toBe(SECRET);
-  });
 });
 
-describe('mongodb `options`: an option name in another letter case is the same option', () => {
+describe('a stored mongodb row, `options`: an option name in another letter case is the same option', () => {
   const url = 'mongodb://app@db.internal:27017/app';
-
-  it('the client reads it, so the login position is refused under any spelling and named as written', async () => {
-    expect((await mongoResolved(url, { AUTH: { username: 'app', password: SECRET } })).credentials.password).toBe(SECRET);
-    for (const name of ['Auth', 'AUTH']) {
-      const options = { [name]: { username: 'app', password: SECRET } };
-      await expectRefused('mongodb', { url, options });
-      const res = await mountDoor().call('POST', '', create('mongodb', { url, options }));
-      expect(JSON.stringify(res.body)).toContain(`options.${name}.password`);
-    }
-  });
 
   it('a stored row is served without it, names it as written, and an untouched save keeps it', async () => {
     await expectWithheldAndKept(
@@ -194,19 +180,23 @@ describe('mongodb `options`: an option name in another letter case is the same o
     );
   });
 
-  it('a value entered under another spelling stands alone and is the one the client reads', async () => {
+  it('a value entered under another spelling stands alone', async () => {
     const { call, records } = mountDoor([stored('mongodb', { url, options: { PROXYPASSWORD: SECRET, proxyHost: 'p', proxyUsername: 'u' } })]);
     const options = { proxyHost: 'p', proxyUsername: 'u', proxyPassword: 'entered-again' };
     expect((await call('PATCH', '/orders', { config: { url, options } })).status).toBe(200);
     expect(records[0]!.config).toEqual({ url, options });
-    expect((await mongoResolved(url, options)).proxyPassword).toBe('entered-again');
   });
 
-  it('two spellings side by side: the client takes the last one', async () => {
-    const proxy = { proxyHost: 'p', proxyUsername: 'u' };
-    expect((await mongoResolved(url, { ...proxy, proxyPassword: 'a', PROXYPASSWORD: 'b' })).proxyPassword).toBe('b');
-    expect((await mongoResolved(url, { ...proxy, PROXYPASSWORD: 'b', proxyPassword: 'a' })).proxyPassword).toBe('a');
-  });
+  it.each(['auth', 'AUTH', 'Auth'])(
+    'an edit that writes the login secret as `options.%s.password` is refused, and the record stays', async (auth) => {
+      const { call, records } = mountDoor([stored('mongodb', { url, options: { replicaSet: 'rs0' } })]);
+      const edit = await call('PATCH', '/orders', { config: { url, options: { replicaSet: 'rs0', [auth]: { username: 'app', password: SECRET } } } });
+      expect(edit.status).toBe(400);
+      expect(JSON.stringify(edit.body)).toContain(`options.${auth}.password`);
+      expect(JSON.stringify(edit.body)).not.toContain(SECRET);
+      expect(records[0]!.config).toEqual({ url, options: { replicaSet: 'rs0' } });
+    },
+  );
 
   it('the migration refuses the row and names the position as written', async () => {
     const { call, records } = mountDoor([stored('mongodb', { url, options: { AUTH: { username: 'app', password: SECRET } } })]);

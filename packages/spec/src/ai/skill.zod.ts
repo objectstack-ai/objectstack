@@ -264,6 +264,82 @@ function refuseUnboundRecordContext(
   });
 }
 
+/**
+ * The entries of a skill's `tools` the skill can do without: its
+ * `optionalTools` marks, read off a RAW row. The one predicate the readers of
+ * the mark share (`skillBindingServed` in `@objectstack/mcp`,
+ * `ai-skill-tool-unresolved` in `@objectstack/lint`) and the parse refusals
+ * below restate, so a row stored without passing the parse reads the same way:
+ * every tool nothing soundly marks is one the skill needs.
+ *
+ * - A mark that names no entry of `tools`, or is not a string, marks nothing.
+ * - A skill that declares `context` always needs `get_record_context`: an
+ *   entry that binds it is never optional there, marked or not.
+ */
+export function optionalSkillTools(skill: unknown): ReadonlySet<string> {
+  const optional = new Set<string>();
+  if (skill === null || typeof skill !== 'object') return optional;
+  const { tools, optionalTools, context } = skill as { tools?: unknown; optionalTools?: unknown; context?: unknown };
+  if (!Array.isArray(tools) || !Array.isArray(optionalTools)) return optional;
+  for (const entry of optionalTools) {
+    if (typeof entry !== 'string' || !tools.includes(entry)) continue;
+    if (context !== undefined && skillBindsRecordContextTool([entry])) continue;
+    optional.add(entry);
+  }
+  return optional;
+}
+
+/**
+ * Each `optionalTools` entry marks an entry of `tools`, and never the one tool
+ * a skill with `context` cannot do without. Refused here, at parse, at the
+ * entry:
+ *
+ * - **Not in `tools`**: `tools` is the whole binding, so the mark would mark
+ *   nothing and the tool would be bound nowhere. The comparison is between the
+ *   entries as written: a wildcard (the platform-skill pattern) is marked by
+ *   the same wildcard, never by a name it matches.
+ * - **Binds `get_record_context` beside `context`** (ADR-0160 D8): given a
+ *   record id, the skill's MCP prompt tells the model to call that tool
+ *   (`skillPromptResult`, `@objectstack/mcp`, which does not ask whether the
+ *   server has it), so a prompt offered without the tool would name a tool the
+ *   model cannot call.
+ *
+ * Accepted on purpose: an empty list and a repeated entry say nothing more
+ * than their absence does, and `tools` accepts both; a list naming every entry
+ * of `tools` is a skill whose instructions stand on their own, offered
+ * everywhere, as a skill that binds no tool is.
+ */
+function refuseUnsoundOptionalTools(
+  skill: { context?: unknown; tools?: unknown; optionalTools?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  if (!Array.isArray(skill.optionalTools)) return;
+  const tools: readonly unknown[] = Array.isArray(skill.tools) ? skill.tools : [];
+  skill.optionalTools.forEach((entry: unknown, index: number) => {
+    if (typeof entry !== 'string') return;
+    if (!tools.includes(entry)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['optionalTools', index],
+        message:
+          `"${entry}" is in \`optionalTools\` but not in \`tools\`. \`tools\` lists every tool of the skill, and `
+          + '`optionalTools` marks which of those entries the skill can do without. Add '
+          + `"${entry}" to \`tools\` as well, or remove it from \`optionalTools\`.`,
+      });
+      return;
+    }
+    if (skill.context !== undefined && skillBindsRecordContextTool([entry])) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['optionalTools', index],
+        message:
+          `A skill with \`context\` cannot do without \`${GET_RECORD_CONTEXT_TOOL_NAME}\`: its MCP prompt tells the `
+          + `model to call that tool. Remove "${entry}" from \`optionalTools\`, or remove \`context\`.`,
+      });
+    }
+  });
+}
+
 /** The tool a skill that declares `answersFrom` binds (the knowledge service's `search_knowledge`). */
 const SEARCH_KNOWLEDGE_TOOL = 'search_knowledge';
 
@@ -298,6 +374,11 @@ export type SkillAnswerSourceParsed = z.infer<typeof SkillAnswerSourceSchema>;
  * name passes this parse too, as the platform-skill pattern; in an app
  * (package) skill `os validate` refuses it (`ai-skill-tool-wildcard`), so the
  * refusal does not offer it.
+ *
+ * `search_knowledge` may be marked in `optionalTools` beside `answersFrom`:
+ * the key holds an answer in the in-product runtime, which binds from `tools`
+ * and does not read the mark, and it is inert over MCP, where the mark only
+ * decides whether the prompt is offered.
  */
 function refuseUnboundAnswerSources(
   skill: { answersFrom?: unknown; tools?: unknown },
@@ -348,6 +429,7 @@ function refuseUnboundAnswerSources(
  *   framework there is no agent loop to bind tools to (the client's own model
  *   drives a flat MCP tool list), so nothing is bound there; the binding
  *   decides instead whether the skill's prompt is offered at all.
+ *   An entry also named in `optionalTools` does not decide it.
  * - **`surface` / `triggerConditions`** — **cloud-runtime-only**. Skill↔agent
  *   affinity and activation are read by that same in-product agent runtime, so
  *   these keys are authored for cloud and inert here.
@@ -509,8 +591,9 @@ export const SkillSchema = lazySchema(() => strictObject({
    * decides instead whether the skill is offered: the prompt surface
    * `registerSkillPrompts` (`@objectstack/mcp`) installs answers
    * `prompts/list` and `prompts/get` with a skill only when the server it is
-   * installed on lists every tool named here, read from that server's own
-   * tool registry when the prompt request is answered.
+   * installed on lists every tool named here that `optionalTools` does not
+   * mark, read from that server's own tool registry when the prompt request is
+   * answered.
    *
    * - A plain name is served when the server lists a tool of that name; a
    *   trailing wildcard when any listed tool matches it.
@@ -535,7 +618,35 @@ export const SkillSchema = lazySchema(() => strictObject({
    * registers that tool. The references are still checked at authoring time in
    * both distributions (`ai-skill-tool-unresolved`).
    */
-  tools: z.array(z.string().regex(/^[a-z_][a-z0-9_]*\*?$/)).describe('Tool names belonging to this skill, each named one by one in an app (package) skill: an action\'s qualified `action_<object>__<action>` name (`action_<name>` for a top-level action), a platform tool\'s registered name (`get_record`, `query_records`) or a tool record\'s name (a trailing wildcard such as `action_*` is for platform skills; os validate refuses it in an app skill) — bound by the cloud agent runtime; an MCP server whose prompts `registerSkillPrompts` installs offers the skill only when it serves every tool named here (an `action_` entry also through `run_action`); `mcpPrompt: false` withholds it from MCP whatever this binding'),
+  tools: z.array(z.string().regex(/^[a-z_][a-z0-9_]*\*?$/)).describe('Tool names belonging to this skill, each named one by one in an app (package) skill: an action\'s qualified `action_<object>__<action>` name (`action_<name>` for a top-level action), a platform tool\'s registered name (`get_record`, `query_records`) or a tool record\'s name (a trailing wildcard such as `action_*` is for platform skills; os validate refuses it in an app skill) — bound by the cloud agent runtime; an MCP server whose prompts `registerSkillPrompts` installs offers the skill only when it serves every tool named here that optionalTools does not mark (an `action_` entry also through `run_action`); `mcpPrompt: false` withholds it from MCP whatever this binding'),
+
+  /**
+   * The entries of `tools` this skill can do without.
+   *
+   * `tools` stays the whole binding: every entry here also stands in `tools`,
+   * spelled the same, and one that does not is refused at parse. Absent or
+   * empty: the skill needs every tool it binds.
+   *
+   * Over MCP a skill is offered only where the server lists every tool it
+   * needs (see `tools`). A tool marked here does not count: the skill is
+   * offered by `prompts/list` and `prompts/get` on a server that lacks it.
+   * Mark a tool that only some connections serve, such as `search_knowledge`
+   * (listed only where an embedder is configured) or a tool of the in-product
+   * agents, when the playbook still holds without it. `ai-skill-tool-unresolved`
+   * then does not warn that no MCP connection serves the tool; a name that
+   * exists nowhere is still reported.
+   *
+   * The model is not told which tools are missing, so the instructions say
+   * what to do without one: "If `search_knowledge` is in your tool list,
+   * search with it. Otherwise find the record with `query_records`."
+   *
+   * The in-product agent runtime binds from `tools` and does not read this
+   * key: a marked tool is bound there wherever it is registered.
+   *
+   * A skill that declares `context` needs `get_record_context`, so that tool
+   * is refused here beside `context`.
+   */
+  optionalTools: z.array(z.string().regex(/^[a-z_][a-z0-9_]*\*?$/)).optional().describe('Entries of `tools` the skill can do without, each spelled as it is in `tools` (one not in `tools` is refused). An MCP server that lacks only these still offers the skill as a prompt, so the instructions say what to do when the tool is not in the model\'s tool list. get_record_context cannot be marked beside `context`. The in-product agents bind from `tools` and do not read this key'),
 
   /**
    * Programmatic conditions for skill activation.
@@ -656,7 +767,7 @@ export const SkillSchema = lazySchema(() => strictObject({
   // ADR-0010 — runtime protection envelope (internal — set by loader).
   ...MetadataProtectionFields,
 
-}).superRefine(refuseUnboundRecordContext).superRefine(refuseUnboundAnswerSources));
+}).superRefine(refuseUnboundRecordContext).superRefine(refuseUnboundAnswerSources).superRefine(refuseUnsoundOptionalTools));
 
 export type Skill = z.input<typeof SkillSchema>;
 /** Post-parse shape of {@link Skill} — defaults applied, transforms run (ADR-0122). */

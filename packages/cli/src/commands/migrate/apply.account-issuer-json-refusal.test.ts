@@ -35,6 +35,19 @@ import { fileURLToPath } from 'node:url';
 import MigrateApply from './apply.js';
 import { isExitSignal } from '../../utils/format.js';
 
+// Paid at module load, not inside a clocked case (`check:test-source-alias`).
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+import '@objectstack/driver-turso';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/platform-objects/system';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/cloud-connection';
+import '@objectstack/metadata-protocol';
+import '@objectstack/spec/migrations';
+
 // ⛔ `vi.hoisted`, never a value import of `bootSchemaStack`: this suite boots
 // nothing, and a value import of that symbol files a test in the integration
 // tier (`vitest-tiers.ts`).
@@ -99,7 +112,8 @@ function bootWithIssuerDrop(): void {
     // [#23925] The SchemaStack member the listing reads: this driver declares no apply limit.
     driftApplyLimit: () => null,
     pendingSchemaWork: [],
-    kernel: { getService: () => ({}) },
+    // [#47834] Every change saved in Studio was read.
+    kernel: { getService: () => ({ [Symbol.for('objectstack.objectql.savedMetadata')]: { reading: () => ({ state: 'read', notRead: [] }) } }) },
     flushSchemaDdl,
     applyMigrationEntries,
     shutdown: vi.fn(async () => {}),

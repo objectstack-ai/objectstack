@@ -133,6 +133,7 @@
  * `delegated-admin-gate.ts` ships today express no such thing.
  */
 
+import { isUserBanInForce, USER_BAN_FIELDS, type UserBanFields } from '@objectstack/core';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
 import type { AdminActor, EndpointResult } from './admin-user-endpoints.js';
 import { readJsonRequestBody } from './request-json-body.js';
@@ -621,10 +622,37 @@ export async function runSetUserManager(
   const refusal = await applyUserManagerLink(deps, userId, managerId);
   if (refusal) return envelope(refusal);
 
+  const outcome = managerId !== null && await managerIsBanned(deps, managerId)
+    ? { outcome: SET_MANAGER_OUTCOME_BANNED } : {};
   return {
     status: 200,
-    body: { success: true, data: { userId, managerId, setBy: actor.id } },
+    body: { success: true, data: { userId, managerId, setBy: actor.id, ...outcome } },
   };
+}
+
+/**
+ * [#47939] `data.outcome` of a link written to a person who is banned. Not a
+ * refusal: the reporting line is true whether or not the manager may sign in.
+ * While the ban lasts no approval is routed to them, so the **Set Manager**
+ * action warns (`outcomeMessages.manager_banned`).
+ */
+export const SET_MANAGER_OUTCOME_BANNED = 'manager_banned';
+
+/** Is the manager just set banned? A failed read is logged and answers no: the link is written already. */
+async function managerIsBanned(deps: SetUserManagerDeps, managerId: string): Promise<boolean> {
+  try {
+    const rows = await deps.getDataEngine()?.find('sys_user', {
+      where: { id: managerId }, fields: [...USER_BAN_FIELDS], limit: 1, context: SYSTEM_READ_CTX,
+    });
+    return isUserBanInForce(rows?.[0] as UserBanFields | undefined);
+  } catch (e) {
+    deps.logger?.warn(
+      'AuthPlugin set-user-manager: the manager was set, but whether that person is banned could not be read, so '
+        + 'the answer does not say. A banned manager is asked for no approval while the ban lasts.',
+      { managerId, error: e instanceof Error ? e.message : String(e) },
+    );
+    return false;
+  }
 }
 
 /**

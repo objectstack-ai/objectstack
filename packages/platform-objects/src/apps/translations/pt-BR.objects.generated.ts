@@ -46,18 +46,31 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "Causa do banimento",
-        help: "Por que a plataforma desativou este usuário, quando foi ela que o fez. Conta de serviço de IA suspensa: a conta foi suspensa, e o motivo do banimento traz as palavras com que foi suspensa, se houver. O responsável saiu da organização, foi desativado pelo diretório ou foi banido por um administrador: a conta foi suspensa por causa do seu responsável. Desativado pelo diretório: o diretório da organização (SCIM) desativou ou excluiu o usuário. Vazio em um banimento feito por um administrador, cujo motivo é o motivo do banimento.",
+        help: "Por que a plataforma desativou este usuário, quando foi ela que o fez. Conta de serviço de IA suspensa: a conta foi suspensa, e o motivo do banimento traz as palavras com que foi suspensa, se houver. O responsável saiu da organização, foi desativado pelo diretório ou foi banido por um administrador: a conta foi suspensa por causa do seu responsável. Desativado pelo diretório: o diretório da organização (SCIM) desativou ou excluiu o usuário. Desativado pela sincronização do diretório: a sincronização de um diretório de organização conectado constatou que a pessoa saiu ou está desativada lá, ou não a encontrou durante um dia. Vazio em um banimento feito por um administrador, cujo motivo é o motivo do banimento.",
         options: {
           service_account_suspended: "Conta de serviço de IA suspensa",
           owner_left: "O responsável saiu da organização",
           owner_deactivated: "O responsável foi desativado pelo diretório",
           owner_banned: "O responsável foi banido por um administrador",
-          scim_deactivated: "Desativado pelo diretório"
+          scim_deactivated: "Desativado pelo diretório",
+          directory_sync_disabled: "Desativado pela sincronização do diretório"
         }
       },
       ban_expires: {
         label: "Banimento expira em",
         help: "Quando definido, o banimento é removido automaticamente neste horário."
+      },
+      ban_ended_at: {
+        label: "Fim do último banimento",
+        help: "Quando terminou o último banimento deste usuário, ou quando vence o atual. Os da sincronização do diretório não contam."
+      },
+      ban_lifted_at: {
+        label: "Banimento removido manualmente",
+        help: "Quando alguém removeu manualmente o último banimento. Vazio se ele venceu sozinho; limpo no próximo banimento que não venha da sincronização do diretório."
+      },
+      directory_disable_lifted_at: {
+        label: "Desativação pela sincronização removida",
+        help: "Quando alguém removeu manualmente um banimento aplicado pela sincronização do diretório. Limpo no próximo banimento que não seja dela."
       },
       failed_login_count: {
         label: "Tentativas de login com falha",
@@ -378,6 +391,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Definir gestor",
         description: "Defina o gestor deste usuário. A cadeia hierárquica decide quem aprova as solicitações deste usuário e permite que os gestores vejam os registros de quem se reporta a eles.",
         successMessage: "Gestor atualizado",
+        outcomeMessages: {
+          manager_banned: "Gestor atualizado, mas o novo gestor está banido. Enquanto durar o banimento, não será chamado a aprovar as solicitações deste usuário."
+        },
         params: {
           managerId: {
             label: "Gestor",
@@ -713,6 +729,22 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       previous_password_hashes: {
         label: "Hashes de senhas anteriores",
         help: "Hashes de senhas anteriores, em JSON. Servem apenas para impedir a reutilização; a configuração “Histórico de senhas (sem reutilização)” limita quantos são guardados. Gerenciado pelo sistema."
+      },
+      held_at: {
+        label: "Login suspenso desde",
+        help: "Desde quando este método de login não dá acesso a ninguém, porque a pessoa talvez não conste mais no diretório da organização. Vazio: não suspenso."
+      },
+      held_by: {
+        label: "Login suspenso por",
+        help: "O ID do administrador da plataforma que suspendeu este método de login. Vazio quando a própria sincronização do diretório o suspendeu."
+      },
+      hold_notice_at: {
+        label: "Aviso de suspensão enviado",
+        help: "Quando a sincronização do diretório avisou os administradores da plataforma sobre esta suspensão pela última vez."
+      },
+      hold_return_from: {
+        label: "Retorno contado a partir de",
+        help: "O dia a partir do qual são contados os 30 dias para um retorno automático, depois que a sincronização do diretório desativou a conta durante esta suspensão."
       }
     },
     _views: {
@@ -1438,11 +1470,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "Função na unidade de negócios",
-        help: "`lead` é o responsável no dia a dia; `deputy` pode substituir o responsável no roteamento de aprovações.",
+        help: "O que esta pessoa faz na unidade de negócios. \"Líder\" a dirige no dia a dia, \"Substituto\" é a segunda pessoa no comando e \"Membro\" são todas as outras.",
         options: {
-          member: "membro",
-          lead: "líder",
-          deputy: "substituto"
+          member: "Membro",
+          lead: "Líder",
+          deputy: "Substituto"
         }
       },
       is_primary: {
@@ -3659,7 +3691,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Enviado em",
-        help: "Definido quando o status muda para \"sent\""
+        help: "Quando a mensagem foi enviada. Vazio até então."
       },
       related_object: {
         label: "Objeto relacionado",
@@ -3745,7 +3777,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Enviado em",
-        help: "Definido quando o status muda para \"sent\""
+        help: "Quando a mensagem foi enviada. Vazio até então."
       },
       related_object: {
         label: "Objeto relacionado",
@@ -4513,7 +4545,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "Usuário",
-        help: "Usuário proprietário quando scope=user; nulo caso contrário."
+        help: "O usuário a quem esta configuração pertence, quando \"Escopo\" é \"Usuário\". Vazio caso contrário."
       },
       value: {
         label: "Valor",
@@ -4977,7 +5009,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "Chaves ativas (`active`) verificam assinaturas de plugins; uma chave revogada (`revoked`) é recusada pelo nome e nunca é reativada.",
+        help: "Chaves com status \"Ativa\" verificam assinaturas de plugins. Uma chave com status \"Revogada\" é recusada pelo nome e nunca é reativada.",
         options: {
           active: "Ativa",
           revoked: "Revogada"
@@ -5098,7 +5130,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Carregada em",
-        help: "Quando o carregador de seed registrou esta chave pela primeira vez nesta organização."
+        help: "Quando um carregamento dos dados iniciais criou pela última vez o registro desta chave nesta organização, ou o encontrou ali pela primeira vez."
       }
     }
   },

@@ -3,9 +3,10 @@
 /**
  * Metadata HMR (Hot Module Replacement) SSE endpoint
  *
- * Streams metadata change events to connected clients (Studio) over
- * Server-Sent Events. Closes the "agent edits a source file → Studio
- * preview refreshes" loop without requiring a manual page reload.
+ * Streams metadata change events to connected clients (the Console, Studio
+ * included) over Server-Sent Events. Closes the "agent edits a source file, or
+ * pushes it with `os push` / `os sync` → the open page shows it" loop without
+ * requiring a manual page reload.
  *
  * Routes:
  *   GET  /api/v1/dev/metadata-events    — stream of events
@@ -14,16 +15,23 @@
  *                                          changed?: string[] }
  *
  * Event payloads (JSON):
- *   - metadata-change: { type, metadataType, name, path?, timestamp }
- *   - reload:          { reason, timestamp, changed?: string[] }
+ *   - ready:           { types, revision, timestamp }, first on every connection
+ *   - metadata-change: { type, metadataType, name, path?, revision, timestamp }
+ *   - reload:          { reason, revision, timestamp, changed?: string[] }
+ *
+ * `revision` names what this process has announced so far, and moves with every
+ * event. A client that was not connected for a while (a hidden tab, a server
+ * that restarted) compares the one in `ready` with the last one it saw; two are
+ * the same or not, and nothing else is read from it.
  *
  * Heartbeat: `: ping` SSE comment lines every 15s.
  *
- * Two event sources feed the same in-process broadcast hub:
+ * Three event sources feed the same in-process broadcast hub:
  *   1. The MetadataManager filesystem watcher (when `watch: true`).
  *   2. POST /api/v1/dev/metadata-events — used by external watch-recompile
  *      pipelines (e.g. `os dev` watching TS sources) to invalidate
  *      previews after rebuilding the artifact.
+ *   3. Items published while the server runs — see {@link broadcastPublishedChanges}.
  *
  * ## The `/dev/` in the path is ENFORCED, not merely declared (commit f4e7ae5c7)
  *
@@ -67,6 +75,7 @@
  * surface, which is a widening, not a hardening.
  */
 
+import type { PluginContext } from '@objectstack/core';
 import type { MetadataManager } from '../metadata-manager.js';
 
 interface ChangeEvent {
@@ -89,7 +98,7 @@ interface ReloadEvent {
 
 type BroadcastEvent = ChangeEvent | ReloadEvent;
 
-type Listener = (evt: BroadcastEvent) => void;
+type Listener = (evt: BroadcastEvent & { revision: string }) => void;
 
 /**
  * Hub returned by `registerMetadataHmrRoutes`. Callers (e.g. MetadataPlugin)
@@ -170,9 +179,14 @@ export function registerMetadataHmrRoutes(
   // In-process broadcast hub. Each SSE connection registers a listener;
   // both the FS watcher and the POST handler call into the hub.
   const listeners = new Set<Listener>();
+  const startedAt = Date.now().toString(36);
+  let announced = 0;
+  const revision = () => `${startedAt}.${announced}`;
   const broadcast = (evt: BroadcastEvent) => {
+    announced += 1;
+    const sent = { ...evt, revision: revision() };
     for (const l of listeners) {
-      try { l(evt); } catch { /* swallow — one bad listener shouldn't break others */ }
+      try { l(sent); } catch { /* swallow — one bad listener shouldn't break others */ }
     }
   };
 
@@ -240,7 +254,7 @@ export function registerMetadataHmrRoutes(
         };
         listeners.add(listener);
 
-        safeEnqueue(`event: ready\ndata: ${JSON.stringify({ types, timestamp: Date.now() })}\n\n`);
+        safeEnqueue(`event: ready\ndata: ${JSON.stringify({ types, revision: revision(), timestamp: Date.now() })}\n\n`);
 
         const heartbeat = setInterval(() => {
           safeEnqueue(`: ping ${Date.now()}\n\n`);
@@ -314,5 +328,57 @@ export function registerMetadataHmrRoutes(
     },
     setOnPostReload(fn) { onPostReload = fn; },
     listenerCount: () => listeners.size,
+  };
+}
+
+/** One `reload` once the changes of a burst have been quiet for this long. */
+const PUBLISHED_SETTLE_MS = 150;
+
+/**
+ * Announce items that were published while the server runs, with one `reload`
+ * (`reason: 'published'`) per burst: a save in Studio, `os push`, `os sync`, a
+ * package published, installed or removed (objectstack#48074).
+ *
+ * Two signals, because neither sends everything: the metadata protocol's
+ * `onMetadataMutation` (each write of one item, on a cluster a peer's as well)
+ * and the kernel's `metadata:reloaded` (whole packages). A draft is not
+ * published, and nothing is sent for one. The artifact reload triggers
+ * `metadata:reloaded` too, with the parsed artifact in the payload, and is left
+ * out here: both of its callers broadcast by themselves once it is done.
+ *
+ * No item is named. This stream sits outside REST's `enforceAuth` seam (the
+ * module header), and a client reads again what it shows, whatever changed.
+ *
+ * @returns stops it, for the plugin's teardown.
+ */
+export function broadcastPublishedChanges(
+  hub: Pick<MetadataHmrHub, 'broadcastReload'>,
+  ctx: Pick<PluginContext, 'hook' | 'getService'>,
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let unsubscribe: (() => void) | undefined;
+  let stopped = false;
+  const changed = () => {
+    if (stopped) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => hub.broadcastReload('published'), PUBLISHED_SETTLE_MS);
+    timer.unref?.();
+  };
+  ctx.hook('kernel:ready', () => {
+    if (stopped) return;
+    let protocol: { onMetadataMutation?: (listener: (evt?: { state?: string }) => void) => () => void };
+    // Without a `protocol` service there is no metadata store to write to.
+    try { protocol = ctx.getService('protocol'); } catch { return; }
+    unsubscribe = protocol?.onMetadataMutation?.((evt) => {
+      if (evt?.state !== 'draft') changed();
+    });
+  });
+  ctx.hook('metadata:reloaded', (payload) => {
+    if (!('metadata' in (payload ?? {}))) changed();
+  });
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    unsubscribe?.();
   };
 }

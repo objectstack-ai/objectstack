@@ -495,6 +495,23 @@ the object declares, and the axes — `xAxis.field`, `yAxis[].field`,
 `series[].name` — must name a column the aggregate actually returns (plus
 `<field>__comparison` when a comparison overlay is on).
 
+A `sum`, `avg`, `min` or `max` over an amount whose currency is per record, or a
+quantity whose unit is per record, must also group by the field that holds the
+code. Otherwise it is an error (`measure-record-mode-ungrouped-refused`, as for a
+dataset measure in §6), because the server refuses the query and the chart fails
+when the page is opened:
+
+```jsx
+<ObjectChart objectName="invoice" type="bar"
+  aggregate={{ field: 'total', function: 'sum', groupBy: 'status' }} />
+//             ↑ `total` is in each invoice's own `currency_code` → error
+```
+
+Group by the code field for one bar per currency, or aggregate the amount's home
+field (`currencyConfig.homeAmount.field`) for totals in one currency; an amount
+whose currency follows its parent takes the home field only. A `count` is not
+judged.
+
 Skipped, to keep false positives at zero: any prop whose value is not a static
 literal (it comes from React state or a variable), a usage carrying a `{...spread}`,
 a chart given static `data` (its columns are the author's own), a chart given a
@@ -716,11 +733,13 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Membership key declarations — `userField` / `valueField` columns, one key on one object, a key the registered resolver also owns (save door only) | ✓ | ✓ | ✓ | ✓ᵒ |
 | Advisory: retired permission residue — the `allowRestore` / `allowPurge` default the parse strips in silence (`permission-retired-lifecycle-residue`) | ✓ | ✓ | ✓ | ✓ᵖᵉ |
 | Advisory: a roll-up a permission set reads over child data it cannot read — the child object, the aggregated child field or a field the roll-up's `filter` tests unreadable to the set, through its grants, its field entries or a `requiredPermissions` capability it lacks, or a computed child field the set is not served because of what the field is computed from, on its own record or on a linked one (`security-rollup-source-unreadable`, a warning), or child rows a row-level policy narrows, or a stored computed child field that copies a value from a linked object the set reads only some rows of (`security-rollup-source-row-scoped`, a note); a roll-up aggregates the whole child collection and follows only the parent field's own permissions. A set whose entry for the summary column carries `rollupSourceUnreadableReason` gets that warning as a note quoting the reason. At the publish door it runs on `permission` writes only, so a set's save and its draft verdict carry it; an `object` save does not | ✓ | ✓ | ✓ | ✓ᵖᵉ |
+| Line table column conditions written in a page — a column of a `record:line_items` block or of an `object-master-detail-form` detail whose `visibleWhen` reads anything but a header field as `parent.<field>`, or whose `readonlyWhen` / `requiredWhen` reads anything but the line (`record`) and the header (`parent`), or that is not valid CEL; the table cannot evaluate that read, and falls back in silence: the column shows, the cell is not locked or marked as required (`page-grid-column-condition-invalid`). The same column on an object's field group (`formColumns`) is judged with the object's own expressions. Not judged: a `grid` field of an `object-form`, and `<ObjectForm subforms>` in a page source | ✓ | ✓ | ✓ | ✓ᵖ |
 | Advisory: a line table that saves its own total over an amount some line editors cannot read — `totalField` with an `amountField` on a page's `record:line_items`, on an `object-master-detail-form` detail, or on an `<ObjectForm subforms>` entry in a page source, where a permission set may change the child lines but reads neither the amount nor every field it is computed from (`form-total-amount-unreadable`, a warning). The browser writes that total, and writes none it cannot work out, so the parent keeps its old one when such a person saves. Make the parent field a roll-up `summary` over the child amount, which the server computes the same for everyone, also when the amount reads a linked record, and drop `totalField`. The publish door judges the two page blocks, not a page source | ✓ | ✓ | ✓ | ✓ᵖ |
 | Advisory: a line table that saves its own total over an amount in each line's own currency — `totalField` with an `amountField` whose `currencyConfig` is `currencyMode: 'record'` with a `currencyField` on the line, on the same three surfaces (`form-total-several-currencies`, a warning). Lines in several currencies have no one total, so the form leaves the parent field empty for them. For one total, roll up the line's stored home amount (`currencyConfig.homeAmount`) with a `summary` and drop `totalField`. The publish door judges the two page blocks, not a page source | ✓ | ✓ | ✓ | ✓ᵖ |
 | Platform-schedule `create_record` organization | — | — | — | ✓ᶠ |
 | Public-form anonymous intake on this deployment's tenancy posture — advisory only | — | — | — | ✓ᵛ |
 | Public-form file fields — a form open to anonymous intake whose sections declare a `file`, `image`, `avatar`, `video` or `audio` field | ✓ | ✓ | ✓ | ✓ᵛ |
+| Public-form field groups — a form open to anonymous intake with a section that names a field group (`group`) in place of its `fields` (`public-form-section-group`) | ✓ | ✓ | ✓ | ✓ᵛ |
 | Form required fields in a user-gated section — an object-required field with no default inside a form section whose `visibleWhen` reads the acting user (`current_user`, `user`, `ctx`, `os`), or behind its own `{ field, visibleWhen }` member entry whose predicate does; a placement behind such an entry does not count as an ungated one (`form-required-in-gated-section`) | ✓ | ✓ | ✓ | ✓ᵛ |
 | Form thank-you panel fields — a `thank-you` panel may name only a field the engine generates on insert, on a `views[]` form or a page `object-form` (`thank-you-record-field`) | ✓ | ✓ | ✓ | ✓ᵛᵖ |
 | Autonumber `{field}` interpolation | ✓ | ✓ | ✓ | ✓ᵒ |
@@ -736,7 +755,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Advisory: credential literals in a connector — its header and environment maps, and a stdio MCP credential route (`connector-credential-literal`) | ✓ | ✓ | ✓ | ✓ᶜ |
 | Connector credential names — a connector's `auth.credentialRef` or `auth.vendorPublicKeyRef` that names a setting of the platform, not a credential of the app (`connector-credential-platform-name`) | ✓ | ✓ | ✓ | ✓ᶜ |
 | Hook secret names — an `api` flow's `config.secretRef` that names a setting of the platform, not a secret of the app (`flow-secret-platform-name`) | ✓ | ✓ | ✓ | ✓ᶠ |
-| `views[]` and page-component conditional-visibility predicates — CEL syntax, parse budget, bare identifiers, binding-root layer; schema path refs on `views[]` only (page components at the save door); an app navigation entry's `visible` at the save door | ✓ | ✓ | ✓ | ✓ᵛᵖᵃ |
+| `views[]` and page-component conditional-visibility predicates — CEL syntax, parse budget, unregistered functions, a `has()` argument that is not a field, types that never fit together (page components and forms bound to an object), bare identifiers, binding-root layer; schema path refs on `views[]` only (page components at the save door); an app navigation entry's `visible` at the save door, for syntax, parse budget, unregistered functions, a `has()` argument that is not a field and types that never fit together | ✓ | ✓ | ✓ | ✓ᵛᵖᵃ |
 | Gated book claims — a book whose `audience` is `{ permissionSet }` or `{ systemPermission }` claiming docs by `include: '*'`, which also takes every doc bound to no package away from readers outside the audience (`book-gated-catch-all-include`) | ✓ | ✓ | ✓ | ✓ᵇ |
 | Public book claims — a book whose `audience` is `'public'` claiming docs by `include: '*'`: a public book claims its pages by name (`book-public-catch-all-include`) | ✓ | ✓ | ✓ | ✓ᵇ |
 | Advisory: record titles, semantic field pointers, action placement, seed replay/state safety, capability references | ✓ | ✓ | ✓ | — |
@@ -1161,7 +1180,7 @@ What the failure does depends on what the predicate guards:
 | A field's `visibleWhen`, `readonlyWhen`, `requiredWhen`; a view's `visibleOn`; an option's `visibleWhen`; list conditional formatting | **Fail open in the Console's rendering**: the rule's safe default applies, so a broken rule never hides a field. A rule that never fires while its field stays visible is the symptom, usually a bare field name where `record.<field>` was meant. This row is the Console's display only; the server judges `requiredWhen`, `readonlyWhen` and an option's `visibleWhen` again on the write (see below) |
 | An object field group's `visibleWhen` | **Fail closed**: the whole group is hidden on the form and the record page |
 | A page node's `visibleWhen` / `visible` / `hidden`, and a `page:tabs` item's `visibleWhen` | **Fail closed**: the node or tab is withheld; a withheld related list is not counted in its tab badge |
-| A navigation item's or area's `visible` | **Fail open**: the item renders for everyone, reported under `app-shell:visible` |
+| A navigation item's `visible` | **Fail closed**: the item is hidden from everyone, reported under `app-shell:visible` |
 
 At **submit** a broken field rule is refused, not passed. A field `visibleWhen` that
 cannot be evaluated refuses the submit on the client, with a message naming the field

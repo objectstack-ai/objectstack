@@ -129,6 +129,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Non évaluée depuis",
         help: "Date à laquelle cette demande a été décidée, tant que la suite de la décision n'a pas encore été évaluée."
       },
+      info_requested_at: {
+        label: "Informations demandées le",
+        help: "Quand un approbateur a demandé au demandeur des informations restées sans réponse."
+      },
+      resubmitting_since: {
+        label: "Nouvelle soumission en cours depuis",
+        help: "Date à laquelle le demandeur a soumis à nouveau cette demande renvoyée pour révision, tant que le tour suivant n'est pas ouvert."
+      },
       node_config_json: {
         label: "Configuration du nœud",
         help: "Instantané de la configuration du nœud d’approbation (approbateurs/comportement) pour les demandes pilotées par un nœud."

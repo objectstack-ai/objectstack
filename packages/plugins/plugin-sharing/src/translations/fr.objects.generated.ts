@@ -66,7 +66,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "Accordé via",
-        help: "Nom de règle / ID d’équipe quand source != manual"
+        help: "La règle de partage ou l’équipe d’où vient cet accès. Vide lorsque quelqu’un a partagé l’enregistrement à la main."
       },
       granted_by: {
         label: "Accordé par",
@@ -144,7 +144,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "Type de destinataire",
-        help: "Qui reçoit l’accès. Choisir une équipe, une unité commerciale, un poste ou une file d’attente donne l’accès à toutes les personnes qu’ils contiennent. « Unité commerciale et subordonnées » couvre aussi chaque unité sous celle que vous choisissez. « Utilisateur de l’enregistrement » partage chaque enregistrement avec le ou les utilisateurs indiqués dans l’un de ses propres champs — indiquez ce champ comme destinataire.",
+        help: "Qui reçoit l’accès. « Utilisateur » le donne à une seule personne. « Équipe », « Unité commerciale », « Poste » et « File d’attente » le donnent à toutes les personnes de l’élément choisi, et « Unité commerciale et subordonnées » couvre aussi chaque unité sous celle-ci. « Utilisateur de l’enregistrement » partage chaque enregistrement avec le ou les utilisateurs indiqués dans l’un de ses propres champs — indiquez ce champ comme destinataire. Lorsque ces choix sont proposés, « Unité commerciale de l’enregistrement » partage chaque enregistrement avec toutes les personnes de l’unité commerciale indiquée dans l’un de ses propres champs, et « Unité commerciale de l’enregistrement et subordonnées » couvre aussi chaque unité sous celle-ci.",
         options: {
           user: "Utilisateur",
           team: "Équipe",
@@ -263,7 +263,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       email_allowlist: {
         label: "Liste d’adresses autorisées",
-        help: "Adresses en minuscules vérifiées quand audience=email"
+        help: "Seulement pour l’audience « Adresses e-mail précises » : les adresses pour lesquelles ce lien fonctionne."
       },
       password_hash: {
         label: "Empreinte du mot de passe",
