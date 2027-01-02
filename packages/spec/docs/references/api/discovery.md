@@ -117,7 +117,7 @@ Which optional better-auth route families are mounted under routes.auth
 | **status** | `Enum<'available' \| 'registered' \| 'unavailable' \| 'degraded' \| 'stub'>` | ✅ | available = fully operational, registered = route declared but handler unverified, unavailable = not installed, degraded = partial, stub = placeholder that returns 501 |
 | **handlerReady** | `boolean` | optional | Whether the HTTP handler is confirmed to be mounted. Omitted = readiness unknown/unverified; true = handler mounted; false = handler missing or stub (likely 501). |
 | **route** | `string` | optional | e.g. /api/v1/analytics |
-| **provider** | `string` | optional | e.g. "objectql", "plugin-redis", "driver-memory" |
+| **provider** | `string` | optional | e.g. "objectql", "plugin-redis", "driver-sql" |
 | **version** | `string` | optional | Semantic version of the service implementation (e.g. "3.0.6") |
 | **message** | `string` | optional | e.g. "Install plugin-workflow to enable" |
 | **rateLimit** | `{ requestsPerMinute?: integer; requestsPerHour?: integer; burstLimit?: integer; retryAfterMs?: integer }` | optional | Rate limit and quota info for this service |
@@ -252,7 +252,7 @@ Environment categorical tag (prod/sandbox/dev/test/…)
 | **status** | `Enum<'available' \| 'registered' \| 'unavailable' \| 'degraded' \| 'stub'>` | ✅ | available = fully operational, registered = route declared but handler unverified, unavailable = not installed, degraded = partial, stub = placeholder that returns 501 |
 | **handlerReady** | `boolean` | optional | Whether the HTTP handler is confirmed to be mounted. Omitted = readiness unknown/unverified; true = handler mounted; false = handler missing or stub (likely 501). |
 | **route** | `string` | optional | e.g. /api/v1/analytics |
-| **provider** | `string` | optional | e.g. "objectql", "plugin-redis", "driver-memory" |
+| **provider** | `string` | optional | e.g. "objectql", "plugin-redis", "driver-sql" |
 | **version** | `string` | optional | Semantic version of the service implementation (e.g. "3.0.6") |
 | **message** | `string` | optional | e.g. "Install plugin-workflow to enable" |
 | **rateLimit** | `{ requestsPerMinute?: integer; requestsPerHour?: integer; burstLimit?: integer; retryAfterMs?: integer }` | optional | Rate limit and quota info for this service |

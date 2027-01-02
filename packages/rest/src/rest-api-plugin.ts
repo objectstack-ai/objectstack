@@ -3,6 +3,8 @@
 import { Plugin, PluginContext, IHttpServer, isServiceNotRegisteredError, resolveEnvironmentMembershipEnforcement } from '@objectstack/core';
 import { RestServer, RestKernelManager, RestProtocol, RestRequestEnvResolver, RestEnvRegistry } from './rest-server.js';
 import type { ClassifiedKernelServiceLookup } from './rest-server.js';
+import { APP_OFFER_SERVICE } from '@objectstack/metadata-core';
+import { createAppOfferService } from './app-offer.js';
 import { RestServerConfig } from '@objectstack/spec/api';
 import { mountAndRecordDirectRoutes } from './direct-mount-composition.js';
 import type { ResolvedSettingValue } from '@objectstack/spec/system';
@@ -680,6 +682,9 @@ export function createRestApiPlugin(config: RestApiPluginConfig = {}): Plugin {
                     }),
                 }, classifiedKernelServiceProvider);
                 restServer.registerRoutes();
+                // Which apps a person is offered: `GET /me/apps` is another
+                // package's route and asks by the slot's name.
+                ctx.registerService(APP_OFFER_SERVICE, createAppOfferService());
 
                 ctx.logger.info('REST API successfully registered');
 

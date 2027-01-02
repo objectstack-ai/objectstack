@@ -1426,6 +1426,8 @@
     "SetPresenceRequestSchema (const)",
     "SetPresenceResponse (type)",
     "SetPresenceResponseSchema (const)",
+    "SignUpOfferApplication (type)",
+    "SignUpOfferApplicationSchema (const)",
     "SignUpOfferText (type)",
     "SignUpOfferTextParsed (type)",
     "SignUpOfferTextSchema (const)",

@@ -62,11 +62,10 @@ image satisfies the driver's contract rather than a second one. Both packages
 are pure JavaScript — they add no native build step and no compiler to the
 image.
 
-Two more dialects work without appearing above, because they arrive with
-`@objectstack/cli` rather than from that install line: SQLite (`better-sqlite3`,
-for a `file:…` path — one box only, wrong for multi-node) and MongoDB
-(`mongodb://…`, **single-tenant only**; see
-[Drivers](https://objectstack.ai/docs/data-modeling/drivers)).
+SQLite works without appearing above, because `better-sqlite3` arrives with
+`@objectstack/cli` rather than from that install line: give it a `file:…` path —
+one box only, wrong for multi-node. See
+[Drivers](https://objectstack.ai/docs/data-modeling/drivers).
 
 **Not in the image:** `tedious` (SQL Server) and `@objectstack/driver-turso`
 (`libsql://…` / Turso). Add one by extending the image:

@@ -242,7 +242,7 @@ and would answer more rows than the default page runs one row past the default
 and is refused with `MAX_RECORDS_EXCEEDED` rather than cut.
 
 A grouped read that the database cannot group itself, for example by day in a
-time zone other than UTC on SQLite, MySQL or MongoDB, is grouped by the server
+time zone other than UTC on SQLite or MySQL, is grouped by the server
 from the matching records. The budget then also bounds how many records match:
 the server reads at most one record more than the budget, and refuses with
 `QUERY_ROW_BUDGET_EXCEEDED` when more match. Narrow the filter, for example to a
@@ -1334,7 +1334,7 @@ Refusals:
 - a caller with no read on the object, or a filter naming a field the caller
   cannot read: `403 PERMISSION_DENIED`, the object read's own refusal, never an
   empty answer;
-- an object on a driver that cannot run the subquery (MongoDB, OData):
+- an object on a driver that cannot run the subquery (OData):
   `400 INVALID_FILTER`;
 - a session that still owes a sign-in step (a password that expired or must be
   changed, a required multi-factor enrollment): `403` with the authentication
@@ -1519,11 +1519,10 @@ Generate the SQL for a given analytics query **without executing it** (dry-run/d
 Accepts the same body shape as `/analytics/query`; support depends on the underlying
 driver/strategy.
 
-A date bucket in a time zone other than UTC has no single SQL statement on SQLite, MySQL or
-MongoDB, because the server groups it from the matching records. The dry run answers
+A date bucket in a time zone other than UTC has no single SQL statement on SQLite or
+MySQL, because the server groups it from the matching records. The dry run answers
 `501 NOT_IMPLEMENTED` there, also when the zone is the organization's own. The query itself is
-served. On SQLite and MySQL, send `"timezone": "UTC"` to see a statement for UTC days; MongoDB has
-none in any zone.
+served. On SQLite and MySQL, send `"timezone": "UTC"` to see a statement for UTC days.
 
 **Response**: `{ success: true, data: { sql: string, params: unknown[] } }`
 

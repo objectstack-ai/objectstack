@@ -362,7 +362,7 @@ function aggregateBucket(
       // booleans aggregate as NUMBERS on every face, with no per-aggregate
       // exception, so the order statistics answer in the same numeric domain
       // `sum`/`avg` already answer in (`toNumber`, `Number(true) === 1`). The
-      // coercion is BOOLEAN-ONLY, exactly like driver-memory's (commit 20950404c):
+      // coercion is BOOLEAN-ONLY (commit 20950404c):
       // strings, dates and numbers reach the same raw comparison they always
       // did — widening it would change `min` over a text column.
       case 'min': {
@@ -412,7 +412,7 @@ function toNumber(v: any): number {
  * ⚠️ **The label rule itself no longer lives here.** It is
  * `@objectstack/core`'s `bucketDateKey`, and this function is a thin delegate
  * with its export name and signature unchanged — the hoist ruled on #16178, so
- * that `driver-memory`'s analytics face can bucket with the SAME labeller
+ * that a driver can bucket with the SAME labeller
  * without a driver taking a dependency on objectql and without a third hand
  * copy of the rule. Read `bucketDateKey`'s header for the output-contract
  * vocabulary, the timezone semantics, the epoch-millis branch (#3773) and the

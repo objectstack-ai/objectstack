@@ -1387,6 +1387,8 @@
     "SetPresenceRequestSchema": "src/api/protocol.zod.ts#SetPresenceRequestSchema (const)",
     "SetPresenceResponse": "src/api/protocol.zod.ts#SetPresenceResponse (type)",
     "SetPresenceResponseSchema": "src/api/protocol.zod.ts#SetPresenceResponseSchema (const)",
+    "SignUpOfferApplication": "src/api/auth-endpoints.zod.ts#SignUpOfferApplication (type)",
+    "SignUpOfferApplicationSchema": "src/api/auth-endpoints.zod.ts#SignUpOfferApplicationSchema (const)",
     "SignUpOfferText": "src/api/auth-endpoints.zod.ts#SignUpOfferText (type)",
     "SignUpOfferTextParsed": "src/api/auth-endpoints.zod.ts#SignUpOfferTextParsed (type)",
     "SignUpOfferTextSchema": "src/api/auth-endpoints.zod.ts#SignUpOfferTextSchema (const)",

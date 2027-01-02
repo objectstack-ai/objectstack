@@ -46,7 +46,11 @@
  *  - For an ordinary sign-up, draws the host's sign-up offer
  *    (`features.signUpOffer`: what the account gets) under the card's
  *    description; never for an invitation sign-up or the first owner
- *    (objectstack#40020).
+ *    (objectstack#40020). An offer that names the application the visitor
+ *    came to get is drawn as a two-column card instead
+ *    (`./SignUpApplicationPanel`, objectstack#48488): the application on the
+ *    left, the form on the right, no brand row, and the product named in the
+ *    footer.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -80,6 +84,7 @@ import { VERIFICATION_SENT_PARAM } from './verifyEmailPromptQuery';
 import { withConsoleBase } from '../../utils/consoleBase';
 import { ServerUnreachable } from './LoginPage';
 import { AuthFooter, RegisterConsent, readLegalLinks } from './AuthFooter';
+import { SignUpApplicationPanel, type HostSignUpOffer } from './SignUpApplicationPanel';
 
 function RouterLink(props: { href: string; className?: string; children: React.ReactNode }) {
   return (
@@ -88,9 +93,6 @@ function RouterLink(props: { href: string; className?: string; children: React.R
     </Link>
   );
 }
-
-/** What the host says an account created here gets (`features.signUpOffer`). */
-type HostSignUpOffer = NonNullable<NonNullable<AuthPublicConfig['features']>['signUpOffer']>;
 
 /**
  * objectstack#40020 — the host's sign-up offer, drawn as given as ONE line of
@@ -379,6 +381,7 @@ export function RegisterPage() {
   // owner creates the deployment; neither is the account the offer describes.
   const hostOffer =
     !invitationRedirect && !firstOwner ? authConfig?.features?.signUpOffer : undefined;
+  const offeredApplication = hostOffer?.application;
 
   // #27509 — the server no longer knows this invitation: no form to fill.
   if (invitationRedirect && invitationArrival.gone) {
@@ -423,10 +426,9 @@ export function RegisterPage() {
     );
   }
 
-  return (
-    <AuthLayout formWidth="md">
-      <Card className="border-border/60 px-4 py-8 shadow-sm shadow-primary/5 backdrop-blur supports-[backdrop-filter]:bg-card/95">
+  const form = (
       <RegisterForm
+        hideHeader={Boolean(offeredApplication)}
         // #25886 — an invitee is told to register the invited address: the
         // invitation is accepted only by the account that carries it. #26473 —
         // with the preview, the card names the inviter and the organization,
@@ -486,13 +488,13 @@ export function RegisterPage() {
           emailPlaceholder: t('auth.register.emailPlaceholder', { defaultValue: 'name@example.com' }),
           passwordLabel: t('auth.register.passwordLabel', { defaultValue: 'Password' }),
           passwordPlaceholder: t('auth.register.passwordPlaceholder', {
-            defaultValue: 'Create a password (min. {min} characters)',
+            defaultValue: 'At least {min} characters',
           }),
           confirmPasswordLabel: t('auth.register.confirmPasswordLabel', {
             defaultValue: 'Confirm Password',
           }),
           confirmPasswordPlaceholder: t('auth.register.confirmPasswordPlaceholder', {
-            defaultValue: 'Confirm your password',
+            defaultValue: 'Repeat it',
           }),
           passwordMismatchError: t('auth.register.passwordMismatchError', {
             defaultValue: 'Passwords do not match',
@@ -526,8 +528,26 @@ export function RegisterPage() {
         consent={legalLinks.privacyUrl || legalLinks.termsUrl
           ? <RegisterConsent privacyUrl={legalLinks.privacyUrl} termsUrl={legalLinks.termsUrl} />
           : undefined}
-        intro={hostOffer ? <SignUpOfferNote offer={hostOffer} /> : undefined}
+        intro={hostOffer && !offeredApplication ? <SignUpOfferNote offer={hostOffer} /> : undefined}
       />
+  );
+
+  if (hostOffer && offeredApplication) {
+    return (
+      <AuthLayout formWidth="split" hideBrand>
+        <Card className="grid gap-0 overflow-hidden border-border/60 p-0 shadow-sm shadow-primary/5 backdrop-blur supports-[backdrop-filter]:bg-card/95 lg:grid-cols-[360px_minmax(0,1fr)]">
+          <SignUpApplicationPanel application={offeredApplication} lines={hostOffer.lines} />
+          <div className="px-4 pb-8 pt-6 lg:px-12 lg:py-10">{form}</div>
+        </Card>
+        <AuthFooter privacyUrl={legalLinks.privacyUrl} termsUrl={legalLinks.termsUrl} showPoweredBy />
+      </AuthLayout>
+    );
+  }
+
+  return (
+    <AuthLayout formWidth="md">
+      <Card className="border-border/60 px-4 py-8 shadow-sm shadow-primary/5 backdrop-blur supports-[backdrop-filter]:bg-card/95">
+        {form}
       </Card>
       <AuthFooter privacyUrl={legalLinks.privacyUrl} termsUrl={legalLinks.termsUrl} />
     </AuthLayout>

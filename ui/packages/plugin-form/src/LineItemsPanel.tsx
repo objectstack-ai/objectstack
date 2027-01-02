@@ -29,7 +29,7 @@ import {
 import { computeRow, lineAmountRefusals, refusedLinesText, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import type { GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { createSafeTranslation, pickLocalized, useLocalization } from '@object-ui/i18n';
-import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, serverFaultMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useInlineEdit, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
+import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, serverFaultMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useInlineEdit, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote, type OwnWrites } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { buildMasterDetailEditBatch, editBatchParentIndex } from './masterDetailTx';
 import { masterDetailBaseRecords } from './masterDetailVersions';
@@ -590,7 +590,24 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // (objectui#10712 R3) and the save's reload carries it, and a superseded run
   // commits nothing. A re-read of the rows on screen keeps the grid drawn
   // (`rereadsRowsOnScreen` in `load`).
-  const invalidationNonce = useDataInvalidation(dataSource && parentId ? schema.childObject : undefined);
+  //
+  // objectstack#48468 — a save of these lines may have changed other rows the
+  // page shows (a hook of the child object writes another object's records), and
+  // the bus hears of the child object alone. So once a save landed the panel
+  // asks its record page to read again, as the page does after an action. The
+  // save reads this panel's own lines itself, so that one ask passes it by.
+  const askingPageRef = useRef(false);
+  const ownAsk = useMemo<OwnWrites>(() => ({ hold: () => () => {}, absorbs: () => askingPageRef.current }), []);
+  const readPageAgain = record?.reread ?? record?.refresh;
+  const askPageToRead = useCallback(() => {
+    askingPageRef.current = true;
+    try {
+      void readPageAgain?.();
+    } finally {
+      askingPageRef.current = false;
+    }
+  }, [readPageAgain]);
+  const invalidationNonce = useDataInvalidation(dataSource && parentId ? schema.childObject : undefined, undefined, ownAsk);
 
   /**
    * `origin` says who asked for the read: `'inputs'` is the fetch effect (a
@@ -1022,6 +1039,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
             totalNotSaved = true;
           }
         }
+        if (parentStillShown()) askPageToRead();
       }
       if (parentStillShown()) await latestLoadRef.current.load('save');
       if (totalNotSaved && parentStillShown()) {
@@ -1032,7 +1050,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     } finally {
       setSaving(false);
     }
-  }, [dataSource, parentId, linesRead, uploadGate.uploading, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, attemptSave, saveBatchWithOcc, perms, totalOfLines]);
+  }, [dataSource, parentId, linesRead, uploadGate.uploading, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, attemptSave, saveBatchWithOcc, perms, totalOfLines, askPageToRead]);
 
   // objectstack#44855 — the page is told of lines not saved and of a save under
   // way: its record actions wait, and leaving it (or its Edit) asks first.
@@ -1251,6 +1269,11 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     fieldAccess,
     t,
   });
+  // The earlier attempt was stored: its lines, and what it changed on the page.
+  const openSaved = () => {
+    askPageToRead();
+    void load('save');
+  };
   const saveOrRefuse = () => {
     if (refusedAmounts.length > 0) setError({ refusedAmounts: true });
     else void save();
@@ -1304,7 +1327,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
             {saveStep?.is === 'stored' ? (
               // The lines as stored. ⛔ Never saves what is on screen: lines the
               // earlier attempt created would be created a second time.
-              <Button type="button" size="sm" onClick={() => void load('save')} disabled={loading}>
+              <Button type="button" size="sm" onClick={openSaved} disabled={loading}>
                 {t('form.saveOutcome.openSaved')}
               </Button>
             ) : (

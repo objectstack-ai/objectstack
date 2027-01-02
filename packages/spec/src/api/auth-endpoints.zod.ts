@@ -249,9 +249,37 @@ export const OrganizationEditionChoiceSchema = lazySchema(() => z.object({
  * characters, so the offer never pushes the form below the fold on a phone.
  * What happens after sign-up (an environment made for the account, where it
  * opens) is not an offer and belongs to the post-sign-up step.
+ *
+ * An offer that carries an `application` ({@link SignUpOfferApplicationSchema})
+ * is drawn as a panel beside the form instead of as that one line.
  */
 const SIGN_UP_OFFER_TEXT_MAX_LENGTH = 40;
 const SIGN_UP_OFFER_MAX_ITEMS = 3;
+const SIGN_UP_OFFER_HEADING_MAX_LENGTH = 80;
+const SIGN_UP_OFFER_TAGLINE_MAX_LENGTH = 160;
+const SIGN_UP_OFFER_ICON_URL_MAX_LENGTH = 2048;
+
+/**
+ * The application a visitor came to the register page to get, when the host
+ * knows of one (a link that names it, say). Display only, like the offer that
+ * carries it: every word is already resolved by the host in the request
+ * language, and nothing here installs or grants anything.
+ *
+ * `iconUrl` is loaded by the browser of a visitor who has not signed in, so it
+ * is an `https:` URL only, which is also what the console's own image policy
+ * admits from another host.
+ */
+export const SignUpOfferApplicationSchema = lazySchema(() => z.object({
+  heading: z.string().max(SIGN_UP_OFFER_HEADING_MAX_LENGTH).refine(NON_BLANK_STRING, { message: 'heading must not be blank' }).describe(
+    'The register page\'s title while this application is shown (at most 80 characters), e.g. a sentence naming the application, already resolved by the host in the request language and shown as given',
+  ),
+  tagline: z.string().max(SIGN_UP_OFFER_TAGLINE_MAX_LENGTH).refine(NON_BLANK_STRING, { message: 'tagline must not be blank' }).optional().describe(
+    'One sentence saying what the application does (at most 160 characters), already resolved by the host in the request language; drawn under the heading where the page is wide enough for two columns. Absent means none is drawn',
+  ),
+  iconUrl: z.url({ protocol: /^https$/ }).max(SIGN_UP_OFFER_ICON_URL_MAX_LENGTH).optional().describe(
+    'The application\'s own icon, an https URL the visitor\'s browser loads before sign-in; drawn above the heading as supplied. Absent, or when the image does not load, the page draws no icon',
+  ),
+}));
 
 export const SignUpOfferTextSchema = lazySchema(() => z.object({
   title: z.string().max(SIGN_UP_OFFER_TEXT_MAX_LENGTH).refine(NON_BLANK_STRING, { message: 'title must not be blank' }).describe(
@@ -261,6 +289,9 @@ export const SignUpOfferTextSchema = lazySchema(() => z.object({
     z.string().max(SIGN_UP_OFFER_TEXT_MAX_LENGTH).refine(NON_BLANK_STRING, { message: 'each line must not be blank' }),
   ).min(1).max(SIGN_UP_OFFER_MAX_ITEMS).describe(
     'One to three short items (each at most 40 characters), each one thing the account gets, already resolved by the host in the request language; the register page shows them as given, in this order, on the same line as the title',
+  ),
+  application: SignUpOfferApplicationSchema.optional().describe(
+    'The application this visitor came to get. When present, the register page draws its icon, heading and tagline with the lines above in a panel beside the form (above it on a phone) in place of its own title, its brand row and the offer\'s title. Absent means the one-line offer and the page\'s own layout',
   ),
 }));
 
@@ -408,6 +439,7 @@ export const AuthFeaturesConfigSchema = lazySchema(() => z.object({
   signUpOffer: SignUpOfferTextSchema.optional().describe(
     'What an account created here gets, as a title and one to three short items the host already resolved in the request language. '
     + 'The register page draws it as given, as one line of small text under its description, for an ordinary sign-up only: not for a sign-up from an invitation, which joins an organization that exists, and not for the deployment\'s first account, once the page\'s owner probe has answered that the deployment has no owner yet (before that answer, or when the probe fails, the offer may still show). '
+    + 'With an application it is drawn as a panel beside the form instead, for the same sign-ups. '
     + 'Display text only: it changes no server behaviour. Served only when the host sets it; absent means the register page says nothing of the kind',
   ),
   turnstileSiteKey: z.string().optional().describe(
@@ -497,6 +529,7 @@ export type OrganizationEditionChoiceParsed = z.infer<typeof OrganizationEdition
 export type SignUpOfferText = z.input<typeof SignUpOfferTextSchema>;
 /** Post-parse shape of {@link SignUpOfferText} — defaults applied, transforms run (ADR-0122). */
 export type SignUpOfferTextParsed = z.infer<typeof SignUpOfferTextSchema>;
+export type SignUpOfferApplication = z.input<typeof SignUpOfferApplicationSchema>;
 export type EmailPasswordConfigPublic = z.input<typeof EmailPasswordConfigPublicSchema>;
 export type AuthFeaturesConfig = z.input<typeof AuthFeaturesConfigSchema>;
 /** Post-parse shape of {@link AuthFeaturesConfig} — defaults applied, transforms run (ADR-0122). */
