@@ -299,5 +299,34 @@ export function answersRecords(options: DriverOptions | undefined): boolean {
  * leaf stands alone.
  */
 export function besideAnotherArm(options: DriverOptions | undefined): DriverOptions {
-  return forRecords(options);
+  return askedPerRecord(forRecords(options));
+}
+
+/** Set on the options a condition is compiled under. Never leaves the driver. */
+const ASKED_PER_RECORD = Symbol('driver-sql: the condition is asked of each record');
+
+/**
+ * [#48569] The options to compile a condition under that the database can only
+ * ask of each record, never run as a join: an arm of an `$or` with another arm
+ * beside it ({@link besideAnotherArm}), and the operand of a `$not`. Everything
+ * below such a condition is asked that way too.
+ *
+ * `SqlDriver#readableIdsSubquery` reads it, for PostgreSQL's planner.
+ */
+export function askedPerRecord(options: DriverOptions | undefined): DriverOptions {
+  return { ...options, [ASKED_PER_RECORD]: true } as DriverOptions;
+}
+
+/** Were `options` made by {@link askedPerRecord}? */
+export function isAskedPerRecord(options: DriverOptions | undefined): boolean {
+  return (options as { [ASKED_PER_RECORD]?: boolean } | undefined)?.[ASKED_PER_RECORD] === true;
+}
+
+/**
+ * [#48569] The options to compile a subquery's own condition under. It is a
+ * statement of its own, where a leaf that stands alone or under `AND` can be a
+ * join again, whatever stands around the subquery.
+ */
+export function insideSubquery(options: DriverOptions | undefined): DriverOptions | undefined {
+  return isAskedPerRecord(options) ? { ...options, [ASKED_PER_RECORD]: false } as DriverOptions : options;
 }

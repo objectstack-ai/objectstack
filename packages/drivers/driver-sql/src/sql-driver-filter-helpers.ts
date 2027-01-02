@@ -47,7 +47,7 @@ import { StorageNameMapping } from '@objectstack/spec/system';
 import { emitBalancedGroup } from './sql-driver-balanced-group.js';
 import { assertInListWithinRequestCeiling, emitInList, emitNotInValueTest } from './sql-driver-in-list-ceiling.js';
 import { applyInstantGrainEquality, applyInstantGrainOrdering, isInstantGrainOperator, isInstantGrainOrderingOperator } from './sql-driver-instant-grain.js';
-import { answersRecords, besideAnotherArm, findMisplacedFixedReadLeaf, misplacedFixedReadLeafMessage } from './fixed-read-leaf-compile.js';
+import { answersRecords, askedPerRecord, besideAnotherArm, findMisplacedFixedReadLeaf, misplacedFixedReadLeafMessage } from './fixed-read-leaf-compile.js';
 import { presentBitText, presentStoredBoolean, sqliteBooleanBinding } from './sql-driver-sqlite-serialisation.js';
 import { filterHelpersHost } from './sql-driver-facet-hosts.js';
 import { needsBooleanTextCellRead, sqliteBooleanCellSql, SQLITE_BOOLEAN_CELL_EXPR_REFS } from './sql-driver-boolean-text-cell.js';
@@ -934,7 +934,7 @@ export class FilterHelpersFacet {
           // refusal raised inside a `$not` resolves against `root` like any
           // other; the walk-side refusals ran on the same nodes, eagerly.
           this.withWithheldFilterLog(root, () =>
-            this.applyFilterCondition(qb, value as Record<string, unknown>, 'and', table, root, options),
+            this.applyFilterCondition(qb, value as Record<string, unknown>, 'and', table, root, askedPerRecord(options)),
           );
         });
       } else if (isFilterNode(value)) {
