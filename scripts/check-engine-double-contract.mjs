@@ -81,7 +81,8 @@
 // reviewed).
 //
 // A fourth shape sits one layer BELOW the driver (#29859): MongoDB's native
-// `Collection`, faked by driver-mongodb tests to record what the driver sends.
+// `Collection`, faked by the tests of the deleted driver-mongodb to record what
+// that driver sent.
 // `findOne(filter, options)` takes no object name, and `find`/`insertMany`
 // read as engine siblings, so it is vetoed by NATIVE_COLLECTION_ONLY_MEMBERS
 // under the same object-name guard -- out of scan scope, for the same reason.
@@ -513,8 +514,8 @@ const ENGINE_ONLY_MEMBERS = new Set(['insert', 'insertMany', 'aggregate', 'getSc
 const REPOSITORY_ONLY_MEMBERS = new Set(['updateById', 'deleteById']);
 
 /**
- * The fourth shape (#29859): MongoDB's native `Collection`, which a driver-
- * mongodb test fakes to record what the DRIVER sends (`(driver as any).db =
+ * The fourth shape (#29859): MongoDB's native `Collection`, which a test of the
+ * deleted driver-mongodb faked to record what the DRIVER sent (`(driver as any).db =
  * { collection: () => collection }`). Its read and batch-write names collide
  * with the engine's -- `find`, `findOne`, `insertMany`, `aggregate` -- so a
  * fake declaring `insertOne`/`insertMany`/`updateOne`/`findOne`/`find` holds

@@ -416,9 +416,11 @@ export class DatasourceAdminServicePlugin implements Plugin {
       projectDatasources: () => codeDatasourceNamesOf(ctx)?.projectDatasources?.() ?? [],
       refusalLogger: this.options.logger ?? ctx.logger,
       // The platform's own packages sync their tables themselves.
-      packageDefaultObjects: (record) => {
+      packageDefaultObjects: async (record) => {
         const { name } = record;
         const engine = safeGetService<PlacementEngineLike>(ctx, 'objectql');
+        // First, which objects of the packages created at runtime it takes; they are in the list below then.
+        await packagePlacementOf(engine)?.settle(undefined, { sync: false });
         return this.objectsToSync(record as StoredDatasource).filter((object) => {
           const manifest = owningManifestOf(engine, object);
           return manifest?.defaultDatasource === name && manifest.scope !== 'system';
@@ -802,6 +804,10 @@ export class DatasourceAdminServicePlugin implements Plugin {
     // over it (#21922, see restoreRuntimeDatasources).
     await this.restoreRuntimeDatasources(ctx);
     await this.rehydratePools(ctx);
+    // Once every stored package is back and every connect has begun: the packages
+    // created at runtime whose datasource is connected already, or will not be.
+    const placement = packagePlacementOf(safeGetService<PlacementEngineLike>(ctx, 'objectql'));
+    if (placement) ctx.hook('kernel:ready', () => placement.settle());
     this.judgeMetadataDoorWrites(ctx);
     this.projectMetadataDoorWrites(ctx);
     this.guardPackageUninstall(ctx);
@@ -1292,6 +1298,13 @@ interface CodeDatasourceSet {
   has(name: string): boolean;
   /** The datasources the project declares, no installed package's among them. */
   projectDatasources?(): Iterable<ConnectableDatasource>;
+}
+
+/** The engine's judge of where the objects of a package created at runtime live (`packages/objectql/src/package-datasource-placement.ts`). */
+function packagePlacementOf(
+  engine: PlacementEngineLike | undefined,
+): { settle(packageId?: string, options?: { sync?: boolean }): Promise<void> } | undefined {
+  return (engine as Record<symbol, any> | undefined)?.[Symbol.for('objectstack.objectql.packageDatasourcePlacement')];
 }
 
 /** The host's code-datasource set, or `undefined` when no producer registered one. */

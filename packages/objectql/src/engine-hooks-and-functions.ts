@@ -70,6 +70,7 @@ import {
 import { inSeparateTransaction } from './open-transaction.js';
 import { WriteSavepoint } from './write-savepoint.js';
 import { handlerOwnerPackageId } from './bare-name-one-holder.js';
+import { installPackageDatasourcePlacement } from './package-datasource-placement.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -170,6 +171,7 @@ export class HooksAndFunctionsFacet {
     // (which reads this map first) kept an uninstalled package read-only until
     // a restart.
     this._registry.onPackageUninstalled((packageId) => { this.manifests.delete(packageId); });
+    installPackageDatasourcePlacement(this.facade, this._registry);
     // [#30377] A roll-up a package adds by extension is withheld with it, so
     // the child writes made during a disable recompute nothing: an enable
     // recomputes it (`summary-enable-refresh.ts`), on every enable door.

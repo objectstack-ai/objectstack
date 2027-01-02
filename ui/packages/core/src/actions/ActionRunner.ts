@@ -1032,6 +1032,15 @@ export interface ActionParamDef {
    */
   visible?: string;
   /**
+   * Conditions (CEL) over what is entered in the dialog, mirroring
+   * `@objectstack/spec`'s `ActionParamSchema.visibleWhen` / `requiredWhen`:
+   * `record` is the entered values by param name. Both param dialogs judge them
+   * with `judgeActionParamConditions`, the judge the server runs before the
+   * action. Never taken over from a param's `field` (objectstack#47671).
+   */
+  visibleWhen?: string;
+  requiredWhen?: string;
+  /**
    * Carry-over declaration — `@objectstack/spec`'s `ActionParamSchema.carryOver`
    * (the 2026-08-25 ruling whose spec half is objectstack `0e4e51b0a`,
    * objectui#6246), passed through unchanged by

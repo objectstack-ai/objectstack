@@ -68,7 +68,6 @@ export const SUITE_PEAK_GB = Object.freeze({
   '@objectstack/driver-odata': 2.54,
   '@objectstack/service-datasource': 2.51,
   '@objectstack/connector-slack': 2.49,
-  '@objectstack/driver-mongodb': 2.45,
   '@objectstack/mcp': 2.42,
   '@objectstack/example-todo': 2.28,
   '@objectstack/driver-turso': 2.24,

@@ -123,10 +123,11 @@ describe('the package redactor', () => {
     }
   });
 
-  it('serves the declared record keys but the settings', () => {
-    const declared = Object.keys(InstalledPackageSchema.shape).filter((key) => key !== 'settings');
+  it('serves the declared record keys but the settings, and but the one a door adds by its reader', () => {
+    const withheld = ['settings', 'defaultDatasourceNotFollowed'];
+    const declared = Object.keys(InstalledPackageSchema.shape).filter((key) => !withheld.includes(key));
     expect(PACKAGE_RECORD_SERVED_KEYS).toEqual(expect.arrayContaining(declared));
-    expect(PACKAGE_RECORD_SERVED_KEYS).not.toContain('settings');
+    for (const key of withheld) expect(PACKAGE_RECORD_SERVED_KEYS).not.toContain(key);
   });
 });
 

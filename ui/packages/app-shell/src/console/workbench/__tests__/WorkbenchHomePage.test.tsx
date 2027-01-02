@@ -155,6 +155,8 @@ vi.mock('../../../hooks/useHomeInbox', () => ({
     activity: { value: [], status: 'ready', readable: viewer.activityReadable },
   }),
 }));
+let answersFixture: { value: { requests: any[]; total: number }; status: string; readable: boolean };
+vi.mock('../../../hooks/useInfoRequestedOfMe', () => ({ useInfoRequestedOfMe: () => answersFixture }));
 vi.mock('../../../hooks/useAiSurface', () => ({
   resolveAiApiBase: () => '',
   useAiSurfaceEnabled: () => ({ enabled: true, buildServed: false, loading: false }),
@@ -251,6 +253,7 @@ beforeEach(() => {
   agentsFixture = [{ name: 'ask' }];
   buildCapable = false;
   approvalsWaiting = 2;
+  answersFixture = { value: { requests: [], total: 0 }, status: 'ready', readable: true };
   recentFixture = [SALES_DASHBOARD];
   navigate.mockReset();
   openCommandPalette.mockReset();
@@ -291,6 +294,39 @@ function sectionOrder(): string[] {
     .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
     .map((n) => n.getAttribute('data-testid')!);
 }
+
+describe('a request of the person that waits for their answer (objectstack#47919)', () => {
+  const ASKED = { id: 'mine', processLabel: 'Expense', recordTitle: 'Hotel', createdAt: undefined };
+
+  it('is listed first in the day, opens the request, and the greeting no longer says that nothing waits', () => {
+    approvalsWaiting = 0;
+    answersFixture = { value: { requests: [ASKED], total: 1 }, status: 'ready', readable: true };
+    render(<WorkbenchHomePage />);
+
+    expect(screen.getByTestId('home-work-summary')).toHaveTextContent('home.summary.answerAwaited');
+    const row = screen.getByTestId('home-my-work-answer-row');
+    expect(row).toHaveTextContent('Expense · Hotel');
+    expect(row).toHaveTextContent('home.myWork.answersHint');
+    const approvals = screen.getByTestId('home-my-work-approvals');
+    expect(row.compareDocumentPosition(approvals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(row);
+    expect(navigate).toHaveBeenLastCalledWith(expect.stringMatching(/\/system\/approvals\?request=mine$/));
+    fireEvent.click(screen.getByTestId('home-my-work-answers-view-all'));
+    expect(navigate).toHaveBeenLastCalledWith(expect.stringMatching(/\/system\/approvals\?scope=submitted$/));
+  });
+
+  it('CONTROL: with none the section is not drawn; while unread nothing is claimed', () => {
+    approvalsWaiting = 0;
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('home-my-work-answers')).toBeNull();
+    expect(screen.getByTestId('home-work-summary')).toHaveTextContent('home.summary.none');
+    cleanup();
+    answersFixture = { ...answersFixture, status: 'loading' };
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByText(/home\.summary/)).toBeNull();
+  });
+});
 
 describe('WorkbenchHomePage', () => {
   it('is the component registered as workbench:home', () => {
