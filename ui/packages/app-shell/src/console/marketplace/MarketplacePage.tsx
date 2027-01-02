@@ -79,7 +79,7 @@ import { MarketplaceNamespaceGate } from './MarketplaceNamespaceGate.js';
 import { MarketplaceFacetFilters } from './MarketplaceFacetFilters.js';
 import { CardLanguagesLine } from './MarketplaceLanguages.js';
 import { indexInstalls, offerOf, type InstallIndex } from './installState.js';
-import { prereleaseOfferOf } from './prereleaseOffer.js';
+import { orgPrereleaseOfferOf, prereleaseOfferOf } from './prereleaseOffer.js';
 import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
 import { ClosedSetsNote } from './ClosedSetsNote.js';
 import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
@@ -670,9 +670,11 @@ function MarketplacePageBody() {
     setOrgMsg(null);
     const local = getRuntimeConfig().features.installLocal;
     const name = localizePackage(pkg, language).displayName;
+    // objectstack#48431 — without a release, the request names the pre-release.
+    const prerelease = orgPrereleaseOfferOf(pkg);
     try {
       if (local) {
-        const result = await installLocal({ packageId: pkg.manifest_id || pkg.id, versionId: 'latest', ...confirmations });
+        const result = await installLocal({ packageId: pkg.manifest_id || pkg.id, versionId: prerelease?.id ?? 'latest', ...confirmations });
         // objectstack#30326 — installed, its platform protocol range unchecked.
         const protocolNote = protocolCheckSkippedText(result, name);
         // objectui#12098 — `hotLoaded: false` is the runtime's lenient path
@@ -701,6 +703,7 @@ function MarketplacePageBody() {
         const installResp = await installPackage({
           packageId: pkg.id,
           environmentId: '',
+          version: prerelease?.version,
           seedSampleData: true,
           confirmSchemaUpgrade: confirmations.confirmSchemaUpgrade,
           confirmAccessUpgrade: confirmations.confirmAccessUpgrade,
@@ -941,6 +944,8 @@ function MarketplacePageBody() {
               // package installed into this runtime that it refused to load at
               // startup reads "Not loaded", from the local listing's marker.
               const notLoaded = !!installEntry?.notLoaded;
+              const prerelease = orgPrereleaseOfferOf(pkg);
+              const version = prerelease?.version ?? pkg.latest_version;
               return (
                 <Card key={pkg.id} className="flex flex-col" data-testid={`org-card-${pkg.manifest_id}`}>
                   <PackageCardHeader
@@ -956,10 +961,15 @@ function MarketplacePageBody() {
                       {loc.description || t('marketplace.noDescription')}
                     </p>
                     <div className="flex items-center gap-2 mt-auto pt-2 flex-wrap">
-                      {pkg.latest_version && (
+                      {version && (
                         <Badge variant="outline" className="text-xs">
                           <Package className="h-3 w-3 me-1" aria-hidden="true" />
-                          {t('marketplace.versionBadge', { version: pkg.latest_version })}
+                          {t('marketplace.versionBadge', { version })}
+                        </Badge>
+                      )}
+                      {prerelease && (
+                        <Badge variant="secondary" className="text-xs" data-testid="org-card-prerelease">
+                          {t('marketplace.detail.prerelease')}
                         </Badge>
                       )}
                       <div className="ms-auto">

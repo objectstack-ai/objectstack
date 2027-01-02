@@ -236,6 +236,7 @@ const pt = {
         held: 'Uma parte do aplicativo já está neste sistema: {{packages}}. Os detalhes técnicos informam de onde ela vem e o que fazer.',
         copyHeld: 'Os nomes dele já são usados aqui por {{base}}, uma cópia deste aplicativo ou um aplicativo criado neste sistema. Continue usando {{base}} ou desinstale-o primeiro e instale novamente. A desinstalação também remove o que foi criado nele.',
         nameTaken: 'Algo neste sistema já usa um nome de que o aplicativo precisa. Os detalhes técnicos informam qual. Remova-o ou dê outro nome a ele e instale novamente.',
+        noRelease: 'Este aplicativo ainda não tem uma versão final, apenas versões de pré-lançamento. Recarregue esta página e instale novamente. Se não funcionar, peça uma versão final a quem publica o aplicativo.',
         mode: 'O aplicativo não permite este modo de instalação. Escolha outro modo, se houver um disponível aqui. Se não houver, fale com o editor do aplicativo.',
         copyShared: 'Várias organizações compartilham este sistema, por isso um aplicativo não pode ser instalado aqui como cópia não gerenciada.',
         forbidden: 'Sua conta não pode instalar este aplicativo aqui. Peça à pessoa que administra o sistema para instalá-lo.',

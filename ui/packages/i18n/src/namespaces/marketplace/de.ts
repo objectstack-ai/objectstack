@@ -222,6 +222,7 @@ const de = {
         held: 'Ein Teil der App ist auf diesem System bereits vorhanden: {{packages}}. Die technischen Details nennen, woher er stammt und was zu tun ist.',
         copyHeld: 'Die Namen der App werden hier bereits von {{base}} verwendet, einer Kopie dieser App oder einer auf diesem System erstellten App. Verwenden Sie {{base}} weiter, oder deinstallieren Sie es zuerst und installieren Sie dann erneut. Dabei wird auch entfernt, was darin erstellt wurde.',
         nameTaken: 'Etwas auf diesem System verwendet bereits einen Namen, den die App benötigt. Die technischen Details nennen, welcher es ist. Entfernen Sie es oder geben Sie ihm einen anderen Namen und installieren Sie dann erneut.',
+        noRelease: 'Diese App hat noch kein Release, nur Vorabversionen. Laden Sie diese Seite neu und installieren Sie erneut. Hilft das nicht, bitten Sie den Herausgeber der App um ein Release.',
         mode: 'Die App lässt diesen Installationsmodus nicht zu. Wählen Sie einen anderen Modus, falls hier einer angeboten wird. Falls nicht, wenden Sie sich an den Herausgeber der App.',
         copyShared: 'Mehrere Organisationen nutzen dieses System gemeinsam. Eine App kann hier daher nicht als nicht verwaltete Kopie installiert werden.',
         forbidden: 'Ihr Konto darf diese App hier nicht installieren. Bitten Sie die für das System zuständige Person, das zu übernehmen.',

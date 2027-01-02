@@ -236,6 +236,7 @@ const fr = {
         held: 'Une partie de l’application est déjà présente sur ce système : {{packages}}. Les détails techniques indiquent d’où elle vient et que faire.',
         copyHeld: 'Ses noms sont déjà utilisés ici par {{base}}, une copie de cette application ou une application créée sur ce système. Continuez à utiliser {{base}}, ou désinstallez-la d’abord, puis relancez l’installation. La désinstaller supprime aussi ce qui y a été créé.',
         nameTaken: 'Un élément de ce système utilise déjà un nom dont l’application a besoin. Les détails techniques indiquent lequel. Supprimez-le ou renommez-le, puis relancez l’installation.',
+        noRelease: 'Cette application n’a pas encore de version finale, seulement des préversions. Rechargez cette page, puis relancez l’installation. Si cela ne suffit pas, demandez une version finale à l’éditeur de l’application.',
         mode: 'L’application n’autorise pas ce mode d’installation. Choisissez un autre mode si un autre est proposé ici. Sinon, contactez l’éditeur de l’application.',
         copyShared: 'Plusieurs organisations partagent ce système : une application ne peut donc pas y être installée comme copie non gérée.',
         forbidden: 'Votre compte n’est pas autorisé à installer cette application ici. Demandez à la personne qui gère ce système de l’installer.',
