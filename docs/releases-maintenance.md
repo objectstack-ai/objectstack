@@ -216,7 +216,7 @@ or approves its deployment (AGENTS.md Prime Directive 15).
 
 `release.yml` holds no npm token. Each of its two publishing jobs, the stable `publish` and
 the `next` snapshot, proves to npm who it is with the identity GitHub gives it (npm's
-*trusted publishing*; ADR-0125, the amendments for #46481 and #46514). npm accepts that
+*trusted publishing*; ADR-0125, the amendments for #46481 and #48232). npm accepts that
 identity for a package only where the person who holds the npm account has registered
 `release.yml` and the job's environment on it. So every package has **two** registrations:
 

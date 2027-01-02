@@ -274,7 +274,7 @@
 // dist-tag, so this is what stands between the unattended publish and `latest`,
 // with `guard` and the review of workflow changes.
 //
-// ## Publishing without a token (ADR-0125, the amendments for #46481 and #46514)
+// ## Publishing without a token (ADR-0125, the amendments for #46481 and #48232)
 //
 // npm's own command exchanges GitHub's identity of the job for a credential that
 // is good for one package, where npm has the job registered for it (npm's

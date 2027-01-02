@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // npm-debut -- puts the name of a NEW package of the fixed group on npm, so that
-// release.yml can publish it (ADR-0125, the amendment for #46514).
+// release.yml can publish it (ADR-0125, the amendment for #48232).
 //
 //   node scripts/ci/npm-debut.mjs            # name the members npm does not know, change nothing
 //   node scripts/ci/npm-debut.mjs --run      # publish a placeholder 0.0.0 of each of them

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // npm-trust-next -- registers release.yml's publishes as TRUSTED PUBLISHERS of
 // every package of the fixed group, so that no publish needs an npm token
-// (ADR-0125, the amendments for #46481 and #46514).
+// (ADR-0125, the amendments for #46481 and #48232).
 //
 //   node scripts/ci/npm-trust-next.mjs                        # print the commands, change nothing
 //   node scripts/ci/npm-trust-next.mjs --run                  # run them, one package after another

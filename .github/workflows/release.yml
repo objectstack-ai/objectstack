@@ -1873,7 +1873,7 @@ jobs:
     permissions:
       contents: write
       # npm takes this job's identity in place of a token (ADR-0125, the amendment
-      # for #46514): each package has this file and `release` registered as its
+      # for #48232): each package has this file and `release` registered as its
       # trusted publisher. ⛔ On this job and `snapshot-next` alone, and never on
       # the workflow.
       id-token: write
@@ -2142,6 +2142,8 @@ jobs:
           # The token's only use is the read above. hotcrm's install below runs
           # third-party lifecycle scripts, which must not inherit it. Nor this
           # job's identity, with which npm would let them publish every package.
+          # Not a full barrier (they run on this job's runner): ADR-0125, the
+          # amendment for #48232.
           unset GH_TOKEN auth
           unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
           if ! printf '%s' "$tag" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._/-]*'; then
@@ -2450,7 +2452,7 @@ jobs:
   #               published.
   # Neither mode holds an npm token: npm accepts GitHub's identity of this job for
   # every package that has this file and the job's environment registered
-  # ("trusted publishing", the amendments for #46481 and #46514). A package npm
+  # ("trusted publishing", the amendments for #46481 and #48232). A package npm
   # refuses is an UNEXPECTED refusal too.
   # A re-run is a person's act on an old run, so it is never automatic: "Re-run
   # all jobs" is held at `release`, and "Re-run failed jobs", which carries the
