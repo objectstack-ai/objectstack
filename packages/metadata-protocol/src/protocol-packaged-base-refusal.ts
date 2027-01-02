@@ -1467,6 +1467,22 @@ export function overrideWriteRefusalError(
 }
 
 /**
+ * [ADR-0159 D4, D7-b] The read-only packages that ship the form `name` as an
+ * old shape: a `view` artifact of the name that the projection reads as that
+ * form. Read by the override write gate ({@link overrideWriteVerdict}) and by
+ * the repair text that sends a save past it (`shippedFormPairOf`), so the text
+ * names the package the gate admits.
+ */
+export function oldShapeFormShippersOf(
+    host: Pick<PackagedBaseRefusalHost, 'isWritablePackage' | 'shippedArtifactsOf'>, name: string,
+): string[] {
+    return [...new Set(host.shippedArtifactsOf('view', name)
+        .filter((a) => projectViewForms(a).forms.some((form) => form.name === name))
+        .map((a) => (a as { _packageId?: unknown } | null | undefined)?._packageId)
+        .filter((id): id is string => typeof id === 'string' && id !== '' && !host.isWritablePackage(id)))];
+}
+
+/**
  * The body of `ObjectStackProtocolImplementation#overrideWriteVerdict`; the
  * method's docblock there is its contract. Reads the closure from the
  * registry (`resolveWritePackageScope`, the save door's own) and the shipping
@@ -1533,11 +1549,7 @@ export function overrideWriteVerdict(
             // `form` override that switches it off is admitted over it as
             // `os validate` admits it (`validate-form-override-base`).
             ...(pluralToSingular(request.type) === 'form'
-                ? this.shippedArtifactsOf('view', request.name)
-                    .filter((a) => projectViewForms(a).forms.some((form) => form.name === request.name))
-                    .map((a) => (a as { _packageId?: unknown } | null | undefined)?._packageId)
-                    .filter((id): id is string => typeof id === 'string' && dependencies.includes(id)
-                        && !this.isWritablePackage(id))
+                ? oldShapeFormShippersOf(this, request.name).filter((id) => dependencies.includes(id))
                 : []),
         ]));
     // [#30065] The base's own item, the one a declared action override is

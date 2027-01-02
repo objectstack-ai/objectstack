@@ -4,9 +4,9 @@
  * [#42852, ADR-0159 D6 rule 7] Which package the repair text of a stored form
  * that cannot be read names for the save.
  *
- * Where an installed package ships a `form` item of the row's name, the save
- * door takes that name in the package's customization pair alone, by a body
- * that declares the override, so the text names that pair, the declaration
+ * Where an installed package ships a form of the row's name, as a `form` item
+ * or still in its `views` (#47977), the save door takes that name in the
+ * package's customization pair, by a body that declares the override, so the text names that pair, the declaration
  * and, while the pair is not installed, the step that creates it. In every
  * other case it keeps "a package that accepts saves".
  *
@@ -110,15 +110,19 @@ describe('[#42852] the repair text of an unreadable stored form names the packag
     });
 
     it.each([
-        { label: 'a flattened overlay', row: flattened('a'), packageId: null },
-        { label: 'a flattened overlay bound to the shipping app', row: flattened('b'), packageId: APP },
-        { label: 'an item that names no object', row: objectless('c'), packageId: null },
-    ])('$label, the app ships a form of its name: the app\'s pair, the declaration, and the step that creates the pair', async ({ row, packageId }) => {
-        const { line, on19 } = await textsOf(row, packageId, { shippedAs: 'form' });
+        { label: 'a flattened overlay', row: flattened('a'), packageId: null, shippedAs: 'form' },
+        { label: 'a flattened overlay bound to the shipping app', row: flattened('b'), packageId: APP, shippedAs: 'form' },
+        { label: 'an item that names no object', row: objectless('c'), packageId: null, shippedAs: 'form' },
+        { label: 'a flattened overlay, shipped in the app\'s `views`', row: flattened('f'), packageId: null, shippedAs: 'view' },
+        { label: 'an item that names no object, shipped in the app\'s `views`', row: objectless('k'), packageId: null, shippedAs: 'view' },
+    ] as const)('$label, the app ships a form of its name: the app\'s pair, the declaration, and the step that creates the pair', async ({ row, packageId, shippedAs }) => {
+        const { line, on19 } = await textsOf(row, packageId, { shippedAs });
         for (const text of [line, on19]) {
             expect(text).toContain(`PUT /api/v1/meta/form/${NAME}?package=${PAIR}`);
             expect(text).toContain(`\`overrides\` { package: '${APP}', basedOn: '2.4.0' }`);
             expect(text).toContain(CREATE);
+            // "the only package" is a fact of a shipped `form` item alone.
+            expect(text.includes('the only package that takes a form of this name')).toBe(shippedAs === 'form');
             expect(text).not.toContain(ANY_PACKAGE);
             // Studio's new form declares no override: the door refuses it under a shipped name.
             expect(text).not.toContain('in Studio as a new form');
@@ -135,7 +139,6 @@ describe('[#42852] the repair text of an unreadable stored form names the packag
 
     it.each([
         { label: 'no package ships a form of the name', row: flattened('e'), world: {}, target: NAME },
-        { label: 'the app ships it in its `views`, which seals no `form` name', row: flattened('f'), world: { shippedAs: 'view' }, target: NAME },
         { label: 'the app that ships it has no pair that can be created', row: flattened('g'), world: { shippedAs: 'form', noNamespace: true }, target: NAME },
         { label: 'the row\'s own name is no form name, so the form gets a new one', row: flattened('h', 'contact_overlay'), world: { shippedAs: 'form' }, target: `${OBJECT}.KEY` },
     ] as const)('control: $label: a package that accepts saves, as before', async ({ row, world, target }) => {

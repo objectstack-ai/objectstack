@@ -951,17 +951,34 @@ describe('[#42852] the repair of an unreadable form whose name an installed pack
         expect((await protocol.getMetaItem({ type: 'form', name: SUITE_NAME })).item).toMatchObject({ label: 'Ours', ...link(slug) });
     });
 
-    it('control: a form the package still ships in its `views` seals no name, so any package that accepts saves takes the form and the text says so', async () => {
+    it('[#47977] a form the package still ships in its `views`: every other package is refused, and the package the text names takes the save, by the declaration it names', async () => {
         const { engine, protocol: typed } = await bootSuite();
         const protocol = typed as any;
+        const DEPENDENT = 'com.example.dependent';
         await protocol.installPackage({ manifest: { id: OTHER, name: 'other', version: '1.0.0', type: 'app', namespace: 'other' } });
-        await storeRow(engine, SUITE_NAME, { name: SUITE_NAME, object: SUITE_OBJECT, viewKind: 'form', ...content, ...link('repair-42852-c') });
+        await protocol.installPackage({ manifest: { id: DEPENDENT, name: 'dependent', version: '1.0.0', type: 'app', namespace: 'dependent', dependencies: { [MODULE]: '^3.1.0' } } });
+        await storeRow(engine, SUITE_NAME, { name: SUITE_NAME, object: SUITE_OBJECT, viewKind: 'form', ...content, ...link('repair-42852-c') }, MODULE);
+        const save = (packageId: string, extra: Record<string, unknown> = {}) =>
+            protocol.saveMetaItem({ type: 'form', name: SUITE_NAME, item: { name: SUITE_NAME, object: SUITE_OBJECT, label: 'Ours', ...content, ...extra }, packageId });
+        // A package that neither holds the object nor declares the one that does…
+        await expect(save(OTHER)).rejects.toMatchObject({ code: 'INVALID_METADATA', issues: [expect.objectContaining({ rule: 'form-object-outside-closure' })] });
+        // …and one that declares it, which cannot bear the name of a form its base ships.
+        await expect(save(DEPENDENT)).rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
+
+        let declared: { package: string; basedOn: string } | undefined;
         for (const text of Object.values(await texts(protocol))) {
-            expect(text).toContain(`PUT /api/v1/meta/form/${SUITE_NAME}?package=PACKAGE, where PACKAGE is a package that accepts saves`);
-            expect(text).not.toContain(SUITE_PAIR);
+            const [, into] = /PUT \/api\/v1\/meta\/form\/\S+\?package=([\w.]*\w)/.exec(text)!;
+            const [, ensured] = /POST \/api\/v1\/packages\/(\S+)\/ensure-customization/.exec(text)!;
+            const [, base, basedOn] = /`overrides` \{ package: '([^']+)', basedOn: '([^']+)' \}/.exec(text)!;
+            expect({ into, ensured }).toEqual({ into: SUITE_PAIR, ensured: MODULE });
+            expect(text).not.toContain('the only package');
+            declared = { package: base, basedOn };
         }
-        expect(await protocol.saveMetaItem({ type: 'form', name: SUITE_NAME, item: { name: SUITE_NAME, object: SUITE_OBJECT, ...content }, packageId: OTHER }))
-            .toMatchObject({ success: true });
+        await protocol.ensureCustomizationPackage({ basePackageId: MODULE });
+        await expect(save(SUITE_PAIR)).rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', message: expect.stringContaining('adding overrides') });
+        expect(await save(SUITE_PAIR, { overrides: declared })).toMatchObject({ success: true });
+        expect(await protocol.deleteMetaItem({ type: 'view', name: SUITE_NAME, packageId: MODULE })).toMatchObject({ success: true });
+        expect((await census(protocol)).unreadable).toEqual([]);
     });
 
     it('a form that reads and that the `form` schema refuses: the census names the same package for its corrected save', async () => {

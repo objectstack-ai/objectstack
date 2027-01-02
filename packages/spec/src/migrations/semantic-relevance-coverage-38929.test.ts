@@ -700,6 +700,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: [
       ...FORM_VIEW,
       'display-condition-never-evaluates-refused',
+      'form-object-unresolved-refused',
       'form-page-predicates-option-label-refused',
       'form-required-hidden-by-identity-visible-when',
       'form-required-in-gated-section',

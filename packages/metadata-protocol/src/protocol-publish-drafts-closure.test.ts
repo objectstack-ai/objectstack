@@ -392,6 +392,34 @@ describe('publishPackageDrafts judges each draft against the BATCH closure (#103
         expect([both.outcome, both.publishedCount]).toEqual(['published', 2]);
     });
 
+    it('[#47977] refuses a form published without its object, draft or absent; published together, both land', async () => {
+        const { engine } = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const formOn = (object: string) => ({
+            name: `${object}.web`, label: 'Visit', object, type: 'simple',
+            sections: [{ name: 'main', label: 'Main', fields: ['note'] }],
+        });
+        const form = { type: 'form', name: 'shyx_visit.web' };
+        await stageDraft(protocol, 'form', formOn('shyx_visit'));
+
+        const absent = await (protocol as any).publishPackageDrafts({ packageId: PKG, items: [form] });
+        expect([absent.outcome, absent.publishedCount]).toEqual(['refused', 0]);
+        expect(absent.failed[0].error).toContain('[form-object-outside-closure]');
+        expect(JSON.stringify(absent.failed[0])).toContain('Declare a dependency on the package that defines');
+
+        await stageDraft(protocol, 'object', {
+            name: 'shyx_visit', label: 'Visit', sharingModel: 'private', fields: { note: { type: 'text', label: 'Note' } },
+        } as never);
+        const drafted = await (protocol as any).publishPackageDrafts({ packageId: PKG, items: [form] });
+        expect([drafted.outcome, drafted.publishedCount]).toEqual(['refused', 0]);
+        expect(JSON.stringify(drafted.failed[0])).toContain('before the form or together with it');
+
+        const both = await (protocol as any).publishPackageDrafts({
+            packageId: PKG, items: [form, { type: 'object', name: 'shyx_visit' }],
+        });
+        expect([both.outcome, both.publishedCount], JSON.stringify(both.failed)).toEqual(['published', 2]);
+    });
+
     it('STILL rolls back a dashboard bound to a genuinely absent dataset', async () => {
         // ⭐ The boundary in the other direction: the closure is the package's
         // own drafts plus the live universe, NOT "anything goes". A name that is

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * #46735 — the author saved an object as a draft and publishes a list view or a
- * page on it. The publish is refused, and the refusal says what is true: the
+ * #46735 — the author saved an object as a draft and publishes a list view, a
+ * form or a page on it. The publish is refused, and the refusal says what is true: the
  * object is not PUBLISHED, and a draft does not count. It used to say that no
  * "saved object" has the name, about an object the store held.
  *
@@ -10,6 +10,9 @@
  * because the package's own object is still a draft, and the refusal says to
  * publish the object, not to declare a dependency on the package it is in.
  * #48266 — so are a flow and a dataset.
+ *
+ * #47977 — a form is refused as both are. No reference rule ran on a form
+ * write, so a form on an object that is not there was published.
  *
  * Every refusal here comes before the first write, so the double only reads.
  */
@@ -47,6 +50,8 @@ const dataset = {
     dimensions: [{ name: 'title', label: 'Title', field: 'title', type: 'string' }],
     measures: [{ name: 'quotes', label: 'Quotes', aggregate: 'count' }],
 };
+
+const form = { name: 'crm_quote.web', label: 'Quote', object: DRAFTED, type: 'simple', sections: [{ name: 'main', label: 'Main', fields: ['title'] }] };
 
 const CRM = 'com.acme.crm';
 const BILLING = 'com.acme.billing';
@@ -95,6 +100,7 @@ function makeProtocol(type: string, item: AnyRec, objectState: 'draft' | 'active
 describe('publishing what is bound to an object that is still a draft (#46735)', () => {
     it.each([
         ['view', view, 'list-view-object-unknown'],
+        ['form', form, 'form-object-unknown'],
         ['page', page, 'page-object-unknown'],
     ])('a %s is refused, and the refusal does not deny the draft', async (type, item, rule) => {
         const err = await makeProtocol(type, item, 'draft').publishMetaItem({ type, name: item.name }).catch((e: unknown) => e);
@@ -106,7 +112,7 @@ describe('publishing what is bound to an object that is still a draft (#46735)',
         expect(`${err.issues[0].message} ${err.issues[0].hint}`).not.toMatch(/exists nowhere|saved object|save the object/);
     });
 
-    it.each([['view', view], ['page', page]])('CONTROL: once the object is published the gate has nothing to say about the %s', async (type, item) => {
+    it.each([['view', view], ['form', form], ['page', page]])('CONTROL: once the object is published the gate has nothing to say about the %s', async (type, item) => {
         const err = await makeProtocol(type, item, 'active').publishMetaItem({ type, name: item.name }).catch((e: unknown) => e);
         // The double has no write half, so the publish ends past the gate.
         expect(err?.code).not.toBe('INVALID_METADATA');
@@ -121,6 +127,7 @@ describe('publishing what is bound to an object that is still a draft of the sam
 
     it.each([
         ['view', view, 'list-view-object-outside-closure'],
+        ['form', form, 'form-object-outside-closure'],
         ['page', page, 'page-object-outside-closure'],
         ['flow', flow, 'flow-trigger-unknown-object'],
         ['dataset', dataset, 'object-reference-unknown'],
@@ -138,6 +145,7 @@ describe('publishing what is bound to an object that is still a draft of the sam
 
     it.each([
         ['view', view, 'list-view-object-outside-closure'],
+        ['form', form, 'form-object-outside-closure'],
         ['page', page, 'page-object-outside-closure'],
         ['flow', flow, 'flow-trigger-unknown-object'],
         ['dataset', dataset, 'object-reference-unknown'],
@@ -175,7 +183,7 @@ describe('publishing what is bound to an object that is still a draft of the sam
         expect(JSON.stringify(err.issues)).toContain('Publish the object');
     });
 
-    it.each([['view', view], ['page', page], ['flow', flow], ['dataset', dataset]])('CONTROL: once the object is published the gate has nothing to say about the %s', async (type, item) => {
+    it.each([['view', view], ['form', form], ['page', page], ['flow', flow], ['dataset', dataset]])('CONTROL: once the object is published the gate has nothing to say about the %s', async (type, item) => {
         const err = await publish(type, item, 'active', CRM);
         expect(err?.code).not.toBe('INVALID_METADATA');
         expect(err?.issues).toBeUndefined();

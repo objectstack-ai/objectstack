@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { explainRule } from './rule-explanations.js';
-import { FORM_OBJECT_UNKNOWN, validateFormObjectBindings } from './validate-form-items.js';
+import { FORM_OBJECT_OUTSIDE_CLOSURE, FORM_OBJECT_UNKNOWN, validateFormObjectBindings } from './validate-form-items.js';
 import { LIST_VIEW_OBJECT_OUTSIDE_CLOSURE, LIST_VIEW_OBJECT_UNKNOWN, validateListViewFieldRefs } from './validate-list-view-field-refs.js';
 import { FLOW_INPUT_UNKNOWN_OBJECT, FLOW_TRIGGER_UNKNOWN_OBJECT, validateFlowTriggerReadiness } from './validate-flow-trigger-readiness.js';
 import { OBJECT_REFERENCE_UNKNOWN, validateObjectReferences } from './validate-object-references.js';
@@ -63,6 +63,7 @@ describe('a draft object of the written package itself (#47982, #48266)', () => 
   const step = { id: 'read', type: 'get_record', label: 'Read', config: { objectName: 'crm_quote' } };
   const CLOSURE_CASES = [
     ['view', LIST_VIEW_OBJECT_OUTSIDE_CLOSURE, (drafts?: string[]) => validateListViewFieldRefs({ ...stack, views: [view] }, scope(drafts))],
+    ['form', FORM_OBJECT_OUTSIDE_CLOSURE, (drafts?: string[]) => validateFormObjectBindings({ ...stack, forms: [form] }, scope(drafts))],
     ['page', PAGE_OBJECT_OUTSIDE_CLOSURE, (drafts?: string[]) => validatePageObjectBindings({ ...stack, pages: [page] }, scope(drafts))],
     // [#48266] One row per site the publish door reaches: a flow's trigger, sweep, start input and step, a dataset, an action.
     ['flow', FLOW_TRIGGER_UNKNOWN_OBJECT, readiness(flow({ triggerType: 'record-after-create', objectName: 'crm_quote' }))],

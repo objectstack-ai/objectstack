@@ -248,6 +248,11 @@ describe('[#43630] an unmanaged install beside a form that holds the address', (
 
         expect(answer.notes?.map((n: any) => n.name)).toEqual(['shopone_order.contact']);
         expect(storedForm(table, 'shopone_order.contact').sharing).toEqual(OFF);
+        // The holder's object, which the double's registry does not list: a form on no object is refused (#47977).
+        table('sys_metadata').push({
+            id: 'hold_order', type: 'object', name: 'hold_order', package_id: 'com.qa.hold', organization_id: null, state: 'active', version: 1,
+            metadata: JSON.stringify({ name: 'hold_order', label: 'Order', fields: { name: { type: 'text', label: 'Name' } } }), checksum: null,
+        });
         const reopened = await protocol.saveMetaItem({
             type: 'form', name: 'hold_order.contact', packageId: 'com.qa.hold', mode: 'publish',
             item: form('hold', 'contact', { ...OPEN, publicLink: '/forms/shop-contact' }),

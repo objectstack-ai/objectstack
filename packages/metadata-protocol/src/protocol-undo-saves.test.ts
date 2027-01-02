@@ -101,7 +101,7 @@ function setup() {
             registerItem,
             registerObject: () => {},
             unregisterItem: () => {},
-            listItems: () => [],
+            listItems: (type: string) => (type === 'object' ? [{ name: 'crm_lead', _packageId: APP, fields: { name: { type: 'text' }, email: { type: 'text' } } }] : []),
             getItem: () => undefined,
             getAllObjects: () => [],
             getObject: (name: string) => (name === 'crm_lead' ? { name, fields: { name: { type: 'text' }, email: { type: 'text' } } } : undefined),

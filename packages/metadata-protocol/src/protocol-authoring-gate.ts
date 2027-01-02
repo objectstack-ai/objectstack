@@ -1184,7 +1184,7 @@ export async function judgeRuntimeAuthoringRules(
 
 /** [#47982, #48266] The refusals that name a draft of the written package as what it is (`ownDraftObjectWords` in `@objectstack/lint`). */
 const REFUSED_OUTSIDE_CLOSURE: ReadonlySet<string> = new Set([
-    'list-view-object-outside-closure', 'page-object-outside-closure',
+    'list-view-object-outside-closure', 'form-object-outside-closure', 'page-object-outside-closure',
     'flow-trigger-unknown-object', 'flow-input-unknown-object', 'object-reference-unknown',
 ]);
 
