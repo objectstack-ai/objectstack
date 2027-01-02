@@ -62,7 +62,9 @@ function PageOut() {
   return (
     <>
       <button type="button" onClick={() => leaveRecordPage(() => navigate('/list'), '/list')}>leave the page</button>
-      <Link to="/elsewhere">elsewhere</Link>
+      <Link to="/elsewhere" state={{ via: 'link' }}>elsewhere</Link>
+      <Link to="/record/L1">to the record</Link>
+      <Link to="/record/L1?tab=notes">same page, another tab</Link>
       <output data-testid="address">{useLocation().pathname}</output>
     </>
   );
@@ -204,5 +206,133 @@ describe('objectstack#48187 — unsaved values in the page and in the panel over
     await pass();
     expect(ask).not.toHaveBeenCalled();
     expect(pane()).toBeNull();
+  });
+});
+
+/**
+ * objectstack#48452 — the same page, left by a plain link and by the browser's
+ * own Back and Forward. Real timers for history: jsdom moves it in a task.
+ */
+describe('objectstack#48452 — a plain link, Back and Forward over a save under way', () => {
+  const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 60)); });
+
+  async function openOverList() {
+    vi.useRealTimers();
+    window.history.replaceState(null, '', '/list');
+    openPage(BrowserRouter);
+    press('to the record');
+    await settle();
+    expect(address()).toBe('/record/L1');
+  }
+  afterEach(() => { window.history.replaceState(null, '', '/'); });
+
+  it('holds a link until the refusal is there, then asks: Cancel stays, OK follows it once', async () => {
+    await openOverList();
+    press('send L1');
+    press('elsewhere');
+    await settle();
+    expect(address()).toBe('/record/L1');
+    expect(ask).not.toHaveBeenCalled();
+    press('refuse L1');
+    await settle();
+    expect(ask.mock.calls).toEqual([['Leave L1?']]);
+    expect(address()).toBe('/record/L1');
+
+    ask.mockReturnValue(true);
+    press('send L1');
+    press('elsewhere');
+    press('refuse L1');
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(address()).toBe('/elsewhere');
+  });
+
+  it("follows the link without a question once the save has landed, with the link's own state", async () => {
+    await openOverList();
+    press('send L1');
+    press('elsewhere');
+    press('accept L1');
+    await settle();
+    expect(ask).not.toHaveBeenCalled();
+    expect(address()).toBe('/elsewhere');
+    expect(window.history.state.usr).toEqual({ via: 'link' });
+  });
+
+  it('holds Back until the refusal is there, then asks: Cancel stays, OK goes back', async () => {
+    await openOverList();
+    const entry = window.history.state;
+    press('send L1');
+    window.history.back();
+    await settle();
+    expect(address()).toBe('/record/L1');
+    expect(window.location.pathname).toBe('/record/L1');
+    expect(window.history.state).toEqual(entry);
+    expect(ask).not.toHaveBeenCalled();
+    press('refuse L1');
+    await settle();
+    expect(ask.mock.calls).toEqual([['Leave L1?']]);
+    expect(address()).toBe('/record/L1');
+
+    ask.mockReturnValue(true);
+    press('send L1');
+    window.history.back();
+    await settle();
+    press('refuse L1');
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(address()).toBe('/list');
+  });
+
+  it('goes back without a question once the save has landed, also when it lands at once', async () => {
+    await openOverList();
+    press('send L1');
+    window.history.back();
+    await settle();
+    press('accept L1');
+    await settle();
+    expect(address()).toBe('/list');
+
+    window.history.forward();
+    await settle();
+    press('send L1');
+    window.history.back();
+    press('accept L1');
+    await settle();
+    expect(address()).toBe('/list');
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('holds Forward the same way, and a Back pressed twice', async () => {
+    await openOverList();
+    press('elsewhere');
+    await settle();
+    window.history.back();
+    await settle();
+    press('send L1');
+    window.history.forward();
+    await settle();
+    expect(address()).toBe('/record/L1');
+    window.history.back();
+    await settle();
+    window.history.back();
+    await settle();
+    expect(address()).toBe('/record/L1');
+    press('accept L1');
+    await settle();
+    expect(address()).toBe('/list');
+  });
+
+  it('lets a link to the page shown and a Back with nothing under way through', async () => {
+    await openOverList();
+    press('send L1');
+    press('same page, another tab');
+    await settle();
+    expect(window.location.search).toBe('?tab=notes');
+    press('accept L1');
+    window.history.back();
+    await settle();
+    window.history.back();
+    await settle();
+    expect(address()).toBe('/list');
   });
 });
