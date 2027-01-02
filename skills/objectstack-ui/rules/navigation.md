@@ -181,14 +181,14 @@ record-page `columns` ceiling), all derived from the client's screen.
   in a modal).
 - **Column count.** On those forms, not authored: the grid follows its **real
   rendered width**, 1 column in a narrow drawer to 4 on a wide page. On a named or
-  public form, authored per section: `{ group: 'contact_info', columns: 2 }`
-  (1–4; 1 on a phone). A form's own `columns` is not read by the form page.
+  public form, per section: `columns: 2` (1–4; 1 on phones). A form's own `columns` is not read by the form page.
 - **`sections` are the escape hatch — reach for them last.** New and Edit
   never read them ([Forms](./list-views.md#forms)); a named or
   public form and a page's `record:details` or form block do. The ladder:
   (1) **derive** — declare `fieldGroups`, author no `sections`;
-  (2) **reference** — a section names a declared group, `{ group: 'contact_info' }`,
+  (2) **reference**, refused on public forms — a section names a declared group,
+  `{ group: 'contact_info' }`,
   inheriting its members, label and presentation (restating a group's key is
   refused); (3) **enumerate** — `{ label, fields: [...] }` only for a
   named-customer requirement a group reference cannot express (a cross-group
-  combination, a wizard's steps), with the reason in a comment.
+  combination, a wizard's steps, public forms), with the reason in a comment.
