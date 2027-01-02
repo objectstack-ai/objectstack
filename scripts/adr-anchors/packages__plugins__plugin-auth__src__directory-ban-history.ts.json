@@ -1,0 +1,7 @@
+{
+  "file": "packages/plugins/plugin-auth/src/directory-ban-history.ts",
+  "adrs": [
+    "ADR-0166"
+  ],
+  "invariant": "ADR-0166 D8 rule 10 — when a ban ended, and whether an administrator lifted it by hand, is written in the ban's own write, at every door that writes the ban state. The ban columns cannot answer it: a sign-in clears a ban that ran out and leaves the row as an unban does, and the directory sync treats the two differently."
+}

@@ -157,9 +157,11 @@ function mergedObject(stack: Dict, name: string): Dict | undefined {
  * The name an entry gives the list `child.field`: the bare child when it is
  * the only relationship of the child to the parent, counting the fields this
  * stack's own extensions of the child add; `child.field` for a field an
- * extension adds.
+ * extension adds. The title move (`field-title-keys-to-parent`) names a list
+ * by it too where the parent is out of its reach, so the two notices of one
+ * relationship agree (#42852).
  */
-function listNameOf(stack: Dict, collection: ListSite['collection'], child: string, field: string, parent: string): string {
+export function listNameOf(stack: Dict, collection: ListSite['collection'], child: string, field: string, parent: string): string {
   if (collection === 'objectExtensions') return `${child}.${field}`;
   const merged = mergedObject(stack, child);
   return merged && relationshipsTo(merged, parent).length > 1 ? `${child}.${field}` : child;

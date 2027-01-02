@@ -89,6 +89,7 @@ import {
 } from './system-fields.js';
 import { collectionEntries } from './collection-entries.js';
 import { reactChartBindingJudge } from './validate-chart-bindings.js';
+import { recordModeAggregateJudge } from './validate-dataset-record-mode-measures.js';
 import { formTotalJudge } from './validate-form-total-visibility.js';
 
 // The TypeScript compiler must NOT be imported at module top level: it is
@@ -604,7 +605,9 @@ function checkObjectChart(
   objectFields: Map<string, Set<string>>,
   findings: ReactPropFinding[],
   // [#8340] `objectName -> its unprovisioned injected anchors`.
-  unprovisionedAnchors: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+  unprovisionedAnchors: ReadonlyMap<string, ReadonlySet<string>>,
+  // [#45562] Judges a total over a per-record currency or unit.
+  recordModeRefusal: ReturnType<typeof recordModeAggregateJudge>,
 ): void {
   const { values, where, path } = attrs;
   const push = (severity: ReactPropSeverity, rule: string, message: string, hint: string) =>
@@ -691,6 +694,15 @@ function checkObjectChart(
     };
     fieldRef(field, 'field');
     fieldRef(groupByField, 'groupBy');
+
+    // [#45562] The engine refuses a total over amounts in each record's own
+    // currency, or quantities in each record's own unit, unless it groups by
+    // the code. A missing `groupBy` is the schema's finding above. A chart
+    // that also names a `dataset` draws the dataset's rows, not this query's.
+    if (fn && field && groupByField && !values.has('dataset')) {
+      const refusal = recordModeRefusal({ object: objectName, function: fn, field, groupBy: [groupByField] });
+      if (refusal) push('error', refusal.rule, `the chart's aggregate ${refusal.message}`, refusal.hint);
+    }
   }
 
   // 3. The axes name RESULT COLUMNS, not fields — the #3701 convention.
@@ -1251,6 +1263,7 @@ export function validateReactPageProps(stack: AnyRec): ReactPropFinding[] {
   const searchTargets = indexServedSearchTargets(stack);
   let totalJudge: ReturnType<typeof formTotalJudge> | undefined;
   let datasetJudge: ReturnType<typeof reactChartBindingJudge> | undefined;
+  let recordModeJudge: ReturnType<typeof recordModeAggregateJudge> | undefined;
   for (const { rec: page, path: pagePath } of collectionEntries(stack.pages, 'pages')) {
     if (!page || page.kind !== 'react') continue;
     const source = page.source;
@@ -1450,7 +1463,8 @@ export function validateReactPageProps(stack: AnyRec): ReactPropFinding[] {
           // A spread can supply any of the bindings below, so the values we
           // can see are an incomplete picture — skip rather than guess.
           if (tag === 'ObjectChart' && !hasSpread) {
-            checkObjectChart({ values, where, path }, objectFields, findings, unprovisionedAnchors);
+            recordModeJudge ??= recordModeAggregateJudge(stack);
+            checkObjectChart({ values, where, path }, objectFields, findings, unprovisionedAnchors, recordModeJudge);
             // Inline `data` wins over the dataset query, as it does over the
             // aggregate one: the selection is then never run.
             if (values.has('dataset') && !values.has('data')) {

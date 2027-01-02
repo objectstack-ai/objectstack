@@ -262,7 +262,8 @@
 > - **One read, reused (D7).** The row set is read once, with the composed AST
 >   the write binds, and serves validation (#3106), the `readonlyWhen` strip
 >   (#3042) and both per-row dispatches. The ruling forbids a second fetch in as
->   many words. **→ Amended in Amendment II.4 below.**
+>   many words. **→ Amended in Amendment II.4 below, and again in Amendment
+>   II.6.**
 >
 > **Why per-row payload COPIES plus a reconciliation rule was rejected.** It is
 > the obvious alternative and it is defeated by a measured fact, so the evidence
@@ -553,7 +554,7 @@
 > it, a predicate write may read its matched rows once more, just before its
 > statement, under a row lock. That read runs in the transaction the write
 > is in, or else in one opened for it. This second read has three uses and
-> no other.
+> no other. **→ Amendment II.6 below adds a fourth and restates the cost.**
 >
 > - **It says which rows the statement writes** (#44389). With `after*`
 >   hooks and several matched rows, the ids that still match are read again
@@ -692,6 +693,113 @@
 > `content/docs/automation/hooks.mdx`. The dispatch is
 > `packages/objectql/src/batch-hooks.ts`, and what lets one insert store the
 > lines is `packages/objectql/src/insert-rows-together.ts`.
+
+---
+
+> **Amendment II.6 (2027-01-02, #47876, maintainer ruling `8294954573`): an
+> update by condition that an `afterUpdate` handler hears takes `previous` for
+> its `after*` hooks from a read right before its statement.**
+> _Amends D7 in Addendum II and Amendment II.4 above by ADDITION: both are left
+> standing as written, each carrying a forward pointer to here. This block
+> RECORDS a decision already taken; it takes none._
+>
+> **The ruling.** Record `8294954573` on card #47876 transcribes it: the
+> maintainer of the `os-elon-musk` account chose the option 「全修(推荐)」 on
+> 2027-01-02. It extends ruling `8050479091` by one use of the second read.
+> The predicate path mirrors the by-id fix of #47837.
+>
+> **What was measured since.** II.4 left `previous` of the `after*` dispatch
+> on the first read unless the payload stores an expression. That read is
+> taken before the hooks and holds no lock. Where another save changed a
+> matched row in between, the `after*` hooks were handed a row the statement
+> did not replace. A flow that starts when a field changes compared the two
+> and started a second time (#47876).
+>
+> **The rule now.** An update by condition, on an object that has an
+> `afterUpdate` handler, reads its matched rows whole right before its
+> statement, under a row lock where one can be held. That is a `multi: true`
+> update, and each entry of `updateEach`, which is one. The rows of that read
+> are `previous` of the per-row `after*` dispatch, and `result` is composed
+> from them and the payload. This is a fourth use of the second read, beside
+> the three of II.4, and no other is admitted.
+>
+> - **Several matched rows.** The locked read of #44389 is there already. It
+>   carries whole rows now, where it carried ids.
+> - **One matched row.** It had no such read and gets it, as an update by id
+>   does (#47837). The row is read by its id as well as by the condition. At
+>   MySQL's default isolation a locked read by a condition without an index
+>   locks every row it looks at: on MySQL 8.0 and a table of 5 rows, #47876
+>   measured 6 record locks by the condition and 1 by the id.
+> - **A payload that stores an expression.** II.4's second use already
+>   carries whole rows there, and nothing changes.
+>
+> The read feeds no rule and no stored value. It notes the roll-up foreign
+> keys, as the id read did before it (#46847). Which rows it keeps is as II.4
+> says: it can drop a row and can never add one, and a row that stopped
+> matching is not written and gets no `after*` hook.
+>
+> **What does not change.** `previous` in `before*` is still the first read,
+> as for an update by id, and so is everything else II.4 leaves on that read.
+> A predicate delete is not changed: its locked read carries ids. D5's four
+> declared differences stand, and no fifth is added: `previous` after an
+> update now means the same by id and by condition.
+>
+> **What it costs.** Ruling `8050479091` rested on this: a payload that stores
+> no expression pays nothing. That premise does not cover this use, so the
+> cost is restated. The numbers are statements, those that open and close a
+> transaction among them, without MySQL's `SET TRANSACTION`. The cost test of
+> #47876 in
+> `packages/rest/src/stored-expression-predicate-fresh-rows-dialects.test.ts`
+> asserts them on SQLite, PostgreSQL and MySQL.
+>
+> - **A write no `afterUpdate` handler hears pays nothing.** It is 1
+>   statement, and N+2 for `updateEach` one by one, as before. Where the audit
+>   plugin is loaded it listens on nearly every object, so in a full app
+>   almost no write is in this case.
+> - **Two rows or more: no statement added.** 5 before and now, and 3 inside
+>   an open transaction, for 2 rows as for 20.
+> - **One row: from 2 statements to 5,** and from 2 to 3 inside an open
+>   transaction. Outside one, the write opens a transaction it did not have.
+> - **`updateEach`, entries that run one by one: from 2N+2 to 3N+2.** One
+>   entry is 5 statements and 20 entries are 62. Each entry is an update of
+>   its own and pays its own read. Entries run one by one in a list of one,
+>   and on an object whose updates are judged on other stored records, such
+>   as one that refers to itself. Entries that run together pay no statement
+>   more.
+>
+> It is still one read for a write, never one for each row of it.
+>
+> **What runs while the row is held.** The transaction opened for one row
+> holds the read and the statement and no hook, as the one #44389 opens for
+> several rows does. It asks for no isolation level. Where the database ends
+> it to resolve a deadlock, it is run again (#47657). Inside an open
+> transaction the rows are held until that one ends, as II.4 says.
+>
+> **Where no lock can be held.** The memory, MongoDB and OData drivers,
+> remote libSQL and a federated object. Each update by condition that an
+> `afterUpdate` handler hears pays one read more there, unlocked, whatever
+> the number of rows, and so does each `updateEach` entry. That closes the
+> time the hooks take. It leaves the moment between that read and the
+> statement, so the window gets smaller and does not close: a flow can still
+> start twice there. A row that this read no longer finds keeps the
+> `previous` of the first read, because only the count says what was written.
+>
+> **Why the two cheaper designs were not adopted.** The first gives the
+> fresh `previous` only where the locked read exists already, for two rows or
+> more, and adds no statement. It leaves the write of one row, and every
+> caller found on #47876 writes one row (analysis `8289591911`). `previous`
+> would then mean one thing or another by the number of rows a condition
+> happens to match. The second locks the rows at the first read and adds no
+> read. It holds them while the `before*` hooks run, against the short
+> transaction of II.4 and unlike the by-id path.
+>
+> **Where the contract text lives now.** D7 in
+> `packages/spec/src/data/bulk-write-hook-conformance.ts`, which carries the
+> same amendment, `readAgain` in
+> `packages/objectql/src/predicate-write-rows.ts`, and
+> `content/docs/automation/hooks.mdx`. All three arrive with the code of
+> #47876, which merges after this text. No other second read of the matched
+> rows is admitted without a further amendment.
 
 ---
 

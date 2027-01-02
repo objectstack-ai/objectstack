@@ -473,6 +473,8 @@ Execute a batch operation (create / update / upsert / delete) on multiple record
 
 `atomic` belongs in `options`, on `/batch`, `/updateMany` and `/deleteMany` alike. Beside `operation` and `records`, beside `records` or `ids`, or on a row, nothing reads it, so the request is refused `400 INVALID_REQUEST` before any row and nothing is written; the message names the place and the repair. Two cases are answered as if the key were not there: a misplaced `atomic: false` where `options.atomic` is not `true`, which names the run you get anyway, and an `atomic` on a row of an object that declares a field of that name. The cross-object `POST /batch` is a different door and takes `atomic` at the top level.
 
+An atomic batch covers the default datasource only. On an object of another datasource, such as an external table, it writes nothing and the row fails with `errors[0].code` `ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`. Leave `atomic` off there.
+
 **Upsert by a business key (`matchFields`).** An `upsert` row with an `id` updates that record, or creates one under that id. To key the upsert on your own field instead (an ERP number, an email), name the field once on the request and leave `id` off the rows:
 
 ```json

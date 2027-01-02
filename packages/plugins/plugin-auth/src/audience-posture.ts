@@ -471,7 +471,14 @@ export function isHumanUserRow(row: unknown): boolean {
  */
 export type AudienceCreationClass = 'operator' | 'provider' | 'self-serve';
 
-const OPERATOR_METHODS: ReadonlySet<string> = new Set(['admin', 'scim']);
+/**
+ * The method a person the directory door creates comes in under (ADR-0166 D8
+ * rule 7, `directory-door.ts`): the operator's class, because a platform
+ * administrator turned the sync on. Its own name, so nothing else passes with it.
+ */
+export const DIRECTORY_SYNC_METHOD = 'directory-sync';
+
+const OPERATOR_METHODS: ReadonlySet<string> = new Set(['admin', 'scim', DIRECTORY_SYNC_METHOD]);
 const PROVIDER_METHODS: ReadonlySet<string> = new Set(['sso-oidc', 'sso-saml']);
 
 export function classifyCreationMethod(
