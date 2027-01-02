@@ -20,6 +20,7 @@ export {
   type ExpressionDefaultAnswer,
   type ExpressionDefaultScope,
 } from './expressionDefault.js';
+export { dialogParamDefault, type DialogParamDefaultScope } from './dialogParamDefault.js';
 // Named, not `export *`: `SUBJECT_PERMISSIONS`, `SUBJECT_CAPABILITIES` stay in
 // the module for its in-package readers and off the public entry
 // (objectstack#25921: zero consumers).
