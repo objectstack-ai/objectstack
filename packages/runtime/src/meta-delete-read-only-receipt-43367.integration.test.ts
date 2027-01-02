@@ -349,6 +349,101 @@ describe('[#43367] CONTROL: every other receipt is the one it was', () => {
   }, 60_000);
 });
 
+/**
+ * [#44202, ADR-0146 D11] The item is customized in crm's pair, and an older
+ * customization of it is still stored under no package. A delete that removes
+ * the pair's row brings the older one back into view: the receipt says so, and
+ * how that one is removed.
+ *
+ * FROM (`main` fc1962f7): the same rows were removed, and the receipt ended at
+ * "its package-less row remains".
+ */
+describe('[#44202] an older customization shows again after the delete: the receipt says so, and how to remove it', () => {
+  const OLDER = 'older customization';
+  const SHOWN = 'its package-less row remains. That row is an older customization, and it is in effect again. To remove it too: ';
+  /** crm ships X, its pair holds the customization in use (moved there by the command), and an older row is laid under no package. */
+  const both = async (types: readonly string[], order: Order, more: Partial<Cell> = {}) => {
+    const p = await cell({ types, order, environmentId: 'env_qa', ...more });
+    await p.protocol.migratePackagelessOverlays({ actor: COMMAND });
+    for (const type of types) {
+      expect(await p.rows(type), type).toEqual([PAIR]);
+      await p.lay(type, null, OLDER);
+    }
+    await p.protocol.loadMetaFromDb();
+    return p;
+  };
+
+  for (const order of ORDERS) for (const [naming, more] of [['no package', {}], ['the pair', { packageId: PAIR }]] as const) {
+    it(`${order} · naming ${naming}: the override goes as before, and the sentence, followed, serves crm's item again`, async () => {
+      const p = await both(OVERLAY_TYPES, order);
+      for (const type of OVERLAY_TYPES) {
+        expect(await p.read(type), type).toBe(ENV_LABEL);
+        const answer = await p.del(type, more);
+        expect(answer, type).toMatchObject({ success: true, reset: true });
+        expect(await p.rows(type), type).toEqual([null]);
+        expect(await p.read(type), type).toBe(OLDER);
+        expect(answer.message, type).toContain(`Customization overlay deleted (package=${PAIR}) — ${type}/${nameOf(type)} still carries another overlay: ${SHOWN}${await closed(p, type)} [seq=`);
+      }
+      // Followed: the command, then the delete naming the pair.
+      await p.protocol.migratePackagelessOverlays({ actor: COMMAND });
+      for (const type of OVERLAY_TYPES) {
+        const last = await p.del(type, { packageId: PAIR });
+        expect(last, type).toMatchObject({ success: true, reset: true });
+        expect(last.message).toContain('reset to artifact default');
+        expect(last.message).not.toContain('older customization');
+        expect(await p.read(type), type).toBe(SHIPPED);
+      }
+    }, 60_000);
+  }
+
+  for (const order of ORDERS) {
+    it(`a writable crm · ${order}: no command moves that row, and the delete sent once more removes it`, async () => {
+      const p = await cell({ types: OVERLAY_TYPES, order, environmentId: 'env_qa', crm: 'writable' });
+      for (const type of OVERLAY_TYPES) await p.lay(type, CRM, 'in use');
+      await p.protocol.loadMetaFromDb();
+      for (const type of OVERLAY_TYPES) {
+        const answer = await p.del(type);
+        expect(answer, type).toMatchObject({ success: true, reset: true });
+        expect(await p.rows(type), type).toEqual([null]);
+        expect(await p.read(type), type).toBe(ENV_LABEL);
+        expect(answer.message, type).toContain(`${SHOWN}send this delete once more, naming no package. [seq=`);
+        expect(await p.del(type), type).toMatchObject({ success: true, reset: true });
+        expect(await p.rows(type), type).toEqual([]);
+      }
+    }, 60_000);
+  }
+
+  it('every other type written at runtime: said only where the read serves that row, and the delete sent once more then removes it', async () => {
+    const types = TYPES.filter((type) => !OVERLAY_TYPES.includes(type));
+    const p = await cell({ types, environmentId: 'env_qa', crm: 'writable' });
+    for (const type of types) await p.lay(type, CRM, 'in use');
+    await p.protocol.loadMetaFromDb();
+    for (const type of types) {
+      const answer = await p.del(type);
+      const said = answer.message.includes('older customization');
+      if (answer.reset === true && (await p.rows(type)).includes(null)) {
+        expect(said, `${type}: ${answer.message}`).toBe(await p.read(type) === ENV_LABEL);
+      } else expect(said, `${type}: ${answer.message}`).toBe(false);
+      if (!said) continue;
+      expect(await p.del(type), type).toMatchObject({ success: true, reset: true });
+      expect(await p.rows(type), type).toEqual([]);
+    }
+  }, 60_000);
+
+  it('a read that fails after the removal: the delete still succeeds, and the receipt says that what shows was not read', async () => {
+    const p = await both(['dashboard'], 'shipped first');
+    const real = p.protocol.readMetaItemFace;
+    p.protocol.readMetaItemFace = async function (...args: unknown[]) {
+      if ((await p.rows('dashboard')).includes(PAIR)) return real.apply(this, args);
+      throw new Error('disk I/O error');
+    };
+    const answer = await p.del('dashboard');
+    expect(answer).toMatchObject({ success: true, reset: true });
+    expect(answer.message).toContain('could not be read; open the item to see.');
+    expect(answer.message).not.toContain('disk I/O');
+  }, 60_000);
+});
+
 describe('[#43367] the read naming crm keeps `version: null`: the version is of the row a save naming crm writes', () => {
   it('the served row\'s version reaches nothing at crm\'s address: the save is refused, the delete removes nothing whatever it is pinned to', async () => {
     const p = await cell({ types: ['dashboard'], environmentId: 'env_qa' });
