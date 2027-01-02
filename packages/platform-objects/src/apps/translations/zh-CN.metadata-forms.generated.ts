@@ -1172,6 +1172,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "新建时显示",
         helpText: "新建记录时是否填写此字段。关闭后，新建弹窗、整页新建和动作打开的新建都不显示它；编辑、记录页和列表仍然显示。必填字段新建时总要填写，不能关闭。"
       },
+      clone: {
+        label: "随记录复制",
+        helpText: "复制记录时是否带上此字段的值。关闭后，复制出的记录在此字段取默认值或为空，与新建记录一样。"
+      },
       searchable: {
         label: "可搜索",
         helpText: "纳入全局搜索结果"

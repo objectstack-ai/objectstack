@@ -334,6 +334,7 @@
     "data/Field:ackPlaintextMasking",
     "data/Field:allowCreate",
     "data/Field:autonumberFormat",
+    "data/Field:clone",
     "data/Field:conditionalFormatting",
     "data/Field:currencyConfig",
     "data/Field:defaultValue",

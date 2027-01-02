@@ -66,6 +66,14 @@ describe('a copy of a line and a field the person may not write', () => {
     expect(copyOf(createOnly)).toEqual({ item: 'Desk', qty: 2, price: 25, discount: 9, amount: 50 });
   });
 
+  it('starts a field its author keeps out of copies as a new line does, but for the number that holds the place', () => {
+    const access = { ...without([]), leftOutOfCopy: (name: string) => ['discount', 'price', 'place'].includes(name) };
+    const line = { ...LINE, place: 10 };
+    const columns = [...['item', 'qty', 'price', 'discount', 'place'].map((name) => ({ name, type: name === 'item' ? 'text' : 'number' })), AMOUNT];
+    expect(copyOf(access, { value: [line, { ...line, id: 'l2', place: 20 }], field: { columns, sortField: 'place' } }))
+      .toEqual({ item: 'Desk', qty: 2, price: null, discount: 5, amount: null, place: 15 });
+  });
+
   it('CONTROL: a person who may write them gets the whole line', () => {
     expect(copyOf(without([]))).toEqual({ item: 'Desk', qty: 2, price: 25, discount: 9, amount: 50 });
   });

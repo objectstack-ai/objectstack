@@ -27,7 +27,6 @@ const COLUMNS = [
   { name: 'item', type: 'text' },
   { name: 'serial', type: 'text' },
   { name: 'origin', type: 'text' },
-  { name: 'position', type: 'number' },
 ];
 
 async function copyOfFirst(clone: false | undefined) {
@@ -39,7 +38,6 @@ async function copyOfFirst(clone: false | undefined) {
       item: { type: 'text' },
       serial: { type: 'text', ...own },
       origin: { type: 'text', defaultValue: 'stock', ...own },
-      position: { type: 'number', ...own },
     },
   };
   const { container } = render(
@@ -47,14 +45,14 @@ async function copyOfFirst(clone: false | undefined) {
       dataSource={{
         getObjectSchema: vi.fn().mockResolvedValue(childSchema),
         find: vi.fn().mockResolvedValue({ data: [
-          { id: 'L1', order: 'O1', item: 'Desk', serial: 'S-1', origin: 'import', position: 10 },
-          { id: 'L2', order: 'O1', item: 'Lamp', serial: 'S-2', origin: 'import', position: 20 },
+          { id: 'L1', order: 'O1', item: 'Desk', serial: 'S-1', origin: 'import' },
+          { id: 'L2', order: 'O1', item: 'Lamp', serial: 'S-2', origin: 'import' },
         ] }),
         create: vi.fn(), update: vi.fn(), delete: vi.fn(),
       } as any}
     >
       <LineItemsPanel
-        schema={{ childObject: 'order_line', relationshipField: 'order', parentObject: 'order', parentId: 'O1', columns: COLUMNS, sortField: 'position' } as any}
+        schema={{ childObject: 'order_line', relationshipField: 'order', parentObject: 'order', parentId: 'O1', columns: COLUMNS } as any}
       />
     </SchemaRendererProvider>,
   );
@@ -67,11 +65,11 @@ async function copyOfFirst(clone: false | undefined) {
 }
 
 describe('Duplicate row and a child field that declares `clone: false`', () => {
-  it('starts the copy on the default or empty, and keeps its place in the order', async () => {
-    expect(await copyOfFirst(false)).toEqual(['Desk', '', 'stock', '15']);
+  it('starts the copy on the default or empty', async () => {
+    expect(await copyOfFirst(false)).toEqual(['Desk', '', 'stock']);
   });
 
   it('CONTROL: without the setting the copy holds the whole line', async () => {
-    expect(await copyOfFirst(undefined)).toEqual(['Desk', 'S-1', 'import', '15']);
+    expect(await copyOfFirst(undefined)).toEqual(['Desk', 'S-1', 'import']);
   });
 });
