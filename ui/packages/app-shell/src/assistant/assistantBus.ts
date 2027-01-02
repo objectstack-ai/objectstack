@@ -22,6 +22,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 import { useAuth } from '@object-ui/auth';
+import { notifyDefinitionsChanged } from '@object-ui/react';
 
 export interface AssistantEditorField {
   name: string;
@@ -155,9 +156,16 @@ export function subscribeCanvasInvalidate(
 
 const metadataRefreshListeners = new Set<() => void>();
 
-/** Announce that the live metadata registry changed (publish / install hosts call this). */
+/**
+ * Announce that the live metadata registry changed (publish / install hosts call this).
+ *
+ * The lists and forms of the view plugins follow it too (objectstack#48074).
+ * They read definitions through the data adapter, so they are told last: by
+ * then `MetadataProvider`, a listener above, has dropped what the adapter held.
+ */
 export function emitMetadataRefresh(): void {
   for (const l of metadataRefreshListeners) l();
+  notifyDefinitionsChanged();
 }
 
 /** Subscribe to live-metadata-changed events; returns an unsubscriber. */
