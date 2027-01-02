@@ -53,6 +53,10 @@ function Body({ name }: { name: string }) {
   return <button type="button" onClick={() => drawer?.open('crm_task', `${name}-T`)}>{`task of ${name}`}</button>;
 }
 
+function Address() {
+  return <output data-testid="address">{useLocation().pathname}</output>;
+}
+
 async function openPanel(pageHoldsEdits = false) {
   render(
     <MemoryRouter initialEntries={['/apps/crm/crm_lead/record/L1']}>
@@ -66,6 +70,7 @@ async function openPanel(pageHoldsEdits = false) {
       >
         <Body name="L1" />
       </RecordPageDrawerHost>
+      <Address />
     </MemoryRouter>,
   );
   if (pageHoldsEdits) hold('the page');
@@ -104,6 +109,20 @@ describe('objectstack#48028 — the panel over a record page', () => {
     await pressEnded();
     expect(ask).not.toHaveBeenCalled();
     expect(screen.queryByText('task of L1-T')).toBeNull();
+  });
+
+  it('Open as full page leaves that page too, so it asks about its edits', async () => {
+    await openPanel(true);
+    const openAsPage = () => fireEvent.click(screen.getByRole('button', { name: 'Open as full page' }));
+    openAsPage();
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('address').textContent).toBe('/apps/crm/crm_lead/record/L1');
+    expect(screen.getByText('task of L1-T')).toBeInTheDocument();
+
+    ask.mockReturnValue(true);
+    openAsPage();
+    await waitFor(() => expect(screen.getByTestId('address').textContent).toBe('/apps/crm/crm_task/record/L1-T'));
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 });
 

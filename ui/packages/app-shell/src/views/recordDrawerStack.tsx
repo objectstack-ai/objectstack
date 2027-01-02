@@ -343,17 +343,21 @@ function useRecordTabParam() {
  * (a staged design) are not asked about.
  *
  * `pageHolds`: the record page under the pane holds unsaved edits of its own.
- * The pane's ways out drop none of them, and nothing tells them from the
- * pane's, so no question is asked then; the press still ends first.
+ * A way out that keeps that page (✕, a step, a level) drops none of them, and
+ * nothing tells them from the pane's, so no question is asked then; the press
+ * still ends first. A way out that leaves the page too (`leavesPage`: the full
+ * page, the assistant's entry) drops both, so it asks whatever the page holds.
  */
-export function useLeaveShownRecord(pageHolds?: RefObject<boolean>): (go: () => void) => void {
+export function useLeaveShownRecord(
+  pageHolds?: RefObject<boolean>,
+): (go: () => void, options?: { leavesPage?: boolean }) => void {
   const { pathname, search } = useLocation();
   const href = documentHref(useHref('/'), `${pathname}${search}`);
   const hrefRef = useRef(href);
   hrefRef.current = href;
   return useCallback(
-    (go) => {
-      if (pageHolds?.current) setTimeout(go, 0);
+    (go, options) => {
+      if (pageHolds?.current && !options?.leavesPage) setTimeout(go, 0);
       else leaveRecordPage(go, hrefRef.current);
     },
     [pageHolds],
@@ -561,7 +565,7 @@ export function RecordStackDrawer({
   useReportDrawerOpening(!!current && !open);
   const api = useMemo<RecordDrawerApi>(() => ({ open: push }), [push]);
   const pane = useMemo<RecordPaneApi | null>(
-    () => (onOpenAsPage ? { openAsPage: () => leave(() => onOpenAsPage(path)) } : null),
+    () => (onOpenAsPage ? { openAsPage: () => leave(() => onOpenAsPage(path), { leavesPage: true }) } : null),
     [onOpenAsPage, path, leave],
   );
   // objectstack#36998 — the drawer card sits over the right end of the
@@ -581,7 +585,7 @@ export function RecordStackDrawer({
           // ui ADR-0057 Amendment A5 — the entry's opening, as the top bar's.
           if (dock.openEntry) dock.openEntry();
           else dock.open();
-        });
+        }, { leavesPage: true });
       }}
       data-testid="record-pane-open-assistant"
     >
