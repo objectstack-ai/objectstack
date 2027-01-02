@@ -37,7 +37,10 @@ function world(readHolders?: IPositionCompanyHoldersService['readHolders']) {
   const data = {
     async find(object: string, query: { where?: Record<string, unknown>; offset?: number; limit?: number }) {
       const found = (rows[object] ?? []).filter((row) => Object.entries(query.where ?? {})
-        .every(([key, want]) => key === 'organization_id' || matches(row[key], want)));
+        .every(([key, want]) => {
+          if (key.startsWith('$')) throw new Error(`this double implements no combinator: ${key}`);
+          return key === 'organization_id' || matches(row[key], want);
+        }));
       const from = query.offset ?? 0;
       return typeof query.limit === 'number' ? found.slice(from, from + query.limit) : found.slice(from);
     },
