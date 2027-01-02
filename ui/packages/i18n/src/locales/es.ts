@@ -4046,7 +4046,7 @@ const es = {
         metadataWrite: "Crear y modificar los metadatos de esta aplicación como borradores (dentro de sus propios permisos); una persona los publica",
         unrecognised: "Permiso no reconocido: {{scope}}",
       },
-      privateRecords: "Los registros que su aplicación marca como privados permanecen cerrados a los asistentes conectados de esta forma, aunque usted pueda abrirlos.",
+      privateRecords: "Los registros marcados como privados en este sistema permanecen cerrados a los asistentes conectados de esta forma, aunque usted pueda abrirlos.",
       deny: "Denegar",
       authorize: "Autorizar",
       submitting: "Autorizando…",

@@ -46,7 +46,7 @@
  * ## What a data scope never covers
  *
  * Where a data scope is asked for, one sentence under the list says that
- * records the app marks as private (`access: { default: 'private' }`) stay
+ * records marked private (`access: { default: 'private' }`) stay
  * closed to an assistant connected this way, whatever the person holds: the
  * grant's ceiling covers no such object (ADR-0066 D2, ADR-0090 D10).
  *
@@ -456,7 +456,7 @@ export function OAuthConsentPage() {
                 <p className="mt-2 text-xs text-muted-foreground" data-testid="oauth-consent-private-records">
                   {t('oauth.consent.privateRecords', {
                     defaultValue:
-                      'Records your app marks as private stay closed to assistants connected this way, even if you can open them.',
+                      'Records marked private on this system stay closed to assistants connected this way, even if you can open them.',
                   })}
                 </p>
               )}

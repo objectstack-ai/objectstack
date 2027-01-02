@@ -4769,7 +4769,7 @@ const en = {
       },
       // Shown once under the list when it holds a data scope (`data:read` or
       // `data:write`): what that grant never covers, whatever the person holds.
-      privateRecords: 'Records your app marks as private stay closed to assistants connected this way, even if you can open them.',
+      privateRecords: 'Records marked private on this system stay closed to assistants connected this way, even if you can open them.',
       deny: 'Deny',
       authorize: 'Authorize',
       submitting: 'Authorizing…',

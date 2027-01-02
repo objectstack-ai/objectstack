@@ -4042,7 +4042,7 @@ const fr = {
         metadataWrite: "Créer et modifier les métadonnées de cette application sous forme de brouillons (dans la limite de vos propres autorisations) — une personne les publie",
         unrecognised: "Autorisation non reconnue : {{scope}}",
       },
-      privateRecords: "Les enregistrements que votre application marque comme privés restent fermés aux assistants connectés ainsi, même si vous pouvez les ouvrir.",
+      privateRecords: "Les enregistrements marqués comme privés sur ce système restent fermés aux assistants connectés ainsi, même si vous pouvez les ouvrir.",
       deny: "Refuser",
       authorize: "Autoriser",
       submitting: "Autorisation…",

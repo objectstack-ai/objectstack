@@ -17,5 +17,5 @@ An object with `access: { default: 'private' }` is closed to an assistant that s
 
 - Where the person could do the same thing themselves, `query_records`, `aggregate_records`, `get_record`, `create_record`, `update_record`, `delete_record` and `query_dataset` keep their code and status, and their message says that the app marks these records as private and to use the app itself. `describe_object` gives the same sentence. It is translated into every built-in language.
 - Where the person could not, and for a name that does not exist, every answer is the one it was. API keys and people in the app see no change.
-- The consent page says, where records are asked for, that records the app marks as private stay closed to assistants connected this way.
+- The consent page says, where records are asked for, that records marked private stay closed to assistants connected this way.
 - The description of an object's `access`, and the message that refuses `enable.aiReadable` on a business object, no longer leave this out.
