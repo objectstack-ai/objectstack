@@ -155,6 +155,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Digest Key",
         help: "recipient|channel|window grouping key for batched (digest) deliveries; null for normal sends."
       },
+      title: {
+        label: "Notification Title",
+        help: "The title the notification was sent with, or its topic when it was sent without one."
+      },
       payload: {
         label: "Payload",
         help: "Snapshot of the rendered notification content for dispatch."
@@ -178,7 +182,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Claimed By",
-        help: "Node id while in_flight"
+        help: "ID of the server node that is sending this delivery now. Empty at all other times."
       },
       claimed_at: {
         label: "Claimed At (ms)"

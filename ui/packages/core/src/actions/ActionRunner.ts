@@ -34,6 +34,7 @@ import { answerMessage } from './answerMessage.js';
 import { declaredOutcomeSeverity } from './outcomeSeverity.js';
 import { holdsRecordField, needsRecordValues } from './pendingRecord.js';
 import { closeStandingRefusal, keepStandingRefusal, refusalKeyOf } from './standingRefusals.js';
+import { isDataDoorRecordWrite } from './dataDoorWrite.js';
 import { classifyNavigationTarget, isServerPath } from './navigationTarget.js';
 import { readBrowserTimeZone } from './serverActionHandler.js';
 import { toPredicateRecord, type FieldContainerLike } from '../utils/predicate-record.js';
@@ -1476,20 +1477,21 @@ function declaresSuccessMessage(action: ActionDef): boolean {
 }
 
 /**
- * The advisory warning messages the route answered for an `operation:
- * 'update'` action's write, distinct, in answer order (objectstack#37867).
+ * The advisory warning messages a record write's answer carries, distinct, in
+ * answer order (objectstack#37867).
  *
- * The route's declarative-update answer carries `warnings` when the write
+ * The answer of an `operation: 'update'` action, and of an `api` action on the
+ * data door (objectstack#47745), carries `warnings` when the write
  * tripped a `severity: 'warning'` (or `'info'`) validation rule, in the data
  * door's own element shape (`{ field, code, message, rule?, severity? }`) —
  * the write went through, and the person who clicked owes the rule's words,
  * exactly as a record save shows them (`@object-ui/react`'s
  * `answerWarningLines`, which this package sits below and cannot import).
- * Asked of an update action only: no other action's answer declares the
- * member, so a script's own `warnings` key is never read as one.
+ * Asked of those two only (`ActionRunner.answersRecordWrite`): no other
+ * action's answer declares the member, so a script's own `warnings` key is
+ * never read as one.
  */
-function updateAnswerWarningLines(action: ActionDef, result: ActionResult): string[] {
-  if (!isUpdateOperationAction(action)) return [];
+function writeAnswerWarningLines(result: ActionResult): string[] {
   const payload = readActionPayload(result.data);
   const wire = payload && typeof payload === 'object' ? (payload as { warnings?: unknown }).warnings : undefined;
   if (!Array.isArray(wire)) return [];
@@ -1502,18 +1504,17 @@ function updateAnswerWarningLines(action: ActionDef, result: ActionResult): stri
 }
 
 /**
- * The message a hook on an `operation: 'update'` action's write set for the
- * person who clicked (`ctx.notice` on the server, objectstack#38103), or
- * `undefined` when it set none.
+ * The message a hook on a record write set for the person who clicked
+ * (`ctx.notice` on the server, objectstack#38103), or `undefined` when it set
+ * none.
  *
- * The route's declarative-update answer carries it as `notice` exactly as the
- * data door answers a record save, and a record save's one toast leads with it
+ * The write's answer carries it as `notice` exactly as the data door answers a
+ * record save, and a record save's one toast leads with it
  * (`@object-ui/react`'s `toastRecordSave`, which this package sits below and
- * cannot import): it reports an outcome, never a problem. Asked of an update
- * action only, for the same reason as {@link updateAnswerWarningLines}.
+ * cannot import): it reports an outcome, never a problem. Asked of the same
+ * actions as {@link writeAnswerWarningLines}, for the same reason.
  */
-function updateAnswerNotice(action: ActionDef, result: ActionResult): string | undefined {
-  if (!isUpdateOperationAction(action)) return undefined;
+function writeAnswerNotice(result: ActionResult): string | undefined {
   const payload = readActionPayload(result.data);
   const notice = payload && typeof payload === 'object' ? (payload as { notice?: unknown }).notice : undefined;
   return typeof notice === 'string' && notice.trim() !== '' ? notice : undefined;
@@ -2728,6 +2729,17 @@ export class ActionRunner {
   }
 
   /**
+   * Whether the action's answer is one record write's, whose `warnings` and
+   * `notice` are for the person who clicked: an `operation: 'update'` action's,
+   * or an `api` action's on the data door (objectstack#47745).
+   */
+  private answersRecordWrite(action: ActionDef): boolean {
+    if (isUpdateOperationAction(action)) return true;
+    const { apiBase, origin } = this.buildInterpolationContext(action);
+    return isDataDoorRecordWrite(action, [apiBase, origin]);
+  }
+
+  /**
    * Post-execution: emit toast notifications, handle chaining, callbacks.
    */
   private async handlePostExecution(action: ActionDef, result: ActionResult): Promise<void> {
@@ -2760,12 +2772,13 @@ export class ActionRunner {
       // objectstack#37867 — the warnings the write raised. They ride the
       // success toast, which then takes the warning variant: one toast, as a
       // record save raises one.
-      const warnings = result.success ? updateAnswerWarningLines(action, result) : [];
+      const toldByWrite = result.success && this.answersRecordWrite(action);
+      const warnings = toldByWrite ? writeAnswerWarningLines(result) : [];
       // objectstack#38103 — the notice a hook on the write set leads the same
       // toast's lines; alone it keeps the toast a success (`toastRecordSave`'s
       // rule). The write's stripped fields are not this toast's: the host
       // raises the record save's own stripped-fields toast beside it.
-      const notice = result.success ? updateAnswerNotice(action, result) : undefined;
+      const notice = toldByWrite ? writeAnswerNotice(result) : undefined;
       const lines = notice !== undefined ? [notice, ...warnings] : warnings;
 
       if (result.success && !hasResultDialog && !result.silent
@@ -2784,8 +2797,9 @@ export class ActionRunner {
         // objectstack#40960 — the tone the author declared beside the outcome's
         // sentence (`outcomeSeverity`), else the warning variant a write with
         // warnings takes, else success. The two never meet: the spec refuses
-        // `outcomeSeverity` beside `operation: 'update'`, the one write that
-        // raises warnings. Style only; nothing below reads the tone.
+        // `outcomeSeverity` beside `operation: 'update'`, and the data door's
+        // answer to an `api` action has no `outcome`. Style only; nothing below
+        // reads the tone.
         const tone = declaredOutcomeSeverity(action, result.data)
           ?? (warnings.length > 0 ? 'warning' : 'success');
         this.toastHandler(message, {

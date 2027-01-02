@@ -39,6 +39,7 @@ import { overlayMemberWhere } from './migrations/overlay-index.js';
 import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import {
     ConflictError,
+    assertPlatformRelease,
     assertProtocolCompat,
     isInstalledOrganizationCustomizationPackage,
     organizationCustomizationRefusalError,
@@ -61,7 +62,7 @@ import {
     manifestIdRefusal,
 } from '@objectstack/spec/kernel';
 import { sharedObjectOfCopiedJob } from './protocol-shared-sync-notice.js';
-import { besideOriginal, copiedAppNaming, heldPublicFormSlugs, withoutHeldPublicLinks, type DuplicatePackageNote } from './package-duplicate-notes.js';
+import { besideOriginal, copiedAppNaming, heldPublicFormSlugs, labelledAsSaved, withoutHeldPublicLinks, type DuplicatePackageNote } from './package-duplicate-notes.js';
 import type { FormReadHost } from './protocol-form-reads.js';
 import { flowReferencesOf, permissionSetReferencesOf, planNamespaceRename } from './package-namespace-rename.js';
 import {
@@ -96,6 +97,7 @@ import {
 } from './protocol-bundle-members.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange, type StoredExpressionFillCapture } from './protocol-stored-expression-fill.js';
+import { captureFlowBareAddresses } from './protocol-flow-address-advisory.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { compareAuditInstants, isoFromValidDate } from './protocol-version-tokens.js';
 import {
@@ -768,7 +770,7 @@ export class ProtocolPackageCommitsFacet {
             // a flow that starts by itself switched off. Off the SOURCE body, before
             // the rename: the rename follows an object's name into any text, so a
             // link spelled with it would be noted as an address the source form does
-            // not hold.
+            // not hold. Only the note's label is read after it (`labelledAsSaved`).
             const changed = besideOriginal({ type: row.type, name: newName, body: item });
             // [#39358] A seed is data: its records are copied as stored, and
             // only its `object` and `dependsOn` follow the copied objects
@@ -915,9 +917,12 @@ export class ProtocolPackageCommitsFacet {
                     });
                 }
                 copied.push({ type: row.type, name: newName });
-                if (changed) notes.push(changed.note);
-                if (changed?.note.code === 'job_switched_off') {
-                    switchedOffJobs.push({ note: changed.note, original: { name: row.name, body: item }, body: rewritten });
+                if (changed) {
+                    const note = labelledAsSaved(changed.note, rewritten);
+                    notes.push(note);
+                    if (note.code === 'job_switched_off') {
+                        switchedOffJobs.push({ note, original: { name: row.name, body: item }, body: rewritten });
+                    }
                 }
             } catch (e: any) {
                 // [#8333 · P10] `failed[].error` is copy-response DATA.
@@ -1151,6 +1156,7 @@ export class ProtocolPackageCommitsFacet {
         // 5. The handshake `installPackage` asks too — asked here so a refusal
         //    precedes the base.
         assertProtocolCompat(declared.data.manifest);
+        assertPlatformRelease(declared.data.manifest);
 
         // 6. A NEW base, under a namespace nobody owns.
         const registry: any = (host.engine as any).registry;
@@ -1537,7 +1543,9 @@ export class ProtocolPackageCommitsFacet {
      *   other item keeps its newest-first place. A restore whose body
      *   a judge refused is asked again once the revert has changed another
      *   row ({@link revertWalk}): a view that names a field again is judged
-     *   with the object that holds the field back in place.
+     *   with the object that holds the field back in place. So is a removal
+     *   refused because something still holds the item: what holds it can be of
+     *   the same commit.
      * - **The hold** ({@link editedViewsNotPutBack}, ADR-0067 D3): a `form`
      *   item is taken back only once every `view` row the commit edited stands
      *   again. While one is in `failed[]`, the form goes into `failed[]` too,
@@ -1562,7 +1570,7 @@ export class ProtocolPackageCommitsFacet {
      *   can lift is not asked about: `'keep'` keeps it (`kept[]`), otherwise its
      *   refusal is in `failed[]`. The items of one revert are still not one transaction.
      */
-    static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'facade' | 'receiptVersion' | 'storedOverlayEntries' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'permissionSetNameCollisionRefusal' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
+    static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'facade' | 'getServicesRegistry' | 'receiptVersion' | 'storedOverlayEntries' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'permissionSetNameCollisionRefusal' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
             commitId: string;
             /**
              * The package the commit must belong to (ADR-0067): a commit of any
@@ -1649,6 +1657,8 @@ export class ProtocolPackageCommitsFacet {
         const storedExpressions = new Map<string, StoredExpressionFillCapture>();
         const storageRefusedObjects = new Set<string>();
         const advisories: RuntimeAuthoringIssue[] = [];
+        // [#44414] Which of the commit's flows answer at their bare address, as served before the revert.
+        const flowAddresses = captureFlowBareAddresses(host.engine, items.flatMap((it) => (singularPlanType(it) === 'flow' ? [it.name] : [])));
 
         // Reverse apply order so artifacts that depend on others (e.g. a view on
         // a new object) are removed before the thing they reference; every
@@ -2009,8 +2019,8 @@ export class ProtocolPackageCommitsFacet {
                         failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
                         continue;
                     }
-                    // …and a position or permission set people still hold is not
-                    // removed, as the delete door refuses it (`protocol-held-name.ts`).
+                    // …and a position or permission set people still hold, or a
+                    // datasource with objects on it, is not removed, as the delete door refuses it (`protocol-held-name.ts`).
                     const heldName = current ? await heldNameDeleteRefusal(host, {
                         singularType: singularPlanType(it), name: it.name, packageId: commitPackageId,
                         stillShipped: host.isArtifactBacked(it.type, it.name)
@@ -2018,7 +2028,8 @@ export class ProtocolPackageCommitsFacet {
                         ...(request.actor ? { actor: request.actor } : {}),
                     }) : undefined;
                     if (heldName) {
-                        failed.push({ type: it.type, name: it.name, error: heldName.message, code: heldName.code });
+                        // What holds it can be of this commit, and not taken back yet.
+                        refusedForNow(it, { type: it.type, name: it.name, error: heldName.message, code: heldName.code });
                         continue;
                     }
                     // Created by this commit → soft-remove (metadata only; table stays).
@@ -2521,6 +2532,7 @@ export class ProtocolPackageCommitsFacet {
         for (const capture of storedExpressions.values()) {
             advisories.push(...await fillStoredExpressionChange(capture, { storageRefused: storageRefusedObjects.has(capture.object) }));
         }
+        advisories.push(...flowAddresses.ended([]).map(({ issue }) => issue));
 
         return {
             // [ADR-0067 D3] A revert that kept every item changed since, with nothing else to revert, did what was asked.
@@ -3075,6 +3087,8 @@ export class ProtocolPackageCommitsFacet {
             // restored body goes live: what the fill below diffs against, as
             // the save door captures before its own write-through.
             const storedExpressions = captureStoredExpressionChange(host.engine, singularType, request.name);
+            // [#44414] Whether the flow answers at its bare address, as served before the restore.
+            const flowAddress = captureFlowBareAddresses(host.engine, singularType === 'flow' ? [request.name] : []);
             await host.applyRegistryWriteThrough({
                 type: singularType,
                 name: request.name,
@@ -3152,6 +3166,7 @@ export class ProtocolPackageCommitsFacet {
             // reported per field on the same omitted-when-empty `advisories`.
             // After the event, before the answer, as the save door orders it.
             advisories.push(...await fillStoredExpressionChange(storedExpressions, { storageRefused: storageRefused !== undefined }));
+            advisories.push(...flowAddress.ended([]).map(({ issue }) => issue));
             return {
                 success: true,
                 // [#21207] Keyed, never the stored content hash (`receiptVersion`).

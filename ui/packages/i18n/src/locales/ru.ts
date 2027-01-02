@@ -1640,7 +1640,7 @@ const ru = {
     related: "Связанные",
     relatedRecords: "{{count}} записей",
     relatedRecordOne: "{{count}} запись",
-    noRelatedRecords: "Связанные записи не найдены",
+    noRelatedRecords: "Нет доступных вам записей",
     loading: "Загрузка…",
     copyToClipboard: "Копировать в буфер обмена",
     copied: "Скопировано!",
@@ -3176,6 +3176,7 @@ const ru = {
       none: 'У этого человека нет записей, которые вы можете читать.',
       summary: 'Записей, которые вы можете читать: {{total}}; владелец — {{owned}}, назначено — {{assigned}}.',
       row: '{{object}} · {{field}}',
+      approvals: 'Запросы на согласование, ожидающие этого человека',
       notTransferable: 'Поле содержит нескольких человек, поэтому его нельзя передать здесь.',
       ownerKept: 'Не передаётся: этот объект сохраняет владельца каждой записи («Сменить владельца» для него отключено).',
       truncated: 'Подсчитаны не все пользовательские поля; записей может быть больше.',
@@ -4719,7 +4720,7 @@ const ru = {
     yourApps: "Ваши приложения",
     showMoreApps: "Ещё",
     showLess: "Свернуть",
-    continueEmpty: "Открытые вами элементы появятся здесь.",
+    continueEmpty: "Открытые вами записи появятся здесь.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -6711,7 +6712,7 @@ const ru = {
     alreadySubmitted: 'Предыдущая отправка выполнена. Поток перешёл к этому шагу.',
     noLongerWaiting: 'Возможно, этот шаг уже обработан. Закройте диалог и проверьте запись, прежде чем повторить попытку.',
     answerNotUsed: 'Поток продолжился, но введённые здесь данные не использованы.',
-    recordsNotCreated: 'Не создано записей: {{refused}} из {{total}}',
+    recordsNotCreated: 'Не создано записей ({{object}}): {{refused}} из {{total}}',
     firstRefusedRecord: 'Первая: {{reason}}',
     savedRecordHidden: 'Запись сохранена, но у вас нет к ней доступа, поэтому поток не может продолжиться. Обратитесь к администратору.',
     invalidScreenInput: 'Некоторые значения на этом шаге не приняты. Проверьте их и повторите попытку.',

@@ -259,7 +259,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "有効期限",
-        help: "設定すると、このタイムスタンプ以降は resolveToken が null を返します"
+        help: "この日時になると、リンクは使えなくなります。空の場合は期限がありません。"
       },
       email_allowlist: {
         label: "メール許可リスト",
@@ -290,11 +290,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "最終使用日時",
-        help: "resolveToken によって記録されます。ダッシュボードでアクティブなリンクを強調表示するために使用されます"
+        help: "このリンクで共有内容が最後に閲覧された日時。一度も使われていない場合は空です。"
       },
       use_count: {
         label: "使用回数",
-        help: "解決が成功するたびに resolveToken によって加算されます"
+        help: "このリンクで共有内容が閲覧された回数。"
       }
     },
     _views: {
@@ -335,6 +335,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           title: "キューはまだありません",
           message: "キューは、入ってくる仕事を分担する人のグループです。レコードは、メンバーの誰かが引き受けるまでキューで待機します。キューを作成してから、メンバーを追加してください。"
         }
+      }
+    },
+    _actions: {
+      open_all_members: {
+        label: "すべてのメンバー"
       }
     },
     _validations: {

@@ -96,7 +96,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       ref: {
         label: "Référence des identifiants",
-        help: "Le nom des identifiants indiqué par une instance de connecteur (`auth.credentialRef`), exactement comme il est écrit."
+        help: "Le nom des identifiants indiqué par une instance de connecteur, exactement comme il est écrit."
       },
       value: {
         label: "Valeur",
@@ -347,15 +347,20 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Résultat",
-        help: "Ce qu’est devenu le lancement. « Réussi » : c’est fait, et une relance simple ne le refait pas. « Échec » : le flux a rencontré une erreur, et une relance l’exécute à nouveau. Un échec ultérieur ne remplace pas « Réussi ». Un flux lié à la date des enregistrements a ses propres lignes pour chaque enregistrement. Vide signifie qu’aucun résultat n’est noté : l’exécution est encore en cours, elle a été interrompue, son résultat n’a pas pu être enregistré, ou la ligne a été écrite par une version antérieure. Une relance simple exécute alors à nouveau un flux planifié, mais un enregistrement d’un flux lié à une date seulement si on la force.",
+        help: "Ce qu’est devenu le lancement. « En attente » : l’exécution est en pause, et aucune autre n’est lancée avant qu’elle se termine. « Réussi » : c’est fait, et une relance simple ne le refait pas. « Échec » : le flux a rencontré une erreur, tout de suite ou après une pause, et une relance l’exécute à nouveau. Un échec ultérieur ne remplace pas « Réussi ». Un flux lié à la date des enregistrements a ses propres lignes pour chaque enregistrement. Vide signifie qu’aucun résultat n’est noté : l’exécution est encore en cours, elle a été interrompue, son résultat n’a pas pu être enregistré, ou la ligne a été écrite par une version antérieure. Une relance simple exécute alors à nouveau un flux planifié, mais un enregistrement d’un flux lié à une date seulement si on la force.",
         options: {
+          waiting: "En attente",
           succeeded: "Réussi",
           failed: "Échec"
         }
       },
       settled_at: {
         label: "Résultat noté le",
-        help: "Date à laquelle le résultat a été noté, juste après le retour du flux lancé. Vide tant que « Résultat » est vide."
+        help: "Date à laquelle le résultat a été noté : dès que l’exécution lancée ici s’est mise en pause ou s’est terminée. Vide tant que « Résultat » est vide."
+      },
+      paused_run_id: {
+        label: "Exécution en pause",
+        help: "L’exécution qui attend. Si elle échoue plus tard, elle reste ici jusqu’à ce que la prochaine exécution de la tâche de ce flux ait signalé l’échec. Vide dans les autres cas."
       },
       created_at: {
         label: "Créé le"
@@ -402,7 +407,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       source_kind: {
         label: "Type de source",
-        help: "La source déclarée par le mappage : « Connecteur » (`connectorSource`) ou « Source de données » (`datasourceSource`). Vide si la synchronisation a été refusée avant la lecture du mappage.",
+        help: "La source déclarée par le mappage : « Connecteur » ou « Source de données ». Vide si la synchronisation a été refusée avant la lecture du mappage.",
         options: {
           connector: "Connecteur",
           datasource: "Source de données"
@@ -438,7 +443,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Statut",
-        help: "« Terminée » : toutes les lignes lues ont été écrites, et aucune ligne refusée auparavant ne reste en attente. « Dégradée » : la synchronisation est allée au bout, mais des lignes ont été refusées à l’écriture (voir « Refusées ») ou des lignes refusées auparavant ne sont toujours pas écrites (voir « Nombre de lignes toujours non écrites »), ou la réponse d’un connecteur ne contenait rien à l’emplacement `paging.nextPath` du mappage : la source a peut-être d’autres enregistrements, non lus. « Échec » : la synchronisation a été refusée ou s’est arrêtée (voir « Motif de l’échec »).",
+        help: "« Terminée » : toutes les lignes lues ont été écrites, et aucune ligne refusée auparavant ne reste en attente. « Dégradée » : la synchronisation est allée au bout, mais des lignes ont été refusées à l’écriture (voir « Refusées ») ou des lignes refusées auparavant ne sont toujours pas écrites (voir « Nombre de lignes toujours non écrites »), ou la réponse d’un connecteur ne contenait rien à l’emplacement que le mappage indique pour la page suivante : la source a peut-être d’autres enregistrements, non lus. « Échec » : la synchronisation a été refusée ou s’est arrêtée (voir « Motif de l’échec »).",
         options: {
           running: "En cours",
           completed: "Terminée",
@@ -476,7 +481,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "Marquées supprimées",
-        help: "Les lignes que cette synchronisation a marquées comme supprimées à la source : absentes d’une lecture complète menée à son terme, ou portant la valeur `deletedField` de la source."
+        help: "Les lignes que cette synchronisation a marquées comme supprimées à la source : absentes d’une lecture complète menée à son terme, ou portant la marque de suppression de la source."
       },
       cleared_deleted_count: {
         label: "Marques retirées",
@@ -484,7 +489,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       deletes: {
         label: "Traitement des suppressions",
-        help: "Ce que la synchronisation a fait des lignes supprimées à la source. `judged` : une lecture complète, menée à son terme, a marqué toutes les lignes non lues. `by deletedField` : une synchronisation incrémentielle a marqué les lignes d’après le champ `deletedField` de la source. `ignored` : les suppressions sont ignorées (`deletePolicy: 'ignore'`). `unjudged, …` : pas de jugement, suivi de la raison pour laquelle une synchronisation complète n’a pas marqué les lignes absentes : `null watermark` (des lignes ont un champ de position vide), `no paging declared` (aucune pagination déclarée), `next page marker not found` (la réponse ne contenait rien à l’emplacement `paging.nextPath`, le chemin est peut-être mal écrit) ou `rows refused` (des lignes ont été refusées) ; dans les enregistrements antérieurs à la lecture de toutes les pages par les connecteurs, aussi `pages not followed` (pages suivantes non lues). `unjudged, deletedField not seen` : `deletedField` est déclaré, mais aucune ligne lue ne le contenait, et toutes sont donc considérées comme non supprimées (si une synchronisation complète relève aussi d’une des raisons ci-dessus, c’est cette raison qui est notée). C’est normal pour une source qui n’envoie cette marque que sur les lignes supprimées. Sinon, la source a peut-être retiré le champ, surtout si « Marques retirées » n’est pas à 0. Vide si la synchronisation a échoué, et pour un connecteur dont l’objet cible n’a pas de colonnes de provenance : les suppressions ne sont alors pas jugées."
+        help: "Ce que la synchronisation a fait des lignes supprimées à la source. `judged` : une lecture complète, menée à son terme, a marqué toutes les lignes non lues. `by deletedField` : une synchronisation incrémentielle a marqué les lignes d’après la marque de suppression de la source. `ignored` : les suppressions sont ignorées. `unjudged, …` : pas de jugement, suivi de la raison pour laquelle une synchronisation complète n’a pas marqué les lignes absentes : `null watermark` (des lignes ont un champ de position vide), `no paging declared` (aucune pagination déclarée), `next page marker not found` (la réponse ne contenait rien à l’emplacement que le mappage indique pour la page suivante, le chemin est peut-être mal écrit) ou `rows refused` (des lignes ont été refusées) ; dans les enregistrements antérieurs à la lecture de toutes les pages par les connecteurs, aussi `pages not followed` (pages suivantes non lues). `unjudged, deletedField not seen` : le mappage indique un champ pour la marque de suppression, mais aucune ligne lue ne le contenait, et toutes sont donc considérées comme non supprimées (si une synchronisation complète relève aussi d’une des raisons ci-dessus, c’est cette raison qui est notée). C’est normal pour une source qui n’envoie cette marque que sur les lignes supprimées. Sinon, la source a peut-être retiré le champ, surtout si « Marques retirées » n’est pas à 0. Vide si la synchronisation a échoué, et pour un connecteur dont l’objet cible n’a pas de colonnes de provenance : les suppressions ne sont alors pas jugées."
       },
       skipped_null_watermark: {
         label: "Ignorées (champ de position vide)",
@@ -492,11 +497,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       refused_rows: {
         label: "Lignes refusées",
-        help: "Les 50 premières lignes refusées par cette synchronisation, chacune avec sa clé dans la source, le code du motif et le champ ; le total est dans « Refusées ». La clé est la valeur `upsertKey` de la ligne et peut être une donnée personnelle : seuls les administrateurs la voient. Vide si aucune ligne n’a été refusée."
+        help: "Les 50 premières lignes refusées par cette synchronisation, chacune avec sa clé dans la source, le code du motif et le champ ; le total est dans « Refusées ». La clé est la valeur par laquelle le mappage reconnaît les lignes et peut être une donnée personnelle : seuls les administrateurs la voient. Vide si aucune ligne n’a été refusée."
       },
       open_refused_rows: {
         label: "Lignes toujours non écrites",
-        help: "Les lignes refusées par cette synchronisation ou une précédente et qu’aucune n’a écrites depuis, 200 au plus, chacune avec sa clé dans la source, le code du motif, le champ, ainsi que l’exécution et l’heure du dernier refus ; `more: true` signifie qu’il y en avait d’autres. Conservées seulement sur l’exécution qui détient la position de lecture. Une ligne sort de la liste quand une synchronisation l’écrit, ou quand une synchronisation complète se termine sans la refuser. Pour une ligne supprimée à la source ou sans clé, seule la seconde voie existe. Si une `connectorSource` ne déclare pas de `paging`, une synchronisation complète ne retire que les lignes qu’elle a écrites. Une clé peut être une donnée personnelle : seuls les administrateurs la voient."
+        help: "Les lignes refusées par cette synchronisation ou une précédente et qu’aucune n’a écrites depuis, 200 au plus, chacune avec sa clé dans la source, le code du motif, le champ, ainsi que l’exécution et l’heure du dernier refus ; `more: true` signifie qu’il y en avait d’autres. Conservées seulement sur l’exécution qui détient la position de lecture. Une ligne sort de la liste quand une synchronisation l’écrit, ou quand une synchronisation complète se termine sans la refuser. Pour une ligne supprimée à la source ou sans clé, seule la seconde voie existe. Si un connecteur ne déclare pas de pagination, une synchronisation complète ne retire que les lignes qu’elle a écrites. Une clé peut être une donnée personnelle : seuls les administrateurs la voient."
       },
       open_refused_count: {
         label: "Nombre de lignes toujours non écrites",
@@ -504,15 +509,15 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "Contrôle des champs de la source",
-        help: "Indique si la synchronisation a vérifié que la source a encore tous les champs lus par le mappage. `judged` : ils sont tous là. `unjudged, …` : pas de jugement, suivi de la raison : `incremental pull` (un connecteur n’a lu que les changements, et la source ne déclare pas la structure de sa réponse), `no rows read` (aucune ligne lue) ou `columns not readable` (ni la lecture ni l’examen de la structure par le pilote n’ont permis de le dire). Quand les champs de la source peuvent être vérifiés, celui de `deletedField` l’est aussi. Vide si la synchronisation a échoué ; s’il manque un champ, elle échoue et « Motif de l’échec » l’indique."
+        help: "Indique si la synchronisation a vérifié que la source a encore tous les champs lus par le mappage. `judged` : ils sont tous là. `unjudged, …` : pas de jugement, suivi de la raison : `incremental pull` (un connecteur n’a lu que les changements, et la source ne déclare pas la structure de sa réponse), `no rows read` (aucune ligne lue) ou `columns not readable` (ni la lecture ni l’examen de la structure par le pilote n’ont permis de le dire). Quand les champs de la source peuvent être vérifiés, celui qui porte la marque de suppression l’est aussi. Vide si la synchronisation a échoué ; s’il manque un champ, elle échoue et « Motif de l’échec » l’indique."
       },
       watermark_field: {
         label: "Champ de position",
-        help: "Le champ dont la position de lecture est une valeur : `datasourceSource.watermark.field`, ou le champ cible où est copié le `watermark` d’un connecteur."
+        help: "Le champ dont la position de lecture est une valeur : le champ de la source de données que le mappage indique comme position, ou le champ cible où est copiée la position d’un connecteur."
       },
       watermark_from: {
         label: "Lecture à partir de",
-        help: "Où la lecture a commencé : à la position laissée par la dernière exécution qui en a enregistré une, moins l’étendue que le mappage déclare à relire (`rereadSeconds` ou `rereadAmount`), le cas échéant. S’il n’y en a pas, une source de données commence à `watermark.start` (toujours, avec `full: true`), et un connecteur lit depuis le début de la source, ce champ restant vide. Une date et heure ISO, une date ISO, un nombre, ou le texte du champ cible d’un connecteur."
+        help: "Où la lecture a commencé : à la position laissée par la dernière exécution qui en a enregistré une, moins l’étendue que le mappage déclare à relire, le cas échéant. S’il n’y en a pas, une source de données commence à la valeur de départ indiquée par le mappage (toujours, s’il demande une lecture complète à chaque fois), et un connecteur lit depuis le début de la source, ce champ restant vide. Une date et heure ISO, une date ISO, un nombre, ou le texte du champ cible d’un connecteur."
       },
       watermark_committed: {
         label: "Position de lecture enregistrée",
@@ -528,7 +533,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       degraded_reason: {
         label: "Motif de l’état dégradé",
-        help: "Pourquoi la synchronisation s’est terminée en `degraded` : combien de lignes elle a refusées, combien de lignes refusées ne sont toujours pas écrites, ou le `paging.nextPath` où la réponse de la source ne contenait rien. Vide pour tout autre statut, et pour une exécution enregistrée avant l’ajout de ce champ."
+        help: "Pourquoi la synchronisation s’est terminée en `degraded` : combien de lignes elle a refusées, combien de lignes refusées ne sont toujours pas écrites, ou l’emplacement de la page suivante où la réponse de la source ne contenait rien. Vide pour tout autre statut, et pour une exécution enregistrée avant l’ajout de ce champ."
       },
       failure_reason: {
         label: "Motif de l’échec",

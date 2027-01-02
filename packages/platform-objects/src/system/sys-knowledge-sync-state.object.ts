@@ -112,7 +112,7 @@ export const SysKnowledgeSyncState = ObjectSchema.create({
       maxLength: 255,
       searchable: true,
       group: 'Source',
-      description: 'The source as callers name it: NAMESPACE-NAME for a package\'s source, the bare name otherwise.',
+      description: "The source's name: what to enter where a knowledge source is asked for, such as on a search term.",
     }),
 
     source_label: Field.text({

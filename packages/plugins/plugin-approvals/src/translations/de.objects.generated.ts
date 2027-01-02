@@ -33,7 +33,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "Quelle",
-        help: "Herkunft der Anfrage — `flow:<flowName|nodeId>` bei knotengesteuerten Genehmigungen"
+        help: "Woher die Anfrage kommt: `flow:`, gefolgt vom Namen des Flows oder, wenn dieser nicht bekannt ist, von der ID des Knotens."
       },
       process_package: {
         label: "Quell-App",
@@ -128,6 +128,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       unjudged_since: {
         label: "Nicht beurteilt seit",
         help: "Wann diese Anfrage entschieden wurde, solange noch nicht beurteilt ist, was auf die Entscheidung folgt."
+      },
+      resubmitting_since: {
+        label: "Wird erneut eingereicht seit",
+        help: "Zeitpunkt, zu dem der Einreicher diese zur Überarbeitung zurückgegebene Anfrage erneut eingereicht hat, solange die nächste Runde noch nicht geöffnet ist."
       },
       node_config_json: {
         label: "Knotenkonfiguration",

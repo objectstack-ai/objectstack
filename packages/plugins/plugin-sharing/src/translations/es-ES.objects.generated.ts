@@ -259,7 +259,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Caduca el",
-        help: "Cuando se establece, resolveToken devuelve null después de esta marca de tiempo"
+        help: "A partir de este momento el enlace deja de funcionar. Vacío significa que no caduca."
       },
       email_allowlist: {
         label: "Lista de correos permitidos",
@@ -290,11 +290,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "Último uso el",
-        help: "Lo registra resolveToken; el panel lo usa para resaltar los enlaces activos"
+        help: "Última vez que se vio el contenido compartido con este enlace. Vacío si nunca se ha usado."
       },
       use_count: {
         label: "Número de usos",
-        help: "Lo incrementa resolveToken en cada resolución correcta"
+        help: "Cuántas veces se ha visto el contenido compartido con este enlace."
       }
     },
     _views: {
@@ -335,6 +335,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           title: "Aún no hay colas",
           message: "Una cola es un grupo de personas que se reparten el trabajo entrante: un registro espera en la cola hasta que una de ellas lo toma. Cree una cola y después añada sus miembros."
         }
+      }
+    },
+    _actions: {
+      open_all_members: {
+        label: "Todos los miembros"
       }
     },
     _validations: {

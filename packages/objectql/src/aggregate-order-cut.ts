@@ -54,6 +54,15 @@
  * for the first group alone and takes the count from it: zero rows, and the
  * true number of groups.
  *
+ * ## Beside a `having`
+ *
+ * [#47176] The statement applies the `having` to the groups before it orders,
+ * cuts and counts them, so all three are of the groups it keeps
+ * (`aggregate-having-plan.ts` says which conditions, `sql-driver-aggregate-having.ts`
+ * of `driver-sql` compiles them). One it does not apply is not served: the
+ * engine applies such a `having` AFTER the driver answers (`having-filter.ts`),
+ * and a cut in the statement would cut before it.
+ *
  * ## Refused, or declined to a caller that asked — never approximated
  *
  * Prime Directive 5 (ruling record 6888468549): only a driver that compiles the
@@ -62,10 +71,9 @@
  * the Turso driver — is not served, and neither is an aggregate the engine
  * would compute in memory (a date bucket the driver does not compile, a
  * reference zone it does not bucket, a measure filter it does not evaluate),
- * an aggregate with a `having` (applied by the engine AFTER the driver, so a
- * cut in the statement would cut before it), or a relation group join. The
- * engine never orders or cuts the groups itself: no in-process sort and no
- * slower path exist here.
+ * an aggregate whose `having` the statement does not apply, or a relation group
+ * join. The engine never orders or cuts the groups itself: no in-process sort
+ * and no slower path exist here.
  *
  * What "not served" answers is the caller's choice. By default the request is
  * refused `INVALID_QUERY` / 400 before anything is read — the answer
@@ -80,6 +88,7 @@
  */
 
 import { StandardErrorCode } from '@objectstack/spec/api';
+import type { AggregateGroupCondition } from './aggregate-having-plan.js';
 import { driverNameOf } from './relation-semi-join.js';
 
 /**
@@ -133,7 +142,7 @@ export interface AggregateOrderKey {
 /** What the engine did with an {@link AggregateOrderCutRequest}: set only once the driver answered it. */
 export interface AggregateOrderCutOutcome {
   readonly kind: 'served';
-  /** How many groups the statement formed before the cut. */
+  /** How many groups there were before the cut: those the statement formed, less those its `having` dropped. */
   readonly totalGroups: number;
 }
 
@@ -196,6 +205,8 @@ export interface DriverAggregateOrderCut {
   }>;
   readonly limit?: number;
   readonly offset?: number;
+  /** [#47176] The groups to keep before the order, the cut and the count; absent = all. */
+  readonly having?: AggregateGroupCondition;
   /** The column to answer the pre-cut group count under, on every row. */
   readonly totalGroupsColumn: string;
 }
@@ -346,7 +357,8 @@ export function aggregateOrderCutRefusal(
     readonly driver: { readonly name?: unknown; readonly aggregate?: unknown } | undefined;
     /** The aggregate is answered by the driver's own statement (no in-memory tier). */
     readonly nativeAggregate: boolean;
-    readonly hasHaving: boolean;
+    /** Why the statement does not apply the read's `having` (`planAggregateHaving`); absent when it does, or there is none. */
+    readonly havingNotApplied?: string;
     readonly hasRelationGroup: boolean;
   },
 ): Error | undefined {
@@ -367,10 +379,11 @@ export function aggregateOrderCutRefusal(
       + `them with one (MySQL has them from 8.0, MariaDB from 10.2). Ask without ${asked}, or upgrade the server.`,
     );
   }
-  if (facts.hasHaving) {
+  if (facts.havingNotApplied !== undefined) {
     return refuse(
-      '`having` is applied after the driver answers, so a cut in the statement would cut before it. Ask without '
-      + `\`having\`, or without ${asked}.`,
+      `the statement that orders and cuts groups does not apply this \`having\`: ${facts.havingNotApplied}. It compares `
+      + 'number columns of the row with numbers, and tests any column for a value. Put a condition on a grouped field in '
+      + `\`where\`, or ask without ${asked}.`,
     );
   }
   if (facts.hasRelationGroup) {
@@ -421,6 +434,7 @@ export function aggregateOrderCutDirective(
   request: AggregateOrderCutRequest,
   groupColumns: readonly string[],
   optionCodes?: ReadonlyMap<string, readonly string[]>,
+  having?: AggregateGroupCondition,
 ): DriverAggregateOrderCut {
   const named = new Set(request.orderBy.filter((k) => k.rank === undefined).map((k) => k.field));
   return {
@@ -435,6 +449,7 @@ export function aggregateOrderCutDirective(
     ],
     ...(request.limit !== undefined ? { limit: request.limit } : {}),
     ...(request.offset !== undefined && request.offset > 0 ? { offset: request.offset } : {}),
+    ...(having !== undefined ? { having } : {}),
     totalGroupsColumn: AGGREGATE_TOTAL_GROUPS_COLUMN,
   };
 }

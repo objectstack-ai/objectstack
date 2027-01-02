@@ -114,6 +114,33 @@ deployment.
 `{{PM}} run build` prints a notice when the local dev database holds such a
 customization.
 
+## An app that people adjust in Studio goes in `packages/`
+
+A **syncable package** is a small app that an agent writes as files, in
+`packages/<package id>/`, and that people go on changing in Studio. It lives in the
+server's database, so Studio can change all of it, and `npx os sync` keeps the two in
+step: it brings what was changed in Studio into the files, then sends what was changed in
+the files and publishes it. Use it for a new app of that kind. Everything else stays in
+`src/`.
+
+- **Run `npx os sync` before you change a file in `packages/`, and again when you are
+  done.** It needs `{{PM}} run dev` to be running, and no address or sign-in.
+- **When it exits `1`, do what it says and run it again.** A file with git's conflict
+  marks holds both versions of a place: write what both sides changed, then delete the
+  marks.
+- **Leave to a person what it leaves to a person**, such as `--allow-data-loss`, where
+  records would lose data, and files that went back to an older version with git, where a
+  change that somebody made in Studio would be undone.
+- **Commit the files after a sync.** A new clone tells from the commits what was synced.
+- `npx os generate package com.example.leave --object request` starts a package, and
+  `npx os generate TYPE NAME --package com.example.leave` adds a file to it.
+  `{{PM}} run validate` checks the files.
+- `{{PM}} run build` leaves `packages/` out. `npx os push com.example.leave --url URL`
+  sends a package to a deployment.
+
+What the files may hold, and what each stop means, is in
+[Syncable packages](https://objectstack.ai/docs/deployment/syncable-packages).
+
 ## AI Skills
 
 This project uses the ObjectStack skills catalog from the `@objectstack/skills`

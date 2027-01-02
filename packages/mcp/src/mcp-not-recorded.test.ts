@@ -35,7 +35,7 @@ import {
   type ObjectSchemaMaskCase,
 } from '@objectstack/metadata-core/testing';
 import { MCPServerRuntime } from './mcp-server-runtime.js';
-import { registerObjectTools, type McpDataBridge } from './mcp-http-tools.js';
+import { registerObjectTools, VISIBLE_ONLY_SENTENCE, type McpDataBridge } from './mcp-http-tools.js';
 import { createStdioDataBridge } from './stdio-data-bridge.js';
 
 const OBJECT = 'crm_deal';
@@ -117,7 +117,8 @@ async function callTool(bridge: McpDataBridge, name: string, args: Record<string
 /** The members beside the refusal, as their own JSON text: what CONTROL compares byte for byte. */
 const membersText = (payload: any) => JSON.stringify({ notRecorded: payload.notRecorded, ifNotRecorded: payload.ifNotRecorded });
 
-const EN = /^What notRecorded names is not recorded here, so nothing was read: tell the user this data is not recorded/;
+/** [#47686] The schema cannot tell hidden from absent, so the sentence says it may be hidden and never that it is not recorded. */
+const EN = /^You cannot see what notRecorded names here, so nothing was read: .*may be hidden from you, never that it is not recorded\./;
 
 describe('[#35138] record reads: an object the caller\'s schema does not show', () => {
   const bridge = () => makeBridge({ served: { [OBJECT]: SERVED_FIELDS }, throws: OBJECT_NOT_FOUND });
@@ -265,9 +266,9 @@ describe('[#35138] ifNotRecorded is written in the caller\'s locale', () => {
       .payload.ifNotRecorded as string;
 
   it('a zh caller is answered the zh sentence; Traditional, Japanese and an unwritten language take their rung', async () => {
-    expect(await sentenceFor(async () => ['zh-CN'])).toMatch(/^notRecorded 所列的内容在这里没有记录/);
-    expect(await sentenceFor(async () => ['zh-TW'])).toMatch(/^notRecorded 所列的內容在這裡沒有記錄/);
-    expect(await sentenceFor(async () => ['fr-FR', 'ja-JP'])).toMatch(/^notRecorded に挙げたものはここに記録されていない/);
+    expect(await sentenceFor(async () => ['zh-CN'])).toMatch(/^你在这里看不到 notRecorded 所列的内容.*可能对你隐藏，不要说它没有记录/);
+    expect(await sentenceFor(async () => ['zh-TW'])).toMatch(/^你在這裡看不到 notRecorded 所列的內容.*可能對你隱藏，不要說它沒有記錄/);
+    expect(await sentenceFor(async () => ['fr-FR', 'ja-JP'])).toMatch(/^notRecorded に挙げたものはここでは見えない.*記録されていないとは言わず/);
     expect(await sentenceFor(async () => ['fr-FR'])).toMatch(EN);
   });
 
@@ -621,6 +622,43 @@ async function toolDescriptions(bridge: McpDataBridge): Promise<Record<string, s
   return Object.fromEntries(json.result.tools.map((t: { name: string; description: string }) => [t.name, t.description]));
 }
 
+/**
+ * [#47686] A schema that lists fewer fields than the object has is read as the
+ * whole object unless the door says otherwise: a stock clerk was told that the
+ * company does not record its cost prices. The sentence is fixed (ruling record
+ * 6977609191): it is the same for a caller with hidden fields and for one
+ * without, so it is no sign that something is hidden.
+ */
+describe('[#47686] what is missing may be hidden, in one fixed sentence for every caller', () => {
+  const FULL = makeBridge({ served: { [OBJECT]: SERVED_FIELDS, crm_cost: ['price'] } });
+  const MASKED = makeBridge({ served: { [OBJECT]: ['subject'] } });
+
+  it('describe_object\'s description and the initialize text carry it, byte for byte the same with and without hidden fields', async () => {
+    const texts = [];
+    for (const bridge of [FULL, MASKED]) {
+      const runtime = new MCPServerRuntime({ name: 't', version: '1.0.0' });
+      const body = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'c', version: '0' } } };
+      const res = await runtime.handleHttpRequest(new Request('http://localhost/api/v1/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify(body),
+      }), { bridge, parsedBody: body });
+      const instructions = ((await res.json()) as { result: { instructions: string } }).result.instructions;
+      const description = (await toolDescriptions(bridge)).describe_object;
+      for (const text of [instructions, description]) expect(text.split(VISIBLE_ONLY_SENTENCE)).toHaveLength(2);
+      texts.push({ instructions, description });
+    }
+    expect(texts[1]).toEqual(texts[0]);
+  });
+
+  it('a describe_object answer holds the shown fields alone: no member says that others exist', async () => {
+    const [full, masked] = [await callTool(FULL, 'describe_object', { objectName: OBJECT }), await callTool(MASKED, 'describe_object', { objectName: OBJECT })];
+    expect(Object.keys(masked.payload)).toEqual(Object.keys(full.payload));
+    expect(masked.payload.fields.map((f: { name: string }) => f.name)).toEqual(['subject']);
+    for (const hidden of SERVED_FIELDS.slice(1)) expect(mentions(masked.text, hidden)).toBe(false);
+  });
+});
+
 describe('[#35429] the record read tools say up front what notRecorded means, and never name the search companion', () => {
   it.each(['query_records', 'aggregate_records', 'get_record'])(
     '%s\'s description names notRecorded and ifNotRecorded, and says never to report 0 or empty for it',
@@ -769,7 +807,7 @@ describe('[#42105] a forbidden record read never says the data is not recorded',
     expect(Object.keys(get.payload)).toEqual(['error']);
   });
 
-  it('CONTROL: a field that does not exist, refused as such, is still answered not recorded', async () => {
+  it('CONTROL: a field that does not exist, refused as such, still carries notRecorded', async () => {
     const answer = await callTool(
       employeeBridge(MEMBER_SERVED, MEMBER_SERVED, () => INVALID_FIELD('salery')),
       'aggregate_records',

@@ -15,13 +15,13 @@
 | Event | When It Fires | Use Cases |
 |:-|:-|:-|
 | `beforeFind` | Before any read — `find` **and** `findOne` | Filter queries by user context, log access |
-| `afterFind` | After any read | Transform results, enrich data |
+| `afterFind` | After any read | Enrich results |
 | `beforeInsert` | Before creating a record | Set defaults, validate, normalize |
-| `afterInsert` | After creating a record | Send notifications, create related records |
+| `afterInsert` | After creating a record | Create related records |
 | `beforeUpdate` | Before updating a record (single **or** bulk `multi:true`) | Validate changes, check permissions |
-| `afterUpdate` | After updating a record | Trigger workflows, sync external systems |
-| `beforeDelete` | Before deleting a record (single **or** bulk `multi:true`) | Check dependencies, prevent deletion |
-| `afterDelete` | After deleting a record | Clean up related data, notify users |
+| `afterUpdate` | After updating a record | Sync external systems |
+| `beforeDelete` | Before deleting a record (single **or** bulk `multi:true`) | Prevent deletion |
+| `afterDelete` | After deleting a record | Clean up related data |
 | `beforeRestore` | Before a recycle-bin restore writes a record (no insert hook runs), once per record. `ctx.input` is the whole record, its optional links already cleared of records now gone; no `previous` | Refuse a restore that breaks a rule. A changed `ctx.input` refuses it too |
 | `afterRestore` | After a restore wrote its records, once per record | Put back what `afterDelete` removed |
 
@@ -71,7 +71,6 @@ const myHook = defineHook({
   // Required
   events: ['beforeInsert', 'beforeUpdate'],
 
-  // The logic: a sandboxed body
   body: {
     language: 'js',
     source: `/* statements against ctx */`,
@@ -86,9 +85,6 @@ const myHook = defineHook({
 
   // Optional: Conditional execution (CEL predicate over `record`)
   condition: P`record.status == 'active' && record.amount != null && record.amount > 1000`,
-
-  // Optional
-  description: 'Validates account data before save',
 
   // Optional
   onError: 'abort',  // 'abort' | 'log'
@@ -228,7 +224,7 @@ The sandbox is handed a **JSON snapshot** of these (built by
 | `ctx.email` | `{ send }` | Gated by `email.send`. |
 | `ctx.activity` | `{ append }` | Gated by `activity.append`. |
 | `ctx.notice` | `(message) => void` | **Tell the saver what this save set in motion** — answered as the create/update `notice`, shown on the save toast. No capability; insert/update only; last call wins. [`rules/lifecycle.md` § Save Notice](../rules/lifecycle.md#save-notice). |
-| `ctx.text` | `(key, params?) => Promise<string>` | A declared sentence in the organization's language — [`texts`](#declared-texts-texts). |
+| `ctx.text` | `(key, params?) => Promise<string>` | A declared sentence, in the organization's language unless marked — [`texts`](#declared-texts-texts). |
 | `ctx.timezone` | string | The organization's IANA time zone (`UTC` for an anonymous request). Its day is `new Intl.DateTimeFormat('en-CA', { timeZone: ctx.timezone }).format(new Date())`; `toISOString().slice(0, 10)` is the UTC day, another day for some hours. |
 | `ctx.currency` | string \| `undefined` | The organization's default currency (ISO 4217). `undefined` when none is set or the settings cannot be read: refuse by a declared code, never write a currency of your own. |
 | `ctx.title` | `(field?) => Promise<string \| null>` | **Name the record, not its id.** `ctx.title()` resolves this object's `nameField`, a **formula** included (no extra read); `ctx.title('account_id')` resolves a lookup's title (needs `api.read`). `null` when there is no title, never the id. **Per door:** `body` has it; a deprecated `handler` gets it at runtime, undeclared on `HookContext` (TS2339 when annotated) — use `body`; `ql.registerHook` and a bare `ObjectQL` `bindHooks` lack it. |
@@ -674,7 +670,7 @@ with no start or end is neither checked nor counted.
 ## Registration Methods
 
 **1. Declarative — `defineStack({ hooks })`, the default.** `AppPlugin` auto-binds
-these at startup: no `register*Hook` boilerplate. A string-named `handler` (deprecated) resolves through the stack's
+these at startup. A string-named `handler` (deprecated) resolves through the stack's
 `functions` map.
 
 <!-- os:check -->
@@ -707,8 +703,6 @@ file, default-exported, then listed in the stack's `hooks` array (method 1).
 ---
 
 ## Best Practices
-
-✅ **DO** — set `async: true` for non-critical background work.
 
 ❌ **DON'T** — do expensive work in `before*` (it blocks the transaction); write
 business records to another datasource from a `before*` hook through `ctx.api`
@@ -783,7 +777,7 @@ export default defineHook({
 
 ### Declared texts (`texts`)
 
-A sentence the hook writes into a record (a task's subject, a logged summary) is
+A sentence the hook writes into a record is
 read by the whole organization: declare it in `texts` and ask for it with
 `ctx.text(key, params?)` — no capability; a `js` body or a `handler`, never an
 `expression` body.
@@ -797,6 +791,12 @@ await ctx.api.object('crm_task').insert({ subject, related_to_lead: ctx.result.i
 
 - In the **organization's** language (Setup → Localization, else the app's
   `i18n.defaultLocale`), never the saver's.
+- A sentence that is only shown (a field an `afterFind` hook fills, an action's
+  answer) is marked `locale: 'caller'`, the only value `locale` takes:
+  `overdue: { message: '{{ amount }} overdue.', params: ['amount'], locale: 'caller' }`
+  is answered in the reader's language, else the organization's (a job, a
+  record-change run). ⛔ Never on a sentence a record keeps: it stays in its
+  writer's language for all readers, and nothing refuses it.
 - Translated first, then the `{{ }}` holes are filled from `params` (holes as in `refusals`).
 - A missing translation never fails the hook: the declared `message` is written.
 - An unreadable Localization setting rejects `ctx.text`; catch it to write anyway.
@@ -808,9 +808,8 @@ await ctx.api.object('crm_task').insert({ subject, related_to_lead: ctx.result.i
 
 ## References
 
-- `node_modules/@objectstack/spec/src/data/hook.zod.ts` — Hook schema definition, HookContext interface
+- `node_modules/@objectstack/spec/src/data/hook.zod.ts`
 - [objectstack-platform/references/plugin-hooks.md](../../objectstack-platform/references/plugin-hooks.md) — plugin/kernel hooks (a different extension point)
-- [objectstack-automation](../../objectstack-automation/SKILL.md) — Flows and Workflows
 - [objectstack-project/SKILL.md](../../objectstack-project/SKILL.md) — testing an app's hooks (`bootStack`); a plugin's: objectstack-platform
 
 ---

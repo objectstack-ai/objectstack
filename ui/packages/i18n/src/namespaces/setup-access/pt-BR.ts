@@ -641,7 +641,8 @@ const pt = {
       notAllowed: "Para abrir a visão geral de acesso é necessária a permissão {{capability}}.",
       explain: {
         title: "Verificar se alguém tem acesso",
-        person: "Escolha uma pessoa…", object: "Escolha um objeto…", operation: "Operação", record: "Registro (opcional)",
+        person: "Escolha uma pessoa…", object: "Escolha um objeto…", operation: "Operação", record: "ID do registro (opcional)",
+        pickRecord: "Escolher um registro", recordId: "ID do registro", enterRecord: "Pressione Enter para verificar este registro.", clearRecord: "Limpar o registro",
         op: { read: "Ver", create: "Criar", update: "Editar", delete: "Excluir", export: "Exportar" },
         verb: { read: "ver", create: "criar", update: "editar", delete: "excluir", export: "exportar" },
         pick: "Escolha uma pessoa e um objeto para saber se ela tem acesso.",
@@ -1108,6 +1109,9 @@ const pt = {
       deleteBody: "A conexão {{name}} é removida. Não é possível desfazer.", delete: "Excluir",
       deleteBoundBody: "Estes objetos ainda usam {{name}}, portanto a fonte de dados ainda não pode ser excluída. Exclua primeiro cada objeto ou mova-o para outra fonte de dados:",
       deleteBoundRefused: "A fonte de dados {{name}} não foi excluída. Ainda em uso por: {{objects}}. Exclua esses objetos ou mova-os para outra fonte de dados e exclua {{name}} novamente.",
+      deleteBoundPackages: "É a fonte de dados padrão destes pacotes: {{packages}}. Se for um aplicativo, desinstale-o primeiro. Os pacotes da própria plataforma deixam de usá-la quando ela é desativada. Exclua os demais objetos ou mova-os para outra fonte de dados.",
+      deleteHeldBody: "Estes objetos ainda usam {{name}}, portanto a fonte de dados ainda não pode ser excluída:",
+      deleteHeldRefused: "A fonte de dados {{name}} não foi excluída. Ainda em uso por: {{objects}}.",
       boundObjectSeparator: ", ", title: "Fontes de dados",
       subtitle: "Conecte bancos de dados externos e sincronize as tabelas deles como objetos.",
       refresh: "Atualizar", new: "Nova fonte de dados", loading: "Carregando…",
@@ -1232,6 +1236,10 @@ const pt = {
         celBraces: "Esta expressão não pode ser avaliada. Se as chaves servem para indicar um campo, retire-as e escreva {{ref}}. O motivo: {{detail}}",
         celListCompare: "“{{reference}}” contém vários valores, portanto compará-lo com um único valor usando {{operator}} sempre resulta em {{answer}}. Escreva {{rewrite}}.",
         celInvalid: "Esta expressão não pode ser avaliada: algo falta, sobra, está fora do lugar ou não combina com os valores ao lado. O motivo: {{detail}}",
+        celOptionalRead: "“{{reference}}” é uma leitura opcional, que pode não ter valor, portanto {{operator}} não pode ser aplicado diretamente a ela.",
+        celOptionalNullTest: "Escreva {{nullTest}}.",
+        celOptionalGuard: "Você pode verificar antes se há um valor: {{guarded}}. Coloque a expressão original entre os parênteses e troque nela {{reference}} por {{plain}}.",
+        celOptionalDefault: "Você pode dar a ela um valor padrão: {{defaulted}}. Ele só é usado quando não há valor, não quando o campo contém null.",
       },
     },
     sharingRule: {
@@ -1263,6 +1271,16 @@ const pt = {
     studioCounterpart: {
       approvals: "Os fluxos de aprovação são criados no App Studio.",
       assignmentRule: "As regras de atribuição que vêm com os aplicativos são criadas no App Studio.",
+    },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "uma pessoa desconhecida",
+      unknownTarget: "uma pessoa ou um cargo desconhecido",
+      handOver: "Reatribuir para {{to}}",
+      notify: "Avisar os aprovadores",
+      notifyWith: "Avisar os aprovadores e {{to}}",
+      autoApprove: "Aprovar automaticamente",
+      autoReject: "Rejeitar automaticamente",
     },
   },
 };

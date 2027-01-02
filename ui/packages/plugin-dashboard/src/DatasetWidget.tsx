@@ -2273,8 +2273,12 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
                       onClick={() => cycleSort(c)}
                       data-testid="dataset-table-sort"
                       // 44 px tall below `sm` (#29078), so a phone can tap the sort.
+                      // On paper the button has no box of its own: Chromium does not
+                      // paint a `<button>` in a header it repeats on the next sheet, so
+                      // the column names were missing there (objectstack#47736). The sort
+                      // arrow then stays on the line of the name.
                       className={cn(
-                        'inline-flex w-full min-h-11 sm:min-h-0 select-none items-center font-medium transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                        'print:contents print:[&>svg]:inline inline-flex w-full min-h-11 sm:min-h-0 select-none items-center font-medium transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                         numeric ? 'justify-end' : 'justify-between',
                       )}
                     >

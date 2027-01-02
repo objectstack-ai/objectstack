@@ -33,7 +33,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "来源",
-        help: "请求来源 —— 节点驱动的审批为 `flow:<flowName|nodeId>`"
+        help: "请求从哪里来：`flow:` 后面是流程的名称；不知道流程名称时，是节点的 ID。"
       },
       process_package: {
         label: "来源软件包",
@@ -128,6 +128,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       unjudged_since: {
         label: "待判定起始时间",
         help: "此请求被决定的时间；在此决定之后的流程尚未判定时记录。"
+      },
+      resubmitting_since: {
+        label: "重新提交开始时间",
+        help: "提交人将此退回的请求重新提交的时间；在下一轮尚未打开时记录。"
       },
       node_config_json: {
         label: "节点配置",

@@ -28,6 +28,9 @@
  * does.
  */
 
+// Pay the source's dynamic import at collection, never inside a case's clocked
+// window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
@@ -118,7 +121,7 @@ vi.mock('@object-ui/react', async (importOriginal) => {
   return { ...actual, SchemaRenderer: () => null };
 });
 
-import { MetadataCtx } from '@object-ui/react';
+import { MetadataCtx, subscribeDataChanges } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
 import { SYS_APPROVAL_REQUEST_OBJECT } from './recordApprovalActions';
 
@@ -304,6 +307,25 @@ describe('record page after this viewer\'s own decision (objectstack#26589)', ()
 
     expect(screen.queryByTestId('record-access-ended')).toBeNull();
     expect(screen.queryByText('Record not found')).toBeNull();
+  });
+});
+
+describe('the count of waiting approvals after a decision here (objectstack#47919)', () => {
+  it('the request is announced as changed once the server took the decision', async () => {
+    revokesOnDecision = false;
+    const heard: string[] = [];
+    const stop = subscribeDataChanges((change) => { heard.push(change.objectName); });
+    try {
+      render(page(makeDataSource(), RECORD_ID));
+      await waitFor(() => expect(decisionButton('approval_approve')).toBeTruthy());
+      expect(heard).not.toContain(SYS_APPROVAL_REQUEST_OBJECT);
+
+      fireEvent.click(decisionButton('approval_approve')!);
+      await waitFor(() => expect(heard).toContain(SYS_APPROVAL_REQUEST_OBJECT));
+      expect(authFetchSpy).toHaveBeenCalled();
+    } finally {
+      stop();
+    }
   });
 });
 

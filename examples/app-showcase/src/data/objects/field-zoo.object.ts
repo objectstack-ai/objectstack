@@ -176,6 +176,20 @@ export const FieldZoo = ObjectSchema.create({
     // ── Enhanced types ───────────────────────────────────────────────────
     f_location: Field.location({ label: 'Location (GPS)', group: 'enhanced' }),
     f_address: Field.address({ label: 'Address', group: 'enhanced' }),
+    // A list filters and groups by a field, not by a part of an address. So a
+    // part worth filtering by gets a field of its own, which every save of the
+    // address fills in and nobody types.
+    f_address_country: Field.text({
+      label: 'Address Country',
+      valueDomain: 'iso_3166_alpha2',
+      expression: cel`record.f_address.?countryCode.orValue(null)`,
+      group: 'enhanced',
+    }),
+    f_address_city: Field.text({
+      label: 'Address City',
+      expression: cel`isBlank(trim(record.f_address.?city.orValue(""))) ? null : trim(record.f_address.city)`,
+      group: 'enhanced',
+    }),
     f_code: Field.code('json', { label: 'Code Editor', group: 'enhanced' }),
     f_json: Field.json({ label: 'JSON', group: 'enhanced' }),
     f_color: Field.color({ label: 'Color', group: 'enhanced' }),

@@ -28,7 +28,9 @@
  *   counterpart) pops the entry, so Back never stops on a no-op.
  * - A link chosen inside the drawer replaces the flagged entry, so Back from
  *   the new page goes to the page the drawer was opened on. A link to the
- *   page already shown pops the entry instead.
+ *   page already shown pops the entry instead, then replaces that page's own
+ *   entry, as the same link in the docked menu does, so a form that ended in
+ *   its closing message hears that it was opened again (objectstack#47748).
  * - A flagged entry this document did not push (a reload keeps
  *   `history.state`) is replaced by one without the flag, and the drawer stays
  *   closed. Returning to one it did push (Forward) reopens the drawer.
@@ -90,6 +92,8 @@ export function usePhoneNavDrawerHistory(): void {
   const locationRef = useRef(location);
   const handledKey = useRef<string | null>(null);
   const lastOpen = useRef(openMobile);
+  /** A link to the page shown was chosen in the drawer: its entry is popped first. */
+  const openAgain = useRef(false);
 
   // The location side: Back closes, a stale flag is dropped, Forward reopens.
   useEffect(() => {
@@ -99,6 +103,10 @@ export function usePhoneNavDrawerHistory(): void {
     entryFlagged.current = flagged;
     if (!flagged) {
       if (openMobile) setOpenMobile(false);
+      if (openAgain.current) {
+        openAgain.current = false;
+        navigate(samePlace(location), { replace: true });
+      }
       return;
     }
     if (navigationType !== 'POP') {
@@ -163,6 +171,7 @@ export function usePhoneNavDrawerHistory(): void {
       entryFlagged.current = false;
       const here = locationRef.current;
       if (pathname === here.pathname && url.search === here.search && url.hash === here.hash) {
+        openAgain.current = true;
         navigate(-1);
         return;
       }

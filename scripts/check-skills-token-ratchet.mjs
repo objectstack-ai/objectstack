@@ -1047,7 +1047,11 @@ export const CEILINGS = new Map([
   // measurement. The file is inside the 9 KB router target (decision record 6943107981,
   // S3 = A), measured at 8994 bytes.
   //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8974 / 4)
-  ['skills/objectstack-automation/SKILL.md', 2244],
+  // 2244 -> 2243 (#47163): the `readonly` bullet says that no update stores a roll-up, `runAs: 'system'`
+  // included. PAID IN FULL BY DELETION, same file: the two examples of a rerun in the `dedupKey`
+  // bullet, whose "one send per key" says what they illustrate. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 20) / 4) == ceil(8969 / 4)
+  ['skills/objectstack-automation/SKILL.md', 2243],
   // 13783 -> 13892 (2026-08-31 app-repo-principles raise, see the block above).
   // The invariant-vs-transition-gate choice, placed in the field-conditional-rule
   // bullet list where the tool is actually picked. Both wrong picks are silent:
@@ -1907,7 +1911,14 @@ export const CEILINGS = new Map([
   // in the Writes heading (its one line says both switches). 4206 -> 4381 bytes (+175), the
   // measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/datasources.md) / 4) == ceil(4381 / 4)
-  ['skills/objectstack-data/rules/datasources.md', 1096],
+  // 1096 -> 1121 (#47032): § Federated (external) objects says that the mapped `id` is declared
+  // `required: true` where neither the database nor a uuid makes the key, and the example does so.
+  // Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). PAID DOWN FIRST: "Objects route to one via their
+  // `datasource` field" (the example and § Auto-connect say it) and "not a hint". The measured
+  // remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/datasources.md) / 4) == ceil(4484 / 4)
+  ['skills/objectstack-data/rules/datasources.md', 1121],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187
   // (the two `tree` rows) and PR #16369 (the ASCII decision tree deleted)
   // both merged. Lowering to the landed count is the ratchet's ordinary
@@ -2252,7 +2263,13 @@ export const CEILINGS = new Map([
   // that says it. 17862 -> 18909 bytes, the measured remainder, pinned
   // AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(18909 / 4)
-  ['skills/objectstack-data/rules/relationships.md', 4728],
+  // 4728 -> 4784 (#47163): § Roll-up Summaries says that no hook or flow update changes the stored
+  // total, and that a changed total is a field of its own. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). PAID DOWN FIRST, same section: the two word pairs that
+  // restate a function's own name ("total" / "sum", "average"). The measured remainder, pinned AT
+  // the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(19135 / 4)
+  ['skills/objectstack-data/rules/relationships.md', 4784],
   // NEW FILE (#14296 item 1 = A, condition (b)): the entry's Security & Access
   // Control block moved here whole. Pinned at its landed count — no headroom,
   // because a split that arrives with budget is a raise wearing a new path.
@@ -3060,7 +3077,13 @@ export const CEILINGS = new Map([
   // folds into the new one, and words of the `rows`, `order` and `seriesBy` sentences. 25256 -> 25736
   // bytes, the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(25736 / 4)
-  ['skills/objectstack-ui/rules/dashboards.md', 6434],
+  // 6434 -> 6516 (#46886): § Report Configuration teaches `hideSubtotals`, with an example. Raise path the
+  // standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). PAID DOWN FIRST, same section:
+  // the two sentences on what a `joined` report sets per block fold into one, which names the new key
+  // too. The measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(26063 / 4)
+  ['skills/objectstack-ui/rules/dashboards.md', 6516],
   // 3011 -> 3141 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +132 tokens,
   // of which the row's 2 tokens of headroom absorb 2; the CEILING moves 130.

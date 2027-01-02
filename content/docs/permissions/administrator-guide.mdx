@@ -334,7 +334,21 @@ hand:
   `{ "toUserId": "...", "objects": ["..."] }` (`objects` optional) moves up to
   500 records per call to an active user, each as an ordinary edit, so sharing,
   validation rules and hooks apply. It answers what moved, what failed and how
-  many remain; call it again until `remaining` is 0.
+  many remain. Call it again until `remaining` is 0 or a call moves nothing
+  (`updated` is 0): what was refused stays and is refused again, so choose
+  another person for it.
+
+The approval requests waiting on the person are counted and handed over by the
+same two calls, as one row: `sys_approval_request`, field `pending_approvers`.
+A request counts when it names the person, by user id or by email (the email
+only if you may read their user record); one addressed to a position they hold
+waits on the position, and is not counted. Each request moves by the approvals
+[Reassign](/docs/automation/approvals) action, as you: you need the authority
+to reassign it, the new approver is notified, and the request's history says
+who moved it. A request that may not go to that person, such as one they
+submitted themselves, stays where it is and is reported with the reason. When
+the requests cannot be read, the transfer names `sys_approval_request` in
+`unreadable`, and `remaining` leaves them out.
 
 Some holdings are counted but not moved, and the count says why on each row
 (`transferable: false` with a `reason`):
@@ -593,7 +607,7 @@ a different one. The key itself is described under
 ## Send a message to your organization
 
 To tell people something in the app (a maintenance window, a policy change),
-open **Setup → Notifications → Notification Events** and choose **Send In-App
+open **Setup → Audit & Data → Notification Events** and choose **Send In-App
 Message**. The message lands in each recipient's notifications,
 like any other notification.
 
@@ -615,7 +629,7 @@ like any other notification.
 When it is sent, the confirmation says how many people it went to. Each
 message is a notification event with the topic `org.announcement`, listed on
 the same page. Who each event reached, by which channel and whether it
-arrived, is in **Setup → Notifications → Delivery Log**, which is shown to
+arrived, is in **Setup → Audit & Data → Delivery Log**, which is shown to
 holders of `manage_platform_settings` (platform administrators). A member whose notification preferences turn that topic off
 is not sent it, and is not counted. The count is of the people a delivery
 was accepted for. A send that reached nobody is refused instead of
@@ -668,7 +682,7 @@ the notification settings page lists no Slack channel.
 | Let a subsidiary manage its own staff | Grant a set carrying a [delegated admin scope](/docs/permissions/delegated-administration) |
 | Give one user one extra capability | Permission set record → **Assigned Users** → add (direct grant) |
 | Make an installed app's object private, or more open, by default | Setup → Access & Sharing → Access Overview → **Change** on the object's row ([above](#change-who-sees-an-apps-records-by-default)) |
-| Tell everyone in the organization something | Setup → Notifications → Notification Events → **Send In-App Message** ([above](#send-a-message-to-your-organization)) |
+| Tell everyone in the organization something | Setup → Audit & Data → Notification Events → **Send In-App Message** ([above](#send-a-message-to-your-organization)) |
 
 ## FAQ
 
@@ -702,11 +716,11 @@ place (Step 5).
 | Positions and permission sets: what they grant, and a position's or set's on/off switch | Setup → Access & Sharing → Positions / Permission Sets |
 | Who holds a position, who holds a permission set | Setup → Access & Sharing → Positions (a position's **Members** tab) / Permission Sets (a set's **Usage** tab) |
 | Who sees each object's records by default | Setup → Access & Sharing → Access Overview |
-| Sharing rules, record shares | Setup → Access & Sharing → Sharing Rules / Sharing Details |
+| Sharing rules, record shares | Setup → Access & Sharing → Sharing Rules; Setup → Audit & Data → Sharing Details |
 | Password policy, MFA, lockout, SSO | Setup → Login & Security → Sign-in Methods / SSO Providers |
-| Company info, localization, branding | Setup → Users & Organization → Company Information; Setup → Company Settings → Language & Region / Branding |
-| Sessions, notification events, notification deliveries, audit logs | Setup → Login & Security → Sessions; Setup → Notifications → Notification Events / Delivery Log; Setup → Audit & Data → Audit Log |
-| Send an in-app message to the organization | Setup → Notifications → Notification Events |
+| Company info, localization, branding | Setup → Company Settings → Company Information / Language & Region / Branding |
+| Sessions, notification events, notification deliveries, audit logs | Setup → Login & Security → Sessions; Setup → Audit & Data → Notification Events / Delivery Log / Audit Log |
+| Send an in-app message to the organization | Setup → Audit & Data → Notification Events |
 | Explain access | Studio → a permission set, or **Default sharing** |
 
 ---

@@ -34,6 +34,7 @@ import {
   // every navigation arm below (objectui#13076).
   navItemVisibleDataNeedsDataSource,
   navItemRecordIdDataNeedsDataSource,
+  navItemFiltersParamsReadNoData,
   // RAW for the same reason: the spec's own `AppSchema.landing` check, chained
   // on `AppComponentSchema` below (objectstack-ai/objectstack#28450).
   checkAppLandingItems,
@@ -431,6 +432,10 @@ const NavigationItemObject = z.looseObject({
   // `dataSource` to select it. It judges only an `object` entry, so the `doc` arm
   // below needs no second call.
   navItemRecordIdDataNeedsDataSource(item, ctx);
+
+  // `{data}` where nothing fills it (objectstack#46060), CHAINED: an `object`
+  // entry's `filters` and a `page` entry's `params`, both on this arm.
+  navItemFiltersParamsReadNoData(item, ctx);
 
   // The spec's own `ai:chat` params rule, CHAINED: `@objectstack/spec` mounts
   // it on its whole navigation union; it judges only a `component` entry whose

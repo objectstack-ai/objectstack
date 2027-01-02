@@ -246,7 +246,7 @@ import { isEmptyForRequired, recordAdvisoryHit } from '@objectstack/core';
 // reports it unconditionally, even under `systemFields: false`), and the
 // engine's whole by-id addressing reads that key (`idAddressesThisRow`,
 // `addressKey: 'id'`).
-import { SystemFieldName, renderOperationMessage, scalarOverridesPackagedBase } from '@objectstack/spec/system';
+import { SystemFieldName, renderOperationMessage } from '@objectstack/spec/system';
 import { objectDisplayLabel } from '../engine-validation-messages.js';
 import { nameRowInRefusal } from './name-row-in-refusal.js';
 import Ajv, { type ValidateFunction } from 'ajv';
@@ -4230,11 +4230,10 @@ export function emitValidationAdvisories(
  *
  * The catalog entry translates the PACKAGED rule. A message that diverged from
  * the packaged rule of the same name (`messages.packagedRule`) is a tenant's
- * rewrite and is returned as written, in every locale. The test is
- * `scalarOverridesPackagedBase`, the one comparison `/meta`'s
- * `translateObjectValidations` judges the same message by (⛔ never a second
- * one here), so the served rule and the refusal of the same write keep
- * showing one sentence. A rule the packaged declaration does not carry, or no
+ * rewrite and is returned as written, in every locale but one a translation of
+ * it is stored in (#46993). The translator that serves the rule on `/meta`
+ * judges it (`translateObject`, ⛔ no comparison here), so the served rule and
+ * the refusal of the same write keep showing one sentence. A rule the packaged declaration does not carry, or no
  * lookup at all, has nothing to diverge from: the catalog applies.
  *
  * Nothing is translated — the authored sentence stands — without an object
@@ -4272,7 +4271,8 @@ function authoredRuleMessage(
 /**
  * The translation of a rule's message a refusal picks, or `undefined` when it
  * shows the authored text: no object name or locale, a tenant's rewrite of
- * the packaged rule (ADR-0029 D9.2a), or no translation.
+ * the packaged rule (ADR-0029 D9.2a) with no stored translation, or no
+ * translation.
  */
 function translatedRuleMessage(
   rule: Pick<BaseRule, 'name' | 'message'>,
@@ -4281,10 +4281,19 @@ function translatedRuleMessage(
   if (!messages?.objectName || !messages.locale || typeof rule.name !== 'string' || rule.name.length === 0) {
     return undefined;
   }
-  if (scalarOverridesPackagedBase(messages.packagedRule?.(rule.name), 'message', rule.message)) return undefined;
+  // The packaged rule is the base the translator judges the message against.
+  const packagedRule = messages.packagedRule?.(rule.name);
   const doc = translatedLabels(
     { name: messages.objectName, validations: [{ name: rule.name, message: rule.message }] },
-    messages,
+    packagedRule === undefined ? messages : {
+      labelTranslation: (objectName) => {
+        const translation = messages.labelTranslation?.(objectName);
+        return translation && {
+          ...translation,
+          options: { ...translation.options, packagedBase: { validations: [packagedRule] } },
+        };
+      },
+    },
   );
   const translated: unknown = doc.validations[0]?.message;
   return typeof translated === 'string' && translated.length > 0 ? translated : undefined;

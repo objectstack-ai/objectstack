@@ -301,10 +301,21 @@ describe('`recordId: \'{data}\'` — the entry\'s own bound value (objectstack#4
     expect(resolveActiveNavItem([SYSTEM], `${BASE}/env`, '', BASE, bound(value))).toBeNull();
   });
 
-  it('reads only the entry\'s own binding: with no `dataSource`, `{data}` stays a context selector\'s id', () => {
+  it('reads only the entry\'s own binding: a context value named `data` never stands in for it', () => {
     const { dataSource: _own, ...plain } = SYSTEM;
-    expect(resolveHref(plain, BASE, { ...bound('env_1'), contextValues: { data: 'ctx_9' } }).href).toBe(`${BASE}/env/record/ctx_9`);
+    // Refused by the spec (objectstack#43544); stored before the rule, it reads no binding.
+    expect(resolveHref(plain, BASE, bound('env_1')).href).toBe(`${BASE}/env`);
     expect(resolveHref(SYSTEM, BASE, { ...bound('env_1'), contextValues: { data: 'ctx_9' } }).href).toBe(`${BASE}/env/record/env_1`);
+  });
+});
+
+describe('the two session variables are never a context selector\'s value (objectstack#46060)', () => {
+  it.each(['current_user_id', 'current_org_id'])('`{%s}` resolves from the session, whatever a selector of that name holds', (name) => {
+    const item: NavigationItem = { id: 'nav_mine', type: 'object', label: 'Mine', objectName: 'lead', filters: { owner: `{${name}}` } };
+    const contextValues = { [name]: 'picked' };
+    const session = { currentUserId: 'session_value', currentOrgId: 'session_value' };
+    expect(resolveHref(item, BASE, { ...session, contextValues }).href).toBe(`${BASE}/lead/data?filter%5Bowner%5D=session_value`);
+    expect(resolveHref(item, BASE, { contextValues }).href).toBe(`${BASE}/lead/data`);
   });
 });
 
@@ -406,5 +417,69 @@ describe('resolveHref — ai:chat entries carry no querystring', () => {
     const nav = [other, ask];
     expect(resolveActiveNavItem(nav, `${BASE}/component/ai/chat`, '', BASE)?.id).toBe('nav_ask');
     expect(resolveActiveNavItem(nav, `${BASE}/component/ai/chat`, '?c=conv_1', BASE)?.id).toBe('nav_ask');
+  });
+});
+
+/**
+ * objectstack#47788 — a name nothing answers to (`{today}`, a typo) used to be
+ * dropped like one without a value, and the entry opened every record.
+ */
+describe('resolveHref — a name that does not exist leaves the entry without an address (objectstack#47788)', () => {
+  /** What the console hands over for an app that declares one selector. */
+  const ctx = { currentUserId: 'u1', currentOrgId: 'o1', contextSelectorIds: ['region'], contextValues: { region: '' } };
+  const list = (filters: Record<string, string>) => ({ id: 'n', type: 'object', label: 'N', objectName: 'task', filters }) as NavigationItem;
+  const page = (params: Record<string, unknown>) => ({ id: 'n', type: 'page', label: 'N', pageName: 'board', params }) as NavigationItem;
+  const nowhere = (unknownName: string) => ({ href: '#', external: false, unknownName });
+
+  it('an unknown name, and `{today}`, in `filters`', () => {
+    expect(resolveHref(list({ status: '{nope}' }), BASE, ctx)).toEqual(nowhere('nope'));
+    expect(resolveHref(list({ due_date: '{today}' }), BASE, ctx)).toEqual(nowhere('today'));
+  });
+
+  it('one unknown name among conditions that hold takes the whole address', () => {
+    expect(resolveHref(list({ owner: '{current_user_id}', due_date: '{today}' }), BASE, ctx)).toEqual(nowhere('today'));
+  });
+
+  it('a page entry, a record id and a metadata component answer the same', () => {
+    expect(resolveHref(page({ scope: '{nope}' }), BASE, ctx)).toEqual(nowhere('nope'));
+    expect(resolveHref({ id: 'n', type: 'object', label: 'N', objectName: 'task', recordId: '{nope}' } as NavigationItem, BASE, ctx)).toEqual(nowhere('nope'));
+    expect(
+      resolveHref({ id: 'n', type: 'component', label: 'N', componentRef: 'metadata:resource', params: { type: 'object', package: '{nope}' } } as NavigationItem, BASE, ctx),
+    ).toEqual(nowhere('nope'));
+  });
+
+  it('a declared selector without a value is dropped, as before', () => {
+    expect(resolveHref(list({ region: '{region}' }), BASE, ctx)).toEqual({ href: `${BASE}/task/data`, external: false });
+    expect(resolveHref(page({ region: '{region}' }), BASE, ctx)).toEqual({ href: `${BASE}/page/board`, external: false });
+    // A surface that knows the selectors but not their values.
+    expect(resolveHref(list({ region: '{region}' }), BASE, { contextSelectorIds: ['region'] }).href).toBe(`${BASE}/task/data`);
+    expect(resolveHref(list({ region: '{region}' }), BASE, { ...ctx, contextValues: { region: 'north' } }).href).toBe(
+      `${BASE}/task/data?filter%5Bregion%5D=north`,
+    );
+  });
+
+  it('a session that is not read yet is dropped, as before', () => {
+    const early = { ...ctx, currentUserId: null, currentOrgId: null };
+    expect(resolveHref(list({ owner: '{current_user_id}', org: '{current_org_id}' }), BASE, early)).toEqual({ href: `${BASE}/task/data`, external: false });
+  });
+
+  it('a record id read from the entry\'s own `dataSource` is no unknown name while the read has no answer', () => {
+    const bound = {
+      id: 'n', type: 'object', label: 'N', objectName: 'task', recordId: '{data}',
+      dataSource: { provider: 'api', read: { url: '/api/v1/mine' } },
+    } as unknown as NavigationItem;
+    expect(resolveHref(bound, BASE, { ...ctx, entryData: () => undefined })).toEqual({ href: '#', external: false });
+    expect(resolveHref(bound, BASE, { ...ctx, entryData: () => 't1' }).href).toBe(`${BASE}/task/record/t1`);
+  });
+
+  it('a host that does not say which selectors are declared gets what it got', () => {
+    for (const host of [undefined, {}, { currentUserId: 'u1', contextValues: {} }]) {
+      expect(resolveHref(list({ due_date: '{today}' }), BASE, host)).toEqual({ href: `${BASE}/task/data`, external: false });
+    }
+  });
+
+  it('the entry is never the active one, the plain list beside it is', () => {
+    const plain = { id: 'all', type: 'object', label: 'All', objectName: 'task' } as NavigationItem;
+    expect(resolveActiveNavItem([list({ due_date: '{today}' }), plain], `${BASE}/task/data`, '', BASE, ctx)?.id).toBe('all');
   });
 });

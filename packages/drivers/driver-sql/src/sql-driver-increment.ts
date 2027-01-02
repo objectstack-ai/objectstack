@@ -58,7 +58,7 @@ import { forRecords } from './fixed-read-leaf-compile.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { assertExactKeys, assertExactRowKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 import { quoteSqliteIdentifier } from './sql-driver-schema-sync.js';
-import { orValueRefusal } from './sql-driver-value-refusal.js';
+import { incrementAmountRefusal, orValueRefusal, pgSumRefusal } from './sql-driver-value-refusal.js';
 
 /** The refusal of a backend this statement was never measured on: NOT_IMPLEMENTED / 501. */
 function incrementNotImplementedError(): Error {
@@ -133,7 +133,9 @@ const hasOwn = (bag: object, key: string): boolean => Object.prototype.hasOwnPro
 
 /**
  * A change the caller spelled wrong is refused before any statement: a plain
- * error, for the developer. `storesWholeNumbers` answers for a column of the object.
+ * error, for the developer. An amount with decimals for a column of whole numbers
+ * is a value a user may have typed: `VALIDATION_FAILED` / 400, naming the field.
+ * `storesWholeNumbers` answers for a column of the object.
  */
 export function assertIncrementChange(object: string, change: DriverIncrementChange, storesWholeNumbers: (field: string) => boolean): void {
   const wrong = (says: string): never => {
@@ -150,10 +152,18 @@ export function assertIncrementChange(object: string, change: DriverIncrementCha
     }
     if (min !== undefined && max !== undefined && min > max) wrong(`\`min\` of '${field}' is above its \`max\`.`);
     if (hasOwn(set, field)) wrong(`'${field}' is in both \`increment\` and \`set\`.`);
-    // PostgreSQL and MySQL round a decimal assigned to an integer column, silently.
-    if (storesWholeNumbers(field) && !Number.isInteger(by)) wrong(`\`by\` of '${field}' must be a whole number: its column stores whole numbers.`);
   }
+  // PostgreSQL and MySQL round a decimal assigned to an integer column, silently.
+  const broken = entries.map(([field, { by }]) => ({ field, by })).filter(({ field, by }) => !Number.isInteger(by) && storesWholeNumbers(field));
+  if (broken.length > 0) throw incrementAmountRefusal(object, broken, 'whole');
 }
+
+/**
+ * The first number past `DECIMAL(65,30)`, the width number columns have on
+ * MySQL. The server will not cast one: it refuses the statement in its own words
+ * and names no column, for an amount and for a bound alike.
+ */
+const MYSQL_DECIMAL_END = 1e35;
 
 /** The decimal places of a number as JavaScript writes it: 2 for 1.25, 7 for 1e-7, 0 for 3. */
 function decimalPlaces(value: number): number {
@@ -219,7 +229,13 @@ export async function incrementById(
 ): Promise<Record<string, unknown> | null> {
   const dialect = this.isPostgres ? 'pg' : this.isMysql ? 'mysql' : this.isSqlite ? 'sqlite' : undefined;
   if (dialect === undefined) throw incrementNotImplementedError();
-  assertIncrementChange(object, change, (field) => columns.aggregandColumnClassOf(object, field) === 'integral');
+  const storesWholeNumbers = (field: string): boolean => columns.aggregandColumnClassOf(object, field) === 'integral';
+  assertIncrementChange(object, change, storesWholeNumbers);
+  const amounts = Object.entries(change.increment).map(([field, { by }]) => ({ field, by }));
+  if (dialect === 'mysql') {
+    const past = amounts.filter(({ by }) => Math.abs(by) >= MYSQL_DECIMAL_END);
+    if (past.length > 0) throw incrementAmountRefusal(object, past, 'range');
+  }
 
   // MySQL reads the row back, and only a transaction keeps other writers off it until then.
   if (dialect === 'mysql' && !options?.transaction) {
@@ -246,6 +262,11 @@ export async function incrementById(
   });
   const bound = dialect === 'pg' ? 'CAST(? AS numeric)' : dialect === 'mysql' ? 'CAST(? AS DECIMAL(65,30))' : '?';
   const bind = (value: number): Knex.RawBinding => (dialect === 'sqlite' ? value : String(value));
+  const holdTo = (builder: Knex.QueryBuilder, sum: { sql: string; bindings: Knex.RawBinding[] }, sign: '>=' | '<=', limit: number): void => {
+    // A bound MySQL cannot cast lies outside every sum its column holds: always met, or never.
+    if (dialect !== 'mysql' || Math.abs(limit) < MYSQL_DECIMAL_END) builder.whereRaw(`${sum.sql} ${sign} ${bound}`, [...sum.bindings, bind(limit)]);
+    else if ((sign === '>=') === limit > 0) builder.whereRaw('1 = 0');
+  };
 
   let written: Record<string, any> | undefined;
   for (const target of this.rotationShardsOf(object) ?? [object]) {
@@ -260,19 +281,20 @@ export async function incrementById(
       const builder = address(issueOptions);
       if (change.where) filter.applyFilters(builder, change.where, forRecords(issueOptions));
       const values: Record<string, any> = { ...payload };
-      const amounts: Record<string, any> = { ...payload };
+      const sent: Record<string, any> = { ...payload };
       for (const { column, by, min, max, sql, bindings } of sums) {
         // Without this, SQL writes NULL + 3 as NULL and counts the row as written.
         builder.whereNotNull(column);
-        if (min !== undefined) builder.whereRaw(`${sql} >= ${bound}`, [...bindings, bind(min)]);
-        if (max !== undefined) builder.whereRaw(`${sql} <= ${bound}`, [...bindings, bind(max)]);
+        if (min !== undefined) holdTo(builder, { sql, bindings }, '>=', min);
+        if (max !== undefined) holdTo(builder, { sql, bindings }, '<=', max);
         values[column] = this.knex.raw(sql, bindings);
-        amounts[column] = by;
+        sent[column] = by;
       }
       if (dialect === 'mysql') {
-        return orValueRefusal(this, object, [amounts], builder.update(values) as unknown as Promise<number>);
+        return orValueRefusal(this, object, [sent], builder.update(values) as unknown as Promise<number>);
       }
-      const rows = await orValueRefusal(this, object, [amounts], builder.update(values).returning('*') as unknown as Promise<Record<string, any>[]>);
+      const rows = await orValueRefusal(this, object, [sent], builder.update(values).returning('*') as unknown as Promise<Record<string, any>[]>)
+        .catch((error: unknown) => { throw pgSumRefusal(object, amounts, storesWholeNumbers, error) ?? error; });
       written = rows[0];
       return rows.length;
     };

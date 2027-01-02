@@ -14,11 +14,15 @@
  * × (objectstack#39375, `DesignModeStudioReturn`) and this one is not drawn:
  * one way back at a time.
  *
+ * A page that lives in Setup was not opened over the Studio list: it is the
+ * other half of one. There the control is a way back, not a close, so it draws
+ * the arrow Studio's own way back to Setup draws (`variant="back"`).
+ *
  * @module
  */
 
 import { useLocation, useNavigate } from 'react-router-dom';
-import { X } from 'lucide-react';
+import { ArrowLeft, X } from 'lucide-react';
 import { Button } from '@object-ui/components';
 import { useSafeTranslate } from '@object-ui/i18n';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
@@ -37,12 +41,15 @@ export function useStudioReturnLeaveMessage(): string {
   return tt('studioReturn.leaveConfirm', 'Leave without saving? Your unsaved changes will be lost.');
 }
 
-export function StudioReturnButton({ to, dirty = false }: { to: string; dirty?: boolean }) {
+export function StudioReturnButton({ to, dirty = false, variant = 'close' }: { to: string; dirty?: boolean; variant?: 'close' | 'back' }) {
   const tt = useSafeTranslate();
   const navigate = useNavigate();
   const leaveMessage = useStudioReturnLeaveMessage();
   const barDrawsIt = useDesignModeStudioReturn() !== null;
-  const label = tt('studioReturn.closeLabel', 'Close and go back to the App Studio list');
+  const word = tt('studioReturn.close', 'Back to App Studio');
+  const closeLabel = tt('studioReturn.closeLabel', 'Close and go back to the App Studio list');
+  const label = variant === 'back' ? word : closeLabel;
+  const Icon = variant === 'back' ? ArrowLeft : X;
   if (barDrawsIt) return null;
   return (
     <Button
@@ -62,8 +69,9 @@ export function StudioReturnButton({ to, dirty = false }: { to: string; dirty?: 
         confirmUnsavedLeave(() => navigate(to));
       }}
     >
-      <X className="h-4 w-4 sm:me-1.5" aria-hidden="true" />
-      <span className="hidden sm:inline">{tt('studioReturn.close', 'Back to App Studio')}</span>
+      <Icon className={variant === 'back' ? 'h-4 w-4 me-1.5' : 'h-4 w-4 sm:me-1.5'} aria-hidden="true" />
+      {/* A close reads as its glyph on a phone; a way back says where to. */}
+      <span className={variant === 'back' ? undefined : 'hidden sm:inline'}>{word}</span>
     </Button>
   );
 }

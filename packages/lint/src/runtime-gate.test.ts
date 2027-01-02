@@ -403,6 +403,7 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
       'validateStackExpressions',
       // #8793 — filter comparands, not predicates; dispatched for `view`
       // because list-view filter rules are one of the three shapes it judges.
+      'validateBalanceSplits', // #46940 — a balance grouped in a way its query is refused for
       'validatePresetComparands',
       // #9313 — the reference-integrity suite's entry dispatches for `view`;
       // the suite then runs only its two list-view field members
@@ -878,6 +879,8 @@ describe('dashboard widget dataset bindings at the runtime publish gate (#7529)'
     expect(stackKeyForType('dashboard')).toBe('dashboards');
     expect(runtimeAuthoringRulesFor('dashboard').map((r) => r.name)).toEqual([
       'validateWidgetBindings',
+      // #46940 — a balance grouped in a way its query is refused for; advisory.
+      'validateBalanceSplits',
       // #8793 — bare preset names in widget-filter ordering comparands are
       // judged at the same door (no resolution context needed).
       'validatePresetComparands',
@@ -919,7 +922,7 @@ describe('dashboard widget dataset bindings at the runtime publish gate (#7529)'
     expect(result.errors, JSON.stringify(result.errors)).toEqual([]);
     expect(result.advisories, JSON.stringify(result.advisories)).toEqual([]);
     // "clean" and "nothing ran" must stay distinguishable.
-    expect(result.rulesRun).toEqual(['validateWidgetBindings', 'validatePresetComparands']);
+    expect(result.rulesRun).toEqual(['validateWidgetBindings', 'validateBalanceSplits', 'validatePresetComparands']);
   });
 
   it('the `datasets` snapshot key is LOAD-BEARING: without it the same board is refused', () => {

@@ -103,6 +103,8 @@ const SITES: Record<string, Site> = {
   'packages/fields/src/widgets/RegistryRefField.tsx': 'last',
   // The `locale-tag` language picker: "Use «text»" for a typed tag (objectstack#39660).
   'packages/fields/src/widgets/LocaleTagField.tsx': 'last',
+  // The country of an address: "Use «text»" for one the list does not have (objectstack#47108).
+  'packages/fields/src/widgets/CountryField.tsx': 'last',
   // The command palette's "Create «text» as OBJECT" rows, below every result.
   'packages/app-shell/src/chrome/CommandPalette.tsx': {
     trailing: 1,

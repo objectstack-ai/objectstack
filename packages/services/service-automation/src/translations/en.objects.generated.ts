@@ -45,19 +45,19 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       registered_client: {
         label: "Registered Client",
-        help: "The OAuth client this connection authorizes with when the instance does not declare one (ADR-0143 D2.1): the client a `provider: 'mcp'` instance's MCP authorization flow discovered or registered (the issuer, the two endpoints, the resource indicator, the client id and any client secret the registration issued), or the client the administrator entered on an instance declaring `clientSource: 'installer'` (its id and secret, and the endpoints when they were discovered). Encrypted at rest and masked on every read; absent when the instance declares its endpoints and client."
+        help: "The OAuth client this connection uses when the instance declares none of its own: either found or registered during MCP authorization, or entered by an administrator, with its ID, its secret and the addresses it needs. Stored encrypted and masked on every read. Empty when the instance declares its own addresses and client."
       },
       client_id: {
         label: "Client ID",
-        help: "The id of the OAuth client the administrator entered on this connection, for an instance declaring `clientSource: 'installer'` (ADR-0143 D2.1). Not a secret: it is what a read shows to say which client is set. The client itself, with its secret, is kept in `registered_client`. Empty for any other instance."
+        help: "The ID of the OAuth client an administrator entered for this connection; only for instances whose client the administrator provides. It is not a secret and shows which client is set. The client itself and its secret are kept in “Registered Client”. Empty for other instances."
       },
       client_has_secret: {
         label: "Client Secret Set",
-        help: "Whether the administrator's client (`client_id`) came with a client secret, which is kept encrypted in `registered_client` and never read back here. `false` for a public client and for any instance whose client is not the installer's."
+        help: "Whether the client the administrator entered has a secret. The secret is kept encrypted in “Registered Client” and is not shown here. No for a public client, and for instances whose client was not entered by an administrator."
       },
       status: {
         label: "Status",
-        help: "`connected` while the grant works; `reconnect_required` once the grant stopped working: the authorization server refused it on refresh, the connection keeps nothing to renew an access token it has to renew with (no refresh token was issued, or no client to refresh with), or the upstream refused the connection's token while an `mcp` instance discovered its tools. `status_reason` says which. Only a new connect returns it to `connected`.",
+        help: "“connected” while the grant works; “reconnect required” once it no longer does: the authorization server refused to renew it, there is no refresh token or client to renew it with, or the other system refused the token while the list of MCP tools was read. “Status Reason” says which. Only connecting again returns it to “connected”.",
         options: {
           connected: "connected",
           reconnect_required: "reconnect_required"
@@ -92,11 +92,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "Connector Credential",
     pluralLabel: "Connector Credentials",
-    description: "Write-only store of declarative connector credentials, one encrypted row per `credentialRef` an administrator set. Read second in the resolver chain: an environment variable of the same name wins when the operator lists it.",
+    description: "Credentials for connectors, stored encrypted and never shown again: one entry for each credential reference an administrator has set. An environment variable of the same name on the server is used instead when the operator has listed it.",
     fields: {
       ref: {
         label: "Credential Reference",
-        help: "The `auth.credentialRef` a declarative connector instance names, exactly as authored."
+        help: "The name of the credential that a connector instance gives, exactly as written."
       },
       value: {
         label: "Value",
@@ -214,7 +214,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       node_id: {
         label: "Node",
-        help: "For a suspended run, the node it is paused at (resume continues from its out-edges); for a terminal run, the last node reached — except the one class of terminal row that carries a consumed suspension (a run whose resume consumed its pause and then failed downstream, answered `status: 'stranded'`), which keeps the PAUSED node so a restore re-arms the pause rather than the node that threw. On that row the last node reached is the final entry of steps_json and the failure is in error; the Runs surface titles the row with this column, so a stranded run reads as its pause node there."
+        help: "For a paused run, the node it is waiting at; for a finished run, the last node it reached. If a run failed after it was continued from a pause, this stays the node it paused at, so that it can be restored. The last entry of “Steps” then shows the last node reached, and “Error” shows the cause."
       },
       node_type: {
         label: "Node Type",
@@ -222,7 +222,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "paused = a live suspended run (resumable); completed / failed / cancelled / timed_out / refused / missed = a terminal run kept as durable history. refused = the flow reached an `end` node declaring `outcome: 'refused'` — a successful evaluation that said no, distinct from failed, with the rendered reason in refusal_message. missed = a scheduled run that came due while the environment was not running; it is recorded afterwards and never run (started_at is the due time, finished_at when it was found).",
+        help: "A “paused” run is waiting and can be continued. Runs that are “completed”, “failed”, “cancelled”, “timed out”, “refused” or “missed” have ended and are kept as history. “refused” means the flow ran correctly and its answer was no. That is not a failure; the reason is in “Refusal Message”. “missed” is a scheduled run that came due while the environment was not running. It is recorded afterwards and never run: “Started At” is the time it was due, “Finished At” the time it was found.",
         options: {
           running: "running",
           paused: "paused",
@@ -240,7 +240,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "User",
-        help: "User who triggered the run (from context.userId)."
+        help: "ID of the user who triggered the run."
       },
       trigger_type: {
         label: "Trigger Type",
@@ -252,7 +252,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       trigger_record_id: {
         label: "Trigger Record",
-        help: "Id of the record that fired this run — the correlation from a run back to its cause, and the reason the run log is usable as an audit trail for record_change flows. Null for record-less trigger kinds and for rows written before run history recorded its trigger (they were not backfilled)."
+        help: "ID of the record that triggered the run. Use it to find what caused a run. Empty for runs without a record and for older entries."
       },
       trigger_origin: {
         label: "Trigger Origin",
@@ -260,7 +260,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       variables_json: {
         label: "Variables",
-        help: "JSON snapshot of the flow variable map at suspend time. On a terminal row its PRESENCE is the discriminator: nothing but the consumed-suspension path writes it there, so variables_json present on a completed/failed row ⇒ the row's run had a pause that its resume consumed before a downstream node failed — the store's deserializer keys off exactly this. ⛔ It does NOT hold in reverse: the terminal write is an upsert that always writes these columns, NULL included, so a stranded run that was restored and then finished has its row rewritten with NULLs. Absence therefore means \"nothing to restore NOW\", never \"this run never had a consumed suspension\" — the restore verb says exactly that when it refuses, naming the status it observed instead of claiming which. Two shapes on such a row: the snapshot itself (a restorable suspension), or a one-key notice `{\"$consumedSuspensionDropped\": …}` recording that the snapshot existed and was NOT persisted (over the store's row budget) — the notice is not a restorable snapshot; such a run can be restored only by the process that stranded it, while it runs."
+        help: "The values of the flow variables when the run paused, as JSON. A finished run keeps them only if it failed after it was continued from a pause, so that it can be restored. If they were too large to store, this holds only a note that says so. They are cleared once the run has been restored and has ended, so an empty value does not mean that the run never paused."
       },
       steps_json: {
         label: "Steps",
@@ -283,7 +283,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       active_ms: {
         label: "Active Time Before Pause (ms)",
-        help: "On a paused run: the milliseconds it had spent executing when it paused (its age minus every earlier pause) — the clock its resume derives `wait_ms` from. On a failed run whose resume consumed a pause: that pause's value, for a restore. Null otherwise, and on rows written before this was tracked."
+        help: "For a paused run: how many milliseconds it had actually been running when it paused, without earlier pauses. “Wait (ms)” is worked out from it when the run continues. If the run failed after it was continued, the value is kept so that the run can be restored. Otherwise empty, also for older entries."
       },
       finished_at: {
         label: "Finished At",
@@ -295,7 +295,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       wait_ms: {
         label: "Wait (ms)",
-        help: "The part of `duration_ms` the run spent suspended (at a screen, approval, wait or other pausing node), summed over all its pauses — so `duration_ms - wait_ms` is the time it spent executing. 0 for a run that never paused; null on rows written before this was tracked, which is not the same as zero."
+        help: "The part of “Duration (ms)” in which the run was paused, for example at a screen, an approval or a wait, added up over all its pauses. “Duration (ms)” minus this value is the time it was actually running. 0 for a run that never paused. Empty for older entries, which does not mean 0."
       },
       error: {
         label: "Error",
@@ -311,19 +311,19 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_count: {
         label: "Records Acted On",
-        help: "Records this run created / updated / deleted, plus effects dispatched (notifications delivered). `selected_count > 0 AND acted_count = 0 AND unmeasured_count = 0` is the FIRST FILTER for a broken sweep, not a verdict: a healthy idempotent sweep that re-selects the same records and gates each one on \"already handled\" satisfies it on every run while that work stands, so \"over N consecutive runs\" does not separate the two. `summary_json` does: a healthy skip is accounted for by a read this run performed — the lookup the gate depends on shows `runs > 0` and `selected > 0` in `nodes[]` — while a dead gate skips just as often with nothing behind it (`runs: 0`, or `selected: 0`)."
+        help: "How many records the run created, updated and deleted, plus the notifications it delivered. If records were selected but this and “Uncountable Effects” are both 0, something may be wrong, or all the records may have been handled before. “Run Summary” shows the difference: when records were skipped for a good reason, the lookup behind the condition ran and found records; when the condition is broken, the lookup did not run or found nothing."
       },
       skipped_count: {
         label: "Gate Skips",
-        help: "Node executions a closed gate prevented — one per loop iteration whose conditional edge evaluated false. Many skips with no writes names the gate as the suspect; `summary_json` is what convicts or clears it — `gates[]` names which edge closed and how often, and `nodes[]` says whether the lookup that gate depends on ran and found anything (see `acted_count`)."
+        help: "How many times a node did not run because a condition was not met, counted once for each pass of a loop. If many were skipped and nothing was written, check the condition first. “Run Summary” says which connection was not taken and how often."
       },
       unmeasured_count: {
         label: "Uncountable Effects",
-        help: "Executions that reached something the platform cannot count (a `connector_action`, a mutating `http` call whose response was lost, a notification queued for delivery). The qualifier `acted_count` needs to be trusted: the broken-sweep filter is `selected_count > 0 AND acted_count = 0 AND unmeasured_count = 0` (a filter, not a verdict — see `acted_count`), because a run with uncountable effects has an INCOMPLETE acted count, not a zero one. Null on rows written before this was tracked."
+        help: "How many actions the platform cannot count: connector actions, HTTP calls that write data and whose response was lost, and notifications still waiting to be sent. When this is above 0, “Records Acted On” is incomplete and must not be read as 0. Empty for older entries."
       },
       summary_json: {
         label: "Run Summary",
-        help: "JSON per-node breakdown (terminal status, runs, failures, selected/acted) plus which gates closed and how often — AND the run-level totals, which is where `failed` lives: the count of node executions that failed (`failed = Σ nodes[].failures`, contained ones included, so a green run can carry a non-zero `failed`). READ LOST-ROW COUNTS FROM HERE — `failed` has no column of its own, deliberately (see the comment above `selected_count`), so \"which runs lost rows?\" is answered by parsing this blob, not by a WHERE clause. Absent `failed` = not tracked (an older run), which is not the same as zero. Folded from the FULL step log, so its counts stay exact even when `steps_json` is compacted — and the totals survive this blob's own compaction too, which drops only the per-node detail (`detailOmitted`)."
+        help: "The summary, as JSON: for each node its status, runs, failures and the records selected and acted on, how often each condition skipped a node, and the totals of the whole run. The number of node runs that failed (`failed`) is only here, and a completed run can have some too. When it is missing it was not counted, which does not mean 0. The numbers stay right even when “Steps” has been shortened."
       },
       created_at: {
         label: "Created At"
@@ -347,15 +347,20 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Outcome",
-        help: "What the dispatch turned into: succeeded (done, and a plain replay does not do it again) or failed (the run failed; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has rows of its own for each record. Empty means that no result is recorded: the run is still going, it was cut off, its result could not be written, or an older version wrote the row. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.",
+        help: "What the dispatch turned into: waiting (the run has paused; no second run is started until it ends), succeeded (done, and a plain replay does not do it again) or failed (the run failed, at once or after a pause; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has rows of its own for each record. Empty means that no result is recorded: the run is still going, it was cut off, its result could not be written, or an older version wrote the row. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.",
         options: {
+          waiting: "waiting",
           succeeded: "succeeded",
           failed: "failed"
         }
       },
       settled_at: {
         label: "Settled At",
-        help: "When the outcome was recorded (immediately after the flow launch this row deduplicates returned). Null wherever outcome is."
+        help: "When the outcome was recorded: as soon as the run started here paused or ended. Null wherever outcome is."
+      },
+      paused_run_id: {
+        label: "Paused Run",
+        help: "The run that is waiting. If it fails later, it stays here until the next job run of the flow has named the failure. Empty otherwise."
       },
       created_at: {
         label: "Created At"
@@ -402,7 +407,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       source_kind: {
         label: "Source Kind",
-        help: "Which source the mapping declares: `connectorSource` or `datasourceSource`. Empty when the pull was refused before the mapping was read.",
+        help: "Which source the mapping declares: a connector or a datasource. Empty when the pull was refused before the mapping was read.",
         options: {
           connector: "connector",
           datasource: "datasource"
@@ -438,7 +443,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "'completed': every row read was written, and no row an earlier pull refused is left; 'degraded': the pull ended, but the import runner refused some rows (`refused_count`), or rows an earlier pull refused are still not written (`open_refused_count`), or a connector source's answer held nothing at the mapping's `paging.nextPath`, so the source may have more records than were read; 'failed': the pull was refused or stopped (`failure_reason`).",
+        help: "'completed': every row read was written, and no row an earlier pull refused is left; 'degraded': the pull ended, but the import runner refused some rows (see “Refused”), or rows an earlier pull refused are still not written (see “Still Not Written”), or a connector source's answer held nothing at the place the mapping names for the next page, so the source may have more records than were read; 'failed': the pull was refused or stopped (see “Failure Reason”).",
         options: {
           running: "running",
           completed: "completed",
@@ -476,7 +481,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "Marked Deleted",
-        help: "Rows this pull marked deleted at the source: gone from a complete full read, or carrying the source's `deletedField` value."
+        help: "Rows this pull marked deleted at the source: gone from a complete full read, or carrying the source's deletion mark."
       },
       cleared_deleted_count: {
         label: "Marks Cleared",
@@ -484,7 +489,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       deletes: {
         label: "Deletes",
-        help: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared', 'next page marker not found' (the answer held nothing at `paging.nextPath`: the path may be misspelt) or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). 'unjudged, deletedField not seen' is any pull that declares deletedField and read rows of which none carried it, so they all read as not deleted (a full pull that is unjudged for one of the reasons above records that reason instead): ordinary for a source that sends the flag on deleted rows only, and otherwise a sign that the source dropped the field, most of all when “Marks Cleared” is not 0. Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes."
+        help: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked the rows that carry the source's deletion mark), 'ignored' (the mapping ignores deletes), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared', 'next page marker not found' (the answer held nothing at the place the mapping names for the next page: the path may be misspelt) or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). 'unjudged, deletedField not seen' is any pull whose mapping names a field for the deletion mark and that read rows of which none carried it, so they all read as not deleted (a full pull that is unjudged for one of the reasons above records that reason instead): ordinary for a source that sends the flag on deleted rows only, and otherwise a sign that the source dropped the field, most of all when “Marks Cleared” is not 0. Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes."
       },
       skipped_null_watermark: {
         label: "Skipped (NULL Watermark)",
@@ -492,11 +497,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       refused_rows: {
         label: "Refused Rows",
-        help: "The first 50 rows this pull refused, each with its key in the source, the reason code and the field; `refused_count` is the total. A key is the row's `upsertKey` value and may be personal data, so only administrators read this. Empty when the pull refused none."
+        help: "The first 50 rows this pull refused, each with its key in the source, the reason code and the field; the total is in “Refused”. A key is the value the mapping matches rows by and may be personal data, so only administrators read this. Empty when the pull refused none."
       },
       open_refused_rows: {
         label: "Rows Still Not Written",
-        help: "Rows this pull or an earlier one refused that no pull has written since, up to 200, each with its key in the source, the reason code, the field, and the run and time that refused it last; `more: true` says there were more. Kept only on the run that holds the read position. A row leaves when a pull writes it, or when a full pull ends without refusing it, which is also the only way for a row the source has deleted and for one with no key; a full pull of a `connectorSource` that declares no `paging` removes only the rows it wrote. A key may be personal data, so only administrators read this."
+        help: "Rows this pull or an earlier one refused that no pull has written since, up to 200, each with its key in the source, the reason code, the field, and the run and time that refused it last; `more: true` says there were more. Kept only on the run that holds the read position. A row leaves when a pull writes it, or when a full pull ends without refusing it, which is also the only way for a row the source has deleted and for one with no key; a full pull from a connector that declares no paging removes only the rows it wrote. A key may be personal data, so only administrators read this."
       },
       open_refused_count: {
         label: "Still Not Written",
@@ -504,15 +509,15 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "Source Columns Check",
-        help: "Whether the pull judged that the source still has every field its mapping reads: 'judged' (they are all there), or 'unjudged, …' with the reason: 'incremental pull' (a connector pull that read only what changed, from a source that declares no response shape), 'no rows read', or 'columns not readable' (neither a read nor the driver's introspection could say). A pull that can judge the source's columns judges the deletedField one with them. Empty when the pull failed; one that found a field gone fails, and “Failure Reason” says so."
+        help: "Whether the pull judged that the source still has every field its mapping reads: 'judged' (they are all there), or 'unjudged, …' with the reason: 'incremental pull' (a connector pull that read only what changed, from a source that declares no response shape), 'no rows read', or 'columns not readable' (neither a read nor the driver's introspection could say). A pull that can judge the source's columns judges the field that holds the deletion mark with them. Empty when the pull failed; one that found a field gone fails, and “Failure Reason” says so."
       },
       watermark_field: {
         label: "Watermark Field",
-        help: "The field the read position is a value of: `datasourceSource.watermark.field`, or the connector source's watermark target."
+        help: "The field the read position is a value of: the datasource field the mapping names as its position, or the target field a connector's position is copied to."
       },
       watermark_from: {
         label: "Read From",
-        help: "Where the pull started reading: the position the last committed run stored, less the stretch the mapping declares to read again (`rereadSeconds` or `rereadAmount`), if any. When none is stored, a datasource pull (and every one that declares `full: true`) starts at `watermark.start`, and a connector pull reads from the source's start and leaves this empty. An ISO date-time, an ISO date or a number, or the text a connector source's target field holds."
+        help: "Where the pull started reading: the position the last committed run stored, less the stretch the mapping declares to read again, if any. When none is stored, a datasource pull starts at the start value the mapping gives (as does every one set to always read in full), and a connector pull reads from the source's start and leaves this empty. An ISO date-time, an ISO date or a number, or the text a connector source's target field holds."
       },
       watermark_committed: {
         label: "Committed Position",
@@ -520,7 +525,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       committed_at: {
         label: "Committed At",
-        help: "When `watermark_committed` was last written. The next pull reads the position of the run committed last."
+        help: "When “Committed Position” was last written. The next pull reads the position of the run committed last."
       },
       holds_position: {
         label: "Holds Read Position",
@@ -528,7 +533,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       degraded_reason: {
         label: "Degraded Reason",
-        help: "Why the pull ended 'degraded': how many rows it refused, how many refused rows are still not written, or the `paging.nextPath` the source's answer held nothing at. Empty for every other status, and on a run recorded before this column existed."
+        help: "Why the pull ended 'degraded': how many rows it refused, how many refused rows are still not written, or the place for the next page at which the source's answer held nothing. Empty for every other status, and on a run recorded before this column existed."
       },
       failure_reason: {
         label: "Failure Reason",

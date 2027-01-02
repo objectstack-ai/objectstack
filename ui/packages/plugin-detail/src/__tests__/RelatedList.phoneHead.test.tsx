@@ -132,10 +132,10 @@ describe('the head of a list on the page, on a phone', () => {
   it('keeps the sentence of an empty list out of the line of its name, which a tablet has room for', async () => {
     const { unmount } = draw({ data: [], onNew: vi.fn(), onImport: vi.fn() });
     await waitFor(() => expect(head()).toHaveTextContent(/^Tasks0/));
-    expect(within(head()).queryByText('No related records found')).toBeNull();
+    expect(within(head()).queryByText('No records you can see')).toBeNull();
     unmount();
     draw({ data: [], onNew: vi.fn(), onImport: vi.fn() }, { width: TABLET });
-    expect(await within(head()).findByText('No related records found')).toBeInTheDocument();
+    expect(await within(head()).findByText('No records you can see')).toBeInTheDocument();
   });
 
   it('does not fold the list when the button or the menu is used', async () => {

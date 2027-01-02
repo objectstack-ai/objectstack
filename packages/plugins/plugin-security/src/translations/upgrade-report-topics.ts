@@ -24,7 +24,7 @@
  * `securityAccessUpgradeItem*`, `../access-upgrade-report.ts`; with
  * [#42617] `securityAccessUpgradeAdjustmentNotice*` as its opening when its
  * only findings are adjustments), and its body
- * names the Setup page holding the full findings: Setup, Notifications,
+ * names the Setup page holding the full findings: Setup, Audit & Data,
  * Notification Events, spelled in each locale with the labels the Setup app's
  * own pack serves (`@objectstack/platform-objects`, `apps/translations/*.ts`).
  * [S43, ruling A] It also carries the two sentences the install door of a
@@ -131,16 +131,16 @@ export const enUpgradeReportTopicMessages = {
   securityUpgradeImpactItemSettingOrphan:
     "Setting '{{setting}}': it is no longer declared, so its stored value is never read and the default applies. If it was renamed, set the new setting to the value you meant; otherwise no action is needed.",
   securityUpgradeImpactItemMore:
-    "{{count}} more item(s) are not listed here; the full list is in this notification's event under Setup › Notifications › Notification Events.",
+    "{{count}} more item(s) are not listed here; the full list is in this notification's event under Setup › Audit & Data › Notification Events.",
   securityAccessUpgradeNoticeTitle: 'An upgrade changed what your access settings cover',
   securityAccessUpgradeNoticeBody:
-    "A package upgrade renamed, removed or collided with a sharing rule, permission set, position or capability your access settings name. Nothing was changed. Review each item below and take the step it suggests:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Notifications › Notification Events.",
+    "A package upgrade renamed, removed or collided with a sharing rule, permission set, position or capability your access settings name. Nothing was changed. Review each item below and take the step it suggests:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Audit & Data › Notification Events.",
   securityAccessUpgradeNoticeBodyNoAction:
-    "A package upgrade removed access items your settings name. Nothing was changed, and nothing here needs your action:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Notifications › Notification Events.",
+    "A package upgrade removed access items your settings name. Nothing was changed, and nothing here needs your action:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Audit & Data › Notification Events.",
   securityAccessUpgradeAdjustmentNoticeBody:
-    "The app was upgraded, and your access adjustments differ from what it ships now, or no longer apply. Nothing was changed. Review each item below and take the step it suggests:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Notifications › Notification Events.",
+    "The app was upgraded, and your access adjustments differ from what it ships now, or no longer apply. Nothing was changed. Review each item below and take the step it suggests:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Audit & Data › Notification Events.",
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
-    "The app was upgraded, and your access adjustments differ from what it ships now, or no longer apply. Nothing was changed, and nothing here needs your action:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Notifications › Notification Events.",
+    "The app was upgraded, and your access adjustments differ from what it ships now, or no longer apply. Nothing was changed, and nothing here needs your action:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Audit & Data › Notification Events.",
   securityAccessUpgradeKindPermissionSet: 'Permission set',
   securityAccessUpgradeKindPosition: 'Position',
   securityAccessUpgradeKindSharingRule: 'Sharing rule',
@@ -263,16 +263,16 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
     '对象{{object}}：你的自定义绑定在软件包 {{package}} 上，但该对象属于软件包 {{owner}}，因此你的自定义不会生效。请将其移到一个自有名称的对象中，或将其绑定到 {{owner}}。',
   securityUpgradeImpactItemRelocatedNav: '应用「{{app}}」：其导航分组「{{group}}」已不存在，因此其中的项（{{items}}）被移到了应用的顶层。请将它们指向该应用现有的分组。',
   securityUpgradeImpactItemSettingOrphan: '设置「{{setting}}」：它已不再被声明，因此存储的值永远不会被读取，系统使用默认值。如果它被改名了，请把新设置设为你想要的值；否则无需处理。',
-  securityUpgradeImpactItemMore: '另有 {{count}} 项未在此列出；完整列表见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
+  securityUpgradeImpactItemMore: '另有 {{count}} 项未在此列出；完整列表见“系统设置 › 审计与数据 › 通知事件”中的这条通知事件。',
   securityAccessUpgradeNoticeTitle: '升级改变了你的访问设置所覆盖的范围',
   securityAccessUpgradeNoticeBody:
-    '软件包升级重命名、移除了你的访问设置所指向的共享规则、权限集、岗位或能力，或与其同名冲突。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
+    '软件包升级重命名、移除了你的访问设置所指向的共享规则、权限集、岗位或能力，或与其同名冲突。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n完整的发现见“系统设置 › 审计与数据 › 通知事件”中的这条通知事件。',
   securityAccessUpgradeNoticeBodyNoAction:
-    '软件包升级移除了你的访问设置所指向的项。系统未做任何更改，以下内容都无需你处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
+    '软件包升级移除了你的访问设置所指向的项。系统未做任何更改，以下内容都无需你处理：\n• {{findings}}\n完整的发现见“系统设置 › 审计与数据 › 通知事件”中的这条通知事件。',
   securityAccessUpgradeAdjustmentNoticeBody:
-    '应用升级之后，你在系统设置中所做的访问调整与应用现在自带的设置不同，或已不再起作用。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
+    '应用升级之后，你在系统设置中所做的访问调整与应用现在自带的设置不同，或已不再起作用。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n完整的发现见“系统设置 › 审计与数据 › 通知事件”中的这条通知事件。',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
-    '应用升级之后，你在系统设置中所做的访问调整与应用现在自带的设置不同，或已不再起作用。系统未做任何更改，以下内容都无需你处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
+    '应用升级之后，你在系统设置中所做的访问调整与应用现在自带的设置不同，或已不再起作用。系统未做任何更改，以下内容都无需你处理：\n• {{findings}}\n完整的发现见“系统设置 › 审计与数据 › 通知事件”中的这条通知事件。',
   securityAccessUpgradeKindPermissionSet: '权限集',
   securityAccessUpgradeKindPosition: '岗位',
   securityAccessUpgradeKindSharingRule: '共享规则',
@@ -389,16 +389,16 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemRelocatedNav:
     '應用程式「{{app}}」：其導覽群組「{{group}}」已不存在，因此其中的項目（{{items}}）被移到了應用程式的頂層。請將它們指向該應用程式現有的群組。',
   securityUpgradeImpactItemSettingOrphan: '設定「{{setting}}」：它已不再被宣告，因此儲存的值永遠不會被讀取，系統使用預設值。如果它被改名了，請把新設定設為你想要的值；否則不需處理。',
-  securityUpgradeImpactItemMore: '另有 {{count}} 項未在此列出；完整清單見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
+  securityUpgradeImpactItemMore: '另有 {{count}} 項未在此列出；完整清單見「系統設定 › 稽核與資料 › 通知事件」中的這則通知事件。',
   securityAccessUpgradeNoticeTitle: '升級改變了你的存取設定所涵蓋的範圍',
   securityAccessUpgradeNoticeBody:
-    '套件升級重新命名、移除了你的存取設定所指向的共用規則、權限集、職位或功能，或與其同名衝突。系統未做任何變更。請逐項檢視下列內容，並依建議處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
+    '套件升級重新命名、移除了你的存取設定所指向的共用規則、權限集、職位或功能，或與其同名衝突。系統未做任何變更。請逐項檢視下列內容，並依建議處理：\n• {{findings}}\n完整的發現見「系統設定 › 稽核與資料 › 通知事件」中的這則通知事件。',
   securityAccessUpgradeNoticeBodyNoAction:
-    '套件升級移除了你的存取設定所指向的項目。系統未做任何變更，以下內容都不需要你處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
+    '套件升級移除了你的存取設定所指向的項目。系統未做任何變更，以下內容都不需要你處理：\n• {{findings}}\n完整的發現見「系統設定 › 稽核與資料 › 通知事件」中的這則通知事件。',
   securityAccessUpgradeAdjustmentNoticeBody:
-    '應用程式升級之後，你在系統設定中所做的存取調整與應用程式現在內建的設定不同，或已不再起作用。系統未做任何變更。請逐項檢視下列內容，並依建議處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
+    '應用程式升級之後，你在系統設定中所做的存取調整與應用程式現在內建的設定不同，或已不再起作用。系統未做任何變更。請逐項檢視下列內容，並依建議處理：\n• {{findings}}\n完整的發現見「系統設定 › 稽核與資料 › 通知事件」中的這則通知事件。',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
-    '應用程式升級之後，你在系統設定中所做的存取調整與應用程式現在內建的設定不同，或已不再起作用。系統未做任何變更，以下內容都不需要你處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
+    '應用程式升級之後，你在系統設定中所做的存取調整與應用程式現在內建的設定不同，或已不再起作用。系統未做任何變更，以下內容都不需要你處理：\n• {{findings}}\n完整的發現見「系統設定 › 稽核與資料 › 通知事件」中的這則通知事件。',
   securityAccessUpgradeKindPermissionSet: '權限集',
   securityAccessUpgradeKindPosition: '職位',
   securityAccessUpgradeKindSharingRule: '共用規則',
@@ -520,16 +520,16 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
     'アプリ「{{app}}」：ナビゲーショングループ「{{group}}」がなくなったため、その項目（{{items}}）はアプリの最上位に移動しました。アプリにあるグループを指すようにしてください。',
   securityUpgradeImpactItemSettingOrphan:
     '設定「{{setting}}」：宣言されなくなったため、保存された値は読み取られず、既定値が使われます。名前が変わった場合は新しい設定に意図した値を設定してください。そうでなければ対応は不要です。',
-  securityUpgradeImpactItemMore: 'ほかに {{count}} 件はここに表示していません。完全な一覧は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
+  securityUpgradeImpactItemMore: 'ほかに {{count}} 件はここに表示していません。完全な一覧は「セットアップ › 監査とデータ › 通知イベント」のこの通知のイベントにあります。',
   securityAccessUpgradeNoticeTitle: 'アップグレードによりアクセス設定の適用範囲が変わりました',
   securityAccessUpgradeNoticeBody:
-    'パッケージのアップグレードで、アクセス設定が参照している共有ルール、権限セット、ポジション、または機能の名前が変わった、削除された、または同名の項目と衝突しました。システムは何も変更していません。以下の各項目を確認し、推奨される対応を行ってください：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
+    'パッケージのアップグレードで、アクセス設定が参照している共有ルール、権限セット、ポジション、または機能の名前が変わった、削除された、または同名の項目と衝突しました。システムは何も変更していません。以下の各項目を確認し、推奨される対応を行ってください：\n• {{findings}}\nすべての検出事項は「セットアップ › 監査とデータ › 通知イベント」のこの通知のイベントにあります。',
   securityAccessUpgradeNoticeBodyNoAction:
-    'パッケージのアップグレードで、設定が参照しているアクセス項目が削除されました。システムは何も変更しておらず、以下のいずれも対応は不要です：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
+    'パッケージのアップグレードで、設定が参照しているアクセス項目が削除されました。システムは何も変更しておらず、以下のいずれも対応は不要です：\n• {{findings}}\nすべての検出事項は「セットアップ › 監査とデータ › 通知イベント」のこの通知のイベントにあります。',
   securityAccessUpgradeAdjustmentNoticeBody:
-    'アプリがアップグレードされ、セットアップで行ったアクセスの調整が現在のアプリの設定と異なるか、適用されなくなりました。システムは何も変更していません。以下の各項目を確認し、推奨される対応を行ってください：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
+    'アプリがアップグレードされ、セットアップで行ったアクセスの調整が現在のアプリの設定と異なるか、適用されなくなりました。システムは何も変更していません。以下の各項目を確認し、推奨される対応を行ってください：\n• {{findings}}\nすべての検出事項は「セットアップ › 監査とデータ › 通知イベント」のこの通知のイベントにあります。',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
-    'アプリがアップグレードされ、セットアップで行ったアクセスの調整が現在のアプリの設定と異なるか、適用されなくなりました。システムは何も変更しておらず、以下のいずれも対応は不要です：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
+    'アプリがアップグレードされ、セットアップで行ったアクセスの調整が現在のアプリの設定と異なるか、適用されなくなりました。システムは何も変更しておらず、以下のいずれも対応は不要です：\n• {{findings}}\nすべての検出事項は「セットアップ › 監査とデータ › 通知イベント」のこの通知のイベントにあります。',
   securityAccessUpgradeKindPermissionSet: '権限セット',
   securityAccessUpgradeKindPosition: 'ポジション',
   securityAccessUpgradeKindSharingRule: '共有ルール',
@@ -655,16 +655,16 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     "Configuración '{{setting}}': ya no está declarada, así que su valor guardado nunca se lee y se aplica el predeterminado. Si se renombró, dé a la nueva configuración el valor que quería; si no, no hace falta hacer nada.",
   securityUpgradeImpactItemMore:
-    'Hay {{count}} elementos más que no se muestran aquí; la lista completa está en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
+    'Hay {{count}} elementos más que no se muestran aquí; la lista completa está en el evento de esta notificación, en Configuración › Auditoría y datos › Eventos de notificación.',
   securityAccessUpgradeNoticeTitle: 'Una actualización cambió lo que cubre su configuración de acceso',
   securityAccessUpgradeNoticeBody:
-    'Una actualización de paquete renombró o eliminó una regla de uso compartido, un conjunto de permisos, un puesto o una capacidad que nombra su configuración de acceso, o coincidió con su nombre. No se cambió nada. Revise cada elemento a continuación y siga el paso que se sugiere:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
+    'Una actualización de paquete renombró o eliminó una regla de uso compartido, un conjunto de permisos, un puesto o una capacidad que nombra su configuración de acceso, o coincidió con su nombre. No se cambió nada. Revise cada elemento a continuación y siga el paso que se sugiere:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Auditoría y datos › Eventos de notificación.',
   securityAccessUpgradeNoticeBodyNoAction:
-    'Una actualización de paquete eliminó elementos de acceso que nombra su configuración. No se cambió nada y nada de esto requiere su intervención:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
+    'Una actualización de paquete eliminó elementos de acceso que nombra su configuración. No se cambió nada y nada de esto requiere su intervención:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Auditoría y datos › Eventos de notificación.',
   securityAccessUpgradeAdjustmentNoticeBody:
-    'La aplicación se actualizó, y sus ajustes de acceso difieren de lo que incluye ahora o ya no se aplican. No se cambió nada. Revise cada elemento a continuación y siga el paso que se sugiere:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
+    'La aplicación se actualizó, y sus ajustes de acceso difieren de lo que incluye ahora o ya no se aplican. No se cambió nada. Revise cada elemento a continuación y siga el paso que se sugiere:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Auditoría y datos › Eventos de notificación.',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
-    'La aplicación se actualizó, y sus ajustes de acceso difieren de lo que incluye ahora o ya no se aplican. No se cambió nada y nada de esto requiere su intervención:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
+    'La aplicación se actualizó, y sus ajustes de acceso difieren de lo que incluye ahora o ya no se aplican. No se cambió nada y nada de esto requiere su intervención:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Auditoría y datos › Eventos de notificación.',
   securityAccessUpgradeKindPermissionSet: 'Conjunto de permisos',
   securityAccessUpgradeKindPosition: 'Puesto',
   securityAccessUpgradeKindSharingRule: 'Regla de uso compartido',
@@ -790,16 +790,16 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     'Paramètre « {{setting}} » : il n’est plus déclaré, donc sa valeur enregistrée n’est jamais lue et la valeur par défaut s’applique. S’il a été renommé, donnez au nouveau paramètre la valeur voulue ; sinon, aucune action n’est nécessaire.',
   securityUpgradeImpactItemMore:
-    '{{count}} autre(s) élément(s) ne sont pas listés ici ; la liste complète figure dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
+    '{{count}} autre(s) élément(s) ne sont pas listés ici ; la liste complète figure dans l’événement de cette notification, sous Configuration › Audit et données › Événements de notification.',
   securityAccessUpgradeNoticeTitle: 'Une mise à niveau a changé ce que couvrent vos paramètres d’accès',
   securityAccessUpgradeNoticeBody:
-    'Une mise à niveau de package a renommé ou supprimé une règle de partage, un ensemble d’autorisations, un poste ou une capacité que vos paramètres d’accès nomment, ou est entrée en collision avec eux. Rien n’a été modifié. Examinez chaque élément ci-dessous et suivez l’étape suggérée :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
+    'Une mise à niveau de package a renommé ou supprimé une règle de partage, un ensemble d’autorisations, un poste ou une capacité que vos paramètres d’accès nomment, ou est entrée en collision avec eux. Rien n’a été modifié. Examinez chaque élément ci-dessous et suivez l’étape suggérée :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Audit et données › Événements de notification.',
   securityAccessUpgradeNoticeBodyNoAction:
-    'Une mise à niveau de package a supprimé des éléments d’accès que vos paramètres nomment. Rien n’a été modifié, et rien ici ne demande d’action de votre part :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
+    'Une mise à niveau de package a supprimé des éléments d’accès que vos paramètres nomment. Rien n’a été modifié, et rien ici ne demande d’action de votre part :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Audit et données › Événements de notification.',
   securityAccessUpgradeAdjustmentNoticeBody:
-    'L’application a été mise à niveau, et vos ajustements d’accès diffèrent de ce qu’elle fournit désormais, ou ne s’appliquent plus. Rien n’a été modifié. Examinez chaque élément ci-dessous et suivez l’étape suggérée :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
+    'L’application a été mise à niveau, et vos ajustements d’accès diffèrent de ce qu’elle fournit désormais, ou ne s’appliquent plus. Rien n’a été modifié. Examinez chaque élément ci-dessous et suivez l’étape suggérée :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Audit et données › Événements de notification.',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
-    'L’application a été mise à niveau, et vos ajustements d’accès diffèrent de ce qu’elle fournit désormais, ou ne s’appliquent plus. Rien n’a été modifié, et rien ici ne demande d’action de votre part :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
+    'L’application a été mise à niveau, et vos ajustements d’accès diffèrent de ce qu’elle fournit désormais, ou ne s’appliquent plus. Rien n’a été modifié, et rien ici ne demande d’action de votre part :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Audit et données › Événements de notification.',
   securityAccessUpgradeKindPermissionSet: 'Ensemble d’autorisations',
   securityAccessUpgradeKindPosition: 'Poste',
   securityAccessUpgradeKindSharingRule: 'Règle de partage',
@@ -925,16 +925,16 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     'Configuração "{{setting}}": ela não é mais declarada, então o valor salvo nunca é lido e o padrão se aplica. Se ela foi renomeada, defina na nova configuração o valor desejado; caso contrário, nenhuma ação é necessária.',
   securityUpgradeImpactItemMore:
-    'Mais {{count}} item(ns) não estão listados aqui; a lista completa está no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
+    'Mais {{count}} item(ns) não estão listados aqui; a lista completa está no evento desta notificação, em Configuração › Auditoria e dados › Eventos de notificação.',
   securityAccessUpgradeNoticeTitle: 'Uma atualização mudou o que suas configurações de acesso cobrem',
   securityAccessUpgradeNoticeBody:
-    'Uma atualização de pacote renomeou ou removeu uma regra de compartilhamento, um conjunto de permissões, um cargo ou uma capacidade que suas configurações de acesso nomeiam, ou colidiu com eles. Nada foi alterado. Revise cada item abaixo e siga a etapa sugerida:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
+    'Uma atualização de pacote renomeou ou removeu uma regra de compartilhamento, um conjunto de permissões, um cargo ou uma capacidade que suas configurações de acesso nomeiam, ou colidiu com eles. Nada foi alterado. Revise cada item abaixo e siga a etapa sugerida:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Auditoria e dados › Eventos de notificação.',
   securityAccessUpgradeNoticeBodyNoAction:
-    'Uma atualização de pacote removeu itens de acesso que suas configurações nomeiam. Nada foi alterado, e nada aqui exige ação sua:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
+    'Uma atualização de pacote removeu itens de acesso que suas configurações nomeiam. Nada foi alterado, e nada aqui exige ação sua:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Auditoria e dados › Eventos de notificação.',
   securityAccessUpgradeAdjustmentNoticeBody:
-    'O aplicativo foi atualizado, e seus ajustes de acesso diferem do que ele fornece agora ou não se aplicam mais. Nada foi alterado. Revise cada item abaixo e siga a etapa sugerida:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
+    'O aplicativo foi atualizado, e seus ajustes de acesso diferem do que ele fornece agora ou não se aplicam mais. Nada foi alterado. Revise cada item abaixo e siga a etapa sugerida:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Auditoria e dados › Eventos de notificação.',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
-    'O aplicativo foi atualizado, e seus ajustes de acesso diferem do que ele fornece agora ou não se aplicam mais. Nada foi alterado, e nada aqui exige ação sua:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
+    'O aplicativo foi atualizado, e seus ajustes de acesso diferem do que ele fornece agora ou não se aplicam mais. Nada foi alterado, e nada aqui exige ação sua:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Auditoria e dados › Eventos de notificação.',
   securityAccessUpgradeKindPermissionSet: 'Conjunto de permissões',
   securityAccessUpgradeKindPosition: 'Cargo',
   securityAccessUpgradeKindSharingRule: 'Regra de compartilhamento',
@@ -1060,16 +1060,16 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     'Einstellung „{{setting}}“: Sie ist nicht mehr deklariert, daher wird ihr gespeicherter Wert nie gelesen und der Standardwert gilt. Wenn sie umbenannt wurde, setzen Sie die neue Einstellung auf den gewünschten Wert; andernfalls ist keine Aktion nötig.',
   securityUpgradeImpactItemMore:
-    '{{count}} weitere Element(e) sind hier nicht aufgeführt; die vollständige Liste steht im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
+    '{{count}} weitere Element(e) sind hier nicht aufgeführt; die vollständige Liste steht im Ereignis dieser Benachrichtigung unter Setup › Audit & Daten › Benachrichtigungsereignisse.',
   securityAccessUpgradeNoticeTitle: 'Ein Upgrade hat geändert, was Ihre Zugriffseinstellungen abdecken',
   securityAccessUpgradeNoticeBody:
-    'Ein Paket-Upgrade hat eine Freigaberegel, einen Berechtigungssatz, eine Position oder eine Fähigkeit, die Ihre Zugriffseinstellungen nennen, umbenannt, entfernt oder ist mit ihr kollidiert. Es wurde nichts geändert. Prüfen Sie jedes Element unten und führen Sie den vorgeschlagenen Schritt aus:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
+    'Ein Paket-Upgrade hat eine Freigaberegel, einen Berechtigungssatz, eine Position oder eine Fähigkeit, die Ihre Zugriffseinstellungen nennen, umbenannt, entfernt oder ist mit ihr kollidiert. Es wurde nichts geändert. Prüfen Sie jedes Element unten und führen Sie den vorgeschlagenen Schritt aus:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Audit & Daten › Benachrichtigungsereignisse.',
   securityAccessUpgradeNoticeBodyNoAction:
-    'Ein Paket-Upgrade hat Zugriffselemente entfernt, die Ihre Einstellungen nennen. Es wurde nichts geändert, und nichts davon erfordert eine Aktion von Ihnen:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
+    'Ein Paket-Upgrade hat Zugriffselemente entfernt, die Ihre Einstellungen nennen. Es wurde nichts geändert, und nichts davon erfordert eine Aktion von Ihnen:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Audit & Daten › Benachrichtigungsereignisse.',
   securityAccessUpgradeAdjustmentNoticeBody:
-    'Die App wurde aktualisiert, und Ihre Zugriffsanpassungen weichen von dem ab, was sie jetzt mitliefert, oder gelten nicht mehr. Es wurde nichts geändert. Prüfen Sie jedes Element unten und führen Sie den vorgeschlagenen Schritt aus:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
+    'Die App wurde aktualisiert, und Ihre Zugriffsanpassungen weichen von dem ab, was sie jetzt mitliefert, oder gelten nicht mehr. Es wurde nichts geändert. Prüfen Sie jedes Element unten und führen Sie den vorgeschlagenen Schritt aus:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Audit & Daten › Benachrichtigungsereignisse.',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
-    'Die App wurde aktualisiert, und Ihre Zugriffsanpassungen weichen von dem ab, was sie jetzt mitliefert, oder gelten nicht mehr. Es wurde nichts geändert, und nichts davon erfordert eine Aktion von Ihnen:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
+    'Die App wurde aktualisiert, und Ihre Zugriffsanpassungen weichen von dem ab, was sie jetzt mitliefert, oder gelten nicht mehr. Es wurde nichts geändert, und nichts davon erfordert eine Aktion von Ihnen:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Audit & Daten › Benachrichtigungsereignisse.',
   securityAccessUpgradeKindPermissionSet: 'Berechtigungssatz',
   securityAccessUpgradeKindPosition: 'Position',
   securityAccessUpgradeKindSharingRule: 'Freigaberegel',
@@ -1195,16 +1195,16 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     'Параметр «{{setting}}»: он больше не объявлен, поэтому его сохранённое значение никогда не читается и действует значение по умолчанию. Если его переименовали, задайте новому параметру нужное значение; иначе действий не требуется.',
   securityUpgradeImpactItemMore:
-    'Ещё {{count}} элемент(ов) здесь не показаны; полный список — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
+    'Ещё {{count}} элемент(ов) здесь не показаны; полный список — в событии этого уведомления в разделе «Настройка › Аудит и данные › События уведомлений».',
   securityAccessUpgradeNoticeTitle: 'Обновление изменило то, что охватывают ваши настройки доступа',
   securityAccessUpgradeNoticeBody:
-    'Обновление пакета переименовало или удалило правило общего доступа, набор разрешений, должность или возможность, на которые ссылаются ваши настройки доступа, либо совпало с ними по имени. Ничего не изменено. Проверьте каждый элемент ниже и выполните предложенный шаг:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
+    'Обновление пакета переименовало или удалило правило общего доступа, набор разрешений, должность или возможность, на которые ссылаются ваши настройки доступа, либо совпало с ними по имени. Ничего не изменено. Проверьте каждый элемент ниже и выполните предложенный шаг:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Аудит и данные › События уведомлений».',
   securityAccessUpgradeNoticeBodyNoAction:
-    'Обновление пакета удалило элементы доступа, на которые ссылаются ваши настройки. Ничего не изменено, и ничто здесь не требует ваших действий:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
+    'Обновление пакета удалило элементы доступа, на которые ссылаются ваши настройки. Ничего не изменено, и ничто здесь не требует ваших действий:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Аудит и данные › События уведомлений».',
   securityAccessUpgradeAdjustmentNoticeBody:
-    'Приложение обновлено, и ваши настройки доступа отличаются от того, что оно поставляет теперь, или больше не действуют. Ничего не изменено. Проверьте каждый элемент ниже и выполните предложенный шаг:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
+    'Приложение обновлено, и ваши настройки доступа отличаются от того, что оно поставляет теперь, или больше не действуют. Ничего не изменено. Проверьте каждый элемент ниже и выполните предложенный шаг:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Аудит и данные › События уведомлений».',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
-    'Приложение обновлено, и ваши настройки доступа отличаются от того, что оно поставляет теперь, или больше не действуют. Ничего не изменено, и ничто здесь не требует ваших действий:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
+    'Приложение обновлено, и ваши настройки доступа отличаются от того, что оно поставляет теперь, или больше не действуют. Ничего не изменено, и ничто здесь не требует ваших действий:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Аудит и данные › События уведомлений».',
   securityAccessUpgradeKindPermissionSet: 'Набор разрешений',
   securityAccessUpgradeKindPosition: 'Должность',
   securityAccessUpgradeKindSharingRule: 'Правило общего доступа',
@@ -1328,16 +1328,16 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
     "앱 '{{app}}': 탐색 그룹 '{{group}}'이(가) 더 이상 없어 그 항목({{items}})이 앱의 최상위로 이동했습니다. 앱에 있는 그룹을 가리키도록 하세요.",
   securityUpgradeImpactItemSettingOrphan:
     "설정 '{{setting}}': 더 이상 선언되지 않아 저장된 값은 읽히지 않고 기본값이 적용됩니다. 이름이 바뀌었다면 새 설정에 원하는 값을 지정하세요. 그렇지 않으면 조치가 필요하지 않습니다.",
-  securityUpgradeImpactItemMore: '{{count}}개 항목은 여기에 표시되지 않았습니다. 전체 목록은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
+  securityUpgradeImpactItemMore: '{{count}}개 항목은 여기에 표시되지 않았습니다. 전체 목록은 설정 › 감사 및 데이터 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
   securityAccessUpgradeNoticeTitle: '업그레이드로 액세스 설정이 적용되는 범위가 바뀌었습니다',
   securityAccessUpgradeNoticeBody:
-    '패키지 업그레이드로 액세스 설정이 가리키는 공유 규칙, 권한 집합, 직위 또는 기능의 이름이 바뀌었거나, 제거되었거나, 같은 이름과 충돌했습니다. 변경된 것은 없습니다. 아래 각 항목을 검토하고 권장 조치를 따르세요:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
+    '패키지 업그레이드로 액세스 설정이 가리키는 공유 규칙, 권한 집합, 직위 또는 기능의 이름이 바뀌었거나, 제거되었거나, 같은 이름과 충돌했습니다. 변경된 것은 없습니다. 아래 각 항목을 검토하고 권장 조치를 따르세요:\n• {{findings}}\n전체 발견 사항은 설정 › 감사 및 데이터 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
   securityAccessUpgradeNoticeBodyNoAction:
-    '패키지 업그레이드로 설정이 가리키는 액세스 항목이 제거되었습니다. 변경된 것은 없으며, 아래 내용은 모두 조치가 필요하지 않습니다:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
+    '패키지 업그레이드로 설정이 가리키는 액세스 항목이 제거되었습니다. 변경된 것은 없으며, 아래 내용은 모두 조치가 필요하지 않습니다:\n• {{findings}}\n전체 발견 사항은 설정 › 감사 및 데이터 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
   securityAccessUpgradeAdjustmentNoticeBody:
-    '앱이 업그레이드되었으며, 설정에서 한 액세스 조정이 앱이 현재 제공하는 값과 다르거나 더 이상 적용되지 않습니다. 변경된 것은 없습니다. 아래 각 항목을 검토하고 권장 조치를 따르세요:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
+    '앱이 업그레이드되었으며, 설정에서 한 액세스 조정이 앱이 현재 제공하는 값과 다르거나 더 이상 적용되지 않습니다. 변경된 것은 없습니다. 아래 각 항목을 검토하고 권장 조치를 따르세요:\n• {{findings}}\n전체 발견 사항은 설정 › 감사 및 데이터 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
-    '앱이 업그레이드되었으며, 설정에서 한 액세스 조정이 앱이 현재 제공하는 값과 다르거나 더 이상 적용되지 않습니다. 변경된 것은 없으며, 아래 내용은 모두 조치가 필요하지 않습니다:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
+    '앱이 업그레이드되었으며, 설정에서 한 액세스 조정이 앱이 현재 제공하는 값과 다르거나 더 이상 적용되지 않습니다. 변경된 것은 없으며, 아래 내용은 모두 조치가 필요하지 않습니다:\n• {{findings}}\n전체 발견 사항은 설정 › 감사 및 데이터 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
   securityAccessUpgradeKindPermissionSet: '권한 집합',
   securityAccessUpgradeKindPosition: '직위',
   securityAccessUpgradeKindSharingRule: '공유 규칙',
@@ -1462,16 +1462,16 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     'الإعداد «{{setting}}»: لم يعد معرّفًا، لذا لا تُقرأ قيمته المحفوظة أبدًا وتُطبَّق القيمة الافتراضية. إن أُعيدت تسميته فاضبط الإعداد الجديد على القيمة التي تريدها؛ وإلا فلا حاجة إلى أي إجراء.',
   securityUpgradeImpactItemMore:
-    'هناك {{count}} عنصرًا آخر غير مدرج هنا؛ القائمة الكاملة في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
+    'هناك {{count}} عنصرًا آخر غير مدرج هنا؛ القائمة الكاملة في حدث هذا الإشعار ضمن الإعداد › التدقيق والبيانات › أحداث الإشعارات.',
   securityAccessUpgradeNoticeTitle: 'غيّرت ترقيةٌ ما تشمله إعدادات الوصول لديك',
   securityAccessUpgradeNoticeBody:
-    'أعادت ترقية حزمة تسمية قاعدة مشاركة أو مجموعة أذونات أو منصب أو قدرة تسمّيها إعدادات الوصول لديك، أو أزالتها، أو تعارضت معها في الاسم. لم يُغيَّر شيء. راجع كل عنصر أدناه واتّبع الخطوة المقترحة:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
+    'أعادت ترقية حزمة تسمية قاعدة مشاركة أو مجموعة أذونات أو منصب أو قدرة تسمّيها إعدادات الوصول لديك، أو أزالتها، أو تعارضت معها في الاسم. لم يُغيَّر شيء. راجع كل عنصر أدناه واتّبع الخطوة المقترحة:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › التدقيق والبيانات › أحداث الإشعارات.',
   securityAccessUpgradeNoticeBodyNoAction:
-    'أزالت ترقية حزمة عناصر وصول تسمّيها إعداداتك. لم يُغيَّر شيء، ولا شيء هنا يحتاج إلى إجراء منك:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
+    'أزالت ترقية حزمة عناصر وصول تسمّيها إعداداتك. لم يُغيَّر شيء، ولا شيء هنا يحتاج إلى إجراء منك:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › التدقيق والبيانات › أحداث الإشعارات.',
   securityAccessUpgradeAdjustmentNoticeBody:
-    'تمت ترقية التطبيق، وتختلف تعديلات الوصول التي أجريتها عمّا يوفّره الآن أو لم تعد سارية. لم يُغيَّر شيء. راجع كل عنصر أدناه واتّبع الخطوة المقترحة:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
+    'تمت ترقية التطبيق، وتختلف تعديلات الوصول التي أجريتها عمّا يوفّره الآن أو لم تعد سارية. لم يُغيَّر شيء. راجع كل عنصر أدناه واتّبع الخطوة المقترحة:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › التدقيق والبيانات › أحداث الإشعارات.',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
-    'تمت ترقية التطبيق، وتختلف تعديلات الوصول التي أجريتها عمّا يوفّره الآن أو لم تعد سارية. لم يُغيَّر شيء، ولا شيء هنا يحتاج إلى إجراء منك:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
+    'تمت ترقية التطبيق، وتختلف تعديلات الوصول التي أجريتها عمّا يوفّره الآن أو لم تعد سارية. لم يُغيَّر شيء، ولا شيء هنا يحتاج إلى إجراء منك:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › التدقيق والبيانات › أحداث الإشعارات.',
   securityAccessUpgradeKindPermissionSet: 'مجموعة الأذونات',
   securityAccessUpgradeKindPosition: 'المنصب',
   securityAccessUpgradeKindSharingRule: 'قاعدة المشاركة',

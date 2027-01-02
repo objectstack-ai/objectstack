@@ -186,6 +186,13 @@
  * platform's own capabilities are not declared by any package and the console
  * names them from its locale packs, so a key naming one is an orphan.
  *
+ * `sharingRules.<name>` resolves against `SharingRule.name`, the name
+ * `translateSharingRule` looks a served rule up by, with the same verdict. Every
+ * installed package's translations are served as one table with no owner, so
+ * this refusal is what keeps an app from renaming a rule that another package
+ * or the platform declares. A rule an organization authors is a
+ * `sys_sharing_rule` row, and no key names one.
+ *
  * `knowledgeSources.<name>` resolves against `KnowledgeSource.name`, the name
  * `translateKnowledgeSource` looks a served source up by, with the same verdict.
  *
@@ -269,7 +276,7 @@
  * is a key whose `COMPOSE_KEY_DISPOSITIONS` disposition puts it inside an
  * ADR-0130 D4 entry's assembled body: `objects` (#19064) plus `views`,
  * `pages`, `actions`, `apps`, `dashboards` and `flows` (#19349),
- * `positions`, `permissions`, `capabilities`, `queues`, `knowledgeSources`, `reports`, `books`, and `mappings`.
+ * `positions`, `permissions`, `capabilities`, `sharingRules`, `queues`, `knowledgeSources`, `reports`, `books`, and `mappings`.
  *
  * ⚠️ `apps` reads BOTH that carrier and `navigationContributions`, and they
  * answer different questions — what a sibling DECLARES, and what this package
@@ -316,7 +323,7 @@
  *     there, as nothing reads its key. Without `apps` the family is skipped.
  *     Every other family resolves into a collection the snapshot does not
  *     carry — views, pages, forms, stack-level actions, dashboards, flows,
- *     hooks, picklists, positions, capabilities, queues, knowledgeSources, reports, mappings, books (whose implicit
+ *     hooks, picklists, positions, capabilities, sharingRules, queues, knowledgeSources, reports, mappings, books (whose implicit
  *     per-package book is named by a package id the snapshot never sees) —
  *     and is skipped wholly. Measured on `examples/app-showcase`'s bundle:
  *     the full rule on that snapshot reports 85 orphans the whole stack does
@@ -765,6 +772,8 @@ interface Universe {
   permissionSets: Set<string>;
   /** Declared capability names (`CapabilityDeclaration.name`) a `capabilities.<name>` key may name. */
   capabilities: Set<string>;
+  /** Declared sharing-rule names (`SharingRule.name`) a `sharingRules.<name>` key may name. */
+  sharingRules: Set<string>;
   /** Declared queue names (`Queue.name`) a `queues.<name>` key may name. */
   queues: Set<string>;
   /** Knowledge-source names (`KnowledgeSource.name`) a `knowledgeSources.<name>` key may name. */
@@ -1997,6 +2006,8 @@ function buildUniverse(stack: AnyRec): Universe {
   const permissionSets = namesOf('permissions');
   // `capabilities` carries disposition `concat` too, so a sibling's capabilities resolve.
   const capabilities = namesOf('capabilities');
+  // `sharingRules` carries disposition `concat` too, so a sibling's rules resolve.
+  const sharingRules = namesOf('sharingRules');
   const queues = namesOf('queues');
   // `knowledgeSources` carries disposition `concat` too, so a sibling's sources resolve.
   const knowledgeSources = namesOf('knowledgeSources');
@@ -2046,6 +2057,7 @@ function buildUniverse(stack: AnyRec): Universe {
     positions,
     permissionSets,
     capabilities,
+    sharingRules,
     queues,
     knowledgeSources,
     reports,
@@ -2708,11 +2720,12 @@ export function validateTranslationReferences(
         });
       }
 
-      // ── positions.<name> / permissions.<name> / capabilities.<name> / queues.<name> / knowledgeSources.<name> / reports.<name> / mappings.<name> ──
+      // ── positions.<name> / permissions.<name> / capabilities.<name> / sharingRules.<name> / queues.<name> / knowledgeSources.<name> / reports.<name> / mappings.<name> ──
       const namedItemGroups = [
         { group: 'positions', noun: 'position', known: universe.positions, hint: "Match the key to a position's `name`, or drop it." },
         { group: 'permissions', noun: 'permission set', known: universe.permissionSets, hint: "Match the key to a permission set's `name`, or drop it." },
         { group: 'capabilities', noun: 'capability', known: universe.capabilities, hint: "Match the key to the `name` of a capability this stack declares, or drop it. The platform's own capabilities are already translated." },
+        { group: 'sharingRules', noun: 'sharing rule', known: universe.sharingRules, hint: "Match the key to the `name` of a sharing rule this stack declares, or drop it. A rule another package or the platform declares is translated by that package." },
         { group: 'queues', noun: 'queue', known: universe.queues, hint: "Match the key to a queue's `name`, or drop it." },
         { group: 'knowledgeSources', noun: 'knowledge source', known: universe.knowledgeSources, hint: "Match the key to a knowledge source's `name`, or drop it." },
         { group: 'reports', noun: 'report', known: universe.reports, hint: "Match the key to a report's `name`, or drop it." },

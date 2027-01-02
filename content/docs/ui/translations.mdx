@@ -106,6 +106,7 @@ export default defineStack({
 | Position label / description | `positions.<name>.label` / `description` — keyed by the position's `name`; overlaid on every served position, which is the list the console's position picker draws |
 | Permission-set label / description | `permissions.<name>.label` / `description` — the group is spelled as the stack spells the collection (`permissions[]`), keyed by the set's `name` |
 | Capability label / description | `capabilities.<name>.label` / `description` — keyed by the `name` of a capability the app declares with `defineCapability`, dots included (`billing.refund` is one key); overlaid on every served capability, which is what the permission-set and position pages in Setup and the capability pickers show. The platform's own capabilities are already translated, and a key that names one is refused |
+| Sharing-rule label / description | `sharingRules.<name>.label` / `description` — keyed by the `name` of a sharing rule the app declares; overlaid on every served rule, which is what Setup's list of the rules apps ship, its Clone dialog and the source of a record share show. A rule an administrator creates in Setup is a record: its name is shown as it was typed. A key that names a rule another package or the platform declares is refused: that package translates it |
 | Queue label / description | `queues.<name>.label` / `description` — keyed by the `name` of a queue the app declares; overlaid on every served queue, which is the list the queue pickers draw, and on the "from queue" line of an approval while one package declares that name. A queue an administrator creates in Setup is a record: its name is shown as it was typed |
 | Knowledge source label / description | `knowledgeSources.<name>.label` / `description` — keyed by the source's `name`; overlaid on every served knowledge source, and on the source's name in Setup's Knowledge Sync Status list. What an AI client reads of a source stays as its author wrote it |
 | Doc book title, description and section titles | `books.<name>.label` / `description` / `groups.<key>.label` — keyed by the book's `name` and each group's `key`; overlaid on every served book and on the book tree, which is what the docs sidebar draws. A doc's own title and body localize through `doc.translations` instead |
@@ -196,6 +197,10 @@ Per request, in this order:
 1. The `Accept-Language` header (the client SDK sends it; `setLocale()` sets it)
 2. A `?locale=` query parameter
 3. The stack's `defaultLocale`
+
+Over HTTP MCP (`/api/v1/mcp`), a request that names no language is answered in the
+person's saved language, then the company's language when it is set in Setup, before
+step 3; to pick another for one client, send `Accept-Language` or `?locale=`.
 
 Within the bundle, matching walks `resolveLocaleAmong`'s five steps
 (`@objectstack/spec/system`): exact (`zh-CN`) → case-insensitive → the
@@ -318,6 +323,13 @@ reads it, except where the box was showing a translation: the edit is then
 stored under the author's language only, and the box says when a translation
 may still answer ahead of it.
 
+An app installed as an editable copy stores the translations it shipped with,
+in every language. Where the package stores a translation of a field's name, an
+option's name or a menu entry in the language being edited, renaming it changes
+that translation, in the item that holds it. Typed in the source language, the
+name itself changes with it; typed in another language, only that translation
+does. The other languages keep theirs.
+
 App Studio's **Customize** editor follows the same rule for an installed
 package's view, page, dataset, dashboard and report: their names and
 descriptions, and those of a dataset's dimensions and measures. The boxes show
@@ -331,7 +343,8 @@ texts inside a page's blocks are the page's content and are stored as typed.
 Objects follow the same rule for their `label`, `pluralLabel` and
 `description`: a value that differs from the owning package's declaration (a
 label an [object extension](/docs/data-modeling/object-extensions) contributes,
-for one) is served as written. An extension that renames the object and sets
+for one) is served as written, except to the readers of a language in which
+somebody stored a translation of it (see below). An extension that renames the object and sets
 no `pluralLabel` is served with no plural in every locale, since the catalog's
 `pluralLabel` translates the old name, unless the owning package's `.custom`
 pair saves a translation of `objects.<name>.pluralLabel`: that one is served.
@@ -344,7 +357,8 @@ with the message of the rule of the same `name` that a package shipped, a
 owning package's declaration or, for a rule an
 [object extension](/docs/data-modeling/object-extensions) adds, the extending
 package's. An organization that overlays a packaged object and rewords a rule's
-message, keeping its name, gets that sentence as written in every locale. The
+message, keeping its name, gets that sentence as written in every locale it
+stored no translation of it in. The
 rules it left alone are still translated, and both places always show the same
 sentence. Unlike a widget or a bulk action, a rule
 no package ships (one the organization added) is **still translated** under its
@@ -358,6 +372,26 @@ other language the package's translation stays until somebody changes the label
 there: App Studio saves the label of a field or an option typed in another
 language as that language's translation in the pair, and for Users and
 Organizations in the organization customization package.
+
+The server agrees with the Console on a translation **stored in the
+environment**: both show it. They differ on one a package **ships**: the Console
+keeps the owning package's translation of the old text, and the server shows the
+changed text. That holds for the texts the server writes itself: the error a
+rejected write returns, an exported file, a notification. For a changed text of an
+object, a field, an option or a validation rule message, the server takes the
+first of these:
+
+1. a translation stored in the environment for the reader's language, in the
+   pair, in the organization customization package or in any other package;
+2. where an installed package changed the text of a field or an option, that
+   package's [own translation of it](/docs/data-modeling/object-extensions);
+3. the changed text.
+
+Readers of the language the object is written
+in always get the changed text. A stored translation stays when the text is
+renamed again, so after a rename check the translations stored for it: change
+the name in App Studio in that language, or delete it from the `translation`
+item.
 
 ## Organizing the files
 

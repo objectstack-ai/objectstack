@@ -9,6 +9,9 @@
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import userEvent from '@testing-library/user-event';
 import { ObjectSchema } from '@objectstack/spec/data';
 // Paid during collection, not inside a case: the inspector reaches both
@@ -100,7 +103,8 @@ const CODE = { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency'
 async function pick(label: RegExp | string, option: string) {
   fireEvent.keyDown(screen.getByRole('combobox', { name: label }), { key: 'ArrowDown' });
   await waitFor(() => expect(screen.queryAllByRole('option').length).toBeGreaterThan(0));
-  fireEvent.click(screen.getByRole('option', { name: option }));
+  // A field pick reads `Label (pointer)` (objectstack#46635); the cases name the pointer.
+  fireEvent.click(screen.getByRole('option', { name: (name) => name === option || name.endsWith(` (${option})`) }));
 }
 
 describe('Studio currency section (ADR-0144 D2)', () => {
@@ -136,6 +140,8 @@ describe('Studio currency section (ADR-0144 D2)', () => {
     await pick('Currency mode', 'Record — each record names its currency');
     expect(saved().amount.currencyConfig).toEqual({ currencyMode: 'record' });
     await pick(/Currency field/, 'currency_code');
+    // The pick is shown by its field's label, beside the pointer (objectstack#46635).
+    expect(screen.getByRole('combobox', { name: /Currency field/ })).toHaveTextContent('Currency (currency_code)');
     const fields = saved();
     expect(fields.amount.currencyConfig).toEqual({ currencyMode: 'record', currencyField: 'currency_code' });
     expect(ObjectSchema.safeParse({ name: 'invoice', label: 'Invoice', fields }).success).toBe(true);
