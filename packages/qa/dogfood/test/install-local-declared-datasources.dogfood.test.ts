@@ -46,8 +46,9 @@
 //      code, and its bound object reads (`200`). The store is `:memory:`, so
 //      the pin is that the read reaches a driver, not that a row survives.
 //   7. [#48048] the uninstall is refused, with nothing withdrawn, while objects
-//      of a package that stays are on the datasource; it passes once that
-//      package is gone.
+//      of a package that stays are on the datasource, at the packages door
+//      too; it passes once that package is gone, and answers `503` while the
+//      stored datasources cannot be read.
 //
 // Boots fixture stacks of its own (the install-local plugin mounted), so it
 // stays out of `SHARED_SHOWCASE`.
@@ -56,7 +57,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
 import { bootShowcase } from './showcase-boot.js';
@@ -353,7 +354,27 @@ describe('dogfood: an install-local uninstall keeps a datasource that objects of
       expect({ status, titles: (body?.records ?? []).map((r: { title?: string }) => r.title) }, object).toEqual({ status: 200, titles: ['kept'] });
     }
 
+    // The same guard, with the same answer, at the packages door.
+    const atPackages = await call('DELETE', `/packages/${PACKAGE_ID}`);
+    expect({ status: atPackages.status, code: atPackages.body?.error?.code, message: atPackages.body?.error?.message })
+      .toEqual({ status: 400, code: 'DATASOURCE_ADMIN_ERROR', message: refused.body.error.message });
+
     expect((await call('DELETE', `${ROUTE}/${USER_ID}`)).status).toBe(200);
+
+    // The stored datasources cannot be read: a retryable answer, and nothing is withdrawn.
+    const data = stack.kernel.getService('data') as { find(object: string, query?: any, options?: any): Promise<unknown> };
+    const find = data.find.bind(data);
+    const outage = vi.spyOn(data, 'find').mockImplementation(async (object, query, options) => {
+      if (object === 'sys_metadata' && query?.where?.type === 'datasource') throw Object.assign(new Error('connection lost'), { code: 'DATABASE_ERROR', status: 500 });
+      return find(object, query, options);
+    });
+    try {
+      expect(await call('DELETE', `${ROUTE}/${PACKAGE_ID}`)).toMatchObject({ status: 503, body: { success: false, error: { code: 'SERVICE_UNAVAILABLE' } } });
+    } finally {
+      outage.mockRestore();
+    }
+    expect(codeNamesOf(stack)).toContain(STORE);
+
     expect((await call('DELETE', `${ROUTE}/${PACKAGE_ID}`)).status).toBe(200);
     expect(codeNamesOf(stack)).not.toContain(STORE);
   }, 120_000);

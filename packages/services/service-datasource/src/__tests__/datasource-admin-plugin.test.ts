@@ -773,6 +773,31 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
       expect(await askAll('pkg.code', 'pkg.b')).toBeUndefined();
     });
 
+    it.each(['stored rows', 'datasource listing', 'object listing'])('[#48030] an uninstall is answered 503 SERVICE_UNAVAILABLE when the %s cannot be read', async (read) => {
+      const b = await host();
+      b.data.rows.push({ ...metaRow('wh', { label: 'wh', ...pg('wh') }), package_id: 'pkg.a' });
+      await b.metadata.register('datasource', 'wh', { name: 'wh', label: 'wh', ...pg('wh') });
+      const fault = Object.assign(new Error('select * from sys_metadata: connection lost'), { code: 'DATABASE_ERROR', status: 500 });
+      const list = b.metadata.list.bind(b.metadata);
+      const failList = (type: string) => Object.assign(b.metadata, { listObjects: undefined, list: async (t: string) => { if (t === type) throw fault; return list(t); } });
+      if (read === 'stored rows') Object.assign(b.data, { find: async () => { throw fault; } });
+      else failList(read === 'object listing' ? 'object' : 'datasource');
+
+      const ask = (packageId: string) => b.uninstallGuards.get('service-datasource.held-datasources')!({ packageId }).then(() => undefined, (e: any) => e);
+      const refused = await ask('pkg.a');
+      expect(refused).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503, cause: fault });
+      expect(refused.message).not.toContain('sys_metadata');
+      // The first two reads come before the guard knows whether the package has a datasource.
+      if (read !== 'object listing') expect(await ask('pkg.none')).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+    });
+
+    it('[#48030] a read that an app hook refused in its own words keeps them', async () => {
+      const b = await host();
+      const marked = Object.assign(new Error('refused'), { userMessage: 'Closed for maintenance', code: 'PERMISSION_DENIED', status: 403 });
+      Object.assign(b.data, { find: async () => { throw marked; } });
+      await expect(b.uninstallGuards.get('service-datasource.held-datasources')!({ packageId: 'pkg.a' })).rejects.toBe(marked);
+    });
+
     it('a /meta save is listed and editable here in the same boot, with a live pool, whatever origin its body asserts', async () => {
       const b = await host({ codeNames: new Set(['crm_wh']) });
       b.data.rows.push(metaRow('meta_none', { label: 'Meta none', ...pg('h1') }));

@@ -196,6 +196,17 @@ describe('[#47568] a start of an app whose package names its own default datasou
     expect((await admin.listDatasources()).map(({ name }) => name)).not.toContain('own_db');
   }, BOOT_TIMEOUT);
 
+  it('[#48030] an uninstall is answered 503 while the metadata store cannot be read, also for a package that brings no datasource', async () => {
+    const { main, protocol } = await boot(undefined);
+    const packageId = 'com.example.plain';
+    await protocol.installPackage({ manifest: { id: packageId, name: 'plain', version: '1.0.0', type: 'app', namespace: 'plain' } });
+    await query(main, 'ALTER TABLE sys_metadata RENAME TO sys_metadata_away');
+    await expect(protocol.deletePackage({ packageId })).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+
+    await query(main, 'ALTER TABLE sys_metadata_away RENAME TO sys_metadata');
+    expect(await protocol.deletePackage({ packageId })).toMatchObject({ success: true });
+  }, BOOT_TIMEOUT);
+
   it('[#47784] undoing a publish takes back the datasource it created, once its object is taken back too', async () => {
     const { admin, protocol } = await boot(undefined);
     const packageId = 'com.example.undo';
