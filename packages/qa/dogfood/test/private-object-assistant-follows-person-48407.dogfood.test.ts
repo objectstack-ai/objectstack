@@ -190,6 +190,9 @@ const LISTED = [LEAVE, LINE, SECRET_LINE];
 const FIGURES = ['apf_leaves', 'apf_rooms_by_leave_title'];
 const figure = { selection: { measures: ['cnt'] } };
 
+/** The figure of a split by a lookup, and whether a value of the record it points to comes with it. How an unnamed row is labelled is the dataset's matter. */
+const split = (answer: any) => `${count(answer)}, ${/"mine"|"theirs"/.test(JSON.stringify(answer)) || JSON.stringify(answer).includes(HIDDEN) ? 'named' : 'no value of it'}`;
+
 const DOORS: Door[] = [
   { door: 'list_objects', tool: 'list_objects', args: () => ({}), read: names(LISTED), answers: all(LISTED.join(','), '') },
   { door: 'list_datasets', tool: 'list_datasets', args: () => ({}), read: names(FIGURES), answers: all(FIGURES.join(','), '') },
@@ -205,7 +208,7 @@ const DOORS: Door[] = [
   { door: 'get_record, another\'s', tool: 'get_record', args: (g) => ({ objectName: LEAVE, recordId: g.theirs }), answers: [ABSENT, ABSENT, 'ok', 'ok', DENIED] },
   { door: 'query_dataset on it', tool: 'query_dataset', args: () => ({ datasetName: 'apf_leaves', ...figure }), read: count, answers: ['1', '1', '2', '2', 'NOT_FOUND'] },
   { door: 'query_dataset joining it', tool: 'query_dataset', args: () => ({ datasetName: 'apf_rooms_by_leave_title', ...figure }), read: count, answers: all('1', 'NOT_FOUND') },
-  { door: 'query_dataset split by a lookup to it', tool: 'query_dataset', args: () => ({ datasetName: 'apf_rooms_split', selection: { measures: ['cnt'], dimensions: ['leave'] } }), answers: all('ok') },
+  { door: 'query_dataset split by a lookup to it', tool: 'query_dataset', args: () => ({ datasetName: 'apf_rooms_split', selection: { measures: ['cnt'], dimensions: ['leave'] } }), read: split, answers: all('1, named', '1, no value of it') },
   { door: 'read_file', tool: 'read_file', args: (g) => ({ objectName: LEAVE, recordId: g.mine, attachmentId: 'none' }), answers: all('RESOURCE_NOT_FOUND') },
   { door: 'create_upload_link', tool: 'create_upload_link', args: (g) => ({ objectName: LEAVE, recordId: g.mine, attachments: true }), answers: ['ok', 'ATTACHMENT_PARENT_ACCESS', 'ok', 'ok', DENIED] },
   { door: 'a flow that reads it as the person', tool: 'run_action', args: (g) => ({ actionName: 'run_apf_read_leave', objectName: ROOM, recordId: g.room }), answers: all('ok', 'FLOW_FAILED') },
