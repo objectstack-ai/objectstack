@@ -225,8 +225,14 @@ describe('#47490 — a person named by email is found in any letter case', () =>
       id: `del_chain_${delegator_id}`, delegator_id, delegate_id, organization_id: DEFAULT_ORGANIZATION_ID,
       valid_from: '2026-01-01T00:00:00.000Z', valid_until: '2027-01-01T00:00:00.000Z',
     }, { context: SYSTEM } as any);
-    for (const [key, second, slate] of [['on', 'u_mixed', 'u_mixed'], ['loop', 'u_stand', STORED], ['self', WRITTEN, STORED]] as const) {
-      await away('u_stand', WRITTEN);
+    for (const [key, first, second, slate] of [
+      ['on', WRITTEN, 'u_mixed', 'u_mixed'],
+      ['loop', WRITTEN, 'u_stand', STORED],
+      // Back to the first approver, named by address: the last delegate keeps it, as by id.
+      ['loop_by_email', 'u_mail', 'Stan@example.com', 'u_mail'],
+      ['self', WRITTEN, WRITTEN, STORED],
+    ] as const) {
+      await away('u_stand', first);
       await away('u_mail', second);
       try {
         const id = await open(`chain_${key}`, [{ type: 'user', value: 'u_stand' }]);
