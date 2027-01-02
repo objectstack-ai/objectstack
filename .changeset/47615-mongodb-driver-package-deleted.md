@@ -22,4 +22,6 @@ Metadata-protocol: none
 
 Your data in MongoDB is not touched.
 
+The messages of `os db clean` name the database without its credentials.
+
 A `memory` datasource that names a file is now answered like every other one on that driver, with the refusal that names SQLite. It used to be able to meet the rule about the files a datasource may open first.

@@ -1,7 +1,7 @@
 ---
 title: Driver Memory schema — Data Protocol reference
 navTitle: Driver Memory
-description: "Defines the configuration options for the in-memory driver. Reference: objectql/packages/drivers/memory (Mingo-powered production-ready driver)."
+description: "Defines the configuration options for the in-memory driver. Since 19.2 the platform no longer opens this driver."
 ---
 
 {/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
@@ -9,15 +9,10 @@ description: "Defines the configuration options for the in-memory driver. Refere
 Memory Driver Configuration Schema
 
 Defines the configuration options for the in-memory driver.
-Reference: objectql/packages/drivers/memory (Mingo-powered production-ready driver)
 
-The memory driver is ideal for:
-- Unit testing (no database setup required)
-- Development & prototyping
-- Edge/Worker environments (Cloudflare Workers, Deno Deploy)
-- Client-side state management
-- Temporary data caching
-- CI/CD pipelines
+Since 19.2 the platform no longer opens this driver. This definition only
+reads a configuration that is already stored, and protects it. For a database
+in memory, use `driver: 'sqlite'` with `filename: ':memory:'`.
 
 <Callout type="info">
 **Source:** `packages/spec/src/data/driver/memory.zod.ts`

@@ -21,8 +21,9 @@ export const entry: SemanticMigration = {
     + 'start and names the replacement; it never opens another database instead, and nothing in MongoDB is changed. A '
     + 'further datasource on either driver is not connected, for a federated MongoDB (`external`) too: a declared one '
     + 'that objects depend on stops the start, like any datasource that cannot connect, and one created in Setup shows '
-    + 'the reason there while the server runs. Setup and the API no longer offer, test or create one, or move one '
-    + 'onto either driver. A stored one is still listed and read, its credentials still withheld, and it can be '
+    + 'the reason there while the server runs. Setup and the /api/v1/datasources API no longer offer, test or create one, '
+    + 'or move one onto either driver. One saved through the metadata API is stored and not opened: its connection gives '
+    + 'the same refusal. A stored one is still listed and read, its credentials still withheld, and it can be '
     + 'edited, switched off, moved to another driver and deleted. The data is not moved for you, and the in-memory driver\'s saved JSON '
     + 'file is not read by SQLite.',
   acceptanceCriteria:
