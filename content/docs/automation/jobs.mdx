@@ -257,6 +257,10 @@ It does not from a `handler` name: `defineStack` parses `functions` into wrapper
 so the build cannot read their source, and a handler written against
 `JobHandlerContext` would not run in the sandbox as it stands.
 
+A job's `body` runs on a worker thread of its own, so a long computation does not
+stop the server from answering requests. Where no worker can be started, the body runs
+on the server's own thread, and the server logs a warning with the reason.
+
 ### Time limit and long-running work
 
 A body job has **one** time limit, the job's `timeoutMs`. One attempt is one
