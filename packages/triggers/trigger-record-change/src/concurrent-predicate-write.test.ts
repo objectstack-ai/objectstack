@@ -353,7 +353,7 @@ for (const cell of CELLS) for (const way of WAYS) {
     it.runIf(way.each).each(OTHERS.slice(1))('its own hook makes the change first: %s', async (_label, other) => {
       await held.run({ ...gate(), pass: () => held.exit(() => ql.update(ORDER, { id: 'o1', status: 'submitted' }, { context: SYS } as never)) as never }, other);
       expect(seen[0]).toEqual(['draft', 'submitted', 'draft', 'submitted']);
-      expect(seen.at(-1)).toEqual(['submitted', 'submitted', 'submitted', 'submitted']);
+      expect(seen[seen.length - 1]).toEqual(['submitted', 'submitted', 'submitted', 'submitted']);
       expect(await runs()).toBe(1);
     });
 
