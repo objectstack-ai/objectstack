@@ -258,6 +258,15 @@ describe('#3680 × #3602 — the sort-key label fetch stays scoped', () => {
 });
 
 describe('#3680 — applyOrdering sort-key substitution (unit)', () => {
+  it('[#48227] rows that read alike go by the next key asked for, and by the stored value only when every key ties', () => {
+    const rows = [{ v: 'b', n: 5 }, { v: 'a', n: 5 }, { v: 'c', n: 9 }, { v: 'd', n: 1 }];
+    const alike = { v: new Map([['a', 'John'], ['b', 'John'], ['c', 'John'], ['d', 'Ann']]) };
+    const sorted = (order: Record<string, 'asc' | 'desc'>) => applyOrdering(rows, order, alike).map((r) => r.v);
+    expect(sorted({ v: 'asc', n: 'desc' })).toEqual(['d', 'c', 'a', 'b']);
+    expect(sorted({ v: 'asc' })).toEqual(['d', 'a', 'b', 'c']);
+    expect(sorted({ v: 'desc' })).toEqual(['c', 'b', 'a', 'd']);
+  });
+
   it('compares by the mapped value and falls back to the raw cell where unmapped', () => {
     const rows = [{ v: 'id_z' }, { v: 'id_a' }, { v: 'raw' }];
     const sorted = applyOrdering(rows, { v: 'asc' }, {

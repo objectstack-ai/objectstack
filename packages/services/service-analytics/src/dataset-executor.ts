@@ -529,8 +529,8 @@ function compareValues(a: unknown, b: unknown): number {
  * label-bearing dimension will render as — falling back to the raw cell where
  * unmapped (an orphaned id renders raw too, so sort and display stay
  * consistent). Two cells that render alike, two records of one name or two the
- * caller may not read, order by their stored value, so a page of them is
- * reproducible. The rows themselves are never rewritten here.
+ * caller may not read, order by their stored value once every key of `order`
+ * ties, so a page of them is reproducible. The rows themselves are never rewritten here.
  */
 export function applyOrdering(
   rows: Record<string, unknown>[],
@@ -553,7 +553,12 @@ export function applyOrdering(
         if (aNull && bNull) continue;
         return aNull ? 1 : -1;
       }
-      const c = compareValues(av, bv) || (map ? compareValues(ra[key], rb[key]) : 0);
+      const c = compareValues(av, bv);
+      if (c !== 0) return dir === 'desc' ? -c : c;
+    }
+    for (const [key, dir] of keys) {
+      if (!sortKeys?.[key] || ra[key] == null || rb[key] == null) continue;
+      const c = compareValues(ra[key], rb[key]);
       if (c !== 0) return dir === 'desc' ? -c : c;
     }
     return 0;

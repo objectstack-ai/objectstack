@@ -232,6 +232,8 @@ describe('[#48227] a dataset split by a lookup to records the caller may not rea
     expect(await ids({ order: { worker: 'asc' } })).toEqual(['w1', 'w2', 'w3', 'w4']);
     expect(await ids({ order: { worker: 'desc' } })).toEqual(['w4', 'w3', 'w2', 'w1']);
     expect(await ids({ order: { worker: 'asc' }, limit: 1 })).toEqual(['w1']);
+    // A second key somebody asks for goes before the id.
+    expect(await ids({ order: { worker: 'asc', total: 'desc' } })).toEqual(['w3', 'w2', 'w1', 'w4']);
     expect(await ids({ order: { worker: 'asc' }, limit: 1, offset: 1 })).toEqual(['w2']);
     expect(await ids({ limit: 1 })).toEqual(['w1']);
   });
