@@ -5,8 +5,11 @@ import fs from 'node:fs';
 import { SourceMap } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import ts from 'typescript';
+import { HookSchema } from '@objectstack/spec/data';
 import { QuickJSScriptRunner, type ScriptContext } from '@objectstack/runtime';
-import { appRelative, bundleHandlers, HANDLER_BUNDLER_VERSION, logicExportsPlugin, logicOwner } from './bundle-handlers.js';
+import { appRelative, bundleHandlers, HANDLER_BUNDLER_VERSION, inLines, logicExportsPlugin, logicOwner } from './bundle-handlers.js';
 import { loadConfig } from './config.js';
 import { sandboxRefusalReason } from './extract-hook-body.js';
 
@@ -169,6 +172,72 @@ describe('a handler function of logic/ becomes the body', () => {
     expect(source).toContain('countedSoFar');
     expect(source).toContain('two  blanks stay in a text');
     expect(source).not.toMatch(/^\s|One by one|Counts\./m);
+    // Each statement begins a line, also one that an `if` holds.
+    const lines: string[] = source.split('\n');
+    expect(lines).toEqual(expect.arrayContaining([expect.stringMatching(/^const countedSoFar=\[1,2,3\];$/), expect.stringMatching(/^if\(input\.stop\)\{$/), expect.stringMatching(/^return\{countedSoFar:0\}/)]));
+  });
+
+  it('breaks lines only before statements, and every place keeps its source', async () => {
+    const written = `
+      const words = '🙂🙂🙂', rule = /^https?:\\/\\//, near = '\u2028';
+      export async function run(input) {
+        let count = 0
+        ;[1, 2].forEach((one) => { count += one; if (one > 1) throw new Error(words); else count-- })
+        const text = \`first
+          \${count} second\`; for (let i = 0; i < 3; i++) count += i;
+        label: while (true) { switch (count) { case 1: count++; break; default: break label } }
+        class Kept { static size = 2; size() { return rule.test(near) ? 1 - -1 : Kept.size } }
+        do count--; while (count > 0)
+        return [count, text, new Kept().size(), () => ({ words })];
+      }`;
+    const { outputFiles } = await build({
+      stdin: { contents: written, sourcefile: 'run.js', loader: 'js' }, bundle: true, write: false, outfile: 'out.js', format: 'esm',
+      target: 'es2022', charset: 'utf8', minifyWhitespace: true, sourcemap: 'external',
+    });
+    const [map, code] = ['.map', '.js'].map((ending) => outputFiles.find((file) => file.path.endsWith(ending))!.text);
+    const parsed = JSON.parse(map);
+    const broken = inLines(code, parsed.mappings);
+
+    const tree = (text: string): string[] => {
+      const found: string[] = [];
+      const visit = (node: ts.Node): void => {
+        found.push(`${node.kind} ${node.getChildCount() === 0 ? node.getText() : ''}`);
+        ts.forEachChild(node, visit);
+      };
+      visit(ts.createSourceFile('out.js', text, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS));
+      return found;
+    };
+    expect(tree(broken.code)).toEqual(tree(code));
+    expect(broken.code.split('\n').length).toBeGreaterThan(20);
+    // Every segment stands at the same character as before, counted without line breaks, and names the same source.
+    const places = (text: string, mappings: string): string[] => {
+      const sourceMap = new SourceMap({ ...parsed, mappings });
+      const found: string[] = [];
+      let before = 0;
+      for (const [row, line] of text.split('\n').entries()) {
+        for (let column = 0; column < line.length; column++) {
+          const entry = sourceMap.findEntry(row, column) as { generatedLine: number; generatedColumn: number; originalLine: number; originalColumn: number };
+          if (entry.generatedLine === row && entry.generatedColumn === column) found.push(`${before + column} ${entry.originalLine}:${entry.originalColumn}`);
+        }
+        before += line.length;
+      }
+      return found;
+    };
+    expect(places(code, parsed.mappings).length).toBeGreaterThan(50);
+    expect(places(broken.code, broken.mappings)).toEqual(places(code, parsed.mappings));
+  });
+
+  it('leaves the lines by which a hook is judged for the codes it throws', async () => {
+    const { config } = await load({
+      'src/logic/web.ts': `const WEB = /^https?:\\/\\//;
+        export const onlyWeb = async (ctx) => {
+          if (!WEB.test(ctx.input.url)) throw Object.assign(new Error('no'), { code: 'NOT_DECLARED', status: 409 });
+        };`,
+      'objectstack.config.ts': `import { onlyWeb } from './src/logic/web.js';
+        export default { hooks: [{ name: 'only_web', object: 'link', events: ['beforeInsert'], handler: onlyWeb, capabilities: [] }] };`,
+    });
+    const judged = HookSchema.safeParse({ ...named(config.hooks, 'only_web'), refusals: { DECLARED: { message: 'no' } } });
+    expect(judged.error?.issues.map(({ message }) => message).join()).toContain("throws code 'NOT_DECLARED'");
   });
 
   it('is the same text in another folder, with CRLF sources and another tsconfig', async () => {

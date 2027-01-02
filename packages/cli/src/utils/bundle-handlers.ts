@@ -40,8 +40,9 @@
  * the app. The version is pinned in this package's `package.json`.
  *
  * It has no indentation and no comments, and keeps the names of the sources, so
- * an error of the sandbox still says which function it was in. Its source map
- * finds a place by line and column, because the whole bundle is one line.
+ * an error of the sandbox still says which function it was in. Each statement
+ * begins a line ({@link inLines}), so a line number and the text of a line say
+ * where something failed, also to a reader that has no source map.
  *
  * ## The two forms
  *
@@ -459,7 +460,7 @@ async function bundleFunction(
     charset: 'utf8',
     treeShaking: true,
     legalComments: 'none',
-    // ⛔ Not `lineLimit` beside it: that breaks a long string in the middle, with a backslash.
+    // `inLines` brings the lines back. ⛔ Not `lineLimit`: that breaks a long string in the middle, with a backslash.
     minifyWhitespace: true,
     sourcemap: 'external',
     sourcesContent: false,
@@ -483,10 +484,11 @@ async function bundleFunction(
   if (cycle) throw new Refusal(`import cycle: ${cycle.join(' → ')}. Move what both need into a third file.`);
 
   const output = (ending: string): string => result.outputFiles.find((f) => f.path.endsWith(ending))?.text ?? '';
-  const source = `let __handler;\n${output('.js')}return await __handler(${PARAMETERS[slot]});`;
-  // One line stands before the bundle.
   const parsedMap = JSON.parse(output('.map')) as { mappings: string };
-  parsedMap.mappings = `;${parsedMap.mappings}`;
+  const bundle = inLines(output('.js'), parsedMap.mappings);
+  const source = `let __handler;\n${bundle.code}return await __handler(${PARAMETERS[slot]});`;
+  // One line stands before the bundle.
+  parsedMap.mappings = `;${bundle.mappings}`;
 
   const problems = judge(source, parsedMap, slot, capabilities);
   const bytes = Buffer.byteLength(source, 'utf8');
@@ -506,6 +508,85 @@ async function bundleFunction(
     : undefined;
   const files = Object.keys(result.metafile.inputs).filter((input) => input.startsWith(layout.sources)).sort();
   return { source, map: JSON.stringify(parsedMap), files, sizeRemark };
+}
+
+const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/** The first number of a segment of a source map, and what stands after it. */
+function firstNumber(segment: string): { value: number; rest: string } {
+  let [value, shift, i] = [0, 0, 0];
+  for (let more = true; more; i++, shift += 5) {
+    const digit = BASE64.indexOf(segment[i]);
+    value += (digit & 31) << shift;
+    more = (digit & 32) !== 0;
+  }
+  return { value: value & 1 ? -(value >> 1) : value >> 1, rest: segment.slice(i) };
+}
+
+/** A number of a source map that is not below zero. */
+function encoded(value: number): string {
+  let text = '';
+  let left = value << 1;
+  do {
+    const digit = left & 31;
+    left >>= 5;
+    text += BASE64[left > 0 ? digit | 32 : digit];
+  } while (left > 0);
+  return text;
+}
+
+/**
+ * A bundle that esbuild printed without blanks, with each statement on a line
+ * of its own, and its mappings for that. In one long line a line number says
+ * nothing, the log would show the start of the bundle for every error, and a
+ * check that reads the text to the end of a line would read all of it.
+ *
+ * A line break before a statement changes nothing of what the code does. Of the
+ * mappings only the columns change: the other numbers of a segment are counted
+ * from the segment before it, across lines.
+ */
+export function inLines(code: string, mappings: string): { code: string; mappings: string } {
+  const sf = ts.createSourceFile('handler.js', code, ts.ScriptTarget.ES2022, false, ts.ScriptKind.JS);
+  const starts: number[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isStatement(node) && !ts.isBlock(node) && !ts.isEmptyStatement(node)) starts.push(node.getStart(sf));
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+
+  const lines: string[] = [];
+  const mapped: string[] = [];
+  const mappedBefore = mappings.split(';');
+  let next = 0;
+  let offset = 0;
+  // ⛔ Not by the lines of TypeScript: it also ends one at U+2028, and a source map does not.
+  for (const [index, line] of code.split('\n').entries()) {
+    const columns = [0];
+    for (; next < starts.length && starts[next] <= offset + line.length; next++) {
+      const column = starts[next] - offset;
+      if (column > columns[columns.length - 1]) columns.push(column);
+    }
+    offset += line.length + 1;
+    const segments: string[][] = columns.map(() => []);
+    let [column, piece, before] = [0, 0, 0];
+    for (const segment of (mappedBefore[index] ?? '').split(',')) {
+      if (segment === '') continue;
+      const { value, rest } = firstNumber(segment);
+      column += value;
+      while (piece + 1 < columns.length && columns[piece + 1] <= column) {
+        piece++;
+        before = 0;
+      }
+      const own = column - columns[piece];
+      segments[piece].push(encoded(own - before) + rest);
+      before = own;
+    }
+    columns.forEach((from, i) => {
+      lines.push(line.slice(from, columns[i + 1]));
+      mapped.push(segments[i].join(','));
+    });
+  }
+  return { code: lines.join('\n'), mappings: mapped.join(';') };
 }
 
 const kilobytes = (bytes: number): string => `${Math.round((bytes / KB) * 10) / 10} KB`;

@@ -713,7 +713,7 @@ The top level of such a file runs again in every run of the script, so a value k
 
 **In tests.** `bootStack(config)` refuses a configuration with such functions, because only a build turns them into scripts. Build first and boot the artifact: `bootStack(config, { artifact: 'dist/objectstack.json' })`.
 
-The text of a bundle has no comments and no indentation, and keeps the names of your sources. So neither comments nor indentation count towards its limit. It depends on the sources and on the esbuild version, which the CLI pins. An app that overrides esbuild is warned that its text can differ from the text another machine makes.
+The text of a bundle has no comments and no indentation. It keeps the names of your sources, and each statement begins a line. So neither comments nor indentation count towards its limit. It depends on the sources and on the esbuild version, which the CLI pins. An app that overrides esbuild is warned that its text can differ from the text another machine makes.
 
 ## Build pipeline
 
