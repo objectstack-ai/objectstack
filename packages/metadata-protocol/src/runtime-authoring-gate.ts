@@ -1727,6 +1727,14 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     servedApps?: readonly unknown[];
     /**
+     * [#48415] On a `dataset` write: the i18n catalog readers are served, as
+     * the impure caller read it. Handed to the shared rules as
+     * `servedTranslations`, where a synonym that hides another member's
+     * translated label is reported, at `warning`. Ignored on every other write
+     * type. Absent (no i18n service, or one that failed), nothing is said.
+     */
+    servedTranslations?: Readonly<Record<string, unknown>>;
+    /**
      * On a `flow` or `permission` write: the positions the host serves, as the
      * impure caller read them, with the sets each gives after what was changed
      * in Setup. The batch's own position drafts
@@ -1952,6 +1960,10 @@ export function evaluateRuntimeAuthoringGate(args: {
         // against, with the batch's app drafts replacing their live selves.
         ...(args.type === 'translation' && args.servedApps !== undefined
             ? { servedApps: mergePendingDeclarations(args.servedApps, args.pending?.apps) }
+            : {}),
+        // [#48415] The served catalog a dataset write's synonyms are compared with.
+        ...(args.type === 'dataset' && args.servedTranslations !== undefined
+            ? { servedTranslations: args.servedTranslations }
             : {}),
         // The positions an approval names, with the batch's position drafts
         // replacing their live selves.

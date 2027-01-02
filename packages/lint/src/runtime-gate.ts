@@ -1927,6 +1927,19 @@ export function runRuntimeAuthoringRules(args: {
    * judged at this door. Ignored on every other write type.
    */
   agentSkills?: AgentSkillCatalog;
+  /**
+   * [#48415] On a `dataset` write: the i18n catalog the host serves readers,
+   * language tag to that language's texts. Handed to the rules as
+   * `AuthoringRuleContext.servedTranslations`, the same value in every pass, so
+   * it moves no baseline; with it `validateDatasetSynonymTranslations` reports a
+   * synonym that hides another member's translated label. Omitted, it says
+   * nothing.
+   *
+   * ⛔ Not a {@link RuntimeStackContext} row, for the `servedApps` reason: only
+   * this rule resolves into translations, and it judges the written dataset,
+   * never a translation. Ignored on every other write type.
+   */
+  servedTranslations?: Readonly<Record<string, unknown>>;
 }): RuntimeGateResult {
   const rules = runtimeAuthoringRulesFor(args.type);
   const empty: RuntimeGateResult = { errors: [], advisories: [], rulesRun: [] };
@@ -2041,6 +2054,10 @@ export function runRuntimeAuthoringRules(args: {
     // write only; the same value in every pass, so it moves no baseline.
     ...(args.type === 'agent' && args.agentSkills !== undefined
       ? { agentSkills: args.agentSkills }
+      : {}),
+    // [#48415] The served catalog, on a dataset write only.
+    ...(args.type === 'dataset' && args.servedTranslations !== undefined
+      ? { servedTranslations: args.servedTranslations }
       : {}),
   };
   // [ADR-0144 "At build"] On an object write the host states `subjectObjects`

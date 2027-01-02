@@ -55,6 +55,7 @@ import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './
 import { permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
+import { servedTranslationsForAdvisory } from './protocol-served-translations.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 import { withoutPlatformOrigin } from '@objectstack/metadata';
 import { noPendingDraftError, runtimeJobRefusal } from './protocol-authoring-refusals.js';
@@ -1134,6 +1135,8 @@ export async function judgeRuntimeAuthoringRules(
         ...(toolRecordReach !== undefined ? { toolRecordReach } : {}),
         // [ADR-0164 D1] With it the gate refuses an agent naming a skill that does not exist.
         ...(agentSkills !== undefined ? { agentSkills } : {}),
+        // [#48415] The catalog a dataset write's synonyms are compared with.
+        ...(singular === 'dataset' ? { servedTranslations: servedTranslationsForAdvisory(this.servicesRegistry?.()?.()) } : {}),
         // [#43823] With it the finding the live webhook already has is an advisory.
         ...(replacesNeverFiringWebhook ? { replacesNeverFiringWebhook } : {}),
     });
